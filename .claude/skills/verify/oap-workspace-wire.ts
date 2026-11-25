@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSyn
 import { isAbsolute, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
-import { answerCodexProbeLocally, OXAP_CODEX_MODEL, OXAP_CODEX_THINKING, oxapCodexProvider, serveLocalRelease } from './oxap-codex-provider.ts';
+import { publishSyntheticCodexCatalog, answerCodexProbeLocally, OXAP_CODEX_MODEL, OXAP_CODEX_THINKING, oxapCodexProvider, serveLocalRelease } from './oxap-codex-provider.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { checkOxapBinary } from '../../../packages/daemon/src/lib/oxap/oxap-binary.ts';
 import { releaseName } from '../../../packages/daemon/src/lib/oxap/oxap-install.ts';
@@ -23,8 +23,11 @@ import { resolveNeoEntry } from '../../../packages/shared/src/web-entry.ts';
 
 const [binary, version, sha256, mode, ...args] = process.argv.slice(2);
 const run = resolve(args.pop()!);
-const livePeer = mode === 'no-replay' ? undefined : args[0];
-const [nativeCodex, nativeHome] = mode === 'no-replay' ? args : [];
+const useNativeRelay = mode === 'no-replay' || mode === 'codex-turn-controls';
+const livePeer = useNativeRelay ? undefined : args[0];
+const [nativeCodex, suppliedHome] = useNativeRelay ? args : [];
+if (mode === 'codex-turn-controls') assert(nativeCodex);
+const nativeHome = mode === 'codex-turn-controls' ? join(run, 'fixture') : suppliedHome;
 if (nativeCodex || nativeHome) {
   assert(nativeCodex && isAbsolute(nativeCodex));
   assert(nativeHome && isAbsolute(nativeHome) && nativeHome !== join(run, 'home'));
@@ -115,6 +118,42 @@ for line in sys.stdin:
 open(os.path.join(os.environ['CODEX_HOME'],'closed-'+str(os.getpid())),'w').close()
 `);
 chmodSync(peer, 0o700);
+if (mode === 'codex-turn-controls') {
+  const fixture = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname !== '/v1/responses') return new Response(null, { status: 404 });
+      const { input } = await request.json();
+      const prompt = JSON.stringify(input.at(-1));
+      console.log('Received compact as model text:', prompt.includes('/compact'));
+      const first = prompt.includes('TURN-CONTROLS-FIRST');
+      if (first) {
+        writeFileSync(join(run, 'sampling'), '');
+        await waitFor(() => existsSync(join(run, 'release-response')), 'browser released first response');
+      }
+      const text = first ? 'TURN-CONTROLS-FIRST' : 'TURN-CONTROLS-NEXT';
+      const id = crypto.randomUUID();
+      const item = { id, type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] };
+      const response = { id: crypto.randomUUID(), status: 'completed', output: [item], usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12 } };
+      const events = [
+        { type: 'response.created', response: { id: response.id } },
+        { type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } },
+        { type: 'response.output_text.delta', output_index: 0, item_id: id, content_index: 0, delta: text },
+        { type: 'response.output_item.done', output_index: 0, item },
+        { type: 'response.completed', response },
+      ];
+      return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''), { headers: { 'Content-Type': 'text/event-stream' } });
+    },
+  });
+  fixture.unref();
+  mkdirSync(join(nativeHome!, '.codex'), { recursive: true });
+  writeFileSync(join(nativeHome!, '.codex/config.toml'), `model_provider = "fixture"
+[model_providers.fixture]
+name = "Loopback"
+base_url = "http://127.0.0.1:${fixture.port}/v1"
+wire_api = "responses"
+`);
+}
 if (nativeCodex) {
   writeFileSync(peer, `#!/usr/bin/python3
 import json, os, subprocess, sys
@@ -122,11 +161,14 @@ import json, os, subprocess, sys
 os.environ['HOME'] = ${JSON.stringify(nativeHome)}
 os.environ['CODEX_HOME'] = os.path.join(os.environ['HOME'], '.codex')
 with subprocess.Popen([${JSON.stringify(nativeCodex)}, *sys.argv[1:]], stdin=subprocess.PIPE) as child:
-    if 'app-server' in sys.argv[1:]:
+    if 'app-server' in sys.argv[1:] and '--help' not in sys.argv:
         try:
             for line in sys.stdin.buffer:
                 method = json.loads(line).get('method')
-                if method in ('thread/start', 'thread/resume', 'turn/start'):
+                if ${mode === 'codex-turn-controls' ? 'True' : 'False'} and method == 'account/read':
+                    print(json.dumps({'id':json.loads(line)['id'],'result':{'account':{'type':'chatgpt'},'requiresOpenaiAuth':True}}),flush=True)
+                    continue
+                if method in ('thread/start', 'thread/resume', 'turn/start', 'turn/steer', 'thread/compact/start'):
                     with open(${JSON.stringify(join(run, 'codex-home/calls.jsonl'))}, 'a') as output:
                         output.write(json.dumps({'request': {'method': method}}) + '\\n')
                 child.stdin.write(line)
@@ -200,6 +242,16 @@ async function verifyInBrowser(
         String(web.port), run, JSON.stringify(target.cliPath),
       ], { stdin: new Blob([readLocalCredential()]), stdout: 'inherit', stderr: 'inherit' });
       assert.equal(await browser.exited, 0, 'The CLI path browser journey failed');
+      return;
+    }
+    if (mode === 'codex-turn-controls' && 'sessionId' in target) {
+      const browser = Bun.spawn([
+        'node', '.claude/skills/verify/oxap-codex-turn-controls-web.mjs',
+        String(web.port), target.sessionId, run,
+      ], { stdin: new Blob([readLocalCredential()]), stdout: 'inherit', stderr: 'inherit' });
+      const exit = await browser.exited;
+      console.log('Native methods:', calls().map(({ request }) => request.method));
+      assert.equal(exit, 0, 'The Codex composer browser journey failed');
       return;
     }
     if (mode === 'image-wording' && 'sessionId' in target) {
@@ -292,6 +344,7 @@ try {
   assert.deepEqual(releaseRequests, ['SHA256SUMS.txt', `${version}.tar.gz`]);
   Object.assign(evidence, { installedFromRelease: true, installedVersion: installed?.version, providerConfig: JSON.parse(app.db.providers.getProviderByProviderId('anthropic-codex')?.configJson ?? '{}') });
   if (mode === 'bad-pin') app.settingsManager.updateGlobalSettings({ oxapHub: { ...installed!, sha256: '0'.repeat(64) } });
+  if (mode === 'codex-turn-controls') await publishSyntheticCodexCatalog();
   const makeSession = async (workspace?: string) => hub.request<{ sessionId: string }>('session.create', { workspacePath: workspace && join(run, workspace), title: 'Synthetic OAP workspace', config: { model: OXAP_CODEX_MODEL, provider: 'anthropic-codex', thinkingLevel: OXAP_CODEX_THINKING } });
   const { sessionId: firstId } = await makeSession(mode === 'folderless' ? undefined : 'workspace-a');
   const first = app.sessionManager.getSession(firstId);
@@ -360,6 +413,13 @@ try {
     assert.equal(errors.length, previousErrors + 1);
     Object.assign(evidence, { port: app.server.port, refusedWrongCli: true, automaticRetries: 0, manualRetryReplied: true, browserViewports: sessions ? 2 : 0, pass: true });
     console.log(`Verified ${usageFailureCount + 1} terminal deliveries with zero automatic retries and 1 successful manual retry after repair.`);
+  } else if (mode === 'codex-turn-controls') {
+    await verifyInBrowser(app, { sessionId: firstId, text: '' });
+    const methods = calls().map(({ request }) => request.method);
+    const nativeTurns = methods.filter((method) => method === 'turn/start').length;
+    assert.equal(nativeTurns, 2);
+    assert(!methods.includes('turn/steer') && !methods.includes('thread/compact/start'));
+    Object.assign(evidence, { nativeTurns, pass: true });
   } else if (mode === 'image-wording') {
     await verifyInBrowser(app, { sessionId: firstId, text: '' });
     assert.equal(calls().filter((call) => call.request.method === 'turn/start').length, 0);
