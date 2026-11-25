@@ -16,7 +16,8 @@ try {
   );
   await context.addCookies([{ name: 'hyperneo_device', value: credential, url: base }]);
   const page = await context.newPage();
-  const screenshot = (name) => page.screenshot({ path: join(run, 'evidence', `${name}.png`) });
+  const screenshot = (name) =>
+    page.screenshot({ path: join(run, 'evidence', `${name}.png`), animations: 'disabled' });
   await page.goto(`${base}/session/${sessionId}`);
   await page.getByText('Ready', { exact: true }).waitFor();
   const composer = page.locator('textarea').first();
@@ -36,6 +37,15 @@ try {
   await remove.waitFor();
   const promoteButtons = await page.getByRole('button', { name: /Move queued message to Steer/ }).count();
   await screenshot('queued-message');
+  if (steerButtons === 0 && promoteButtons === 0) {
+    await remove.click();
+    await remove.waitFor({ state: 'hidden' });
+    await composer.fill('Reply exactly TURN-CONTROLS-NEXT. Use no tools.');
+    await queue.waitFor();
+    await composer.press('Enter');
+    await remove.waitFor();
+    console.log('Enter placed the draft in the next-turn queue');
+  }
   if (promoteButtons) await page.getByRole('button', { name: /Move queued message to Steer/ }).click();
   writeFileSync(join(run, 'release-response'), '');
   await page.getByText('TURN-CONTROLS-FIRST', { exact: true }).last().waitFor({ timeout: 30000 });
@@ -44,6 +54,7 @@ try {
   await send.click();
   const unavailable = page.getByText('Manual compaction is unavailable in OXAP Codex.', { exact: true });
   const compactRefused = await unavailable.waitFor({ timeout: 5000 }).then(() => true, () => false);
+  if (compactRefused) await unavailable.scrollIntoViewIfNeeded();
   await screenshot('manual-compact');
   const compactPreserved = (await composer.inputValue()) === '/compact';
   const observed = { steerButtons, promoteButtons, compactRefused, compactPreserved };
