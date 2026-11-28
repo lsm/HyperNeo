@@ -142,31 +142,34 @@ because no barrier proves one.
 
 ### Stop
 
-`stop` is admitted only when the status is `RUNNING`. Otherwise it returns
-`stopped: false` and sends nothing; a trailing `ERROR_MESSAGE` with an `IDLE`
-status is left alone, because whether a retry is pending is unknown. After
-`CancelCascadeInvocation` it waits up to five seconds, under the same
-per-conversation lock:
+Stop cancels only an invocation it can name. It is admitted when the status
+is `RUNNING` and the last step is a `PLANNER_RESPONSE` reading `GENERATING`;
+that step's index identifies the active turn. If the status is not `RUNNING`,
+it returns `stopped: false` and sends nothing. If the status is `RUNNING` but
+the last step is anything else (a new input not yet visible, a `USER_INPUT`, a
+tool step, a trailing `ERROR_MESSAGE`), it cannot prove which turn is active,
+so it returns `unreachable` with `notSent` and cancels nothing; the hint says
+to stop the turn in the app.
 
-Stop records the index of the last step at admission; results are tied to that
-step, never to whatever turn is running later:
+After `CancelCascadeInvocation` it waits up to five seconds for `IDLE`, under
+the same per-conversation lock, and judges only the named step:
 
-- `stopped: true` once the status is `IDLE` and that step reads `CANCELED`.
-- `stopped: false` if that step finished on its own (`DONE`) and no later
-  step was cancelled.
-- `unreachable` without `notSent` in every other case: the status is still
-  `RUNNING`, or a later step reads `CANCELED`.
+- `stopped: true` if the named step reads `CANCELED` and no step after it
+  exists.
+- `stopped: false` if the named step reads `DONE` and no step after it reads
+  `CANCELED`.
+- `unreachable` without `notSent` in every other case: still `RUNNING` after
+  the wait, or any step after the named one, or any later `CANCELED` step.
 
-`CancelCascadeInvocation` is not scoped to a turn. If the observed turn ends
-and the app's own user starts another before the cancel arrives, the cancel
-can stop that new turn. The lock cannot prevent it; the contract reports it:
-the observed step reads `DONE` and a later step reads `CANCELED`, so stop
-returns `unreachable` with a detail saying a newer turn may have been
-stopped, and never `stopped: true`.
+`CancelCascadeInvocation` is not scoped to a turn. If the named turn ends and
+the app's own user starts another before the cancel arrives, the cancel can
+stop that new turn. The lock cannot prevent it, so the contract reports it:
+steps after the named one exist, stop returns `unreachable` with a detail
+saying a newer turn may have been stopped, and it never claims `stopped: true`.
 
 A cancel may drop a message the app accepted while that turn ran. Admission
-refuses such sends from HyperNeo; a send that raced the app's own user ends
-`unconfirmed`, as above.
+refuses such sends from HyperNeo; a send that raced the app's own user stays
+`unconfirmed` until its id appears, as above.
 
 ### History
 
@@ -214,7 +217,7 @@ timestamps, the token and account fields are not recorded.
   so slices validate every response with zod and turn a shape mismatch into
   `unreachable`, never a crash.
 - **The run status during a server retry is unknown.** Send treats a trailing
-  error as busy and stop leaves it alone. If a live check catches a retry, the
+  error as busy, and stop refuses it without cancelling. If a live check catches a retry, the
   slice records its run status in the evidence before relaxing either rule.
 - **The run state could lag the step list.** Admission reads both, and the send
   and stop journeys check them against the live app.
