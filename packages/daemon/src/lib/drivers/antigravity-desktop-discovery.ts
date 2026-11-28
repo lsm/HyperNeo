@@ -68,18 +68,21 @@ export function createAntigravityDesktopDiscovery(
 ): WorkAdapter {
   const discovery = { id: ADAPTER, find: (query: FindQuery) => find(query, read, machine) };
   if (!control) return { ...discovery, capabilities: ['find'] };
-  const { send } = createAntigravityDesktopControl({
+  const { send, stop } = createAntigravityDesktopControl({
     homeDir: control.homeDir,
     find: async (id) => (await read({ id, includeClosed: true, limit: 1 }))[0],
   });
   return {
     ...discovery,
     get capabilities(): WorkAdapter['capabilities'] {
-      return control.available() ? ['find', 'send'] : ['find'];
+      return control.available() ? ['find', 'send', 'stop'] : ['find'];
     },
     get unsupportedCapabilities() {
-      return control.available() ? {} : { send: ANTIGRAVITY_DESKTOP_UNAVAILABLE };
+      return control.available()
+        ? {}
+        : { send: ANTIGRAVITY_DESKTOP_UNAVAILABLE, stop: ANTIGRAVITY_DESKTOP_UNAVAILABLE };
     },
     send,
+    stop,
   };
 }

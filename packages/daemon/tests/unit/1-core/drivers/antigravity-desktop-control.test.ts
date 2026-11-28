@@ -47,6 +47,7 @@ async function app(
     mode?: number;
     run?: string;
     runAfterSend?: string;
+    onCancel?: (steps: Step[]) => string;
   } = {}
 ) {
   const home = mkdtempSync(join(tmpdir(), 'antigravity-desktop-'));
@@ -69,6 +70,7 @@ async function app(
       steps.push(user(items[0].text, id));
       status = options.runAfterSend ?? status;
     }
+    if (method === 'CancelCascadeInvocation' && options.onCancel) status = options.onCancel(steps);
     const run = { status };
     response
       .writeHead(method === 'SendUserCascadeMessage' ? (options.sendStatus ?? 200) : 200, {
@@ -132,7 +134,7 @@ describe('readAntigravityDesktopEndpoint', () => {
 describe('createAntigravityDesktopDiscovery send', () => {
   test('sends with the CSRF token and confirms the new user step', async () => {
     const { adapter, calls } = await app();
-    expect(adapter.capabilities).toEqual(['find', 'send']);
+    expect(adapter.capabilities).toEqual(['find', 'send', 'stop']);
     const result = await adapter.send!({ adapter: 'antigravity-desktop', id: ID }, 'go', context);
     expect(result.ok && result.value.delivered).toBe(true);
     const sent = calls.find((call) => call.method === 'SendUserCascadeMessage')!;
@@ -248,5 +250,112 @@ describe('createAntigravityDesktopDiscovery send', () => {
     expect(first.ok && first.value.delivered).toBe(true);
     expect(second).toMatchObject({ ok: false, reason: 'busy', notSent: true });
     expect(calls.filter((call) => call.method === 'SendUserCascadeMessage')).toHaveLength(1);
+  });
+});
+
+describe('createAntigravityDesktopDiscovery stop', () => {
+  const RUNNING = 'CASCADE_RUN_STATUS_RUNNING';
+  const IDLE = 'CASCADE_RUN_STATUS_IDLE';
+  const ref = { adapter: 'antigravity-desktop', id: ID };
+  const generating = () => [user('hi'), reply('CORTEX_STEP_STATUS_GENERATING')];
+  const settle = (status: string) => (steps: Step[]) => {
+    steps[steps.length - 1] = { ...steps[steps.length - 1], status };
+    return IDLE;
+  };
+  const cancels = (calls: Call[]) =>
+    calls.filter((call) => call.method === 'CancelCascadeInvocation');
+
+  test('cancels the named generating reply and confirms it was canceled', async () => {
+    const { adapter, calls } = await app({
+      steps: generating(),
+      run: RUNNING,
+      onCancel: settle('CORTEX_STEP_STATUS_CANCELED'),
+    });
+    expect(await adapter.stop!(ref, context)).toEqual({ ok: true, value: { stopped: true } });
+    expect(cancels(calls)).toMatchObject([{ token: TOKEN, body: { cascadeId: ID } }]);
+  });
+
+  test('reports a reply that finished on its own as not stopped', async () => {
+    const { adapter } = await app({
+      steps: generating(),
+      run: RUNNING,
+      onCancel: settle('CORTEX_STEP_STATUS_DONE'),
+    });
+    expect(await adapter.stop!(ref, context)).toEqual({ ok: true, value: { stopped: false } });
+  });
+
+  test('cancels nothing when it cannot name the running reply', async () => {
+    for (const options of [
+      { steps: generating(), run: IDLE },
+      { steps: [user('hi'), reply(), user('next')], run: RUNNING },
+      { steps: [user('hi'), error()], run: RUNNING },
+      { steps: [user('hi'), reply()], run: RUNNING },
+      {
+        steps: [
+          user('hi'),
+          { type: 'CORTEX_STEP_TYPE_RUN_COMMAND', status: 'CORTEX_STEP_STATUS_GENERATING' },
+        ],
+        run: RUNNING,
+      },
+    ]) {
+      const { adapter, calls } = await app(options);
+      expect(await adapter.stop!(ref, context)).toMatchObject({
+        ok: false,
+        reason: 'unreachable',
+        notSent: true,
+      });
+      expect(cancels(calls)).toHaveLength(0);
+    }
+  });
+
+  test('never claims a stop when a newer turn appeared around the cancel', async () => {
+    const { adapter } = await app({
+      steps: generating(),
+      run: RUNNING,
+      onCancel: (steps) => {
+        steps[1] = reply();
+        steps.push(user('from the app'), reply('CORTEX_STEP_STATUS_CANCELED'));
+        return IDLE;
+      },
+    });
+    expect(await adapter.stop!(ref, context)).toMatchObject({
+      ok: false,
+      reason: 'unreachable',
+      detail: expect.stringContaining('newer turn'),
+    });
+  });
+
+  test('reports a turn still running after the wait as uncertain', async () => {
+    const { home } = await app({ steps: generating(), run: RUNNING });
+    let clock = 0;
+    const { stop } = createAntigravityDesktopControl({
+      homeDir: home,
+      find: async () => ({ id: ID, title: 'Probe', updatedAt: 1 }),
+      now: () => clock,
+      wait: async (ms) => {
+        clock += ms;
+      },
+    });
+    const result = await stop(ref, context);
+    expect(result).toMatchObject({ ok: false, reason: 'unreachable' });
+    expect(result.ok || result.notSent).toBeFalsy();
+    expect(clock).toBeGreaterThanOrEqual(5_000);
+  });
+
+  test('refuses an unknown id or a missing app without cancelling', async () => {
+    const { adapter, calls, directory, port } = await app({ steps: generating(), run: RUNNING });
+    expect(await adapter.stop!({ ...ref, id: 'other' }, context)).toMatchObject({
+      ok: false,
+      reason: 'not_found',
+      notSent: true,
+    });
+    rmSync(join(directory, `hub_${port}.json`));
+    expect(await adapter.stop!(ref, context)).toMatchObject({
+      ok: false,
+      reason: 'unreachable',
+      notSent: true,
+    });
+    expect(cancels(calls)).toHaveLength(0);
+    expect(adapter.unsupportedCapabilities).toMatchObject({ stop: expect.any(String) });
   });
 });
