@@ -114,7 +114,14 @@ describe('voice.applyProviderPreset', () => {
       changed: true,
     });
     const after = settings.getGlobalSettings();
-    expect(after.voice).toEqual({ ...saved, ...openai });
+    expect(after.voice).toEqual({
+      ...saved,
+      ...openai,
+      endpoint: openai.recorded.endpoint,
+      model: openai.recorded.model,
+      streamEndpoint: openai.live.endpoint,
+      streamProtocol: 'openai-realtime',
+    });
     expect(after.autoScroll).toBe(false);
     expect(published.map((value) => value.voice)).toEqual([after.voice]);
   });
