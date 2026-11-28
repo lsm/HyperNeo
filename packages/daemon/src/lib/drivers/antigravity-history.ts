@@ -32,7 +32,7 @@ type Message = {
   text: string;
 };
 
-function replayWindow(
+export function replayWindow(
   prefix: string,
   sessionId: string,
   around: string | undefined,

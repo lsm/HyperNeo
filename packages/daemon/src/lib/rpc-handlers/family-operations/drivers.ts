@@ -1115,7 +1115,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     after: number,
     cursor?: WorkTurnPage['nextCursor']
   ) => {
-    for (const adapter of [...adapters, ...copilot()]) {
+    const desktopHistory = existsSync(antigravityDesktopState) ? [antigravityDesktop] : [];
+    for (const adapter of [...adapters, ...copilot(), ...desktopHistory]) {
       const page = await adapter.readTurns?.(sessionId, around, before, after, cursor);
       if (page) return page;
     }

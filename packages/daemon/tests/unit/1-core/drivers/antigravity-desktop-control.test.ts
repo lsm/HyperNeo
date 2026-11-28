@@ -19,6 +19,7 @@ type Step = {
   type: string;
   status: string;
   userInput?: { userResponse: string; clientMessageId?: string };
+  plannerResponse?: { response: string; modifiedResponse?: string };
 };
 
 afterEach(async () => {
@@ -37,6 +38,11 @@ const error = (): Step => ({
 const reply = (status = 'CORTEX_STEP_STATUS_DONE'): Step => ({
   type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
   status,
+});
+
+const answer = (response: string, modifiedResponse?: string): Step => ({
+  ...reply(),
+  plannerResponse: { response, ...(modifiedResponse ? { modifiedResponse } : {}) },
 });
 
 async function app(
@@ -376,5 +382,97 @@ describe('createAntigravityDesktopDiscovery stop', () => {
     });
     expect(cancels(calls)).toHaveLength(0);
     expect(adapter.unsupportedCapabilities).toMatchObject({ stop: expect.any(String) });
+  });
+});
+
+describe('createAntigravityDesktopDiscovery readTurns', () => {
+  const tool = { type: 'CORTEX_STEP_TYPE_RUN_COMMAND', status: 'CORTEX_STEP_STATUS_DONE' };
+  const system = { type: 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE', status: 'CORTEX_STEP_STATUS_DONE' };
+
+  test('reads the saved user messages and replies in step order', async () => {
+    const { adapter, calls } = await app({
+      steps: [
+        system,
+        user('first'),
+        tool,
+        answer('draft', 'shown reply'),
+        user('second'),
+        error(),
+        answer('retried reply'),
+      ],
+    });
+    expect(await adapter.readTurns!(ID, undefined, 20, 0)).toEqual({
+      availability: 'complete',
+      turns: [
+        {
+          messageId: 'agd:1',
+          role: 'user',
+          at: 0,
+          text: 'first',
+          textOffset: 0,
+          textComplete: true,
+        },
+        {
+          messageId: 'agd:2',
+          role: 'assistant',
+          at: 0,
+          text: 'shown reply',
+          textOffset: 0,
+          textComplete: true,
+        },
+        {
+          messageId: 'agd:3',
+          role: 'user',
+          at: 0,
+          text: 'second',
+          textOffset: 0,
+          textComplete: true,
+        },
+        {
+          messageId: 'agd:4',
+          role: 'assistant',
+          at: 0,
+          text: 'retried reply',
+          textOffset: 0,
+          textComplete: true,
+        },
+      ],
+    });
+    expect(calls.find((call) => call.method === 'GetCascadeTrajectorySteps')?.token).toBe(TOKEN);
+  });
+
+  test('reads the window around a message and pages back to the start', async () => {
+    const { adapter } = await app({
+      steps: [user('one'), answer('two'), user('three'), answer('four')],
+    });
+    const page = await adapter.readTurns!(ID, 'agd:3', 1, 0);
+    expect(page?.turns.map((turn) => turn.text)).toEqual(['two', 'three']);
+    expect(page?.availability).toBe('incomplete');
+    const earlier = await adapter.readTurns!(ID, undefined, 20, 0, page?.nextCursor);
+    expect(earlier).toMatchObject({ availability: 'complete', turns: [{ text: 'one' }] });
+  });
+
+  test('leaves sessions it does not own to other readers', async () => {
+    const { adapter, calls } = await app();
+    expect(await adapter.readTurns!('other', undefined, 20, 0)).toBeNull();
+    expect(await adapter.readTurns!('../escape', undefined, 20, 0)).toBeNull();
+    const broken = createAntigravityDesktopDiscovery(
+      async () => {
+        throw new Error('unable to open database file');
+      },
+      'mini6',
+      { homeDir: tmpdir(), available: () => false }
+    );
+    expect(await broken.readTurns!(ID, undefined, 20, 0)).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  test('reports the reply unavailable while the app is closed', async () => {
+    const { adapter, directory, port } = await app();
+    rmSync(join(directory, `hub_${port}.json`));
+    expect(await adapter.readTurns!(ID, undefined, 20, 0)).toEqual({
+      turns: [],
+      availability: 'reply_unavailable',
+    });
   });
 });
