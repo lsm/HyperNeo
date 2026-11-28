@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { normalizeThinkingLevel } from '@hyperneo/shared';
-import { isOxapHarness, oxapHarness, OXAP_HARNESSES } from '@hyperneo/shared/types/oxap-harnesses';
+import {
+  isOxapHarness,
+  oxapHarness,
+  oxapCodexDefaultThinking,
+  oxapModelProvider,
+  oxapThinkingOptions,
+  oxapHarnessesForProvider,
+  type OxapHarnessId,
+} from '@hyperneo/shared/types/oxap-harnesses';
 import type {
   CreateSessionRequest,
   GitBranchesResponse,
   ModelInfo,
   Provider,
-  ProviderRecord,
   ThinkingLevel,
   WorkspaceHistoryEntry,
 } from '@hyperneo/shared';
@@ -20,6 +27,7 @@ import {
   addWorkspaceToHistory,
   addFolderToProject,
   listProviders,
+  type ListedProvider,
 } from '../lib/api-helpers.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { toast } from '../lib/toast.ts';
@@ -33,9 +41,16 @@ import {
 import { MobileMenuButton } from '../components/ui/MobileMenuButton.tsx';
 import { WorkspaceChips } from '../components/WorkspaceChips.tsx';
 import { ModelPicker } from '../components/ModelPicker.tsx';
+import { isCoarsePointer } from '../neo/useCoarsePointer.ts';
 import { findDefaultModel, useModelSwitcher } from '../hooks/useModelSwitcher.ts';
 
 type NewChatWorktreeMode = 'worktree' | 'direct';
+type NewChatHarness = 'sdk' | OxapHarnessId;
+
+const HARNESS_SETUP = 'Set up in Settings → Providers';
+const DEEPSEEK_SDK_SETUP = 'Claude Code needs DEEPSEEK_API_KEY for DeepSeek';
+const CHAT_ICON_CONTROL =
+  'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border sm:pointer-coarse:size-11';
 
 interface NewChatModelSelection {
   id: string;
@@ -60,6 +75,17 @@ const DEFAULT_NEW_CHAT_SELECTION: NewChatSelection = {
   thinkingLevel: null,
   sandbox: null,
 };
+
+function readProviderHarnessConfig(record: ListedProvider | undefined): {
+  harness?: unknown;
+  harnessSettings?: Record<string, string>;
+} {
+  try {
+    return JSON.parse(record?.configJson ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
 
 function loadNewChatSelection(): NewChatSelection {
   try {
@@ -131,7 +157,7 @@ export function SessionsPage() {
   const [initialSelection] = useState<NewChatSelection>(() => loadNewChatSelection());
   const { availableModels, loading: modelLoading, reload: reloadModels } = useModelSwitcher(null);
 
-  const [providers, setProviders] = useState<ProviderRecord[] | null>(null);
+  const [providers, setProviders] = useState<ListedProvider[] | null>(null);
   const [providersError, setProvidersError] = useState<string | null>(null);
   const [providersRetry, setProvidersRetry] = useState(0);
   const [history, setHistory] = useState<WorkspaceHistoryEntry[]>([]);
@@ -154,10 +180,9 @@ export function SessionsPage() {
   const [selectedThinking, setSelectedThinking] = useState<ThinkingLevel | null>(
     initialSelection.thinkingLevel
   );
+  const [harnessChoice, setHarnessChoice] = useState<{ provider: string; id: NewChatHarness }>();
   const [sandboxChoice, setSandboxChoice] = useState<boolean | null>(initialSelection.sandbox);
   const sandbox = sandboxChoice ?? globalSettings.value?.sandbox?.enabled ?? false;
-  const thinkingLevel =
-    selectedThinking ?? normalizeThinkingLevel(globalSettings.value?.thinkingLevel);
 
   const canCreate = connectionState.value === 'connected';
   const waitingForProjectGit = project !== null && gitLoading;
@@ -177,17 +202,54 @@ export function SessionsPage() {
     (selectedModel && selectedModelInfo
       ? selectedModelInfo.provider
       : globalSettings.value?.modelProvider) ?? activeModelInfo?.provider;
-  const mayUseOxap = Object.values(OXAP_HARNESSES).some((row) =>
-    (row.providers as readonly string[]).includes(providerId ?? '')
-  );
+  const eligibleHarnesses = oxapHarnessesForProvider(providerId ?? '');
+  const mayUseOxap = eligibleHarnesses.length > 0;
   const provider = providers?.find((record) => record.providerId === providerId);
-  let harness: unknown;
-  try {
-    harness = JSON.parse(provider?.configJson ?? '{}').harness;
-  } catch {}
+  const { harness: configuredHarness, harnessSettings } = readProviderHarnessConfig(provider);
+  const defaultHarness =
+    isOxapHarness(configuredHarness) && eligibleHarnesses.includes(configuredHarness)
+      ? configuredHarness
+      : 'sdk';
+  const harness =
+    harnessChoice?.provider === providerId && harnessChoice ? harnessChoice.id : defaultHarness;
   const engine = isOxapHarness(harness) ? oxapHarness(harness) : undefined;
-  const isOxap = engine?.providers.includes(providerId ?? '') ?? false;
-  const thinkingAllowed = !isOxap || Boolean(engine?.thinking);
+  const isOxap = engine !== undefined;
+  const ready = (id: OxapHarnessId) => provider?.readyHarnesses?.includes(id) === true;
+  const sdkUnavailable =
+    harness === 'sdk' &&
+    provider?.providerId === 'deepseek' &&
+    provider.available === false &&
+    !!oxapModelProvider(harnessSettings ?? {});
+  const harnessRefusal = sdkUnavailable
+    ? DEEPSEEK_SDK_SETUP
+    : isOxapHarness(harness) && !ready(harness)
+      ? HARNESS_SETUP
+      : undefined;
+  const readyProviders = providers
+    ?.filter((record) => {
+      const selected =
+        record.providerId === providerId ? harness : readProviderHarnessConfig(record).harness;
+      return isOxapHarness(selected) && record.readyHarnesses?.includes(selected);
+    })
+    .map((record) => record.providerId);
+  const harnessLabel = engine?.label ?? 'Claude Code';
+  const thinkingOptions = oxapThinkingOptions(harness, activeModelInfo);
+  const supportedThinking = thinkingOptions.some(({ value }) => value === selectedThinking)
+    ? selectedThinking
+    : null;
+  const thinkingLevel =
+    supportedThinking ??
+    (harness === 'oxap-codex'
+      ? (oxapCodexDefaultThinking(activeModelInfo) ?? 'off')
+      : normalizeThinkingLevel(globalSettings.value?.thinkingLevel));
+  const chooseHarness = (id: NewChatHarness) => {
+    if (providerId)
+      setHarnessChoice(id === defaultHarness ? undefined : { provider: providerId, id });
+  };
+
+  useEffect(() => {
+    setHarnessChoice(undefined);
+  }, [providerId]);
 
   useEffect(() => {
     if (connectionState.value !== 'connected') return;
@@ -197,7 +259,7 @@ export function SessionsPage() {
       const current = ++request;
       setProviders(null);
       setProvidersError(null);
-      void listProviders()
+      void listProviders({ forNewSession: true })
         .then(({ providers }) => {
           if (active && current === request) setProviders(providers);
         })
@@ -390,7 +452,7 @@ export function SessionsPage() {
 
   const handleSubmit = async () => {
     const content = text.trim();
-    if (!content || submitting || (mayUseOxap && providers === null)) return;
+    if (!content || submitting || harnessRefusal || (mayUseOxap && providers === null)) return;
     if (!canCreate) {
       toast.error('Not connected to server. Please wait...');
       return;
@@ -403,14 +465,13 @@ export function SessionsPage() {
     let createdSessionId: string | null = null;
     try {
       const req: CreateSessionRequest = {};
-      if (selectedModel && selectedModelInfo) {
-        req.config = {
-          model: selectedModelInfo.id,
-          provider: selectedModelInfo.provider as Provider,
-        };
+      if (harness !== defaultHarness) req.harness = harness;
+      if ((selectedModel && selectedModelInfo) || req.harness) {
+        req.config = { provider: providerId as Provider };
+        if (activeModelInfo) req.config.model = activeModelInfo.id;
       }
-      if (selectedThinking && thinkingAllowed) {
-        req.config = { ...req.config, thinkingLevel: selectedThinking };
+      if (supportedThinking) {
+        req.config = { ...req.config, thinkingLevel: supportedThinking };
       }
       if (!isOxap && sandboxChoice !== null) {
         req.config = { ...req.config, sandbox: { enabled: sandboxChoice } };
@@ -478,19 +539,42 @@ export function SessionsPage() {
               placeholder="Ask anything to start a new chat..."
               rows={3}
               disabled={submitting}
-              autoFocus
+              autoFocus={!isCoarsePointer()}
               class="w-full bg-transparent resize-none px-1.5 py-1 text-sm text-fg placeholder:text-fg-faint focus:outline-none disabled:opacity-60"
             />
             <div class="flex items-center justify-between gap-2 pt-1">
               <div class="flex min-w-0 items-center gap-2">
                 <ModelPicker
                   menuId="new-chat-preferences"
+                  align="trigger"
+                  newChatHarness={{
+                    label: harnessLabel,
+                    readyProviders,
+                    unavailableProvider: sdkUnavailable ? providerId : undefined,
+                    options:
+                      mayUseOxap && providers !== null
+                        ? [
+                            {
+                              label: 'Claude Code',
+                              selected: harness === 'sdk',
+                              onSelect: () => chooseHarness('sdk'),
+                            },
+                            ...eligibleHarnesses.map((id) => ({
+                              label: oxapHarness(id).label,
+                              selected: harness === id,
+                              unavailableReason: ready(id) ? undefined : HARNESS_SETUP,
+                              onSelect: () => chooseHarness(id),
+                            })),
+                          ]
+                        : [],
+                  }}
                   activeModelInfo={activeModelInfo}
                   activeModelLabel={activeModelLabel}
                   availableModels={availableModels}
                   loading={modelLoading}
                   thinkingLevel={thinkingLevel}
-                  showThinking={thinkingAllowed}
+                  thinkingOptions={thinkingOptions}
+                  showCodexUltraNote={harness === 'oxap-codex'}
                   onSelectThinking={setSelectedThinking}
                   onReload={() => void reloadModels()}
                   onSelectModel={(model) => {
@@ -508,13 +592,19 @@ export function SessionsPage() {
                     aria-pressed={sandbox}
                     onClick={() => setSandboxChoice(!sandbox)}
                     title={sandbox ? 'Sandbox on: commands run isolated' : 'Sandbox off'}
-                    class={`flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors ${
+                    class={`${CHAT_ICON_CONTROL} transition-colors ${
                       sandbox
                         ? 'border-success/40 bg-success/10 text-success'
                         : 'border-line text-fg-muted hover:text-fg'
                     }`}
                   >
-                    <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg
+                      aria-hidden="true"
+                      class="h-4 w-4"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                    >
                       <path
                         stroke-linecap="round"
                         stroke-linejoin="round"
@@ -522,7 +612,6 @@ export function SessionsPage() {
                         d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
                       />
                     </svg>
-                    Sandbox
                   </button>
                 )}
               </div>
@@ -535,11 +624,12 @@ export function SessionsPage() {
                   submitting ||
                   !canCreate ||
                   waitingForProjectGit ||
+                  !!harnessRefusal ||
                   (mayUseOxap && providers === null)
                 }
                 title="Start chat"
                 aria-label="Start chat"
-                class="flex items-center justify-center w-8 h-8 rounded-full bg-accent-hover text-accent-fg transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+                class="flex items-center justify-center w-8 h-8 shrink-0 rounded-full bg-accent-hover sm:pointer-coarse:size-11 text-accent-fg transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {submitting ? (
                   <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
@@ -571,6 +661,9 @@ export function SessionsPage() {
             </div>
           </div>
 
+          {harnessRefusal && providers !== null && (
+            <p class="mt-2 px-1 text-xs text-fg-muted">{harnessRefusal}</p>
+          )}
           {providersError && (
             <p role="alert" class="mt-2 px-1 text-sm text-danger">
               {providersError}{' '}

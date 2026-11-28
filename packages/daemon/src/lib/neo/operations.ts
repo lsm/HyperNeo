@@ -1,4 +1,5 @@
 import { WorkRefSchema } from '../drivers/types.ts';
+import type { StagedImages } from '../rpc-handlers/attachment-upload-route.ts';
 import { NEO_ANSWER_NOTE } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { createPeerOperations } from './peer-operations.ts';
@@ -46,6 +47,8 @@ import { readNeoProjectIdentities } from './project-merge.ts';
 import { createNeoProjectSavePipeline } from './project-save.ts';
 import { readWorkspaceIdentity } from '../drivers/code-identity.ts';
 import { createNeoConversationReadOperation } from './conversation-read-operation.ts';
+import { createMemoryOperations } from './memory-operations.ts';
+import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import { NeoConversationReader } from '../../storage/repositories/neo-conversation-reader.ts';
 import { createNeoPublicationReadOperation } from './publication-read-operation.ts';
 import {
@@ -54,6 +57,7 @@ import {
 } from './conversation-ask-read-operation.ts';
 import { createNeoDraftRecoveryOperation } from './draft-recovery-operation.ts';
 import { invokeOperation } from '../operations/invoke.ts';
+import { WorkAdaptersResultSchema } from '../drivers/work-operations.ts';
 import {
   NEO_SESSION_MUTES_MAX,
   NeoSessionNoticeGroupSchema,
@@ -123,7 +127,7 @@ const Project = z.object({
 const NEO_SESSION_MESSAGES_SHOWN = 30;
 const Failure = z.object({ ok: z.literal(false), reason: z.string() });
 const HistoryCursor = z.object({ updatedAt: z.number().finite(), id: z.string().min(1) });
-const NeoHumanQueueState = z.enum(['waiting', 'held', 'progress']);
+const NeoHumanQueueState = z.enum(['waiting', 'others', 'held', 'progress']);
 const SnapshotOk = z.object({
   ok: z.literal(true),
   sessionId: z.string().nullable(),
@@ -165,6 +169,9 @@ const SnapshotOk = z.object({
             owner: z
               .enum(['human', 'nobody', 'prerequisite', 'daemon', 'worker', 'pack', 'neo'])
               .nullable(),
+            step: z.enum(['working', 'waiting', 'paused', 'neo', 'you']).optional(),
+            waitingOn: z.enum(['review', 'earlier_step', 'queue', 'checking', 'hold']).optional(),
+            reason: z.string().optional(),
           }),
         ])
       ),
@@ -376,7 +383,8 @@ function createNeoProjectSaveOperation(service: NeoService) {
 export function createNeoOperations(
   service: NeoService,
   identity: NeoProjectIdentityPolicy,
-  readWorker: NeoTodoWorkerRead
+  readWorker: NeoTodoWorkerRead,
+  stagedImages?: StagedImages
 ) {
   const mutationGateway = gatewayFor(service.db.getDatabase());
   const messageStatuses: NeoMessageStatusPresenter = (items) =>
@@ -744,6 +752,21 @@ export function createNeoOperations(
     recompute: (todo, patch) => service.todoRunner.recompute(todo, patch),
     advance: () => service.todoRunner.advance(),
     refreshIdentity: (todoId) => service.todoRunner.refreshIdentity(todoId),
+    identity: async (adapter, daemon) => {
+      if (!daemon)
+        return service.workAdapters?.().find((candidate) => candidate.id === adapter)?.identity;
+      const outcome = await invokeOperation(
+        service.sessions.getOperationRegistry(),
+        'work.adapters',
+        { daemon },
+        { source: 'internal', role: 'neo' }
+      );
+      const catalog =
+        outcome.kind === 'completed' && WorkAdaptersResultSchema.safeParse(outcome.value);
+      return catalog && catalog.success && catalog.data.ok
+        ? catalog.data.value.find((candidate) => candidate.id === adapter)?.identity
+        : undefined;
+    },
     proceed: (todoId, message) => service.todoRunner.proceed(todoId, message),
     retry: (todoId, message) => service.todoRunner.retry(todoId, message),
     stop: (todo) => service.todoRunner.stop(todo),
@@ -773,13 +796,19 @@ export function createNeoOperations(
         service.notifyChanged();
         if (questionId) void service.deliverQuestionAnswers(questionId);
       },
-      service.todos
+      service.todos,
+      stagedImages,
+      () => service.installedPacks()
     ),
     createNeoReorganizeOperation(neoReorganizeRuntime(service, identity)),
     createNeoProjectListOperation(service.repo, hostname),
     service.publicationOperation,
     createNeoPublicationReadOperation(service.publications, (items) =>
       service.presentPublications(items)
+    ),
+    ...createMemoryOperations(
+      new NeoMemoryRepository(service.db.gateway, () => service.db.getEmbedder()),
+      (sessionId) => service.repo.getBindingBySession(sessionId)?.kind === 'neo'
     ),
     createNeoConversationReadOperation(
       service.repo,
@@ -802,7 +831,8 @@ export function createNeoOperations(
       service.todos,
       () => service.installedPacks(),
       () => service.db.getGlobalSettings().language,
-      () => service.refreshPackPreferences()
+      () => service.refreshPackPreferences(),
+      () => service.repo.defaultBinding()?.sessionId
     ),
     createNeoPreferenceOperation(service),
     createNeoFrontModelOperation(service),
@@ -831,6 +861,7 @@ export function createNeoOperations(
         artifact: createArtifactRefReader(() => service.db.getDatabase()),
         stop: (todo) => service.todoRunner.stop(todo),
         resolveTarget: todoControls.resolveTarget,
+        identity: todoControls.identity,
         advance: () => service.todoRunner.advance(),
         changed: () => service.notifyChanged(),
         project: (todos) => service.todoWorkers(todos),

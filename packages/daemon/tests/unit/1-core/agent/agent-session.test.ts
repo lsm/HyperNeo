@@ -8,6 +8,7 @@ import type {
   ContextInfo,
   McpServerConfig,
   MessageHub,
+  ModelInfo,
   Provider,
   RewindMode,
   SelectiveRewindResult,
@@ -5264,7 +5265,7 @@ describe('AgentSession', () => {
         instance: {},
       } as unknown as McpServerConfig;
       agentSession.mergeRuntimeMcpServers({ 'space-agent-tools': spaceAgent });
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(setMcpServers).toHaveBeenCalledTimes(1);
       expect(setMcpServers).toHaveBeenCalledWith({
@@ -5307,7 +5308,7 @@ describe('AgentSession', () => {
           expect(agentSession.getSessionData().config.mcpServers?.later).toBeUndefined();
           agentSession.replaceAllRuntimeMcpServers({ replacement });
           expect(agentSession.getSessionData().config.mcpServers).toEqual({ replacement });
-          await Promise.resolve();
+          await new Promise((resolve) => setTimeout(resolve, 0));
           expect(setMcpServers).toHaveBeenCalledTimes(4);
           expect(setMcpServers).toHaveBeenLastCalledWith({
             'hyperneo-operations': agentSession.getOperationMcpServer(),
@@ -6027,7 +6028,7 @@ describe('AgentSession', () => {
       );
     });
 
-    it('reconcileEffectiveMcpServers pushes the effective set to the live query, preserving runtime servers', () => {
+    it('reconcileEffectiveMcpServers pushes the effective set to the live query, preserving runtime servers', async () => {
       const runtimeServer: McpServerConfig = { command: 'runtime-cmd' };
       agentSession.session.config.mcpServers = { 'space-agent-tools': runtimeServer };
 
@@ -6037,6 +6038,7 @@ describe('AgentSession', () => {
       } as unknown as AgentSession['queryObject'];
 
       agentSession.reconcileEffectiveMcpServers();
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(setMcpServers).toHaveBeenCalledTimes(1);
       const pushed = setMcpServers.mock.calls[0][0] as Record<string, McpServerConfig>;
@@ -6591,6 +6593,81 @@ describe('AgentSession', () => {
           agentSession.driveDeliveryTurn(steerUuid, steerContent, null, false, () => true)
         ).rejects.toThrow('Session is archived');
       } finally {
+        db.close();
+      }
+    });
+
+    it('fails a pinned session whose provider is off instead of moving it', async () => {
+      const db = await createTestDb();
+      const registry = initializeProviders();
+      await waitForOptionalProviderRegistration(registry);
+      const glm = registry.get('glm')!;
+      const spies = [
+        ...registry
+          .getAll()
+          .map((provider) =>
+            spyOn(provider, 'isAvailable').mockImplementation(async () => provider === glm)
+          ),
+        spyOn(glm, 'getModels').mockImplementation(async () => [
+          { id: 'glm-5.3', alias: 'glm-5.3', name: 'glm-5.3' } as ModelInfo,
+        ]),
+      ];
+      try {
+        db.providers.createProvider({
+          providerId: 'custom:ai0',
+          displayName: 'AI0',
+          kind: 'custom_endpoint',
+          authType: 'api_key',
+          isEnabled: false,
+          isDefault: false,
+          sortOrder: 1,
+        });
+        const session = createTestSession(sessionId);
+        session.config = {
+          ...session.config,
+          provider: 'custom:ai0' as Session['config']['provider'],
+          model: 'Qwen3.5-9B-MTP',
+        };
+        await db.createSession(session);
+        db.getSDKMessageRepo().saveUserMessage(
+          sessionId,
+          {
+            type: 'user',
+            uuid: steerUuid,
+            message: { role: 'user', content: steerContent },
+          } as unknown as SDKMessage,
+          'enqueued'
+        );
+        const agentSession = new AgentSession(
+          db.getSession(sessionId) ?? session,
+          db,
+          { event: mock(async () => {}) } as unknown as MessageHub,
+          await createTestInternalEventBus(),
+          mock(async () => 'test-api-key'),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { autoReplayPendingMessages: false }
+        );
+        agentSession.queryPromise = new Promise<void>(() => {});
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await expect(
+            agentSession.driveDeliveryTurn(steerUuid, steerContent, null, false, () => true)
+          ).rejects.toThrow('This session uses Qwen3.5-9B-MTP on AI0, which is off.');
+        }
+        const errors = db
+          .getSDKMessageRepo()
+          .getSDKMessages(sessionId)
+          .messages.filter((message) => JSON.stringify(message).includes('which is off'));
+        expect(errors).toHaveLength(1);
+        expect(db.getSession(sessionId)?.config).toMatchObject({
+          provider: 'custom:ai0',
+          model: 'Qwen3.5-9B-MTP',
+        });
+      } finally {
+        for (const spy of spies) spy.mockRestore();
         db.close();
       }
     });

@@ -1,6 +1,5 @@
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { NeoStepRead } from '../../lib/neo/attention/sweep.ts';
-import { neoTodoWithoutFollowUp } from '../../lib/neo/todo-follow-up.ts';
 import { hasPendingTodoDecision } from '../../lib/neo/proposal.ts';
 import { neoTodoWaitReason } from '../../lib/neo/todo-start-gate.ts';
 import { neoTodoCovered } from '../../lib/neo/todo-state.ts';
@@ -12,14 +11,14 @@ import {
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import {
   markWorkUnusable,
+  readStartedIdentity,
   readStartedWork,
+  readCleanWorkerRecord,
   readTrustedWorkers,
-  readWorkCompaction,
+  readSameAskWorkers,
   recordWorkRelease,
   claimTodoWorker,
   unclaimTodoWorker,
-  type WorkCompactionFailure,
-  workStartedSessionWrites,
 } from './work-started-sessions-worker.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -111,13 +110,21 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     since: number
   ): Promise<ReturnType<NeoTodoSessionRepository['finishedWorkers']>>;
   read(
-    method: 'workerCompactionFacts',
-    ref: WorkRef
-  ): Promise<ReturnType<NeoTodoSessionRepository['workerCompactionFacts']>>;
+    method: 'reusesAskWorker',
+    todoId: string
+  ): Promise<ReturnType<NeoTodoSessionRepository['reusesAskWorker']>>;
   read(
     method: 'reuseFacts',
     todoId: string
   ): Promise<ReturnType<NeoTodoSessionRepository['reuseFacts']>>;
+  read(
+    method: 'startedIdentity',
+    ref: WorkRef
+  ): Promise<ReturnType<NeoTodoSessionRepository['startedIdentity']>>;
+  read(
+    method: 'cleanWorkerFacts',
+    todoId: string
+  ): Promise<ReturnType<NeoTodoSessionRepository['cleanWorkerFacts']>>;
   read(
     method: (typeof neoTodoSessionReads.methods)[number],
     key?: string | number | WorkRef | Record<string, string | null>
@@ -308,18 +315,21 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   queueFacts(trackerHolds: Record<string, string | null> = {}, open = this.openAskFacts()) {
     const { asks } = open;
-    const running = open.todos.flatMap((todo) =>
-      todo.state === 'doing'
-        ? [
-            {
-              group: asks.find((ask) => ask.id === todo.askId)?.projectId ?? null,
-              worker: neoWorkerKey(open.ref(todo.id)),
-              title: todo.title,
-              idle: open.idle(todo.id),
-            },
-          ]
-        : []
-    );
+    const running = open.todos.flatMap((todo) => {
+      if (todo.state !== 'doing') return [];
+      const target = open.target(todo.id);
+      const ref = open.ref(todo.id);
+      const live = open.nudge(todo.id)?.live;
+      return [
+        {
+          reservation: ref && (live === 'done' || live === 'stopped') ? todo.id : null,
+          group: asks.find((ask) => ask.id === todo.askId)?.projectId ?? null,
+          worker: neoWorkerKey(ref ?? (target?.verb === 'send' ? target.ref : null)),
+          title: todo.title,
+          idle: open.idle(todo.id),
+        },
+      ];
+    });
     const waiting = asks.flatMap((ask) => {
       const asked = open.cards(ask);
       const family = open.family(ask);
@@ -401,11 +411,12 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
           failedAt: failedAt(todo),
           worker: open.ref(todo.id)
             ? {
-                status: ['running', 'queued'].includes(nudge?.live ?? '')
-                  ? 'running'
-                  : open.idle(todo.id)
-                    ? 'idle'
-                    : 'unknown',
+                status:
+                  nudge?.live === 'running' || nudge?.live === 'queued'
+                    ? nudge.live
+                    : open.idle(todo.id)
+                      ? 'idle'
+                      : 'unknown',
                 since: Math.max(
                   nudge?.since ?? 0,
                   nudge?.liveSince ?? 0,
@@ -430,10 +441,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
             !neoTodoCovered(todo, cards)
         )
       ),
-      followUps: asks.flatMap(({ ask, family }) => {
-        const todo = neoTodoWithoutFollowUp(family.filter((item) => item.askId === ask.id));
-        return todo ? [{ ask, todo }] : [];
-      }),
+      followUpAsks: asks
+        .filter(({ ask, family }) =>
+          family.some((todo) => todo.askId === ask.id && todo.state === 'done')
+        )
+        .map(({ ask, family }) => ({ ask, family })),
       steps: asks.flatMap(({ ask, family, cards }) =>
         family
           .filter((todo) => todo.askId === ask.id && LIVE_TODO_STATES.includes(todo.state))
@@ -482,7 +494,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       this.recordNudge(todoId, { ...current, nudges });
   }
 
-  noteWorkerStatus(todoId: string, status: string, now: number): void {
+  noteWorkerStatus(todoId: string, ref: WorkRef, status: string, now: number): void {
+    if (neoWorkerKey(this.readRef(todoId)) !== neoWorkerKey(ref)) return;
     const prior = this.readNudge(todoId);
     if (prior?.live !== status)
       this.recordNudge(todoId, {
@@ -598,10 +611,21 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       )
     )
       return 'none';
+    const previous = this.get(todoId);
+    const checkout =
+      previous?.verb === 'start'
+        ? { preparationParameters: previous.preparationParameters ?? {}, sandbox: previous.sandbox }
+        : previous?.verb === 'send'
+          ? { preparationParameters: previous.preparationParameters, sandbox: previous.sandbox }
+          : {};
+    const identity =
+      previous?.verb === 'start' || previous?.verb === 'send'
+        ? { provider: previous.provider, model: previous.model, effort: previous.effort }
+        : {};
     this.db
       .prepare(`INSERT INTO neo_todo_sessions (todo_id, target) VALUES (?, ?)
         ON CONFLICT(todo_id) DO UPDATE SET target = excluded.target`)
-      .run(todoId, JSON.stringify({ verb: 'send', ref }));
+      .run(todoId, JSON.stringify({ verb: 'send', ref, ...checkout, ...identity }));
     if (todo.state === 'doing')
       store.updateTodo(todo, { state: 'todo', startedAt: null }, Date.now());
     if (todo.instruction) return 'instruction';
@@ -739,6 +763,19 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     ).map((row) => row.todoId);
   }
 
+  wasNamedByHuman(ref: WorkRef): boolean {
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
+        WHERE json_extract(t.named, '$.session') IS NOT NULL
+          AND COALESCE(json_extract(s.ref, '$.adapter'), json_extract(s.target, '$.ref.adapter')) = ?
+          AND COALESCE(json_extract(s.ref, '$.id'), json_extract(s.target, '$.ref.id')) = ?
+          AND COALESCE(json_extract(s.ref, '$.daemon'), json_extract(s.target, '$.ref.daemon')) IS ?
+        LIMIT 1`
+      )
+      .get(ref.adapter, ref.id, ref.daemon ?? null);
+  }
+
   finishedWorkers(since: number): {
     todoId: string;
     target: NeoDriverTarget;
@@ -863,24 +900,40 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return releaseReuseFacts(this.db, todoId);
   }
 
-  workerCompactionFacts(ref: WorkRef) {
-    const own = readStartedWork(this.db, null, undefined, ref)[0];
-    if (
-      !own ||
-      own.releasedAt !== null ||
-      this.liveTodo(own.claimedBy) ||
-      this.doingTodoOn(ref, null, LIVE_TODO_STATES)
-    )
-      return undefined;
-    return readWorkCompaction(this.db, ref);
+  startedIdentity(ref: WorkRef) {
+    return readStartedIdentity(this.db, ref);
   }
 
-  recordWorkerCompacted(ref: WorkRef, at: number): Promise<void> {
-    return gatewayFor(this.db).call(workStartedSessionWrites, 'recordCompacted', ref, at);
+  cleanWorkerFacts(todoId: string) {
+    const todo = new NeoAskTodoRepository(this.db).getTodo(todoId);
+    const target = this.get(todoId);
+    if (!todo || target?.verb !== 'send') return null;
+    const ref = target.ref;
+    const { record, role, sameAsk } = readCleanWorkerRecord(this.db, todoId, todo.askId, ref);
+    return {
+      record,
+      sameTodo: neoWorkerKey(this.readRef(todoId)) === neoWorkerKey(ref) || !!role,
+      named: !!todo.named?.session,
+      sameAsk: !!sameAsk,
+      otherTodo: !!this.doingTodoOn(ref, null, ['doing', 'blocked'], todoId),
+    };
   }
 
-  recordCompactionFailure(todoId: string, worker: WorkRef, failure: WorkCompactionFailure): void {
-    this.writeCoreFact(todoId, 'compaction_failure', { worker, ...failure });
+  recordWorkerReuse(todoId: string, value: unknown): void {
+    this.writeCoreFact(todoId, 'worker_reuse', value);
+  }
+
+  reusesAskWorker(todoId: string): boolean {
+    const todo = new NeoAskTodoRepository(this.db).getTodo(todoId);
+    const target = this.get(todoId);
+    if (!todo || todo.named?.session || target?.verb !== 'send' || this.readRef(todoId))
+      return false;
+    const { ref } = target;
+    return (
+      !ref.daemon &&
+      !this.doingTodoOn(ref, null, ['doing', 'blocked'], todoId) &&
+      readSameAskWorkers(this.db, todo.askId, todoId, ref.adapter).some(({ id }) => id === ref.id)
+    );
   }
 
   recordReleaseKept(todoId: string, kept: unknown): void {
@@ -923,9 +976,12 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'workerName',
     'syncedActivity',
     'syncedLive',
+    'wasNamedByHuman',
     'finishedWorkers',
     'reuseFacts',
-    'workerCompactionFacts',
+    'reusesAskWorker',
+    'cleanWorkerFacts',
+    'startedIdentity',
   ]
 );
 export const neoTodoSessionWrites = defineRepositoryOp(
@@ -950,8 +1006,8 @@ export const neoTodoSessionWrites = defineRepositoryOp(
     'claimWorker',
     'unclaimWorker',
     'recordReleased',
+    'recordWorkerReuse',
     'recordReleaseKept',
-    'recordCompactionFailure',
     'recordReleasePending',
   ]
 );

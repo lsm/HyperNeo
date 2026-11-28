@@ -33,11 +33,12 @@ import type {
   SessionType,
   SkillEnablementOverride,
   SystemPromptConfig,
+  ThinkingLevel,
 } from '@hyperneo/shared';
 import { generateUUID, DEFAULT_WORKER_FEATURES as WORKER_FEATURES } from '@hyperneo/shared';
 import type { McpSetServersResult } from '@hyperneo/shared/sdk';
 import type { SessionToolInventory } from '@hyperneo/shared/types/observed-tool-inventory';
-import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
+import { isOxapHarness, oxapCodexReasoning } from '@hyperneo/shared/types/oxap-harnesses';
 import { sdkFallbackProviders } from './session-engine.ts';
 import type { Database } from '../../storage/database.ts';
 import type { SDKTranscriptCheck } from '../sdk-session-file-manager.ts';
@@ -68,6 +69,7 @@ import {
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
 import { operationsCapabilityContribution } from '../operations/door-briefing.ts';
 import { createOperationMcpServer } from '../operations/mcp-server.ts';
+import { desktopReportTarget } from '../desktop/opt-in.ts';
 import {
   enabledOperationPacks,
   type OperationRegistry,
@@ -82,6 +84,8 @@ import {
 } from './network-outage-pause.ts';
 import { runRateLimitManualCancel } from './rate-limit-manual-cancel.ts';
 import { runRateLimitManualRetry } from './rate-limit-manual-retry.ts';
+import { getDataDir } from '../data-dir.ts';
+import type { DesktopTurn } from '../desktop/host-dispatch.ts';
 
 export const RECENTLY_EXITED_ROOT_PID_RETENTION_MS = 15 * 60 * 1000;
 
@@ -166,6 +170,7 @@ export interface AgentSessionInit {
 
 export interface AgentSessionRuntimeOptions {
   oxap?: import('./query-runner.ts').OxapQueryRuntime;
+  mcpOAuthProxy?: QueryOptionsBuilderContext['mcpOAuthProxy'];
   getGithubToken?(): Promise<string | null>;
   operationRegistryProvider?: () => OperationRegistry | undefined;
   callerScopeResolver?: CallerScopeResolver;
@@ -203,9 +208,11 @@ import {
   refreshModels,
 } from '../model-service.ts';
 import { getProviderService } from '../provider-service.ts';
+import { CustomEndpointProvider } from '../providers/custom-endpoint-provider.ts';
 import {
   getProviderRegistry,
   initializeProviders,
+  isBuiltInProviderId,
   waitForOptionalProviderRegistration,
 } from '../providers/factory.js';
 import {
@@ -229,6 +236,10 @@ import {
   type EventSubscriptionSetupContext,
 } from './event-subscription-setup.ts';
 import { sessionFallbackChain } from './fallback-recovery.ts';
+import {
+  canSwitchToDesktopModel,
+  liveDesktopModelSources,
+} from '../session/desktop-model-chain.ts';
 import { frontSessionId } from '../neo/front-mode.ts';
 import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import type { IdleOwnerScope } from './idle-waiter-admission-pipeline.ts';
@@ -379,34 +390,66 @@ export class AgentSession
     );
   }
 
+  private desktopTurn?: DesktopTurn;
+
   getOperationMcpServer(
-    inputOrigin?: () => { messageId: string } | null
+    inputOrigin?: () => { messageId: string } | null,
+    desktopTurn?: () => DesktopTurn | null
   ): ReturnType<typeof createOperationMcpServer> {
-    const descriptionRole = this.operationCallerIdentity().role;
+    const registration = this.getOperationMcpRegistration(inputOrigin, desktopTurn);
+    const descriptionRole = registration[3];
     const descriptionKey =
       descriptionRole === 'neo'
         ? JSON.stringify([descriptionRole, enabledOperationPacks(this.resolveOperationRegistry())])
         : descriptionRole;
-    if (!inputOrigin && this.operationMcpServer && this.operationMcpServerKey === descriptionKey)
+    const scoped = inputOrigin || desktopTurn;
+    if (!scoped && this.operationMcpServer && this.operationMcpServerKey === descriptionKey)
       return this.operationMcpServer;
-    const server = createOperationMcpServer(
-      () => this.resolveOperationRegistry(),
-      () => ({
-        ...this.operationCallerIdentity(),
-        consumedInputId: inputOrigin?.()?.messageId,
-      }),
-      this.recordOperationRefusal,
-      descriptionRole
-    );
-    if (!inputOrigin) {
+    const server = createOperationMcpServer(...registration);
+    if (!scoped) {
       this.operationMcpServer = server;
       this.operationMcpServerKey = descriptionKey;
     }
     return server;
   }
 
+  getOperationMcpRegistration(
+    inputOrigin?: () => { messageId: string } | null,
+    desktopTurn?: () => DesktopTurn | null
+  ): Parameters<typeof createOperationMcpServer> {
+    const desktop = this.session.config.toolProfile === 'desktop';
+    return [
+      () => this.resolveOperationRegistry(),
+      (operation) => {
+        const turn =
+          operation === 'desktop.call' && desktopTurn
+            ? this.isInterruptInProgress()
+              ? null
+              : desktopTurn()
+            : undefined;
+        if (turn) this.desktopTurn = turn;
+        return {
+          ...this.operationCallerIdentity(),
+          consumedInputId: inputOrigin?.()?.messageId,
+          desktopTurn: turn,
+        };
+      },
+      this.recordOperationRefusal,
+      desktop ? 'desktop' : this.operationCallerIdentity().role,
+      desktop ? () => desktopReportTarget(this.operationDatabase, this.session.id) : undefined,
+      () => {
+        const provider = getProviderRegistry().get(this.providerId());
+        return provider instanceof CustomEndpointProvider && provider.collapseDesktopObservations;
+      },
+    ];
+  }
+
+  private get operationDatabase() {
+    return this.db.getDatabase();
+  }
+
   private readonly recordOperationRefusal = (refusal: OperationRefusal) =>
-    gatewayFor(this.db.getDatabase()).run(recordOperationRefusal, {
+    gatewayFor(this.operationDatabase).run(recordOperationRefusal, {
       refusal,
       sessionId: this.session.id,
       at: Date.now(),
@@ -745,7 +788,14 @@ export class AgentSession
           { provider, model: info?.id ?? rawModel, alias: info?.alias }
         );
       },
+      desktopChain: () => this.desktopControlChain(),
       isEntryAvailable: async (entry) => {
+        if (this.desktopControlChain())
+          return canSwitchToDesktopModel(
+            entry,
+            this.settingsManager.getGlobalSettings().customEndpoints,
+            liveDesktopModelSources((id) => this.db.providers.getProviderByProviderId(id))
+          );
         try {
           const reg = getProviderRegistry();
           const p = reg.detectProviderForModel(entry.model, entry.provider);
@@ -1265,6 +1315,10 @@ export class AgentSession
     await this.lifecycleManager.ensureQueryStarted(signal);
   }
 
+  hasStaleAnthropicQuery(): boolean {
+    return this.queryRunner instanceof QueryRunner && this.queryRunner.hasStaleAnthropicQuery();
+  }
+
   async startQueryAndEnqueue(
     messageId: string,
     messageContent: string | MessageContent[],
@@ -1334,6 +1388,7 @@ export class AgentSession
   }): Promise<void> {
     this.interruptRequests += 1;
     this.interruptedAt = Date.now();
+    const desktopStop = this.desktopTurn?.cancel(getDataDir(), this.session.id);
     try {
       this.rateLimitWatchdog.cancel();
       this.networkPause.stop();
@@ -1349,6 +1404,8 @@ export class AgentSession
       }
 
       await this.interruptHandler.handleInterrupt(opts);
+      if ((await desktopStop) === false)
+        throw new Error('Desktop turn stop could not be confirmed');
     } finally {
       this.interruptRequests -= 1;
     }
@@ -1851,18 +1908,31 @@ export class AgentSession
     newModel: string,
     newProvider: string,
     nonInterrupting = false,
-    commit?: RuntimeSettingsCommit
+    commit?: RuntimeSettingsCommit,
+    thinkingLevel?: ThinkingLevel
   ): Promise<ModelSwitchResult> {
-    const result = await (commit
-      ? this.modelSwitchHandler.switchModel(newModel, newProvider, nonInterrupting, commit)
-      : nonInterrupting
-        ? this.modelSwitchHandler.switchModel(newModel, newProvider, true)
-        : this.modelSwitchHandler.switchModel(newModel, newProvider));
-    if (result.success) await this.rateLimitWatchdog.forgetModelLimits();
+    const args: [boolean?, RuntimeSettingsCommit?, boolean?, ThinkingLevel?] =
+      thinkingLevel !== undefined
+        ? [false, undefined, false, thinkingLevel]
+        : commit
+          ? [nonInterrupting, commit]
+          : nonInterrupting
+            ? [true]
+            : [];
+    const switchModel = () => this.modelSwitchHandler.switchModel(newModel, newProvider, ...args);
+    const effort = commit?.thinkingLevel ?? thinkingLevel;
+    const result =
+      effort === undefined
+        ? await switchModel()
+        : await this.commitThinkingLevel(effort, switchModel);
+    if (result.success) {
+      if (thinkingLevel !== undefined) await this.applyThinkingLevel();
+      await this.rateLimitWatchdog.forgetModelLimits();
+    }
     return result;
   }
 
-  private providerWaitAnnounced = false;
+  private providerNoticeShown: string | null = null;
   private modelSwitchBusy = false;
   private modelSwitchChain: Promise<unknown> = Promise.resolve();
 
@@ -1882,20 +1952,22 @@ export class AgentSession
   requestModelSwitch(
     model: string,
     provider: string,
-    stillWanted?: () => boolean
+    stillWanted?: () => boolean,
+    thinkingLevel?: ThinkingLevel
   ): Promise<{ success: boolean; model: string; error?: string; pending?: PendingModelSwitch }> {
     return this.queueModelSwitch(async () =>
       stillWanted && !stillWanted()
         ? { success: false, model: this.session.config.model, error: 'The switch was superseded' }
-        : this.runModelSwitchRequest(model, provider)
+        : this.runModelSwitchRequest(model, provider, thinkingLevel)
     );
   }
 
   private async runModelSwitchRequest(
     model: string,
-    provider: string
+    provider: string,
+    thinkingLevel?: ThinkingLevel
   ): Promise<{ success: boolean; model: string; error?: string; pending?: PendingModelSwitch }> {
-    const invalid = await this.modelSwitchHandler.invalidModel(model, provider);
+    const invalid = await this.modelSwitchHandler.invalidModel(model, provider, thinkingLevel);
     if (invalid) {
       await this.applyPendingModelSwitch();
       return { success: false, model: this.session.config.model, error: invalid };
@@ -1903,9 +1975,10 @@ export class AgentSession
     const live = await this.modelSwitchHandler.canSwitchLive(model, provider);
     if (modelSwitchTiming(this.stateManager.getState().status, live) === 'now') {
       await this.setPendingModelSwitch(undefined);
-      return this.handleModelSwitch(model, provider);
+      return this.handleModelSwitch(model, provider, false, undefined, thinkingLevel);
     }
-    const pending = { model, provider, requestedAt: Date.now() };
+    const pending: PendingModelSwitch = { model, provider, requestedAt: Date.now() };
+    if (thinkingLevel !== undefined) pending.thinkingLevel = thinkingLevel;
     await this.setPendingModelSwitch(pending);
     const applied =
       modelSwitchTiming(this.stateManager.getState().status) === 'now' &&
@@ -1928,7 +2001,8 @@ export class AgentSession
     const pending = this.session.metadata?.pendingModelSwitch;
     if (!pending || modelSwitchTiming(this.stateManager.getState().status) !== 'now') return false;
     await this.setPendingModelSwitch(undefined);
-    const result = await this.handleModelSwitch(pending.model, pending.provider);
+    const { model, provider, thinkingLevel } = pending;
+    const result = await this.handleModelSwitch(model, provider, false, undefined, thinkingLevel);
     if (!result.success && !result.reported) {
       const message = `The switch to ${pending.model} requested during the last turn failed: ${result.error ?? 'unknown error'}`;
       this.logger.warn(message);
@@ -1968,7 +2042,18 @@ export class AgentSession
     return this.sdkRuntimeConfig.setMaxThinkingTokens(tokens);
   }
 
+  commitThinkingLevel<T extends { success: boolean }>(
+    level: ThinkingLevel,
+    persist: () => Promise<T>
+  ): Promise<T> {
+    const reasoning = oxapCodexReasoning(level);
+    return this.session.config.harness === 'oxap-codex' && reasoning && this.oxap?.commitThinking
+      ? this.oxap.commitThinking(reasoning, persist)
+      : persist();
+  }
+
   async applyThinkingLevel(): Promise<void> {
+    if (isOxapHarness(this.session.config.harness)) return;
     const level = this.optionsBuilder.getEffectiveThinkingLevel();
     getProviderRegistry()
       .get(this.session.config.provider ?? '')
@@ -2049,6 +2134,13 @@ export class AgentSession
     this.syncRuntimeMcpServersToActiveQuery('detach', [name]);
   }
 
+  get mcpOAuthProxy() {
+    return this.runtimeOptions.mcpOAuthProxy;
+  }
+
+  private mcpReconcileRequested = 0;
+  private mcpReconcileApplied = 0;
+
   reconcileEffectiveMcpServers(): void {
     this.syncRuntimeMcpServersToActiveQuery('reconcile', []);
   }
@@ -2063,9 +2155,15 @@ export class AgentSession
     const setMcpServers = queryObject.setMcpServers?.bind(queryObject);
     if (!setMcpServers) return;
 
-    const effectiveMcpServers = this.optionsBuilder.getEffectiveMcpServers() ?? {};
-    void setMcpServers(effectiveMcpServers)
-      .then((result) => {
+    const requested = ++this.mcpReconcileRequested;
+    void this.optionsBuilder
+      .getEffectiveMcpServers()
+      .then(async (effective) => {
+        if (queryObject !== this.queryObject || requested < this.mcpReconcileApplied) return;
+        this.mcpReconcileApplied = requested;
+        const effectiveMcpServers = effective ?? {};
+        const result = await setMcpServers(effectiveMcpServers);
+        if (queryObject !== this.queryObject) return;
         this.logger.info(
           `mcp.attach.live ${JSON.stringify({
             event: 'mcp.attach.live',
@@ -2079,6 +2177,12 @@ export class AgentSession
           })}`
         );
         this.recordMcpAttachOutcomes(result);
+        if (action === 'reconcile')
+          this.messageHub.event(
+            'session.toolInventory.changed',
+            { sessionId: this.session.id },
+            { channel: `session:${this.session.id}` }
+          );
       })
       .catch((error) => {
         this.logger.warn(
@@ -3203,6 +3307,18 @@ export class AgentSession
     );
   }
 
+  desktopControlChain(): FallbackModelEntry[] | null {
+    const chain = this.session.metadata.desktopControlChain;
+    return chain?.length ? chain : null;
+  }
+
+  movesOverloadsAlongDesktopList(): boolean {
+    const { provider, model } = this.session.config;
+    return !!this.desktopControlChain()?.some(
+      (entry) => entry.provider === provider && entry.model === model
+    );
+  }
+
   isLimitRecoveryPending(): boolean {
     return this.rateLimitWatchdog.isRecoveryPending();
   }
@@ -3237,18 +3353,27 @@ export class AgentSession
     registry: ProviderRegistry,
     pinned: string | undefined
   ): Promise<DeliveryOutcome | null> {
+    const record = pinned ? this.db.providers.getProviderByProviderId(pinned) : null;
     const plan = await planSessionProvider(
       {
-        wanted: pinned ?? 'anthropic',
+        wanted: record?.displayName ?? pinned ?? 'anthropic',
+        wantedRemoved: !!pinned && !record && !isBuiltInProviderId(pinned),
         pinned: pinned !== undefined,
         model: this.session.config.model || 'sonnet',
         settings: this.db.getGlobalSettings(),
       },
       sdkFallbackProviders(registry.getAll(), (id) => this.db.providers.getProviderByProviderId(id))
     );
+    if (plan.kind === 'fail') {
+      if (this.providerNoticeShown !== plan.notice) {
+        this.providerNoticeShown = plan.notice;
+        await this.queryRunner.displayErrorAsAssistantMessage(plan.notice, { markAsError: true });
+      }
+      throw new MessageDeliveryTerminalTurnError(plan.notice, 'provider_off');
+    }
     if (plan.kind === 'wait') {
-      if (!this.providerWaitAnnounced) {
-        this.providerWaitAnnounced = true;
+      if (this.providerNoticeShown !== plan.notice) {
+        this.providerNoticeShown = plan.notice;
         await this.queryRunner.displayErrorAsAssistantMessage(plan.notice, { markAsError: false });
       }
       return {
@@ -3266,9 +3391,7 @@ export class AgentSession
       true
     );
     if (!moved.success) throw new MessageDeliveryTerminalTurnError(moved.error ?? plan.provider);
-    this.providerWaitAnnounced = false;
-    if (plan.notice)
-      await this.queryRunner.displayErrorAsAssistantMessage(plan.notice, { markAsError: false });
+    this.providerNoticeShown = null;
     return null;
   }
 
@@ -3351,7 +3474,7 @@ export class AgentSession
               const blocked = await this.applySessionProviderPlan(registry, pinned);
               if (blocked) return blocked;
             } else {
-              this.providerWaitAnnounced = false;
+              this.providerNoticeShown = null;
             }
           }
           if (this.isCleaningUp()) return { outcome: 'aborted' };
@@ -3394,7 +3517,7 @@ export class AgentSession
               return { outcome: 'blocked', retryAt: Date.now() + LOGIN_HOLD_PARK_MS };
           }
 
-          if (!this.messageQueue.isRunning()) {
+          if (!this.messageQueue.isRunning() || this.hasStaleAnthropicQuery()) {
             const startResult = await this.lifecycleManager.ensureQueryStarted(signal);
             if (startResult === 'blocked') {
               return {

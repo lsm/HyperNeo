@@ -1,3 +1,9 @@
+import { getAvailableModels } from '../model-service.ts';
+import { chooseLine } from './pack-selection.ts';
+import {
+  neoPlanCheckReads,
+  neoPlanCheckWrites,
+} from '../../storage/repositories/neo-plan-check-worker.ts';
 import { workerInputWrites } from '../../storage/repositories/worker-input-worker.ts';
 import { selectSendOrigin } from '../messaging/message-send.ts';
 import { frontSessionId, isPublicationSpeaker, frontModeNote } from './front-mode.ts';
@@ -108,13 +114,13 @@ import { WorkTurnRepository } from '../../storage/repositories/work-turn-reposit
 import { runLagPhase } from '../event-loop-activity.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { Logger } from '../logger.ts';
-import { renderAddress } from '../mailbox/address.ts';
+import { parseRemoteAddress, renderAddress } from '../mailbox/address.ts';
 import type { MailboxMessageContent } from '../mailbox/entry.ts';
 import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
 import { invokeOperation } from '../operations/invoke.ts';
 import { onHumanDevicesReset } from '../pairing/human-device-reset.ts';
 import type { SessionManager } from '../session/session-manager.ts';
-import { driverWorkCaller } from './driver-work.ts';
+import { driverWorkCaller, readDriverOutcome } from './driver-work.ts';
 import { WorkDeliveryInputRepository } from '../../storage/repositories/work-delivery-input-repository.ts';
 import { catchUpWorkerTurns, planTurnCatchUp, recordWorkerTurns } from './turn-recording.ts';
 import { neoFolderPath, neoUserFolder } from './folder.ts';
@@ -132,7 +138,7 @@ import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attentio
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
 import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
-import { neoTodoFollowUpRefusal } from './todo-follow-up.ts';
+import { neoAskPlanGap } from './todo-follow-up.ts';
 import { neoTodoCovered } from './todo-state.ts';
 import { neoPromptTools, planNeoSessionConfig } from './session-config.ts';
 import { changeSessionToolChoice } from '../tools/change-session-tool-choice.ts';
@@ -362,6 +368,10 @@ export class NeoService {
           selectSendOrigin({}, { source: 'internal', role: 'neo', sessionId: origin }),
           { source: 'internal', role: 'neo', sessionId: origin }
         ),
+      workerTemplate: (ref) =>
+        ref.adapter === 'hyperneo' && !ref.daemon
+          ? this.sessions.getSessionFromDB(ref.id)?.metadata.workerTemplate
+          : undefined,
       workerNames: () => this.workerNames ?? fallbackWorkerNames,
       workerCompact: (id) => this.workAdapters?.().find((adapter) => adapter.id === id),
       invoke: (caller, name, input) =>
@@ -894,11 +904,65 @@ export class NeoService {
     now: number
   ) => Promise<unknown>;
 
+  private async recordPlanCheck(
+    input: Parameters<SessionReportHandler>[0],
+    sender: string
+  ): Promise<void> {
+    if (input.check?.verdict !== 'pass') return;
+    const remote = parseRemoteAddress(sender);
+    const local = sessionWorkerRef(remote?.sessionId ?? sender, !!this.db.getSession(sender));
+    const ref = remote ? { ...local, daemon: remote.daemonId } : local;
+    const deliveries = await this.db.gateway.call(neoPlanCheckReads, 'deliveries', ref);
+    const delivery = deliveries.findLast(
+      ({ target, originSessionId }) =>
+        target.verb === 'start' &&
+        target.planStepIds &&
+        sessionSender(originSessionId) === input.sessionId
+    );
+    if (!delivery?.todoId || delivery.target.verb !== 'start') return;
+    const model = delivery.outcome && 'ref' in delivery.outcome && delivery.outcome.model;
+    const todo = this.todos.getCheckable(delivery.todoId);
+    const stepIds = input.check.stepIds;
+    const offered = delivery.target.planStepIds;
+    if (
+      !model ||
+      !todo ||
+      !offered ||
+      stepIds.length !== offered.length ||
+      new Set(stepIds).size !== offered.length ||
+      !offered.every((id) => stepIds.includes(id))
+    )
+      return;
+    const doer = await this.db.gateway.call(neoPlanCheckReads, 'doer', todo.id);
+    if (
+      !doer?.model ||
+      (doer.ref.adapter === ref.adapter && doer.ref.id === ref.id && doer.ref.daemon === ref.daemon)
+    )
+      return;
+    const alternatives = getAvailableModels('global')
+      .filter((line) => line.available && line.id !== doer.model)
+      .map(({ id, provider }) => ({ model: id, provider }));
+    const ranking = await chooseLine(this.packs(), 'plan-check', alternatives, {
+      projectId: this.todos.getAsk(todo.askId)?.projectId ?? undefined,
+    });
+    const anotherModelUsable = ranking.ranked.length > 0;
+    if (anotherModelUsable && model === doer.model) return;
+    const recorded = await this.db.gateway.call(neoPlanCheckWrites, 'record', todo.id, {
+      session: sender,
+      model,
+      anotherModelUsable,
+      stepIds,
+    });
+    if (recorded) this.notifyChanged();
+  }
+
   readonly handleWorkerQuestion = (superpipe({})('neo.workerQuestionReport') as PipelineAPI)
     .input(['input', 'origin', 'retry'])
     .pipe(
-      (input: Parameters<SessionReportHandler>[0], origin: string) => {
+      async (input: Parameters<SessionReportHandler>[0], origin: string) => {
         const sender = sessionSender(origin);
+        if (input.check && sender && this.repo.getBindingBySession(input.sessionId)?.kind === 'neo')
+          await this.recordPlanCheck(input, sender);
         if (
           !sender ||
           !['question', 'blocked'].includes(input.kind ?? '') ||
@@ -1317,24 +1381,41 @@ export class NeoService {
 
   async deliverRequestReply(job: Job): Promise<Record<string, unknown>> {
     const reply = job.payload as NeoRequestReply;
+    const remote = parseRemoteAddress(reply.to);
+    const ref = sessionWorkerRef(remote?.sessionId ?? reply.to, false);
+    const workRef =
+      ref.id &&
+      (ref.adapter === 'claude-code' || ref.adapter === 'claude-desktop') &&
+      (remote || !this.db.getSession(reply.to))
+        ? { ...ref, ...(remote ? { daemon: remote.daemonId } : {}) }
+        : null;
+    const idempotencyKey = reply.key ?? `neo-request-reply:${reply.todoId}`;
     const sent = await invokeOperation(
       this.sessions.getOperationRegistry(),
-      'message.send',
-      {
-        sessionId: reply.to,
-        idempotencyKey: reply.key ?? `neo-request-reply:${reply.todoId}`,
-        message: { type: 'user', message: { content: reply.text }, parent_tool_use_id: null },
-      },
+      workRef ? 'work.send' : 'message.send',
+      workRef
+        ? { ref: workRef, notice: true, message: reply.text, idempotencyKey }
+        : {
+            sessionId: reply.to,
+            idempotencyKey,
+            message: { type: 'user', message: { content: reply.text }, parent_tool_use_id: null },
+          },
       { source: 'internal', sessionId: reply.from ?? undefined, role: 'neo' }
     ).catch((error: unknown) => ({ kind: 'failed' as const, message: String(error) }));
     if (sent.kind === 'failed' && job.retryCount < job.maxRetries) throw new Error(sent.message);
-    const result =
-      sent.kind === 'failed'
-        ? {
-            kind: 'failed',
-            reason: `${sent.message} (gave up after ${job.retryCount + 1} attempts)`,
-          }
-        : (sent.value as { kind: string; reason?: string });
+    let result: { kind: string; reason?: string };
+    if (sent.kind === 'failed') {
+      result = {
+        kind: 'failed',
+        reason: `${sent.message} (gave up after ${job.retryCount + 1} attempts)`,
+      };
+    } else if (workRef) {
+      const work = readDriverOutcome({ verb: 'send', ref: workRef }, sent);
+      result =
+        'failure' in work ? { kind: 'rejected', reason: work.failure } : { kind: 'accepted' };
+    } else {
+      result = sent.value as z.infer<typeof SendMessageResultSchema>;
+    }
     const deferred = reply.deferred ?? 0;
     if (/^(rate_limited|duplicate):/.test(result.reason ?? '') && deferred < 10) {
       this.db.getJobQueueRepo().enqueue({
@@ -1352,7 +1433,7 @@ export class NeoService {
           subject: { type: 'request_reply', id: reply.todoId },
           since: job.createdAt,
           facts: {
-            text: `Your answer to request todo ${reply.todoId} did not reach session ${reply.to}: ${result.reason ?? result.kind}. Tell it yourself with message.send.`,
+            text: `Your answer to request todo ${reply.todoId} did not reach session ${reply.to}: ${result.reason ?? result.kind}. Tell it yourself with ${workRef ? 'work.send with notice: true' : 'message.send'}.`,
           },
         },
         Date.now()
@@ -1444,8 +1525,9 @@ export class NeoService {
       });
       const versions: Record<string, string> = {};
       for (const id of settleReady ?? []) {
-        const todos = this.todos.listTodos(id);
-        if (!neoTodoFollowUpRefusal(todos)) versions[id] = neoAskTodosVersion(todos);
+        const family = await this.todos.read('listFamilyTodos', id);
+        if (!(await neoAskPlanGap(id, family, this.installedPacks())))
+          versions[id] = neoAskTodosVersion(family);
       }
       const settleIds = Object.keys(versions);
       if (settleIds.length)
@@ -1552,7 +1634,12 @@ export class NeoService {
     );
   }
 
-  async sendToRef(ref: WorkRef, key: string, text: string, todoId?: string): Promise<boolean> {
+  async sendToRef(
+    ref: WorkRef,
+    key: string,
+    text: string,
+    todoId?: string
+  ): Promise<boolean | 'gone'> {
     const root = this.defaultSessionId();
     if (!root) return false;
     const sent = await invokeOperation(
@@ -1561,7 +1648,10 @@ export class NeoService {
       { ref, message: text, idempotencyKey: key, ...(todoId ? { todoId } : { notice: true }) },
       driverWorkCaller({ originSessionId: root })
     );
-    return sent.kind === 'completed' && (sent.value as { ok?: unknown } | null)?.ok === true;
+    if (sent.kind !== 'completed') return false;
+    const value = sent.value as { ok?: unknown; reason?: unknown } | null;
+    if (value?.ok === false && value.reason === 'not_found') return 'gone';
+    return value?.ok === true;
   }
 
   attend(event: Parameters<typeof this.attention>[0]) {

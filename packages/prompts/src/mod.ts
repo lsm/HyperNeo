@@ -35,6 +35,7 @@ import mdgithubRouterSystemPrompt from './github/router-system-prompt.md' with {
 import mdgithubSecuritySystemPrompt from './github/security-system-prompt.md' with { type: 'text' };
 import mdNeoSystemPackCheck from './neo/system/pack-check.md' with { type: 'text' };
 import mdNeoSystemHumanWork from './neo/system/human-work.md' with { type: 'text' };
+import mdNeoSystemMemory from './neo/system/memory.md' with { type: 'text' };
 import mdNeoSystemDriverHealth from './neo/system/driver-health.md' with { type: 'text' };
 import mdDriversWorkerProvenanceExactId from './drivers/worker-provenance-exact-id.md' with {
   type: 'text',
@@ -82,10 +83,14 @@ import mdneoPacksLifeAdminInstructions from './neo/packs/life-admin/instructions
 import mdneoPacksDelegationInstructions from './neo/packs/delegation/instructions.md' with {
   type: 'text',
 };
+import mdneoPacksVoiceInstructions from './neo/packs/voice/instructions.md' with { type: 'text' };
 import mdneoPacksComputerUseInstructions from './neo/packs/computer-use/instructions.md' with {
   type: 'text',
 };
 import mdneoPacksComputerUseWorker from './neo/packs/computer-use/worker.md' with { type: 'text' };
+import mdneoPacksComputerUseWorkerGuidance from './neo/packs/computer-use/worker-guidance.md' with {
+  type: 'text',
+};
 import mdneoWorkGoalRemaining from './neo/work/goal-remaining.md' with { type: 'text' };
 import mdneoWorkBlocker from './neo/work/blocker.md' with { type: 'text' };
 import mdneoWorkPreferenceChanged from './neo/work/preference-changed.md' with { type: 'text' };
@@ -181,11 +186,21 @@ import mddriversClaudeDesktopWakeRequest from './drivers/claude-desktop-wake-req
 import mddriversClaudeRcToggleRequest from './drivers/claude-rc-toggle-request.md' with {
   type: 'text',
 };
+import mddriversClaudeDesktopHelperBrief from './drivers/claude-desktop-helper-brief.md' with {
+  type: 'text',
+};
+import mddriversClaudeDesktopHelperArchiveRequest from './drivers/claude-desktop-helper-archive-request.md' with {
+  type: 'text',
+};
+import mddriversClaudeDesktopHelperUnarchiveRequest from './drivers/claude-desktop-helper-unarchive-request.md' with {
+  type: 'text',
+};
 import mdmailboxDeliveryFailed from './mailbox/delivery-failed.md' with { type: 'text' };
 import mdmessagingReplyProtocol from './messaging/reply-protocol.md' with { type: 'text' };
 import mdmessagingReplyToTarget from './messaging/reply-to-target.md' with { type: 'text' };
 import mdmessagingReplyToTask from './messaging/reply-to-task.md' with { type: 'text' };
 import mdspaceOperationsDoorListing from './space/operations-door-listing.md' with { type: 'text' };
+import mdToolWorkReconfigure from './neo/tools/work.reconfigure.md' with { type: 'text' };
 import mdToolWorkRename from './neo/tools/work.rename.md' with { type: 'text' };
 import mdToolWorkAdapters from './neo/tools/work.adapters.md' with { type: 'text' };
 import mdToolWorkStart from './neo/tools/work.start.md' with { type: 'text' };
@@ -279,6 +294,9 @@ import mdToolSpeechListen from './neo/tools/neo.speech.listen.md' with { type: '
 import mdToolSpeechPreview from './neo/tools/neo.speech.preview.md' with { type: 'text' };
 import mdToolSpeechSay from './neo/tools/neo.speech.say.md' with { type: 'text' };
 import mdToolVoiceTestSpeech from './neo/tools/voice.testSpeech.md' with { type: 'text' };
+import mdToolVoiceApplyProviderPreset from './neo/tools/voice.applyProviderPreset.md' with {
+  type: 'text',
+};
 import mdToolVoiceTestConnection from './neo/tools/voice.testConnection.md' with { type: 'text' };
 import mdToolVoiceTestLive from './neo/tools/voice.testLive.md' with { type: 'text' };
 import { buildPromptRegistry, fillPrompt } from './loader.ts';
@@ -386,6 +404,7 @@ const registry: Record<string, string> = {
   'neo/session-track.md': mdneoSessionTrack,
   'neo/system/pack-check.md': mdNeoSystemPackCheck,
   'neo/system/human-work.md': mdNeoSystemHumanWork,
+  'neo/system/memory.md': mdNeoSystemMemory,
   'neo/system/driver-health.md': mdNeoSystemDriverHealth,
   'drivers/worker-provenance-exact-id.md': mdDriversWorkerProvenanceExactId,
   'drivers/worker-provenance-team-field.md': mdDriversWorkerProvenanceTeamField,
@@ -410,8 +429,10 @@ const registry: Record<string, string> = {
   'neo/packs/coding/goal-pr-subscribe.md': mdneoPacksCodingGoalPrSubscribe,
   'neo/packs/life-admin/instructions.md': mdneoPacksLifeAdminInstructions,
   'neo/packs/delegation/instructions.md': mdneoPacksDelegationInstructions,
+  'neo/packs/voice/instructions.md': mdneoPacksVoiceInstructions,
   'neo/packs/computer-use/instructions.md': mdneoPacksComputerUseInstructions,
   'neo/packs/computer-use/worker.md': mdneoPacksComputerUseWorker,
+  'neo/packs/computer-use/worker-guidance.md': mdneoPacksComputerUseWorkerGuidance,
   'neo/work/goal-remaining.md': mdneoWorkGoalRemaining,
   'neo/work/files.md': mdneoWorkFiles,
   'neo/work/goal.md': mdneoWorkGoal,
@@ -467,6 +488,10 @@ const registry: Record<string, string> = {
   'drivers/claude-desktop-wake-brief.md': mddriversClaudeDesktopWakeBrief,
   'drivers/claude-desktop-wake-request.md': mddriversClaudeDesktopWakeRequest,
   'drivers/claude-rc-toggle-request.md': mddriversClaudeRcToggleRequest,
+  'drivers/claude-desktop-helper-brief.md': mddriversClaudeDesktopHelperBrief,
+  'drivers/claude-desktop-helper-archive-request.md': mddriversClaudeDesktopHelperArchiveRequest,
+  'drivers/claude-desktop-helper-unarchive-request.md':
+    mddriversClaudeDesktopHelperUnarchiveRequest,
   'mailbox/delivery-failed.md': mdmailboxDeliveryFailed,
   'messaging/reply-protocol.md': mdmessagingReplyProtocol,
   'messaging/reply-to-target.md': mdmessagingReplyToTarget,
@@ -531,8 +556,10 @@ export const {
   NEO_PACK_CODING_WORKTREE_BRIEF,
   NEO_PACK_LIFE_ADMIN_INSTRUCTIONS,
   NEO_PACK_DELEGATION_INSTRUCTIONS,
+  NEO_PACK_VOICE_INSTRUCTIONS,
   NEO_PACK_COMPUTER_USE_INSTRUCTIONS,
   NEO_PACK_COMPUTER_USE_WORKER,
+  NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
   NEO_SESSION_TRACK,
   NEO_GOAL_CYCLE,
   GOAL_SESSION_CYCLE,
@@ -541,6 +568,7 @@ export const {
   NEO_FOCUSED_DISCUSSION,
   NEO_PACK_CHECK,
   NEO_HUMAN_WORK,
+  NEO_MEMORY,
   NEO_DRIVER_HEALTH,
   WORKER_PROVENANCE_EXACT_ID,
   WORKER_PROVENANCE_TEAM_FIELD,
@@ -610,6 +638,9 @@ export const {
   CLAUDE_DESKTOP_WAKE_BRIEF,
   CLAUDE_DESKTOP_WAKE_REQUEST,
   CLAUDE_RC_TOGGLE_REQUEST,
+  CLAUDE_DESKTOP_HELPER_BRIEF,
+  CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,
+  CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
   MAILBOX_DELIVERY_FAILED,
   MESSAGING_REPLY_PROTOCOL,
   MESSAGING_REPLY_TO_TARGET,
@@ -671,6 +702,7 @@ export const NEO_PACK_SKILLS: Readonly<
 
 export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze(
   buildPromptRegistry({
+    'neo/tools/work.reconfigure.md': mdToolWorkReconfigure,
     'neo/tools/work.rename.md': mdToolWorkRename,
     'neo/tools/work.adapters.md': mdToolWorkAdapters,
     'neo/tools/work.start.md': mdToolWorkStart,
@@ -756,6 +788,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.speech.preview.md': mdToolSpeechPreview,
     'neo/tools/neo.speech.say.md': mdToolSpeechSay,
     'neo/tools/voice.testSpeech.md': mdToolVoiceTestSpeech,
+    'neo/tools/voice.applyProviderPreset.md': mdToolVoiceApplyProviderPreset,
     'neo/tools/voice.testConnection.md': mdToolVoiceTestConnection,
     'neo/tools/voice.testLive.md': mdToolVoiceTestLive,
   })

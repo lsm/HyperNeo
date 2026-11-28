@@ -23,6 +23,7 @@ describe('Interrupt RPC Handlers', () => {
 
     test('should successfully interrupt an existing session', async () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
+        config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
         workspacePath: '/test/interrupt',
       })) as { sessionId: string };
       daemon.trackSession(sessionId);

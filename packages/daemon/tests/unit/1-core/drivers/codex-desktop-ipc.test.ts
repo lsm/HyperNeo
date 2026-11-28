@@ -858,6 +858,7 @@ describe('withCodexDesktopIpc', () => {
                 daemonName: 'test',
                 isOpenTodo: (todoId: string) => todoId === 'open-todo',
                 acceptedTodo: () => true,
+                todoWorker: { on: () => true, runs: () => true, wait: async () => 'none' },
                 noticeReply: () => true,
                 remote: { list: () => [], invoke: async () => ({}) },
               })
@@ -904,9 +905,9 @@ describe('withCodexDesktopIpc', () => {
         value: {
           ok: true,
           value: {
-            delivered: true,
+            delivered: false,
             queuedSubmissionId: 'existing-queue',
-            receipt: { executionId: 'thread-1', inputId: 'existing-input' },
+            clientMessageId: 'existing-input',
           },
         },
       });
@@ -954,7 +955,11 @@ describe('withCodexDesktopIpc', () => {
           kind: 'completed',
           value: {
             ok: true,
-            value: { delivered: true, queuedSubmissionId: 'existing-queue' },
+            value: {
+              delivered: false,
+              queuedSubmissionId: 'existing-queue',
+              clientMessageId: 'existing-input',
+            },
           },
         });
         expect(calls).toEqual(['thread/loaded/list', 'thread/settings/update', 'thread/queue/add']);
@@ -1043,6 +1048,7 @@ describe('withCodexDesktopIpc', () => {
             daemonName: 'test',
             isOpenTodo: () => true,
             acceptedTodo: () => true,
+            todoWorker: { on: () => true, runs: () => true, wait: async () => 'none' },
             noticeReply: () => true,
             remote: { list: () => [], invoke: async () => ({}) },
           })
@@ -1157,6 +1163,7 @@ describe('withCodexDesktopIpc', () => {
             daemonName: 'test',
             isOpenTodo: () => true,
             acceptedTodo: () => true,
+            todoWorker: { on: () => true, runs: () => true, wait: async () => 'none' },
             noticeReply: () => true,
             remote: { list: () => [], invoke: async () => ({}) },
           })
@@ -1413,6 +1420,7 @@ describe('withCodexDesktopIpc', () => {
           daemonName: 'test',
           isOpenTodo: (todoId) => todoId === 'open-todo',
           acceptedTodo: () => true,
+          todoWorker: { on: () => true, runs: () => true, wait: async () => 'none' },
           noticeReply: () => true,
           remote: { list: () => [], invoke: async () => ({}) },
         })
@@ -1434,7 +1442,7 @@ describe('withCodexDesktopIpc', () => {
         value: { ok: true, value: { delivered: true, steeredIntoTurnId: 'desktop-turn' } },
       });
       expect(f.seen.at(-1)?.params?.restoreMessage).toMatchObject({
-        text: 'use the parser\n\nMessage Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings. Use: hyperneo send neo --kind <kind> "<text>" (not SendMessage). Choose kind done, blocked, question or failed; use done for a PR milestone. Keep working after you send.\n[HyperNeo agent input]',
+        text: 'use the parser\n\nMessage Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings. Use: hyperneo send neo --from codex-desktop:thread-1 --kind <kind> "<text>" (not SendMessage). Choose kind done, blocked, question or failed; use done for a PR milestone. Keep working after you send.\n[HyperNeo agent input]',
       });
     });
 
@@ -1506,8 +1514,12 @@ describe('withCodexDesktopIpc', () => {
                 ok: false,
                 reason: 'not_delivered',
                 detail: expect.stringContaining('start unavailable'),
+                clientMessageId: 'input-1',
               }
-            : { ok: true, value: { delivered: true, startedTurnId: 'new-turn' } },
+            : {
+                ok: true,
+                value: { delivered: true, startedTurnId: 'new-turn', clientMessageId: 'input-1' },
+              },
         });
         expect(f.seen.at(-1)).toMatchObject({
           method: 'thread-follower-start-turn',

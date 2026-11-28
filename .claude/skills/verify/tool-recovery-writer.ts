@@ -39,7 +39,7 @@ try {
     pending.set(id,{done: value=>{clearTimeout(timer);done(value);},fail:error=>{clearTimeout(timer);fail(error);}});
     socket!.send(JSON.stringify({id,type:'REQ',sessionId:'global',method,data,timestamp:new Date().toISOString(),version:'1.0.0'}));
   });
-  const { sessionId } = await rpc('session.create', { workspacePath: run, config: { queryMode: 'manual' } }) as { sessionId: string };
+  const { sessionId } = await rpc('session.create', { workspacePath: run, config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } }) as { sessionId: string };
   await app.spaceRuntimeService.ready();
   probe = spawn(process.execPath, ['-e', `const ws=new WebSocket(${JSON.stringify(url)});let stop=false,id=0,at=0;const samples=[];const send=()=>{if(stop){console.log(JSON.stringify({samples}));ws.close();return;}at=performance.now();ws.send(JSON.stringify({id:String(++id),type:'REQ',method:'system.health',data:{},sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));};ws.onopen=()=>{console.log('READY');send();};ws.onmessage=e=>{const r=JSON.parse(e.data);if((r.requestId??r.id)!==String(id))return;if(r.error)throw new Error(JSON.stringify(r.error));samples.push(performance.now()-at);setTimeout(send,10);};process.stdin.on('data',()=>{stop=true;});setTimeout(()=>process.exit(2),20000).unref();`], { env:process.env, stdio:['pipe','pipe','pipe'] });
   let output='', errors='';

@@ -17,7 +17,7 @@ for name in alpha beta delta-only hidden archived shared-a shared-b stale-a stal
 done
 printf 'synthetic file\n' > "$RUN/projects/alpha/retained.txt"
 printf 'synthetic file\n' > "$RUN/projects/shared-a/retained.txt"
-bun .claude/skills/verify/rpc.ts rpc:session.create "{\"title\":\"Retained chat\",\"workspacePath\":\"$RUN/projects/beta\",\"config\":{\"queryMode\":\"manual\"}}" > /dev/null
+bun .claude/skills/verify/rpc.ts rpc:session.create "{\"title\":\"Retained chat\",\"workspacePath\":\"$RUN/projects/beta\",\"config\":{\"provider\":\"anthropic\",\"model\":\"sonnet\",\"thinkingLevel\":\"off\",\"queryMode\":\"manual\"}}" > /dev/null
 python3 - "$RUN/data/daemon.db" "$RUN/projects/alpha" "$RUN/projects/beta" "$RUN/projects/delta-only" "$RUN/projects/hidden" "$RUN/projects/archived" <<'SEED'
 import json,os,sqlite3,sys,socket
 c=sqlite3.connect(sys.argv[1])

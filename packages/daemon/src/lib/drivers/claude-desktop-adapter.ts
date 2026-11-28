@@ -28,7 +28,7 @@ import {
   fillPrompt,
 } from '@hyperneo/prompts';
 import { open, readdir, readFile, stat } from 'node:fs/promises';
-import { readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -47,6 +47,7 @@ import type {
   WorkCallContext,
   WorkDelivery,
   WorkArchived,
+  WorkUnarchived,
   WorkDetail,
   WorkStarted,
   WorkExchangeEntry,
@@ -160,6 +161,8 @@ export interface ClaudeDesktopAdapterDeps {
   now: () => number;
   searchChats?: (text: string) => Promise<readonly WorkChatMatch[]>;
   permissionMode?: () => string;
+  archiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
+  unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
 }
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
@@ -514,6 +517,8 @@ export interface ClaudeTranscriptState extends ClaudeRuntimeIdentity {
 export interface ClaudeTranscriptEntry {
   uuid?: unknown;
   type?: unknown;
+  sessionId?: unknown;
+  permissionMode?: unknown;
   isSidechain?: unknown;
   isCompactSummary?: unknown;
   timestamp?: unknown;
@@ -1164,6 +1169,23 @@ async function readCurrentDesktopReceiver(
   );
 }
 
+async function readClaudeTranscriptMode(path: string | null, sessionId: string) {
+  if (!path) return null;
+  const tail = await readTailLines(path, TRANSCRIPT_TAIL_BYTES).catch(() => null);
+  const turn = tail?.lines
+    .map(parseClaudeEntry)
+    .findLast(
+      (entry) =>
+        entry?.type === 'user' &&
+        entry.sessionId === sessionId &&
+        !entry.isSidechain &&
+        !entry.isCompactSummary &&
+        !entry.isMeta
+    );
+  const mode = turn?.permissionMode;
+  return typeof mode === 'string' && 'value' in claudeReceiverClass(mode) ? mode : null;
+}
+
 async function sendOwnedClaudeMessage(
   record: ClaudeDesktopRecord & { cliSessionId: string },
   liveSessions: readonly ClaudeLiveSession[],
@@ -1223,11 +1245,12 @@ async function sendOwnedClaudeMessage(
     );
   const receiverMode =
     (desktop
-      ? await readClaudeReceiverMode(
+      ? ((await readClaudeTranscriptMode(path, record.cliSessionId)) ??
+        (await readClaudeReceiverMode(
           record.cliSessionId,
           deps.liveSessions,
           deps.listProcesses ?? listProcesses
-        )
+        )))
       : null) ??
     current.permissionMode ??
     'default';
@@ -1462,19 +1485,6 @@ const runClaudeDesktopMods = (superpipe({})('claude-desktop-mods-work') as Pipel
   deps: ClaudeDesktopAdapterDeps,
   cache: ClaudeRecordCache
 ) => Promise<Result<WorkDelivery | WorkWithdrawal | { stopped: boolean }>>;
-
-function admitClaudeStartConfiguration(request: StartRequest): Gate<StartRequest> {
-  const field =
-    request.model !== undefined ? 'model' : request.effort !== undefined ? 'effort' : null;
-  return field
-    ? {
-        reason: reject(
-          field === 'model' ? 'unsupported_model' : 'unsupported_effort',
-          `Claude desktop cannot confirm the requested ${field}. Choose an adapter that supports it.`
-        ),
-      }
-    : { value: request };
-}
 
 export function selectClaudeStartFolder(
   request: StartRequest,
@@ -1765,8 +1775,7 @@ export async function startClaudeSession(
 
 const runClaudeDesktopStart = (superpipe({})('claude-desktop-start-work') as PipelineAPI)
   .input(['request', 'deps', 'cache', 'context'])
-  .pipe(admitClaudeStartConfiguration, 'request', 'result:outcome')
-  .pipe(selectClaudeStartFolder, ['outcome', 'deps'], 'result:outcome')
+  .pipe(selectClaudeStartFolder, ['request', 'deps'], 'result:outcome')
   .pipe(startClaudeSession, ['outcome', 'request', 'deps', 'cache'], 'outcome')
   .endAsync('outcome') as (
   request: StartRequest,
@@ -1783,6 +1792,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
   };
   return {
     id: 'claude-desktop',
+    identity: { fixedProvider: 'anthropic', configurable: false },
     readInput: async (id, marker) => {
       const record = (await loadClaudeDesktopRecords(deps, cache)).find(
         (row) => row.sessionId === id
@@ -1800,6 +1810,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
       'status',
       'turns',
       'archive',
+      'unarchive',
       ...(deps.mods ? (['queue', 'stop', 'withdraw'] as const) : []),
     ],
     ...(deps.mods
@@ -1865,7 +1876,27 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         : reject('not_found', `No transcript for Claude Desktop session ${ref.id}.`);
     },
     archive: (ref, admit) => archiveClaudeSession(ref, admit, deps),
+    unarchive: (ref) => unarchiveClaudeSession(ref, deps),
   };
+}
+
+async function unarchiveClaudeSession(
+  ref: WorkRef,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<Result<WorkUnarchived>> {
+  const records: ClaudeRecordCache = new Map();
+  await readClaudeDesktopRecords(deps.sessionsDir, records);
+  const matches = [...records.values()].flatMap((entry) =>
+    entry.records.filter((record) => record.sessionId === ref.id)
+  );
+  if (matches.length !== 1)
+    return reject('not_found', 'Expected exactly one Claude session record.');
+  const [record] = matches;
+  if (!record.isArchived) return { ok: true, value: { unarchived: false } };
+  if (!deps.unarchiveInApp)
+    return reject('unsupported', 'Unarchiving in Claude Desktop needs the neo-helper session.');
+  const restored = await deps.unarchiveInApp({ sessionId: record.sessionId, title: record.title });
+  return restored.ok ? { ok: true, value: { unarchived: true } } : restored;
 }
 
 async function archiveClaudeSession(
@@ -1880,9 +1911,7 @@ async function archiveClaudeSession(
   );
   if (paths.length !== 1) return reject('not_found', 'Expected exactly one Claude session record.');
   const live = await deps.liveSessions();
-  const path = paths[0][0];
-  const original = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-  const record = ClaudeDesktopRecordSchema.parse(original);
+  const record = ClaudeDesktopRecordSchema.parse(JSON.parse(readFileSync(paths[0][0], 'utf8')));
   if (record.sessionId !== ref.id) return reject('not_found', 'The Claude session changed.');
   if (
     record.cliSessionId &&
@@ -1906,20 +1935,14 @@ async function archiveClaudeSession(
             : [join(getDataDir(), 'claude-worktrees')]
         )
       : Promise.resolve(undefined);
-  if (record.isArchived) {
+  if (record.isArchived && record.archiveSetAtMs) {
     const worktree = await cleanup();
     return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
   }
-  const temporary = `${path}.${crypto.randomUUID()}.tmp`;
-  try {
-    writeFileSync(temporary, JSON.stringify({ ...original, isArchived: true }), {
-      flag: 'wx',
-      mode: 0o600,
-    });
-    renameSync(temporary, path);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
+  if (!deps.archiveInApp)
+    return reject('unsupported', 'Archiving in Claude Desktop needs the neo-helper session.');
+  const archived = await deps.archiveInApp({ sessionId: record.sessionId, title: record.title });
+  if (!archived.ok) return archived;
   const worktree = await cleanup();
   return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
 }

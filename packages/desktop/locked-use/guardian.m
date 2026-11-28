@@ -12,6 +12,8 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include "cover-view.h"
+#include "cover-wallpaper.h"
 
 static NSString *const OwnerRequirement =
     @"anchor apple generic and identifier \"io.hyperneo.app\" and certificate leaf[subject.OU] = \"P5R65T296V\"";
@@ -19,6 +21,12 @@ static NSString *const OwnerRequirement =
 static BOOL screenLocked(void) {
     NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
     return [session[@"CGSSessionScreenIsLocked"] boolValue];
+}
+
+static void lockScreen(void) {
+    void *login = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY);
+    void (*lock)(void) = login ? (void (*)(void))dlsym(login, "SACLockScreenImmediate") : NULL;
+    if (lock) lock();
 }
 
 static BOOL pluginInstalled(void) {
@@ -142,54 +150,80 @@ static void clickPrompt(CGPoint point) {
 
 @interface Guardian : NSObject
 @property(nonatomic) NSMutableArray<NSWindow *> *covers;
-@property(nonatomic) BOOL armed, unlocked, ending;
+@property(nonatomic) BOOL armed, allowAnswered, unlocked, ending;
 @property BOOL ownerInput;
 @property(nonatomic) BOOL axTrusted, pluginRequestSeen;
 @property(nonatomic) int listener;
 @property(nonatomic) dispatch_source_t listening;
 @property(nonatomic, copy) NSString *socketPath;
-@property(nonatomic) NSDate *started;
+@property(nonatomic) pid_t ownerPID;
 @property(nonatomic) NSMutableString *unlockTrace;
 @end
 
 @implementation Guardian
 
+- (void)loadWallpaperForScreen:(NSScreen *)screen window:(NSWindow *)window {
+    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 2;
+    NSURL *url = [NSWorkspace.sharedWorkspace desktopImageURLForScreen:screen];
+    if (!url) return;
+    CGSize pixels = [screen convertRectToBacking:screen.frame].size;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (NSProcessInfo.processInfo.systemUptime >= deadline) return;
+        CGImageRef image;
+        @autoreleasepool {
+            image = decodeWallpaper(url, pixels);
+        }
+        if (!image) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.ending && [self.covers containsObject:window]
+                && NSProcessInfo.processInfo.systemUptime < deadline) {
+                CoverView *view = (CoverView *)window.contentView;
+                view.wallpaper = [[NSImage alloc] initWithCGImage:image size:NSZeroSize];
+                view.needsDisplay = YES;
+            }
+            CGImageRelease(image);
+        });
+    });
+}
+
 - (void)cover {
-    for (NSWindow *window in self.covers) [window orderOut:nil];
-    self.covers = [NSMutableArray array];
-    for (NSScreen *screen in NSScreen.screens) {
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:screen.frame styleMask:NSWindowStyleMaskBorderless
+    NSArray<NSScreen *> *screens = NSScreen.screens;
+    if (!screens.count) return [self end:@"cover_mismatch"];
+    NSArray<NSWindow *> *previous = self.covers ?: @[];
+    self.covers = [NSMutableArray arrayWithArray:previous];
+    for (NSScreen *screen in screens) {
+        NSRect content = screen.frame;
+        // The initializer adds the supplied screen's origin.
+        content.origin = NSZeroPoint;
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:content styleMask:NSWindowStyleMaskBorderless
                                                          backing:NSBackingStoreBuffered defer:NO screen:screen];
+        if (!window) return [self end:@"cover_mismatch"];
         window.releasedWhenClosed = NO;
-        window.backgroundColor = [NSColor colorWithRed:0.04 green:0.11 blue:0.26 alpha:0.999];
-        window.opaque = NO;
+        window.backgroundColor = coverBlue();
+        window.opaque = YES;
         window.level = CGShieldingWindowLevel() + 1;
         window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary
             | NSWindowCollectionBehaviorFullScreenAuxiliary;
         window.ignoresMouseEvents = YES;
         window.canHide = NO;
         window.sharingType = NSWindowSharingNone;
-        NSTextField *title = [NSTextField labelWithString:@"HyperNeo is using this Mac"];
-        title.font = [NSFont systemFontOfSize:44 weight:NSFontWeightBold];
-        title.textColor = NSColor.whiteColor;
-        NSTextField *since = [NSTextField labelWithString:[NSString stringWithFormat:@"Working since %@",
-            [NSDateFormatter localizedStringFromDate:self.started dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterShortStyle]]];
-        since.font = [NSFont systemFontOfSize:20 weight:NSFontWeightMedium];
-        since.textColor = [NSColor colorWithRed:0.55 green:0.78 blue:1 alpha:1];
-        NSTextField *hint = [NSTextField labelWithString:@"To stop, touch the keyboard, mouse or trackpad. The Mac locks again right away."];
-        hint.font = [NSFont systemFontOfSize:20];
-        hint.textColor = [NSColor colorWithWhite:0.85 alpha:1];
-        NSStackView *stack = [NSStackView stackViewWithViews:@[ title, since, hint ]];
-        stack.orientation = NSUserInterfaceLayoutOrientationVertical;
-        stack.spacing = 18;
-        stack.translatesAutoresizingMaskIntoConstraints = NO;
-        [window.contentView addSubview:stack];
-        [stack.centerXAnchor constraintEqualToAnchor:window.contentView.centerXAnchor].active = YES;
-        [stack.centerYAnchor constraintEqualToAnchor:window.contentView.centerYAnchor].active = YES;
-        [window orderFrontRegardless];
+        CoverView *view = [[CoverView alloc] initWithFrame:content];
+        window.contentView = view;
         [self.covers addObject:window];
+        [window orderFrontRegardless];
+        if (!NSEqualRects(window.frame, screen.frame)) return [self end:@"cover_mismatch"];
     }
+    for (NSWindow *window in previous) [window orderOut:nil];
+    [self.covers removeObjectsInRange:NSMakeRange(0, previous.count)];
     say([NSString stringWithFormat:@"covered %lu", (unsigned long)self.covers.count]);
+    NSImage *icon = self.ownerPID ? [NSRunningApplication runningApplicationWithProcessIdentifier:self.ownerPID].icon : nil;
+    for (NSUInteger index = 0; index < screens.count; index++) {
+        NSWindow *window = self.covers[index];
+        CoverView *view = (CoverView *)window.contentView;
+        view.icon = icon;
+        view.needsDisplay = YES;
+        [self loadWallpaperForScreen:screens[index] window:window];
+    }
 }
 
 - (BOOL)listen {
@@ -207,10 +241,12 @@ static void clickPrompt(CGPoint point) {
         char request = 0;
         struct timeval deadline = {.tv_sec = 1};
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &deadline, sizeof deadline);
-        BOOL grant = read(client, &request, 1) == 1 && request == '?' && self.armed && !self.ending;
-        if (request == '?') self.pluginRequestSeen = YES;
+        BOOL requested = read(client, &request, 1) == 1 && request == '?';
+        BOOL grant = requested && self.armed && !self.ending && !self.allowAnswered && !self.ownerInput;
+        if (requested) self.pluginRequestSeen = YES;
         self.armed = NO;
-        (void)write(client, grant ? "1" : "0", 1);
+        if (grant) self.allowAnswered = YES;
+        if (write(client, grant ? "1" : "0", 1) == 1 && grant) say(@"allow_answered");
         close(client);
     });
     dispatch_resume(source);
@@ -255,7 +291,7 @@ static void clickPrompt(CGPoint point) {
             CFRelease(app);
             return [self end:@"unlock_failed"];
         }
-        if (tries % 10 != 1) return;
+        if (self.allowAnswered || tries % 10 != 1) return;
         [trace appendFormat:@" try=%d field=[", tries];
         AXUIElementRef field = find(app, @"UserPasswordTextField", 0, trace);
         [trace appendFormat:@"] field_found=%d", field != NULL];
@@ -269,7 +305,7 @@ static void clickPrompt(CGPoint point) {
         if (field) {
             AXError setError = AXUIElementSetAttributeValue(field, kAXValueAttribute, CFSTR("hyperneo-locked-use"));
             [trace appendFormat:@" set=%d", setError];
-            if (setError == kAXErrorSuccess) {
+            if (setError == kAXErrorSuccess && !self.ownerInput) {
                 self.armed = YES;
                 [trace appendString:@" go=["];
                 AXUIElementRef go = find(app, @"LUIBUTTON_GO", 0, trace);
@@ -287,20 +323,54 @@ static void clickPrompt(CGPoint point) {
     self.ending = YES;
     self.armed = NO;
     unlink(self.socketPath.fileSystemRepresentation);
-    if (!screenLocked()) {
-        void *login = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY);
-        void (*lock)(void) = login ? (void (*)(void))dlsym(login, "SACLockScreenImmediate") : NULL;
-        if (lock) lock();
-    }
-    __block int waited = 0;
-    [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
-        if (screenLocked() || ++waited > 100) {
-            [timer invalidate];
-            [self reportUnlockDiagnostics];
-            say([NSString stringWithFormat:@"ended %@%@", reason, screenLocked() ? @"" : @" relock_failed"]);
-            exit(screenLocked() ? 0 : 3);
+    BOOL locked = screenLocked();
+    __block BOOL awaitingUnlock = self.allowAnswered && !self.unlocked && locked;
+    NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
+    const NSTimeInterval fadeDuration = 0.3;
+    const NSTimeInterval fadeTick = 1.0 / 60;
+    __block NSTimeInterval lockedSince = 0, fadeStarted = 0;
+    if (!locked) lockScreen();
+    NSTimer *release = [NSTimer scheduledTimerWithTimeInterval:fadeTick repeats:YES block:^(NSTimer *timer) {
+        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        NSTimeInterval elapsed = now - started;
+        BOOL locked = screenLocked();
+        if (elapsed >= 10) {
+            for (NSWindow *window in self.covers) window.alphaValue = 1;
+        } else {
+            if (!fadeStarted) timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:0.1];
+            if (awaitingUnlock) {
+                if (locked && elapsed < 5) return;
+                lockScreen();
+                awaitingUnlock = NO;
+                return;
+            }
+            // The lock flag can precede the visible lock screen. Keep the covers through the handoff.
+            if (!locked) {
+                if (fadeStarted) {
+                    for (NSWindow *window in self.covers) window.alphaValue = 1;
+                    fadeStarted = 0;
+                }
+                if (lockedSince) lockScreen();
+                lockedSince = 0;
+                return;
+            }
+            if (!lockedSince) lockedSince = now;
+            if (!fadeStarted) {
+                if (now - lockedSince < 0.75 || elapsed + fadeDuration >= 10) return;
+                fadeStarted = now;
+                timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:fadeTick];
+                return;
+            }
+            CGFloat alpha = MAX(0, 1 - (now - fadeStarted) / fadeDuration);
+            for (NSWindow *window in self.covers) window.alphaValue = alpha;
+            if (alpha > 0) return;
         }
+        [timer invalidate];
+        [self reportUnlockDiagnostics];
+        say([NSString stringWithFormat:@"ended %@%@", reason, locked ? @"" : @" relock_failed"]);
+        exit(locked ? 0 : 3);
     }];
+    release.fireDate = [NSDate dateWithTimeIntervalSinceNow:0.1];
 }
 
 - (void)ownerDidAct {
@@ -327,29 +397,39 @@ int main(int argc, const char *argv[]) {
     @autoreleasepool {
         double seconds = argc > 1 ? atof(argv[1]) : 0;
         if (seconds <= 0) seconds = 60;
-        if (!ownerIsHyperNeo(getppid())) return say(@"ended untrusted_owner"), 2;
+        pid_t ownerPID = getppid();
+        if (!ownerIsHyperNeo(ownerPID)) return say(@"ended untrusted_owner"), 2;
         NSMutableArray<NSString *> *refused = [NSMutableArray array];
         if (!pluginInstalled()) [refused addObject:@"not_installed"];
         if (!screenLocked()) [refused addObject:@"not_locked"];
         BOOL axTrusted = AXIsProcessTrusted();
         if (!axTrusted) [refused addObject:@"accessibility_required"];
         if (!CGPreflightListenEventAccess()) [refused addObject:@"input_monitoring_required"];
-        if (refused.count) return say([@"ended " stringByAppendingString:[refused componentsJoinedByString:@" "]]), 2;
+        if (refused.count) {
+            say([NSString stringWithFormat:@"unlock_diagnostics ax_trusted=%d", axTrusted]);
+            return say([@"ended " stringByAppendingString:[refused componentsJoinedByString:@" "]]), 2;
+        }
         [NSApplication sharedApplication].activationPolicy = NSApplicationActivationPolicyAccessory;
         Guardian *guardian = [Guardian new];
-        guardian.started = NSDate.date;
+        guardian.ownerPID = ownerPID;
         guardian.axTrusted = axTrusted;
         IOPMAssertionID awake = 0;
         IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep, kIOPMAssertionLevelOn,
                                     CFSTR("HyperNeo Locked Use cover"), &awake);
-        CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventFlagsChanged)
+        CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventKeyUp) | CGEventMaskBit(kCGEventFlagsChanged)
             | CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventRightMouseDown)
             | CGEventMaskBit(kCGEventOtherMouseDown) | CGEventMaskBit(kCGEventMouseMoved)
-            | CGEventMaskBit(kCGEventLeftMouseDragged) | CGEventMaskBit(kCGEventScrollWheel);
+            | CGEventMaskBit(kCGEventLeftMouseUp) | CGEventMaskBit(kCGEventRightMouseUp) | CGEventMaskBit(kCGEventOtherMouseUp)
+            | CGEventMaskBit(kCGEventLeftMouseDragged) | CGEventMaskBit(kCGEventRightMouseDragged)
+            | CGEventMaskBit(kCGEventOtherMouseDragged) | CGEventMaskBit(kCGEventScrollWheel);
         CFMachPortRef tap = CGEventTapCreate(kCGHIDEventTap, kCGHeadInsertEventTap, kCGEventTapOptionListenOnly,
                                              mask, onInput, (__bridge void *)guardian);
         if (!tap) return say(@"ended input_monitoring_required"), 2;
-        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(NULL, tap, 0), kCFRunLoopCommonModes);
+        CFRunLoopSourceRef tapSource = CFMachPortCreateRunLoopSource(NULL, tap, 0);
+        [NSThread detachNewThreadWithBlock:^{
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), tapSource, kCFRunLoopCommonModes);
+            CFRunLoopRun();
+        }];
         if (![guardian listen]) return say(@"ended socket_failed"), 2;
         [guardian cover];
         [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification object:nil
@@ -376,7 +456,7 @@ int main(int argc, const char *argv[]) {
             else active = NSProcessInfo.processInfo.systemUptime;
         });
         dispatch_resume(input);
-        [guardian unlock];
+        if (!guardian.ending) [guardian unlock];
         [NSApp run];
     }
     return 0;

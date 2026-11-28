@@ -70,6 +70,7 @@ try {
     adapter: 'claude-desktop',
     place: { machine: hostname(), folder: source, name: 'Synthetic source' },
     title: 'Synthetic prepared clone', message: 'Synthetic task only',
+    model: 'claude-opus-5-5', effort: 'medium',
     preparation: { pack: 'coding', parameters: { target: 'dev', prerequisiteCommits: [before] } },
   };
   const started = await rpc('work.start', request) as Result<WorkStarted>;
@@ -151,7 +152,7 @@ try {
       mkdirSync(join(inPlaceDirectory, '.claude'));
       writeFileSync(settings, original);
     }
-    const inPlaceFailed = await rpc('work.start', { adapter: 'claude-desktop', place: { machine: hostname(), folder: inPlaceDirectory, name: 'Synthetic in-place folder' }, title: 'Synthetic failed in-place worker', message: 'Never dispatched', inPlace: true }) as { ok: boolean; reason?: string };
+    const inPlaceFailed = await rpc('work.start', { adapter: 'claude-desktop', model: 'claude-opus-5-5', effort: 'medium', place: { machine: hostname(), folder: inPlaceDirectory, name: 'Synthetic in-place folder' }, title: 'Synthetic failed in-place worker', message: 'Never dispatched', inPlace: true }) as { ok: boolean; reason?: string };
     assert.equal(inPlaceFailed.ok, false);
     assert.equal(inPlaceFailed.reason, 'not_delivered');
     assert.equal(readFileSync(join(run, 'evidence/worker-cwd'), 'utf8'), inPlaceDirectory);
@@ -166,7 +167,7 @@ try {
   mkdirSync(dotfiles);
   writeFileSync(join(dotfiles, 'settings.local.json'), JSON.stringify({ env: { DOTFILE_OWNER: 'retained' } }));
   symlinkSync(dotfiles, join(linkedDirectory, '.claude'));
-  const linkedStart = await rpc('work.start', { adapter: 'claude-desktop', place: { machine: hostname(), folder: linkedDirectory, name: 'Synthetic linked folder' }, title: 'Synthetic linked worker', message: 'Never dispatched' }) as { ok: boolean };
+  const linkedStart = await rpc('work.start', { adapter: 'claude-desktop', model: 'claude-opus-5-5', effort: 'medium', place: { machine: hostname(), folder: linkedDirectory, name: 'Synthetic linked folder' }, title: 'Synthetic linked worker', message: 'Never dispatched' }) as { ok: boolean };
   assert.equal(linkedStart.ok, true);
   assert(lstatSync(join(linkedDirectory, '.claude')).isSymbolicLink());
   const linkedSettings = JSON.parse(readFileSync(join(dotfiles, 'settings.local.json'), 'utf8'));
@@ -179,7 +180,7 @@ try {
     const invalidPath = join(invalidDirectory, '.claude/settings.local.json');
     writeFileSync(invalidPath, original);
     const before = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
-    const rejected = await rpc('work.start', { adapter: 'claude-desktop', place: { machine: hostname(), folder: invalidDirectory, name: 'Synthetic invalid settings' }, title: 'Synthetic invalid worker', message: 'Never dispatched' }) as { ok: boolean; reason?: string };
+    const rejected = await rpc('work.start', { adapter: 'claude-desktop', model: 'claude-opus-5-5', effort: 'medium', place: { machine: hostname(), folder: invalidDirectory, name: 'Synthetic invalid settings' }, title: 'Synthetic invalid worker', message: 'Never dispatched' }) as { ok: boolean; reason?: string };
     assert.equal(rejected.ok, false);
     assert.equal(rejected.reason, 'preparation_failed');
     assert.equal(readFileSync(invalidPath, 'utf8'), original);

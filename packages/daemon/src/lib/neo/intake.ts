@@ -16,27 +16,50 @@ import {
   type NeoConversationAskImageRow,
   NeoConversationAskRepository,
 } from '../../storage/repositories/neo-conversation-ask-repository.ts';
-import { NeoPublicationRepository } from '../../storage/repositories/neo-publication-repository.ts';
+import {
+  NeoPublicationRepository,
+  neoPublicationWrites,
+} from '../../storage/repositories/neo-publication-repository.ts';
 import type { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { toMailboxMessage } from '../mailbox/entry.ts';
-import { MessageSessionIdSchema, SessionContentSchema } from '../messaging/message-send.ts';
+import {
+  ContentBlockSchema,
+  MessageSessionIdSchema,
+  type SessionContentSchema,
+} from '../messaging/message-send.ts';
 import { attribute, escapeSessionText } from '../messaging/session-envelope.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { type StagedImages, UploadImageSchema } from '../rpc-handlers/attachment-upload-route.ts';
 import { voiceDiagnostic } from '../voice/diagnostics.ts';
 import { snapshotNeoCardQuote } from './card-quote.ts';
 import { NeoReplyRefSchema } from './conversation-ask.ts';
+import { neoDerivedId } from './derived-id.ts';
 import { neoImageSize } from './image-size.ts';
 import { neoLocalTimeLine } from './local-time.ts';
 import { admitNeoPreviewContext } from './preview-context.ts';
 import { NeoPreviewContextSchema, NeoPreviewReferenceSchema } from './preview-context-schema.ts';
 import { isHumanWorkDecision } from './proposal.ts';
-import { planNeoRemovedPrerequisiteAnswer } from './todo-removal.ts';
+import { NEO_REMOVED_PREREQUISITE } from './todo-removal.ts';
+import { neoPackPlanIds } from './todo-follow-up.ts';
+import type { NeoPack } from './pack-contract.ts';
+
+function projectionIssue(content: z.infer<typeof SessionContentSchema>): string | null {
+  const projected = toMailboxMessage({
+    type: 'user',
+    parent_tool_use_id: null,
+    message: { content },
+  });
+  return 'reason' in projected ? projected.reason : null;
+}
 
 const Input = z
   .object({
     sessionId: MessageSessionIdSchema,
     requestId: z.uuid(),
-    content: SessionContentSchema,
+    content: z.union([
+      z.string().min(1),
+      z.array(z.union([ContentBlockSchema, UploadImageSchema])).min(1),
+    ]),
     thumbnails: z
       .array(
         z
@@ -57,12 +80,13 @@ const Input = z
     inputMode: z.enum(['text', 'dictation', 'live_voice']).optional(),
   })
   .superRefine((input, context) => {
-    const projected = toMailboxMessage({
-      type: 'user',
-      parent_tool_use_id: null,
-      message: { content: input.content },
-    });
-    if ('reason' in projected) context.addIssue({ code: 'custom', message: projected.reason });
+    if (
+      typeof input.content !== 'string' &&
+      input.content.some((block) => block.type === 'image' && block.source.type === 'upload')
+    )
+      return;
+    const issue = projectionIssue(input.content as z.infer<typeof SessionContentSchema>);
+    if (issue) context.addIssue({ code: 'custom', message: issue });
   });
 const Result = z.discriminatedUnion('ok', [
   z.object({
@@ -74,9 +98,12 @@ const Result = z.discriminatedUnion('ok', [
   }),
   z.object({ ok: z.literal(false), reason: z.string() }),
 ]);
-type IntakeInput = Omit<z.infer<typeof Input>, 'replyTo'> & {
+type NeoIntakeRequest = Omit<z.infer<typeof Input>, 'replyTo'> & {
   replyTo?: NeoReplyTo;
   retryOf?: string;
+};
+type IntakeInput = Omit<NeoIntakeRequest, 'content'> & {
+  content: z.infer<typeof SessionContentSchema>;
 };
 type IntakeResult = z.infer<typeof Result>;
 type Gate<T> = { value: T } | { reason: Extract<IntakeResult, { ok: false }> };
@@ -335,8 +362,9 @@ export function recordNeoReplyAnswer(
   reply: NeoReply | null,
   input: IntakeInput,
   store: NeoAskTodoRepository,
-  sessionId: string
-): IntakeResult {
+  sessionId: string,
+  packPlans: readonly string[] = []
+): IntakeResult & { answerRefusal?: string } {
   const words = neoAskText(input.content).trim();
   if (
     receipt.ok &&
@@ -347,22 +375,18 @@ export function recordNeoReplyAnswer(
   ) {
     const picked = neoChoiceByNumber(words, reply.question);
     if (picked === 'invalid') return receipt;
-    const answer = picked ?? words;
-    const now = Date.now();
-    store.answerQuestion(
+    const answer = store.answerQuestionWithPlanGuard(
       reply.question,
-      answer,
+      picked ?? words,
       'chat',
-      now,
-      { sessionId, messageId: input.requestId },
-      undefined,
-      planNeoRemovedPrerequisiteAnswer(
-        reply.question,
-        store.listFamilyTodos(reply.question.askId),
-        answer,
-        now
-      )
+      Date.now(),
+      packPlans,
+      {
+        sessionId,
+        messageId: input.requestId,
+      }
     );
+    if (typeof answer === 'string') return { ...receipt, answerRefusal: answer };
   }
   return receipt;
 }
@@ -484,6 +508,21 @@ function notifyNeoIntakeAcceptance(
 
 type IntakeTarget = { binding: NeoBinding; target: Target; conversationId: string };
 
+export async function resolveNeoIntakeImages(
+  input: NeoIntakeRequest,
+  stored: NeoConversationAsk | null,
+  images?: StagedImages
+): Promise<Gate<IntakeInput>> {
+  if (typeof input.content === 'string') return { value: { ...input, content: input.content } };
+  const resolved = images
+    ? await images(input.content, Array.isArray(stored?.content) ? stored.content : undefined)
+    : { value: input.content };
+  if ('reason' in resolved) return { reason: { ok: false, reason: resolved.reason } };
+  const content = resolved.value as z.infer<typeof SessionContentSchema>;
+  const issue = projectionIssue(content);
+  return issue ? { reason: { ok: false, reason: issue } } : { value: { ...input, content } };
+}
+
 const readNeoIntakeTarget = (superpipe({})('neo-intake-target') as PipelineAPI)
   .input(['input', 'db', 'repo'])
   .pipe(
@@ -522,7 +561,7 @@ function admitNeoIntakeTarget(
 }
 
 const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
-  .input(['input', 'caller', 'db', 'repo', 'notify', 'store'])
+  .input(['input', 'caller', 'db', 'repo', 'notify', 'store', 'images', 'packs'])
   .pipe(admitNeoIntake, ['input', 'caller'], 'result:receipt')
   .pipe(
     (input: IntakeInput, store: NeoAskTodoRepository) => readNeoReply(input.replyTo, store),
@@ -576,6 +615,16 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
     'result:receipt'
   )
   .pipe((root: IntakeTarget) => root, 'receipt', 'root')
+  .pipe(
+    (
+      input: NeoIntakeRequest,
+      asks: { stored: NeoConversationAsk | null },
+      images: StagedImages | undefined
+    ) => resolveNeoIntakeImages(input, asks.stored, images),
+    ['input', 'asks', 'images'],
+    'result:receipt'
+  )
+  .pipe((input: IntakeInput) => input, 'receipt', 'input')
   .pipe(
     (
       input: IntakeInput,
@@ -637,14 +686,42 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
     'receipt'
   )
   .pipe(
-    (
+    async (
       receipt: IntakeResult,
       reply: NeoReply | null,
       input: IntakeInput,
       store: NeoAskTodoRepository,
-      root: IntakeTarget
-    ) => recordNeoReplyAnswer(receipt, reply, input, store, root.target.id),
-    ['receipt', 'reply', 'input', 'store', 'root'],
+      root: IntakeTarget,
+      db: Database,
+      installed?: () => readonly NeoPack[]
+    ) => {
+      const packs = installed?.() ?? [];
+      const question = reply?.question;
+      const planIds =
+        question?.cause === NEO_REMOVED_PREREQUISITE && packs.some((pack) => pack.todos?.plan)
+          ? await neoPackPlanIds(store.listFamilyTodos(question.askId), packs)
+          : [];
+      const { answerRefusal, ...sent } = recordNeoReplyAnswer(
+        receipt,
+        reply,
+        input,
+        store,
+        root.target.id,
+        planIds
+      );
+      if (answerRefusal) {
+        const notice = await db.gateway.call(neoPublicationWrites, 'append', {
+          conversationId: root.conversationId,
+          publicationId: neoDerivedId(`neo-card-answer-refused:${input.requestId}`),
+          verbatim: true,
+          fullText: `The card is still open. ${answerRefusal}`,
+          links: [],
+        });
+        if (!notice.accepted) throw new Error(`Card answer refusal: ${notice.reason}`);
+      }
+      return sent;
+    },
+    ['receipt', 'reply', 'input', 'store', 'root', 'db', 'packs'],
     'receipt'
   )
   .pipe(
@@ -655,12 +732,14 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   )
   .pipe(notifyNeoIntakeAcceptance, ['receipt', 'notify', 'root', 'reply'], 'receipt')
   .endAsync('receipt') as (
-  input: IntakeInput,
+  input: NeoIntakeRequest,
   caller: OperationCaller,
   db: Database,
   repo: NeoRepository,
   notify: NeoIntakeNotifier,
-  store: NeoAskTodoRepository
+  store: NeoAskTodoRepository,
+  images?: StagedImages,
+  packs?: () => readonly NeoPack[]
 ) => Promise<IntakeResult>;
 
 export const retryNeoIntake = runIntake;
@@ -669,7 +748,9 @@ export function createNeoIntakeOperation(
   db: Database,
   repo: NeoRepository,
   notify: NeoIntakeNotifier = noNotification,
-  store: NeoAskTodoRepository = new NeoAskTodoRepository(db.getDatabase())
+  store: NeoAskTodoRepository = new NeoAskTodoRepository(db.getDatabase()),
+  images?: StagedImages,
+  packs?: () => readonly NeoPack[]
 ) {
   return defineOperation({
     name: 'neo.message.send',
@@ -677,6 +758,6 @@ export function createNeoIntakeOperation(
     inputSchema: Input,
     resultSchema: Result,
     policy: { safetyClass: 'human_only' },
-    execute: (input, caller) => runIntake(input, caller, db, repo, notify, store),
+    execute: (input, caller) => runIntake(input, caller, db, repo, notify, store, images, packs),
   });
 }

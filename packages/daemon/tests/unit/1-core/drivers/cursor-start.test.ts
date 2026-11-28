@@ -1,0 +1,425 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createCursorStart,
+  cursorPermissionOutcome,
+} from '../../../../src/lib/drivers/cursor-start.ts';
+import { withReplyLine } from '../../../../src/lib/messaging/session-reply.ts';
+
+type Options = {
+  onNotification: (frame: { method: string; params: unknown }) => void;
+  onRequest: (frame: { id: number; method: string; params: unknown }) => void;
+};
+const peer = vi.hoisted(() => ({
+  created: vi.fn(),
+  respond: vi.fn(),
+  request: vi.fn(),
+  notify: vi.fn(),
+  close: vi.fn(),
+}));
+vi.mock('../../../../src/lib/process-json-rpc.ts', async (original) => ({
+  ...(await original<typeof import('../../../../src/lib/process-json-rpc.ts')>()),
+  ProcessJsonRpcTransport: class {
+    constructor(options: unknown) {
+      peer.created(options);
+    }
+    sendRequest = peer.request;
+    sendNotification = peer.notify;
+    sendResponse = peer.respond;
+    close = peer.close;
+  },
+}));
+
+const ref = { adapter: 'cursor-cli', id: 'cursor-1' };
+const handshake = { result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } };
+const chunk = (text: string) => ({
+  method: 'session/update',
+  params: {
+    sessionId: ref.id,
+    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
+  },
+});
+const emit = (text: string) =>
+  (peer.created.mock.lastCall![0] as Options).onNotification(chunk(text));
+
+function useDriver() {
+  const fixture = {} as { folder: string; driver: ReturnType<typeof createCursorStart> };
+  beforeEach(() => {
+    vi.resetAllMocks();
+    fixture.folder = mkdtempSync(join(tmpdir(), 'cursor-start-test-'));
+    fixture.driver = createCursorStart('cursor-agent', 'fixture', ref.adapter, async (id) =>
+      id === ref.id ? fixture.folder : undefined
+    );
+  });
+
+  afterEach(async () => {
+    await fixture.driver.close();
+    rmSync(fixture.folder, { recursive: true, force: true });
+  });
+  return fixture;
+}
+
+describe('createCursorStart.start', () => {
+  const fixture = useDriver();
+
+  it('starts a session and records the agent reply', async () => {
+    let finish!: (value: unknown) => void;
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce({ result: { sessionId: ref.id } })
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+
+    const started = await fixture.driver.start({
+      place: { machine: 'fixture', folder: fixture.folder, name: 'Workspace' },
+      title: 'Run',
+      message: 'Hello',
+    });
+    expect(started).toMatchObject({ ok: true, value: { ref, status: 'running' } });
+    expect(peer.created).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: 'cursor-agent',
+        args: ['acp'],
+        cwd: fixture.folder,
+      })
+    );
+    expect(peer.request).toHaveBeenNthCalledWith(2, 'session/new', {
+      cwd: fixture.folder,
+      mcpServers: [],
+    });
+
+    emit('PO');
+    emit('NG');
+    finish({ result: { stopReason: 'end_turn' } });
+    await vi.waitFor(async () =>
+      expect(await fixture.driver.status(ref)).toMatchObject({
+        ok: true,
+        value: { status: 'done', lastReply: 'PONG' },
+      })
+    );
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
+
+  it('names its own session id in the start reply line', async () => {
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce({ result: { sessionId: ref.id } })
+      .mockReturnValueOnce(new Promise(() => {}));
+
+    await fixture.driver.start({
+      place: { machine: 'fixture', folder: fixture.folder, name: 'Workspace' },
+      title: 'Run',
+      message: withReplyLine('Go.', 'session:neo%3Aroot', 'cli'),
+    });
+    expect(peer.request).toHaveBeenNthCalledWith(
+      3,
+      'session/prompt',
+      {
+        sessionId: ref.id,
+        prompt: [
+          {
+            type: 'text',
+            text: withReplyLine('Go.', 'session:neo%3Aroot', 'cli', 'cursor-cli:cursor-1'),
+          },
+        ],
+      },
+      expect.anything()
+    );
+  });
+
+  it('tells the user to sign in when Cursor requires authentication', async () => {
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce({ error: { code: -32000, message: 'Authentication required' } });
+
+    const started = await fixture.driver.start({
+      place: { machine: 'fixture', folder: fixture.folder, name: 'Workspace' },
+      title: 'Run',
+      message: 'Hello',
+    });
+    expect(started).toMatchObject({ ok: false, reason: 'unreachable' });
+    expect(!started.ok && started.detail).toContain('cursor-agent login');
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
+});
+
+const select = (id: string, category: string, currentValue: string, values: string[]) => ({
+  id,
+  category,
+  type: 'select',
+  currentValue,
+  options: values.map((value) => ({ value, name: value.toUpperCase() })),
+});
+const models = (current: string) =>
+  select('model', 'model', current, ['default', 'claude-opus-5-5', 'gpt-5.5']);
+const efforts = (current: string) =>
+  select('effort', 'thought_level', current, ['low', 'medium', 'high']);
+const created = { result: { sessionId: ref.id, configOptions: [models('default')] } };
+
+describe('createCursorStart.start with model and effort', () => {
+  const fixture = useDriver();
+  const start = (model?: string, effort?: string) =>
+    fixture.driver.start({
+      place: { machine: 'fixture', folder: fixture.folder, name: 'Workspace' },
+      title: 'Run',
+      message: 'Hello',
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
+    });
+
+  it('sets the model, then its effort, before the first prompt and reports both', async () => {
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce(created)
+      .mockResolvedValueOnce({
+        result: { configOptions: [models('claude-opus-5-5'), efforts('medium')] },
+      })
+      .mockResolvedValueOnce({
+        result: { configOptions: [models('claude-opus-5-5'), efforts('high')] },
+      })
+      .mockReturnValueOnce(new Promise(() => {}));
+
+    const started = await start('Claude-Opus-5-5', 'HIGH');
+    expect(started).toMatchObject({
+      ok: true,
+      value: { ref, model: 'claude-opus-5-5', effort: 'high' },
+    });
+    expect(peer.request).toHaveBeenNthCalledWith(1, 'initialize', {
+      protocolVersion: 1,
+      clientCapabilities: { _meta: { parameterizedModelPicker: true } },
+    });
+    expect(peer.request).toHaveBeenNthCalledWith(3, 'session/set_config_option', {
+      sessionId: ref.id,
+      configId: 'model',
+      value: 'claude-opus-5-5',
+    });
+    expect(peer.request).toHaveBeenNthCalledWith(4, 'session/set_config_option', {
+      sessionId: ref.id,
+      configId: 'effort',
+      value: 'high',
+    });
+    expect(peer.request.mock.calls[4]?.[0]).toBe('session/prompt');
+    expect(await fixture.driver.status(ref)).toMatchObject({
+      ok: true,
+      value: { model: 'claude-opus-5-5', effort: 'high' },
+    });
+  });
+
+  it('refuses an effort the chosen model does not offer and restores the model', async () => {
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce(created)
+      .mockResolvedValueOnce({
+        result: { configOptions: [models('claude-opus-5-5'), efforts('medium')] },
+      })
+      .mockResolvedValueOnce({ result: { configOptions: [models('default')] } });
+
+    const started = await start('claude-opus-5-5', 'max');
+    expect(started).toMatchObject({ ok: false, reason: 'unsupported_effort', notSent: true });
+    expect(peer.request).toHaveBeenCalledTimes(4);
+    expect(peer.request.mock.calls[3]).toEqual([
+      'session/set_config_option',
+      { sessionId: ref.id, configId: 'model', value: 'default' },
+    ]);
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
+
+  it('restores applied options when configuration times out', async () => {
+    vi.useFakeTimers();
+    try {
+      peer.request
+        .mockResolvedValueOnce(handshake)
+        .mockResolvedValueOnce(created)
+        .mockResolvedValueOnce({
+          result: { configOptions: [models('claude-opus-5-5'), efforts('medium')] },
+        })
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockResolvedValue({ result: { configOptions: [models('default')] } });
+
+      const started = start('claude-opus-5-5', 'high');
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(await started).toMatchObject({ ok: false, reason: 'unreachable', notSent: true });
+      expect(peer.request.mock.calls.slice(4).map(([, params]) => params)).toEqual([
+        { sessionId: ref.id, configId: 'effort', value: 'medium' },
+        { sessionId: ref.id, configId: 'model', value: 'default' },
+      ]);
+      expect(peer.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses a model Cursor does not offer without prompting', async () => {
+    peer.request.mockResolvedValueOnce(handshake).mockResolvedValueOnce(created);
+
+    expect(await start('claude-opus-9')).toMatchObject({
+      ok: false,
+      reason: 'unsupported_model',
+      notSent: true,
+    });
+    expect(peer.request).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops before prompting when Cursor does not confirm the model', async () => {
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce(created)
+      .mockResolvedValueOnce({ result: { configOptions: [models('default')] } })
+      .mockResolvedValueOnce({ result: { configOptions: [models('default')] } });
+
+    expect(await start('gpt-5.5')).toMatchObject({
+      ok: false,
+      reason: 'not_delivered',
+      notSent: true,
+    });
+    expect(peer.request).toHaveBeenCalledTimes(4);
+    expect(peer.request.mock.calls[3]?.[1]).toEqual({
+      sessionId: ref.id,
+      configId: 'model',
+      value: 'default',
+    });
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
+});
+
+describe('createCursorStart.send', () => {
+  const fixture = useDriver();
+
+  it('loads an owned session and ignores replayed history', async () => {
+    let finish!: (value: unknown) => void;
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockImplementationOnce(async () => {
+        emit('old reply');
+        return { result: {} };
+      })
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+
+    const sent = await fixture.driver.send(ref, 'Next');
+    expect(sent).toMatchObject({ ok: true, value: { unconfirmed: true } });
+    expect(peer.request).toHaveBeenNthCalledWith(2, 'session/load', {
+      cwd: fixture.folder,
+      mcpServers: [],
+      sessionId: ref.id,
+    });
+
+    emit('new reply');
+    finish({ result: { stopReason: 'end_turn' } });
+    const receipt = sent.ok ? sent.value.receipt : undefined;
+    await vi.waitFor(async () =>
+      expect(await fixture.driver.status(ref, undefined, receipt)).toMatchObject({
+        ok: true,
+        value: {
+          lastReply: 'new reply',
+          inputEvidence: { state: 'observed', exchange: [{ text: 'Next' }, { text: 'new reply' }] },
+        },
+      })
+    );
+  });
+
+  it('does not allow a command announced only by replayed history', async () => {
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockImplementationOnce(async () => {
+        (peer.created.mock.lastCall![0] as Options).onNotification({
+          method: 'session/update',
+          params: {
+            sessionId: ref.id,
+            update: {
+              sessionUpdate: 'tool_call',
+              toolCallId: 'old-call',
+              rawInput: { command: 'hyperneo send s-1 --from cursor-cli:cursor-1 Done' },
+            },
+          },
+        });
+        return { result: {} };
+      })
+      .mockReturnValueOnce(new Promise(() => {}));
+
+    await fixture.driver.send(ref, 'Next');
+    (peer.created.mock.lastCall![0] as Options).onRequest({
+      id: 7,
+      method: 'session/request_permission',
+      params: {
+        toolCall: { toolCallId: 'old-call', kind: 'execute' },
+        options: [{ optionId: 'allow-once', kind: 'allow_once' }],
+      },
+    });
+    expect(peer.respond).toHaveBeenCalledWith(7, { outcome: { outcome: 'cancelled' } });
+  });
+
+  it('refuses sessions HyperNeo did not start', async () => {
+    expect(await fixture.driver.send({ ...ref, id: 'other' }, 'Hi')).toMatchObject({
+      ok: false,
+      reason: 'not_started_by_us',
+    });
+    expect(peer.created).not.toHaveBeenCalled();
+  });
+});
+
+describe('createCursorStart.stop', () => {
+  const fixture = useDriver();
+
+  it('cancels the running prompt on stop', async () => {
+    let finish!: (value: unknown) => void;
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce({ result: { sessionId: ref.id } })
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await fixture.driver.start({
+      place: { machine: 'fixture', folder: fixture.folder, name: 'Workspace' },
+      title: 'Run',
+      message: 'Hello',
+    });
+
+    const stopping = fixture.driver.stop(ref);
+    expect(peer.notify).toHaveBeenCalledWith('session/cancel', { sessionId: ref.id });
+    finish({ result: { stopReason: 'cancelled' } });
+    expect(await stopping).toEqual({ ok: true, value: { stopped: true } });
+  });
+});
+
+describe('cursorPermissionOutcome', () => {
+  const ask = (options = [{ optionId: 'allow-once', kind: 'allow_once' }]) => ({
+    toolCall: { toolCallId: 'call-1', kind: 'execute' },
+    options: [{ optionId: 'allow-always', kind: 'allow_always' }, ...options],
+  });
+  const ran = (command: string) => new Map([['call-1', command]]);
+
+  it('allows the hyperneo send reply command once', () => {
+    expect(
+      cursorPermissionOutcome(
+        ask(),
+        ran('hyperneo send s-1 --from cursor-cli:c-1 --kind done Done')
+      )
+    ).toEqual({ outcome: { outcome: 'selected', optionId: 'allow-once' } });
+  });
+
+  it('cancels a command other than hyperneo send', () => {
+    expect(cursorPermissionOutcome(ask(), ran('touch denied.txt'))).toEqual({
+      outcome: { outcome: 'cancelled' },
+    });
+  });
+
+  it('cancels a tool call that is not a shell command', () => {
+    expect(
+      cursorPermissionOutcome(
+        { ...ask(), toolCall: { toolCallId: 'call-1', kind: 'edit' } },
+        ran('hyperneo send s-1 hi')
+      )
+    ).toEqual({ outcome: { outcome: 'cancelled' } });
+  });
+
+  it('cancels a tool call whose command was never announced', () => {
+    expect(cursorPermissionOutcome(ask(), new Map())).toEqual({
+      outcome: { outcome: 'cancelled' },
+    });
+  });
+
+  it('cancels when no allow-once option is offered', () => {
+    expect(cursorPermissionOutcome(ask([]), ran('hyperneo send s-1 hi'))).toEqual({
+      outcome: { outcome: 'cancelled' },
+    });
+  });
+});

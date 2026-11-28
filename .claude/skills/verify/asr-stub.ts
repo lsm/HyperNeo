@@ -5,6 +5,15 @@ const port = Number(process.argv[2] ?? 0);
 const transcript = process.argv[3];
 const finalizeDelayMs = Number(process.argv[4] ?? 0);
 const numbered = process.argv[5] === '--numbered';
+const bursts = process.argv[5] === '--bursts';
+const burstWords = [3, 1, 4, 2];
+const burstGapsMs = [900, 300, 1200, 600];
+const burstCount = (elapsedMs: number) => {
+  let count = 0;
+  for (let i = 0, at = 0; at <= elapsedMs; at += burstGapsMs[i % 4] ?? 0, i++)
+    count += burstWords[i % 4] ?? 0;
+  return count;
+};
 let utterances = 0;
 const cancelled: number[] = [];
 const words = (id: number, bytes: number) =>
@@ -49,6 +58,14 @@ server.on('listening', () => {
 server.on('connection', (socket, request) => {
   const disconnect = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams.has('disconnect');
   const id = ++utterances;
+  const opened = Date.now();
+  const heard = (bytes: number) =>
+    bursts
+      ? (transcript ?? '')
+          .split(' ')
+          .slice(0, burstCount(Date.now() - opened))
+          .join(' ')
+      : words(id, bytes);
   let bytes = 0;
   let finalTimer: ReturnType<typeof setTimeout> | undefined;
   socket.on('close', () => clearTimeout(finalTimer));
@@ -63,7 +80,7 @@ server.on('connection', (socket, request) => {
       return;
     }
     bytes += data.length;
-    socket.send(result(words(id, bytes), false));
+    socket.send(result(heard(bytes), false));
     if (disconnect) socket.close(1011, 'synthetic streaming fallback');
   });
 });

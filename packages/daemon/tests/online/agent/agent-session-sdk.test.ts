@@ -83,7 +83,12 @@ describe('AgentSession SDK Integration', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath: process.cwd(),
           title: 'Send Message Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -112,7 +117,12 @@ describe('AgentSession SDK Integration', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath: process.cwd(),
           title: 'Image Message Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -154,7 +164,12 @@ describe('AgentSession SDK Integration', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath: process.cwd(),
           title: 'Enqueue Messages Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -182,7 +197,12 @@ describe('AgentSession SDK Integration', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath: process.cwd(),
           title: 'Interrupt Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -207,7 +227,12 @@ describe('AgentSession SDK Integration', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath: process.cwd(),
           title: 'WebSocket Events Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -252,7 +277,12 @@ describe('AgentSession SDK Integration', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath: process.cwd(),
           title: 'State Transitions Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -280,7 +310,12 @@ describe('AgentSession SDK Integration', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath: process.cwd(),
           title: 'Multiple Messages Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -308,7 +343,12 @@ describe('AgentSession SDK Integration', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath: process.cwd(),
           title: 'Interrupt Event Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;

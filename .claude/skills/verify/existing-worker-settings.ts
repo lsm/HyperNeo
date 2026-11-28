@@ -62,6 +62,7 @@ try {
   const started = await rpc('work.start', {
     adapter: 'hyperneo', place: { machine: hostname(), folder: source, name: 'Synthetic source' },
     title: 'Prepared project session', message: 'Synthetic placement only',
+    provider: 'anthropic', effort: 'high', model: 'claude-haiku-5-5',
     preparation: { pack: 'coding', parameters: { target: 'dev' } },
   }) as Result<WorkStarted>;
   assert(started.ok, JSON.stringify(started));
@@ -77,6 +78,7 @@ try {
     const next = await rpc('work.start', {
       adapter: 'hyperneo', place: { machine: hostname(), folder: worker, name: 'Existing worktree' },
       title: 'Repeat start', message: 'Synthetic placement only', inPlace: true,
+      provider: 'anthropic', effort: 'high', model: 'claude-haiku-5-5',
     }) as Result<WorkStarted>;
     assert(next.ok, JSON.stringify(next));
     assert.equal(app.db.getSession(next.value.ref.id)!.workspacePath, worker);

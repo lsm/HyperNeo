@@ -3,6 +3,8 @@ mod peer;
 pub(crate) use peer::wait_unreaped;
 #[path = "desktop_driver_channel.rs"]
 mod channel;
+#[path = "desktop_desk.rs"]
+mod desk;
 #[path = "desktop_grants.rs"]
 mod grants;
 #[path = "desktop_leases.rs"]
@@ -13,6 +15,7 @@ mod locked_use;
 mod record;
 #[path = "desktop_target.rs"]
 mod target;
+use locked_use::Call;
 use serde_json::{json, Value};
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +24,7 @@ use std::{
     fs::{File, OpenOptions},
     os::fd::AsRawFd,
     os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex as StdMutex},
     time::Duration,
 };
@@ -30,7 +33,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::UnixListener,
     process::Command,
-    sync::{Mutex, OwnedMutexGuard},
+    sync::{watch, Mutex, OwnedMutexGuard, Semaphore},
     task::{JoinHandle, JoinSet},
     time::{timeout, timeout_at, Instant},
 };
@@ -58,6 +61,8 @@ pub(crate) fn inject_accept_failure() {
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+const CONTROL_READ: Duration = Duration::from_secs(3);
+type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>)>;
 
 // An unfiltered listing names every app's windows; keep only the todo's approved apps.
 fn scoped_windows(mut body: Value, apps: &[String]) -> Value {
@@ -66,7 +71,7 @@ fn scoped_windows(mut body: Value, apps: &[String]) -> Value {
         *owners.entry(pid).or_insert_with(|| {
             target::resolve("list_windows", &json!({ "pid": pid }), None)["value"]["bundle_id"]
                 .as_str()
-                .is_some_and(|bundle| apps.iter().any(|app| app == bundle))
+                .is_some_and(|bundle| apps.iter().any(|app| app.eq_ignore_ascii_case(bundle)))
         })
     };
     let windows: Vec<Value> = body["structuredContent"]["windows"]
@@ -96,12 +101,16 @@ fn scoped_windows(mut body: Value, apps: &[String]) -> Value {
     body
 }
 const LEASE_POLL: Duration = Duration::from_millis(200);
+/// Call budgets a queued call may wait past its own deadline, so with the call itself it
+/// stays inside the daemon's 105 s timeout.
+const QUEUE_WAITS: u32 = 2;
 struct Worker {
     channel: channel::Channel,
     _directory: TempDir,
 }
 struct Drivers {
     workers: Mutex<BTreeMap<String, Arc<Mutex<Option<Worker>>>>>,
+    calls: StdMutex<CallSignals>,
     binary: PathBuf,
     verification_path: String,
     records: PathBuf,
@@ -109,6 +118,7 @@ struct Drivers {
     sidecar: peer::ChildSlot,
     desktop_ready: Arc<dyn Fn() -> bool + Send + Sync>,
     leases: StdMutex<leases::Leases>,
+    desk: StdMutex<desk::Desk>,
     foreground: Arc<Mutex<()>>,
     /// The foreground lock, owned by the worker using it rather than by its request, so a
     /// cancelled request cannot drop it; a held worker keeps it until retired.
@@ -153,6 +163,7 @@ impl Drop for Settle<'_> {
 struct Request {
     action: String,
     worker: String,
+    call_ids: Option<Vec<String>>,
     work_dir: Option<PathBuf>,
     tool: Option<String>,
     arguments: Option<Value>,
@@ -164,6 +175,7 @@ struct Request {
     todo: Option<String>,
     todos: Option<Vec<String>>,
 }
+
 pub(crate) struct Control {
     drivers: Arc<Drivers>,
     task: StdMutex<Option<JoinHandle<()>>>,
@@ -176,6 +188,15 @@ pub(crate) struct Control {
 struct Advert {
     pid: u64,
     started_at: u64,
+}
+
+/// The guardian ships as its own helper app so privacy settings show its name and icon.
+fn locked_use_guardian(driver: &Path) -> PathBuf {
+    driver
+        .parent()
+        .and_then(Path::parent)
+        .unwrap_or(Path::new(""))
+        .join("Helpers/HyperNeo Locked Use.app/Contents/MacOS/hyperneo-locked-use")
 }
 
 impl Control {
@@ -249,13 +270,19 @@ impl Control {
         record::retire_leftovers(&directory).await?;
         let listener = UnixListener::bind(&socket)?;
         let workers = directory.join("workers");
+        #[cfg(not(test))]
+        let lock_state = Some(target::screen_lock_state as fn() -> Option<bool>);
+        #[cfg(test)]
+        let lock_state = None;
         let (locked, gatekeeper) = locked_use::Gatekeeper::new(
-            binary.with_file_name("hyperneo-locked-use"),
+            locked_use_guardian(&binary),
             move |worker| record::ensure_enabled(&workers.join(worker)).is_ok(),
+            lock_state,
         );
         tokio::spawn(gatekeeper);
         let drivers = Arc::new(Drivers {
             workers: Mutex::new(BTreeMap::new()),
+            calls: StdMutex::default(),
             binary: binary.clone(),
             verification_path,
             descriptor: base.join("runtime.json"),
@@ -263,6 +290,7 @@ impl Control {
             sidecar,
             desktop_ready,
             leases: StdMutex::default(),
+            desk: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),
@@ -272,6 +300,8 @@ impl Control {
         let state = drivers.clone();
         let task = tokio::spawn(async move {
             let mut requests = JoinSet::new();
+            // Keep room at the control socket for a stop while dispatches wait on worker slots.
+            let work = Arc::new(Semaphore::new(16));
             loop {
                 #[cfg(not(test))]
                 let accepted = listener.accept().await;
@@ -290,7 +320,7 @@ impl Control {
                     }
                 };
                 while requests.try_join_next().is_some() {}
-                if requests.len() >= 16 {
+                if requests.len() >= 32 {
                     let _ = timeout(
                         Duration::from_secs(2),
                         stream.write_all(b"{\"ok\": false, \"error\": \"desktop_busy\"}\n"),
@@ -299,6 +329,8 @@ impl Control {
                     continue;
                 }
                 let state = state.clone();
+                let work = work.clone();
+                let read_by = Instant::now() + CONTROL_READ;
                 requests.spawn(async move {
                     let authorized = peer_pid(&stream).is_some_and(|pid| state.authorized(pid));
                     let (input, mut output) = stream.into_split();
@@ -311,8 +343,8 @@ impl Control {
                         return;
                     }
                     let mut line = String::new();
-                    let read = timeout(
-                        Duration::from_secs(3),
+                    let read = timeout_at(
+                        read_by,
                         BufReader::new(input.take(1 << 20)).read_line(&mut line),
                     )
                     .await;
@@ -324,8 +356,14 @@ impl Control {
                     } else if !line.ends_with('\n') {
                         return;
                     } else {
-                        match serde_json::from_str(&line) {
-                            Ok(request) => state.request(request).await,
+                        match serde_json::from_str::<Request>(&line) {
+                            Ok(request) if request.action == "cancelTurn" => {
+                                state.request(request, read_by).await
+                            }
+                            Ok(request) => match work.try_acquire() {
+                                Ok(_permit) => state.request(request, read_by).await,
+                                Err(_) => Err("desktop_busy".into()),
+                            },
                             Err(error) => Err(error.into()),
                         }
                     };
@@ -433,7 +471,7 @@ impl Drivers {
         };
         process.seconds <= advertised && process.seconds + 60 >= advertised
     }
-    async fn request(&self, request: Request) -> Result<Value> {
+    async fn request(&self, request: Request, read_by: Instant) -> Result<Value> {
         #[cfg(test)]
         let deadline = if request
             .arguments
@@ -446,6 +484,7 @@ impl Drivers {
         };
         #[cfg(not(test))]
         let deadline = Instant::now() + Duration::from_secs(20);
+        let call_budget = deadline - Instant::now();
         if matches!(request.action.as_str(), "start" | "dispatch")
             && self.closing.load(std::sync::atomic::Ordering::SeqCst)
         {
@@ -459,6 +498,45 @@ impl Drivers {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         {
             return Err("Invalid worker identifier".into());
+        }
+        let mut call = {
+            let mut calls = self.calls.lock().unwrap();
+            let now = Instant::now();
+            if now >= read_by {
+                return Err("Desktop request expired before admission".into());
+            }
+            calls.retain(|_, (until, signal)| *until > now || signal.receiver_count() != 0);
+            if let Some(ids) = &request.call_ids {
+                if request.action != "cancelTurn" {
+                    return Err("callIds are only valid for cancelTurn".into());
+                }
+                // Dispatch connections were opened before the stop. Keep early revocations
+                // until those connections either register their call or expire at admission.
+                for id in ids {
+                    let (until, signal) = calls
+                        .entry((request.worker.clone(), id.clone()))
+                        .or_insert_with(|| (now, watch::Sender::default()));
+                    *until = now + CONTROL_READ;
+                    signal.send_replace(true);
+                }
+            }
+            request
+                .call_id
+                .as_ref()
+                .filter(|_| request.action == "dispatch")
+                .map(|id| {
+                    let (_, signal) = calls
+                        .entry((request.worker.clone(), id.clone()))
+                        .or_insert_with(|| (now, watch::Sender::default()));
+                    Call(signal.subscribe())
+                })
+        };
+        if request.action == "cancelTurn" {
+            return if request.call_ids.is_some() && self.locked.cancel_turn(&request.worker).await {
+                Ok(json!({"state": "stopped"}))
+            } else {
+                Err("Desktop turn stop could not be confirmed".into())
+            };
         }
         #[cfg(test)]
         if request.action == "fixture-fail-start-cleanup" {
@@ -576,6 +654,15 @@ impl Drivers {
         let mut bundle = Value::Null;
         let mut class = Value::Null;
         let mut observed = Value::Null;
+        let stopped = || {
+            finish(
+                json!(null),
+                json!(null),
+                "refused",
+                json!("turn_stopped"),
+                false,
+            )
+        };
         let unscoped_windows = request.action == "dispatch"
             && request.tool.as_deref() == Some("list_windows")
             && request
@@ -596,8 +683,70 @@ impl Drivers {
                 .as_ref()
                 .is_some_and(|args| args["fixture_screen_locked"] == true)
         };
-        if request.action == "dispatch" && !self.locked_use(&request.worker, screen_locked()).await
+        if request.action == "dispatch" {
+            let todo = request.todo.as_deref().unwrap_or_default();
+            let todos = request.todos.as_deref().unwrap_or_default();
+            let line_by = deadline + call_budget * QUEUE_WAITS;
+            loop {
+                let stopped_worker =
+                    record::ensure_enabled(&self.records.join("workers").join(&request.worker))
+                        .is_err();
+                if stopped_worker || self.unconfirmed.lock().unwrap().contains(&request.worker) {
+                    self.desk.lock().unwrap().leave(&request.worker);
+                    if stopped_worker {
+                        return Err("Desktop worker is stopped".into());
+                    }
+                    return Ok(finish(
+                        bundle,
+                        class,
+                        "refused",
+                        json!("stop_unconfirmed"),
+                        false,
+                    ));
+                }
+                let ended = self.desk.lock().unwrap().end(todos, Instant::now());
+                for worker in ended {
+                    self.locked.cancel_turn(&worker).await;
+                }
+                if self
+                    .desk
+                    .lock()
+                    .unwrap()
+                    .take(&request.worker, todo, Instant::now())
+                {
+                    break;
+                }
+                if Instant::now() + LEASE_POLL >= line_by {
+                    return Ok(finish(
+                        bundle,
+                        class,
+                        "refused",
+                        json!("desktop_queued"),
+                        false,
+                    ));
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(LEASE_POLL) => {}
+                    _ = Call::cancelled(&mut call) => {
+                        self.desk.lock().unwrap().leave(&request.worker);
+                        return Ok(stopped());
+                    }
+                }
+            }
+            if screen_locked() {
+                self.retry_held().await;
+            }
+        }
+        let deadline = deadline.max(Instant::now() + call_budget);
+        if request.action == "dispatch"
+            && !self
+                .locked
+                .gate(&request.worker, screen_locked(), call.clone())
+                .await
         {
+            if Call::stopped(&call) {
+                return Ok(stopped());
+            }
             return Ok(finish(
                 bundle,
                 class,
@@ -626,7 +775,7 @@ impl Drivers {
                 request
                     .apps
                     .as_ref()
-                    .is_some_and(|apps| apps.iter().any(|app| app == id))
+                    .is_some_and(|apps| apps.iter().any(|app| app.eq_ignore_ascii_case(id)))
             });
             let reason = if let Some(reason) = resolved["reason"].as_str() {
                 json!(reason)
@@ -691,7 +840,10 @@ impl Drivers {
             record::latch(&directory)?;
         }
         if matches!(request.action.as_str(), "start" | "dispatch") {
-            record::ensure_enabled(&directory)?;
+            if let Err(error) = record::ensure_enabled(&directory) {
+                self.desk.lock().unwrap().leave(&request.worker);
+                return Err(error);
+            }
         }
         let worker_id = request.worker.clone();
         let slot = {
@@ -714,7 +866,12 @@ impl Drivers {
             slots.entry(worker_id.clone()).or_default().clone()
         };
         let mut worker = if request.action == "dispatch" {
-            match timeout_at(deadline, slot.lock()).await {
+            let acquired = tokio::select! {
+                biased;
+                acquired = timeout_at(deadline, slot.lock()) => acquired,
+                _ = Call::cancelled(&mut call) => return Ok(stopped()),
+            };
+            match acquired {
                 Ok(worker) => worker,
                 Err(_) => {
                     return Ok(finish(
@@ -746,6 +903,9 @@ impl Drivers {
                     .await?
                 }
                 "dispatch" => {
+                    if Call::stopped(&call) {
+                        return Ok(Some(stopped()));
+                    }
                     if self.closing.load(std::sync::atomic::Ordering::SeqCst)
                         || self.unconfirmed.lock().unwrap().contains(&worker_id)
                     {
@@ -767,6 +927,9 @@ impl Drivers {
                         let live =
                             |held: &leases::Target| target::alive(&held.instance, held.window);
                         loop {
+                            if Call::stopped(&call) {
+                                return Ok(Some(stopped()));
+                            }
                             let taken = self.leases.lock().unwrap().acquire(
                                 &worker_id,
                                 todo,
@@ -804,6 +967,9 @@ impl Drivers {
                         )
                         .await?;
                     }
+                    if Call::stopped(&call) {
+                        return Ok(Some(stopped()));
+                    }
                     if screen_locked() {
                         return Ok(Some(finish(
                             bundle,
@@ -817,7 +983,12 @@ impl Drivers {
                         .arguments
                         .as_ref()
                         .is_some_and(|args| args["delivery_mode"] == "foreground");
-                    if foreground && !self.take_foreground(&worker_id, deadline).await {
+                    if foreground
+                        && !tokio::select! {
+                            available = self.take_foreground(&worker_id, deadline) => available,
+                            _ = Call::cancelled(&mut call) => return Ok(Some(stopped())),
+                        }
+                    {
                         return Ok(Some(finish(
                             bundle,
                             class,
@@ -873,7 +1044,14 @@ impl Drivers {
                             false,
                         )));
                     }
-                    let Some(mut acting) = self.may_act(&worker_id).await else {
+                    let mut admission = self.may_act(&worker_id).await;
+                    if Call::stopped(&call) {
+                        if let Some(acting) = &mut admission {
+                            acting.settled = true;
+                        }
+                        return Ok(Some(stopped()));
+                    }
+                    let Some(mut acting) = admission else {
                         return Ok(Some(finish(
                             bundle,
                             class,
@@ -883,12 +1061,15 @@ impl Drivers {
                         )));
                     };
                     let active = worker.as_mut().unwrap();
+                    let mut arguments = request.arguments.clone();
+                    if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
+                        arguments["bundle_id"] = bundle.clone();
+                    }
                     let call = timeout_at(
                         deadline.min(Instant::now() + limit),
-                        active.channel.call(
-                            request.tool.as_deref().unwrap_or_default(),
-                            request.arguments.clone(),
-                        ),
+                        active
+                            .channel
+                            .call(request.tool.as_deref().unwrap_or_default(), arguments),
                     )
                     .await;
                     let sent = active.channel.sent;
@@ -952,6 +1133,7 @@ impl Drivers {
                     if let Some(pid) = running {
                         if let Err(error) = record::verify(&directory, pid) {
                             self.unconfirmed.lock().unwrap().insert(worker_id.clone());
+                            self.desk.lock().unwrap().leave(&worker_id);
                             return Err(format!("stop_unconfirmed: {error}").into());
                         }
                     }
@@ -1013,8 +1195,25 @@ impl Drivers {
         true
     }
 
+    #[cfg(test)]
     async fn locked_use(&self, worker: &str, locked: bool) -> bool {
-        self.locked.gate(worker, locked).await
+        self.locked.gate(worker, locked, None).await
+    }
+
+    /// A held worker gets no input; finishing its stop keeps it from holding a locked Mac
+    /// from the next worker once its driver has exited.
+    async fn retry_held(&self) {
+        let held: Vec<String> = self.unconfirmed.lock().unwrap().iter().cloned().collect();
+        for worker_id in held {
+            let slot = self.workers.lock().await.get(&worker_id).cloned();
+            let Some(slot) = slot else {
+                let _ = self.retire(&worker_id, &mut None).await;
+                continue;
+            };
+            if let Ok(mut worker) = slot.try_lock_owned() {
+                let _ = self.retire(&worker_id, &mut worker).await;
+            }
+        }
     }
 
     async fn may_act(&self, worker: &str) -> Option<locked_use::Acting> {
@@ -1028,6 +1227,7 @@ impl Drivers {
             .unwrap()
             .insert(worker_id.to_owned());
         self.leases.lock().unwrap().pin(worker_id);
+        self.desk.lock().unwrap().leave(worker_id);
         self.locked.hold(worker_id);
     }
 
@@ -1054,6 +1254,7 @@ impl Drivers {
                     return Err("stop_unconfirmed: Locked Use guardian did not exit".into());
                 }
                 self.leases.lock().unwrap().release(worker_id);
+                self.desk.lock().unwrap().leave(worker_id);
                 self.foreground_owner.lock().unwrap().remove(worker_id);
                 self.unconfirmed.lock().unwrap().remove(worker_id);
                 Ok(())
@@ -1142,12 +1343,20 @@ impl Drivers {
 mod peer_tests {
     use super::*;
     #[test]
+    fn the_guardian_is_the_bundled_helper_app() {
+        assert_eq!(
+            locked_use_guardian(Path::new("/Applications/HyperNeo.app/Contents/MacOS/cua-driver")),
+            Path::new("/Applications/HyperNeo.app/Contents/Helpers/HyperNeo Locked Use.app/Contents/MacOS/hyperneo-locked-use")
+        );
+    }
+    #[test]
     fn reaped_sidecar_is_not_authorized() {
         let child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
         let pid = child.id();
         let directory = tempfile::tempdir().unwrap();
         let drivers = Drivers {
             workers: Mutex::new(BTreeMap::new()),
+            calls: StdMutex::default(),
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),
@@ -1155,6 +1364,7 @@ mod peer_tests {
             sidecar: Arc::new(StdMutex::new(Some(child))),
             desktop_ready: Arc::new(|| true),
             leases: StdMutex::default(),
+            desk: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),
@@ -1169,7 +1379,7 @@ mod peer_tests {
     }
 
     fn idle_gatekeeper() -> locked_use::Gatekeeper {
-        let (locked, gatekeeper) = locked_use::Gatekeeper::new(PathBuf::new(), |_| true);
+        let (locked, gatekeeper) = locked_use::Gatekeeper::new(PathBuf::new(), |_| true, None);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(gatekeeper);
         }
@@ -1179,9 +1389,11 @@ mod peer_tests {
     fn locked_use_drivers(directory: &TempDir, guardian: Option<&str>) -> Drivers {
         let path = directory.path().join("hyperneo-locked-use");
         let workers = directory.path().join("workers");
-        let (locked, gatekeeper) = locked_use::Gatekeeper::new(path.clone(), move |worker| {
-            record::ensure_enabled(&workers.join(worker)).is_ok()
-        });
+        let (locked, gatekeeper) = locked_use::Gatekeeper::new(
+            path.clone(),
+            move |worker| record::ensure_enabled(&workers.join(worker)).is_ok(),
+            None,
+        );
         tokio::spawn(gatekeeper);
         if let Some(script) = guardian {
             std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
@@ -1189,6 +1401,7 @@ mod peer_tests {
         }
         Drivers {
             workers: Mutex::new(BTreeMap::new()),
+            calls: StdMutex::default(),
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),
@@ -1196,6 +1409,7 @@ mod peer_tests {
             sidecar: Arc::new(StdMutex::new(None)),
             desktop_ready: Arc::new(|| true),
             leases: StdMutex::default(),
+            desk: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),
@@ -1237,6 +1451,21 @@ mod peer_tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("guardian did not get exactly one keep-alive");
+    }
+
+    #[tokio::test]
+    async fn locked_use_refuses_the_next_worker_after_owner_input_during_release() {
+        let directory = tempfile::tempdir().unwrap();
+        let drivers = locked_use_drivers(
+            &directory,
+            Some("echo 'covered 1'; echo unlocked; while read line; do :; done; echo owner_input; echo 'ended owner_gone'"),
+        );
+        assert!(drivers.locked_use("owner", true).await);
+        drivers.retire("owner", &mut None).await.unwrap();
+        assert!(!drivers.locked_use("other", true).await);
+        assert!(drivers.locked_use("other", false).await);
+        assert!(drivers.locked_use("other", true).await);
+        drivers.retire("other", &mut None).await.unwrap();
     }
 
     #[tokio::test]
@@ -1482,6 +1711,7 @@ mod peer_tests {
         let directory = tempfile::tempdir().unwrap();
         let drivers = Arc::new(Drivers {
             workers: Mutex::new(BTreeMap::new()),
+            calls: StdMutex::default(),
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),
@@ -1489,6 +1719,7 @@ mod peer_tests {
             sidecar: Arc::new(StdMutex::new(None)),
             desktop_ready: Arc::new(|| true),
             leases: StdMutex::default(),
+            desk: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),

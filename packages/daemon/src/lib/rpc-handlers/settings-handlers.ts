@@ -1,8 +1,10 @@
 export { keepNeoOwnedSettings } from '../global-settings-patch.ts';
 import { configureWorkerSandbox } from '../drivers/worker-sandbox.ts';
+import { configureDesktopObservationCollapse } from '../providers/custom-endpoint-provider.ts';
 import type { MessageHub } from '@hyperneo/shared';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
-import type { GlobalSettings } from '@hyperneo/shared';
+import type { GlobalSettings, VoiceSettings } from '@hyperneo/shared';
+import { VOICE_CHANGED_SINCE_EDIT } from '../../storage/repositories/global-settings-writes.ts';
 import { bumpProviderCatalogEpoch, clearModelsCache } from '../model-service.js';
 import type { SettingsManager } from '../settings-manager.ts';
 import type { Database } from '../../storage/database.ts';
@@ -77,9 +79,12 @@ export function registerSettingsHandlers(
   onVoiceKeySaved?: (host: string) => Promise<unknown>
 ) {
   configureWorkerSandbox(() => settingsManager.getGlobalSettings().workerSandbox ?? 'off');
+  configureDesktopObservationCollapse(
+    () => settingsManager.getGlobalSettings().desktopObservationCollapse === true
+  );
   messageHub.onRequest(
     'settings.global.update',
-    async (data: { updates: Partial<GlobalSettings> }) => {
+    async (data: { updates: Partial<GlobalSettings>; voiceBaseline?: VoiceSettings | null }) => {
       assertNoToolSelectionDefaults(data.updates);
       if (Object.hasOwn(data.updates, 'codexAppServerBridge'))
         throw new Error('Use the local hyperneo codex-setup command to change the Codex bridge.');
@@ -130,8 +135,10 @@ export function registerSettingsHandlers(
             needsCredentialSnapshot && (exaMutation.storeKey || exaMutation.remove)
               ? ((await credentialManager?.getCredentials(EXA_CREDENTIAL_PROVIDER_ID)) ?? null)
               : null;
-          const { settings: result, ...rollback } =
-            await settingsManager.updateGlobalSettingsAsync(updates);
+          const { settings: result, ...rollback } = await settingsManager.updateGlobalSettingsAsync(
+            updates,
+            data.voiceBaseline
+          );
           try {
             await applyCredentialMutation(
               voiceMutation,
@@ -163,10 +170,23 @@ export function registerSettingsHandlers(
           }
           return result;
         };
-        const updated =
-          voiceMutation.storeKey || voiceMutation.remove
-            ? await withVoiceCredentialLock(runCredentialMutations)
-            : await runCredentialMutations();
+        let updated: GlobalSettings;
+        try {
+          updated =
+            voiceMutation.storeKey || voiceMutation.remove
+              ? await withVoiceCredentialLock(runCredentialMutations)
+              : await runCredentialMutations();
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== VOICE_CHANGED_SINCE_EDIT) throw error;
+          return {
+            success: false,
+            reason: VOICE_CHANGED_SINCE_EDIT,
+            settings: sanitizeGlobalSettings(
+              settingsManager.getGlobalSettings(),
+              credentialManager
+            ),
+          };
+        }
         if (data.updates.providerModelAllowlists !== undefined) {
           await syncProviderModelAllowlists(data.updates.providerModelAllowlists);
         }

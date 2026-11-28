@@ -17,10 +17,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ModelInfo } from '@hyperneo/shared';
+import desktopCatalog from '../../../../src/lib/desktop/tool-catalog.json' with { type: 'json' };
 import {
   type CreateSessionParams,
   ModelUnavailableError,
 } from '../../../../src/lib/session/session-lifecycle.ts';
+import { DesktopModelsExhaustedError } from '../../../../src/lib/session/desktop-model-chain.ts';
 import {
   createDriverSession,
   newestAvailableModel,
@@ -579,6 +581,34 @@ describe('createDriverSession', () => {
     ]);
   });
 
+  test('starts a desktop worker with the catalog tools and report', async () => {
+    const { created, manager } = sessionManager(false);
+    await createDriverSession(
+      manager as never,
+      '/notes',
+      'desktop task',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      undefined,
+      'worker.desktop'
+    );
+    expect(created[0]).toMatchObject({
+      workerTemplate: 'worker.desktop',
+      toolProfile: 'desktop',
+      config: {
+        sdkToolsPreset: [],
+        allowedTools: ['report', ...desktopCatalog.map(({ name }) => name)].map(
+          (name) => `mcp__desktop__${name}`
+        ),
+        disallowedTools: expect.arrayContaining(['Bash', 'Write']),
+      },
+    });
+    expect(created[0].config?.systemPrompt).toBeUndefined();
+  });
+
   test('starts work in a linked worktree in place', async () => {
     const root = mkdtempSync(join(tmpdir(), 'driver-linked-'));
     const linked = join(root, 'feature');
@@ -757,6 +787,34 @@ describe('createDriverSession model', () => {
       { model: 'swe-2-high', provider: 'custom:synthetic' },
       { model: 'swe-2-high', provider: 'custom:other' },
     ]);
+  });
+
+  test('an exhausted desktop model list is reported, not replaced by the newest model', async () => {
+    const created: CreateSessionParams[] = [];
+    const manager = {
+      createSession: mock(async (params: CreateSessionParams) => {
+        created.push(params);
+        throw new DesktopModelsExhaustedError('No model in the desktop-control model list');
+      }),
+      getWorktreeManager: () => ({
+        detectGitSupport: async () => ({ isGitRepo: false, gitRoot: null }),
+      }),
+    };
+    await expect(
+      createDriverSession(
+        manager as never,
+        '/notes',
+        'task',
+        undefined,
+        async () => [model('gpt-6', '2026-09-01')],
+        undefined,
+        undefined,
+        false,
+        undefined,
+        'worker.desktop'
+      )
+    ).rejects.toThrow(DesktopModelsExhaustedError);
+    expect(created).toHaveLength(1);
   });
 
   test('refuses a named model that is not available instead of using the default', async () => {

@@ -1,3 +1,8 @@
+import {
+  NEO_REMOVED_PREREQUISITE,
+  neoPlanStepLoss,
+  planNeoRemovedPrerequisiteAnswer,
+} from '../../lib/neo/todo-removal.ts';
 import { proposalQuestionId } from '../../lib/neo/proposal.ts';
 import { queueNeoRequestReply, queueNeoRequestSettledReply } from '../../lib/neo/request-todo.ts';
 import type {
@@ -45,6 +50,7 @@ import {
 import { readNeoAskTopics, readNeoTopicCounts, rewriteNeoTopicPick } from './neo-ask-topic-read.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoQuestionAnswerRepository } from './neo-question-answer-repository.ts';
+import { cardAskId } from '../../lib/neo/card-ask.ts';
 import { applyNeoRuleAnswer } from './neo-rule-answer.ts';
 import type { neoTodoAddWrites } from './neo-todo-add-write.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
@@ -53,6 +59,7 @@ import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 export type NeoTodoDraft = Pick<NeoTodo, 'title' | 'doneWhen' | 'check' | 'instruction' | 'named'> &
   Partial<Pick<NeoTodo, 'priority' | 'dependsOn' | 'approvedAt'>> & {
     producesFollowUp?: boolean;
+    plan?: true;
     desktopScope?: NeoDesktopApp[];
   };
 
@@ -92,6 +99,7 @@ export type NeoTodoPatch = Partial<
     | 'blockedReason'
     | 'nextAction'
     | 'blockedBy'
+    | 'hold'
     | 'priority'
     | 'dependsOn'
     | 'instruction'
@@ -118,6 +126,7 @@ const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
   blockedReason: 'blocked_reason',
   nextAction: 'next_action',
   blockedBy: 'blocked_by',
+  hold: 'hold_json',
   priority: 'priority',
   dependsOn: 'depends_on',
   instruction: 'instruction',
@@ -151,8 +160,9 @@ const TODO_SELECT = `SELECT id, ask_id AS askId, position, title, done_when AS d
   next_action AS nextAction, blocked_by AS blockedBy, replaced_by AS replacedBy,
   added_after_start AS addedAfterStart, report, evidence, artifacts_json AS artifactsJson, priority, depends_on AS dependsOnJson, created_at AS createdAt,
   updated_at AS updatedAt, started_at AS startedAt, finished_at AS finishedAt,
-  approved_at AS approvedAt, approval_question_id AS approvalQuestionId,
-  produces_follow_up AS producesFollowUp, desktop_apps AS desktopAppsJson FROM neo_todos`;
+  approved_at AS approvedAt, approval_question_id AS approvalQuestionId, hold_json AS holdJson,
+  produces_follow_up AS producesFollowUp, desktop_apps AS desktopAppsJson,
+  plan, plan_check_json AS planCheckJson FROM neo_todos`;
 
 export type NeoQuestionDraft = Pick<
   NeoQuestion,
@@ -266,11 +276,16 @@ type TodoRow = Omit<
   | 'artifacts'
   | 'dependsOn'
   | 'producesFollowUp'
+  | 'plan'
   | 'desktopApps'
+  | 'hold'
 > & {
+  holdJson: string | null;
   desktopAppsJson: string | null;
   checkJson: string | null;
   producesFollowUp: number;
+  plan: number;
+  planCheckJson: string | null;
   dependsOnJson: string | null;
   artifactsJson: string | null;
   named: string | null;
@@ -284,11 +299,17 @@ const toTodo = ({
   named,
   addedAfterStart,
   producesFollowUp,
+  plan,
+  planCheckJson,
   desktopAppsJson,
+  holdJson,
   ...row
 }: TodoRow): NeoTodo => ({
   ...row,
+  ...(holdJson ? { hold: JSON.parse(holdJson) as NeoTodo['hold'] } : {}),
   ...(desktopAppsJson ? { desktopApps: JSON.parse(desktopAppsJson) as NeoDesktopApp[] } : {}),
+  ...(plan === 1 ? { plan: true as const } : {}),
+  ...(planCheckJson ? { planCheck: JSON.parse(planCheckJson) as NeoTodo['planCheck'] } : {}),
   ...(producesFollowUp === 1 ? { producesFollowUp: true as const } : {}),
   dependsOn: parsed<string[]>(dependsOnJson),
   ...(artifactsJson ? { artifacts: JSON.parse(artifactsJson) as NeoTodo['artifacts'] } : {}),
@@ -566,13 +587,25 @@ export class NeoAskTodoRepository {
     return this.getAsk(ask.id)!;
   }
 
+  linkAskGoal(id: string, goalId: string, now: number): boolean {
+    return this.setOpenAsk(id, 'goal_id', goalId, now);
+  }
+
   focusAsk(id: string, source: NonNullable<NeoAsk['focusedSession']>, now: number): void {
-    this.db
-      .prepare(
-        "UPDATE neo_asks SET focused_session_json = ?, updated_at = ? WHERE id = ? AND status = 'open'"
-      )
-      .run(JSON.stringify(source), now, id);
+    this.setOpenAsk(id, 'focused_session_json', JSON.stringify(source), now);
+  }
+
+  private setOpenAsk(
+    id: string,
+    column: 'goal_id' | 'focused_session_json',
+    value: string,
+    now: number
+  ): boolean {
+    const { changes } = this.db
+      .prepare(`UPDATE neo_asks SET ${column} = ?, updated_at = ? WHERE id = ? AND status = 'open'`)
+      .run(value, now, id);
     this.changed();
+    return changes > 0;
   }
 
   findAsk(
@@ -584,9 +617,10 @@ export class NeoAskTodoRepository {
     return foundAsk(
       (this.db
         .prepare(
-          `${ASK_SELECT} WHERE session_id = ?1 AND origin_message_id IS ?2 AND (?3 IS NULL OR title = ?3) AND (?3 IS NOT NULL OR parent_id IS NULL) AND goal_id IS ?4
+          `${ASK_SELECT} WHERE session_id = ?1 AND origin_message_id IS ?2 AND (?3 IS NULL OR title = ?3) AND (?3 IS NOT NULL OR parent_id IS NULL) AND (?3 IS NULL OR goal_id IS ?4)
            AND (status = 'open' OR (status = 'done'
-             AND EXISTS (SELECT 1 FROM neo_asks c WHERE c.parent_id = neo_asks.id)))`
+             AND EXISTS (SELECT 1 FROM neo_asks c WHERE c.parent_id = neo_asks.id)))
+           ORDER BY goal_id IS NOT NULL`
         )
         .get(sessionId, originMessageId, title, goalId) as AskRow | null) ?? null
     );
@@ -756,6 +790,7 @@ export class NeoAskTodoRepository {
       COALESCE((SELECT MAX(updated_at) FROM neo_todos WHERE ask_id = neo_asks.id), updated_at) AS since
       FROM neo_asks WHERE status = 'open'
       AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id = neo_asks.session_id AND sessions.status = 'active')
+      AND NOT EXISTS (SELECT 1 FROM neo_goals WHERE neo_goals.id = neo_asks.goal_id AND neo_goals.status IN ('active', 'paused'))
       AND NOT EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state IN ('todo', 'doing'))
       AND NOT EXISTS (SELECT 1 FROM neo_questions WHERE ask_id = neo_asks.id AND state = 'open'
         AND NOT ${NEO_ADVISORY_QUESTION('neo_questions')})
@@ -828,10 +863,10 @@ export class NeoAskTodoRepository {
     this.db
       .prepare(
         `INSERT INTO neo_todos (id, ask_id, position, title, done_when, check_json, instruction, named,
-           added_after_start, priority, depends_on, approved_at, produces_follow_up, desktop_apps, created_at, updated_at)
+           added_after_start, priority, depends_on, approved_at, produces_follow_up, plan, desktop_apps, created_at, updated_at)
          VALUES (?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM neo_todos WHERE ask_id = ?), ?, ?, ?, ?, ?,
            EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = ? AND started_at IS NOT NULL), ?,
-           ?, ?, ?, ?, ?, ?)`
+           ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -846,11 +881,13 @@ export class NeoAskTodoRepository {
         draft.priority ?? 'normal',
         JSON.stringify(draft.dependsOn ?? []),
         draft.approvedAt ?? null,
-        draft.producesFollowUp ? 1 : 0,
+        draft.producesFollowUp || draft.plan ? 1 : 0,
+        draft.plan ? 1 : 0,
         draft.desktopScope?.length ? JSON.stringify(draft.desktopScope) : null,
         now,
         now
       );
+    if (draft.dependsOn?.length) this.pruneQuestions(askId, now);
     this.touchAsk(askId, now, notify);
     return this.getTodo(id)!;
   }
@@ -961,6 +998,8 @@ export class NeoAskTodoRepository {
       change.state && change.state !== 'blocked'
         ? { ...change, blockedReason: null, nextAction: null, blockedBy: null }
         : change;
+    if (todo.hold && patch.blockedBy !== undefined && patch.blockedBy !== 'held')
+      patch.hold = undefined;
     const keys = Object.keys(patch) as (keyof NeoTodoPatch)[];
     const changed = this.db.transaction(() => {
       const result = this.db
@@ -973,9 +1012,11 @@ export class NeoAskTodoRepository {
           ...keys.map((key) =>
             key === 'check' || key === 'artifacts' || key === 'dependsOn' || key === 'named'
               ? JSON.stringify(patch[key] ?? null)
-              : (patch[key] ?? null)
+              : key === 'hold' && patch.hold
+                ? JSON.stringify(patch.hold)
+                : (patch[key] ?? null)
           ),
-          now,
+          Math.max(now, patch.hold?.heldAt ?? todo.hold?.heldAt ?? todo.updatedAt),
           todo.id
         );
       if (
@@ -1177,6 +1218,28 @@ export class NeoAskTodoRepository {
     return this.getQuestion(id)!;
   }
 
+  answerQuestionWithPlanGuard(
+    question: NeoQuestion,
+    answer: NeoQuestionAnswer,
+    by: 'button' | 'chat',
+    now: number,
+    packPlans: readonly string[],
+    approval?: { sessionId: string; messageId: string }
+  ): NeoQuestion | null | string {
+    if (question.cause !== NEO_REMOVED_PREREQUISITE)
+      return this.answerQuestion(question, answer, by, now, approval);
+    return this.inTransaction(() => {
+      const current = this.getQuestion(question.id);
+      if (!current || current.state !== 'open') return null;
+      const family = this.listFamilyTodos(current.askId);
+      const effects = planNeoRemovedPrerequisiteAnswer(current, family, answer, now);
+      return (
+        neoPlanStepLoss(family, effects, packPlans) ??
+        this.answerQuestion(current, answer, by, now, approval, undefined, effects)
+      );
+    });
+  }
+
   answerQuestion(
     question: NeoQuestion,
     answer: NeoQuestionAnswer,
@@ -1205,12 +1268,15 @@ export class NeoAskTodoRepository {
           if (ask?.status === 'open')
             this.settleAsk(ask, 'dropped', 'The human declined the proposal.', now);
         }
-        this.pruneQuestions(question.askId, now);
         for (const { todo, patch } of effects) this.writeTodo(todo, patch, now, false, false);
+        this.pruneQuestions(question.askId, now);
         const preferences = applyPackPreferenceAnswer(this.db, question.id);
         if (preferences.ok && preferences.applied) settingsChanged = 'preferences';
         const rules = applyNeoRuleAnswer(this.db, question.id, approval);
         if (rules.ok && rules.changed) settingsChanged = 'rules';
+        const kept = [answer].flat().join('\n') === question.options?.at(-1);
+        if (preferences.ok || rules.ok || kept)
+          this.settleCardAsk(question.id, preferences.ok || rules.ok, now);
       }
       return answered;
     })();
@@ -1218,6 +1284,23 @@ export class NeoAskTodoRepository {
     this.touchAsk(question.askId, now);
     if (settingsChanged) this.settingsChanged(settingsChanged);
     return this.getQuestion(question.id);
+  }
+
+  settleCardAsk(questionId: string, applied: boolean, now: number): void {
+    const ask = this.getAsk(cardAskId(questionId));
+    if (
+      ask?.status !== 'open' ||
+      this.listTodos(ask.id).some((todo) => ['todo', 'doing', 'blocked'].includes(todo.state)) ||
+      this.listQuestions(ask.id).some((question) => question.state === 'open') ||
+      this.listChildAsks(ask.id).some((child) => child.status === 'open')
+    )
+      return;
+    this.settleAsk(
+      ask,
+      applied ? 'done' : 'dropped',
+      applied ? 'The human applied the change.' : 'The human kept the current values.',
+      now
+    );
   }
 
   retireQuestion(
@@ -1396,6 +1479,7 @@ export const neoTodoReads = defineRepositoryOp(
     'listAwaitingNeoDecision',
     'listOpenAsks',
     'listTodosForAsks',
+    'listFamilyTodos',
     'followedRefs',
     'listStalledAsks',
     'listGoalAsks',

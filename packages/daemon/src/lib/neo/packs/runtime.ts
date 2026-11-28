@@ -35,6 +35,7 @@ import { createCodingConnectorPrReader } from './coding/connector-pr-reader.ts';
 import { createCodingPrStateReader } from './coding/pr-state-reader.ts';
 import { createLifeAdminPack } from './life-admin/pack.ts';
 import { createDelegationPack } from './delegation/pack.ts';
+import { createVoicePack } from './voice/pack.ts';
 import { createComputerUsePack } from './computer-use/pack.ts';
 import { createModelRoutingPack } from './model-routing/pack.ts';
 import { getProviderRegistry } from '../../providers/registry.ts';
@@ -110,13 +111,14 @@ export function createNeoService(...args: NeoServiceArgs) {
               place: { machine: '', name: '' },
               title: '',
               message: '',
+              ...(target.provider ? { provider: target.provider } : {}),
               ...(target.model ? { model: target.model } : {}),
               ...(target.effort ? { effort: target.effort } : {}),
             })) ?? null,
         models: () => getAvailableModels('global'),
       };
       const { coding, lifeAdmin, delegation } = createNeoBuiltinPacks(db.getDatabase(), {
-        readPrs: (urls) => configured.readPrs(urls),
+        readPrs: (...args) => configured.readPrs(...args),
         readRefStates: (refs) => configured.readRefStates(refs),
         todoPrs,
         lines,
@@ -171,6 +173,7 @@ export function createNeoService(...args: NeoServiceArgs) {
         coding,
         lifeAdmin,
         delegation,
+        createVoicePack(),
         createComputerUsePack(),
         createModelRoutingPack({
           database: () => db.getDatabase(),

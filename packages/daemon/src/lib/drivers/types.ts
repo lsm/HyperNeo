@@ -46,9 +46,16 @@ const DesktopUIEvidenceSchema = z.object({
   detail: z.string(),
 });
 
+export const COPILOT_ADAPTER_ID = 'copilot-cli';
+export const COPILOT_DESKTOP_UNAVAILABLE =
+  'Copilot Desktop is unavailable on the selected machine. Open the signed-in GitHub Copilot app there under the same system user as the HyperNeo server.';
+export const CopilotClientSchema = z.enum(['desktop', 'cli']);
+export const CopilotStartClientSchema = z.enum(['auto', ...CopilotClientSchema.options]);
+
 export const WorkSummarySchema = z.object({
   execution: z.object({ directory: z.string().min(1), machine: z.string().min(1) }).optional(),
   worker: WorkerIdentitySchema.optional(),
+  copilotClient: CopilotClientSchema.optional(),
   ref: WorkRefSchema,
   title: z.string(),
   place: PlaceSchema,
@@ -73,6 +80,8 @@ export const WorkSummarySchema = z.object({
   model: z.string().optional(),
   provider: z.string().optional(),
   effort: z.string().optional(),
+  identitySource: z.enum(['confirmed', 'declared']).optional(),
+  thinkingLevel: z.string().optional(),
   identityObservation: z
     .object({
       source: z.literal('assistant-transcript'),
@@ -118,6 +127,12 @@ export const WorkTurnFactSchema = z.object({
   cursor: z.string().min(1),
 });
 
+export const AdapterIdentitySchema = z.object({
+  fixedProvider: z.string().optional(),
+  configurable: z.boolean(),
+});
+export type AdapterIdentity = z.infer<typeof AdapterIdentitySchema>;
+
 export const WorkRejectionSchema = z.enum([
   ...workStartConfiguration.refusalSchema.options,
   ...workStartPreparation.refusalSchema.options,
@@ -152,6 +167,11 @@ export function workResultSchema<Value extends z.ZodType>(value: Value) {
         .describe(
           'Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.'
         ),
+      clientMessageId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Client message ID Codex writes when an uncertain input runs.'),
       notSent: z
         .literal(true)
         .optional()
@@ -188,6 +208,7 @@ export const WorkDeliverySchema = z.object({
   queuedSubmissionId: z.string().min(1).optional(),
   steeredIntoTurnId: z.string().min(1).optional(),
   startedTurnId: z.string().min(1).optional(),
+  clientMessageId: z.string().min(1).optional(),
   confirmedAt: z.number().optional(),
   remoteControl: z
     .boolean()
@@ -224,7 +245,9 @@ export const WorkInputEvidenceSchema = z.discriminatedUnion('state', [
 
 export const WorkStartedSchema = WorkSummarySchema.extend({
   receipt: WorkInputReceiptSchema.optional(),
+  startedTurnId: z.string().min(1).optional(),
   reused: z.literal(true).optional(),
+  delivery: WorkDeliverySchema.optional(),
 });
 
 export const WorkTurnEndSchema = z.object({
@@ -285,6 +308,7 @@ export type Rejected = {
   detail: string;
   notSent?: true;
   uncertainDesktopInputId?: string;
+  clientMessageId?: string;
 };
 export type Result<T> = { ok: true; value: T; records?: string[] } | Rejected;
 
@@ -300,7 +324,8 @@ export type WorkVerb =
   | 'turns'
   | 'stop'
   | 'compact'
-  | 'archive';
+  | 'archive'
+  | 'unarchive';
 export type WorkTurnFact = z.infer<typeof WorkTurnFactSchema>;
 export type WorkWithdrawal = {
   queuedSubmissionId: string;
@@ -332,7 +357,9 @@ export interface StartRequest {
   provenance?: boolean;
   preparation?: z.infer<typeof workStartPreparation.schema>;
   model?: string;
+  provider?: string;
   effort?: string;
+  copilotClient?: z.infer<typeof CopilotStartClientSchema>;
 }
 
 export interface WorkCallContext {
@@ -351,6 +378,12 @@ export const WorkArchivedSchema = z.object({
 });
 export type WorkArchived = z.infer<typeof WorkArchivedSchema>;
 
+export const WorkUnarchivedSchema = z.object({
+  unarchived: z.boolean(),
+  worktreeBaseBranch: z.string().optional(),
+});
+export type WorkUnarchived = z.infer<typeof WorkUnarchivedSchema>;
+
 export interface WorkSessionFact {
   id: string;
   name: string;
@@ -360,6 +393,7 @@ export interface WorkSessionFact {
 
 export interface WorkAdapter {
   readonly id: string;
+  readonly copilotClients?: readonly z.infer<typeof CopilotClientSchema>[];
   readonly capabilities: readonly WorkVerb[];
   readonly steerBehavior?: 'best_effort';
   readonly unsupportedCapabilities?: Partial<Record<WorkVerb, string>>;
@@ -368,11 +402,7 @@ export interface WorkAdapter {
   ) => Promise<Result<
     z.infer<typeof workStartConfiguration.schema> & { provider?: string }
   > | null>;
-  readonly reconfigure?: (
-    ref: WorkRef,
-    settings: z.infer<typeof workStartConfiguration.schema> & { provider?: string }
-  ) => Promise<boolean>;
-  readonly supportsStartEffort?: boolean;
+  readonly identity?: AdapterIdentity;
   readonly supportsStartPreparation?: boolean;
   find(query: FindQuery): PlaceGroup[] | Promise<PlaceGroup[]>;
   readonly sessions?: () => Promise<readonly WorkSessionFact[]>;
@@ -422,4 +452,5 @@ export interface WorkAdapter {
   ) => Promise<Result<{ compacted: boolean }>>;
   readonly cacheUntil?: (ref: WorkRef) => Promise<number | null>;
   readonly archive?: (ref: WorkRef, admit: ArchiveAdmission) => Promise<Result<WorkArchived>>;
+  readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }

@@ -18,6 +18,7 @@ describe('End-to-End Session Workflow', () => {
 
   async function createSession(workspacePath: string): Promise<string> {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
       workspacePath,
     })) as { sessionId: string };
     daemon.trackSession(sessionId);

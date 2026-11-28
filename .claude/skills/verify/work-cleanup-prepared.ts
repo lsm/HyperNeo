@@ -45,7 +45,7 @@ try {
   await rpc('rpc:models.list', { forceRefresh: true });
   const started = await rpc('work.start', {
     adapter: 'hyperneo', place: { machine: hostname(), folder: source, name: 'Synthetic source' },
-    title: 'Prepared cleanup worker', message: 'Synthetic placement only', model: 'synthetic',
+    title: 'Prepared cleanup worker', message: 'Synthetic placement only', provider: 'custom:synthetic', effort: 'high', model: 'synthetic',
     preparation: { pack: 'coding', parameters: { target: 'dev' } },
   }) as { ok: boolean; value: { ref: { adapter: string; id: string } } };
   assert(started.ok, JSON.stringify(started));

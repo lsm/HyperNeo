@@ -84,7 +84,7 @@ try {
     credentials: { apiKey: 'sk-devproxy-test-key' },
   });
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
-    workspacePath: join(run, 'home'), title: 'Interrupt queued input proof', config: { model: 'haiku', provider: 'anthropic' },
+    workspacePath: join(run, 'home'), title: 'Interrupt queued input proof', config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' },
   });
   evidence.sessionId = sessionId;
   const current = await hub.request<{ messageId: string }>('message.send', { sessionId, content: 'INTERRUPT_CURRENT_TURN' });

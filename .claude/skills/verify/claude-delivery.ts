@@ -35,7 +35,7 @@ const digest = (path: string) => createHash('sha256').update(readFileSync(path))
 const originalSettings = digest(settings);
 const rcId = crypto.randomUUID();
 for (const args of [
-  ['claude', '-p', '--session-id', rcId, '-n', 'rc-toggle', '--permission-mode', 'auto', '--', 'Existing authorized synthetic RC helper'],
+  ['claude', '-p', '--session-id', rcId, '-n', 'neo-helper', '--permission-mode', 'auto', '--', 'Existing authorized synthetic RC helper'],
   ['script', '-q', '/dev/null', 'claude', '--desktop', '--resume', rcId],
 ]) {
   const result = spawnSync(args[0], args.slice(1), { cwd: join(run, 'workspace'), encoding: 'utf8' });
@@ -91,7 +91,7 @@ try {
   chmodSync(initialSocket, 0o600);
   let started: Result<WorkStarted>;
   try {
-    started = await rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from: `session:${caller}`, place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic delivery project' }, title: 'TEST Desktop delivery worker', message: 'Initial delivery marker' });
+    started = await rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from: `session:${caller}`, place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic delivery project' }, title: 'TEST Desktop delivery worker', model: 'claude-opus-5-5', effort: 'medium', message: 'Initial delivery marker' });
     evidence.push({ initialDirectFrames: initialFrames, heldReceipts });
     assert(started.ok, JSON.stringify(started));
     assert.equal(heldReceipts.length, 0, 'Auto receiver must not hold the initial direct frame');

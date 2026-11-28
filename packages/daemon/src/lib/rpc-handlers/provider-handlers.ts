@@ -1,4 +1,10 @@
 import type { MessageHub } from '@hyperneo/shared';
+import { oxapHarnessesForProvider } from '@hyperneo/shared/types/oxap-harnesses';
+import {
+  detectOxapExecutable,
+  newSessionOxapRefusal,
+  type OxapSettingsDeps,
+} from '../oxap/oxap-settings.ts';
 import { VOICE_CREDENTIAL_PROVIDER_ID } from './settings-handlers.ts';
 import type { CreateProviderParams, ProviderRecord, UpdateProviderParams } from '@hyperneo/shared';
 import type { ListRemoteModelsOptions, ProviderCredentials } from '@hyperneo/shared/provider';
@@ -115,6 +121,21 @@ type RequestCredentials = {
   oauthExpiresAt?: number;
 };
 
+async function storeRequestedOAuth(
+  manager: ProviderCredentialManager,
+  providerId: string,
+  credentials: RequestCredentials
+): Promise<void> {
+  const tokens = {
+    accessToken: credentials.oauthAccessToken,
+    refreshToken: credentials.oauthRefreshToken,
+    expiresAt: credentials.oauthExpiresAt,
+  };
+  if (providerId === 'anthropic')
+    await manager.storeOAuthTokens(providerId, tokens, { login: true });
+  else await manager.storeOAuthTokens(providerId, tokens);
+}
+
 export async function resolveCredentialsForHydration(
   credentialManager: ProviderCredentialManager,
   providerId: string,
@@ -204,6 +225,7 @@ export interface ProviderHandlerDeps {
   providerRepo: ProviderRepository;
   credentialManager: ProviderCredentialManager;
   internalEventBus: InternalEventBus<DaemonInternalEventMap>;
+  oxapSettings?: Pick<OxapSettingsDeps, 'settings' | 'key' | 'environment'>;
 }
 
 function notifyProvidersChanged(internalEventBus: InternalEventBus<DaemonInternalEventMap>): void {
@@ -214,7 +236,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
   const { messageHub, providerRepo, credentialManager, internalEventBus } = deps;
   const writer = providerWriter(providerRepo);
 
-  messageHub.onRequest('providers.list', async () => {
+  messageHub.onRequest('providers.list', async (data) => {
     const records = providerRepo.listProviders();
     const registry = getProviderRegistry();
     const enriched = await Promise.all(
@@ -229,7 +251,38 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
         }
       })
     );
-    return { providers: enriched };
+    const options = data as { forNewSession?: boolean; forSettings?: boolean } | undefined;
+    if (options?.forSettings === true) {
+      const providers = await Promise.all(
+        enriched.map(async (record) => {
+          const [harness] = oxapHarnessesForProvider(record.providerId);
+          const detectedHarnessExecutable = harness && (await detectOxapExecutable(harness));
+          return detectedHarnessExecutable ? { ...record, detectedHarnessExecutable } : record;
+        })
+      );
+      return { providers };
+    }
+    if (options?.forNewSession !== true) return { providers: enriched };
+    const installed = deps.oxapSettings?.settings().oxapHub;
+    return {
+      providers: await Promise.all(
+        enriched.map(async (record) => {
+          const candidates = oxapHarnessesForProvider(record.providerId);
+          const refusals = await Promise.all(
+            candidates.map((harness) =>
+              newSessionOxapRefusal(
+                harness,
+                record.providerId,
+                record,
+                installed,
+                deps.oxapSettings
+              )
+            )
+          );
+          return { ...record, readyHarnesses: candidates.filter((_, index) => !refusals[index]) };
+        })
+      ),
+    };
   });
 
   messageHub.onRequest('providers.listRemoteModels', async (data: unknown) => {
@@ -264,18 +317,22 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
         data.params.kind === 'custom_endpoint' ? withCustomEndpointsLock : withProviderLock;
       return lock(async () => {
         validateCreateParams(data.params);
-        const record = await writer.call(providerRpcWrites, 'createProvider', data.params);
+        const params = { ...data.params };
+        if (
+          params.providerId === 'anthropic' &&
+          params.authType === 'oauth' &&
+          !data.credentials?.oauthAccessToken
+        ) {
+          params.authType = 'none';
+        }
+        const record = await writer.call(providerRpcWrites, 'createProvider', params);
 
         try {
           if (record.kind !== 'custom_endpoint') {
             if (data.credentials?.apiKey) {
               await credentialManager.storeApiKey(record.providerId, data.credentials.apiKey);
             } else if (data.credentials?.oauthAccessToken) {
-              await credentialManager.storeOAuthTokens(record.providerId, {
-                accessToken: data.credentials.oauthAccessToken,
-                refreshToken: data.credentials.oauthRefreshToken,
-                expiresAt: data.credentials.oauthExpiresAt,
-              });
+              await storeRequestedOAuth(credentialManager, record.providerId, data.credentials);
             }
           }
 
@@ -289,7 +346,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
               record.providerId,
               data.credentials
             );
-            await syncProviderToRegistry(record, creds);
+            await syncProviderToRegistry(record, creds, false, credentialManager);
           } else if (record.kind === 'built_in') {
             markBuiltInProviderDisabled(record.providerId);
             await removeProviderFromRegistry(record.providerId, { preserveCredentials: true });
@@ -336,11 +393,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
                 await credentialManager.storeApiKey(existing.providerId, data.credentials.apiKey);
                 updates.authType = 'api_key';
               } else if (data.credentials.oauthAccessToken) {
-                await credentialManager.storeOAuthTokens(existing.providerId, {
-                  accessToken: data.credentials.oauthAccessToken,
-                  refreshToken: data.credentials.oauthRefreshToken,
-                  expiresAt: data.credentials.oauthExpiresAt,
-                });
+                await storeRequestedOAuth(credentialManager, existing.providerId, data.credentials);
                 updates.authType = 'oauth';
               }
             } catch (err) {
@@ -374,7 +427,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
                   record.providerId,
                   data.credentials
                 );
-                await syncProviderToRegistry(record, creds);
+                await syncProviderToRegistry(record, creds, false, credentialManager);
               }
             }
           } catch (error) {

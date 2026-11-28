@@ -54,27 +54,34 @@ extern "C" {
 
 #[cfg(not(test))]
 pub(super) fn screen_locked() -> bool {
+    screen_lock_state().unwrap_or(false)
+}
+
+#[cfg(not(test))]
+pub(super) fn screen_lock_state() -> Option<bool> {
     use core_foundation::boolean::CFBoolean;
 
     let raw = unsafe { CGSessionCopyCurrentDictionary() };
     if raw.is_null() {
-        return false;
+        return None;
     }
     let session: CFDictionary<CFString, CFType> =
         unsafe { CFDictionary::wrap_under_create_rule(raw) };
-    session
-        .find(CFString::from_static_string("CGSSessionScreenIsLocked"))
-        .is_some_and(|value| {
-            value
-                .clone()
-                .downcast::<CFBoolean>()
-                .is_some_and(bool::from)
-                || value
+    Some(
+        session
+            .find(CFString::from_static_string("CGSSessionScreenIsLocked"))
+            .is_some_and(|value| {
+                value
                     .clone()
-                    .downcast::<CFNumber>()
-                    .and_then(|flag| flag.to_i64())
-                    .is_some_and(|flag| flag != 0)
-        })
+                    .downcast::<CFBoolean>()
+                    .is_some_and(bool::from)
+                    || value
+                        .clone()
+                        .downcast::<CFNumber>()
+                        .and_then(|flag| flag.to_i64())
+                        .is_some_and(|flag| flag != 0)
+            }),
+    )
 }
 
 pub(super) fn class(tool: &str) -> Option<&'static str> {
@@ -145,7 +152,7 @@ fn signer(code: *const c_void) -> Result<Signer, &'static str> {
                     .map(|value| CFType::wrap_under_get_rule(*value))
             });
         match string(bundle) {
-            Some(bundle) if bundle == identifier => {}
+            Some(bundle) if bundle.eq_ignore_ascii_case(&identifier) => {}
             Some(_) => return Err("target_mismatch"),
             None => return Err("target_unverified"),
         }
@@ -179,8 +186,9 @@ pub(super) fn matches_app(path: &str, bundle_id: &str, requirement: &str) -> boo
     };
     let anchor = SecRequirement::from_str(ANCHOR).expect("valid anchor requirement");
     code.check_validity(Flags::STRICT_VALIDATE, &anchor).is_ok()
-        && signer(code.as_concrete_TypeRef() as _)
-            .is_ok_and(|signer| signer.bundle_id == bundle_id && signer.requirement == requirement)
+        && signer(code.as_concrete_TypeRef() as _).is_ok_and(|signer| {
+            signer.bundle_id.eq_ignore_ascii_case(bundle_id) && signer.requirement == requirement
+        })
 }
 
 fn owner(window: u32) -> Option<i32> {
@@ -250,7 +258,7 @@ pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -
             return refuse("target_unverified");
         };
         let signer = match signer(code.as_concrete_TypeRef() as _) {
-            Ok(signer) if signer.bundle_id == bundle => signer,
+            Ok(signer) if signer.bundle_id.eq_ignore_ascii_case(bundle) => signer,
             Ok(_) => return refuse("target_mismatch"),
             Err(reason) => return refuse(reason),
         };
@@ -312,4 +320,25 @@ pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -
     }
     json!({"value": {"bundle_id": signer.bundle_id, "team_id": signer.team_id, "requirement": signer.requirement,
         "class": class, "instance": observed, "window_id": window}})
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn launch_resolves_mixed_case_bundle_id_to_signed_identity() {
+        use super::{json, resolve};
+
+        let canonical = resolve(
+            "launch_app",
+            &json!({"bundle_id": "com.apple.calculator"}),
+            None,
+        );
+        assert_eq!(canonical["value"]["bundle_id"], "com.apple.calculator");
+        let mixed_case = resolve(
+            "launch_app",
+            &json!({"bundle_id": "com.apple.Calculator"}),
+            None,
+        );
+        assert_eq!(mixed_case, canonical);
+    }
 }

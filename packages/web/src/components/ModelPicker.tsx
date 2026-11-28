@@ -24,14 +24,26 @@ interface ModelPickerProps {
   provider?: string;
   loading: boolean;
   thinkingLevel: ThinkingLevel;
-  showThinking?: boolean;
+  thinkingOptions?: typeof THINKING_OPTIONS;
+  showCodexUltraNote?: boolean;
   onSelectModel: (model: ModelInfo) => void;
   onSelectThinking: (level: ThinkingLevel) => void;
   onReload?: () => void;
   menuId?: string;
   disabled?: boolean;
   busy?: boolean;
-  align?: 'left' | 'right';
+  align?: 'left' | 'right' | 'trigger';
+  newChatHarness?: {
+    label: string;
+    readyProviders?: readonly string[];
+    unavailableProvider?: string;
+    options: {
+      label: string;
+      selected: boolean;
+      unavailableReason?: string;
+      onSelect: () => void;
+    }[];
+  };
 }
 
 function solidPillStyle(provider: string | undefined) {
@@ -51,7 +63,8 @@ export function ModelPicker({
   provider,
   loading,
   thinkingLevel,
-  showThinking = true,
+  thinkingOptions = THINKING_OPTIONS,
+  showCodexUltraNote = harness === 'oxap-codex',
   onSelectModel,
   onSelectThinking,
   onReload,
@@ -59,6 +72,7 @@ export function ModelPicker({
   disabled = false,
   busy = false,
   align = 'left',
+  newChatHarness,
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -127,39 +141,57 @@ export function ModelPicker({
   }, [loadAuthStatuses, loadOxapProviders, harness, connectionState.value]);
 
   const activeProvider = activeModelInfo?.provider;
+  const readyProviders = newChatHarness?.readyProviders;
+  const unavailableProvider = newChatHarness?.unavailableProvider;
   const models = filterModelsForPicker(
-    availableModels.filter((model) =>
-      isOxapHarness(harness)
+    availableModels.filter((model) => {
+      if (unavailableProvider && model.provider === unavailableProvider) return false;
+      return isOxapHarness(harness)
         ? model.provider === provider
         : harness === undefined ||
-          (oxapProviders === null
-            ? model.provider === (provider ?? activeProvider)
-            : !oxapProviders.has(model.provider))
-    ),
-    isOxapHarness(harness) ? new Map() : providerAuthStatuses,
+            model.provider === (provider ?? activeProvider) ||
+            (oxapProviders !== null && !oxapProviders.has(model.provider));
+    }),
+    isOxapHarness(harness)
+      ? new Map()
+      : readyProviders?.length
+        ? new Map(
+            [...providerAuthStatuses].filter(([providerId]) => !readyProviders.includes(providerId))
+          )
+        : providerAuthStatuses,
     activeProvider,
     activeModelInfo?.id
   );
-  const options = THINKING_OPTIONS;
+  const showThinking = thinkingOptions.length > 0;
   const level = thinkingLevel;
-  const thinking = options.find((option) => option.value === level)?.label ?? 'Off';
+  const thinking = thinkingOptions.find((option) => option.value === level)?.label ?? 'Default';
   const label = activeModelInfo
     ? shortenModelName(activeModelInfo.name, activeProvider)
     : activeModelLabel;
   const waiting = loading && availableModels.length === 0;
+  const title = [label, newChatHarness?.label, showThinking && `Thinking: ${thinking}`]
+    .filter(Boolean)
+    .join(' · ');
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
 
   return (
-    <div class="relative min-w-0" ref={ref}>
+    <div class={`relative min-w-0 ${newChatHarness ? '' : 'max-w-[260px]'}`} ref={ref}>
       <button
         ref={trigger}
         type="button"
         onClick={() => setOpen(!open)}
         disabled={waiting || disabled}
-        title={showThinking ? `${label} · Thinking: ${thinking}` : label}
-        aria-label="Choose model and thinking"
+        title={title}
+        aria-label={
+          newChatHarness ? 'Choose model, client and thinking' : 'Choose model and thinking'
+        }
+        aria-description={newChatHarness && `Client: ${newChatHarness.label}`}
         aria-expanded={open}
         aria-controls={menuId}
-        class="flex h-8 max-w-[260px] items-center gap-1.5 rounded-full border px-2.5 text-xs text-fg-soft transition-colors hover:brightness-110 shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
+        class={`flex h-8 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs text-fg-soft transition-colors hover:brightness-110 shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${newChatHarness ? 'sm:pointer-coarse:h-11' : ''}`}
         style={activeModelInfo ? solidPillStyle(activeProvider) : undefined}
       >
         {waiting || busy ? (
@@ -170,6 +202,14 @@ export function ModelPicker({
           </span>
         ) : null}
         <span class="min-w-0 truncate">{label}</span>
+        {newChatHarness && (
+          <>
+            <span aria-hidden="true" class="text-fg-faint">
+              ·
+            </span>
+            <span class="shrink-0 text-fg-muted">{newChatHarness.label}</span>
+          </>
+        )}
         {showThinking && (
           <>
             <span aria-hidden="true" class="text-fg-faint">
@@ -180,10 +220,12 @@ export function ModelPicker({
             </span>
           </>
         )}
-        <NeoIcon
-          name="chevron"
-          class={`!h-3.5 !w-3.5 shrink-0 text-fg-faint transition-transform ${open ? 'rotate-180' : ''}`}
-        />
+        {!newChatHarness && (
+          <NeoIcon
+            name="chevron"
+            class={`!h-3.5 !w-3.5 shrink-0 text-fg-faint transition-transform ${open ? 'rotate-180' : ''}`}
+          />
+        )}
       </button>
       {open && providerError && harness === 'sdk' && (
         <div role="alert" class="text-xs text-warning-soft">
@@ -200,6 +242,12 @@ export function ModelPicker({
           current={activeModelInfo ?? undefined}
           level={level}
           showThinking={showThinking}
+          thinkingOptions={thinkingOptions}
+          thinkingNote={
+            showCodexUltraNote && activeModelInfo?.codexReasoning?.levels.includes('ultra')
+              ? 'OXAP cannot send ultra.'
+              : undefined
+          }
           busy={busy}
           align={align}
           loading={loading}
@@ -207,11 +255,38 @@ export function ModelPicker({
           onModel={onSelectModel}
           onThinking={onSelectThinking}
           onReload={onReload}
-          onClose={() => {
-            setOpen(false);
-            trigger.current?.focus();
-          }}
-        />
+          onClose={close}
+          summary={newChatHarness && { model: label, client: newChatHarness.label }}
+        >
+          {!!newChatHarness?.options.length && (
+            <fieldset
+              class="min-h-0 overflow-y-auto border-t border-line px-3 py-2"
+              aria-label="Client"
+            >
+              {newChatHarness.options.map(({ label, selected, unavailableReason, onSelect }) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={!!unavailableReason}
+                  onClick={() => {
+                    onSelect();
+                    close();
+                  }}
+                  class={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11 focus-visible:outline-accent disabled:opacity-50 ${selected ? 'bg-accent/10 text-accent' : 'text-fg-soft hover:bg-fill-soft'}`}
+                >
+                  <span>
+                    {label}
+                    {unavailableReason && (
+                      <span class="block text-fg-muted">{unavailableReason}</span>
+                    )}
+                  </span>
+                  {selected && <NeoIcon name="check" class="!h-4 !w-4" />}
+                </button>
+              ))}
+            </fieldset>
+          )}
+        </NeoModelMenu>
       )}
     </div>
   );

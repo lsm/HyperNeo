@@ -16,12 +16,16 @@ import {
   type OperationDefinition,
 } from '../operations/registry.ts';
 import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
+import type { AdapterIdentity } from '../drivers/types.ts';
+import { neoTargetIdentityRefusal } from './driver-work.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { getDataDir } from '../data-dir.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
+import { neoPackPlanIds } from './todo-follow-up.ts';
 import { readNeoTodoCompletion } from './todo-completion.ts';
 import {
   NeoTodoDoneInput,
+  neoTodoHolder,
   TodoResult,
   type NeoTodoControls,
   type WriteNeoTodoHold,
@@ -39,6 +43,7 @@ interface Dependencies {
   userFolder: string;
   stop(todo: NeoTodo): Promise<string | null>;
   resolveTarget: NeoTodoControls['resolveTarget'];
+  identity?(adapter: string, daemon?: string): Promise<AdapterIdentity | undefined>;
   advance(): Promise<unknown>;
   changed(): void;
   project<T extends NeoTodo>(todos: readonly T[]): Promise<T[]>;
@@ -61,23 +66,45 @@ async function presentMutation(deps: Dependencies, result: Result): Promise<Resu
 function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFactory>) {
   return (pipeline as PipelineAPI)
     .input(['raw', 'caller'])
-    .pipe((raw: Input) => raw, 'raw', 'request')
+    .pipe(
+      (raw: Input, caller: OperationCaller): Input =>
+        raw.kind === 'edit' && raw.hold ? { ...raw, heldBy: neoTodoHolder(caller) } : raw,
+      ['raw', 'caller'],
+      'request'
+    )
     .pipe(
       async (request: Input) => {
-        if (request.kind !== 'edit' || request.target?.verb !== 'send') return { value: request };
-        const resolved = await deps.resolveTarget(request.target.ref);
-        return 'reason' in resolved
-          ? { reason: resolved.reason }
-          : {
-              value: {
+        if (request.kind !== 'edit' || !request.target) return { value: request };
+        const resolved =
+          request.target.verb === 'send' ? await deps.resolveTarget(request.target.ref) : null;
+        if (resolved && 'reason' in resolved) return { reason: resolved.reason };
+        const edited =
+          resolved && request.target.verb === 'send'
+            ? {
                 ...request,
                 target: { ...request.target, ref: resolved.value },
                 workerRemotes: resolved.workerRemotes,
-              },
-            };
+              }
+            : request;
+        const refused =
+          deps.identity && (await neoTargetIdentityRefusal(edited.target, deps.identity));
+        return refused ? { reason: { ok: false as const, reason: refused } } : { value: edited };
       },
       'request',
       'result:outcome'
+    )
+    .pipe(
+      async (input: Input) => {
+        const packs = deps.packs();
+        if (!packs.some((pack) => pack.todos?.plan)) return input;
+        if (input.kind === 'edit' && !input.done && !input.after) return input;
+        const todo = await deps.gateway.call(neoTodoReads, 'getTodo', input.todoId);
+        if (!todo) return input;
+        const family = await deps.gateway.call(neoTodoReads, 'listFamilyTodos', todo.askId);
+        return { ...input, packPlans: await neoPackPlanIds(family, packs) };
+      },
+      'outcome',
+      'outcome'
     )
     .pipe((outcome: Input) => outcome, 'outcome', 'input')
     .pipe(
@@ -199,8 +226,8 @@ export function wireNeoTodoMutations(
 ): OperationDefinition[] {
   const mutate = buildTodoMutation(deps, superpipe({})('neo.todo.mutate-through-writer'));
   const done = buildTodoMutation(deps, superpipe({})('neo.todo.done'));
-  const definitions = createDefinitions(({ todoId, reason }, caller) =>
-    mutate({ todoId, hold: reason, kind: 'edit' }, caller)
+  const definitions = createDefinitions(({ todoId, reason, until, reviewAt }, caller) =>
+    mutate({ todoId, hold: reason, until, reviewAt, kind: 'edit' }, caller)
   );
   const operations = definitions.map<OperationDefinition>((entry) => {
     const kind = kinds.get(entry.name);

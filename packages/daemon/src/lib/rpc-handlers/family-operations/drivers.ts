@@ -1,7 +1,15 @@
-import { renderRemoteAddress } from '../../mailbox/address.ts';
+import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
+import { neoPlanCheckBrief, neoPlanFacts } from '../../neo/todo-follow-up.ts';
+import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts';
+import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
+import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
+import { qualifyRemoteOrigin, renderRemoteAddress } from '../../mailbox/address.ts';
 import { proposalQuestionId, requireAcceptedAsk } from '../../neo/proposal.ts';
 import { NeoSessionMessageRepository } from '../../../storage/repositories/neo-session-message-repository.ts';
-import { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
+import {
+  NeoTodoSessionRepository,
+  neoWorkerKey,
+} from '../../../storage/repositories/neo-todo-session-repository.ts';
 import {
   createWorkerInputDelivery,
   registerWorkerInputDelivery,
@@ -12,6 +20,10 @@ import { createCursorDiscovery } from '../../drivers/cursor-discovery.ts';
 import { PACKAGE_DOWNLOAD_WAIT_MS } from '../../agent/npm-package-download.ts';
 import { findExecutable } from '../../drivers/find-executable.ts';
 import { createAntigravityAdapter } from '../../drivers/antigravity-adapter.ts';
+import {
+  antigravityDesktopStatePath,
+  createAntigravityDesktopDiscovery,
+} from '../../drivers/antigravity-desktop-discovery.ts';
 import {
   createCursorDesktopDiscovery,
   cursorDesktopStatePath,
@@ -38,6 +50,7 @@ import {
   copilotDesktopStatePath,
   createCopilotDesktopAdapter,
 } from '../../drivers/copilot-desktop-adapter.ts';
+import { antigravityDesktopControlAvailable } from '../../drivers/antigravity-desktop-channel.ts';
 import { copilotDesktopControlAvailable } from '../../drivers/copilot-desktop-channel.ts';
 import {
   codexAppServerSocketPath,
@@ -61,6 +74,7 @@ import { neoAskInputReads } from '../../../storage/repositories/neo-ask-input-wo
 import { gatewayFor } from '../../../storage/db-gateway/db-gateway.ts';
 import { Logger } from '../../logger.ts';
 import { WorkDeliveryInputRepository } from '../../../storage/repositories/work-delivery-input-repository.ts';
+import { retargetDeliveryInput } from '../../../storage/repositories/work-turn-todo-worker.ts';
 import { readDriverOutcome } from '../../neo/driver-work.ts';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { codexStatePath } from '../../../storage/codex-desktop-read.ts';
@@ -90,9 +104,14 @@ import {
 import { readHyperneoSdkSessions } from '../../drivers/claude-feed.ts';
 import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
 import { startWorkSessionSync } from '../../drivers/work-session-sync.ts';
-import { withClaudeRemoteControl } from '../../drivers/claude-remote-control.ts';
+import {
+  runClaudeHelperArchive,
+  runClaudeHelperUnarchive,
+  withClaudeRemoteControl,
+} from '../../drivers/claude-remote-control.ts';
 import {
   connectCodexAppServer,
+  connectRecoveredCodexAppServer,
   startCodexBootstrapServer,
 } from '../../drivers/codex-app-server.ts';
 import { startCodexDesktopTurn } from '../../drivers/codex-desktop-handoff.ts';
@@ -116,6 +135,7 @@ import {
 import { sessionSender } from '../../messaging/message-send.ts';
 import { renderAddress } from '../../mailbox/address.ts';
 import { createWorkerOwnershipBackfillOperations } from '../../neo/worker-ownership-backfill.ts';
+import { createWorkReconfigureOperation } from '../../drivers/work-reconfigure.ts';
 import { createNeoSessionArchiveOperation } from '../../neo/session-archive-operation.ts';
 import { createNeoSessionUnarchiveOperation } from '../../neo/session-unarchive-operation.ts';
 import { reject } from '../../drivers/work-operations.ts';
@@ -154,9 +174,15 @@ async function readAvailableModels(): Promise<readonly ModelInfo[]> {
   return getAvailableModels('global');
 }
 
-export async function resolveDriverModel(models: readonly ModelInfo[], requested: string) {
+export async function resolveDriverModel(
+  models: readonly ModelInfo[],
+  requested: string,
+  provider?: string
+) {
   const { findInModels } = await import('../../model-service.ts');
-  const available = usableModels(models);
+  const available = usableModels(models).filter(
+    (model) => !provider || model.provider === provider
+  );
   const names = matchModelIdOrName(available, requested);
   if (names.length > 1)
     throw new ModelUnavailableError(
@@ -174,13 +200,34 @@ export async function createDriverSession(
   provider?: string,
   effort?: string,
   inPlace = false,
-  prepared?: { sessionId: string; projectPath: string }
+  prepared?: { sessionId: string; projectPath: string },
+  workerTemplate?: string
 ): Promise<string> {
   const gitRoot = inPlace
     ? null
     : (await sessionManager.getWorktreeManager().detectGitSupport(workspacePath)).gitRoot;
   const placement = planWorkPlacement(await checkoutAt(gitRoot));
-  const thinkingLevel = resolveHyperneoThinking(effort)?.value;
+  const template = workerTemplate
+    ? getBuiltInSpaceAgentTemplates().find(({ key }) => key === workerTemplate)
+    : undefined;
+  if (workerTemplate && !template) throw new Error(`Unknown worker template ${workerTemplate}.`);
+  model ??= template?.model ?? undefined;
+  const thinkingLevel = resolveHyperneoThinking(effort)?.value ?? template?.thinkingLevel;
+  const templateConfig: Partial<SessionConfig> | undefined = template
+    ? {
+        systemPrompt:
+          template.key === DESKTOP_WORKER_TEMPLATE_KEY
+            ? undefined
+            : { type: 'preset', preset: 'claude_code', append: template.instructions },
+        sdkToolsPreset: [],
+        coordinatorMode: false,
+        allowedTools: template.tools?.map((tool) =>
+          tool === 'invoke' ? 'mcp__hyperneo-operations__invoke' : tool
+        ),
+        disallowedTools: deriveWorkerDisallowedTools(template.tools),
+        settingSources: [],
+      }
+    : undefined;
   const create = (config?: Partial<SessionConfig>) =>
     sessionManager.createSession({
       workspacePath,
@@ -189,9 +236,10 @@ export async function createDriverSession(
         ? { sessionId: prepared.sessionId, executionProjectPath: prepared.projectPath }
         : {}),
       worktreeMode: placement.kind === 'worktree' ? 'worktree' : 'direct',
-      toolProfile: 'worker',
-      ...(config || thinkingLevel
-        ? { config: { ...config, ...(thinkingLevel ? { thinkingLevel } : {}) } }
+      toolProfile: template?.key === DESKTOP_WORKER_TEMPLATE_KEY ? 'desktop' : 'worker',
+      ...(template ? { workerTemplate: template.key } : {}),
+      ...(config || thinkingLevel || templateConfig
+        ? { config: { ...templateConfig, ...config, ...(thinkingLevel ? { thinkingLevel } : {}) } }
         : {}),
     });
   const selected = model
@@ -203,7 +251,7 @@ export async function createDriverSession(
       selected ? { model: selected.id, provider: selected.provider as Provider } : undefined
     );
   } catch (error) {
-    if (model || !(error instanceof ModelUnavailableError)) throw error;
+    if (selected || !(error instanceof ModelUnavailableError)) throw error;
     const newest = newestAvailableModel(await availableModels());
     if (!newest) throw error;
     return create({ model: newest.id, provider: newest.provider as Provider });
@@ -297,7 +345,17 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
         (await cleanupPrepared());
       return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
     },
-    create: (workspacePath, title, model, provider, effort, inPlace, prepared) =>
+    unarchive: async (ref) => {
+      const restored = await sessionManager.getSessionLifecycle().unarchive(ref.id);
+      if (!restored.success)
+        return reject(restored.missing ? 'not_found' : 'not_open', restored.reason);
+      const { unarchived, worktreeBaseBranch } = restored;
+      return {
+        ok: true,
+        value: { unarchived, ...(worktreeBaseBranch ? { worktreeBaseBranch } : {}) },
+      };
+    },
+    create: (workspacePath, title, model, provider, effort, inPlace, prepared, workerTemplate) =>
       createDriverSession(
         sessionManager,
         workspacePath,
@@ -307,9 +365,11 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
         provider,
         effort,
         inPlace,
-        prepared
+        prepared,
+        workerTemplate
       ),
-    resolveModel: async (model) => resolveDriverModel(await readAvailableModels(), model),
+    resolveModel: async (model, provider) =>
+      resolveDriverModel(await readAvailableModels(), model, provider),
     resolveDefaultModel: async () => {
       const { decision } = await resolveNewSessionModel(
         undefined,
@@ -322,20 +382,6 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
         : decision.kind === 'unavailable'
           ? newestAvailableModel(await readAvailableModels())
           : null;
-    },
-    reconfigure: async (sessionId, settings) => {
-      const outcome = await invokeOperation(
-        context.deps.sessionManager.getOperationRegistry(),
-        'session.runtimeSettings.update',
-        {
-          sessionId,
-          ...(settings.model ? { model: settings.model } : {}),
-          ...(settings.provider ? { provider: settings.provider } : {}),
-          ...(settings.effort ? { thinkingLevel: settings.effort } : {}),
-        },
-        { source: 'internal' }
-      );
-      return outcome.kind === 'completed' && (outcome.value as { ok?: boolean }).ok === true;
     },
     effort: (sessionId) =>
       resolveHyperneoThinking(
@@ -411,6 +457,8 @@ function claudeCodeAdapters(
       liveSessionsListed: sharedLiveSessions(spawnProcess).listed,
       ownedSessions,
       machine: hostname(),
+      sessionInfo: (sessionId, dir) => getSessionInfo(sessionId, { dir }),
+      unarchiveSession: (sessionId, dir) => unarchiveSession(sessionId, { dir }),
       searchChats: (text) => searchChats(text, ['claude']),
       desktopSessions: async () =>
         new Set(
@@ -456,7 +504,12 @@ function claudeDesktopAdapters(
     searchChats: (text) => searchChats(text, ['claude']),
     permissionMode,
   };
-  return [withClaudeRemoteControl(createClaudeDesktopAdapter(deps), deps)];
+  const adapter = createClaudeDesktopAdapter({
+    ...deps,
+    archiveInApp: (target) => runClaudeHelperArchive(target, deps),
+    unarchiveInApp: (target) => runClaudeHelperUnarchive(target, deps),
+  });
+  return [withClaudeRemoteControl(adapter, deps)];
 }
 
 function copilotAdapters(
@@ -509,7 +562,8 @@ function codexDesktopAdapters(
   ) => Promise<CodexSnapshot>,
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   prepareExecution: WorkExecutionPreparer,
-  admitWork: FamilyOperationContext['deps']['admitCodexWork']
+  admitWork: FamilyOperationContext['deps']['admitCodexWork'],
+  recoverAppServer: () => Promise<boolean>
 ): WorkAdapter[] {
   const codexHome = codexWorkerHome();
   const statePath = codexStatePath(homedir());
@@ -525,9 +579,13 @@ function codexDesktopAdapters(
       machine: hostname(),
       now: Date.now,
       spawn: spawnProcess,
-      appServer: () => connectCodexAppServer(codexAppServerSocketPath(codexHome)),
+      appServer: () =>
+        connectRecoveredCodexAppServer(
+          () => connectCodexAppServer(codexAppServerSocketPath(codexHome)),
+          recoverAppServer
+        ),
       bootstrapServer: () => startCodexBootstrapServer(),
-      prepareDesktopProject: (folder) => ensureCodexDesktopProject(folder, codexHome, spawnProcess),
+      prepareDesktopProject: ensureCodexDesktopProject,
       startDesktopTurn: (threadId, request) =>
         startCodexDesktopTurn(join(codexHome, 'ipc', 'ipc.sock'), spawnProcess, threadId, request),
       folderExists: existsSync,
@@ -626,7 +684,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         context.deps.db.readCodexSnapshotAsync(statePath, includeClosed, idPrefix, fullTitles),
       searchChats,
       prepareExecution,
-      context.deps.admitCodexWork
+      context.deps.admitCodexWork,
+      async () => (await context.deps.codexSetup?.recover()) ?? false
     );
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
   const copilotDesktop = createCopilotDesktopAdapter(
@@ -647,12 +706,39 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     copilotCli.length ? copilotCli : existsSync(copilotDesktopPath) ? [copilotDesktop] : [];
   const antigravityPath =
     findExecutable('agy') ?? findExecutable('agy', join(homedir(), '.local/bin'));
+  const antigravityDesktopState = antigravityDesktopStatePath(homedir());
+  const antigravityDesktop = createAntigravityDesktopDiscovery(
+    async (query) =>
+      (
+        await context.deps.db.readAntigravityDesktopAsync({
+          statePath: antigravityDesktopState,
+          query,
+        })
+      ).sessions,
+    machine,
+    { homeDir: homedir(), available: () => antigravityDesktopControlAvailable(homedir()) }
+  );
   const antigravity = antigravityPath
-    ? createAntigravityAdapter(antigravityPath, machine, (adapter) =>
-        gatewayFor(db()).call(workStartedSessionReads, 'startedFolders', adapter)
+    ? createAntigravityAdapter(
+        antigravityPath,
+        machine,
+        (adapter) => gatewayFor(db()).call(workStartedSessionReads, 'startedFolders', adapter),
+        async () => {
+          if (!existsSync(antigravityDesktopState)) return [];
+          const catalog = await context.deps.db
+            .readAntigravityDesktopAsync({ statePath: antigravityDesktopState })
+            .catch(() => null);
+          return catalog?.ids ?? [];
+        }
       )
     : null;
   if (antigravity) context.driverCleanup?.push(antigravity.close);
+  const cursor = cursorPath
+    ? createCursorDiscovery(cursorPath, homedir(), machine, (adapter) =>
+        gatewayFor(db()).call(workStartedSessionReads, 'startedFolders', adapter)
+      )
+    : null;
+  if (cursor) context.driverCleanup?.push(cursor.close);
   const cursorState = cursorDesktopStatePath(homedir());
   const cursorDesktop = createCursorDesktopDiscovery(
     (query) => context.deps.db.readCursorDesktopAsync({ statePath: cursorState, query }),
@@ -691,7 +777,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     }),
     ...codex(),
     ...(antigravity ? [antigravity] : []),
-    ...(cursorPath ? [createCursorDiscovery(cursorPath, homedir(), machine)] : []),
+    ...(cursor ? [cursor] : []),
     ...desktop,
     ...claudeCodeAdapters(
       searchChats,
@@ -717,6 +803,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       ...(context.extensionAdapters?.({ searchChats: ownChats }) ?? []),
       ...adapters.slice(1),
       ...copilot(),
+      ...(existsSync(antigravityDesktopState) ? [antigravityDesktop] : []),
       ...(existsSync(cursorState) ? [cursorDesktop] : []),
     ];
   };
@@ -733,6 +820,36 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     health: health.read,
     remote: remoteDaemons,
     daemonName: machine,
+    qualifyReplyOrigin: (from: string) => qualifyRemoteOrigin(from, remoteDaemons.replyDaemonId),
+    preparePlanCheck: (async (input, caller) => {
+      const store = new NeoAskTodoRepository(db());
+      const todo = input.todoId ? store.getCheckable(input.todoId) : null;
+      if (
+        !todo ||
+        caller.role !== 'neo' ||
+        store.getAsk(todo.askId)?.sessionId !== caller.sessionId
+      )
+        return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
+      const facts = await neoPlanFacts(
+        todo,
+        store.listFamilyTodos(todo.askId),
+        [],
+        context.neoPacks()
+      );
+      if (!facts.plan)
+        return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
+      if (!facts.steps.length)
+        return {
+          reason: reject('todo_required', 'Add dependent steps before checking the plan.', true),
+        };
+      return {
+        value: {
+          ...input,
+          message: neoPlanCheckBrief(todo, facts.steps, input.message),
+          planStepIds: facts.steps.map((step) => step.id),
+        },
+      };
+    }) satisfies NonNullable<WorkVerbDeps['preparePlanCheck']>,
     startPlace: neoStartPlace({
       db: db(),
       machine,
@@ -785,6 +902,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     },
     todoWorker: {
       on: (todoId, ref) => new NeoTodoSessionRepository(db()).sendsNow(todoId, ref),
+      runs: (todoId, ref) =>
+        neoWorkerKey(new NeoTodoSessionRepository(db()).readRef(todoId)) === neoWorkerKey(ref),
       wait: (todoId, ref, message) =>
         new NeoTodoSessionRepository(db()).write('queueOn', todoId, ref, message, {
           requeueDoing: true,
@@ -805,6 +924,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           { failure: String(error) },
           Date.now()
         ),
+      retarget: (id, ref) => retargetDeliveryInput(db(), id, ref),
     } satisfies WorkVerbDeps['workInputs'],
     recordStarted: (
       ref: StartedWork,
@@ -821,6 +941,12 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           sessionId
         )
       ),
+    startedIdentity: (ref: WorkRef) =>
+      gatewayFor(db()).call(workStartedSessionReads, 'startedIdentity', ref),
+    workerTemplate: (ref: WorkRef) =>
+      ref.adapter === 'hyperneo' && !ref.daemon
+        ? context.deps.sessionManager.getSessionFromDB(ref.id)?.metadata.workerTemplate
+        : undefined,
     reusePolicy: async (adapter: string, todoId: string | undefined, caller: OperationCaller) => {
       const facts =
         todoId && caller.sessionId
@@ -878,6 +1004,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       }
       return { mode: facts.mode, sameAsk: facts.sameAsk };
     },
+    warn: (message: string, error: unknown) => log.warn(message, error),
     markUnusable: (ref: StartedWork, reason: string) =>
       gatewayFor(db()).call(workStartedSessionWrites, 'markUnusable', ref, reason),
     roleContext: async (todoId: string, adapter: string, preparationPack?: string) => {
@@ -915,6 +1042,10 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       ),
     unclaimWorker: (todoId: string, ref: WorkRef, role?: string) =>
       new NeoTodoSessionRepository(db()).write('unclaimWorker', todoId, ref, role),
+    recordWorkerReuse: (
+      todoId: string,
+      value: Parameters<NonNullable<WorkVerbDeps['recordWorkerReuse']>>[1]
+    ) => new NeoTodoSessionRepository(db()).write('recordWorkerReuse', todoId, value),
     reportUncertain: async (report: WorkSendUncertainty) => {
       const to = sessionSender(report.from) ?? new NeoRepository(db()).defaultBinding()?.sessionId;
       if (!to) throw new Error('No originating session or default Neo for the uncertainty report.');
@@ -999,16 +1130,19 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       ? null
       : readWorkTurnPage(db(), sessionId, around, before, after, cursor);
   };
+  const readBinding = (sessionId: string) => new NeoRepository(db()).getBindingBySession(sessionId);
   return [
     createFindWorkOperation(deps),
     createWorkCleanupRuntime(context),
     health.operation,
     ...createWorkVerbOperations({ ...deps, queueInput: workerInputs.accept }),
+    createWorkReconfigureOperation({
+      db: context.deps.db,
+      sessions: context.deps.sessionManager,
+      readBinding,
+    }),
     createNeoSessionArchiveOperation({ ...deps, db: context.deps.db }),
-    createNeoSessionUnarchiveOperation(
-      (sessionId) => new NeoRepository(db()).getBindingBySession(sessionId),
-      context.deps.sessionManager
-    ),
+    createNeoSessionUnarchiveOperation({ ...deps, readBinding }),
     ...createWorkerOwnershipBackfillOperations(context.deps.db),
     createReadWorkOperation({
       readTurns,

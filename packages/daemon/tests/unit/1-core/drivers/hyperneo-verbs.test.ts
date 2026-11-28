@@ -28,6 +28,7 @@ import {
   type HyperneoSessionControl,
 } from '../../../../src/lib/drivers/hyperneo-adapter';
 import { ModelUnavailableError } from '../../../../src/lib/session/session-lifecycle';
+import { DesktopModelsExhaustedError } from '../../../../src/lib/session/desktop-model-chain';
 import type { ArchiveAdmission } from '../../../../src/lib/drivers/types';
 import type { MailboxHandoffOutcome } from '../../../../src/lib/mailbox/handoff';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
@@ -51,9 +52,12 @@ describe('compactHyperneoWorker', () => {
           return unsubscribe;
         }
       );
-      expect(await enqueued.promise).toBe('/compact');
       expect(ensureQueryStarted).toHaveBeenCalledTimes(1);
+      const command = await enqueued.promise;
       complete();
+      expect(command).toBe(
+        '/compact Keep the summary near 2,000 tokens, with only the goal, the state reached, open steps, and the last observation.'
+      );
       expect(await pending).toEqual({ ok: true, value: { compacted: true } });
       expect(unsubscribe).toHaveBeenCalledTimes(1);
     } finally {
@@ -167,7 +171,7 @@ describe('hyperneo adapter send and status', () => {
     db = new Database(':memory:');
     db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT, main_repo_path TEXT, metadata TEXT,
       status TEXT, last_active_at TEXT, processing_state TEXT, type TEXT, space_id TEXT, room_id TEXT,
-      worktree_branch TEXT, git_branch TEXT, worktree_path TEXT)`);
+      worktree_branch TEXT, git_branch TEXT, worktree_path TEXT, config TEXT)`);
     db.exec(`CREATE TABLE sdk_messages (session_id TEXT, sdk_uuid TEXT, message_type TEXT, sdk_message TEXT,
       timestamp TEXT, parent_tool_use_id TEXT, send_status TEXT)`);
     const session =
@@ -899,7 +903,7 @@ describe('hyperneo adapter start and stop', () => {
     db = new Database(':memory:');
     db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT, main_repo_path TEXT, metadata TEXT,
       status TEXT, last_active_at TEXT, processing_state TEXT, type TEXT, space_id TEXT, room_id TEXT,
-      worktree_branch TEXT, git_branch TEXT, worktree_path TEXT)`);
+      worktree_branch TEXT, git_branch TEXT, worktree_path TEXT, config TEXT)`);
     db.exec(`INSERT INTO sessions (id, title, workspace_path, status, last_active_at, processing_state, type)
       VALUES ('busy', 'parser', '/focus/dolmen', 'active', '2026-10-04T10:00:00.000Z', '{"status":"processing"}', 'worker'),
              ('idle', 'loader', '/focus/dolmen', 'active', '2026-10-04T10:00:00.000Z', '{"status":"idle"}', 'worker')`);
@@ -1064,6 +1068,24 @@ describe('hyperneo adapter start and stop', () => {
       from
     );
     expect(result).toMatchObject({ ok: false, reason: 'unsupported_model' });
+    expect(handed).toEqual([]);
+  });
+
+  test('reports an exhausted desktop model list or an unavailable provider as a typed refusal', async () => {
+    for (const [error, request] of [
+      [new DesktopModelsExhaustedError('No listed model is available.'), {}],
+      [new ModelUnavailableError('No glm model is available.'), { provider: 'glm' }],
+    ] as const) {
+      const result = await adapter({
+        create: async () => {
+          throw error;
+        },
+      }).start!(
+        { place: place('/focus/notes'), title: 'essay', message: 'write it', ...request },
+        from
+      );
+      expect(result).toMatchObject({ ok: false, reason: 'unsupported_model' });
+    }
     expect(handed).toEqual([]);
   });
 

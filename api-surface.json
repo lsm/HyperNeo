@@ -6051,6 +6051,20 @@
             "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$",
             "type": "string"
           },
+          "edit": {
+            "additionalProperties": false,
+            "properties": {
+              "displayName": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "displayName"
+            ],
+            "type": "object"
+          },
           "url": {
             "examples": [
               "wss://example.com/ws"
@@ -6263,6 +6277,13 @@
                     },
                     "daemonId": {
                       "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "paired": {
+                      "const": true,
+                      "type": "boolean"
                     },
                     "url": {
                       "type": "string"
@@ -18064,6 +18085,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "askId": {
+            "description": "Open ask that created the goal; its review cards appear there.",
+            "minLength": 1,
+            "type": "string"
+          },
           "cadence": {
             "default": {
               "everyMs": 3600000,
@@ -21189,6 +21215,653 @@
     {
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "clientSecret": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "preset": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "preset"
+        ],
+        "type": "object"
+      },
+      "name": "mcp.registry.connect",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "authorizeUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "authorizeUrl"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "mcp.registry.disconnect",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "clientSecret": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "mcp.registry.reconnect",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "authorizeUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "authorizeUrl"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "mcp.registry.remove",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": {},
+        "properties": {
+          "auth": {
+            "type": "null"
+          },
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sourceType": {
+            "enum": [
+              "stdio",
+              "sse",
+              "http"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "mcp.registry.replace",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "mcp.registry.status",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "health": {
+            "enum": [
+              "healthy",
+              "disconnected",
+              "reconnect_needed"
+            ],
+            "type": "string"
+          },
+          "needsClient": {
+            "const": true,
+            "type": "boolean"
+          },
+          "preset": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "health",
+          "scopes"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "key": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "memory.delete",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "deleted"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "const": "memory_not_authorized",
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "key": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "memory.read",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "memory": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "content": {
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "createdBySession": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "updatedAt": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "content",
+                      "createdBySession",
+                      "createdAt",
+                      "updatedAt"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "memory"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "const": "memory_not_authorized",
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "content": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "content"
+        ],
+        "type": "object"
+      },
+      "name": "memory.save",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "key"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "const": "memory_not_authorized",
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "limit": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "memory.search",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "memories": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "content": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "createdBySession": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "content",
+                    "createdBySession",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "memories"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "const": "memory_not_authorized",
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "agent": {
             "properties": {
@@ -21206,6 +21879,29 @@
             "required": [
               "space",
               "agent"
+            ],
+            "type": "object"
+          },
+          "check": {
+            "properties": {
+              "stepIds": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "verdict": {
+                "enum": [
+                  "pass",
+                  "fail"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "verdict",
+              "stepIds"
             ],
             "type": "object"
           },
@@ -22007,6 +22703,10 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "plan": {
+                      "const": true,
+                      "type": "boolean"
                     },
                     "position": {
                       "type": "number"
@@ -23137,6 +23837,10 @@
                               "null"
                             ]
                           },
+                          "plan": {
+                            "const": true,
+                            "type": "boolean"
+                          },
                           "position": {
                             "type": "number"
                           },
@@ -23772,6 +24476,10 @@
                         "null"
                       ]
                     },
+                    "plan": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "position": {
                       "type": "number"
                     },
@@ -24102,7 +24810,7 @@
                   "type": "string"
                 },
                 "producesFollowUp": {
-                  "description": "True when this todo's result is more work: a design, plan, research or inventory. Once it finishes, its ask cannot settle done until a later todo exists (unstarted is fine). Add each follow-up with after: [this todo's id].",
+                  "description": "True when research, inventory or other work yields follow-up todos. Once it finishes, its ask cannot settle done until a later todo exists (unstarted is fine). Add each follow-up with after: [this todo's id].",
                   "type": "boolean"
                 },
                 "target": {
@@ -24112,6 +24820,14 @@
                         "adapter": {
                           "maxLength": 80,
                           "minLength": 1,
+                          "type": "string"
+                        },
+                        "copilotClient": {
+                          "enum": [
+                            "auto",
+                            "desktop",
+                            "cli"
+                          ],
                           "type": "string"
                         },
                         "createFolder": {
@@ -24194,6 +24910,11 @@
                           },
                           "type": "object"
                         },
+                        "provider": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "sandbox": {
                           "description": "Ask for the OS worker sandbox (writes limited to the work folder), e.g. for untrusted or external code. Applies when the human set the worker sandbox to on-demand.",
                           "type": "boolean"
@@ -24217,6 +24938,31 @@
                     },
                     {
                       "properties": {
+                        "effort": {
+                          "maxLength": 100,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "model": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "preparationParameters": {
+                          "additionalProperties": {
+                            "$ref": "#/$defs/__schema0"
+                          },
+                          "description": "Parameters for the linked ask pack preparation stage.",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "provider": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "ref": {
                           "properties": {
                             "adapter": {
@@ -24237,6 +24983,10 @@
                             "id"
                           ],
                           "type": "object"
+                        },
+                        "sandbox": {
+                          "description": "Ask for the OS worker sandbox (writes limited to the work folder), e.g. for untrusted or external code. Applies when the human set the worker sandbox to on-demand.",
+                          "type": "boolean"
                         },
                         "verb": {
                           "const": "send",
@@ -24717,6 +25467,10 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "plan": {
+                      "const": true,
+                      "type": "boolean"
                     },
                     "position": {
                       "type": "number"
@@ -25825,6 +26579,10 @@
                                 "null"
                               ]
                             },
+                            "plan": {
+                              "const": true,
+                              "type": "boolean"
+                            },
                             "position": {
                               "type": "number"
                             },
@@ -26586,6 +27344,10 @@
                         "null"
                       ]
                     },
+                    "plan": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "position": {
                       "type": "number"
                     },
@@ -27168,6 +27930,10 @@
                         "null"
                       ]
                     },
+                    "plan": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "position": {
                       "type": "number"
                     },
@@ -27405,10 +28171,17 @@
                     "name"
                   ],
                   "type": "object"
+                },
+                "provider": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
                 }
               },
               "required": [
-                "adapter"
+                "adapter",
+                "model",
+                "effort"
               ],
               "type": "object"
             },
@@ -30888,32 +31661,74 @@
               },
               {
                 "items": {
-                  "oneOf": [
+                  "anyOf": [
                     {
-                      "properties": {
-                        "text": {
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "type": {
-                          "const": "text",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "text"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "source": {
+                      "oneOf": [
+                        {
                           "properties": {
-                            "data": {
+                            "text": {
                               "minLength": 1,
                               "type": "string"
                             },
+                            "type": {
+                              "const": "text",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "text"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "source": {
+                              "properties": {
+                                "data": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "media_type": {
+                                  "enum": [
+                                    "image/png",
+                                    "image/jpeg",
+                                    "image/gif",
+                                    "image/webp"
+                                  ],
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "const": "base64",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "media_type",
+                                "data"
+                              ],
+                              "type": "object"
+                            },
+                            "type": {
+                              "const": "image",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "source"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "source": {
+                          "additionalProperties": false,
+                          "properties": {
                             "media_type": {
                               "enum": [
                                 "image/png",
@@ -30923,15 +31738,19 @@
                               ],
                               "type": "string"
                             },
+                            "sha256": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "type": "string"
+                            },
                             "type": {
-                              "const": "base64",
+                              "const": "upload",
                               "type": "string"
                             }
                           },
                           "required": [
                             "type",
                             "media_type",
-                            "data"
+                            "sha256"
                           ],
                           "type": "object"
                         },
@@ -31260,6 +32079,7 @@
                       "propertyNames": {
                         "enum": [
                           "waiting",
+                          "others",
                           "held",
                           "progress"
                         ],
@@ -31267,6 +32087,7 @@
                       },
                       "required": [
                         "waiting",
+                        "others",
                         "held",
                         "progress"
                       ],
@@ -31353,6 +32174,9 @@
                                 }
                               ]
                             },
+                            "reason": {
+                              "type": "string"
+                            },
                             "state": {
                               "enum": [
                                 "progress",
@@ -31360,10 +32184,30 @@
                               ],
                               "type": "string"
                             },
+                            "step": {
+                              "enum": [
+                                "working",
+                                "waiting",
+                                "paused",
+                                "neo",
+                                "you"
+                              ],
+                              "type": "string"
+                            },
                             "title": {
                               "type": "string"
                             },
                             "todoId": {
+                              "type": "string"
+                            },
+                            "waitingOn": {
+                              "enum": [
+                                "review",
+                                "earlier_step",
+                                "queue",
+                                "checking",
+                                "hold"
+                              ],
                               "type": "string"
                             }
                           },
@@ -33050,6 +33894,10 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "plan": {
+                            "const": true,
+                            "type": "boolean"
                           },
                           "position": {
                             "type": "number"
@@ -36674,6 +37522,11 @@
                     ],
                     "type": "object"
                   },
+                  "signoff": {
+                    "const": true,
+                    "description": "Ask the human to sign off on a plan.",
+                    "type": "boolean"
+                  },
                   "sourceSession": {
                     "properties": {
                       "adapter": {
@@ -36703,6 +37556,15 @@
                     "description": "The todo this card belongs to.",
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "todos": {
+                    "description": "Exact live step IDs for a plan sign-off.",
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
                   }
                 },
                 "required": [
@@ -38993,7 +39855,6 @@
           }
         },
         "required": [
-          "askId",
           "requestId"
         ],
         "type": "object"
@@ -39200,6 +40061,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -39216,6 +40082,7 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",
@@ -39458,13 +40325,30 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
-          "sessionId": {
-            "minLength": 1,
-            "type": "string"
+          "ref": {
+            "properties": {
+              "adapter": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "daemon": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "adapter",
+              "id"
+            ],
+            "type": "object"
           }
         },
         "required": [
-          "sessionId"
+          "ref"
         ],
         "type": "object"
       },
@@ -39475,33 +40359,93 @@
           {
             "additionalProperties": false,
             "properties": {
-              "success": {
+              "ok": {
                 "const": true,
                 "type": "boolean"
               },
-              "worktreeBaseBranch": {
-                "type": "string"
+              "records": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "value": {
+                "additionalProperties": false,
+                "properties": {
+                  "unarchived": {
+                    "type": "boolean"
+                  },
+                  "worktreeBaseBranch": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "unarchived"
+                ],
+                "type": "object"
               }
             },
             "required": [
-              "success"
+              "ok",
+              "value"
             ],
             "type": "object"
           },
           {
             "additionalProperties": false,
             "properties": {
-              "reason": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
                 "type": "string"
               },
-              "success": {
+              "detail": {
+                "type": "string"
+              },
+              "notSent": {
+                "const": true,
+                "description": "Proves no input was accepted: no dispatch or an explicit precondition refusal. Otherwise reconcile before retrying.",
+                "type": "boolean"
+              },
+              "ok": {
                 "const": false,
                 "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "unsupported_model",
+                  "unsupported_effort",
+                  "identity_required",
+                  "unsupported_preparation",
+                  "preparation_failed",
+                  "unknown_adapter",
+                  "worker_busy",
+                  "unsupported",
+                  "not_supported",
+                  "not_found",
+                  "not_open",
+                  "not_delivered",
+                  "claude_cli_login_expired",
+                  "unreachable",
+                  "invalid_place",
+                  "busy",
+                  "human_only",
+                  "live_todo",
+                  "not_started_by_us",
+                  "todo_required"
+                ],
+                "type": "string"
+              },
+              "uncertainDesktopInputId": {
+                "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
+                "minLength": 1,
+                "type": "string"
               }
             },
             "required": [
-              "success",
-              "reason"
+              "ok",
+              "reason",
+              "detail"
             ],
             "type": "object"
           }
@@ -39635,6 +40579,7 @@
                       "propertyNames": {
                         "enum": [
                           "waiting",
+                          "others",
                           "held",
                           "progress"
                         ],
@@ -39642,6 +40587,7 @@
                       },
                       "required": [
                         "waiting",
+                        "others",
                         "held",
                         "progress"
                       ],
@@ -39728,6 +40674,9 @@
                                 }
                               ]
                             },
+                            "reason": {
+                              "type": "string"
+                            },
                             "state": {
                               "enum": [
                                 "progress",
@@ -39735,10 +40684,30 @@
                               ],
                               "type": "string"
                             },
+                            "step": {
+                              "enum": [
+                                "working",
+                                "waiting",
+                                "paused",
+                                "neo",
+                                "you"
+                              ],
+                              "type": "string"
+                            },
                             "title": {
                               "type": "string"
                             },
                             "todoId": {
+                              "type": "string"
+                            },
+                            "waitingOn": {
+                              "enum": [
+                                "review",
+                                "earlier_step",
+                                "queue",
+                                "checking",
+                                "hold"
+                              ],
                               "type": "string"
                             }
                           },
@@ -41426,6 +42395,10 @@
                               "null"
                             ]
                           },
+                          "plan": {
+                            "const": true,
+                            "type": "boolean"
+                          },
                           "position": {
                             "type": "number"
                           },
@@ -42150,7 +43123,7 @@
             "type": "object"
           },
           "desktopApps": {
-            "description": "Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card, or named by the human message in input. Only this todo gets them. For any other app, propose a new ask with desktopApps.",
+            "description": "Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card with the visibility disclosure. Only this todo gets them. For any other app, propose a new ask with desktopApps.",
             "items": {
               "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$",
               "type": "string"
@@ -42191,6 +43164,11 @@
             ],
             "default": null
           },
+          "plan": {
+            "const": true,
+            "description": "True for a design or work plan whose steps the human approves. File the steps with after, run a plan check, then ask for sign-off before completing the plan.",
+            "type": "boolean"
+          },
           "priority": {
             "default": "normal",
             "enum": [
@@ -42202,7 +43180,7 @@
             "type": "string"
           },
           "producesFollowUp": {
-            "description": "True when this todo's result is more work: a design, plan, research or inventory. Once it finishes, its ask cannot settle done until a later todo exists (unstarted is fine). Add each follow-up with after: [this todo's id].",
+            "description": "True when research, inventory or other work yields follow-up todos. Once it finishes, its ask cannot settle done until a later todo exists (unstarted is fine). Add each follow-up with after: [this todo's id].",
             "type": "boolean"
           },
           "target": {
@@ -42212,6 +43190,14 @@
                   "adapter": {
                     "maxLength": 80,
                     "minLength": 1,
+                    "type": "string"
+                  },
+                  "copilotClient": {
+                    "enum": [
+                      "auto",
+                      "desktop",
+                      "cli"
+                    ],
                     "type": "string"
                   },
                   "createFolder": {
@@ -42294,6 +43280,11 @@
                     },
                     "type": "object"
                   },
+                  "provider": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "sandbox": {
                     "description": "Ask for the OS worker sandbox (writes limited to the work folder), e.g. for untrusted or external code. Applies when the human set the worker sandbox to on-demand.",
                     "type": "boolean"
@@ -42317,6 +43308,31 @@
               },
               {
                 "properties": {
+                  "effort": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "model": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "preparationParameters": {
+                    "additionalProperties": {
+                      "$ref": "#/$defs/__schema0"
+                    },
+                    "description": "Parameters for the linked ask pack preparation stage.",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "provider": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "ref": {
                     "properties": {
                       "adapter": {
@@ -42337,6 +43353,10 @@
                       "id"
                     ],
                     "type": "object"
+                  },
+                  "sandbox": {
+                    "description": "Ask for the OS worker sandbox (writes limited to the work folder), e.g. for untrusted or external code. Applies when the human set the worker sandbox to on-demand.",
+                    "type": "boolean"
                   },
                   "verb": {
                     "const": "send",
@@ -42643,6 +43663,10 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "plan": {
+                    "const": true,
+                    "type": "boolean"
                   },
                   "position": {
                     "type": "number"
@@ -43036,6 +44060,10 @@
                       "null"
                     ]
                   },
+                  "plan": {
+                    "const": true,
+                    "type": "boolean"
+                  },
                   "position": {
                     "type": "number"
                   },
@@ -43428,6 +44456,10 @@
                       "null"
                     ]
                   },
+                  "plan": {
+                    "const": true,
+                    "type": "boolean"
+                  },
                   "position": {
                     "type": "number"
                   },
@@ -43728,6 +44760,14 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "copilotClient": {
+                    "enum": [
+                      "auto",
+                      "desktop",
+                      "cli"
+                    ],
+                    "type": "string"
+                  },
                   "createFolder": {
                     "type": "boolean"
                   },
@@ -43808,6 +44848,11 @@
                     },
                     "type": "object"
                   },
+                  "provider": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "sandbox": {
                     "description": "Ask for the OS worker sandbox (writes limited to the work folder), e.g. for untrusted or external code. Applies when the human set the worker sandbox to on-demand.",
                     "type": "boolean"
@@ -43831,6 +44876,31 @@
               },
               {
                 "properties": {
+                  "effort": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "model": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "preparationParameters": {
+                    "additionalProperties": {
+                      "$ref": "#/$defs/__schema0"
+                    },
+                    "description": "Parameters for the linked ask pack preparation stage.",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "provider": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "ref": {
                     "properties": {
                       "adapter": {
@@ -43851,6 +44921,10 @@
                       "id"
                     ],
                     "type": "object"
+                  },
+                  "sandbox": {
+                    "description": "Ask for the OS worker sandbox (writes limited to the work folder), e.g. for untrusted or external code. Applies when the human set the worker sandbox to on-demand.",
+                    "type": "boolean"
                   },
                   "verb": {
                     "const": "send",
@@ -44121,6 +45195,10 @@
                       "null"
                     ]
                   },
+                  "plan": {
+                    "const": true,
+                    "type": "boolean"
+                  },
                   "position": {
                     "type": "number"
                   },
@@ -44273,9 +45351,16 @@
             ],
             "description": "Why this step waits; null releases it."
           },
+          "reviewAt": {
+            "description": "Time in epoch milliseconds when a time wait ends and the todo resumes.",
+            "type": "number"
+          },
           "todoId": {
             "minLength": 1,
             "type": "string"
+          },
+          "until": {
+            "description": "Pack condition that releases the hold when met."
           }
         },
         "required": [
@@ -44525,6 +45610,10 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "plan": {
+                    "const": true,
+                    "type": "boolean"
                   },
                   "position": {
                     "type": "number"
@@ -44951,6 +46040,10 @@
                       "null"
                     ]
                   },
+                  "plan": {
+                    "const": true,
+                    "type": "boolean"
+                  },
                   "position": {
                     "type": "number"
                   },
@@ -45357,6 +46450,10 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "plan": {
+                    "const": true,
+                    "type": "boolean"
                   },
                   "position": {
                     "type": "number"
@@ -45767,6 +46864,10 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "plan": {
+                    "const": true,
+                    "type": "boolean"
                   },
                   "position": {
                     "type": "number"
@@ -47315,7 +48416,6 @@
           }
         },
         "required": [
-          "askId",
           "requestId"
         ],
         "type": "object"
@@ -57063,6 +58163,66 @@
         "properties": {},
         "type": "object"
       },
+      "name": "voice.applyProviderPreset",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "changed": {
+                "type": "boolean"
+              },
+              "provider": {
+                "enum": [
+                  "openai",
+                  "deepgram"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "provider",
+              "changed"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "provider_not_chosen",
+                  "legacy_key_host_changed",
+                  "settings_changed_since_answer"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
       "name": "voice.testConnection",
       "resultSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -57174,11 +58334,25 @@
                           "status",
                           "turns",
                           "stop",
-                          "archive"
+                          "archive",
+                          "unarchive"
                         ],
                         "type": "string"
                       },
                       "type": "array"
+                    },
+                    "copilotClients": {
+                      "items": {
+                        "enum": [
+                          "desktop",
+                          "cli"
+                        ],
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "displayName": {
+                      "type": "string"
                     },
                     "health": {
                       "additionalProperties": false,
@@ -57237,6 +58411,21 @@
                     "id": {
                       "type": "string"
                     },
+                    "identity": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "configurable": {
+                          "type": "boolean"
+                        },
+                        "fixedProvider": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "configurable"
+                      ],
+                      "type": "object"
+                    },
                     "steerBehavior": {
                       "const": "best_effort",
                       "type": "string"
@@ -57257,7 +58446,8 @@
                           "status",
                           "turns",
                           "stop",
-                          "archive"
+                          "archive",
+                          "unarchive"
                         ],
                         "type": "string"
                       },
@@ -57282,6 +58472,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -57298,6 +58493,7 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",
@@ -57563,6 +58759,13 @@
                         "const": true,
                         "type": "boolean"
                       },
+                      "copilotClient": {
+                        "enum": [
+                          "desktop",
+                          "cli"
+                        ],
+                        "type": "string"
+                      },
                       "desktopUI": {
                         "additionalProperties": false,
                         "properties": {
@@ -57625,6 +58828,13 @@
                           "source"
                         ],
                         "type": "object"
+                      },
+                      "identitySource": {
+                        "enum": [
+                          "confirmed",
+                          "declared"
+                        ],
+                        "type": "string"
                       },
                       "lastActivityAt": {
                         "type": "number"
@@ -57786,6 +58996,9 @@
                           "failed",
                           "stopped"
                         ],
+                        "type": "string"
+                      },
+                      "thinkingLevel": {
                         "type": "string"
                       },
                       "title": {
@@ -58242,6 +59455,11 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "effort": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
           "from": {
             "maxLength": 500,
             "minLength": 1,
@@ -58265,10 +59483,20 @@
             ],
             "type": "string"
           },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "notice": {
             "const": true,
             "description": "A Neo reply to a session that sent it a message; omit todoId.",
             "type": "boolean"
+          },
+          "provider": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
           },
           "ref": {
             "properties": {
@@ -58323,6 +59551,10 @@
               "value": {
                 "additionalProperties": false,
                 "properties": {
+                  "clientMessageId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "confirmedAt": {
                     "type": "number"
                   },
@@ -58404,6 +59636,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -58420,6 +59657,7 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",
@@ -58797,6 +60035,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -58813,6 +60056,212 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
+                  "unsupported_preparation",
+                  "preparation_failed",
+                  "unknown_adapter",
+                  "worker_busy",
+                  "unsupported",
+                  "not_supported",
+                  "not_found",
+                  "not_open",
+                  "not_delivered",
+                  "claude_cli_login_expired",
+                  "unreachable",
+                  "invalid_place",
+                  "busy",
+                  "human_only",
+                  "live_todo",
+                  "not_started_by_us",
+                  "todo_required"
+                ],
+                "type": "string"
+              },
+              "uncertainDesktopInputId": {
+                "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "effort": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "ref": {
+            "properties": {
+              "adapter": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "daemon": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "adapter",
+              "id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "type": "object"
+      },
+      "name": "work.reconfigure",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "records": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "value": {
+                "additionalProperties": false,
+                "properties": {
+                  "appliesFrom": {
+                    "enum": [
+                      "next-turn",
+                      "when-idle"
+                    ],
+                    "type": "string"
+                  },
+                  "next": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "effort": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "model": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "effort"
+                    ],
+                    "type": "object"
+                  },
+                  "previous": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "effort": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "model": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "effort"
+                    ],
+                    "type": "object"
+                  },
+                  "ref": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "adapter": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "daemon": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "adapter",
+                      "id"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "previous",
+                  "next",
+                  "appliesFrom"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "notSent": {
+                "const": true,
+                "description": "Proves no input was accepted: no dispatch or an explicit precondition refusal. Otherwise reconcile before retrying.",
+                "type": "boolean"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "unsupported_model",
+                  "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",
@@ -58931,6 +60380,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -58947,6 +60401,7 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",
@@ -58987,6 +60442,11 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "effort": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
           "from": {
             "maxLength": 500,
             "minLength": 1,
@@ -59010,10 +60470,20 @@
             ],
             "type": "string"
           },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "notice": {
             "const": true,
             "description": "A Neo reply to a session that sent it a message; omit todoId.",
             "type": "boolean"
+          },
+          "provider": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
           },
           "ref": {
             "properties": {
@@ -59068,6 +60538,10 @@
               "value": {
                 "additionalProperties": false,
                 "properties": {
+                  "clientMessageId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "confirmedAt": {
                     "type": "number"
                   },
@@ -59149,6 +60623,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -59165,6 +60644,7 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",
@@ -59240,6 +60720,18 @@
         "properties": {
           "adapter": {
             "minLength": 1,
+            "type": "string"
+          },
+          "checkPlan": {
+            "const": true,
+            "type": "boolean"
+          },
+          "copilotClient": {
+            "enum": [
+              "auto",
+              "desktop",
+              "cli"
+            ],
             "type": "string"
           },
           "createFolder": {
@@ -59372,6 +60864,11 @@
           "provenance": {
             "type": "boolean"
           },
+          "provider": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "role": {
             "description": "Role on the todo: do, review, verify or check. Defaults to do.",
             "enum": [
@@ -59433,6 +60930,91 @@
                   "busy": {
                     "const": true,
                     "type": "boolean"
+                  },
+                  "copilotClient": {
+                    "enum": [
+                      "desktop",
+                      "cli"
+                    ],
+                    "type": "string"
+                  },
+                  "delivery": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "clientMessageId": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "confirmedAt": {
+                        "type": "number"
+                      },
+                      "delivered": {
+                        "type": "boolean"
+                      },
+                      "desktopUI": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "detail": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "const": "ui-unconfirmed",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "detail"
+                        ],
+                        "type": "object"
+                      },
+                      "inputId": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "queuedSubmissionId": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "receipt": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "executionId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "inputId": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "executionId",
+                          "inputId"
+                        ],
+                        "type": "object"
+                      },
+                      "remoteControl": {
+                        "description": "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone.",
+                        "type": "boolean"
+                      },
+                      "startedTurnId": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "steeredIntoTurnId": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "unconfirmed": {
+                        "const": true,
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "delivered"
+                    ],
+                    "type": "object"
                   },
                   "desktopUI": {
                     "additionalProperties": false,
@@ -59496,6 +61078,13 @@
                       "source"
                     ],
                     "type": "object"
+                  },
+                  "identitySource": {
+                    "enum": [
+                      "confirmed",
+                      "declared"
+                    ],
+                    "type": "string"
                   },
                   "lastActivityAt": {
                     "type": "number"
@@ -59670,6 +61259,10 @@
                     },
                     "type": "array"
                   },
+                  "startedTurnId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "status": {
                     "enum": [
                       "queued",
@@ -59679,6 +61272,9 @@
                       "failed",
                       "stopped"
                     ],
+                    "type": "string"
+                  },
+                  "thinkingLevel": {
                     "type": "string"
                   },
                   "title": {
@@ -59742,6 +61338,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -59758,6 +61359,7 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",
@@ -59881,6 +61483,13 @@
                     "const": true,
                     "type": "boolean"
                   },
+                  "copilotClient": {
+                    "enum": [
+                      "desktop",
+                      "cli"
+                    ],
+                    "type": "string"
+                  },
                   "desktopUI": {
                     "additionalProperties": false,
                     "properties": {
@@ -59973,6 +61582,13 @@
                       "source"
                     ],
                     "type": "object"
+                  },
+                  "identitySource": {
+                    "enum": [
+                      "confirmed",
+                      "declared"
+                    ],
+                    "type": "string"
                   },
                   "inputEvidence": {
                     "oneOf": [
@@ -60344,6 +61960,9 @@
                     ],
                     "type": "string"
                   },
+                  "thinkingLevel": {
+                    "type": "string"
+                  },
                   "title": {
                     "type": "string"
                   },
@@ -60464,6 +62083,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -60480,6 +62104,7 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",
@@ -60586,6 +62211,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -60602,6 +62232,7 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",
@@ -60773,6 +62404,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -60789,6 +62425,7 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",
@@ -60915,6 +62552,11 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
               "detail": {
                 "type": "string"
               },
@@ -60931,6 +62573,7 @@
                 "enum": [
                   "unsupported_model",
                   "unsupported_effort",
+                  "identity_required",
                   "unsupported_preparation",
                   "preparation_failed",
                   "unknown_adapter",

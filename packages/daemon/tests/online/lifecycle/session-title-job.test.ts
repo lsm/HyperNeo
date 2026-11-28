@@ -90,7 +90,7 @@ describe('Session Title Generation via Job Queue', () => {
     async () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
         workspacePath: process.cwd(),
-        config: { model: MODEL },
+        config: { provider: 'anthropic', thinkingLevel: 'off', model: MODEL },
       })) as { sessionId: string };
       daemon.trackSession(sessionId);
 
@@ -135,7 +135,7 @@ describe('Session Title Generation via Job Queue', () => {
     async () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
         workspacePath: process.cwd(),
-        config: { model: MODEL },
+        config: { provider: 'anthropic', thinkingLevel: 'off', model: MODEL },
       })) as { sessionId: string };
       daemon.trackSession(sessionId);
 
@@ -168,7 +168,7 @@ describe('Session Title Generation via Job Queue', () => {
     async () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
         workspacePath: process.cwd(),
-        config: { model: MODEL },
+        config: { provider: 'anthropic', thinkingLevel: 'off', model: MODEL },
       })) as { sessionId: string };
       daemon.trackSession(sessionId);
 
@@ -219,7 +219,7 @@ describe('Session Title Generation via Job Queue', () => {
     async () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
         workspacePath: process.cwd(),
-        config: { model: MODEL },
+        config: { provider: 'anthropic', thinkingLevel: 'off', model: MODEL },
       })) as { sessionId: string };
       daemon.trackSession(sessionId);
 

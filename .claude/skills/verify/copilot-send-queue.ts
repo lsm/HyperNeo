@@ -50,7 +50,7 @@ function rpc(name: string, input: unknown): Promise<unknown> {
   });
 }
 const start = async (message: string) => {
-  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-model', message }) as Result<WorkStarted>;
+  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-effort-model', effort: 'medium', message }) as Result<WorkStarted>;
   assert(reply.ok, JSON.stringify(reply)); return reply.value;
 };
 const status = async (work: WorkStarted) => {
@@ -90,7 +90,7 @@ try {
     const resumed = calls().find(call => call.method === 'session.resume');
     assert.equal(resumed.params.sessionId, work.ref.id);
     assert.equal(resumed.params.continuePendingWork, false);
-    assert.deepEqual(resumed.params.availableTools, []);
+    assert.deepEqual(resumed.params.availableTools, ['bash']);
   }
   if (mode === 'queue' || mode === 'all') {
     const work = await start('serial:first');

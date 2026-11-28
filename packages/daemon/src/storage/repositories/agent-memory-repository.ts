@@ -3,7 +3,7 @@ import type { AgentMemoryEntry, AgentMemorySearchResult } from '@hyperneo/shared
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import { Logger } from '../../lib/logger.ts';
 import { schemaTableExists } from '../schema/extensions.ts';
-import { cosineSimilarity } from '../vector-similarity.ts';
+import { admitVectorHits, cosineSimilarity } from '../vector-similarity.ts';
 
 export type { AgentMemoryEntry, AgentMemorySearchResult };
 
@@ -514,7 +514,7 @@ export class AgentMemoryRepository {
       )
       .all(spaceId, this.embedder.model, this.embedder.dimensions) as AgentMemoryVectorRow[];
 
-    return rows
+    const ranked = rows
       .map((row) => {
         const similarity =
           cosineSimilarity(queryVector, blobToFloat32Array(row.embedding)) ??
@@ -530,8 +530,8 @@ export class AgentMemoryRepository {
           b.rank - a.rank ||
           b.row.updated_at - a.row.updated_at ||
           a.row.key.localeCompare(b.row.key)
-      )
-      .slice(0, limit);
+      );
+    return admitVectorHits(ranked).slice(0, limit);
   }
 
   backfillPendingEmbeddings(): void {

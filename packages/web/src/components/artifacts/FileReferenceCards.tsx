@@ -53,18 +53,18 @@ export function FileReferenceCards({
   );
   if (!files.length) return null;
   return (
-    <ul aria-label={t('artifact.fileReferences')} class="mt-3 flex flex-col items-start gap-1.5">
+    <ul aria-label={t('artifact.fileReferences')} class="mt-3 flex flex-col items-stretch gap-1.5">
       {files.map(({ reference, path }) => {
         const title = path.split('/').at(-1) || reference;
         const label = ownerPathLabel(path, home);
         return (
-          <li key={reference} class="max-w-full">
+          <li key={reference} class="w-full">
             <button
               type="button"
               title={label === path ? reference : label}
               aria-label={t('artifact.openCurrentNamed', { name: title })}
               onClick={() => openArtifactPreview({ kind: 'reference', source, reference }, title)}
-              class="max-w-full break-words rounded-lg border border-line px-3 py-1.5 text-left text-sm hover:bg-fill-soft"
+              class="w-full break-words rounded-[10px] border border-line bg-surface px-3 py-2 text-left text-sm hover:bg-fill-soft"
             >
               {title}
               {' · '}

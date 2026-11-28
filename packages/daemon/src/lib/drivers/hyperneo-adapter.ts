@@ -1,3 +1,5 @@
+import { COMPACT_SUMMARY_COMMAND } from '../agent/message-queue.ts';
+import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 import type { AgentSession } from '../agent/agent-session.ts';
 import { withWorkerProvenance } from './worker-provenance.ts';
 import { installClaudeNativeWrites } from './claude-native-writes.ts';
@@ -18,6 +20,7 @@ import type { MailboxDeliveryMode } from '../mailbox/entry.ts';
 import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { withReplyLine } from '../messaging/session-reply.ts';
 import { ModelUnavailableError } from '../session/session-lifecycle.ts';
+import { DesktopModelsExhaustedError } from '../session/desktop-model-chain.ts';
 import { matchChatsBy } from './match-chats.ts';
 import { withChatEvidence } from './places.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
@@ -51,6 +54,7 @@ import {
 } from './work-messages.ts';
 import { reject } from './work-operations.ts';
 import { readWorkerLastTurn } from '../../storage/repositories/work-started-sessions-worker.ts';
+import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
 
 const OPEN = `status IN ('active', 'paused', 'pending_worktree_choice')`;
 const OWN_SESSIONS = `space_id IS NULL AND room_id IS NULL AND id NOT LIKE 'neo:%' AND type IN ('worker', 'general')`;
@@ -90,6 +94,7 @@ export interface HyperneoSessionRow {
   folder: string | null;
   processing: string | null;
   lastActiveAt: string | null;
+  toolProfile?: string | null;
   branch?: string | null;
   directory?: string | null;
   queryFailureId?: string | null;
@@ -119,7 +124,7 @@ export async function compactHyperneoWorker(
   const timeout = setTimeout(() => {
     startup.abort();
     unconfirmed();
-  }, 60_000);
+  }, WORKER_COMPACTION_TIMEOUT_MS);
   try {
     const enqueue = async () => {
       if (!queue.isRunning()) await session.ensureQueryStarted(startup.signal);
@@ -130,7 +135,10 @@ export async function compactHyperneoWorker(
       }
       if (!queue.isRunning()) return unconfirmed();
       enqueued = true;
-      await queue.enqueueWithId(id, '/compact', true, { durable: true, prepend: true });
+      await queue.enqueueWithId(id, COMPACT_SUMMARY_COMMAND, true, {
+        durable: true,
+        prepend: true,
+      });
     };
     void enqueue().catch(() => {
       if (!queue.hasOutstandingInternalCompaction()) unconfirmed();
@@ -147,6 +155,7 @@ export interface HyperneoSessionControl {
   compact?: WorkAdapter['compact'];
   rename?: WorkAdapter['rename'];
   archive?: WorkAdapter['archive'];
+  unarchive?: WorkAdapter['unarchive'];
   withdraw?: (
     sessionId: string,
     queuedSubmissionId: string,
@@ -159,14 +168,11 @@ export interface HyperneoSessionControl {
     provider?: string,
     effort?: string,
     inPlace?: boolean,
-    prepared?: { sessionId: string; projectPath: string }
+    prepared?: { sessionId: string; projectPath: string },
+    workerTemplate?: string
   ): Promise<string>;
-  resolveModel(model: string): Promise<{ id: string; provider: string } | null>;
+  resolveModel(model: string, provider?: string): Promise<{ id: string; provider: string } | null>;
   resolveDefaultModel?(): Promise<{ id: string; provider: string } | null>;
-  reconfigure?(
-    sessionId: string,
-    settings: { model?: string; provider?: string; effort?: string }
-  ): Promise<boolean>;
   effort?(sessionId: string): string | null;
   model(sessionId: string): string | null;
   provider?(sessionId: string): string | null;
@@ -441,7 +447,8 @@ export function hyperneoSessionBusy(row: HyperneoSessionRow): boolean {
 export function readHyperneoSession(db: BunDatabase, id: string): HyperneoSessionRow | null {
   const row = db
     .prepare(
-      `SELECT ${SESSION_COLUMNS}, COALESCE(worktree_branch, git_branch) AS branch,
+      `SELECT ${SESSION_COLUMNS}, json_extract(config, '$.toolProfile') AS toolProfile,
+         COALESCE(worktree_branch, git_branch) AS branch,
          COALESCE(worktree_path, workspace_path) AS directory
          FROM sessions WHERE id = ? AND ${OWN_SESSIONS}`
     )
@@ -599,7 +606,7 @@ export async function deliverToHyperneo(
   const inputId = context.idempotencyKey ?? crypto.randomUUID();
   const outcome = await deps.handoff(
     row.id,
-    withReplyLine(message, context.from),
+    row.toolProfile === 'desktop' ? message : withReplyLine(message, context.from),
     context.from,
     inputId,
     deliveryMode,
@@ -627,7 +634,8 @@ type HyperneoStartRequest = StartRequest & { provider?: string };
 export async function createHyperneoSession(
   folder: string,
   request: HyperneoStartRequest,
-  deps: HyperneoAdapterDeps
+  deps: HyperneoAdapterDeps,
+  context?: WorkCallContext
 ): Promise<Gate<string>> {
   const identity = request.preparation
     ? {
@@ -660,10 +668,15 @@ export async function createHyperneoSession(
       request.provider,
       request.effort,
       prepared ? true : request.inPlace,
-      identity
+      identity,
+      context?.caller.source === 'internal' ? context.caller.workerTemplate : undefined
     );
   } catch (error) {
-    if (request.model !== undefined && error instanceof ModelUnavailableError)
+    if (
+      ((request.model !== undefined || request.provider !== undefined) &&
+        error instanceof ModelUnavailableError) ||
+      error instanceof DesktopModelsExhaustedError
+    )
       return { reason: reject('unsupported_model', error.message) };
     throw error;
   } finally {
@@ -689,7 +702,7 @@ async function requireHyperneoStartConfiguration(
   const configured = { ...request, ...(thinking ? { effort: thinking.label.toLowerCase() } : {}) };
   if (request.model === undefined) return { value: configured };
   try {
-    const model = await deps.sessions.resolveModel(request.model);
+    const model = await deps.sessions.resolveModel(request.model, request.provider);
     return model
       ? { value: { ...configured, model: model.id, provider: model.provider } }
       : { reason: reject('unsupported_model', `No available model matches ${request.model}.`) };
@@ -728,17 +741,21 @@ export async function openHyperneoWork(
   deps: HyperneoAdapterDeps
 ): Promise<Result<WorkStarted>> {
   const { sessionId, model, effort } = confirmed;
-  const message = request.provenance
-    ? withWorkerProvenance(request.message, {
-        model,
-        effort: effort ?? null,
-        harness: 'hyperneo',
-      })
-    : request.message;
+  const desktop =
+    context.caller.source === 'internal' &&
+    context.caller.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY;
+  const message =
+    request.provenance && !desktop
+      ? withWorkerProvenance(request.message, {
+          model,
+          effort: effort ?? null,
+          harness: 'hyperneo',
+        })
+      : request.message;
   const inputId = crypto.randomUUID();
   const outcome = await deps.handoff(
     sessionId,
-    withReplyLine(message, context.from),
+    desktop ? message : withReplyLine(message, context.from),
     context.from,
     inputId
   );
@@ -780,7 +797,7 @@ const runHyperneoStart = (superpipe({})('hyperneo-start-work') as PipelineAPI)
   .pipe(requireHyperneoStartConfiguration, ['request', 'deps'], 'result:outcome')
   .pipe((request: StartRequest) => request, 'outcome', 'configured')
   .pipe(selectStartFolder, ['configured', 'deps'], 'result:outcome')
-  .pipe(createHyperneoSession, ['outcome', 'configured', 'deps'], 'result:outcome')
+  .pipe(createHyperneoSession, ['outcome', 'configured', 'deps', 'context'], 'result:outcome')
   .pipe(confirmHyperneoStart, ['outcome', 'configured', 'deps'], 'result:outcome')
   .pipe(openHyperneoWork, ['outcome', 'configured', 'context', 'deps'], 'outcome')
   .endAsync('outcome') as (
@@ -882,7 +899,7 @@ const runHyperneoRename = (superpipe({})('hyperneo-rename-work') as PipelineAPI)
 export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
   return {
     id: 'hyperneo',
-    supportsStartEffort: true,
+    identity: { configurable: true },
     supportsStartPreparation: !!deps.prepareExecution,
     capabilities: [
       'find',
@@ -896,6 +913,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
       ...(deps.sessions.rename ? ['rename' as const] : []),
       ...(deps.sessions.compact ? ['compact' as const] : []),
       ...(deps.sessions.archive ? ['archive' as const] : []),
+      ...(deps.sessions.unarchive ? ['unarchive' as const] : []),
     ],
     find: async (query) =>
       runHyperneoFind(
@@ -917,9 +935,6 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
       }
       return { ok: true, value: result.value };
     },
-    reconfigure: deps.sessions.reconfigure
-      ? (ref, settings) => deps.sessions.reconfigure!(ref.id, settings)
-      : undefined,
     start: (request, context) => runHyperneoStart(request, context, deps),
     turns: async (ref, cursor, limit) => ({
       ok: true,
@@ -933,6 +948,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
     status: async (ref, since, receipt) => runHyperneoStatus(ref, deps, since, receipt),
     stop: async (ref) => runHyperneoStop(ref, deps),
     compact: deps.sessions.compact,
+    unarchive: deps.sessions.unarchive,
     cacheUntil: async (ref) =>
       hyperneoCacheUntil(readWorkerLastTurn(deps.db(), ref.id), deps.sessions.provider?.(ref.id)),
     archive: async (ref, admit) => {

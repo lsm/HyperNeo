@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoHumanQueue } from '../../../../src/lib/neo/human-queue.ts';
-import { type NeoStepOwner, nextStepOwner } from '../../../../src/lib/neo/attention/owner.ts';
+import {
+  type NeoStepFacts,
+  type NeoStepOwner,
+  nextStepOwner,
+} from '../../../../src/lib/neo/attention/owner.ts';
 
 const todo = (id: string, state: NeoTodo['state'] = 'todo', askId = 'ask-a') => ({
   id,
@@ -48,6 +52,56 @@ describe('neoHumanQueue', () => {
       }).items[0].state;
     expect(at(24 * 60 * 60 * 1000 - 1)).toBe('progress');
     expect(at(24 * 60 * 60 * 1000)).toBe('waiting');
+  });
+
+  test.each([
+    ['worker', 'running', null, 'working', undefined],
+    ['worker', 'queued', null, 'waiting', 'queue'],
+    ['pack', 'idle', null, 'waiting', 'review'],
+    ['prerequisite', undefined, null, 'waiting', 'earlier_step'],
+    ['daemon', undefined, 'held', 'waiting', 'queue'],
+    ['daemon', undefined, 'ready', 'waiting', 'checking'],
+    ['neo', 'idle', null, 'neo', undefined],
+    ['human', undefined, null, 'you', undefined],
+  ] as const)(
+    'shows %s with worker %s and queue state %s',
+    (owner, status, start, step, waitingOn) => {
+      const ownership =
+        owner === 'neo' ? { owner, reason: 'idle_worker' as const, since: 0 } : { owner };
+      const facts: Pick<NeoStepFacts, 'worker' | 'start'> = {
+        start,
+        worker: status ? { status, since: 0 } : null,
+      };
+      const queue = neoHumanQueue({
+        questions: [],
+        todos: [todo('step', 'doing')],
+        owners: new Map([['step', { ...ownership, ...facts }]]),
+        now: 25 * 60 * 60_000,
+      });
+      expect(queue.items[0]).toMatchObject({ owner, step, ...(waitingOn ? { waitingOn } : {}) });
+      if (!waitingOn) expect(queue.items[0]).not.toHaveProperty('waitingOn');
+    }
+  );
+
+  test('only a hold the human made is paused; any other hold waits with its reason', () => {
+    const held = (by?: 'human' | 'agent') => ({
+      ...todo(`held-${by ?? 'old'}`, 'blocked'),
+      blockedReason: 'Wait for the deploy.',
+      hold: { heldAt: 1, reviewAt: 2, ...(by ? { by } : {}) },
+    });
+    const todos = [held('human'), held('agent'), held()];
+    const queue = neoHumanQueue({
+      questions: [],
+      todos,
+      owners: new Map(todos.map((row) => [row.id, { owner: 'nobody' as const }])),
+    });
+    expect(queue.items.map((item) => ('todoId' in item ? item : null))).toMatchObject([
+      { todoId: 'held-human', step: 'paused' },
+      { todoId: 'held-agent', step: 'waiting', waitingOn: 'hold', reason: 'Wait for the deploy.' },
+      { todoId: 'held-old', step: 'waiting', waitingOn: 'hold', reason: 'Wait for the deploy.' },
+    ]);
+    expect(queue.items[0]).not.toHaveProperty('reason');
+    expect(queue.counts).toEqual({ 'ask-a': { waiting: 0, others: 2, held: 1, progress: 0 } });
   });
 
   test('a finished todo is not listed, with or without an answered card', () => {
@@ -136,7 +190,14 @@ describe('neoHumanQueue', () => {
       owners: new Map([['t1', owner]]),
     });
     expect(queue.items).toEqual([
-      { state: 'progress', askId: 'ask-a', todoId: 't1', title: 'Todo t1', owner: 'neo' },
+      {
+        state: 'progress',
+        askId: 'ask-a',
+        todoId: 't1',
+        title: 'Todo t1',
+        owner: 'neo',
+        step: 'neo',
+      },
     ]);
   });
 
@@ -171,8 +232,8 @@ describe('neoHumanQueue', () => {
       owners: none,
     });
     expect(queue.counts).toEqual({
-      'ask-a': { waiting: 1, held: 1, progress: 1 },
-      'ask-b': { waiting: 1, held: 0, progress: 0 },
+      'ask-a': { waiting: 1, others: 0, held: 1, progress: 0 },
+      'ask-b': { waiting: 1, others: 0, held: 0, progress: 0 },
     });
   });
 });

@@ -156,7 +156,7 @@ try {
   writeFileSync(join(run, 'evidence/compact-before.json'), JSON.stringify(compactBefore, null, 2));
   writeFileSync(join(run, 'evidence/compact-after.json'), JSON.stringify(compactAfter, null, 2));
   const taskProof = { beforeStatus, afterStatus, bodyFlagsBefore, bodyFlagsAfter, blankProof, copyProof };
-  const created = await rpc('session.create', { workspacePath: run, title: 'Synthetic dual-write proof' });
+  const created = await rpc('session.create', { workspacePath: run, title: 'Synthetic dual-write proof', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
   const sid = created.sessionId;
   assert.equal(typeof sid, 'string');
   const text = 'RPC dual-write token';

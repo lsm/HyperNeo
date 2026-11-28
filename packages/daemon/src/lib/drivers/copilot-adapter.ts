@@ -18,6 +18,7 @@ import { errorMessage } from '../utils/error-message.ts';
 import { copilotOwnsSession, createCopilotFind } from './copilot-find.ts';
 import { readCopilotObservations, readCopilotTurnFacts } from './copilot-observations.ts';
 import { readCopilotHistory, createCopilotInputReader } from './copilot-history.ts';
+import { COPILOT_DESKTOP_UNAVAILABLE } from './types.ts';
 import type * as W from './types.ts';
 
 type Receipt = W.WorkStarted['receipt'];
@@ -143,6 +144,7 @@ export function createCopilotAdapter(
     const record: Record = {
       work: {
         ref: { adapter: discovery.id, id: location.id },
+        copilotClient: 'cli',
         title: request.title,
         place: { ...request.place, machine: deps.machine },
         ...workExecutionLocation(location.directory, deps.machine),
@@ -245,6 +247,7 @@ export function createCopilotAdapter(
       ok: true,
       value: {
         ...work,
+        copilotClient: 'cli',
         status: record.archived
           ? 'stopped'
           : snapshot.status === 'unreachable' || (!live.has(work.ref.id) && input?.outcome)
@@ -550,6 +553,19 @@ export function createCopilotAdapter(
     ref: W.WorkRef,
     admit: W.ArchiveAdmission
   ) => Promise<W.Result<W.WorkArchived>>;
+  const applyUnarchive = (record: Record): W.Result<W.WorkUnarchived> => {
+    if (!record.archived) return { ok: true, value: { unarchived: false } };
+    const { mtime } = fs.statSync(path(record.work.ref.id));
+    delete record.archived;
+    save(record);
+    fs.utimesSync(path(record.work.ref.id), mtime, mtime);
+    return { ok: true, value: { unarchived: true } };
+  };
+  const unarchive = (superpipe({})('copilot-unarchive') as PipelineAPI)
+    .input(['ref'])
+    .pipe(lookup, 'ref', 'result:unarchived')
+    .pipe(applyUnarchive, 'unarchived', 'unarchived')
+    .endAsync('unarchived') as (ref: W.WorkRef) => Promise<W.Result<W.WorkUnarchived>>;
   const find = createCopilotFind(
     discovery,
     deps.directory,
@@ -572,6 +588,7 @@ export function createCopilotAdapter(
           ok: true,
           value: {
             ...record.work,
+            copilotClient: 'cli' as const,
             place: { ...record.work.place, folder, name: basename(folder) || folder },
             status: record.archived
               ? 'stopped'
@@ -610,15 +627,27 @@ export function createCopilotAdapter(
       return effect();
     }, ref.id);
   const startPreferred: NonNullable<W.WorkAdapter['start']> = async (request, context) => {
+    if (request.copilotClient === 'cli') return start(request);
     if (deps.desktop?.capabilities.includes('start') && deps.desktop.start) {
       const result = await deps.desktop.start(request, context);
-      if (result.ok || result.reason !== 'unreachable' || !result.notSent) return result;
+      if (
+        request.copilotClient === 'desktop' ||
+        result.ok ||
+        result.reason !== 'unreachable' ||
+        !result.notSent
+      )
+        return result;
     }
+    if (request.copilotClient === 'desktop')
+      return reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true);
     return start(request);
   };
   return {
     ...discovery,
-    supportsStartEffort: true,
+    get copilotClients(): NonNullable<W.WorkAdapter['copilotClients']> {
+      return deps.desktop?.capabilities.includes('start') ? ['desktop', 'cli'] : ['cli'];
+    },
+    identity: { fixedProvider: 'github-copilot', configurable: true },
     resolveStartConfiguration: async (request) => {
       if (deps.desktop?.capabilities.includes('start'))
         return { ok: true, value: { model: request.model, effort: request.effort } };
@@ -663,6 +692,7 @@ export function createCopilotAdapter(
       'stop',
       'compact',
       'archive',
+      'unarchive',
     ] as const,
     steerBehavior: 'best_effort',
     start: (request, context) => {
@@ -747,6 +777,13 @@ export function createCopilotAdapter(
         'archive',
         () => archive(ref, admit),
         () => deps.desktop?.archive?.(ref, admit)
+      ),
+    unarchive: (ref) =>
+      mutate(
+        ref,
+        'unarchive',
+        () => unarchive(ref),
+        () => deps.desktop?.unarchive?.(ref)
       ),
     async close() {
       closed = true;

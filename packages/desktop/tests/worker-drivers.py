@@ -15,6 +15,9 @@ import time
 import unittest
 
 RUNNER = Path(sys.argv.pop(1)).resolve()
+LEGACY_HOST = '--legacy-host' in sys.argv
+if LEGACY_HOST:
+    sys.argv.remove('--legacy-host')
 SIGNED = 'P5R65T296V.io.hyperneo.app' in subprocess.run(
     ['/usr/bin/codesign', '-d', '--entitlements', '-', '--xml', str(RUNNER)], capture_output=True, text=True).stdout
 FAKE = f'#!{sys.executable}\n' + '''import json, os, socket, sys, time
@@ -226,7 +229,9 @@ while True:
         break
     except OSError:
         time.sleep(0.1)
-client.sendall((json.dumps({'action': 'status', 'worker': 'peer'}) + '\\n').encode())
+# A refused peer gets a reply before the host reads any request.
+if '--expect-refusal' not in sys.argv[3:]:
+    client.sendall((json.dumps({'action': 'status', 'worker': 'peer'}) + '\\n').encode())
 reply = client.makefile('rb').readline()
 open(sys.argv[2], 'w').write(reply.decode())
 '''
@@ -235,7 +240,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         out = out or self.root / f'peer-{len(self.pids)}.json'
         child = subprocess.Popen(
             [sys.executable, '-I', '-c', self.CONNECTOR,
-             str(self.root / 'desktop/control.sock'), str(out)])
+             str(self.root / 'desktop/control.sock'), str(out), '--expect-refusal'])
         self.addCleanup(child.kill)
         return out
 
@@ -259,7 +264,6 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertTrue(self.call('status')['ok'])
 
     def test_sidecar_child_is_accepted_while_registered(self):
-        refused = self.connector()
         out = self.root / 'peer-accepted.json'
         self.process.send_signal(signal.SIGINT)
         self.assertEqual(self.process.wait(timeout=10), 0)
@@ -277,7 +281,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.process.stdout.readline().strip(), 'ready')
         self.assertEqual(self.peer_reply(out),
                          {'ok': True, 'result': {'state': 'stopped', 'pid': None}})
-        self.assertEqual(self.peer_reply(refused), {'ok': False, 'error': 'not_daemon'})
+        self.assertEqual(self.peer_reply(self.connector()), {'ok': False, 'error': 'not_daemon'})
         self.assertTrue(self.call('status')['ok'])
 
     def test_publishes_protected_record_before_start_returns(self):
@@ -668,6 +672,23 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertIsNone(unrelated.poll())
         self.assertTrue(self.call('status')['ok'])
         print('reused_pid_preserved=1 desktop_available=1')
+
+    def test_restart_leaves_a_driver_pid_reused_by_another_user_alone(self):
+        driver = self.start()
+        record = self.lifecycle() / 'driver.json'
+        saved = json.loads(record.read_text())
+        processes = subprocess.check_output(['/bin/ps', '-axo', 'pid=,uid='], text=True, env={}).splitlines()
+        foreign = next(int(pid) for pid, uid in map(str.split, processes)
+                       if int(pid) > 1 and int(uid) != os.getuid())
+
+        def reuse_pid():
+            wait_until(lambda: not alive(driver['pid']))
+            saved['pid'] = foreign
+            record.write_text(json.dumps(saved))
+
+        self.crash_and_restart(reuse_pid)
+        self.assertEqual(self.call('status'), {'ok': True, 'result': {'state': 'stopped', 'pid': None}})
+        print('foreign_pid_ignored=1 desktop_available=1')
 
     def test_restart_serves_requests_with_an_exited_driver_awaiting_reap(self):
         driver = subprocess.Popen(['/bin/sleep', '60'], env={})
@@ -1078,14 +1099,116 @@ open(sys.argv[2], 'w').write(reply.decode())
         params.setdefault('apps', ['com.apple.finder', 'com.apple.dock'])
         params.setdefault('todo', 'todo-' + worker)
         params.setdefault('todos', ['todo-worker-a', 'todo-worker-b'])
-        return self.call('dispatch', worker, tool=tool, arguments=arguments,
-                         callId='call-' + tool, **params)
+        params.setdefault('callId', 'call-' + tool)
+        return self.call('dispatch', worker, tool=tool, arguments=arguments, **params)
+
+    def turn_guardian(self, wait_for_unlock=False):
+        guardian = self.binary.parents[1] / 'Helpers/HyperNeo Locked Use.app/Contents/MacOS/hyperneo-locked-use'
+        guardian.parent.mkdir(parents=True, exist_ok=True)
+        started, exited = (self.root / name for name in ('covered', 'exited'))
+        start = 'sleep 1' if wait_for_unlock else ''
+        guardian.write_text(f"#!/bin/sh\n"
+                            f"touch '{started}'\necho 'covered 1'\n{start}\n"
+                            f"echo unlocked\nwhile read line; do :; done\n"
+                            f"touch '{exited}'\necho 'ended owner_gone'\n")
+        guardian.chmod(0o700)
+        return started, exited
+
+    def dispatch_call(self, call_id, **arguments):
+        reply = self.dispatch('list_windows', arguments, workDir=str(self.work), callId=call_id)
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(reply['result']['call_id'], call_id)
+        return reply['result']
+
+    def assert_turn_stopped(self, reply):
+        self.assertEqual((reply['decision'], reply['reason'], reply['dispatched']),
+                         ('refused', 'turn_stopped', False), reply)
+
+    def cancel_turn(self, *call_ids):
+        reply = self.call('cancelTurn', callIds=list(call_ids))
+        self.assertEqual(reply, {'ok': True, 'result': {'state': 'stopped'}})
+
+    def test_turn_stop_legacy_dispatch_shape(self):
+        _, exited = self.turn_guardian()
+        self.assertEqual(self.dispatch_call('legacy-acquire', fixture_screen_locked=True)['reason'],
+                         'screen_locked')
+        self.assertTrue(self.dispatch_call('legacy-dispatch')['dispatched'])
+        if LEGACY_HOST:
+            reply = self.call('cancelTurn', callIds=[])
+            self.assertFalse(reply['ok'], reply)
+            self.assertTrue(reply['error'].startswith('unknown field `callIds`,'), reply)
+            self.assertFalse(exited.exists(), 'legacy host released its guardian on native stop')
+            self.assertTrue(self.dispatch_call('legacy-next')['dispatched'])
+            print('older Desktop: both dispatches worked; unsupported cancel left guardian owned')
+        else:
+            print('new Desktop: legacy dispatch without cancellation fields works')
+
+    def test_turn_stop_releases_starting_guardian(self):
+        started, exited = self.turn_guardian(wait_for_unlock=True)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.dispatch_call, 'starting-guardian', fixture_screen_locked=True)
+            wait_until(started.exists)
+            self.cancel_turn('starting-guardian')
+            self.assertTrue(exited.exists())
+            self.assert_turn_stopped(pending.result(timeout=5))
+            self.assertFalse(list(self.work.glob('d-*')))
+        print('startup: stopped turn refused; guardian exited; no driver started')
+
+    def test_turn_stop_releases_owned_guardian_and_allows_next_turn(self):
+        _, exited = self.turn_guardian()
+        self.assertEqual(self.dispatch_call('acquire', fixture_screen_locked=True)['reason'], 'screen_locked')
+        self.assertTrue(self.dispatch_call('owned')['dispatched'])
+        self.cancel_turn()
+        self.assertTrue(exited.exists())
+        self.assertTrue(self.dispatch_call('later')['dispatched'])
+        print('owned: guardian exited with no calls in flight; next turn dispatched')
+
+    def test_turn_stop_overtakes_dispatch_frame(self):
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(3)
+            client.connect(str(self.root / 'desktop/control.sock'))
+            frame = (json.dumps(dict(action='dispatch', worker='worker-a', tool='list_windows',
+                                     workDir=str(self.work), callId='late-frame')) + '\n').encode()
+            client.sendall(frame[:10])
+            self.cancel_turn('late-frame')
+            client.sendall(frame[10:])
+            with client.makefile('rb') as stream:
+                self.assert_turn_stopped(json.loads(stream.readline())['result'])
+        self.assertFalse(list(self.work.glob('d-*')))
+        self.assertTrue(self.dispatch_call('later')['dispatched'])
+        print('overtaken frame: stopped call refused; next call dispatched')
+
+    def test_turn_stop_cancels_queued_call_before_worker_slot_frees(self):
+        _, exited = self.turn_guardian()
+        unavailable = self.root / 'permissions-missing'
+        unavailable.touch()
+        self.assertEqual(self.dispatch_call('acquire', fixture_screen_locked=True)['reason'],
+                         'desktop_permissions_required')
+        unavailable.unlink()
+        self.work = self.work / 'slow'
+        self.work.mkdir()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.dispatch_call, 'starting-driver')
+            wait_until(lambda: bool(list(self.work.glob('d-*/d.starting'))))
+            release = next(self.work.glob('d-*/d.starting')).with_suffix('.release')
+            queued = pool.submit(self.dispatch_call, 'queued')
+            try:
+                wait_until(lambda: self.call('fixture-slots')['result']['references'] == 3)
+                self.cancel_turn('starting-driver', 'queued')
+                self.assert_turn_stopped(queued.result(timeout=3))
+                self.assertTrue(exited.exists())
+                self.assertFalse(first.done())
+            finally:
+                release.touch()
+            self.assert_turn_stopped(first.result(timeout=5))
+        self.assertTrue(self.dispatch_call('later')['dispatched'])
+        print('queued: refused before the slot freed; starting driver received no call; next turn dispatched')
 
     def test_unfiltered_window_listing_keeps_only_approved_apps(self):
         dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
         pid = finder()
         reply = self.dispatch('list_windows', {'fixture_windows': [pid, dock]}, workDir=str(self.work),
-                              apps=['com.apple.finder'])['result']
+                              apps=['com.apple.Finder'])['result']
         self.assertTrue(reply['dispatched'], reply)
         self.assertEqual([w['pid'] for w in reply['structuredContent']['windows']], [pid])
         self.assertNotIn(f'Secret {dock}', json.dumps(reply['content']))
@@ -1168,6 +1291,22 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertTrue(alive(record['pid']))
         print('dispatch=allowed started=1 call=click reused_slot=1')
 
+    def test_dispatch_launch_accepts_case_variants_of_the_approved_app(self):
+        canonical = 'com.apple.calculator'
+        mixed_case = 'com.apple.Calculator'
+        self.assertIn('value', self.resolve('launch_app', {'bundle_id': canonical}, action='fixture-admit'))
+        refused = self.dispatch('launch_app', {'bundle_id': mixed_case}, apps=['com.apple.finder'],
+                                workDir=str(self.work))['result']
+        self.assertEqual((refused['reason'], refused['dispatched']), ('app_not_in_todo_scope', False), refused)
+        reply = self.dispatch('launch_app', {'bundle_id': mixed_case}, apps=[mixed_case],
+                              workDir=str(self.work))['result']
+        self.assertEqual((reply['decision'], reply['dispatched'], reply['bundle_id']),
+                         ('allowed', True, canonical), reply)
+        self.assertIsNone(reply['reason'], reply)
+        entry = next(self.work.glob('log-d-*')).read_text().splitlines()[-1]
+        self.assertEqual(entry, 'call launch_app ' + json.dumps({'bundle_id': canonical}))
+        print(f'launch_approved=1 other_app_refused=1 canonical_bundle_id={canonical}')
+
     def test_second_worker_waits_for_a_held_window_until_the_holder_stops(self):
         pid = finder()
         self.call('fixture-admit', tool='click', arguments={'pid': pid})
@@ -1179,13 +1318,13 @@ open(sys.argv[2], 'w').write(reply.decode())
         reply = self.dispatch('click', {'pid': pid, 'fixture_deadline': True}, worker='worker-b',
                               workDir=str(other))['result']
         self.assertEqual((reply['decision'], reply['reason'], reply['dispatched']),
-                         ('refused', 'window_busy', False))
+                         ('refused', 'desktop_queued', False))
         self.assertFalse(list(other.glob('d-*')))
         self.assertTrue(self.call('stop')['ok'])
         reply = self.dispatch('click', {'pid': pid}, worker='worker-b', workDir=str(other))['result']
         self.assertTrue(reply['dispatched'], reply)
         self.pids.append(json.loads((self.lifecycle('worker-b') / 'driver.json').read_text())['pid'])
-        print('held_window=window_busy after_stop=dispatched')
+        print('held_desktop=desktop_queued after_stop=dispatched')
 
     def overlapping(self, first, second):
         timeline = self.root / 'timeline'
@@ -1207,10 +1346,10 @@ open(sys.argv[2], 'w').write(reply.decode())
         other.mkdir()
         busy = self.dispatch('get_window_state', {'pid': pid, 'fixture_deadline': True},
                              worker='worker-b', workDir=str(other))['result']
-        self.assertEqual(busy['reason'], 'window_busy')
+        self.assertEqual(busy['reason'], 'desktop_queued')
         act = self.dispatch('click', {'pid': pid}, workDir=str(self.work))['result']
         self.assertTrue(act['dispatched'], act)
-        print('read_then_act=same_todo other_todo=window_busy')
+        print('read_then_act=same_todo other_worker=desktop_queued')
 
     def test_stop_keeps_the_window_until_the_running_input_ends(self):
         pid = finder()
@@ -1245,7 +1384,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.addCleanup(lambda: hold.unlink(missing_ok=True))
         front = {'delivery_mode': 'foreground'}
         failed = self.dispatch('click', {'pid': pid, 'fixture_delay': True, 'fixture_close_fails': True,
-                                         **front}, workDir=str(self.work))['result']
+                                         **front}, workDir=str(self.work), todos=['todo-worker-a'])['result']
         self.assertTrue(failed['reason'].startswith('stop_unconfirmed'), failed)
         old = json.loads((self.lifecycle() / 'driver.json').read_text())['pid']
         self.pids.append(old)
@@ -1275,6 +1414,120 @@ open(sys.argv[2], 'w').write(reply.decode())
             reply = self.dispatch('click', args, worker='worker-b', workDir=str(other))['result']
             self.assertTrue(reply['dispatched'], reply)
         print('unconfirmed_stop=live_child_kept window_and_foreground=blocked_until_exit')
+
+    def test_workers_take_the_desktop_in_turn_until_the_holders_todo_ends(self):
+        dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
+        self.call('fixture-admit', tool='click', arguments={'pid': finder()})
+        self.call('fixture-admit', tool='click', arguments={'pid': dock})
+        self.assertTrue(self.dispatch('click', {'pid': finder()}, workDir=str(self.work))['result']['dispatched'])
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        todos = ['todo-worker-a', 'todo-worker-b', 'todo-worker-c']
+        places = {}
+        for worker in ('worker-b', 'worker-c'):
+            places[worker] = self.work / worker
+            places[worker].mkdir()
+        turn = lambda worker, live, **extra: self.dispatch(
+            'click', {'pid': dock, **extra}, worker=worker, workDir=str(places[worker]), todos=live)['result']
+        for worker in ('worker-b', 'worker-c'):
+            reply = turn(worker, todos, fixture_deadline=True)
+            self.assertEqual((reply['reason'], reply['dispatched']), ('desktop_queued', False), reply)
+        self.assertEqual(turn('worker-c', todos[1:], fixture_deadline=True)['reason'], 'desktop_queued')
+        self.assertTrue(turn('worker-b', todos[1:])['dispatched'])
+        self.pids.append(json.loads((self.lifecycle('worker-b') / 'driver.json').read_text())['pid'])
+        self.assertTrue(turn('worker-c', todos[2:])['dispatched'])
+        self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
+        print('queue=fifo holder_todo_done=next_worker')
+
+    def test_a_cancelled_or_unconfirmed_worker_gives_up_its_place_in_line(self):
+        dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
+        self.call('fixture-admit', tool='click', arguments={'pid': dock})
+        todos = ['todo-worker-a', 'todo-worker-b', 'todo-worker-c']
+        places = {}
+        for worker in ('worker-b', 'worker-c'):
+            places[worker] = self.work / worker
+            places[worker].mkdir()
+        turn = lambda worker, live, args=None, **params: self.dispatch(
+            'list_windows', args or {}, worker=worker, workDir=str(places.get(worker, self.work)), todos=live,
+            **params)['result']
+        self.assertTrue(turn('worker-a', todos)['dispatched'])
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            waiting = pool.submit(turn, 'worker-b', todos, callId='waiting')
+            time.sleep(0.5)
+            self.assertEqual(self.call('cancelTurn', 'worker-b', callIds=['waiting']),
+                             {'ok': True, 'result': {'state': 'stopped'}})
+            self.assertEqual(waiting.result(timeout=5)['reason'], 'turn_stopped')
+        reply = turn('worker-c', todos[1:], {'fixture_deadline': True})
+        self.assertTrue(reply['dispatched'], reply)
+        self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
+        record = self.lifecycle('worker-c') / 'driver.json'
+        saved = json.loads(record.read_text())
+        saved['startedAt']['microseconds'] += 1
+        record.write_text(json.dumps(saved))
+        self.assertFalse(self.call('stop', 'worker-c')['ok'])
+        reply = turn('worker-a', todos, {'fixture_deadline': True})
+        self.assertTrue(reply['dispatched'], reply)
+        print('cancelled_waiter=left_line unconfirmed_stop=left_line')
+
+    def test_a_worker_stopped_while_it_waits_does_not_rejoin_the_line(self):
+        todos = ['todo-worker-a', 'todo-worker-b', 'todo-worker-c']
+        places = {'worker-a': self.work}
+        for worker in ('worker-b', 'worker-c'):
+            places[worker] = self.work / worker
+            places[worker].mkdir()
+        turn = lambda worker, live, args=None: self.dispatch(
+            'list_windows', args or {}, worker=worker, workDir=str(places[worker]), todos=live)
+        self.assertTrue(turn('worker-a', todos)['result']['dispatched'])
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            waiting = pool.submit(turn, 'worker-b', todos)
+            time.sleep(0.5)
+            self.assertTrue(self.call('stop', 'worker-b')['ok'])
+            self.assertFalse(waiting.result(timeout=5)['ok'])
+        reply = turn('worker-c', todos[1:], {'fixture_deadline': True})['result']
+        self.assertTrue(reply['dispatched'], reply)
+        self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
+        print('stopped_waiter=left_line next_worker=dispatched')
+
+    def test_a_finished_workers_locked_use_passes_to_the_next_worker(self):
+        _, exited = self.turn_guardian()
+        other = self.work / 'other'
+        other.mkdir()
+        self.dispatch('list_windows', {'fixture_screen_locked': True}, workDir=str(self.work))
+        self.assertTrue(self.dispatch('list_windows', {}, workDir=str(self.work))['result']['dispatched'])
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        exited.unlink(missing_ok=True)
+        self.dispatch('list_windows', {'fixture_screen_locked': True}, worker='worker-b', workDir=str(other),
+                      todos=['todo-worker-b'])
+        self.assertTrue(exited.exists(), 'the finished worker kept Locked Use')
+        reply = self.dispatch('list_windows', {}, worker='worker-b', workDir=str(other),
+                              todos=['todo-worker-b'])['result']
+        self.assertTrue(reply['dispatched'], reply)
+        self.pids.append(json.loads((self.lifecycle('worker-b') / 'driver.json').read_text())['pid'])
+        print('finished_worker=released locked_mac=next_worker')
+
+    def test_a_held_worker_stops_keeping_a_locked_mac_once_its_driver_exits(self):
+        started, _ = self.turn_guardian()
+        pid = finder()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+        hold = self.work / 'hold-stop'
+        hold.touch()
+        self.addCleanup(lambda: hold.unlink(missing_ok=True))
+        failed = self.dispatch('click', {'pid': pid, 'fixture_delay': True, 'fixture_close_fails': True},
+                               workDir=str(self.work))['result']
+        self.assertTrue(failed['reason'].startswith('stop_unconfirmed'), failed)
+        old = json.loads((self.lifecycle() / 'driver.json').read_text())['pid']
+        self.pids.append(old)
+        wait_until(lambda: bool(list(self.work.glob('d-*/d.stopping'))))
+        hold.unlink()
+        other = self.work / 'other'
+        other.mkdir()
+        self.dispatch('list_windows', {'fixture_screen_locked': True}, worker='worker-b', workDir=str(other))
+        self.assertTrue(started.exists(), 'Locked Use did not start for the next worker')
+        reply = self.dispatch('list_windows', {}, worker='worker-b', workDir=str(other))['result']
+        self.assertTrue(reply['dispatched'], reply)
+        self.pids.append(json.loads((self.lifecycle('worker-b') / 'driver.json').read_text())['pid'])
+        print('held_worker=retired locked_mac=next_worker')
 
     def test_failed_start_cleanup_in_dispatch_keeps_the_window(self):
         pid = finder()
@@ -1347,9 +1600,10 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.call('fixture-admit', tool='click', arguments={'pid': dock})
         other = self.work / 'other'
         other.mkdir()
-        self.assertTrue(self.dispatch('click', {'pid': pid}, workDir=str(self.work))['result']['dispatched'])
         self.assertTrue(self.dispatch('click', {'pid': dock}, worker='worker-b',
-                                      workDir=str(other))['result']['dispatched'])
+                                      workDir=str(other), todos=['todo-worker-b'])['result']['dispatched'])
+        self.assertTrue(self.dispatch('click', {'pid': pid}, workDir=str(self.work),
+                                      todos=['todo-worker-a'])['result']['dispatched'])
         for worker in ('worker-a', 'worker-b'):
             self.pids.append(json.loads((self.lifecycle(worker) / 'driver.json').read_text())['pid'])
         front = {'delivery_mode': 'foreground'}
@@ -1357,7 +1611,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             lambda timeline: self.dispatch('click', {'pid': pid, 'fixture_timeline': timeline, **front},
                                            workDir=str(self.work)),
             [lambda timeline: self.dispatch('click', {'pid': dock, 'fixture_timeline': timeline, **front},
-                                            worker='worker-b', workDir=str(other))])
+                                            worker='worker-b', workDir=str(other), todos=['todo-worker-b'])])
         self.assertTrue(all(reply['result']['dispatched'] for reply in replies), replies)
         self.assertEqual(lines, ['begin', 'end', 'begin', 'end'])
         print('foreground=serialized')
@@ -1411,6 +1665,7 @@ open(sys.argv[2], 'w').write(reply.decode())
                     client.sendall(b'{"action":"status","worker":"other"}\n')
                     reply = json.loads(client.makefile('rb').readline())
                     self.assertEqual(reply, {'ok': False, 'error': 'desktop_busy'})
+                self.cancel_turn()
             finally:
                 for marker in slow.glob('d-*/d.starting'):
                     marker.with_suffix('.release').touch()
@@ -1418,7 +1673,7 @@ open(sys.argv[2], 'w').write(reply.decode())
                     result = future.result(timeout=15)
                     self.assertTrue(result['ok'], result)
                     self.pids.append(result['result']['pid'])
-        print('saturated_host=desktop_busy')
+        print('saturated_host=desktop_busy turn_stop=accepted')
 
     def test_owner_approval_covers_all_actions_for_the_app(self):
         pid = finder()

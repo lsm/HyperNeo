@@ -54,9 +54,9 @@ try {
   const guardUpdate = await hub.request('session.update', { sessionId, config: { workerOperations: true } }).then(() => 'accepted', (error: Error) => error.message);
   assert.match(guardUpdate, /Codex.*not supported/i);
   const refusedBy = (method: string, params: Record<string, unknown>) => hub.request<Record<string, unknown>>(method, params).then((value) => value, (error: Error) => error.message);
-  const clientHarness = await refusedBy('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic client harness', config: { model: 'haiku', provider: 'anthropic', harness: 'oxap-codex' } });
+  const clientHarness = await refusedBy('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic client harness', config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off', harness: 'oxap-codex' } });
   assert.match(String(clientHarness), /does not accept config field\(s\): harness/);
-  const { sessionId: sdkSession } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic Claude Code', config: { model: 'haiku', provider: 'anthropic' } });
+  const { sessionId: sdkSession } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic Claude Code', config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' } });
   assert.equal(app.db.getSession(sdkSession)?.config.harness, undefined);
   const before = JSON.stringify(app.db.getSession(sessionId)?.config);
   const doors = {

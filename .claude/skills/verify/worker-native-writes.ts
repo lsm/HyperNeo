@@ -94,7 +94,7 @@ const rpc = (name: string, input: unknown) => new Promise<unknown>((done, fail) 
 });
 async function start(title: string, folder = main) {
   await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'always' } });
-  const result = await rpc('work.start', { adapter: 'claude-desktop', place: { machine: hostname(), folder, name: 'Synthetic fixture' }, title, message: 'Synthetic task only', preparation: { pack: 'coding', parameters: { target: 'dev' } } }) as Result<WorkStarted>;
+  const result = await rpc('work.start', { adapter: 'claude-desktop', place: { machine: hostname(), folder, name: 'Synthetic fixture' }, title, model: 'claude-opus-5-5', effort: 'medium', message: 'Synthetic task only', preparation: { pack: 'coding', parameters: { target: 'dev' } } }) as Result<WorkStarted>;
   assert(result.ok, JSON.stringify(result));
   const root = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
   assert.equal(dirname(root), join(run, 'data/claude-worktrees', basename(folder)));

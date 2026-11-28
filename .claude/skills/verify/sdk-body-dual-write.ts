@@ -85,7 +85,7 @@ try {
   const recovery = first.prepare('SELECT m.sdk_message AS original,b.sdk_message AS body FROM sdk_messages m JOIN sdk_message_bodies b USING(seq) WHERE m.sdk_uuid=?').get(resultId) as { original: string; body: string };
   assert.equal(recovery.original, recovery.body);
   assert.equal(JSON.parse(recovery.body).recovery_billing_terminal, 1);
-  const created = await rpc('session.create', { workspacePath: run, title: 'Synthetic dual-write proof' });
+  const created = await rpc('session.create', { workspacePath: run, title: 'Synthetic dual-write proof', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
   const sid = created.sessionId;
   assert.equal(typeof sid, 'string');
   const text = 'RPC dual-write token';

@@ -79,6 +79,7 @@ try {
     title: 'Old stored session',
     workspacePath: join(run, 'workspace'),
     worktreeMode: 'direct',
+    config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
   })) as { sessionId: string };
   await app!.db.updateSession(created.sessionId, {
     config: { provider: 'acp', model: 'acp-default' } as unknown as SessionConfig,

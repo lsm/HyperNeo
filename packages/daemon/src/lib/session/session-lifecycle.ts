@@ -1,3 +1,4 @@
+import { OperationMcpHttpServer } from '../operations/operation-http-server.ts';
 import {
   cleanupOwnedWorktree,
   releaseRemovedWorkerFolders,
@@ -12,7 +13,6 @@ import type {
   Provider,
   Session,
   SessionMetadata,
-  UnarchiveSessionResponse,
   WorktreeMetadata,
 } from '@hyperneo/shared';
 import { generateUUID } from '@hyperneo/shared';
@@ -25,6 +25,8 @@ import { Logger } from '../logger.ts';
 import { teardownSessionDeliveries } from '../mailbox/cancellation.ts';
 import { getProviderService } from '../provider-service.ts';
 import { resolveNewSessionModel, type NewSessionModelSettings } from './new-session-model.ts';
+import { liveDesktopModelSources, selectDesktopControlModel } from './desktop-model-chain.ts';
+import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
 import {
   archiveSDKSessions,
   deleteSDKSessions,
@@ -42,6 +44,7 @@ import {
   thinkingRefusal,
 } from '../agent/session-engine.ts';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
+import { savedOxapAdapter } from '../oxap/oxap-hub-config.ts';
 import { newSessionOxapRefusal, type OxapSettingsDeps } from '../oxap/oxap-settings.ts';
 import type { AgentSessionFactory, SessionCache } from './session-cache.ts';
 import {
@@ -56,6 +59,9 @@ export function buildTitleGenerationPrompt(messageText: string): string {
 
 export type ArchiveResourcesTrigger = 'ui_session_archive' | 'ui_task_archive' | 'work_archive';
 export type DeleteResourcesTrigger = 'ui_session_delete';
+export type SessionUnarchive =
+  | { success: true; unarchived: boolean; worktreeBaseBranch?: string }
+  | { success: false; reason: string; missing?: true };
 type WorktreeCleanup = NonNullable<WorkArchived['worktree']>;
 
 type SdkQueryFunction = typeof import('@anthropic-ai/claude-agent-sdk').query;
@@ -73,7 +79,7 @@ export interface SessionLifecycleConfig {
   maxTokens: number;
   temperature: number;
   disableWorktrees?: boolean;
-  readOxapProviderKey?: OxapSettingsDeps['key'];
+  oxapCredentials?: Pick<OxapSettingsDeps, 'key' | 'environment'>;
   titleGenerationQueryForTesting?: SdkQueryFunction;
   titleGenerationProviderServiceForTesting?: TitleGenerationProviderService;
 }
@@ -100,9 +106,11 @@ export interface CreateSessionParams {
   currentTaskId?: string;
   promptProvenance?: SessionMetadata['promptProvenance'];
   toolProfile?: SessionToolProfile;
+  workerTemplate?: string;
 }
 
 export class SessionLifecycle {
+  private readonly operationMcp = new OperationMcpHttpServer();
   private readonly resourceOperations = new Map<string, Promise<unknown>>();
   private logger: Logger;
 
@@ -166,11 +174,24 @@ export class SessionLifecycle {
 
     const globalSettings = this.db.getGlobalSettings();
 
-    const { id: modelId, provider: resolvedProvider } = await this.getValidatedModelId(
-      params.config?.model || undefined,
-      params.config?.provider,
-      globalSettings
-    );
+    const desktop =
+      params.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY &&
+      !params.config?.model &&
+      !params.config?.provider &&
+      globalSettings.desktopControlModels?.length
+        ? await selectDesktopControlModel(
+            globalSettings.desktopControlModels,
+            globalSettings.customEndpoints,
+            liveDesktopModelSources((id) => this.db.providers.getProviderByProviderId(id))
+          )
+        : null;
+    const { id: modelId, provider: resolvedProvider } = desktop
+      ? { id: desktop.selected.model, provider: desktop.selected.provider }
+      : await this.getValidatedModelId(
+          params.config?.model || undefined,
+          params.config?.provider,
+          globalSettings
+        );
     const provider = (params.config?.provider ?? resolvedProvider) as Provider;
     const sandbox = params.config?.sandbox
       ? { ...globalSettings.sandbox, ...params.config.sandbox }
@@ -189,15 +210,24 @@ export class SessionLifecycle {
           false,
           false
         ) ??
-        thinkingRefusal(harness, params.config?.thinkingLevel) ??
+        thinkingRefusal(harness, params.config?.thinkingLevel, modelId) ??
         (await newSessionOxapRefusal(
           harness,
           provider,
           providerRecord(),
           globalSettings.oxapHub,
-          this.config.readOxapProviderKey
+          this.config.oxapCredentials
         ));
       if (refusal) throw new OxapSessionAdmissionError(refusal);
+    } else if (provider === 'deepseek') {
+      const record = providerRecord();
+      if (
+        record &&
+        savedOxapAdapter(record)?.modelProvider &&
+        !(await getProviderService().isProviderAvailable(provider))
+      ) {
+        throw new OxapSessionAdmissionError('Claude Code needs DEEPSEEK_API_KEY for DeepSeek');
+      }
     }
 
     const providedTitle = params.title?.trim();
@@ -261,7 +291,10 @@ export class SessionLifecycle {
         maxTokens: params.config?.maxTokens || this.config.maxTokens,
         temperature: params.config?.temperature || this.config.temperature,
         autoScroll: params.config?.autoScroll ?? globalSettings.autoScroll,
-        thinkingLevel: params.config?.thinkingLevel ?? globalSettings.thinkingLevel,
+        thinkingLevel:
+          params.config?.thinkingLevel ??
+          desktop?.selected.thinkingLevel ??
+          (harness === 'oxap-codex' ? undefined : globalSettings.thinkingLevel),
         coordinatorMode: params.config?.coordinatorMode ?? globalSettings.coordinatorMode,
         provider,
         sandbox,
@@ -270,6 +303,8 @@ export class SessionLifecycle {
         ...(params.toolProfile ? { toolProfile: params.toolProfile } : {}),
       },
       metadata: {
+        ...(params.workerTemplate ? { workerTemplate: params.workerTemplate } : {}),
+        ...(desktop ? { desktopControlChain: desktop.chain } : {}),
         ...(params.executionProjectPath
           ? { executionProjectPath: params.executionProjectPath }
           : {}),
@@ -644,18 +679,30 @@ export class SessionLifecycle {
     }
   }
 
-  unarchive(sessionId: string): Promise<UnarchiveSessionResponse> {
-    return this.withSessionResources(sessionId, async () => {
+  operationMcpSession(session: ReturnType<AgentSessionFactory>) {
+    const { id } = session.getSessionData();
+    const stored = this.db.getSession(id);
+    if (this.resourceOperations.has(id) || !stored || stored.status === 'archived')
+      throw new Error('Operations MCP requires an open session.');
+    return this.operationMcp;
+  }
+
+  closeOperationMcp() {
+    return this.operationMcp.close();
+  }
+
+  unarchive(sessionId: string): Promise<SessionUnarchive> {
+    return this.withSessionResources(sessionId, async (): Promise<SessionUnarchive> => {
       const session = this.db.getSession(sessionId);
-      if (!session) return { success: false, reason: 'Session not found' };
-      if (session.status === 'active') return { success: true };
+      if (!session) return { success: false, reason: 'Session not found', missing: true };
+      if (session.status === 'active') return { success: true, unarchived: false };
       if (session.status !== 'archived')
         return { success: false, reason: 'Only archived sessions can be reopened' };
       return this.restoreArchivedSession(session);
     });
   }
 
-  private async restoreArchivedSession(session: Session): Promise<UnarchiveSessionResponse> {
+  private async restoreArchivedSession(session: Session): Promise<SessionUnarchive> {
     const archived = session.metadata.archivedWorktree;
     let worktree = session.worktree ?? (archived && { ...archived, isWorktree: true });
     const sdkWorkspacePath = sessionSdkPath({ workspacePath: session.workspacePath, worktree });
@@ -699,7 +746,11 @@ export class SessionLifecycle {
         session: { ...updates, archivedAt: undefined },
       })
       .catch((error: unknown) => this.logger.warn('Could not publish session restore', error));
-    return { success: true, ...(worktreeBaseBranch ? { worktreeBaseBranch } : {}) };
+    return {
+      success: true,
+      unarchived: true,
+      ...(worktreeBaseBranch ? { worktreeBaseBranch } : {}),
+    };
   }
 
   cleanupArchivedWorktree(sessionId: string): Promise<WorktreeCleanup | undefined> {
@@ -731,6 +782,7 @@ export class SessionLifecycle {
     sessionId: string,
     trigger: ArchiveResourcesTrigger
   ): Promise<WorktreeCleanup | undefined> {
+    const grantSession = await this.operationMcp.revoke(sessionId);
     const agentSession = this.sessionCache.has(sessionId) ? this.sessionCache.get(sessionId) : null;
     const session = this.db.getSession(sessionId);
     if (!session) {
@@ -753,6 +805,11 @@ export class SessionLifecycle {
       }
     }
 
+    try {
+      await (agentSession ?? grantSession)?.oxap?.detach?.();
+    } catch (error) {
+      this.logger.error('[SessionLifecycle] archiveResources: OXAP detach failed:', error);
+    }
     await releaseWorkerSandbox(sessionSdkPath(session));
 
     await this.update(sessionId, { status: 'archived', archivedAt });
@@ -860,6 +917,7 @@ export class SessionLifecycle {
     sessionId: string,
     trigger: DeleteResourcesTrigger
   ): Promise<void> {
+    await this.operationMcp.revoke(sessionId);
     const agentSession = this.sessionCache.has(sessionId) ? this.sessionCache.get(sessionId) : null;
     const session = this.db.getSession(sessionId);
 

@@ -46,6 +46,7 @@ const NEO_TODO_STATUS_EN = {
   'todo.doing': 'In progress',
   'todo.held': 'On hold',
   'todo.paused': 'Paused',
+  'todo.waitingOn': 'Waiting: {reason}',
   'todo.blocked': 'Blocked: {reason}',
   'todo.waitingResult': 'Waiting for its result',
   'todo.checking': 'Session reported; checking',
@@ -72,6 +73,8 @@ export function neoTodoStatusLine(
     return todo.reason ? neoTextStatus(todo.reason) : coded('todo.removed');
   }
   const held = neoTodoHeldBy(todo, cards);
+  if (!held && todo.state === 'blocked' && todo.blockedBy === 'held' && todo.hold?.by !== 'human')
+    return coded('todo.waitingOn', { reason: todo.blockedReason ?? '' });
   if (held || (todo.state === 'blocked' && todo.blockedBy === 'held'))
     return coded((held ? held === 'hold' : todo.startedAt === null) ? 'todo.held' : 'todo.paused');
   if (todo.state === 'blocked' && todo.blockedBy === 'check') return coded('todo.waitingResult');
@@ -94,9 +97,10 @@ export function neoAskEntryState(
 ): NeoAskEntryState {
   if (ask.status === 'dropped') return 'dropped';
   if (ask.status === 'done') return 'done';
+  const unheld = cards.filter((card) => !card.heldAt);
   if (
-    questions.some((question) => question.state === 'open') ||
-    todos.some((todo) => neoTodoPlace(todo, cards) === 'waiting')
+    questions.some((question) => question.state === 'open' && !question.heldAt) ||
+    todos.some((todo) => neoTodoPlace(todo, unheld) === 'waiting')
   )
     return 'waiting';
   if (todos.some((todo) => todo.state === 'doing' || todo.state === 'blocked')) return 'doing';

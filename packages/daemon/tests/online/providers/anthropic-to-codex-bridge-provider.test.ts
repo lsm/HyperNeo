@@ -374,6 +374,7 @@ describe('Codex Bridge (Online)', () => {
         workspacePath,
         title: 'Codex Explicit Provider Test',
         config: {
+          thinkingLevel: 'off',
           model: 'gpt-5.4-mini',
           provider: 'anthropic-codex',
           permissionMode: 'acceptEdits',

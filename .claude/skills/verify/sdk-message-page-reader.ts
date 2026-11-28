@@ -46,7 +46,7 @@ globalThis.Worker = function(url: string | URL, options?: WorkerOptions) {
 } as unknown as typeof Worker;
 const unsubscribe = subscribeToStructuredLogs((event) => { if (event.module === 'hyperneo:daemon:sqlite.worker' || event.metadata?.workerKind === 'sdk-status') workerMetrics.push(event.metadata); });
 try {
-  const session = await rpc('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic status read', config: { queryMode: 'manual' } }) as { sessionId: string };
+  const session = await rpc('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic status read', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } }) as { sessionId: string };
   const sessionId = session.sessionId;
   const params = { sessionId, limit: 20 };
   const coldAt = performance.now();

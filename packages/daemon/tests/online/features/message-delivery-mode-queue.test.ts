@@ -93,7 +93,12 @@ describe('Message delivery mode queue flow', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/delivery-mode-flow-${Date.now()}`,
         title: 'Delivery Mode Flow',
-        config: { model: MODEL, permissionMode: 'acceptEdits' },
+        config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
+          model: MODEL,
+          permissionMode: 'acceptEdits',
+        },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -141,7 +146,12 @@ describe('Message delivery mode queue flow', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/delivery-mode-idle-fallback-${Date.now()}`,
         title: 'Delivery Mode Idle Fallback',
-        config: { model: MODEL, permissionMode: 'acceptEdits' },
+        config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
+          model: MODEL,
+          permissionMode: 'acceptEdits',
+        },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -176,7 +186,12 @@ describe('Message delivery mode queue flow', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/steer-position-${Date.now()}`,
         title: 'Steer Position Test',
-        config: { model: MODEL, permissionMode: 'acceptEdits' },
+        config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
+          model: MODEL,
+          permissionMode: 'acceptEdits',
+        },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -262,7 +277,12 @@ describe('Message delivery mode queue flow', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/multi-steer-${Date.now()}`,
         title: 'Multi Steer Test',
-        config: { model: MODEL, permissionMode: 'acceptEdits' },
+        config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
+          model: MODEL,
+          permissionMode: 'acceptEdits',
+        },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;

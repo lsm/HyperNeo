@@ -37,7 +37,7 @@ beforeEach(() => {
     title: 'Errands',
     request: '',
     createdAt: 1,
-    desktopApps: [{ bundleId: 'com.google.Chrome', name: 'Chrome' }],
+    desktopApps: [{ bundleId: 'com.google.Chrome', name: 'Chrome', seen: 'all' }],
   });
   for (const [index, [todo, worker, named]] of (
     [
@@ -76,6 +76,13 @@ test('desktop control is on for a todo with its own approved app', () => {
   expect([optedIn('worker-a'), optedIn('worker-b')]).toEqual(['dentist', 'taxes']);
 });
 
+test('desktop control accepts a case variant of the disclosed app', () => {
+  db.prepare("UPDATE neo_todos SET desktop_apps = ? WHERE id = 'dentist'").run(
+    JSON.stringify([{ bundleId: 'com.google.chrome', name: 'Chrome' }])
+  );
+  expect(optedIn('worker-a')).toBe('dentist');
+});
+
 test('an app approved for one todo does not reach its sibling', () => {
   db.prepare("UPDATE neo_todos SET desktop_apps = NULL WHERE id = 'taxes'").run();
   expect([optedIn('worker-a'), optedIn('worker-b')]).toEqual(['dentist', null]);
@@ -93,7 +100,7 @@ test('approved apps merge by bundle id and only on an open ask', async () => {
     2
   );
   expect(ask?.desktopApps).toEqual([
-    { bundleId: 'com.google.Chrome', name: 'Chrome' },
+    { bundleId: 'com.google.Chrome', name: 'Chrome', seen: 'all' },
     { bundleId: 'com.apple.mail', name: 'Mail' },
   ]);
   db.prepare("UPDATE neo_asks SET status = 'done'").run();
@@ -160,7 +167,8 @@ function neoOperations() {
       store,
       () => createTodoCheckPacks(db),
       () => 'en',
-      async () => {}
+      async () => {},
+      () => undefined
     ),
     ...createNeoTodoOperations(
       store,

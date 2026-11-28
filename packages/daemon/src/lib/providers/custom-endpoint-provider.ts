@@ -17,6 +17,7 @@ import {
   type CustomEndpointModel,
   type CustomEndpointModelCapabilities,
   type CustomEndpointType,
+  type ThinkingEffort,
 } from '@hyperneo/shared';
 import {
   createOpenAIChatBridgeServer,
@@ -38,6 +39,12 @@ import {
 } from './ollama-native-bridge/server.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 
+let readDesktopObservationCollapse = () => false;
+
+export function configureDesktopObservationCollapse(read: () => boolean) {
+  readDesktopObservationCollapse = read;
+}
+
 export const CUSTOM_ENDPOINT_PROVIDER_PREFIX = 'custom:';
 
 export function customProviderIdFor(endpointId: string): string {
@@ -53,7 +60,7 @@ interface CustomEndpointBridge {
   stop(): void;
   setSessionThinkingConfig?(
     sessionId: string,
-    thinking: { type: 'enabled'; budget_tokens: number } | undefined
+    thinking: { type: 'enabled'; budget_tokens: number } | { type: 'disabled' } | undefined
   ): void;
 }
 
@@ -158,6 +165,10 @@ export class CustomEndpointProvider implements Provider {
       functionCalling,
       vision,
     };
+  }
+
+  get collapseDesktopObservations(): boolean {
+    return this.type !== 'ollama-native' && readDesktopObservationCollapse();
   }
 
   async isAvailable(): Promise<boolean> {
@@ -281,7 +292,21 @@ export class CustomEndpointProvider implements Provider {
     const model = this.config.models.find((m) => m.id === modelId);
     if (!model) return undefined;
     const caps = resolveModelCapabilities(model, this.type);
-    return caps.thinking ? 'on' : 'off';
+    if (!caps.thinking) return 'off';
+    return this.namedEffortModel(modelId) ? 'granular' : 'on';
+  }
+
+  getModelEffortLevels(modelId: string): ThinkingEffort[] | undefined {
+    return this.namedEffortModel(modelId) ? ['low', 'medium', 'high'] : undefined;
+  }
+
+  private namedEffortModel(modelId: string): boolean {
+    const model = this.config.models.find((m) => m.id === modelId);
+    return (
+      this.type === 'anthropic-messages' &&
+      model !== undefined &&
+      resolveModelCapabilities(model, this.type).namedEffort === true
+    );
   }
 
   setSessionThinkingConfig(sessionId: string, thinkingLevel: string | undefined): void {
@@ -289,7 +314,9 @@ export class CustomEndpointProvider implements Provider {
     const thinking =
       tokens !== undefined
         ? ({ type: 'enabled' as const, budget_tokens: tokens } as const)
-        : undefined;
+        : thinkingLevel === 'off' && this.type === 'anthropic-messages'
+          ? { type: 'disabled' as const }
+          : undefined;
     for (const bridge of this.bridges.values()) {
       if (bridge.setSessionThinkingConfig) {
         bridge.setSessionThinkingConfig(sessionId, thinking);
@@ -364,6 +391,7 @@ export class CustomEndpointProvider implements Provider {
       params.caps.streamUsage,
       JSON.stringify(params.caps.chatTemplateKwargs ?? {}),
       params.caps.thinkingOffEffort ?? '',
+      params.caps.namedEffort === true,
     ].join(' ');
   }
 
@@ -422,6 +450,9 @@ export class CustomEndpointProvider implements Provider {
           apiKey,
           headers: this.config.headers,
           thinkingSupported: caps.thinking,
+          disableThinkingWithChatTemplate: this.config.llamaCppThinkingOff,
+          namedEffort: caps.namedEffort === true,
+          collapseDesktopObservations: () => this.collapseDesktopObservations,
           ...(fetchImpl ? { fetchImpl } : {}),
         });
       }
@@ -450,6 +481,7 @@ export class CustomEndpointProvider implements Provider {
           headers: this.config.headers,
           toolUseSupported: caps.toolUse,
           visionSupported: caps.vision,
+          collapseDesktopObservations: () => this.collapseDesktopObservations,
           thinkingSupported: caps.thinking,
           streamUsageSupported: caps.streamUsage,
           modelContextWindow: caps.maxContextTokens,

@@ -65,6 +65,7 @@ import type {
   WorkStatus,
   WorkSummary,
   WorkArchived,
+  WorkUnarchived,
   WorkTurnFact,
   WorkWithdrawal,
 } from './types.ts';
@@ -84,6 +85,7 @@ import {
 import { reject } from './work-operations.ts';
 import { cleanupOwnedWorktree, type GitCheckout, prepareWorkerFolder } from './work-placement.ts';
 import { gitWorktreeProject } from './worktree-project.ts';
+import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 
 const THREADS_PER_PLACE = 20;
 const RECENT_MS = 2 * 60_000;
@@ -143,8 +145,8 @@ export interface CodexDesktopAdapterDeps {
   spawn: SpawnFn;
   appServer: () => Promise<CodexAppServer>;
   bootstrapServer: () => Promise<CodexAppServer>;
-  prepareDesktopProject: (folder: string) => Promise<string>;
-  startDesktopTurn: (threadId: string, request: Record<string, unknown>) => Promise<void>;
+  prepareDesktopProject: (folder: string, server: CodexAppServer) => Promise<string>;
+  startDesktopTurn: (threadId: string, request: Record<string, unknown>) => Promise<string>;
   folderExists: (folder: string) => boolean;
   makeFolder: (folder: string) => void;
   homeDir: string;
@@ -636,29 +638,6 @@ export async function describeCodexThread(
 type CodexReceipt = NonNullable<WorkDelivery['receipt']>;
 type CodexInputEvidence = NonNullable<WorkDetail['inputEvidence']>;
 
-export function codexUserInputIds(lines: readonly string[]): Set<string> {
-  return new Set(lines.flatMap((line) => codexUserInput(parseLine(line))?.id ?? []));
-}
-
-export function codexQueueDelivery(
-  lines: readonly string[],
-  message: string,
-  threadId: string,
-  before: ReadonlySet<string>,
-  inputId: string
-): WorkDelivery {
-  const fresh = lines
-    .map((line) => codexUserInput(parseLine(line)))
-    .findLast(
-      (input) =>
-        !!input && input.id === inputId && !before.has(input.id) && input.text === message.trim()
-    );
-  return {
-    delivered: !!fresh,
-    ...(fresh ? { receipt: { executionId: threadId, inputId: fresh.id } } : {}),
-  };
-}
-
 export function codexStartReceipt(
   lines: readonly string[],
   message: string,
@@ -884,15 +863,19 @@ function admitCodexQueuePreparation(error: unknown, threadId: string, step: stri
     : reject('not_delivered', `${step}: ${String(error)}`, true);
 }
 
-function planCodexQueueAddFailure(error: unknown, threadId: string): 'cli' | Rejected {
+function planCodexQueueAddFailure(
+  error: unknown,
+  threadId: string,
+  clientMessageId: string
+): 'cli' | Rejected {
   if (/-32601|unknown method|method not found|unrecognized (?:request|method)/i.test(String(error)))
     return 'cli';
   if (codexAppHoldsThread(error, threadId))
     return reject('not_delivered', CODEX_APP_HOLDS_THREAD, true);
-  return reject('not_delivered', `thread/queue/add: ${String(error)}`);
+  return { ...reject('not_delivered', `thread/queue/add: ${String(error)}`), clientMessageId };
 }
 
-function readCodexQueuedSubmission(added: unknown): Gate<string> {
+function readCodexQueuedSubmission(added: unknown, clientMessageId: string): Gate<string> {
   const parsed = z
     .object({
       queuedSubmission: z.object({ id: z.string().min(1) }),
@@ -900,7 +883,12 @@ function readCodexQueuedSubmission(added: unknown): Gate<string> {
     .safeParse(added);
   return parsed.success
     ? { value: parsed.data.queuedSubmission.id }
-    : { reason: reject('not_delivered', `thread/queue/add: ${parsed.error.message}`) };
+    : {
+        reason: {
+          ...reject('not_delivered', `thread/queue/add: ${parsed.error.message}`),
+          clientMessageId,
+        },
+      };
 }
 
 function queueOnCodexServer(
@@ -949,9 +937,6 @@ function queueOnCodexServer(
     } catch (error) {
       return admitCodexQueuePreparation(error, detail.thread.id, step);
     }
-    const before = codexUserInputIds(
-      await readRolloutTail(detail.thread.rolloutPath).catch(() => [])
-    );
     const clientUserMessageId = deps.newId();
     let added: unknown;
     try {
@@ -961,24 +946,17 @@ function queueOnCodexServer(
         input: [{ type: 'text', text: message }],
       });
     } catch (error) {
-      const failure = planCodexQueueAddFailure(error, detail.thread.id);
+      const failure = planCodexQueueAddFailure(error, detail.thread.id, clientUserMessageId);
       return failure === 'cli' ? queueCodexCliMessage(detail, message, deps) : failure;
     }
-    const submission = readCodexQueuedSubmission(added);
+    const submission = readCodexQueuedSubmission(added, clientUserMessageId);
     if ('reason' in submission) return submission.reason;
-    const delivery = codexQueueDelivery(
-      await readRolloutTail(detail.thread.rolloutPath).catch(() => []),
-      message,
-      detail.thread.id,
-      before,
-      clientUserMessageId
-    );
     return {
       ok: true,
       value: {
-        ...delivery,
-        delivered: !!delivery.receipt,
+        delivered: false,
         queuedSubmissionId: submission.value,
+        clientMessageId: clientUserMessageId,
       },
     };
   });
@@ -1341,7 +1319,7 @@ export async function startCodexThread(
       const projectFolder = request.inPlace
         ? folder
         : ((await deps.gitCheckout(folder))?.repo ?? folder);
-      const projectId = await deps.prepareDesktopProject(projectFolder);
+      const projectId = await deps.prepareDesktopProject(projectFolder, server);
       releaseTitle = await lockCodexSessionName(deps.statePath, projectFolder);
       const sessionTitle = await genericCodexSessionTitle(
         projectFolder,
@@ -1412,18 +1390,26 @@ export async function startCodexThread(
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
       };
-      await deps.startDesktopTurn(createdThreadId, opening).catch(async (error: unknown) => {
-        if (!codexDesktopIpcAbsent(error)) throw error;
-        const shared = await withCodexAppServer(deps, async (server) => {
-          await server.call('thread/resume', {
-            threadId: createdThreadId,
-            ...(sandbox ? { permissions: sandbox.permissions } : { sandbox: 'danger-full-access' }),
+      const startedTurnId = await deps
+        .startDesktopTurn(createdThreadId, opening)
+        .catch(async (error: unknown) => {
+          if (!codexDesktopIpcAbsent(error)) throw error;
+          const shared = await withCodexAppServer(deps, async (server) => {
+            await server.call('thread/resume', {
+              threadId: createdThreadId,
+              ...(sandbox
+                ? { permissions: sandbox.permissions }
+                : { sandbox: 'danger-full-access' }),
+            });
+            const turn = await server.call('turn/start', opening);
+            const id = (turn as { turn?: { id?: unknown } } | null)?.turn?.id;
+            return typeof id === 'string' && id
+              ? { ok: true as const, value: id }
+              : reject('not_delivered', 'turn/start returned no turn id.');
           });
-          await server.call('turn/start', opening);
-          return { ok: true as const, value: null };
+          if (!shared.ok) throw new Error(shared.detail);
+          return shared.value;
         });
-        if (!shared.ok) throw new Error(shared.detail);
-      });
       const receipt = await readCodexStartReceipt(
         startedRolloutPath(started),
         message,
@@ -1442,6 +1428,7 @@ export async function startCodexThread(
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
           ...(receipt ? { receipt } : {}),
+          startedTurnId,
         },
       };
     } catch (error) {
@@ -1575,7 +1562,7 @@ async function compactIdleCodexThread(
           : reject('not_delivered', 'The Codex app-server did not confirm compaction.')
       );
     }
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + WORKER_COMPACTION_TIMEOUT_MS;
     do {
       const { lines } = await readTailLines(path, ROLLOUT_TAIL_BYTES, size);
       if (completedDesktopCompaction(lines)) return { ok: true, value: { compacted: true } };
@@ -1662,6 +1649,27 @@ const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
   deps: CodexDesktopAdapterDeps
 ) => Promise<Result<WorkArchived>>;
 
+async function restoreCodexThread(
+  detail: CodexThreadDetail,
+  deps: CodexDesktopAdapterDeps
+): Promise<Result<WorkUnarchived>> {
+  if (!detail.thread.archived) return { ok: true, value: { unarchived: false } };
+  const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
+  return withCodexAppServer({ appServer }, async (server) => {
+    await server.call('thread/unarchive', { threadId: detail.thread.id });
+    return { ok: true, value: { unarchived: true } };
+  });
+}
+
+const runCodexUnarchive = (superpipe({})('codex-unarchive-work') as PipelineAPI)
+  .input(['ref', 'deps'])
+  .pipe(requireCodexThread, ['ref', 'deps'], 'result:unarchive')
+  .pipe(restoreCodexThread, ['unarchive', 'deps'], 'unarchive')
+  .endAsync('unarchive') as (
+  ref: WorkRef,
+  deps: CodexDesktopAdapterDeps
+) => Promise<Result<WorkUnarchived>>;
+
 export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAdapter {
   const compactions = new Map<string, Promise<Result<{ compacted: boolean }>>>();
   const admit = deps.admitWork ?? (<T>(send: () => Promise<T>) => send());
@@ -1681,8 +1689,8 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
   };
   return {
     id: 'codex-desktop',
+    identity: { fixedProvider: 'openai', configurable: true },
     supportsStartPreparation: !!deps.prepareExecution,
-    supportsStartEffort: true,
     capabilities: [
       'find',
       'start',
@@ -1696,6 +1704,7 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       'stop',
       'compact',
       'archive',
+      'unarchive',
     ],
     find: async (query) =>
       runCodexFind(
@@ -1745,5 +1754,6 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       return at ? at + CODEX_CACHE_MS : null;
     },
     archive: (ref, admit) => runCodexArchive(ref, admit, deps),
+    unarchive: (ref) => runCodexUnarchive(ref, deps),
   };
 }

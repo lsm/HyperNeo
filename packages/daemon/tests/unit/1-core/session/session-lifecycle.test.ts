@@ -1227,7 +1227,7 @@ describe('SessionLifecycle', () => {
         lifecycle.create({
           config: { provider: 'anthropic-codex', model: 'gpt-5.5', thinkingLevel: 'think16k' },
         })
-      ).rejects.toThrow(/OXAP Codex does not take a thinking level/);
+      ).rejects.toThrow(/does not publish support for this thinking level/);
       expect(createdSessions).toHaveLength(0);
       mockDb.getGlobalSettings = settings({ thinkingLevel: 'think16k' }) as never;
       await lifecycle.create({ config: { provider: 'anthropic-codex', model: 'gpt-5.5' } });
@@ -1733,6 +1733,32 @@ describe('SessionLifecycle', () => {
         existsSync(join(projectDir, id, 'archived.json'))
       );
       expect(marked).toEqual([true, true, false]);
+    });
+
+    it('unarchive reports a restore once and an open session as already open', async () => {
+      await lifecycle.archiveResources('archive-id', 'ui_session_archive');
+      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
+        id: 'archive-id',
+        status: 'archived',
+        workspacePath: workspace,
+        sdkSessionId: current,
+        metadata: { pastSdkSessionIds: [retired] },
+      });
+      (mockDb.updateSession as ReturnType<typeof mock>).mockResolvedValue('written');
+
+      expect(await lifecycle.unarchive('archive-id')).toEqual({ success: true, unarchived: true });
+      expect(mockDb.updateSession).toHaveBeenCalledWith(
+        'archive-id',
+        expect.objectContaining({ status: 'active' })
+      );
+
+      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
+        id: 'archive-id',
+        status: 'active',
+        workspacePath: workspace,
+        metadata: {},
+      });
+      expect(await lifecycle.unarchive('archive-id')).toEqual({ success: true, unarchived: false });
     });
 
     it('delete removes the current and retired transcripts and leaves the bystander', async () => {

@@ -198,8 +198,9 @@ export function createDefaultModelOperations(deps: DefaultModelDeps): OperationD
 }
 
 export function registerSettingsOperations(context: FamilyOperationContext): OperationDefinition[] {
-  const { settingsManager, internalEventBus, credentialManager } = context.deps;
+  const { settingsManager, internalEventBus, credentialManager, mcpOAuthOperations } = context.deps;
   return [
+    ...(mcpOAuthOperations ?? []),
     ...createDefaultModelOperations({
       read: () => settingsManager.getGlobalSettings(),
       write: (model, provider) => {

@@ -26,12 +26,14 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../storage/database.ts';
 import { PROVIDER_KEY_ENV_VARS } from '../credential-discovery.ts';
+import { DesktopTurn } from '../desktop/host-dispatch.ts';
 import { ErrorCategory, type ErrorManager } from '../error-manager.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import type { Logger } from '../logger.ts';
 import type { ProviderEnvVars } from '../provider-service.ts';
 import { setKeyBridgeThinkingOff } from '../providers/provider-key-bridge.ts';
+import { AnthropicProvider } from '../providers/anthropic-provider.ts';
 import { NON_ANTHROPIC_PREFIX_PROVIDER_VARS } from '../provider-service.ts';
 import { resolveAvailableQueryProvider } from '../providers/registry.js';
 import { sleep } from '../utils/sleep.ts';
@@ -41,7 +43,7 @@ import type { AskUserQuestionHandler } from './ask-user-question-handler.ts';
 import { createFlagSettingsFileWriter } from './flag-settings-file.ts';
 import { assessLimitError, type LimitRetryHint } from './limit-error-classifier.ts';
 import { drainDeliveryWaitersOnTerminalSDKMessage } from './message-delivery.ts';
-import type { MessageQueue } from './message-queue.ts';
+import { isCompactCommand, type MessageQueue } from './message-queue.ts';
 import { isNetworkUnreachableError } from './network-outage-pause.ts';
 import type { ProcessingStateManager } from './processing-state-manager.ts';
 import { QueryAttemptRegistry, type QueryAttemptToken } from './query-attempt-token.ts';
@@ -49,6 +51,7 @@ import { ObservedToolInventory } from './observed-tool-inventory.ts';
 import type { QueryLike } from './query-like.ts';
 import { createOxapQuery, type OxapQueryHub } from '../oxap/oxap-query.ts';
 import { OxapReopenDeliveryError, oxapReopenDeliveryFailure } from '../oxap/oxap-reopen.ts';
+import { OxapCodexLaunchError } from '../oxap/oxap-codex-login.ts';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import { codexSessionRefusal, selectSessionEngine, type SessionEngine } from './session-engine.ts';
 import type { QueryOptionsBuilder } from './query-options-builder.ts';
@@ -365,6 +368,11 @@ export interface OxapQueryRuntime {
   openDirectorySupported: boolean;
   hub: OxapQueryHub | Promise<OxapQueryHub>;
   clear?(): Promise<void>;
+  detach?(): Promise<void>;
+  commitThinking?<T extends { success: boolean }>(
+    level: string,
+    persist: () => Promise<T>
+  ): Promise<T>;
 }
 
 export interface QueryRunnerContext {
@@ -423,6 +431,7 @@ export interface QueryRunnerContext {
   ) => Promise<boolean>;
 
   isLimitRecoveryPending?(): boolean;
+  movesOverloadsAlongDesktopList?(): boolean;
   hasLoginRecovery?(): boolean;
   loginCredentialEpoch?(): number;
   onLoginRejected?(
@@ -565,9 +574,9 @@ export class QueryRunner {
     const owns = () =>
       owner === this.toolInventoryOwner && owner.isLive() && query === this.ctx.queryObject;
     try {
-      const result = await query.setMcpServers(
-        this.ctx.optionsBuilder.getEffectiveMcpServers() ?? {}
-      );
+      const servers = await this.ctx.optionsBuilder.getEffectiveMcpServers();
+      if (!owns()) return { application: 'unverified', reason: 'query_changed' };
+      const result = await query.setMcpServers(servers ?? {});
       if (!owns()) return { application: 'unverified', reason: 'query_changed' };
       if (Object.keys(result.errors ?? {}).length)
         return { application: 'unverified', reason: 'application_failed' };
@@ -586,6 +595,11 @@ export class QueryRunner {
   }
 
   private queryLiveness: { promise: Promise<void>; isLive: () => boolean } | null = null;
+  private anthropicQueryIsStale?: () => boolean;
+
+  hasStaleAnthropicQuery(): boolean {
+    return this.anthropicQueryIsStale?.() ?? false;
+  }
 
   private hasLiveQuery(): boolean {
     const queryPromise = this.ctx.queryPromise;
@@ -630,6 +644,7 @@ export class QueryRunner {
         `(generation=${messageQueue.getGeneration()})`
     );
     messageQueue.start();
+    this.anthropicQueryIsStale = undefined;
 
     const currentGeneration = this.ctx.incrementQueryGeneration();
 
@@ -1064,12 +1079,14 @@ export class QueryRunner {
         provider = providerRegistry.get(resolvedProviderId) ?? provider;
       }
 
+      let desktopTurn = new DesktopTurn();
       const deadline = Date.now() + Math.min(inactivityBackstopMs, 60_000);
       const pendingOptions = runLagPhase('sdk:options_build', () =>
         optionsBuilder.build({
           askUserQuestionHook: attemptHook,
           canUseTool: this.createAttemptBoundCanUseTool(attemptToken, questionOrigin),
           operationInputOrigin: () => humanInputs.origin(),
+          desktopTurn: () => (live() ? desktopTurn : null),
           session: providerSession,
         })
       );
@@ -1188,6 +1205,8 @@ export class QueryRunner {
           optionsBuilder.getEffectiveThinkingLevel()
         );
         setKeyBridgeThinkingOff(session.id, queryOptions.thinking?.type === 'disabled');
+        if (session.config.toolProfile === 'desktop')
+          providerEnvVars = { ...providerEnvVars, ENABLE_TOOL_SEARCH: 'false' };
         const extraProviderManagedEnvVars = NON_ANTHROPIC_PREFIX_PROVIDER_VARS.filter(
           (key) => providerEnvVars[key] !== undefined
         );
@@ -1205,6 +1224,14 @@ export class QueryRunner {
           skipAmbientAnthropicApiKey: resolvedProviderId !== 'anthropic',
           extraProviderManagedEnvVars,
         }) as Record<string, string>;
+        this.anthropicQueryIsStale = undefined;
+        if (provider instanceof AnthropicProvider) {
+          const launchedProvider = provider;
+          const generation = launchedProvider.sdkLoginGeneration;
+          this.anthropicQueryIsStale = () =>
+            providerRegistry.get('anthropic') !== launchedProvider ||
+            launchedProvider.sdkLoginGeneration !== generation;
+        }
       }
 
       if (runAbortController.signal.aborted || !attemptToken.isLive()) {
@@ -1239,13 +1266,17 @@ export class QueryRunner {
         logger.warn('Background fetch of models failed:', e);
       });
 
-      const effectiveMcpServers = optionsBuilder.getEffectiveMcpServers() ?? {};
-      void queryObject.setMcpServers?.(effectiveMcpServers).catch((err) => {
-        logger.warn(
-          `QueryRunner.start: post-start MCP reconcile failed for session ${session.id}: ` +
-            `${err instanceof Error ? err.message : String(err)}`
-        );
-      });
+      void Promise.resolve(optionsBuilder.getEffectiveMcpServers())
+        .then((servers) => {
+          if (this.ctx.queryObject === queryObject)
+            return queryObject.setMcpServers?.(servers ?? {});
+        })
+        .catch((err) => {
+          logger.warn(
+            `QueryRunner.start: post-start MCP reconcile failed for session ${session.id}: ` +
+              `${err instanceof Error ? err.message : String(err)}`
+          );
+        });
 
       const queryStartTime = Date.now();
 
@@ -1620,6 +1651,7 @@ export class QueryRunner {
             if (message.type === 'result') {
               questionInputs.endTurn();
               humanInputs.endTurn();
+              desktopTurn = new DesktopTurn();
             }
             await this.handleSDKMessage(message, queryGeneration);
           } catch (error) {
@@ -1667,15 +1699,17 @@ export class QueryRunner {
         );
         messageQueue.clear(cancelled ? undefined : failure);
         if (!cancelled && live()) {
-          if (failure instanceof OxapReopenDeliveryError) {
+          const launchFailure = failure instanceof OxapCodexLaunchError;
+          if (launchFailure || failure instanceof OxapReopenDeliveryError) {
             await this.failures.terminal(failure.message);
             if (!live()) return;
-            await this.displayErrorAsAssistantMessage(failure.message, { markAsError: true });
+            if (!launchFailure)
+              await this.displayErrorAsAssistantMessage(failure.message, { markAsError: true });
           }
           await errorManager.handleError(
             session.id,
             failure,
-            ErrorCategory.SESSION,
+            launchFailure ? ErrorCategory.VALIDATION : ErrorCategory.SESSION,
             failure.message,
             stateManager.getState(),
             { harness: engine },
@@ -1752,6 +1786,7 @@ export class QueryRunner {
         isCleaningUp: this.ctx.isCleaningUp(),
         isSuperseded: this.ctx.getQueryGeneration() !== queryGeneration,
         hasRateLimitHandoff: !!this.ctx.onRateLimitExhausted,
+        useProviderFallback: this.ctx.movesOverloadsAlongDesktopList?.() ?? false,
         hasLoginRecovery: this.ctx.hasLoginRecovery?.() ?? false,
         recoveryState,
       };
@@ -2549,6 +2584,11 @@ export class QueryRunner {
       const live = () => !this.ctx.isCleaningUp() && (liveAttempt?.() ?? true);
       await this.failures.admit(live);
       const coordinator = !!neoCoordinatorBinding(this.ctx.db, session.id);
+      const prompt =
+        coordinator && message.uuid
+          ? this.ctx.db.getSDKMessageRepo?.().getDeliveryContent(session.id, message.uuid)
+          : null;
+      const ridesAlong = notifyOnYield && prompt?.shouldQuery === false;
       if (notifyOnYield && !coordinator)
         await messageQueue.onMessageYielded?.(message.uuid ?? '', Date.now());
       const queuedMessage = message as typeof message & { internal?: boolean };
@@ -2566,7 +2606,8 @@ export class QueryRunner {
             : undefined;
       const startsDaemonTurn =
         isInternal &&
-        (promptText === '/compact' || promptText === TASK_NOTIFICATION_REQUERY_CONTINUE_MESSAGE);
+        promptText !== undefined &&
+        (isCompactCommand(promptText) || promptText === TASK_NOTIFICATION_REQUERY_CONTINUE_MESSAGE);
 
       if (startsDaemonTurn && stateManager.getState().status !== 'processing') {
         await stateManager.setProcessing(queuedMessage.uuid ?? 'unknown', 'initializing');
@@ -2588,11 +2629,12 @@ export class QueryRunner {
         if (this._turnConsumedUserMessages.length > 32) {
           this._turnConsumedUserMessages.shift();
         }
-        await stateManager.setProcessing(
-          message.uuid ?? 'unknown',
-          'initializing',
-          this._turnConsumedUserMessages.map((entry) => entry.uuid)
-        );
+        if (!ridesAlong)
+          await stateManager.setProcessing(
+            message.uuid ?? 'unknown',
+            'initializing',
+            this._turnConsumedUserMessages.map((entry) => entry.uuid)
+          );
         if (!this.ctx.firstMessageReceived) {
           const generationMessages = this._consumedUserMessages.get(queryGeneration) ?? [];
           generationMessages.push({
@@ -2612,11 +2654,8 @@ export class QueryRunner {
       );
 
       startGuard?.();
-      questionInputs?.recordInput(queuedMessage);
-      if (humanInputs && message.uuid && neoCoordinatorBinding(this.ctx.db, session.id)) {
-        const prompt = this.ctx.db.getSDKMessageRepo().getDeliveryContent(session.id, message.uuid);
-        if (prompt?.inputKind === 'human') humanInputs.recordInput(queuedMessage);
-      }
+      if (!ridesAlong) questionInputs?.recordInput(queuedMessage);
+      if (humanInputs && prompt?.inputKind === 'human') humanInputs.recordInput(queuedMessage);
       if (this.turnEndedGeneration === queryGeneration)
         this.fedAfterTurnEnd.push({
           uuid: message.uuid ?? '',
@@ -2624,8 +2663,8 @@ export class QueryRunner {
           internal: isInternal,
         });
       yield this.retryPromptIdentity.outgoing(
-        message,
-        !!neoCoordinatorBinding(this.ctx.db, session.id)
+        ridesAlong ? { ...message, shouldQuery: false } : message,
+        coordinator
       );
       this.streamSilence = noteStreamFed(this.streamSilence, Date.now());
       onSent();
@@ -2633,7 +2672,11 @@ export class QueryRunner {
   }
 
   async handleSDKMessage(message: SDKMessage, queryGeneration?: number): Promise<void> {
-    await this.ctx.onSDKMessage(message, undefined, queryGeneration);
+    const visibleMessage =
+      this.ctx.session.config.toolProfile === 'desktop' && isSDKSystemInit(message)
+        ? { ...message, agents: [] }
+        : message;
+    await this.ctx.onSDKMessage(visibleMessage, undefined, queryGeneration);
     await this.ctx.onMarkApiSuccess(message, queryGeneration);
   }
 

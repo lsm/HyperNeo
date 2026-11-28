@@ -1,3 +1,4 @@
+import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTrackerMirrorRepository } from '../../../../storage/repositories/neo-tracker-mirror.ts';
 import { NEO_TRACKER_FAILURE_LIMIT } from '../../tracker-mirror-plan.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
@@ -224,6 +225,19 @@ export class CodingTodoPrRepository {
     );
   }
 
+  openPr(todoId: string): string | null {
+    const todo = new NeoAskTodoRepository(this.db).getTodo(todoId);
+    if (todo?.check?.pack !== 'coding' || todo.check.kind !== 'pr_merged') return null;
+    const { required, replacements } = codingCheckPrs(todo, this.prs(todoId));
+    const { live } = selectCheckedPrs(required, replacements);
+    const keys = new Set(live.map((pr) => codingPrKey(pr.url)));
+    return this.openLedger([todoId]).find((pr) => keys.has(codingPrKey(pr.url)))?.url ?? null;
+  }
+
+  readOpenPr(todoId: string): Promise<string | null> {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'openPr', todoId);
+  }
+
   readOpenLedger(todoIds: readonly string[]) {
     return gatewayFor(this.db).call(codingTodoPrReads, 'openLedger', todoIds);
   }
@@ -245,13 +259,7 @@ const createdAt = (pr: NeoWorkPr) => pr.createdAt ?? 0;
 
 export const CODING_PR_REPLACEMENT_GRACE_MS = 15 * 60_000;
 
-export function codingTodoCheck(
-  kind: string,
-  prs: readonly NeoWorkPr[],
-  now = Date.now(),
-  replacements: readonly NeoWorkPr[] = []
-): NeoTodoCheckResult | null {
-  if (kind !== 'pr_merged') return null;
+function selectCheckedPrs(prs: readonly NeoWorkPr[], replacements: readonly NeoWorkPr[]) {
   const live = prs.filter((pr) => pr.state !== 'CLOSED');
   const spare = [...live, ...replacements.filter((pr) => pr.state !== 'CLOSED')].sort(
     (a, b) => createdAt(a) - createdAt(b)
@@ -266,6 +274,17 @@ export function codingTodoCheck(
       if (!live.includes(replacement)) live.push(replacement);
       return false;
     });
+  return { live, unreplaced };
+}
+
+export function codingTodoCheck(
+  kind: string,
+  prs: readonly NeoWorkPr[],
+  now = Date.now(),
+  replacements: readonly NeoWorkPr[] = []
+): NeoTodoCheckResult | null {
+  if (kind !== 'pr_merged') return null;
+  const { live, unreplaced } = selectCheckedPrs(prs, replacements);
   const expired = unreplaced.filter(
     (pr) => now - (pr.closedAt ?? 0) >= CODING_PR_REPLACEMENT_GRACE_MS
   );
@@ -433,7 +452,7 @@ export function codingTodoDoneWhen(check: NeoTodoCheck): string | null {
 }
 
 export function codingTodoCheckRefusal(
-  draft: Pick<NeoTodo, 'check' | 'instruction'>
+  draft: Parameters<NonNullable<NeoTodoPack['refuse']>>[0]
 ): string | null {
   if (draft.check?.kind === 'pr_approved')
     return codingApprovalUrl(draft.check.params.url)
@@ -457,7 +476,10 @@ export function codingTodoCheckRefusal(
     (!Array.isArray(urls) || urls.some((url) => typeof url !== 'string' || !codingPrKey(url)))
   )
     return 'pr_merged_invalid_urls: every URL must name a pull request.';
-  return !draft.instruction && !codingCheckRefs(draft.check).length
+  return !draft.instruction?.trim() &&
+    !draft.boundWorker &&
+    draft.target?.verb !== 'bind' &&
+    !codingCheckRefs(draft.check).length
     ? 'pr_merged_needs_urls: a todo with no instruction opens no pull request; name each one in params.urls.'
     : null;
 }
@@ -490,6 +512,28 @@ export function createCodingTodoPolicy(
       scope && 'todo' in scope ? [] : todo.id ? repo.urls(todo.id) : [],
       scope && readPlace(scope)
     );
+  const duplicateClaim = (
+    draft: Parameters<NonNullable<NeoTodoPack['refuse']>>[0],
+    peers: readonly NeoTodo[] | undefined,
+    merge: boolean
+  ) => {
+    if (draft.check?.kind !== 'pr_merged' || !peers?.length) return null;
+    const urls = Array.isArray(draft.check.params.urls) ? draft.check.params.urls : [];
+    const keys = new Set(urls.flatMap((url) => codingPrKey(url) ?? []));
+    if (!keys.size) return null;
+    for (const peer of peers) {
+      if (peer.id === draft.id || ['done', 'removed'].includes(peer.state)) continue;
+      const coding = peer.check?.pack === 'coding';
+      if ((coding && peer.check?.kind === 'pr_merged') !== merge) continue;
+      const named = coding && Array.isArray(peer.check?.params.urls) ? peer.check.params.urls : [];
+      const duplicate = [...named, ...repo.urls(peer.id)].find(
+        (url) => typeof url === 'string' && keys.has(codingPrKey(url) ?? '')
+      );
+      if (duplicate)
+        return `pr_already_tracked: ${duplicate} is already tracked by todo ${peer.id} "${peer.title}".`;
+    }
+    return null;
+  };
   return {
     writerAdd: true,
     repository,
@@ -511,7 +555,7 @@ export function createCodingTodoPolicy(
             },
           }
         : null,
-    refuse: (draft, _peers, scope) => {
+    refuse: (draft, peers, scope) => {
       if (scope) {
         const candidate = { ...draft, named: draft.named ?? null };
         const place = readPlace(scope);
@@ -546,33 +590,38 @@ export function createCodingTodoPolicy(
           : null;
       }
       const refused = codingTodoCheckRefusal(draft);
-      return refused?.startsWith('pr_merged_needs_urls:') ? null : refused;
+      if (refused) return !peers && refused.startsWith('pr_merged_needs_urls:') ? null : refused;
+      const duplicate = duplicateClaim(draft, peers, true);
+      return duplicate
+        ? `${duplicate} Continue that todo. For reviews, use core.evidence pointing at the review comment.`
+        : null;
     },
-    record: (draft, peers = []) => {
+    record: (draft, peers) => {
       const refused = codingTodoCheckRefusal(draft);
-      if (refused || draft.check?.kind !== 'pr_merged') return refused;
-      const urls = Array.isArray(draft.check.params.urls) ? draft.check.params.urls : [];
-      const keys = new Set(urls.flatMap((url) => codingPrKey(url) ?? []));
-      for (const peer of peers) {
-        if (peer.id === draft.id || ['done', 'removed'].includes(peer.state)) continue;
-        const named =
-          peer.check?.pack === 'coding' && Array.isArray(peer.check.params.urls)
-            ? peer.check.params.urls
-            : [];
-        const duplicate = [...named, ...repo.urls(peer.id)].find(
-          (url) => typeof url === 'string' && keys.has(codingPrKey(url) ?? '')
-        );
-        if (duplicate) {
-          const next =
-            peer.check?.kind === 'pr_merged'
-              ? 'Use neo.todo.edit addUrls on that todo.'
-              : 'Continue that todo instead.';
-          return `pr_already_tracked: ${duplicate} is already tracked by todo ${peer.id} "${peer.title}". ${next}`;
-        }
-      }
-      return null;
+      if (!peers && refused) return refused;
+      const duplicate = duplicateClaim(draft, peers, false);
+      return duplicate ? `${duplicate} Continue that todo instead.` : null;
     },
   };
+}
+
+function codingHoldUrls(condition: NeoTodoCheck): string[] | null {
+  const { urls } = condition.params;
+  return condition.kind === 'pr_merged' &&
+    Object.keys(condition.params).length === 1 &&
+    Array.isArray(urls) &&
+    urls.length > 0 &&
+    urls.every((url): url is string => typeof url === 'string' && !!codingPrKey(url))
+    ? urls
+    : null;
+}
+
+function codingCheckPrs(todo: NeoTodo, prs: readonly NeoWorkPr[]) {
+  const named = new Set(codingNamedPrKeys(todo));
+  const isNamed = (pr: NeoWorkPr) => named.has(codingPrKey(pr.url) ?? '');
+  return named.size
+    ? { required: prs.filter(isNamed), replacements: prs.filter((pr) => !isNamed(pr)) }
+    : { required: prs, replacements: [] };
 }
 
 export function createCodingTodoPack(
@@ -609,13 +658,7 @@ export function createCodingTodoPack(
     return { prs: facts.prs, observedAt: facts.observedAt, issue };
   };
   const checked = (todo: NeoTodo, facts: CodingTodoFacts) => {
-    const named = new Set(codingNamedPrKeys(todo));
-    const required = named.size
-      ? facts.prs.filter((pr) => named.has(codingPrKey(pr.url) ?? ''))
-      : facts.prs;
-    const replacements = named.size
-      ? facts.prs.filter((pr) => !named.has(codingPrKey(pr.url) ?? ''))
-      : [];
+    const { required, replacements } = codingCheckPrs(todo, facts.prs);
     return todo.check?.kind === 'pr_approved' || todo.check?.kind === 'deployed'
       ? (facts.external ?? { done: false, evidence: null })
       : todo.check?.kind === 'issue_closed'
@@ -626,6 +669,31 @@ export function createCodingTodoPack(
   };
   return {
     readFacts,
+    plan: async (todo) => {
+      const facts = await readCodingTurnFacts(todo, repo.turnPrs, (urls) => readPrs(urls, true));
+      return (
+        (facts.incomplete === true && codingNamedPrKeys(todo).length > 0) ||
+        facts.prs.some((pr) => pr.designChanged === true || pr.designChanged === null)
+      );
+    },
+    hold: {
+      accepts: (condition) => codingHoldUrls(condition) !== null,
+      read: async (condition) => {
+        const urls = codingHoldUrls(condition);
+        if (!urls) return null;
+        const rows = await readPrs(urls);
+        const named = urls.map((url) => {
+          const key = codingPrKey(url);
+          return rows?.find((row) => codingPrKey(row.url) === key);
+        });
+        if (named.some((row) => !row)) return null;
+        const closed = named.find((row) => row?.state === 'CLOSED');
+        if (closed) return { url: closed.url, merged: false, reason: 'closed without merging' };
+        return named.every((row) => row?.state === 'MERGED')
+          ? { url: urls.join(', '), merged: true }
+          : null;
+      },
+    },
     judge: (todo, facts) => {
       if (!facts || facts.incomplete || todo.check?.pack !== 'coding')
         return { state: 'no_opinion' };
@@ -641,6 +709,7 @@ export function createCodingTodoPack(
       return checked(todo, facts);
     },
     statusLine: (todo) => codingTodoStatusLine(todo, repo.prs(todo.id), ledger),
+    openPr: (todoId) => repo.readOpenPr(todoId),
     waiting: (todos) => repo.readWaiting(todos.map((todo) => todo.id)),
     parked: (todos) => repo.readParked(todos.map((todo) => todo.id)),
     ...createCodingTodoPolicy(repo),
@@ -658,5 +727,5 @@ export const codingTodoPrReads = defineRepositoryOp(
   'coding.todoPrReads',
   'read',
   CodingTodoPrRepository,
-  ['waiting', 'parked', 'holder', 'linkedIssues', 'openLedger']
+  ['waiting', 'parked', 'holder', 'linkedIssues', 'openLedger', 'openPr']
 );

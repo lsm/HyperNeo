@@ -1,9 +1,10 @@
+import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
+import { neoMemoryReads, neoMemoryWrites } from '../repositories/neo-memory-worker.ts';
 import { workerOwnershipWrites } from '../repositories/worker-ownership-write-worker.ts';
 import { workerOwnershipFacts } from '../repositories/worker-ownership-read-worker.ts';
 import { workerInputReads, workerInputWrites } from '../repositories/worker-input-worker.ts';
 import { neoFrontReads } from '../repositories/neo-front-read-worker.ts';
 import { sessionGoalReviewReads } from '../repositories/session-goal-review-read-worker.ts';
-import { anthropicRateLimitEventsRead } from '../repositories/anthropic-usage-read.ts';
 import {
   neoFrontDeliveryWrites,
   neoFrontInputWrites,
@@ -46,7 +47,10 @@ import {
   neoSessionTrackRootRead,
 } from '../repositories/neo-session-track-write.ts';
 import { neoTodoAddWrites } from '../repositories/neo-todo-add-write.ts';
-import { globalSettingsWrites } from '../repositories/global-settings-writes.ts';
+import {
+  globalSettingsWrites,
+  voiceProviderPresetWrites,
+} from '../repositories/global-settings-writes.ts';
 import {
   codingPollPageReads,
   codingPollPageWrites,
@@ -139,9 +143,10 @@ import { parkDeliveryJob } from '../repositories/job-delivery-parking.ts';
 import { recordClaudeInboxRoute } from '../repositories/claude-inbox-route-repository.ts';
 import { replaceNeoSessionSeen } from '../repositories/neo-session-seen-repository.ts';
 import {
+  editRemoteDaemonEndpoint,
   removeRemoteDaemonSecret,
   saveRemoteDaemonSecret,
-} from '../repositories/remote-daemon-secret-repository.ts';
+} from '../repositories/remote-daemon-secret-worker.ts';
 import {
   registerClient,
   unregisterClient,
@@ -160,6 +165,7 @@ import {
   findWorkDeliveryInput,
   recordWorkDeliveryOutcome,
 } from '../repositories/work-delivery-input-repository.ts';
+import { retargetWorkDeliveryInput } from '../repositories/work-turn-todo-worker.ts';
 import { recordOperationRefusal } from '../repositories/operation-refusal-repository.ts';
 import { messageSearchIndexWrites } from '../repositories/sdk-message-repository.ts';
 import { sessionWrites } from '../repositories/session-repository.ts';
@@ -259,7 +265,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     sessionGoalReviewReads,
     workerOwnershipFacts,
     workerOwnershipWrites,
-    anthropicRateLimitEventsRead,
     neoAskSettlementReads,
     neoAskSettlementWrites,
     neoAskTurnedSettleReads,
@@ -364,6 +369,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     replaceNeoSessionSeen,
     saveRemoteDaemonSecret,
     removeRemoteDaemonSecret,
+    editRemoteDaemonEndpoint,
     registerClient,
     unregisterClient,
     recordAgentChild,
@@ -374,13 +380,19 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     workerInputWrites,
     acceptWorkDeliveryInput,
     findWorkDeliveryInput,
+    neoPlanCheckReads,
+    neoMemoryReads,
+    neoMemoryWrites,
+    neoPlanCheckWrites,
     recordWorkDeliveryOutcome,
+    retargetWorkDeliveryInput,
     recordWorkTurns,
     jobEnqueueWrites,
     enqueueMailboxAdmission,
     cancelRateLimitDelivery,
     claimOwnedInputWithdrawal,
     globalSettingsWrites,
+    voiceProviderPresetWrites,
     releaseRateLimitDeliveries,
     providerRpcWrites,
     credentialStoreWrites,

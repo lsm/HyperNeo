@@ -1,5 +1,8 @@
+import { withCodingWorkGoal } from '../../../../src/lib/neo/packs/coding/work-goal.ts';
+import { withCodingMergeContext } from '../../../../src/lib/neo/packs/coding/merge-context.ts';
 import { deliverNeoTurnReport } from '../../../../src/lib/neo/turn-report.ts';
 import { withCodingWorkerStartBrief } from '../../../../src/lib/neo/packs/coding/worker-worktree-brief';
+import { createComputerUsePack } from '../../../../src/lib/neo/packs/computer-use/pack.ts';
 import { createDelegationPack } from '../../../../src/lib/neo/packs/delegation/pack.ts';
 import { createPackPreferenceOperations } from '../../../../src/lib/neo/preference-operations.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
@@ -106,7 +109,7 @@ function setup(
     request: 'Redo the iOS card',
     createdAt: 1,
   });
-  const calls: { name: string; input: Record<string, unknown> }[] = [];
+  const calls: { name: string; input: Record<string, unknown>; workerTemplate?: string }[] = [];
   const told: string[] = [];
   const toldKeys: (string | undefined)[] = [];
   const events: NeoAttentionEvent[] = [];
@@ -154,9 +157,13 @@ function setup(
     write: gatewayFor(db).run.bind(gatewayFor(db)),
     store,
     sessions,
-    invoke: recordedWorkInvoke(sessions.inputs, async (_caller, name, input) => {
+    invoke: recordedWorkInvoke(sessions.inputs, async (caller, name, input) => {
       await beforeInvoke?.(name);
-      calls.push({ name, input });
+      calls.push({
+        name,
+        input,
+        ...(caller.workerTemplate ? { workerTemplate: caller.workerTemplate } : {}),
+      });
       if (name === 'work.start')
         return completed({
           ok: true,
@@ -172,7 +179,11 @@ function setup(
 
     changed: () => {},
   });
-  const add = (check: NeoTodo['check'] = null, instruction: string | null = 'Build the rows.') => {
+  const add = (
+    check: NeoTodo['check'] = null,
+    instruction: string | null = 'Build the rows.',
+    adapter = 'hyperneo'
+  ) => {
     const todo = store.addTodo(
       crypto.randomUUID(),
       'ask',
@@ -189,7 +200,7 @@ function setup(
     );
     sessions.create(todo.id, {
       verb: 'start',
-      adapter: 'hyperneo',
+      adapter,
       place: { machine: 'laptop', name: 'repo', folder: '/repo' },
     });
     return todo;
@@ -222,6 +233,57 @@ function setup(
     },
   };
 }
+
+test.each([
+  ['hyperneo', true, true],
+  ['hyperneo', false, false],
+  ['hyperneo', null, false],
+  ['codex-desktop', true, false],
+] as const)(
+  'dispatch scopes the task brief for %s desktop scope %s',
+  async (adapter, desktop, templated) => {
+    const h = setup();
+    try {
+      h.packs.push(
+        createComputerUsePack(),
+        createDelegationPack(() => h.db)
+      );
+      h.packs[0].workGoal = (brief, goal) =>
+        withCodingMergeContext(withCodingWorkGoal(brief, goal), [
+          {
+            repo: 'example/project',
+            policy: { mergePolicy: 'review_bot', mergeBy: 'daemon' },
+          },
+        ]);
+      const todo = h.add(
+        { pack: 'coding', kind: 'pr_merged', params: {} },
+        'Build the rows.',
+        adapter
+      );
+      if (desktop !== null)
+        h.db
+          .prepare('UPDATE neo_todos SET desktop_apps = ?, named = ? WHERE id = ?')
+          .run(
+            '[{"bundleId":"com.apple.finder","name":"Finder"}]',
+            JSON.stringify({ desktopControl: desktop }),
+            todo.id
+          );
+      await h.runner.start(todo.id);
+      const call = h.calls.find(({ name }) => name === 'work.start');
+      expect(call?.workerTemplate).toBe(templated ? 'worker.desktop' : undefined);
+      const brief = String(call?.input.message);
+      expect(brief.includes('Rules for this work: prove it by running it.')).toBe(!templated);
+      expect(brief.includes('example/project merge policy: review_bot')).toBe(!templated);
+      expect(/\bNeo\b|HyperNeo|message\.send/i.test(brief)).toBe(!templated);
+      expect(brief).toContain('Delegation preferences');
+      expect(brief).toContain('PR merged');
+      expect(brief.includes('desktop_permissions_required')).toBe(!templated);
+      expect(brief).toContain('Build the rows.');
+    } finally {
+      h.db.close();
+    }
+  }
+);
 
 describe('neo todo runner', () => {
   test('long worker instructions retain shared delegation data after message truncation', async () => {
@@ -4239,6 +4301,31 @@ describe('a todo for a busy worker', () => {
     }
   });
 
+  test('keeps a queued review checkout when its worker must be replaced', () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      const preparationParameters = {
+        pullRequest: 7,
+        head: 'a'.repeat(40),
+        prerequisiteCommits: ['b'.repeat(40)],
+      };
+      const target = { verb: 'start', adapter: 'hyperneo', preparationParameters, sandbox: true };
+      h.db
+        .prepare('UPDATE neo_todo_sessions SET target = ? WHERE todo_id = ?')
+        .run(JSON.stringify(target), todo.id);
+      h.sessions.queueOn(todo.id, ref, 'Review the change.');
+      expect(h.sessions.get(todo.id)).toMatchObject({
+        verb: 'send',
+        ref,
+        preparationParameters,
+        sandbox: true,
+      });
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('a todo counts as on its worker only while it is open there', () => {
     const h = setup();
     try {
@@ -4306,6 +4393,128 @@ describe('a todo for a busy worker', () => {
         );
       }
       expect(h.store.getTodo(todo.id)?.state).toBe('todo');
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  const pr = 'https://github.com/acme/app/pull/12';
+  const reserve = (h: ReturnType<typeof setup>, kind = 'pr_merged', bound = true) => {
+    const holder = h.add({ pack: 'coding', kind, params: {} });
+    if (bound) h.sessions.recordRef(holder.id, ref, 1);
+    else h.sessions.queueOn(holder.id, ref, 'Build the rows.');
+    h.store.updateTodo(holder, { state: 'doing', startedAt: 1, title: 'Holder' }, 1);
+    h.setPrOpen(true);
+    return holder;
+  };
+
+  test.each(['done', 'stopped'])(
+    'a %s holder starts a fresh 60-minute wait for each candidate',
+    async (status) => {
+      const h = setup(false);
+      const clock = vi.spyOn(Date, 'now');
+      const base = Date.now();
+      try {
+        const holder = reserve(h);
+        let open = pr;
+        const pack = h.packs[0];
+        pack.todos = {
+          ...pack.todos!,
+          openPr: async (id: string) => (id === holder.id ? open : null),
+        };
+        const candidate = waitingOn(h);
+        const sweep = async (minutes: number) => {
+          clock.mockReturnValue(base + minutes * MIN);
+          await h.runner.refresh(() => {});
+        };
+        const stalls = () =>
+          h.told.filter((note) => note.includes('is stalled: Waiting for worker'));
+        h.setStatus(running);
+        await sweep(0);
+        await sweep(60);
+        expect(stalls()).toEqual([expect.stringContaining('working on "Holder"')]);
+
+        h.setStatus({ ok: true, value: { status, lastActivityAt: 2 } });
+        await sweep(61);
+        expect(h.store.getTodo(candidate.id)?.reason).toContain(
+          `idle but kept by "Holder" while ${pr} is open`
+        );
+        await sweep(120);
+        expect(stalls()).toHaveLength(1);
+        const late = waitingOn(h);
+        await sweep(121);
+        expect(stalls()).toHaveLength(2);
+        expect(stalls()[1]).toContain('replacedBy');
+        expect(h.store.getTodo(late.id)?.reason).toContain(pr);
+        await sweep(180);
+        expect(stalls()).toHaveLength(2);
+        await sweep(181);
+        expect(stalls()).toHaveLength(3);
+        open = 'https://github.com/acme/app/pull/13';
+        await sweep(182);
+        await sweep(241);
+        expect(stalls()).toHaveLength(3);
+        await sweep(242);
+        await sweep(243);
+        expect(stalls().slice(3)).toEqual(Array(2).fill(expect.stringContaining(open)));
+      } finally {
+        clock.mockRestore();
+        h.db.close();
+      }
+    }
+  );
+
+  test.each([
+    ['running', 'pr_merged', true, pr],
+    ['queued', 'pr_merged', true, pr],
+    ['needs_you', 'pr_merged', true, pr],
+    ['failed', 'pr_merged', true, pr],
+    [null, 'pr_merged', true, pr],
+    ['done', 'pr_merged', false, pr],
+    ['done', 'pr_merged', true, null],
+  ] as const)(
+    'keeps the working text for status %s, check %s, bound %s, open PR %s',
+    async (status, kind, bound, open) => {
+      const h = setup(false);
+      try {
+        const holder = reserve(h, kind, bound);
+        const pack = h.packs[0];
+        pack.todos = { ...pack.todos!, openPr: async () => open };
+        const candidate = waitingOn(h);
+        h.setStatus(status ? { ok: true, value: { status, lastActivityAt: 2 } } : null);
+        if (bound) await h.runner.refresh(() => {});
+        else {
+          h.sessions.recordNudge(holder.id, { since: 1, nudges: 0, live: 'done' });
+          await h.runner.fill();
+        }
+        expect(h.store.getTodo(holder.id)?.state).toBe('doing');
+        expect(h.store.getTodo(candidate.id)?.reason).toContain('working on "Holder"');
+      } finally {
+        h.db.close();
+      }
+    }
+  );
+
+  test('switching to a different busy target restarts the wait', async () => {
+    const h = setup();
+    const clock = vi.spyOn(Date, 'now');
+    const base = Date.now();
+    try {
+      const todo = waitingOn(h);
+      h.setStatus(running);
+      await h.runner.fill();
+      clock.mockReturnValue(base + 50 * MIN);
+      h.sessions.queueOn(todo.id, { ...ref, id: 'worker-2' }, '');
+      await h.runner.fill();
+      expect(h.store.getTodo(todo.id)?.reason).toContain('worker-2');
+      const stalls = () => h.told.filter((note) => note.includes('is stalled'));
+      clock.mockReturnValue(base + 109 * MIN);
+      await h.runner.fill();
+      expect(stalls()).toEqual([]);
+      clock.mockReturnValue(base + 110 * MIN);
+      await h.runner.fill();
+      expect(stalls()).toEqual([expect.stringContaining('worker-2')]);
     } finally {
       clock.mockRestore();
       h.db.close();

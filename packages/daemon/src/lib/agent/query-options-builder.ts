@@ -1,6 +1,7 @@
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
 import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoPlanContextHooks } from './neo-plan-hook.ts';
+import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import type {
   CanUseTool,
   HookCallback,
@@ -13,7 +14,6 @@ import { fillPrompt, MINIMAL_WORKTREE_PROMPT, WORKTREE_ISOLATION_PROMPT } from '
 import type {
   AgentDefinition,
   AppMcpServer,
-  AppMcpServerSourceType,
   DeclarativeToolGuard,
   Session,
   SkillEnablementOverride,
@@ -31,7 +31,6 @@ import {
   THINKING_LEVEL_TOKENS,
   type ThinkingEffort,
 } from '@hyperneo/shared';
-import type { McpServerConfig } from '@hyperneo/shared/types/sdk-config';
 import type { PermissionMode } from '@hyperneo/shared/types/settings';
 import { homedir } from 'os';
 import { join } from 'path';
@@ -65,6 +64,7 @@ import {
   initializeProviders,
   waitForOptionalProviderRegistration,
 } from '../providers/factory.js';
+import { isCustomEndpointProviderId } from '../providers/custom-endpoint-provider.js';
 import { KimiProvider } from '../providers/kimi-provider.js';
 import { providerSessionConfigForSession } from '../providers/session-config.js';
 import {
@@ -95,6 +95,12 @@ import {
   resolveConfig,
 } from './output-limiter-hook.ts';
 import type { QuestionInputOriginSource } from './question-input-origin.ts';
+import type { DesktopTurn } from '../desktop/host-dispatch.ts';
+import {
+  DESKTOP_MCP_SERVER_NAME,
+  DESKTOP_WORKER_PROMPT,
+  DESKTOP_WORKER_TOOLS,
+} from '../desktop/worker-profile.ts';
 import { awaitSDKCliPathForQuery, isRunningUnderBun } from './sdk-cli-resolver.js';
 import { withSdkTranscriptRetention } from './sdk-transcript-retention.ts';
 
@@ -281,7 +287,11 @@ export function buildProviderSettings(
 
 export interface QueryOptionsBuilderContext {
   getGithubToken?(): Promise<string | null>;
-  getOperationMcpServer?(inputOrigin?: QuestionInputOriginSource): SdkMcpServerConfig;
+  getOperationMcpServer?(
+    inputOrigin?: QuestionInputOriginSource,
+    desktopTurn?: () => DesktopTurn | null
+  ): SdkMcpServerConfig;
+  mcpOAuthProxy?(id: string, name: string): Promise<SdkMcpServerConfig | undefined>;
   getSpaceBriefing?(): string | undefined;
   readonly session: Session;
   readonly settingsManager: SettingsManager;
@@ -323,7 +333,9 @@ export function offEffort(
   providerId: string | undefined,
   effortLevels: readonly ThinkingEffort[]
 ): ThinkingEffort | undefined {
-  return providerId === 'anthropic' ? undefined : effortLevels[0];
+  return providerId === 'anthropic' || isCustomEndpointProviderId(providerId ?? '')
+    ? undefined
+    : effortLevels[0];
 }
 
 export function liveThinkingUpdate(
@@ -364,7 +376,7 @@ export class QueryOptionsBuilder {
     return this.getPermissionMode();
   }
 
-  getEffectiveMcpServers(): Record<string, SdkMcpServerConfig> | undefined {
+  getEffectiveMcpServers() {
     return this.computeEffectiveMcpServers();
   }
 
@@ -385,31 +397,38 @@ export class QueryOptionsBuilder {
     return inputs;
   }
 
-  private canonicalMcpServers(inputs: CanonicalToolInputs): Record<string, McpServerConfig> {
-    const servers: Record<string, McpServerConfig> = {};
+  private async canonicalMcpServers(inputs: CanonicalToolInputs) {
+    const servers: Record<string, SdkMcpServerConfig> = {};
     for (const { alias, server } of inputs.catalogServers) {
       const validation = this.validateAppMcpServer(server);
       if (!validation.valid) {
         this.logger.warn(`Skipping selected MCP server "${alias}": ${validation.error}`);
         continue;
       }
-      servers[alias] = this.appMcpServerToSdkConfig(server);
+      const config = await this.appMcpServerToSdkConfig(server, alias);
+      if (config) servers[alias] = config;
     }
     return servers;
   }
 
-  private computeEffectiveMcpServers(
+  private async computeEffectiveMcpServers(
     inputs = this.canonicalToolInputs(),
     config = this.admittedConfig()
-  ): Record<string, SdkMcpServerConfig> | undefined {
+  ): Promise<Record<string, SdkMcpServerConfig> | undefined> {
+    const operationServer =
+      this.ctx.session.config.operationTools === false
+        ? undefined
+        : (this.operationServer ?? this.ctx.getOperationMcpServer?.());
+    if (this.ctx.session.config.toolProfile === 'desktop')
+      return operationServer ? { [DESKTOP_MCP_SERVER_NAME]: operationServer } : undefined;
+    const runtimeServers = this.getMcpServers() as Record<string, SdkMcpServerConfig> | undefined;
     const { servers, renamed } = mergeSessionMcpServers<SdkMcpServerConfig>({
-      registryServers: inputs ? this.canonicalMcpServers(inputs) : this.getMcpServersFromRegistry(),
-      skillServers: inputs ? {} : this.getMcpServersFromSkills(),
-      runtimeServers: this.getMcpServers() as Record<string, SdkMcpServerConfig> | undefined,
-      operationServer:
-        this.ctx.session.config.operationTools === false
-          ? undefined
-          : (this.operationServer ?? this.ctx.getOperationMcpServer?.()),
+      registryServers: await (inputs
+        ? this.canonicalMcpServers(inputs)
+        : this.getMcpServersFromRegistry()),
+      skillServers: inputs ? {} : await this.getMcpServersFromSkills(),
+      runtimeServers,
+      operationServer,
     });
     for (const { from, to } of renamed) this.warnReservedMcpServerName(from, to);
     const exa = this.exaWebToolsActivation;
@@ -433,6 +452,7 @@ export class QueryOptionsBuilder {
     askUserQuestionHook?: HookCallback;
     canUseTool?: CanUseTool;
     operationInputOrigin?: QuestionInputOriginSource;
+    desktopTurn?: () => DesktopTurn | null;
     session?: import('@hyperneo/shared').Session;
   }): Promise<Options> {
     const session = overrides?.session ?? this.ctx.session;
@@ -449,13 +469,15 @@ export class QueryOptionsBuilder {
     await contextManager.ensureContextReady(session);
     const providerContext = contextManager.createContext(session);
     const providerId = providerContext.provider.id;
-    this.exaWebToolsActivation = config.disallowedTools?.includes('mcp__exa')
-      ? undefined
-      : await resolveExaWebToolsActivation({
-          settings: this.ctx.settingsManager.getGlobalSettings(),
-          db: this.ctx.db,
-          nativeWebTools: providerContext.provider.capabilities.nativeWebTools === true,
-        });
+    const desktop = session.config.toolProfile === 'desktop';
+    this.exaWebToolsActivation =
+      desktop || config.disallowedTools?.includes('mcp__exa')
+        ? undefined
+        : await resolveExaWebToolsActivation({
+            settings: this.ctx.settingsManager.getGlobalSettings(),
+            db: this.ctx.db,
+            nativeWebTools: providerContext.provider.capabilities.nativeWebTools === true,
+          });
     const { modelInfo } = await resolveSessionContextModelInfo(session);
     const sdkModelId = providerContext.getSdkModelId();
     let sdkFallbackModel: string | undefined;
@@ -514,9 +536,11 @@ export class QueryOptionsBuilder {
       providerEpoch,
     });
 
-    const systemPromptConfig = this.buildSystemPrompt();
+    const systemPromptConfig = desktop
+      ? buildHostAuthoredPrompt(DESKTOP_WORKER_PROMPT)
+      : this.buildSystemPrompt();
     const disallowedTools = this.getDisallowedTools();
-    const allowedTools = this.getAllowedTools();
+    const allowedTools = desktop ? DESKTOP_WORKER_TOOLS : this.getAllowedTools();
     const neo = neoCoordinatorBinding(this.ctx.db, session.id);
     const readAccess = neo
       ? await neoReadAccess(session.id, this.getCwd(), this.ctx.getGithubToken?.bind(this.ctx))
@@ -538,10 +562,12 @@ export class QueryOptionsBuilder {
       workerSandbox?.permissions.disableBypassPermissionsMode === 'disable'
         ? 'default'
         : requestedPermissionMode;
-    const pluginsFromSkills = [
-      ...this.buildPluginsFromSkills(toolInputs),
-      ...this.buildPluginsFromBuiltinSkills(toolInputs),
-    ];
+    const pluginsFromSkills = desktop
+      ? []
+      : [
+          ...this.buildPluginsFromSkills(toolInputs),
+          ...this.buildPluginsFromBuiltinSkills(toolInputs),
+        ];
     const sessionHasAutoCompactWindow = hasExplicitAutoCompactWindow(config);
     const providerSettings = buildProviderSettings(
       providerId,
@@ -585,8 +611,8 @@ export class QueryOptionsBuilder {
     this.operationServer =
       config.operationTools === false
         ? undefined
-        : this.ctx.getOperationMcpServer?.(overrides?.operationInputOrigin);
-    const mergedMcpServers = this.computeEffectiveMcpServers(toolInputs, config);
+        : this.ctx.getOperationMcpServer?.(overrides?.operationInputOrigin, overrides?.desktopTurn);
+    const mergedMcpServers = await this.computeEffectiveMcpServers(toolInputs, config);
 
     const queryOptions: Options = {
       model: sdkModelId,
@@ -598,12 +624,12 @@ export class QueryOptionsBuilder {
 
       systemPrompt: systemPromptConfig,
 
-      tools: config.sdkToolsPreset,
+      tools: desktop ? [] : config.sdkToolsPreset,
       allowedTools: allowedTools.length > 0 ? allowedTools : undefined,
       disallowedTools: disallowedTools.length > 0 ? disallowedTools : undefined,
 
-      agent: config.agent,
-      agents: config.agents as Options['agents'],
+      agent: desktop ? undefined : config.agent,
+      agents: desktop ? undefined : (config.agents as Options['agents']),
 
       permissionMode,
       allowDangerouslySkipPermissions: permissionMode === 'bypassPermissions',
@@ -617,7 +643,7 @@ export class QueryOptionsBuilder {
 
       outputFormat: config.outputFormat,
 
-      plugins: this.mergePlugins(config.plugins, pluginsFromSkills),
+      plugins: desktop ? undefined : this.mergePlugins(config.plugins, pluginsFromSkills),
 
       betas: config.betas,
 
@@ -636,11 +662,14 @@ export class QueryOptionsBuilder {
       executable: config.executable ?? (isRunningUnderBun() ? 'bun' : undefined),
       executableArgs: config.executableArgs,
       pathToClaudeCodeExecutable: sdkCliPath,
+      extraArgs: desktop ? { 'disable-slash-commands': null } : undefined,
 
-      settingSources:
-        config.settingSources ?? this.ctx.settingsManager.getGlobalSettings().settingSources,
+      settingSources: desktop
+        ? []
+        : (config.settingSources ?? this.ctx.settingsManager.getGlobalSettings().settingSources),
       settings: withSdkTranscriptRetention({
         ...providerSettings,
+        ...(desktop ? { disableBundledSkills: true } : {}),
         ...(sessionHasAutoCompactWindow && config.autoCompactWindow !== undefined
           ? { autoCompactWindow: config.autoCompactWindow }
           : {}),
@@ -693,7 +722,7 @@ export class QueryOptionsBuilder {
       supportedDialogKinds: sdkFallbackModel ? ['refusal_fallback_prompt'] : undefined,
     };
 
-    if (config.coordinatorMode) {
+    if (config.coordinatorMode && !desktop) {
       queryOptions.agent = 'Coordinator';
       const agents = getCoordinatorAgents(
         config.agents as Record<string, AgentDefinition> | undefined
@@ -723,7 +752,7 @@ export class QueryOptionsBuilder {
       this.ctx.session.type ?? 'worker'
     );
 
-    if (permissionMode === 'bypassPermissions') {
+    if (permissionMode === 'bypassPermissions' && !desktop) {
       delete queryOptions.allowedTools;
     }
 
@@ -863,7 +892,7 @@ export class QueryOptionsBuilder {
     }
 
     const { thinking: thinkingConfig, effort } = this.resolveThinkingOptions();
-    const env = { ...(result.env ?? {}) };
+    const env = { ...result.env };
     delete env[DISABLE_THINKING_ENV];
     if (thinkingConfig?.type === 'disabled') env[DISABLE_THINKING_ENV] = '1';
     result.env = env;
@@ -1268,9 +1297,15 @@ export class QueryOptionsBuilder {
     postFailureHooks.push({ hooks: [loopDetectorHooks.postToolUseFailure] });
     if (rootNeo) {
       const todos = new NeoAskTodoRepository(this.ctx.db!.getDatabase());
+      const memories = new NeoMemoryRepository(this.ctx.db!.gateway, () =>
+        this.ctx.db!.getEmbedder()
+      );
       Object.assign(
         hooks,
-        neoPlanContextHooks((withUnanswered) => todos.read('planContext', withUnanswered))
+        neoPlanContextHooks(
+          (withUnanswered) => todos.read('planContext', withUnanswered),
+          (query) => memories.search(query, 3)
+        )
       );
       const timeoutHook = createNeoBashTimeoutHook();
       postHooks.push({ matcher: 'Bash', hooks: [timeoutHook] });
@@ -1362,14 +1397,14 @@ export class QueryOptionsBuilder {
     return plugins;
   }
 
-  private getMcpServersFromSkills(): Record<string, McpServerConfig> {
+  private async getMcpServersFromSkills() {
     if (!this.ctx.skillsManager || !this.ctx.appMcpServerRepo) return {};
 
     const skills = this.ctx.skillsManager.getEnabledSkills();
     const overrideDisabled = this.getOverrideDisabledSkillIds();
     const sessionDisabled = this.getSessionDisabledSkillIds();
     const effectivelyEnabled = this.getEffectivelyEnabledAppServerIds();
-    const servers: Record<string, McpServerConfig> = {};
+    const servers: Record<string, SdkMcpServerConfig> = {};
 
     for (const skill of skills) {
       if (this.isSkillScopeDisabled(skill.id, overrideDisabled, sessionDisabled)) continue;
@@ -1390,7 +1425,8 @@ export class QueryOptionsBuilder {
         continue;
       }
 
-      servers[skill.name] = this.appMcpServerToSdkConfig(appServer);
+      const config = await this.appMcpServerToSdkConfig(appServer, skill.name);
+      if (config) servers[skill.name] = config;
     }
 
     return servers;
@@ -1409,12 +1445,12 @@ export class QueryOptionsBuilder {
     return resolveMcpServers(this.ctx.session, registry, overrides);
   }
 
-  private getMcpServersFromRegistry(): Record<string, McpServerConfig> {
+  private async getMcpServersFromRegistry() {
     const effective = this.resolveEffectiveRegistryServers();
     if (effective === null) return {};
 
     const skilledServerIds = this.getSkilledAppServerIds();
-    const servers: Record<string, McpServerConfig> = {};
+    const servers: Record<string, SdkMcpServerConfig> = {};
     for (const entry of effective) {
       if (skilledServerIds.has(entry.id)) continue;
       const validation = this.validateAppMcpServer(entry);
@@ -1422,7 +1458,8 @@ export class QueryOptionsBuilder {
         this.logger.warn(`Skipping configured MCP server "${entry.name}": ${validation.error}`);
         continue;
       }
-      servers[entry.name] = this.appMcpServerToSdkConfig(entry);
+      const config = await this.appMcpServerToSdkConfig(entry, entry.name);
+      if (config) servers[entry.name] = config;
     }
     return servers;
   }
@@ -1467,14 +1504,11 @@ export class QueryOptionsBuilder {
     }
   }
 
-  private appMcpServerToSdkConfig(server: {
-    sourceType: AppMcpServerSourceType;
-    command?: string;
-    args?: string[];
-    env?: Record<string, string>;
-    url?: string;
-    headers?: Record<string, string>;
-  }): McpServerConfig {
+  private async appMcpServerToSdkConfig(
+    server: AppMcpServer,
+    alias: string
+  ): Promise<SdkMcpServerConfig | undefined> {
+    if (server.auth) return this.ctx.mcpOAuthProxy?.(server.id, alias);
     switch (server.sourceType) {
       case 'stdio':
         return {

@@ -44,7 +44,7 @@ for (const boot of [1, 2]) {
       const {server} = await hub.request<{server:{id:string}}>('mcp.registry.create',{name:'fixture-registry',sourceType:'stdio',command:'not-executed',enabled:false});
       serverId = server.id;
       await hub.request('skill.create', {params:{name:'fixture-alias',displayName:'Synthetic browser',description:'Fixture only',sourceType:'mcp_server',config:{type:'mcp_server',appMcpServerId:serverId},enabled:false,validationStatus:'valid'}});
-      ({sessionId} = await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),title:'Synthetic choice change',config:{model:'haiku',provider:'anthropic',queryMode:'manual',autoScroll:true,sdkToolsPreset:['Read']}}));
+      ({sessionId} = await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),title:'Synthetic choice change',config:{model:'haiku',provider:'anthropic',thinkingLevel:'off',queryMode:'manual',autoScroll:true,sdkToolsPreset:['Read']}}));
       const deps: SessionToolChoiceChangeDependencies = {
         capture: app.db.captureSessionRuntimeSettings.bind(app.db),
         commit: app.db.casSessionRuntimeSettings.bind(app.db),

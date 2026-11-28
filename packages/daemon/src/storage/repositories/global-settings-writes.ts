@@ -1,15 +1,27 @@
-import type { GlobalSettings } from '@hyperneo/shared';
+import type { GlobalSettings, VoiceSettings } from '@hyperneo/shared';
 import { neoStandingRules, type NeoModelPreference } from '@hyperneo/shared/types/settings';
 import { canonicalJson } from '../../lib/agent/prompt-comparison.ts';
 import { keepNeoOwnedSettings } from '../../lib/global-settings-patch.ts';
 import { planNeoRuleEdit, planNeoRuleSources } from '../../lib/neo/saved-rules.ts';
 import { planNeoSessionMutes } from '../../lib/neo/session-watch.ts';
+import { getNeoPackPreference } from '../../lib/neo/preferences.ts';
+import { voiceProviderPreset } from '../../lib/voice/provider-presets.ts';
+import { voiceParts } from '../../lib/voice/voice-parts.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import type { Database } from '../sqlite-compat.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
 import { SettingsRepository } from './settings-repository.ts';
 
 type Patch = Partial<GlobalSettings>;
 export type GlobalSettingsRollback = { before: Patch; after: Patch };
 export type GlobalSettingsCommit = GlobalSettingsRollback & { settings: GlobalSettings };
+export const VOICE_CHANGED_SINCE_EDIT = 'voice_changed_since_edit';
+
+function voiceSeenByForm(voice: VoiceSettings | null | undefined): string {
+  if (!voice) return canonicalJson(null);
+  const { apiKey, hostKey: _omitHostKey, ...rest } = voice;
+  return canonicalJson({ ...rest, hasApiKey: rest.hasApiKey ?? !!apiKey?.trim() });
+}
 
 function selectedSettings(settings: GlobalSettings, patch: Patch): Patch {
   return Object.fromEntries(
@@ -92,8 +104,13 @@ class GlobalSettingsWriter extends SettingsRepository {
     };
   }
 
-  apply(updates: Patch): GlobalSettingsCommit {
+  apply(updates: Patch, voiceBaseline?: VoiceSettings | null): GlobalSettingsCommit {
     const current = this.getGlobalSettings();
+    if (
+      voiceBaseline !== undefined &&
+      voiceSeenByForm(current.voice) !== voiceSeenByForm(voiceBaseline)
+    )
+      throw new Error(VOICE_CHANGED_SINCE_EDIT);
     const patch = keepNeoOwnedSettings(updates, current);
     const settings = super.updateGlobalSettings(patch);
     return {
@@ -137,4 +154,56 @@ export const globalSettingsWrites = defineRepositoryOp(
     'driverHealth',
     'readDriverHealth',
   ]
+);
+
+const hostOf = (address: string | undefined) =>
+  address && URL.canParse(address) ? new URL(address).host : undefined;
+
+class VoicePresetWriter extends SettingsRepository {
+  constructor(
+    private database: Database,
+    reactiveDb?: ReactiveDatabase
+  ) {
+    super(database, reactiveDb);
+  }
+
+  applyProviderPreset() {
+    const row = getNeoPackPreference(
+      this.database,
+      'voice',
+      { kind: 'global', key: '' },
+      'provider'
+    );
+    const preset = voiceProviderPreset(row?.value);
+    if (!row || !preset) return { reason: 'provider_not_chosen' as const };
+    const voice = this.getGlobalSettings().voice;
+    const saved = voiceParts(voice);
+    const { provider, parts } = preset;
+    if (canonicalJson(saved) === canonicalJson(parts))
+      return { value: { provider, settings: null } };
+    if (
+      voice?.apiKey?.trim() &&
+      hostOf(saved.recorded?.endpoint) !== hostOf(parts.recorded.endpoint)
+    )
+      return { reason: 'legacy_key_host_changed' as const };
+    const written = this.globalSettingsWrittenSecond();
+    if (written !== null && written >= Math.floor(row.setAt / 1000))
+      return { reason: 'settings_changed_since_answer' as const };
+    const next = {
+      ...(voice ?? { enabled: false }),
+      ...parts,
+      endpoint: parts.recorded.endpoint,
+      model: parts.recorded.model,
+      streamEndpoint: parts.live.endpoint,
+      streamProtocol: parts.live.provider,
+    };
+    return { value: { provider, settings: this.updateGlobalSettings({ voice: next }) } };
+  }
+}
+
+export const voiceProviderPresetWrites = defineRepositoryOp(
+  'settings.voice.providerPreset',
+  'write',
+  VoicePresetWriter,
+  ['applyProviderPreset']
 );

@@ -88,7 +88,7 @@ label without changing the Mac's unlock rule.
 ## Guardian
 
 The guardian `hyperneo-locked-use` (identifier `io.hyperneo.locked-use`) is the only
-process the plugin answers. It ships as `HyperNeo.app/Contents/MacOS/hyperneo-locked-use`
+process the plugin answers. It ships as the helper app `HyperNeo.app/Contents/Helpers/HyperNeo Locked Use.app`
 and starts only when its parent is signed `io.hyperneo.app` by team P5R65T296V, the
 plugin is installed, the screen is locked and it has Accessibility. While running it
 covers every display with "HyperNeo is using this Mac", keeps the display awake, and
@@ -102,11 +102,29 @@ bash packages/desktop/locked-use/check-guardian.sh "$RUN"
 ```
 
 Pass prints `ended untrusted_owner` twice (no launcher, and a launcher signed with
-another identifier), then `ended not_locked accessibility_required
+another identifier), then `unlock_diagnostics ax_trusted=0` and `ended not_locked accessibility_required
 input_monitoring_required` (with `not_installed` first when the plugin is absent) from a
 copy that holds no privacy grants, and `guardian check PASS`. The screen must be
 unlocked for the `not_locked` token: with the screen locked the third start omits it
 and the check fails on the environment, not the guardian.
+
+Cover geometry, headless. This runs the guardian's cover and relock paths with
+synthetic screens, windows and lock state. It opens no real windows:
+
+```bash
+bash packages/desktop/locked-use/check-cover.sh
+```
+
+Both covers must match their full screen frames before and after the larger
+display changes size and moves to a negative origin. If the replacement window
+reports a smaller frame, the guardian must relock and print
+`ended cover_mismatch` without a second `covered 2` line. The fixtures also
+check opaque blue before wallpaper I/O, separate images for each display,
+opaque fallback, descriptor-only reads, path rejection, and discarding late,
+replaced or ending results without delaying relock. Pass prints `guardian cover check cases=7 failures=0`.
+To render the cover offscreen with synthetic wallpaper and the repository icon,
+pass an existing output directory and the absolute path to
+`packages/desktop/src-tauri/icons/128x128@2x.png` as the two arguments.
 
 Hidden password field, headless. While Touch ID can unlock, the login window keeps
 `UserPasswordTextField` out of its Accessibility tree and shows only "Touch ID or
@@ -125,46 +143,93 @@ bash packages/desktop/locked-use/check-reveal.sh "$RUN"
 Pass prints `click hid 720,530` then `submitted` (the field came back and was
 submitted), `prompts=2 reveal=no_prompt` with no click and `ended unlock_failed`
 (two candidate labels, nothing clicked), `reveal=clicked` with `ended unlock_failed`
-(the click shows nothing), and `reveal=owner_input` with `ended local_input` (owner
-input during the lookup stops the click), then `guardian reveal check PASS (4
+(the click shows nothing), `reveal=owner_input` with `ended local_input` (owner
+input during the lookup stops the click), and after the click the same
+`owner_input` and `ended local_input` with no submit (owner input during the
+field's value set stops the arming), then `guardian reveal check PASS (5
 cases)`. In an attended run the same tokens appear in the `unlock_diagnostics` line
 of `HyperNeo.log`: `reveal=clicked` followed by `field_found=1` means the click
 worked; `reveal=no_user`, `no_prompt` means the lock-screen tree differs;
 `field_found=0` with `reveal=clicked` on every try means this Mac's login window
 ignored the HID-tap click too.
 
-Desktop gate and crash relock, with no GUI. One task owns Locked Use and handles every
-event in order: Idle, Starting (guardian spawned, waiting up to 15 seconds for `unlocked`),
-Owned (only that worker may act; each of its calls keeps the guardian alive, idle 120
-seconds) and Releasing (guardian input closed, until the guardian process exits). Other
-workers get `screen_locked` outside Idle. A start is refused while any call is acting, after
-an unsettled call or unconfirmed stop, or for a stopped worker. Stopping the owner returns
-only after its guardian has exited. Desktop relocks when the guardian exits uncleanly after
-covering, such as when it is killed:
+## Release and suppression regression checks
+
+Run the native fixture on a macOS build host. It injects the lock state and
+lock request into the guardian's real exit path. It neither starts Desktop nor
+changes the host's lock state.
 
 ```bash
+bash packages/desktop/locked-use/check-release.sh
 mkdir -p packages/desktop/src-tauri/binaries
 touch "packages/desktop/src-tauri/binaries/hyperneo-$(rustc --print host-tuple)"
-cargo test --locked --manifest-path packages/desktop/src-tauri/Cargo.toml --lib locked_use
+cargo test --locked --manifest-path packages/desktop/src-tauri/Cargo.toml --lib locked_use::
 ```
 
-Pass runs 19 tests: killed or relock-failed after covering relocks once; a clean end or a
-start-gate refusal does not; a second worker is refused while the owner holds the Mac, even
-when its call was admitted earlier, and is admitted only after the guardian has exited; no
-start while a call is acting, and retiring an acting worker never waits on a start; an
-unsettled call blocks starts until its driver is confirmed stopped; a stop or a cancel during
-startup releases only after the guardian exits, a call cancelled while being admitted or ending after its worker retired never blocks a start, a start cancelled after the unlock releases the Mac, and a stopped worker never takes the Mac; a
-refusing or missing guardian leaves the call refused.
+The fixture checks that after owner input and relock the guardian stays alive
+through the cover handoff interval. It also checks delayed unlock, a lock request
+at the roughly five-second cap with no observed unlock, and exit with
+`relock_failed` if the lock flag never returns by the ten-second release deadline.
+The last case exercises the real authorization listener: an armed guardian
+grants once, then refuses after an answered Allow or owner input. Four additional
+cases check the 750 ms opaque hold, matching fade opacity across displays,
+restoration and a fresh hold after an unlock during the fade, and opaque covers
+at the unchanged deadline. The fixture prints
+`guardian release check PASS (9 cases)`. Check the visible handoff in the
+attended run.
+The Desktop tests cover refusal while a guardian is active or releasing,
+suppression on a locked launch and after owner input or a crash, and admitting
+workers again after an unlock.
 
-Live run, on a Mac with the plugin installed and the owner present. Start it, then lock
-the Mac with Control-Command-Q within 20 seconds:
+## Attended signed Desktop checks
 
-```bash
-{ sleep 50; echo stop; } | { sleep 20; "$RUN/launch-app" "$RUN/hyperneo-locked-use" 120; } > "$RUN/live.log" &
-```
+Use a signed Apple Silicon build on an Apple Silicon Mac and a signed Intel
+build on an Intel Mac. Run each with the owner present, Locked Use installed
+alongside OpenAI, and Accessibility and Input Monitoring granted. Save the
+active unlock rule before and after. Launch Desktop while unlocked or unlock it
+manually once if it was launched from a locked screen. When inducing owner input,
+use the physical keyboard or pointing device.
 
-Within a few seconds of the lock the Mac unlocks behind a blue cover on every display
-that reads "HyperNeo is using this Mac" and the start time. `pmset -g assertions` over ssh
-lists `HyperNeo Locked Use cover` under PreventUserIdleDisplaySleep. About 30 seconds
-later the Mac locks again and `live.log` ends `ended stopped`. Repeat and touch the
-trackpad while covered: the Mac locks at once and the log ends `ended local_input`.
+Retain the Desktop log entries prefixed `Locked Use`, which include
+`allow_answered`, `owner_input`, the guardian's `ended` reason and suppression
+transitions. Record the visible lock and unlock states alongside those entries.
+
+For an attended Desktop startup, check that `HyperNeo.log` records one
+`Locked Use guardian: unlock_diagnostics` line before `unlocked` or `ended`.
+It gives the Accessibility trust result, loginwindow PID (0 if absent), wake
+status, and the numeric results of the AX calls in each try in call order.
+`plugin_request_seen` reports whether an authorization request reached the
+guardian socket. Compare with the macOS unified log for subsystem
+`io.hyperneo.locked-use`, category `plugin`, which records invocations even if
+they never reach the guardian. The diagnostics contain no UI values or input.
+
+1. In an owner-attended run, set two different built-in wallpapers on two
+   displays. With the Mac locked, have a worker perform a real Calculator
+   action and read the result back through Desktop. Confirm both displays
+   show their own aspect-filled wallpaper and a fully opaque cover with the
+   centered HyperNeo icon, status, and stop hint. Stop with physical owner input.
+   Check that both covers stay opaque through relock and the 750 ms hold, then
+   the wallpaper, icon, status and hint fade together. Confirm the guardian
+   exits cleanly. Repeat with an Apple aerial and check for Apple's default
+   still, which can differ from the selected aerial. Repeat with a custom
+   photo outside the allowed wallpaper directories and check for opaque deep
+   blue without a permission prompt. Record observations in text without
+   capturing either display, a wallpaper, or its path.
+2. Repeat with input during startup, under the cover, and immediately after
+   relock while the guardian is still exiting. Use the mouse and one or two
+   password characters, first without Return and then with Return. Confirm that
+   the guardian disarms and the log records zero further HyperNeo Allow replies
+   until a normal manual unlock. With an external display attached, watch both
+   displays from owner input until the lock screen takes over. There should be
+   no desktop flash on either display. Check the same handoff for idle expiry
+   and for an orderly stop or guardian stdin close.
+3. Request a second worker while the first owns the Mac and again while it is
+   releasing. Confirm both requests are refused. Interrupt a session with
+   owner input and immediately request another session. Confirm refusal and zero
+   approvals. After manual unlock, run two clean sessions without owner input
+   and confirm each works and relocks.
+4. Confirm the full password unlocks normally with Locked Use idle and while
+   suppressed, clearing suppression. Confirm OpenAI Locked Use works before a
+   HyperNeo session, during HyperNeo suppression and after a HyperNeo session.
+   During suppression, confirm there are no HyperNeo Allow replies and that
+   OpenAI relocks normally. Compare the saved rule with the active rule.

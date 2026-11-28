@@ -65,9 +65,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+      - name: Check Locked Use covers with synthetic displays
+        run: bash packages/desktop/locked-use/check-cover.sh
       - uses: ./.github/actions/setup-bun
         with:
           bun-version: 1.4.4
+      - name: Check Windows dev sidecar layout with a synthetic build
+        run: bash packages/desktop/tests/dev-sidecar-layout.sh
       - name: Compare native process identity with the macOS SDK and ps
         working-directory: packages/desktop
         run: bun test tests/runtime-process-identity.test.ts
@@ -87,6 +91,8 @@ jobs:
         run: bash packages/desktop/tests/hardened-slices.sh
       - name: Check the bundle verifier, file-backed and as Desktop embeds it
         run: bash packages/desktop/tests/cua-driver.sh
+      - name: Check delayed Locked Use release
+        run: bash packages/desktop/locked-use/check-release.sh
       - name: Build production-admission host fixture
         run: cargo build --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml
       - name: Start a release-host driver and tolerate endpoint failures
@@ -98,9 +104,10 @@ jobs:
             WorkerDrivers.test_missing_startup_paths_allow_desktop_setup_to_continue \
             WorkerDrivers.test_restart_retires_leftover_driver_before_serving_requests \
             WorkerDrivers.test_restart_leaves_reused_driver_pid_alone \
+            WorkerDrivers.test_restart_leaves_a_driver_pid_reused_by_another_user_alone \
             WorkerDrivers.test_restart_serves_requests_with_an_exited_driver_awaiting_reap
-      - name: Test daemon child lifetime
-        run: "cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml -- peer_tests:: leases::"
+      - name: Test desktop host contracts
+        run: "cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml -- peer_tests:: leases:: desk:: target::tests::"
       - name: Test desktop startup settings
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/packages/desktop/tests/driver-host/target

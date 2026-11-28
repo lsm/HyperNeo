@@ -51,6 +51,10 @@ const BUILT_IN_PROVIDER_FACTORIES: Record<string, () => Provider> = {
 
 const BUILT_IN_PROVIDER_IDS = [...Object.keys(BUILT_IN_PROVIDER_FACTORIES), COPILOT_PROVIDER_ID];
 
+export function isBuiltInProviderId(providerId: string): boolean {
+  return BUILT_IN_PROVIDER_IDS.includes(providerId);
+}
+
 export function disableBuiltInProvidersWithoutEnabledRecord(records: ProviderRecord[]): void {
   const enabledIds = new Set(
     records

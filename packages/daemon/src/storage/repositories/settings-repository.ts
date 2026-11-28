@@ -81,18 +81,28 @@ export class SettingsRepository {
   }
 
   getGlobalSettings(): GlobalSettings {
-    const stmt = this.db.prepare(`SELECT settings FROM global_settings WHERE id = 1`);
-    const row = stmt.get() as { settings: string } | undefined;
+    return this.readGlobalSettings().settings;
+  }
+
+  globalSettingsWrittenSecond(): number | null {
+    return this.readGlobalSettings().writtenSecond;
+  }
+
+  private readGlobalSettings(): { settings: GlobalSettings; writtenSecond: number | null } {
+    const stmt = this.db.prepare(
+      `SELECT settings, CAST(strftime('%s', updated_at) AS INTEGER) AS written FROM global_settings WHERE id = 1`
+    );
+    const row = stmt.get() as { settings: string; written: number | null } | undefined;
 
     if (!row) {
-      return { ...DEFAULT_GLOBAL_SETTINGS };
+      return { settings: { ...DEFAULT_GLOBAL_SETTINGS }, writtenSecond: null };
     }
 
     try {
       const settings = JSON.parse(row.settings) as GlobalSettings;
-      return { ...DEFAULT_GLOBAL_SETTINGS, ...settings };
+      return { settings: { ...DEFAULT_GLOBAL_SETTINGS, ...settings }, writtenSecond: row.written };
     } catch {
-      return { ...DEFAULT_GLOBAL_SETTINGS };
+      return { settings: { ...DEFAULT_GLOBAL_SETTINGS }, writtenSecond: row.written };
     }
   }
 

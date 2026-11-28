@@ -23,7 +23,7 @@ describe('Authentication Integration (API-dependent)', () => {
       const result = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-auth`,
         title: 'Auth Test Session',
-        config: { model: 'haiku-4.5' },
+        config: { provider: 'anthropic', thinkingLevel: 'off', model: 'haiku-4.5' },
       })) as { sessionId: string };
       daemon.trackSession(result.sessionId);
 
