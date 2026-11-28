@@ -48,7 +48,7 @@ function harness(
     copilotClients?: WorkAdapter['copilotClients'];
   },
   history?: ReadonlyMap<string, { sameAskAt: number | null; settledAt: number | null }>,
-  claim?: Pick<WorkVerbDeps, 'claimWorker' | 'unclaimWorker' | 'isOpenTodo'>,
+  claim?: Pick<WorkVerbDeps, 'claimWorker' | 'unclaimWorker' | 'isOpenTodo' | 'preparePlanCheck'>,
   recorded?: Record<string, { model?: string; effort?: string }>,
   noIdentity?: boolean
 ) {
@@ -200,6 +200,7 @@ function harness(
       provider?: string;
       excludeRefs?: WorkRef[];
       todoId?: string;
+      checkPlan?: boolean;
     } = {}
   ) => {
     const outcome = await invokeOperation(
@@ -748,14 +749,35 @@ describe('work.start required identity', () => {
     expect(run.started).toEqual(['loader']);
   });
 
-  test('lets a non-Neo caller start without the triple', async () => {
+  test.each<OperationCaller>([
+    { source: 'rpc' },
+    { source: 'mcp', sessionId: 'chris', role: 'agent' },
+  ])('refuses a non-Neo start that omits the triple (%o)', async (caller) => {
+    const run = harness([{ id: 'idle', status: 'done' }], ['idle']);
+    const result = await run.start(caller, false, { model: undefined, effort: undefined });
+    expect(result).toMatchObject({ ok: false, reason: 'identity_required' });
+    expect(run.sent).toEqual([]);
+    expect(run.started).toEqual([]);
+  });
+
+  test('lets a non-Neo caller start with the triple', async () => {
     const run = harness([], []);
-    const result = await run.start({ source: 'rpc' }, false, {
-      model: undefined,
-      effort: undefined,
-    });
+    const result = await run.start({ source: 'rpc' });
     expect(result.ok).toBe(true);
     expect(run.started).toEqual(['loader']);
+  });
+
+  test.each([
+    ['refuses', { effort: undefined }, false],
+    ['starts', {}, true],
+  ])('%s a plan check by its triple', async (_label, request, starts) => {
+    const run = harness([], [], undefined, undefined, {
+      preparePlanCheck: async (input) => ({ value: { ...input, planStepIds: ['step'] } }),
+    });
+    const result = await run.start(neo, false, { ...request, checkPlan: true, todoId: 'plan' });
+    expect(result.ok).toBe(starts);
+    if (!starts) expect(result).toMatchObject({ reason: 'identity_required' });
+    expect(run.started).toEqual(starts ? ['loader'] : []);
   });
 });
 
