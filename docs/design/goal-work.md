@@ -48,16 +48,67 @@ leaves it, and the daemon, not the model, applies the transitions. There is
 no catch-all: no idle sweep, no "N runs without effect" counter, no reminder
 ladder. A case the tables do not name is a bug in the tables.
 
+## The loop
+
+Goals is a primitive, not a workflow. A goal is a long-term aim that may be
+vague. It is not given steps in advance. It makes its own, one at a time, in
+the same loop whatever the work is (code, marketing, sales, travel plans or
+the human's calendar):
+
+1. **Plan.** From the aim, what has been done, and the current state, the
+   owner picks the next step and what "done" means for it.
+2. **Start.** The step becomes an item and goes to whoever does it.
+3. **Re-ground.** When the step actually begins, which may be hours after it
+   was planned, its doer reads the step's brief first. The brief is built at
+   that moment, not when the step was planned.
+4. **Do and check.** The doer works, then checks the result against the
+   step's done-when, and writes a handoff.
+5. **Review.** The owner reads the outcome and the handoff against the aim
+   and the current state, updates the running summary and the next steps,
+   and the loop goes to 1.
+
+Goals knows nothing about the domain. Done-when is text; a provider may add
+its own machine check (Neo's pack checks), but goals only stores the result.
+
+**The brief** (`goal.item.brief {itemId}`) is computed by the daemon from
+the goal's current records each time it is read:
+
+- the aim: title, description, done-test and metrics;
+- the running summary and next steps as they are now;
+- the step: title, instruction, done-when;
+- the handoffs of the last settled items, newest first;
+- what changed since the step was planned: goal revisions since the one
+  stored on the item, items started or settled since, and journal entries
+  since.
+
+The doer's first act is to read it; a provider passes it with the work
+(Neo puts it in the todo's instruction at dispatch). If what changed makes
+the step wrong, the doer reports that as its outcome (`failed`, with why)
+instead of doing a step that no longer fits.
+
+**The handoff** is required when an item settles: what was done, the
+evidence, what changed in the world, what was learned, and what it
+suggests next. `goal.item.report` with a settled state is refused without
+it. It is what the next step's brief carries forward.
+
+**The review** (`goal.item.review`) carries the goal revision the owner
+read (`observedRevision`). If the goal changed after that, the review is
+refused with `goal_changed` and the owner reads again, as the Space goals'
+outcome review does (`claim-admission-gates.ts`). So a summary or next
+steps written from a stale view never overwrite a newer one.
+
 ## Items
 
 A goal's work is its own records:
 
 ```sql
-goal_items(id, goal_id, title, state, outcome, detail, provider, work_ref,
-           revision, created_at, settled_at, reviewed_at)
+goal_items(id, goal_id, title, instruction, done_when, state, outcome,
+           detail, handoff, provider, work_ref, revision, goal_revision,
+           created_at, started_at, settled_at, reviewed_at)
 ```
 
-An item is one step of the goal. `provider` names who does it and
+An item is one step of the goal. `goal_revision` is the goal's revision
+when the step was planned; the brief's "what changed" starts from it. `provider` names who does it and
 `work_ref` is that provider's own reference (for Neo, a todo id). An item
 with no provider is done by hand: the human or the owner reports it. Goals
 stores no Neo fields; `detail` is the one line the provider reports for the
@@ -126,7 +177,7 @@ goal is still `can_start` then, it enters `owner_stalled`, once per wake.
 The owner, or the human, starts an item:
 
 ```
-goal.work.start {goalId, title, instruction, check?, provider?, hold?}
+goal.work.start {goalId, title, instruction, doneWhen, check?, provider?, hold?}
 ```
 
 It creates the item and, with a provider, hands it over (`provider.start`).
@@ -151,8 +202,8 @@ review is an append whose `runId` is one the daemon delivered in a review
 wake for this goal (`goal-review:<schedule>:<nextRunAt>:<cursor>`); the
 daemon records each when it delivers the wake and accepts each once.
 
-`goal.item.review {goalId, itemId, summary?, nextSteps?}` stamps
-`reviewed_at`. A manual item is reported with `goal.item.report` by its
+`goal.item.review {goalId, itemId, observedRevision, summary?, nextSteps?}`
+stamps `reviewed_at`, under the revision check above. A manual item is reported with `goal.item.report` by its
 owner or the human.
 
 ## Neo as a provider
@@ -274,7 +325,9 @@ goal's own items and journal.
   can advance, record 'nothing moved; waiting on X'". The wake names the
   goal state and its items; the prompt says to end a `can_start` wake with
   `goal.work.start`, and a `needs_review` wake with `goal.item.review` on
-  each item.
+  each item, written from the handoffs and the current state.
+- Every step's doer is told to read `goal.item.brief` before anything else,
+  and to end with a handoff.
 - `goal-cycle.md` keeps "every new ask is a proposal", and adds that a step
   inside an approved goal is started with `goal.work.start` without a new
   yes.
@@ -289,7 +342,7 @@ with the laptop, were also seen overnight. They are separate changes.
 1. `goal_items`, `goal.item.report`, `goal.approve`, the provider contract,
    and Neo as provider reporting todo changes. The approval migration.
 2. Goal states, `goal.work.start`, `goal.item.reopen`, the cap, the journal
-   refusal, and the prompt lines.
+   refusal, the brief and the required handoff, and the prompt lines.
 3. Wakes on state entry, `owner_stalled`, `goal.item.review`,
    `goal-needs-human` and Neo's card handler; the hourly work schedule
    removed. Its migration creates items for open todos on goal asks and
@@ -304,6 +357,8 @@ with the laptop, were also seen overnight. They are separate changes.
 - `lib/goals` imports nothing from Neo, and the Goals UI uses the same
   operations as Neo.
 - Every active goal is in one state from the table, and the UI shows it.
+- A step that starts after the goal changed gets a brief that names the
+  change, and a review written from an older revision is refused.
 - A goal in `can_start` has a running item by the end of its wake; a journal
   "nothing moved" there is refused.
 - While one item waits on the human, the goal starts its next independent
