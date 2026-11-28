@@ -48,9 +48,13 @@ transactions, in-flight review context and answered-question lines. Slice 4
 moves those behind the same port, so `lib/goals` imports nothing from
 `lib/neo` or Neo storage:
 
-- `askProblem(askId, owner)` replaces `goalAskProblem`. `goal.session.create`
-  keeps both of its calls: the early check before any goal row exists, and
-  the recheck inside its write transaction.
+- `askProblem(askId, owner)` replaces `goalAskProblem` at all three of its
+  calls, with the same rejection text: the early check in
+  `goal.session.create` before any goal row exists, the recheck inside
+  `linkAsk` in its write transaction, and the check in its catch path. When
+  the write fails after a new owner session was released, that check
+  returns the specific ask rejection if the ask changed, and rethrows
+  otherwise.
 - `linkAsk(askId, goalId, owner)` replaces `linkAskGoal`. It runs
   `askProblem` again and links in the caller's transaction, as today.
 - `openReviewCard(goal, card)` replaces `reviewAsk`, `openHumanCard` and
@@ -259,8 +263,8 @@ human on the goal's ask, through the existing review card path
    already settled, so old work does not open cards on deploy.
 4. The rest of `SessionGoalSchedules`' Neo use moves behind the port
    (`askProblem`, `linkAsk`, `openReviewCard`, `reviewCard`, `inFlight`,
-   `inTransaction`). `askProblem` covers both ask checks in
-   `goal.session.create`, the early one included. The answered-question
+   `inTransaction`). `askProblem` covers all three ask checks in
+   `goal.session.create`: early, in the transaction, and in the catch path. The answered-question
    lines already come through `lines` since slice 1. Behaviour and card
    text stay the same.
 
