@@ -30,7 +30,7 @@ directly:
 interface GoalWorkPort {
   start(
     goal: SessionGoal,
-    step: { title: string; instruction: string; target?: string },
+    step: { title: string; instruction: string; target?: string; hold?: Hold },
   ): { workId: string } | { reason: string };
   state(workId: string): GoalWorkState; // running | waiting_human | waiting | settled + outcome
   onSettled(
@@ -92,8 +92,11 @@ those goals an ask is a separate change.
 
 ## 1. A wake leaves work behind
 
-New operation `goal.work.start {goalId, title, instruction, target?}`. It
-passes `{title, instruction, target}` to the port as the step. `target` defaults to the goal's owner session.
+New operation `goal.work.start {goalId, title, instruction, target?, hold?}`.
+It passes them to the port as the step. `hold` takes the same release
+conditions as `neo.todo.hold` (`until`, `reviewAt` or `decision`), and the
+daemon applies them itself, so a goal owned by its own session, which cannot
+call the Neo-only `neo.todo.hold`, can still record a waiting step. `target` defaults to the goal's owner session.
 
 Any `goal.journal.append` that is not a review is refused when the goal has
 next steps, no open work item, and `goal.work.start` would be accepted right
@@ -106,8 +109,8 @@ still lands as a review. A made-up `goal-review:` `runId` is not a
 review. Every other append counts, including one with no `runId`, so leaving
 out or inventing the `runId` does not get around the rule. The refusal
 is `goal_idle: start a next step with goal.work.start`. A step that cannot
-advance becomes a work item held with a release condition, using the hold
-rules from `work-waits.md` (`until`, `reviewAt` or `decision`). "Waiting on X"
+advance is started with `hold`, so it becomes a work item held with a release
+condition under the rules in `work-waits.md`. "Waiting on X"
 is then a todo the daemon can check, not a sentence in the journal.
 
 A goal with no next steps may append. It still must say what direction it
@@ -118,16 +121,16 @@ lacks to its owner or Neo, as today.
 A chain of todos linked by `after` counts as one item: Neo adds all ask
 steps that way before the first starts (`neo/system/root.md`), and only one
 step of a chain runs at a time. A goal has at most one `running` item at a
-time. When one is running, a wake
-reports on it instead of starting another. Items that are `waiting_human` or
+time. While one runs, `goal.work.start` without `hold` is refused with
+`goal_running`, and a wake reports on the running item instead. Items that are `waiting_human` or
 `waiting` do not count, so the goal starts its next independent step while
 the human has not yet answered. At most three unsettled items per goal keep
 this from spreading. Over the cap, `goal.work.start` is refused with
-`goal_busy`. The same check runs in the todo admission gate for every ask with
+`goal_busy`. Both checks run in the todo admission gate for every ask with
 a `goal_id`, so `neo.todo.add` and `neo.todo.continue` on a goal's ask are
 refused the same way, except a todo added with `after` on an open item of
 the same goal, which joins that item's chain. No path adds or reopens
-independent goal work around the cap. A failed item is settled, so it leaves the cap at once, and its
+independent goal work around either rule. A failed item is settled, so it leaves the cap at once, and its
 review decides whether to retry, replace or remove it.
 
 ## 3. Every outcome is reviewed
@@ -156,7 +159,9 @@ human on the goal's ask, through the existing review card path
 2. `goal.work.start`, the one-running rule and the cap, the journal refusal,
    and one line in each goal wake prompt.
 3. Settled outcomes, the immediate owner wake, `goal.work.review`, and the
-   24-hour card.
+   24-hour card. Its migration sets a missing `finished_at` on already
+   settled todos from `updated_at`, and writes a review row for every todo
+   already settled, so old work does not open cards on deploy.
 
 ## Done when
 
