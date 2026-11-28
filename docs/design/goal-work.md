@@ -54,14 +54,15 @@ A step is `open` or `settled`:
 
 ## Where the loop is
 
-The goal's place in the loop is a pure function of its steps, recomputed
-on every step report, goal edit and answer:
+The goal's place in the loop is a pure function of the goal and its
+steps, recomputed after every write by a goal operation (start, report,
+review, ask, answer, wait, update):
 
 | Place | When | Who acts |
 | --- | --- | --- |
 | `review` | a settled step is not reviewed | the owner is woken to review it |
-| `plan` | no step is `working`, and fewer than three are open | the owner is woken to plan |
-| `wait` | a step is `working`, or three are open | no one; the next step report moves it |
+| `plan` | no step is `working`, fewer than three are open, and the owner has not said it waits | the owner is woken to plan |
+| `wait` | a step is `working`, three are open, or the owner said it waits | no one; the next step report moves it |
 | `human` | the owner asked the human, or went idle in `review` or `plan` without acting | the goal shows in the human's queue |
 
 The first matching row wins, so a result is always reviewed before more is
@@ -69,17 +70,28 @@ planned. An open step that is waiting does not stop the goal: it plans its
 next independent step, up to three open. Paused, completed and archived
 goals are not in the loop.
 
-A wake for `review` or `plan` ends with exactly one of these:
+A wake for `review` or `plan` ends with one of these:
 
 - `goal.step.start {goalId, title, doneWhen, instruction, doer?}`;
 - `goal.step.review {goalId, stepId, observedRevision, summary, nextSteps}`;
 - `goal.ask {goalId, question}`, which puts the goal in `human`;
+- `goal.wait {goalId, reason}`, only while a step is open: nothing
+  independent can be planned until an open step moves. It holds the goal in
+  `wait` until the next step report;
 - `goal.session.update {goalId, status: completed}`.
 
-The daemon sees the wake end when the owner's session goes idle
-(`processing-state-manager.ts`). If none of these happened, the goal goes to
-`human` with "the owner did not act". So no wake can end in "nothing moved",
-and nothing has to count idle wakes.
+`goal.step.start` is refused only for a goal that is not active, or with
+three steps open (`goal_busy`). A step already working does not block it;
+the owner is just not woken to plan while one works.
+
+Goals records each wake it delivers (`goal_wakes(goal_id, place,
+delivered_at, acted_at)`), and each of the five actions stamps `acted_at`
+on the goal's open wake. The daemon sees the wake end when the owner's
+session goes idle (`processing-state-manager.ts`). If the wake has no
+`acted_at` then, the goal goes to `human` with "the owner did not act".
+So no wake can end in "nothing moved", and nothing has to count idle wakes.
+For a session-owned goal, Neo relays `human` to the human as for any goal,
+and the answer comes back through `goal.answer`.
 
 ## Re-grounding
 
@@ -115,7 +127,8 @@ interface GoalDoer {
 // goal.step.report {stepId, revision, working, note, outcome?, handoff?}
 ```
 
-`revision` is the doer's own counter. A report at or below the stored one is
+`revision` is the doer's own counter, and the report carries the step's
+status as of that revision. A report at or below the stored revision is
 ignored, so a repeat or a late report never moves a step back. An accepted
 report that changes the goal's place enqueues a `goal-step-changed` job in
 the same transaction. Its handler wakes the owner under a submission receipt
@@ -125,13 +138,21 @@ works whichever repository instance wrote.
 
 **Neo** is the usual doer. `start` adds a todo to the goal's ask through
 `neo.todo.add` with the brief in its instruction, so the ask's approval and
-the pack checks apply unchanged (`requireAcceptedAsk`). Neo's private
-`writeTodo`, the one write every todo path goes through, enqueues a report
-job when the todo's place changes, keyed by a new `neo_todos.revision`.
-Neo's mapping is its own business: `doing` and queued `todo` are `working`;
-`done`, `removed` and a failure are settled. Every other todo state is open
-and not working, and has its own exit in Neo (`work-waits.md`). A stuck
-worker is Neo's to resolve, as today.
+the pack checks apply unchanged (`requireAcceptedAsk`). A step is exactly
+one todo, added with `after: []`; other todos Neo adds to the ask are not
+steps, so no chain rules are needed.
+
+Neo reports every change of that todo's working or settled status. The
+private `insertTodo` and `writeTodo`, which every todo path goes through,
+compare the status before and after. On a change they enqueue a report job
+in the same transaction whose payload is the full report (revision, status,
+outcome, handoff), so later writes cannot invalidate it; `revision` is a new
+`neo_todos` counter bumped by every write. Neo's mapping is its own
+business: `doing` and queued `todo` are `working`; `done`, `removed` and a
+failure are settled; every other todo state is open and not working. Why a
+todo waits, and what releases it, stay Neo's (`work-waits.md`, including
+held todos whose condition or review time passes); goals only waits for the
+next report. A stuck worker is Neo's to resolve, as today.
 
 **The human** is a doer too: in the Goals UI they can start, report, review
 and answer a goal through the same operations. Goals has one API; who may
@@ -158,7 +179,7 @@ call what is policy.
 One owner prompt, `goals/loop.md`, for every owner, Neo included. It
 replaces the work parts of `session-cycle.md` and `goal-cycle.md`; Neo's
 mandate-change rules stay. It says: you are woken to review or to plan;
-read the goal and the handoffs; end with exactly one of the four actions.
+read the goal and the handoffs; end with one of the five actions.
 
 One doer preamble, added to every step's instruction: read
 `goal.step.brief` first; stop and report `failed` if the step no longer
@@ -193,7 +214,7 @@ identity recording is refused every todo as a mismatch
 1. `goal_steps`, `goal.step.start`, `goal.step.report`, `goal.step.brief`,
    and Neo as doer.
 2. The place function, the wakes and the idle check, `goal.step.review`,
-   `goal.ask`; `goals/loop.md` and the doer preamble; the hourly work wake
+   `goal.ask`, `goal.wait`, `goal_wakes`; `goals/loop.md` and the doer preamble; the hourly work wake
    removed. Its migration makes steps for open todos on goal asks and marks
    settled ones reviewed.
 3. `SessionGoalSchedules` stops reading Neo; the card handler. The Goals UI
@@ -203,7 +224,7 @@ identity recording is refused every todo as a mismatch
 ## Done when
 
 - A goal is always in one of four places, and the UI shows which.
-- A wake for `review` or `plan` ends in one of four actions, or the goal is
+- A wake for `review` or `plan` ends in one of five actions, or the goal is
   in the human's queue.
 - A step that starts after the goal changed gets a brief that says so; a
   review from an older revision is refused.
