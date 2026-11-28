@@ -49,12 +49,12 @@ try {
   const { humanQueue } = await rpc('neo.snapshot', {});
   const items = Object.fromEntries(humanQueue.items.map((item: { questionId?: string; todoId?: string }) => [item.questionId ?? item.todoId, item]));
   assert.deepEqual(Object.keys(items).sort(), ['first', 'held-card', 'second', 'unapproved', 'waiting-card'], 'covered todos appear only under their cards');
-  assert.deepEqual(items['waiting-card'], { state: 'waiting', askId: 'ask-a', questionId: 'waiting-card', text: 'Question waiting-card?', todos: [{ id: 'asked', title: 'Title asked' }] });
-  assert.equal(items['held-card'].state, 'held');
-  assert.deepEqual(items.first, { state: 'progress', askId: 'ask-a', todoId: 'first', title: 'Title first', owner: 'neo' });
+  assert.deepEqual(items['waiting-card'], { step: 'you', askId: 'ask-a', questionId: 'waiting-card', text: 'Question waiting-card?', todos: [{ id: 'asked', title: 'Title asked' }] });
+  assert.equal(items['held-card'].step, 'held');
+  assert.deepEqual(items.first, { askId: 'ask-a', todoId: 'first', title: 'Title first', owner: 'neo', step: 'waiting', waitingOn: 'neo' });
   assert.equal(items.second.owner, 'prerequisite', "a todo waiting on an unfinished prerequisite is the prerequisite's step");
   assert.equal(items.unapproved.owner, 'neo', 'an unapproved todo is Neo\'s to review');
-  assert.deepEqual(humanQueue.counts, { 'ask-a': { waiting: 1, held: 0, progress: 2 }, 'ask-b': { waiting: 0, held: 1, progress: 1 } });
+  assert.deepEqual(humanQueue.counts, { 'ask-a': { you: 1, working: 0, waiting: 2, held: 0 }, 'ask-b': { you: 0, working: 0, waiting: 1, held: 1 } });
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts }, null, 2));
   console.log('PASS: the RPC snapshot lists the waiting card, the held card and each uncovered todo with its next-step owner (neo, prerequisite, unapproved is neo), counted by ask');
 } finally {

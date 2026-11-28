@@ -486,7 +486,11 @@ describe('Neo public work scenes', () => {
       };
     });
     const queue = container.querySelector('[data-human-queue]') as HTMLElement;
-    fireEvent.click(within(queue).getByRole('button', { name: /^All / }));
+    fireEvent.click(
+      within(within(queue).getByRole('group', { name: 'State' })).getByRole('button', {
+        name: /^All /,
+      })
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Show older outcomes' }));
     await waitFor(() => expect(container.querySelector('[data-ask="older"]')).toBeTruthy());
   });
@@ -809,7 +813,11 @@ describe('Neo public work scenes', () => {
     expect(shown()).toEqual(['ask-a', 'a-held']);
     fireEvent.click(within(scenes).getByRole('button', { name: /^Working/ }));
     expect(shown()).toEqual([]);
-    fireEvent.click(within(scenes).getByRole('button', { name: /^All / }));
+    fireEvent.click(
+      within(within(scenes).getByRole('group', { name: 'State' })).getByRole('button', {
+        name: /^All /,
+      })
+    );
     expect(shown()).toEqual(['ask-a', 'a-open', 'a-held', 'a-step', 'running', 'run-step', 'done']);
   });
 
@@ -887,7 +895,11 @@ describe('Neo public work scenes', () => {
       };
     });
     const scenes = screen.getByRole('region', { name: 'Work scenes' });
-    fireEvent.click(within(scenes).getByRole('button', { name: /^All / }));
+    fireEvent.click(
+      within(within(scenes).getByRole('group', { name: 'State' })).getByRole('button', {
+        name: /^All /,
+      })
+    );
     await waitFor(() => expect(request).toHaveBeenCalled());
     await act(async () => {
       await request.mock.results[0]?.value;
@@ -1624,7 +1636,9 @@ describe('card reply notice navigation', () => {
     });
     expect(document.querySelector('[data-ask="empty"]')).toBeNull();
     expect(document.querySelector('article[data-ask="tax"]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^All / }));
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'State' })).getByRole('button', { name: /^All / })
+    );
     expect(document.querySelector('[data-ask="empty"]')).toBeTruthy();
   });
 
