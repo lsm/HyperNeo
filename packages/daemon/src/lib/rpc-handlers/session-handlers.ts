@@ -378,15 +378,6 @@ export function setupSessionHandlers(
         sessionManager.getSessionFromDB(targetSessionId))
       : undefined;
     const existingConfig = existing?.config;
-    if (existing) {
-      const locked = oxapModelSwitchRefusal(
-        existing.config,
-        existing.sdkSessionId,
-        updates.config?.model,
-        updates.config?.thinkingLevel
-      );
-      if (locked) throw new Error(locked);
-    }
     const currentSelection =
       updates.config?.toolSelection === undefined ? undefined : existingConfig?.toolSelection;
     const configUpdate = admitUpdateSessionConfig(
@@ -398,6 +389,15 @@ export function setupSessionHandlers(
           sessionManager.getDatabase().providers.getProviderByProviderId(provider)
         )
     );
+    if (existing) {
+      const locked = oxapModelSwitchRefusal(
+        existing.config,
+        existing.sdkSessionId,
+        updates.config?.model,
+        updates.config?.thinkingLevel
+      );
+      if (locked) throw new Error(locked);
+    }
     if (configUpdate) {
       updates.config = configUpdate;
     }
