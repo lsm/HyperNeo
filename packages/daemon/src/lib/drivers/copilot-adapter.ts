@@ -553,6 +553,19 @@ export function createCopilotAdapter(
     ref: W.WorkRef,
     admit: W.ArchiveAdmission
   ) => Promise<W.Result<W.WorkArchived>>;
+  const applyUnarchive = (record: Record): W.Result<W.WorkUnarchived> => {
+    if (!record.archived) return { ok: true, value: { unarchived: false } };
+    const { mtime } = fs.statSync(path(record.work.ref.id));
+    delete record.archived;
+    save(record);
+    fs.utimesSync(path(record.work.ref.id), mtime, mtime);
+    return { ok: true, value: { unarchived: true } };
+  };
+  const unarchive = (superpipe({})('copilot-unarchive') as PipelineAPI)
+    .input(['ref'])
+    .pipe(lookup, 'ref', 'result:unarchived')
+    .pipe(applyUnarchive, 'unarchived', 'unarchived')
+    .endAsync('unarchived') as (ref: W.WorkRef) => Promise<W.Result<W.WorkUnarchived>>;
   const find = createCopilotFind(
     discovery,
     deps.directory,
@@ -679,6 +692,7 @@ export function createCopilotAdapter(
       'stop',
       'compact',
       'archive',
+      'unarchive',
     ] as const,
     steerBehavior: 'best_effort',
     start: (request, context) => {
@@ -763,6 +777,13 @@ export function createCopilotAdapter(
         'archive',
         () => archive(ref, admit),
         () => deps.desktop?.archive?.(ref, admit)
+      ),
+    unarchive: (ref) =>
+      mutate(
+        ref,
+        'unarchive',
+        () => unarchive(ref),
+        () => deps.desktop?.unarchive?.(ref)
       ),
     async close() {
       closed = true;

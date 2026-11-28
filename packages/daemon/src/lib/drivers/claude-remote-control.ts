@@ -2,6 +2,7 @@ import { withWorkerProvenance } from './worker-provenance.ts';
 import {
   CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,
   CLAUDE_DESKTOP_HELPER_BRIEF,
+  CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
   CLAUDE_DESKTOP_WAKE_BRIEF,
   CLAUDE_RC_TOGGLE_REQUEST,
   fillPrompt,
@@ -352,6 +353,52 @@ export const runClaudeHelperArchive = (
   target: RemoteControlTarget,
   deps: ClaudeDesktopAdapterDeps
 ) => Promise<Result<{ archived: true }>>;
+
+export function sendHelperUnarchiveRequest(
+  helper: { record: RcToggle['record']; liveSessions: readonly ClaudeLiveSession[] },
+  target: RemoteControlTarget,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<Result<WorkDelivery>> {
+  const message = fillPrompt(CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST, {
+    sessionId: target.sessionId,
+    title: target.title,
+  });
+  return sendClaudeMessage(helper.record, helper.liveSessions, message, deps);
+}
+
+export async function awaitAppUnarchive(
+  sent: Result<WorkDelivery>,
+  target: RemoteControlTarget,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<Result<{ unarchived: true }>> {
+  if (!sent.ok) return sent;
+  const records = await loadClaudeDesktopRecords(deps, new Map());
+  if (records.some((record) => record.sessionId === target.sessionId && !record.isArchived))
+    return { ok: true, value: { unarchived: true } };
+  return reject(
+    'not_delivered',
+    `${RC_TOGGLE_TITLE} was asked to unarchive ${target.title}; Claude Desktop has not reopened it yet.`
+  );
+}
+
+export const runClaudeHelperUnarchive = (
+  superpipe({})('claude-desktop-helper-unarchive') as PipelineAPI
+)
+  .input(['target', 'deps'])
+  .pipe(
+    (deps: ClaudeDesktopAdapterDeps) => loadClaudeDesktopRecords(deps, new Map()),
+    'deps',
+    'records'
+  )
+  .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
+  .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
+  .pipe(openRcToggle, ['records', 'liveSessions', 'deps'], 'result:outcome')
+  .pipe(sendHelperUnarchiveRequest, ['outcome', 'target', 'deps'], 'outcome')
+  .pipe(awaitAppUnarchive, ['outcome', 'target', 'deps'], 'outcome')
+  .endAsync('outcome') as (
+  target: RemoteControlTarget,
+  deps: ClaudeDesktopAdapterDeps
+) => Promise<Result<{ unarchived: true }>>;
 
 export function withClaudeRemoteControl(
   adapter: WorkAdapter,

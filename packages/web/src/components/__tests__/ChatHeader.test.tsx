@@ -410,15 +410,46 @@ describe('ChatHeader', () => {
       expect(onExportClick).not.toHaveBeenCalled();
     });
 
-    it('disables Archive for an archived session', () => {
+    it('offers Unarchive in place of Archive for an archived session', () => {
+      const onUnarchiveClick = vi.fn(() => {});
       const { container } = render(
-        <ChatHeader {...defaultProps} session={{ ...mockSession, status: 'archived' }} />
+        <ChatHeader
+          {...defaultProps}
+          onUnarchiveClick={onUnarchiveClick}
+          session={{ ...mockSession, status: 'archived' }}
+        />
       );
       const menu = openMenu(container);
 
+      expect(menu.querySelector('button[title="Archive chat"]')).toBeNull();
+      fireEvent.click(menu.querySelector('button[title="Unarchive chat"]')!);
+      expect(onUnarchiveClick).toHaveBeenCalledTimes(1);
+      expect(defaultProps.onArchiveClick).not.toHaveBeenCalled();
+    });
+
+    it('shows a busy Unarchive while the restore runs', () => {
+      const { container } = render(
+        <ChatHeader
+          {...defaultProps}
+          onUnarchiveClick={vi.fn()}
+          unarchiving
+          session={{ ...mockSession, status: 'archived' }}
+        />
+      );
+      const button = openMenu(container).querySelector(
+        'button[title="Unarchive chat"]'
+      ) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      expect(button.textContent).toContain('Unarchiving…');
+    });
+
+    it('keeps Archive for an active session', () => {
+      const { container } = render(<ChatHeader {...defaultProps} onUnarchiveClick={vi.fn()} />);
+      const menu = openMenu(container);
+      expect(menu.querySelector('button[title="Unarchive chat"]')).toBeNull();
       expect(
         (menu.querySelector('button[title="Archive chat"]') as HTMLButtonElement).disabled
-      ).toBe(true);
+      ).toBe(false);
     });
 
     it('renders without error when action handlers and flags are provided', () => {

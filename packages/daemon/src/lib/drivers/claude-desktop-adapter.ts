@@ -47,6 +47,7 @@ import type {
   WorkCallContext,
   WorkDelivery,
   WorkArchived,
+  WorkUnarchived,
   WorkDetail,
   WorkStarted,
   WorkExchangeEntry,
@@ -161,6 +162,7 @@ export interface ClaudeDesktopAdapterDeps {
   searchChats?: (text: string) => Promise<readonly WorkChatMatch[]>;
   permissionMode?: () => string;
   archiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
+  unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
 }
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
@@ -1808,6 +1810,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
       'status',
       'turns',
       'archive',
+      'unarchive',
       ...(deps.mods ? (['queue', 'stop', 'withdraw'] as const) : []),
     ],
     ...(deps.mods
@@ -1873,7 +1876,27 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         : reject('not_found', `No transcript for Claude Desktop session ${ref.id}.`);
     },
     archive: (ref, admit) => archiveClaudeSession(ref, admit, deps),
+    unarchive: (ref) => unarchiveClaudeSession(ref, deps),
   };
+}
+
+async function unarchiveClaudeSession(
+  ref: WorkRef,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<Result<WorkUnarchived>> {
+  const records: ClaudeRecordCache = new Map();
+  await readClaudeDesktopRecords(deps.sessionsDir, records);
+  const matches = [...records.values()].flatMap((entry) =>
+    entry.records.filter((record) => record.sessionId === ref.id)
+  );
+  if (matches.length !== 1)
+    return reject('not_found', 'Expected exactly one Claude session record.');
+  const [record] = matches;
+  if (!record.isArchived) return { ok: true, value: { unarchived: false } };
+  if (!deps.unarchiveInApp)
+    return reject('unsupported', 'Unarchiving in Claude Desktop needs the neo-helper session.');
+  const restored = await deps.unarchiveInApp({ sessionId: record.sessionId, title: record.title });
+  return restored.ok ? { ok: true, value: { unarchived: true } } : restored;
 }
 
 async function archiveClaudeSession(

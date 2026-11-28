@@ -324,7 +324,8 @@ export type WorkVerb =
   | 'turns'
   | 'stop'
   | 'compact'
-  | 'archive';
+  | 'archive'
+  | 'unarchive';
 export type WorkTurnFact = z.infer<typeof WorkTurnFactSchema>;
 export type WorkWithdrawal = {
   queuedSubmissionId: string;
@@ -376,6 +377,12 @@ export const WorkArchivedSchema = z.object({
     .optional(),
 });
 export type WorkArchived = z.infer<typeof WorkArchivedSchema>;
+
+export const WorkUnarchivedSchema = z.object({
+  unarchived: z.boolean(),
+  worktreeBaseBranch: z.string().optional(),
+});
+export type WorkUnarchived = z.infer<typeof WorkUnarchivedSchema>;
 
 export interface WorkSessionFact {
   id: string;
@@ -445,4 +452,5 @@ export interface WorkAdapter {
   ) => Promise<Result<{ compacted: boolean }>>;
   readonly cacheUntil?: (ref: WorkRef) => Promise<number | null>;
   readonly archive?: (ref: WorkRef, admit: ArchiveAdmission) => Promise<Result<WorkArchived>>;
+  readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }

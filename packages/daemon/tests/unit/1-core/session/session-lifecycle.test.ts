@@ -1735,6 +1735,32 @@ describe('SessionLifecycle', () => {
       expect(marked).toEqual([true, true, false]);
     });
 
+    it('unarchive reports a restore once and an open session as already open', async () => {
+      await lifecycle.archiveResources('archive-id', 'ui_session_archive');
+      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
+        id: 'archive-id',
+        status: 'archived',
+        workspacePath: workspace,
+        sdkSessionId: current,
+        metadata: { pastSdkSessionIds: [retired] },
+      });
+      (mockDb.updateSession as ReturnType<typeof mock>).mockResolvedValue('written');
+
+      expect(await lifecycle.unarchive('archive-id')).toEqual({ success: true, unarchived: true });
+      expect(mockDb.updateSession).toHaveBeenCalledWith(
+        'archive-id',
+        expect.objectContaining({ status: 'active' })
+      );
+
+      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
+        id: 'archive-id',
+        status: 'active',
+        workspacePath: workspace,
+        metadata: {},
+      });
+      expect(await lifecycle.unarchive('archive-id')).toEqual({ success: true, unarchived: false });
+    });
+
     it('delete removes the current and retired transcripts and leaves the bystander', async () => {
       const before = readFileSync(file(bystander));
 

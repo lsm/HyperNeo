@@ -1,3 +1,4 @@
+import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
 import { neoPlanCheckBrief, neoPlanFacts } from '../../neo/todo-follow-up.ts';
 import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
@@ -105,6 +106,7 @@ import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
 import { startWorkSessionSync } from '../../drivers/work-session-sync.ts';
 import {
   runClaudeHelperArchive,
+  runClaudeHelperUnarchive,
   withClaudeRemoteControl,
 } from '../../drivers/claude-remote-control.ts';
 import {
@@ -343,6 +345,16 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
         (await cleanupPrepared());
       return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
     },
+    unarchive: async (ref) => {
+      const restored = await sessionManager.getSessionLifecycle().unarchive(ref.id);
+      if (!restored.success)
+        return reject(restored.missing ? 'not_found' : 'not_open', restored.reason);
+      const { unarchived, worktreeBaseBranch } = restored;
+      return {
+        ok: true,
+        value: { unarchived, ...(worktreeBaseBranch ? { worktreeBaseBranch } : {}) },
+      };
+    },
     create: (workspacePath, title, model, provider, effort, inPlace, prepared, workerTemplate) =>
       createDriverSession(
         sessionManager,
@@ -445,6 +457,8 @@ function claudeCodeAdapters(
       liveSessionsListed: sharedLiveSessions(spawnProcess).listed,
       ownedSessions,
       machine: hostname(),
+      sessionInfo: (sessionId, dir) => getSessionInfo(sessionId, { dir }),
+      unarchiveSession: (sessionId, dir) => unarchiveSession(sessionId, { dir }),
       searchChats: (text) => searchChats(text, ['claude']),
       desktopSessions: async () =>
         new Set(
@@ -493,6 +507,7 @@ function claudeDesktopAdapters(
   const adapter = createClaudeDesktopAdapter({
     ...deps,
     archiveInApp: (target) => runClaudeHelperArchive(target, deps),
+    unarchiveInApp: (target) => runClaudeHelperUnarchive(target, deps),
   });
   return [withClaudeRemoteControl(adapter, deps)];
 }
@@ -1127,7 +1142,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       readBinding,
     }),
     createNeoSessionArchiveOperation({ ...deps, db: context.deps.db }),
-    createNeoSessionUnarchiveOperation(readBinding, context.deps.sessionManager),
+    createNeoSessionUnarchiveOperation({ ...deps, readBinding }),
     ...createWorkerOwnershipBackfillOperations(context.deps.db),
     createReadWorkOperation({
       readTurns,

@@ -269,6 +269,7 @@ describe('Claude Desktop mods driver wiring', () => {
         'status',
         'turns',
         'archive',
+        'unarchive',
       ]);
       expect(adapter.queue).toBeUndefined();
       expect(adapter.stop).toBeUndefined();

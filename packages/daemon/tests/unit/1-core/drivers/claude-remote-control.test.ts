@@ -16,6 +16,7 @@ import {
   findRcToggle,
   openRcToggle,
   runClaudeHelperArchive,
+  runClaudeHelperUnarchive,
   requireDisconnectedTarget,
   runClaudeDesktopWake,
   runClaudeRemoteControlRequest,
@@ -280,6 +281,46 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     });
     expect(result).toEqual({ ok: true, value: { archived: true } });
     expect(relayed()).toContain('Please archive the Claude Code session local_t1 (Fix the parser)');
+  });
+
+  test.each([
+    ['confirms a fresh open app record', false],
+    ['refuses an archived app record after the request', true],
+  ] as const)('asks neo-helper to unarchive and %s', async (_label, stillArchived) => {
+    const transcript = helperTranscript();
+    write(record('t1', { isArchived: true, archiveSetAtMs: 1 }));
+    let now = 0;
+    const base = deps();
+    const result = await runClaudeHelperUnarchive(target, {
+      ...base,
+      now: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+      spawn: (args, options) => {
+        const child = base.spawn(args, options);
+        if (args.includes('HyperNeo relay')) {
+          writeFileSync(
+            transcript,
+            JSON.stringify({
+              type: 'user',
+              uuid: 'unarchive-request',
+              content: `<cross-session-message>${args.at(-1)}</cross-session-message>`,
+            }) + '\n'
+          );
+          if (!stillArchived) write(record('t1', { isArchived: false, archiveSetAtMs: 1 }));
+        }
+        return child;
+      },
+    });
+    expect(result).toMatchObject(
+      stillArchived
+        ? { ok: false, reason: 'not_delivered' }
+        : { ok: true, value: { unarchived: true } }
+    );
+    expect(relayed()).toContain(
+      'Please unarchive the Claude Code session local_t1 (Fix the parser)'
+    );
   });
 
   test('asks neo-helper again only after ten minutes, and right away after a failed send', async () => {

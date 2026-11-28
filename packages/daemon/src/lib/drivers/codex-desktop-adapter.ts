@@ -65,6 +65,7 @@ import type {
   WorkStatus,
   WorkSummary,
   WorkArchived,
+  WorkUnarchived,
   WorkTurnFact,
   WorkWithdrawal,
 } from './types.ts';
@@ -1648,6 +1649,27 @@ const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
   deps: CodexDesktopAdapterDeps
 ) => Promise<Result<WorkArchived>>;
 
+async function restoreCodexThread(
+  detail: CodexThreadDetail,
+  deps: CodexDesktopAdapterDeps
+): Promise<Result<WorkUnarchived>> {
+  if (!detail.thread.archived) return { ok: true, value: { unarchived: false } };
+  const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
+  return withCodexAppServer({ appServer }, async (server) => {
+    await server.call('thread/unarchive', { threadId: detail.thread.id });
+    return { ok: true, value: { unarchived: true } };
+  });
+}
+
+const runCodexUnarchive = (superpipe({})('codex-unarchive-work') as PipelineAPI)
+  .input(['ref', 'deps'])
+  .pipe(requireCodexThread, ['ref', 'deps'], 'result:unarchive')
+  .pipe(restoreCodexThread, ['unarchive', 'deps'], 'unarchive')
+  .endAsync('unarchive') as (
+  ref: WorkRef,
+  deps: CodexDesktopAdapterDeps
+) => Promise<Result<WorkUnarchived>>;
+
 export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAdapter {
   const compactions = new Map<string, Promise<Result<{ compacted: boolean }>>>();
   const admit = deps.admitWork ?? (<T>(send: () => Promise<T>) => send());
@@ -1682,6 +1704,7 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       'stop',
       'compact',
       'archive',
+      'unarchive',
     ],
     find: async (query) =>
       runCodexFind(
@@ -1731,5 +1754,6 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       return at ? at + CODEX_CACHE_MS : null;
     },
     archive: (ref, admit) => runCodexArchive(ref, admit, deps),
+    unarchive: (ref) => runCodexUnarchive(ref, deps),
   };
 }

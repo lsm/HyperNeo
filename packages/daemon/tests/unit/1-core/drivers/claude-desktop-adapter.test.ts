@@ -130,6 +130,19 @@ describe('claude-desktop adapter against the app session records', () => {
   let clock = 0;
   let appArchives: string[] = [];
   let appArchiveRefusal: { ok: false; reason: 'not_delivered'; detail: string } | null = null;
+  let appUnarchives: string[] = [];
+  async function unarchiveLikeTheApp(target: { sessionId: string }) {
+    appUnarchives.push(target.sessionId);
+    const cache: ClaudeRecordCache = new Map();
+    await readClaudeDesktopRecords(dir, cache);
+    for (const [path, entry] of cache)
+      if (entry.records.some((record) => record.sessionId === target.sessionId))
+        writeFileSync(
+          path,
+          JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), isArchived: false })
+        );
+    return { ok: true as const, value: { unarchived: true } };
+  }
   async function archiveLikeTheApp(target: { sessionId: string }) {
     appArchives.push(target.sessionId);
     if (appArchiveRefusal) return appArchiveRefusal;
@@ -169,8 +182,10 @@ describe('claude-desktop adapter against the app session records', () => {
     clock = 0;
     appArchives = [];
     appArchiveRefusal = null;
+    appUnarchives = [];
     return createClaudeDesktopAdapter({
       archiveInApp: archiveLikeTheApp,
+      unarchiveInApp: unarchiveLikeTheApp,
       sendInbox,
       readInput,
       admitInbox: sendInbox
@@ -656,6 +671,22 @@ describe('claude-desktop adapter against the app session records', () => {
         .flatMap((group) => group.work)
         .map((work) => work.ref.id)
     ).not.toContain(ref.id);
+  });
+
+  test('unarchives through the app and leaves an open session alone', async () => {
+    const driver = adapter([]);
+    const ref = { adapter: driver.id, id: 'local_a1' };
+    expect(driver.capabilities).toContain('unarchive');
+    expect(await driver.unarchive!(ref)).toEqual({ ok: true, value: { unarchived: false } });
+    expect(appUnarchives).toEqual([]);
+    await driver.archive!(ref, () => null);
+    expect(await driver.unarchive!(ref)).toEqual({ ok: true, value: { unarchived: true } });
+    expect(appUnarchives).toEqual(['local_a1']);
+    expect(
+      (await driver.find({ includeClosed: false, limit: 20 }))
+        .flatMap((group) => group.work)
+        .map((work) => work.ref.id)
+    ).toContain(ref.id);
   });
 
   test.each(['clean', 'dirty', 'unpushed'])(

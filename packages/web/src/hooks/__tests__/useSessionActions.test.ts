@@ -39,6 +39,7 @@ const mockDeleteSession = vi.fn();
 const mockListSessions = vi.fn();
 const mockArchiveSession = vi.fn();
 const mockResetSessionQuery = vi.fn();
+const mockUnarchiveSession = vi.fn();
 
 vi.mock('../../lib/api-helpers', () => ({
   deleteSession: (sessionId: string, children?: string) => mockDeleteSession(sessionId, children),
@@ -46,6 +47,7 @@ vi.mock('../../lib/api-helpers', () => ({
   archiveSession: (sessionId: string, force: boolean, children?: string) =>
     mockArchiveSession(sessionId, force, children),
   resetSessionQuery: (sessionId: string) => mockResetSessionQuery(sessionId),
+  unarchiveSession: (sessionId: string) => mockUnarchiveSession(sessionId),
 }));
 
 const { mockCurrentSessionIdSignal, mockSessionsSignal } = vi.hoisted(() => ({
@@ -194,6 +196,62 @@ describe('useSessionActions', () => {
       });
 
       expect(mockToastError).toHaveBeenCalledWith('Failed to delete session');
+    });
+  });
+
+  describe('handleUnarchive', () => {
+    const render = () =>
+      renderHook(() =>
+        useSessionActions({
+          sessionId: 'session-1',
+          session: { ...defaultSession, status: 'archived' },
+          onDeleteModalClose: vi.fn(),
+          onStateReset: vi.fn(),
+        })
+      );
+
+    it('restores the chat and reports a fresh worktree base', async () => {
+      let finish: (value: unknown) => void = () => {};
+      mockUnarchiveSession.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      const { result } = render();
+      let pending: Promise<void>;
+      act(() => {
+        pending = result.current.handleUnarchive();
+      });
+      expect(result.current.unarchiving).toBe(true);
+      await act(async () => {
+        finish({ success: true, worktreeBaseBranch: 'dev' });
+        await pending;
+      });
+      expect(mockUnarchiveSession).toHaveBeenCalledWith('session-1');
+      expect(mockToastSuccess).toHaveBeenCalledWith(
+        'Chat unarchived with a fresh worktree from dev'
+      );
+      expect(result.current.unarchiving).toBe(false);
+    });
+
+    it('reports a plain restore', async () => {
+      mockUnarchiveSession.mockResolvedValue({ success: true });
+      const { result } = render();
+      await act(async () => {
+        await result.current.handleUnarchive();
+      });
+      expect(mockToastSuccess).toHaveBeenCalledWith('Chat unarchived');
+    });
+
+    it('shows the refusal or error and clears the busy state', async () => {
+      mockUnarchiveSession.mockResolvedValueOnce({ success: false, reason: 'Session not found' });
+      mockUnarchiveSession.mockRejectedValueOnce(new Error('offline'));
+      const { result } = render();
+      await act(async () => {
+        await result.current.handleUnarchive();
+      });
+      await act(async () => {
+        await result.current.handleUnarchive();
+      });
+      expect(mockToastError.mock.calls).toEqual([['Session not found'], ['offline']]);
+      expect(mockToastSuccess).not.toHaveBeenCalled();
+      expect(result.current.unarchiving).toBe(false);
     });
   });
 
