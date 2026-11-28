@@ -88,12 +88,19 @@ The Neo todo system implements it:
   `writeTodo`, the one write every path goes through (`updateTodo`,
   `commitState` and `recompute` used by the runner's sweep and by
   `neo.todo.remove`, claims, question effects and card rewrites), enqueues
-  a `neo-todo-settled` job `{todoId}` on the shared job queue, in the same
-  transaction as the write, whenever it moves a todo into a settled state.
-  The write and the job commit or roll back together. The goals handler
-  reads the todo through `state()` and wakes the owner. It does nothing
-  when the todo has no goal, is no longer settled, or already has a review
-  row, so a repeated job is harmless. Nothing polls.
+  a `neo-todo-settled` job `{todoId, finishedAt}` on the shared job queue,
+  in the same transaction as the write, whenever it moves a todo into a
+  settled state. The write and the job commit or roll back together.
+  `finishedAt` is the settlement's identity: every settle sets a new one.
+- The goals handler reads the todo through `state()`. It does nothing when
+  the todo has no goal, is no longer settled, already has a review row, or
+  has a `finished_at` other than the job's, so a late job for an earlier
+  settlement never wakes for a later one. Otherwise it queues the owner
+  wake under the existing submission receipt
+  (`JobQueueRepository.commitSubmissionReceipt`), keyed
+  `goal-work-settled:<todoId>:<finishedAt>`. The receipt and the queued
+  wake commit in one transaction, so a retried job finds the receipt and
+  sends nothing, even before the owner reviews. Nothing polls.
 
 A goal's work is the todos on its asks, found as `goal.facts` finds them today
 (`neo_todos.ask_id` → `neo_asks.goal_id`). Nothing copies that membership.
