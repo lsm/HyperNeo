@@ -16,11 +16,13 @@ impl LockedUse {
 }
 
 fn start(guardian: &Path, idle_seconds: u32, relock: fn()) -> std::io::Result<(LockedUse, Events)> {
+    let spawn = super::channel::spawn_lock();
     let mut child = Command::new(guardian)
         .arg(idle_seconds.to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
+    drop(spawn);
     let stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
     let (lines, watch) = mpsc::unbounded_channel();

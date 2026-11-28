@@ -39,10 +39,10 @@ test('tool list under the token budget', async () => {
   const tools = await fixture().proxy.list();
   const serialized = JSON.stringify(tools);
   expect(tools).toHaveLength(12);
-  expect(Buffer.byteLength(serialized)).toBe(6831);
+  expect(Buffer.byteLength(serialized)).toBe(7231);
   expect(Buffer.byteLength(serialized)).toBeLessThan(8000);
   expect(createHash('sha256').update(serialized).digest('hex')).toBe(
-    '3a9b08c627403baf6b9b04269677bf899fb25e9ee8e23f97e056316a5ebde6fb'
+    '7dd4a31569c2dc92ccdcb87ba0922c97960ed54bf37f366849b8507a060f227e'
   );
 });
 

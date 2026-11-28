@@ -56,6 +56,7 @@
         "action": { "type": "string" },
         "button": { "enum": ["left", "right", "middle"], "type": "string" },
         "delivery_mode": { "enum": ["background", "foreground"], "type": "string" },
+        "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
       "additionalProperties": false
@@ -73,6 +74,7 @@
         "x": { "type": "number" },
         "y": { "type": "number" },
         "delivery_mode": { "enum": ["background", "foreground"], "type": "string" },
+        "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
       "additionalProperties": false
@@ -90,6 +92,7 @@
         "x": { "type": "number" },
         "y": { "type": "number" },
         "delivery_mode": { "enum": ["background", "foreground"], "type": "string" },
+        "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
       "additionalProperties": false
@@ -109,6 +112,7 @@
         "to_y": { "type": "number" },
         "duration_ms": { "maximum": 10000, "minimum": 0, "type": "integer" },
         "delivery_mode": { "enum": ["background", "foreground"], "type": "string" },
+        "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
       "additionalProperties": false,
@@ -126,6 +130,7 @@
         "element_token": { "pattern": "^s[0-9a-f]{8}:[0-9]+$", "type": "string" },
         "text": { "type": "string" },
         "delivery_mode": { "enum": ["background", "foreground"], "type": "string" },
+        "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
       "additionalProperties": false,
@@ -144,6 +149,7 @@
         "key": { "type": "string" },
         "modifiers": { "items": { "type": "string" }, "type": "array" },
         "delivery_mode": { "enum": ["background", "foreground"], "type": "string" },
+        "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
       "additionalProperties": false,
@@ -160,6 +166,7 @@
         "window_id": { "type": "integer" },
         "element_token": { "pattern": "^s[0-9a-f]{8}:[0-9]+$", "type": "string" },
         "value": { "type": "string" },
+        "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
       "additionalProperties": false,
@@ -179,6 +186,7 @@
         "amount": { "maximum": 50, "minimum": 1, "type": "integer" },
         "by": { "enum": ["line", "page"], "type": "string" },
         "delivery_mode": { "enum": ["background", "foreground"], "type": "string" },
+        "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
       "additionalProperties": false,
