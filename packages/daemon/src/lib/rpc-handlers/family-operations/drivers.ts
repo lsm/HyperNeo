@@ -246,16 +246,9 @@ export async function createDriverSession(
     ? await resolveDriverModel(usableModels(await availableModels(), provider), model)
     : null;
   if (model && !selected) throw new ModelUnavailableError(`Model '${model}' is not available.`);
-  try {
-    return await create(
-      selected ? { model: selected.id, provider: selected.provider as Provider } : undefined
-    );
-  } catch (error) {
-    if (selected || !(error instanceof ModelUnavailableError)) throw error;
-    const newest = newestAvailableModel(await availableModels());
-    if (!newest) throw error;
-    return create({ model: newest.id, provider: newest.provider as Provider });
-  }
+  return create(
+    selected ? { model: selected.id, provider: selected.provider as Provider } : undefined
+  );
 }
 
 async function checkoutAt(gitRoot: string | null): Promise<GitCheckout | null> {

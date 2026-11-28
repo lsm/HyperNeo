@@ -741,22 +741,6 @@ describe('createDriverSession model', () => {
     expect(created[0].config).toEqual({ model: 'swe-2-high', provider: 'custom:other' });
   });
 
-  test('falls back to the newest available model when the default cannot run', async () => {
-    const { created, manager } = sessionManager(false, (params) => !!params.config);
-    const id = await createDriverSession(
-      manager as never,
-      '/notes',
-      'essay',
-      undefined,
-      async () => [model('gpt-5', '2026-01-01'), model('gpt-6', '2026-09-01')]
-    );
-    expect(id).toBe('new');
-    expect(created.map((params): unknown => params.config)).toEqual([
-      undefined,
-      { model: 'gpt-6', provider: 'gpt' },
-    ]);
-  });
-
   test('accepts the provider aliases and legacy names session creation resolves', async () => {
     const { created, manager } = sessionManager(false);
     const models = async () => [
