@@ -60,10 +60,11 @@ The Neo todo system implements it:
     activity or rescue, so it keeps its place.
   - Other holds and blocks are `waiting`.
   - `done` is `settled` with outcome `done`, and `removed` with `removed`.
-- `onSettled` fires from `store.updateTodo`, the one write every path uses
-  (`decideTodoState` results, the runner's settle `transition`, and
-  removals), whenever a write moves a todo into a settled state. It does not
-  poll.
+- `onSettled` fires from the repository's private `writeTodo`, the one
+  write every path goes through (`updateTodo`, `commitState` and `recompute`
+  used by the runner's sweep and by `neo.todo.remove`, claims, question
+  effects and card rewrites), whenever a write moves a todo into a settled
+  state. It does not poll.
 
 A goal's work is the todos on its asks, found as `goal.facts` finds them today
 (`neo_todos.ask_id` → `neo_asks.goal_id`). Nothing copies that membership.
@@ -79,7 +80,7 @@ still open. The goal is found through
 the todo (`work_id` → `neo_todos.ask_id` → `neo_asks.goal_id`), so the table
 does not store it. The settle time is the todo's `finished_at`. Today it is set for `done` and for todos removed when
 their ask closes, but not by `neo.todo.remove` or a failure settle. Now
-`store.updateTodo` sets it on any write that settles a todo, so every
+`writeTodo` sets it on any write that settles a todo, so every
 settled item has one, and no second timestamp is stored. A failed item stays a todo, so Neo can still
 continue or replace it. Whenever an item's outcome changes, its review row is
 deleted. If it moves back to `doing` (`neo.todo.continue`), `finished_at` is
@@ -100,8 +101,10 @@ those goals an ask is a separate change.
 
 ## 1. A wake leaves work behind
 
-New operation `goal.work.start {goalId, title, instruction, target?, hold?}`.
-It passes them to the port as the step. `hold` takes the same release
+New operation `goal.work.start {goalId, title, instruction, check, target?, hold?}`.
+It passes them to the port as the step. `check` is required, as in
+`neo.todo.add`. The port adds the todo with `after: []`, since a started
+item waits on no earlier step. `hold` takes the same release
 conditions as `neo.todo.hold` (`until`, `reviewAt` or `decision`), and the
 daemon applies them itself, so a goal owned by its own session, which cannot
 call the Neo-only `neo.todo.hold`, can still record a waiting step. `target` defaults to the goal's owner session.
