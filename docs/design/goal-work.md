@@ -43,8 +43,8 @@ not see. So `goal.facts` output does not change, and `lib/goals` stops
 importing `NeoPack`.
 
 Slices 1 to 3 use the port for goal work only. `SessionGoalSchedules` also
-uses `NeoAskTodoRepository` and Neo helpers for linking asks, review cards,
-transactions, in-flight review context and answered-question lines. Slice 4
+uses `NeoAskTodoRepository` and Neo helpers for checking and linking asks,
+review cards, transactions and in-flight review context. Slice 4
 moves those behind the same port, so `lib/goals` imports nothing from
 `lib/neo` or Neo storage:
 
@@ -55,8 +55,8 @@ moves those behind the same port, so `lib/goals` imports nothing from
   the write fails after a new owner session was released, that check
   returns the specific ask rejection if the ask changed, and rethrows
   otherwise.
-- `linkAsk(askId, goalId, owner)` replaces `linkAskGoal`. It runs
-  `askProblem` again and links in the caller's transaction, as today.
+- `linkAsk(askId, goalId, owner)` replaces `linkAskGoal` and links in the
+  caller's transaction, as today.
 - `openReviewCard(goal, card)` replaces `reviewAsk`, `openHumanCard` and
   `choiceCard`. Neo core picks or opens the goal's review ask, as today.
 - `reviewCard(questionId)` follows `replacedBy` to the live card, replacing
@@ -263,10 +263,8 @@ human on the goal's ask, through the existing review card path
    already settled, so old work does not open cards on deploy.
 4. The rest of `SessionGoalSchedules`' Neo use moves behind the port
    (`askProblem`, `linkAsk`, `openReviewCard`, `reviewCard`, `inFlight`,
-   `inTransaction`). `askProblem` covers all three ask checks in
-   `goal.session.create`: early, in the transaction, and in the catch path. The answered-question
-   lines already come through `lines` since slice 1. Behaviour and card
-   text stay the same.
+   `inTransaction`), as listed under Shape. Behaviour and card text stay the
+   same.
 
 ## Done when
 
