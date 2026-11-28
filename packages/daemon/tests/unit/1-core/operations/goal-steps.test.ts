@@ -45,7 +45,7 @@ describe('goal.step.report', () => {
   test('a working report shows the sink note on the open step', async () => {
     const { db, call, step } = setup();
     try {
-      step('a', 1);
+      await step('a', 1);
       const reported = await call('goal.step.report', {
         stepId: 'a',
         revision: 1,
@@ -65,7 +65,7 @@ describe('goal.step.report', () => {
   test('a step cannot settle without a handoff', async () => {
     const { db, call, step, steps } = setup();
     try {
-      step('a', 1);
+      await step('a', 1);
       const refused = await call('goal.step.report', {
         stepId: 'a',
         revision: 1,
@@ -75,7 +75,7 @@ describe('goal.step.report', () => {
       });
       expect(refused.accepted).toBe(false);
       expect(refused.reason).toStartWith('handoff_required');
-      expect(steps.get('a')?.status).toBe('open');
+      expect((await steps.get('a'))?.status).toBe('open');
     } finally {
       db.close();
     }
@@ -84,7 +84,7 @@ describe('goal.step.report', () => {
   test('a late report never moves a settled step back', async () => {
     const { db, call, step, steps } = setup();
     try {
-      step('a', 1);
+      await step('a', 1);
       await call('goal.step.report', {
         stepId: 'a',
         revision: 3,
@@ -100,7 +100,7 @@ describe('goal.step.report', () => {
         note: 'still working',
       });
       expect(late).toMatchObject({ accepted: true, applied: false });
-      expect(steps.get('a')).toMatchObject({
+      expect(await steps.get('a')).toMatchObject({
         status: 'settled',
         outcome: 'done',
         handoff: 'Sent the invoice; paid.',
@@ -113,7 +113,7 @@ describe('goal.step.report', () => {
   test('a newer report reopens a failed step, and a later settle records the new handoff', async () => {
     const { db, call, step, steps } = setup();
     try {
-      step('a', 1);
+      await step('a', 1);
       await call('goal.step.report', {
         stepId: 'a',
         revision: 1,
@@ -143,7 +143,7 @@ describe('goal.step.report', () => {
         outcome: 'done',
         handoff: 'Paid with the second card.',
       });
-      expect(steps.get('a')).toMatchObject({
+      expect(await steps.get('a')).toMatchObject({
         status: 'settled',
         outcome: 'done',
         handoff: 'Paid with the second card.',
@@ -174,7 +174,7 @@ describe('goal.step.brief', () => {
   test('a step reads the aim, the summary, itself and what settled since it was planned', async () => {
     const { db, call, step } = setup();
     try {
-      step('before', 1);
+      await step('before', 1);
       await call('goal.step.report', {
         stepId: 'before',
         revision: 1,
@@ -183,9 +183,9 @@ describe('goal.step.brief', () => {
         outcome: 'done',
         handoff: 'Old handoff from before the step.',
       });
-      step('mine', Date.now() + 1);
-      step('later', Date.now() + 2);
-      step('open', Date.now() + 3);
+      await step('mine', Date.now() + 1);
+      await step('later', Date.now() + 2);
+      await step('open', Date.now() + 3);
       await Bun.sleep(5);
       await call('goal.step.report', {
         stepId: 'later',

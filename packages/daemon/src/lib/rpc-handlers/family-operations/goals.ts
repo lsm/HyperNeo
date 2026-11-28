@@ -1,6 +1,8 @@
+import { GoalStepRepository } from '../../../storage/repositories/goal-step-repository.ts';
 import { McpAuditLogRepository } from '../../../storage/repositories/mcp-audit-log-repository.ts';
 import { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { SessionGoalRepository } from '../../../storage/repositories/session-goal-repository.ts';
+import { createGoalStepOperations } from '../../goals/goal-steps.ts';
 import { createSessionGoalOperations } from '../../goals/session-goal-operations.ts';
 import { SessionGoalSchedules } from '../../goals/session-goal-schedules.ts';
 import { goalParentProblem, startGoalSession } from '../../goals/goal-session-start.ts';
@@ -11,7 +13,8 @@ export function registerSessionGoalOperations(
   context: FamilyOperationContext
 ): OperationDefinition[] {
   const audit = new McpAuditLogRepository(context.deps.db.getDatabase());
-  const goals = new SessionGoalRepository(context.deps.db.getDatabase(), context.deps.reactiveDb);
+  const db = context.deps.db.getDatabase();
+  const goals = new SessionGoalRepository(db, context.deps.reactiveDb);
   const parentProblem = (sessionId: string) =>
     goalParentProblem(sessionId, {
       getSession: (id) => context.deps.db.getSession(id),
@@ -81,5 +84,5 @@ export function registerSessionGoalOperations(
         toolName,
         paramsSummary: JSON.stringify(summary),
       }),
-  });
+  }).concat(createGoalStepOperations({ goals, steps: new GoalStepRepository(db) }));
 }

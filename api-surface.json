@@ -19390,6 +19390,244 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "stepId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "stepId"
+        ],
+        "type": "object"
+      },
+      "name": "goal.step.brief",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "brief": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "brief"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "handoff": {
+            "description": "Required with outcome: what was done, the evidence, what changed, what was learned, what to do next.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "description": "Short status for the UI, e.g. \"waiting for the review\".",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "done",
+              "failed",
+              "dropped"
+            ],
+            "type": "string"
+          },
+          "revision": {
+            "description": "The sink’s own revision; a report at or below the stored one is ignored.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "stepId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "working": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stepId",
+          "revision",
+          "working",
+          "note"
+        ],
+        "type": "object"
+      },
+      "name": "goal.step.report",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "applied": {
+                "type": "boolean"
+              },
+              "step": {
+                "additionalProperties": false,
+                "properties": {
+                  "createdAt": {
+                    "type": "number"
+                  },
+                  "doneWhen": {
+                    "type": "string"
+                  },
+                  "goalId": {
+                    "type": "string"
+                  },
+                  "handoff": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "instruction": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "done",
+                          "failed",
+                          "dropped"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reportRevision": {
+                    "type": "number"
+                  },
+                  "roundId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "settledAt": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "sinkRef": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "open",
+                      "settled"
+                    ],
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "working": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "goalId",
+                  "roundId",
+                  "title",
+                  "doneWhen",
+                  "instruction",
+                  "sinkRef",
+                  "status",
+                  "working",
+                  "note",
+                  "outcome",
+                  "handoff",
+                  "reportRevision",
+                  "createdAt",
+                  "settledAt"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "accepted",
+              "applied",
+              "step"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "before": {
             "description": "Return tasks created before this timestamp",
             "maximum": 9007199254740991,
