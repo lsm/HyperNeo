@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-release=hyperneo-cua-driver-v0.55.0-1
-archive=hyperneo-cua-driver-0.55.0-1-darwin-universal
-archive_sha256=454bac022e61d39e6fc1bc7560b2f2af8f24e6675efb7ffcfdcfe12447bcde21
-driver_sha256=ea03d77126003144a6c4864633b09ab591414acb32cb2c1dd1e3d8c05c98f341
+release=hyperneo-cua-driver-v0.67.0-1
+archive=hyperneo-cua-driver-0.67.0-1-darwin-universal
+archive_sha256=f263011e993d604a0e81b2e33a50b79273570551c6aefacbefc6421418aa6c04
+driver_sha256=bd1cbb4a4ea30be4f6ae35ac7c697206227a6eae100e7a5a5699acc3cbc908ac
 
 verify_driver() {
     local driver="$1" digest
