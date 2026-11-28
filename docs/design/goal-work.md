@@ -184,9 +184,15 @@ Who picks the step up, and how, is the sink's business:
   ask's held steps, and a no settles them `failed`. `neo.todo.add` needs a
   target with an instruction, so the sink's settings hold a start target
   (adapter, place, model) that Neo sets when it creates the goal; every
-  step's todo is added with it. The daemon's todo queue then starts it like
-  any eligible todo (`todo-runner.ts`, where the pack's `workerTarget` may
-  pick another), so no Neo turn is needed. Neo's
+  step's todo is added with it. Every todo also needs a pack check, so each
+  step's todo carries a new core check, `core.goal_step {stepId,
+  doneWhen}`: its done-when sentence is the step's own `doneWhen`, and it is
+  met when the worker files its report, which becomes the step's handoff.
+  The queue starts only todos whose check pack has a `workerTarget`
+  (`todo-runner.ts`; today only the coding pack has one), so the core pack
+  gains a `workerTarget` that keeps the todo's start target. The daemon's
+  queue then starts the todo like any eligible one, so no Neo turn is
+  needed. Neo's
   `insertTodo` and `writeTodo`, which every todo path goes through, enqueue a
   report job with the full snapshot whenever the todo's working or settled
   status changes, keyed by a new `neo_todos.revision`. `doing` and queued
@@ -293,7 +299,8 @@ inside it. Writes and enqueues sit in the last stage, in one transaction.
   nothing from `lib/neo`.
 - `lib/neo/goal-sink.ts`: Neo's todo sink, its report job and the card
   handler.
-- Packs: nothing new.
+- Packs: nothing new. The core pack gains the `goal_step` check and a
+  `workerTarget` that keeps the given start target.
 
 ## Slices
 
