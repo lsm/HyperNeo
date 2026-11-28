@@ -54,7 +54,7 @@ echo "B's catalog identity, read from A: $(on a "$PA" work.adapters '{"daemon":"
 import json, sys
 print({a["id"]: a.get("identity") for a in json.load(sys.stdin)["reply"]["value"] if a["id"] in ("hyperneo", "claude-desktop")})')"
 start_on_b() {
-  on a "$PA" work.start "$(printf '{"adapter":"%s","place":{"machine":"%s","name":"project","folder":"%s","daemon":"b"},"title":"remote model","message":"hello","model":"%s","effort":"high"}' \
+  on a "$PA" work.start "$(printf '{"adapter":"%s","place":{"machine":"%s","name":"project","folder":"%s","daemon":"b"},"title":"remote model","message":"hello","provider":"anthropic","model":"%s","effort":"high"}' \
     "$1" "$(hostname)" "$RUN/b/home/project" "$MODEL")" | python3 -c '
 import json, sys
 r = json.load(sys.stdin)["reply"]

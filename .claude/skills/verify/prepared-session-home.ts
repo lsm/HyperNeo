@@ -72,13 +72,13 @@ try {
   await rpc('models.list', { forceRefresh: true }, true);
   const started = await rpc('work.start', {
     adapter: 'hyperneo', place: { machine: hostname(), folder: source, name: 'Synthetic source' },
-    title: 'Prepared project session', message: 'Synthetic placement only', model: 'synthetic',
+    title: 'Prepared project session', message: 'Synthetic placement only', provider: 'custom:synthetic', effort: 'high', model: 'synthetic',
     preparation: { pack: 'coding', parameters: { target: 'dev', prerequisiteCommits: [before] } },
   }) as Result<WorkStarted>;
   assert(started.ok, JSON.stringify(started));
   const unprepared = await rpc('work.start', {
     adapter: 'hyperneo', place: { machine: hostname(), folder: source, name: 'Synthetic source' },
-    title: 'Ordinary project session', message: 'Synthetic placement only', model: 'synthetic',
+    title: 'Ordinary project session', message: 'Synthetic placement only', provider: 'custom:synthetic', effort: 'high', model: 'synthetic',
   }) as Result<WorkStarted>;
   assert(unprepared.ok, JSON.stringify(unprepared));
   const listed = await rpc('session.list', {}, true) as { sessions: Session[] };
@@ -115,7 +115,7 @@ try {
   for (const folder of [source, source + '/']) {
     const next = await rpc('work.start', {
       adapter: 'hyperneo', place: { machine: hostname(), folder, name: 'Synthetic source' },
-      title: 'Path variant', message: 'Synthetic placement only', model: 'synthetic',
+      title: 'Path variant', message: 'Synthetic placement only', provider: 'custom:synthetic', effort: 'high', model: 'synthetic',
       preparation: { pack: 'coding', parameters: { target: 'dev' } },
     }) as Result<WorkStarted>;
     assert(next.ok, JSON.stringify(next));

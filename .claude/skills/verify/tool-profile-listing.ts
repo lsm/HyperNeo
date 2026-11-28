@@ -44,7 +44,7 @@ try {
     });
   const started = (await rpc('operation.invoke', {
     name: 'work.start',
-    input: { adapter: 'hyperneo', place: { machine: hostname(), folder, name: 'Synthetic' }, title: 'Synthetic worker', message: 'Synthetic task only' },
+    input: { adapter: 'hyperneo', place: { machine: hostname(), folder, name: 'Synthetic' }, title: 'Synthetic worker', provider: 'anthropic', model: 'claude-haiku-5-5', effort: 'medium', message: 'Synthetic task only' },
   })) as Result<WorkStarted>;
   assert(started.ok, JSON.stringify(started));
   const manual = (await rpc('session.create', { workspacePath: folder, title: 'Synthetic manual' })) as { sessionId: string };

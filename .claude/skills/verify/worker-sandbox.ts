@@ -104,6 +104,7 @@ try {
     adapter: 'claude-desktop',
     place: { machine: hostname(), folder: source, name: 'Synthetic source' },
     title: 'Synthetic prepared clone', message: 'Synthetic task only',
+    model: 'claude-opus-5-5', effort: 'medium',
     preparation: { pack: 'coding', parameters: { target: 'dev', prerequisiteCommits: [before] } },
   };
   await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'always' } });

@@ -17,7 +17,7 @@ trap '"$HERE/stop.sh" "$RUN"' EXIT
 "$HERE/launch.sh" "$PORT" "$RUN"
 NODE_PATH="${PLAYWRIGHT_NODE_PATH:-/opt/homebrew/lib/node_modules/@playwright/cli/node_modules}" \
   node "$HERE/neo-worker-permission-view.mjs" "$PORT" "$RUN"
-VERIFY_PORT="$PORT" bun "$HERE/rpc.ts" work.start "$(printf '{"adapter":"claude-desktop","place":{"machine":"%s","folder":"%s","name":"Synthetic project"},"title":"P08 synthetic worker","message":"Synthetic task"}' "$(hostname)" "$RUN/workspace")" \
+VERIFY_PORT="$PORT" bun "$HERE/rpc.ts" work.start "$(printf '{"adapter":"claude-desktop","place":{"machine":"%s","folder":"%s","name":"Synthetic project"},"title":"P08 synthetic worker","model":"claude-opus-5-5","effort":"medium","message":"Synthetic task"}' "$(hostname)" "$RUN/workspace")" \
   > "$RUN/evidence/work-start.json" || true
 grep '"kind":"prepare"' "$RUN/evidence/native-events.jsonl" | tee "$RUN/evidence/prepare-args.jsonl"
 grep '"P08 synthetic worker"' "$RUN/evidence/prepare-args.jsonl" | grep -q '"--permission-mode","acceptEdits"'

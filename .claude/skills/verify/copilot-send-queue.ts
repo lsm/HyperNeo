@@ -50,7 +50,7 @@ function rpc(name: string, input: unknown): Promise<unknown> {
   });
 }
 const start = async (message: string) => {
-  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-model', message }) as Result<WorkStarted>;
+  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-effort-model', effort: 'medium', message }) as Result<WorkStarted>;
   assert(reply.ok, JSON.stringify(reply)); return reply.value;
 };
 const status = async (work: WorkStarted) => {

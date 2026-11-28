@@ -9,6 +9,7 @@ import {
   WorkStatusInputSchema,
   WorkStatusResultSchema,
   createWorkVerbOperations,
+  type WorkVerbDeps,
 } from '../../../../src/lib/drivers/work-operations';
 import type { WorkAdapter, WorkSummary, WorkDetail } from '../../../../src/lib/drivers/types';
 import {
@@ -61,6 +62,12 @@ const desktop: WorkAdapter = {
   send: async () => ({ ok: true, value: { delivered: false } }),
 };
 
+const codexCatalogEntry = {
+  id: 'codex-desktop',
+  capabilities: ['start'],
+  identity: { fixedProvider: 'openai', configurable: true },
+};
+
 type Invoke = (
   daemonId: string,
   name: string,
@@ -73,7 +80,8 @@ async function call(
   input: unknown,
   invoke: Invoke = async () => ({}),
   caller: OperationCaller = { source: 'rpc' },
-  adapters: readonly WorkAdapter[] = [hyperneo, desktop]
+  adapters: readonly WorkAdapter[] = [hyperneo, desktop],
+  extra?: Pick<WorkVerbDeps, 'preparePlanCheck'>
 ) {
   const registry = createOperationRegistry(
     createWorkVerbOperations({
@@ -83,6 +91,7 @@ async function call(
       isOpenTodo: (todoId) => todoId === 'open-todo',
       acceptedTodo: (todoId) => todoId === 'open-todo',
       noticeReply: () => true,
+      ...extra,
     })
   );
   const outcome = await invokeOperation(registry, name, input, caller);
@@ -713,8 +722,18 @@ describe('work verb operations', () => {
             title: 't',
             message: 'm',
             preparation: { pack: 'coding', parameters: { target: 'dev' } },
+            provider: 'kimi',
+            model: 'kimi-for-coding',
+            effort: 'high',
           },
-          async () => {
+          async (_daemon, name) => {
+            if (name === 'work.adapters')
+              return {
+                ok: true,
+                value: [
+                  { id: 'hyperneo', capabilities: ['start'], identity: { configurable: true } },
+                ],
+              };
             forwards++;
             return { ok: true, value: summary('hyperneo', 's1') };
           },
@@ -812,6 +831,29 @@ describe('work verb operations', () => {
     expect(forwarded).toBe(0);
   });
 
+  test.each([{ source: 'rpc' } as const, { source: 'internal', role: 'neo' } as const])(
+    'refuses a bare remote start without forwarding when that daemon advertises no identity facts (%o)',
+    async (caller) => {
+      const names: string[] = [];
+      const remote: Invoke = async (_daemon, name) => {
+        names.push(name);
+        return name === 'work.adapters'
+          ? { ok: true, value: [{ id: 'hyperneo', capabilities: ['start'] }] }
+          : { ok: true, value: summary('hyperneo', 'remote') };
+      };
+      expect(
+        await call(
+          'work.start',
+          { adapter: 'hyperneo', place: { ...place, daemon: 'laptop' }, title: 't', message: 'm' },
+          remote,
+          caller,
+          []
+        )
+      ).toMatchObject({ ok: false, reason: 'unsupported_model' });
+      expect(names).toEqual(['work.adapters']);
+    }
+  );
+
   test.each([undefined, 'medium'])(
     'refuses an unverified remote model with effort %s before forwarding',
     async (effort) => {
@@ -852,12 +894,12 @@ describe('work verb operations', () => {
   );
 
   test.each([
-    [{ configurable: true }, true],
-    [{ fixedProvider: 'anthropic', configurable: false }, true],
-    [undefined, false],
+    [{ configurable: true }, { provider: 'kimi' }, true],
+    [{ fixedProvider: 'anthropic', configurable: false }, {}, true],
+    [undefined, { provider: 'kimi' }, false],
   ])(
     'forwards a remote model and effort only when that daemon advertises the adapter identity (%o)',
-    async (identity, forwards) => {
+    async (identity, provider, forwards) => {
       const forwarded: { name: string; input: unknown }[] = [];
       const remote: Invoke = async (_daemon, name, input) => {
         forwarded.push({ name, input });
@@ -880,6 +922,7 @@ describe('work verb operations', () => {
           place: { ...place, daemon: 'laptop' },
           title: 't',
           message: 'm',
+          ...provider,
           model: 'kimi-for-coding',
           effort: 'high',
         },
@@ -903,11 +946,22 @@ describe('work verb operations', () => {
     }
   );
 
-  test.each([
-    [{}, false],
-    [{ model: 'kimi-for-coding', effort: 'high' }, false],
-    [{ provider: 'kimi', model: 'kimi-for-coding', effort: 'high' }, true],
-  ])('requires the full identity on a Neo remote start (%o)', async (identity, forwards) => {
+  test.each(
+    [
+      { source: 'internal', role: 'neo' } as const,
+      { source: 'rpc' } as const,
+      { source: 'internal', role: 'neo', checkPlan: true } as const,
+    ].flatMap((caller) =>
+      (
+        [
+          [{}, false],
+          [{ model: 'kimi-for-coding', effort: 'high' }, false],
+          [{ provider: 'kimi', model: 'kimi-for-coding', effort: 'high' }, true],
+        ] as [Record<string, string>, boolean][]
+      ).map(([identity, forwards]) => [caller, identity, forwards] as const)
+    )
+  )('requires the full identity on a remote start by %o (%o)', async (from, identity, forwards) => {
+    const { checkPlan, ...caller } = { checkPlan: false, ...from };
     const names: string[] = [];
     const remote: Invoke = async (_daemon, name) => {
       names.push(name);
@@ -926,10 +980,12 @@ describe('work verb operations', () => {
         title: 't',
         message: 'm',
         ...identity,
+        ...(checkPlan ? { checkPlan, todoId: 'plan' } : {}),
       },
       remote,
-      { source: 'internal', role: 'neo' },
-      []
+      caller,
+      [],
+      checkPlan ? { preparePlanCheck: async (input) => ({ value: input }) } : undefined
     );
     if (forwards) {
       expect(result).toMatchObject({ ok: true, value: { ref: { daemon: 'laptop' } } });
@@ -1255,29 +1311,51 @@ describe('work verb operations', () => {
 
   test('starts work on the daemon that owns the place', async () => {
     const calls: unknown[] = [];
+    const identity = { model: 'gpt-6.1-sol', effort: 'high' };
     await call(
       'work.start',
-      { adapter: 'codex-desktop', place: { ...place, daemon: 'laptop' }, title: 't', message: 'm' },
+      {
+        adapter: 'codex-desktop',
+        place: { ...place, daemon: 'laptop' },
+        title: 't',
+        message: 'm',
+        ...identity,
+      },
       async (daemonId, name, input) => {
         calls.push({ daemonId, name, input });
-        return { ok: true, value: summary('codex-desktop', 't2') };
+        return name === 'work.adapters'
+          ? { ok: true, value: [codexCatalogEntry] }
+          : { ok: true, value: summary('codex-desktop', 't2') };
       }
     );
-    expect(calls).toEqual([
-      {
-        daemonId: 'laptop',
-        name: 'work.start',
-        input: { adapter: 'codex-desktop', place, title: 't', message: 'm', from: 'chat' },
+    expect(calls.at(-1)).toEqual({
+      daemonId: 'laptop',
+      name: 'work.start',
+      input: {
+        adapter: 'codex-desktop',
+        place,
+        title: 't',
+        message: 'm',
+        ...identity,
+        from: 'chat',
       },
-    ]);
+    });
   });
 
   test('gives a remote start time to create its session and warns it may have started', async () => {
     const timeouts: unknown[] = [];
     const result = await call(
       'work.start',
-      { adapter: 'hyperneo', place: { ...place, daemon: 'laptop' }, title: 't', message: 'm' },
-      async (_daemonId, _name, _input, options) => {
+      {
+        adapter: 'codex-desktop',
+        place: { ...place, daemon: 'laptop' },
+        title: 't',
+        message: 'm',
+        model: 'gpt-6.1-sol',
+        effort: 'high',
+      },
+      async (_daemonId, name, _input, options) => {
+        if (name === 'work.adapters') return { ok: true, value: [codexCatalogEntry] };
         timeouts.push(options);
         throw new Error('Request timeout');
       }

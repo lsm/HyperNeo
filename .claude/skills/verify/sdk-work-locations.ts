@@ -62,7 +62,7 @@ try {
   assert(chosen);
   const space: Space = { id: 'fixture-space', slug: 'fixture', name: 'Fixture', description: '', workspacePath: join(run, 'workspace'), sessionIds: [], status: 'active', createdAt: 1, updatedAt: 1 };
   const message = buildCustomAgentTaskMessage({ task: makeSessionKindTask({ description: marker }), space, workspacePath: join(run, 'workspace') });
-  const started = await hub.request<Result<WorkStarted>>('operation.invoke', { name: 'work.start', input: { adapter: 'hyperneo', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Fixture' }, title: 'Fixture dev 1', model: chosen.id, message } });
+  const started = await hub.request<Result<WorkStarted>>('operation.invoke', { name: 'work.start', input: { adapter: 'hyperneo', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Fixture' }, title: 'Fixture dev 1', provider: chosen.provider, model: chosen.id, effort: 'medium', message } });
   assert(started.ok, JSON.stringify(started));
   const deadline = Date.now() + 120000;
   while (Date.now() < deadline) {
