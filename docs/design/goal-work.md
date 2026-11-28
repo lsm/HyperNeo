@@ -57,30 +57,34 @@ The Neo todo system implements it:
 - `onSettled` fires from the existing todo state writer (`decideTodoState`
   results and removals). It does not poll.
 
-A failed item stays a todo, so Neo can still continue or replace it. If it
-moves back to `doing` (`neo.todo.continue`), its row is reopened: `settled_at`,
-`outcome` and `reviewed_at` are cleared.
-
-A new table records which todos belong to which goal:
+A goal's work is the todos on its asks, found as `goal.facts` finds them today
+(`neo_todos.ask_id` → `neo_asks.goal_id`). Nothing copies that membership.
+The only new record is the outcome, written when an item settles:
 
 ```sql
-goal_work(goal_id, work_id, step, started_at, settled_at, outcome, reviewed_at)
+goal_work_outcomes(work_id PRIMARY KEY, goal_id, outcome, settled_at, reviewed_at)
 ```
 
-Every todo on a goal's ask gets a row, whatever added it. `neo.todo.add` on a
-goal ask writes the row in the same transaction. Slice 1 backfills rows for
-the existing todos of goal asks. So the table matches what `goal.facts` scans
-today, and `goal.facts` reads it instead of scanning. The new operations are
-listed in `neo-discovery.ts` with the other goal operations.
+A failed item stays a todo, so Neo can still continue or replace it. If it
+moves back to `doing` (`neo.todo.continue`), its outcome row is deleted, and
+it counts as open again. The new operations are listed in `neo-discovery.ts`
+with the other goal operations.
+
+**Scope.** All of this applies to goals that have an ask, which is how Neo
+creates goals (`goal.session.create {askId}` in Neo's root prompt). A goal
+without an ask keeps today's behaviour: `goal.work.start` is refused with
+`goal_no_ask`, and the journal refusal below does not apply. Giving those
+goals an ask is a separate change.
 
 ## 1. A wake leaves work behind
 
 New operation `goal.work.start {goalId, step, instruction, target?}`. It calls
-the port and records a `goal_work` row. `target` defaults to the goal's owner
-session.
+the port. `target` defaults to the goal's owner session.
 
-A work-run `goal.journal.append` (its `runId` starts with `schedule:`) is
-refused when the goal has next steps and no open `goal_work` row. The refusal
+Any `goal.journal.append` that is not a review is refused when the goal has
+next steps and no open work item. A review has a `runId` starting with
+`goal-review:`. Every other append counts, including one with no `runId`, so
+leaving out the `runId` does not get around the rule. The refusal
 is `goal_idle: start a next step with goal.work.start`. A step that cannot
 advance becomes a work item held with a release condition, using the hold
 rules from `work-waits.md` (`until`, `reviewAt` or `decision`). "Waiting on X"
@@ -101,8 +105,8 @@ review decides whether to retry, replace or remove it.
 
 ## 3. Every outcome is reviewed
 
-When the port reports an item settled, the daemon sets `settled_at` and
-`outcome` and wakes the owner at once. It does not wait for the next schedule.
+When the port reports an item settled, the daemon writes its
+`goal_work_outcomes` row and wakes the owner at once. It does not wait for the next schedule.
 The wake carries the item and its report.
 
 The owner resolves it with `goal.work.review {goalId, workId, summary?,
@@ -121,9 +125,8 @@ human on the goal's ask, through the existing review card path
 
 ## Slices
 
-1. The port, the `goal_work` table with its backfill and the row written by
-   `neo.todo.add`, the Neo implementation, and `goal.facts` reading it. Facts
-   stay the same, because the table holds the same todos the scan finds.
+1. The port, its Neo implementation, and `goal.facts` reading todos through
+   it. Facts stay the same.
 2. `goal.work.start`, the one-running rule and the cap, the journal refusal,
    and one line in each goal wake prompt.
 3. Settled outcomes, the immediate owner wake, `goal.work.review`, and the
