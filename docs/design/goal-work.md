@@ -43,7 +43,8 @@ session is kept open between rounds.
 
 `neo_goals` keeps the aim (title, description, done-test, metrics), the
 summary and the status, and gains `planner` (provider, model, effort for
-round sessions), `sink` and `revision`. Three tables are new:
+round sessions) and `sink`. Its existing `revision`, bumped on every
+update, is the revision rounds observe. Four tables are new:
 
 ```sql
 goal_rounds(id, goal_id, number, session_id, started_at, ended_at,
@@ -134,7 +135,10 @@ talks to it through one contract:
 ```ts
 interface GoalSink {
   id: string;
-  submit(step: GoalStepSubmit): { ref: string } | { reason: string };
+  submit(step: GoalStepSubmit):
+    | { ref: string }      // taken
+    | { held: string }     // not yet: the sink will submit or refuse later
+    | { reason: string };  // refused
 }
 // the sink reports back with:
 // goal.step.report {stepId, revision, working, note, outcome?, handoff?}
@@ -145,7 +149,10 @@ job in one transaction, and the open-step count is checked inside that
 transaction, so two rounds cannot open a fourth step. The job calls
 `submit` idempotently by step id; the sink stores the step id with its own
 record and returns the same ref on a retry. A refusal settles the step
-`failed` with the reason as its handoff. Reports carry the sink's own
+`failed` with the reason as its handoff. A hold leaves the step open and not
+working, with the hold as its note, so the next round can `wait` on it; the
+sink owns the hold's exit and later re-runs the submit or reports the step
+settled. Reports carry the sink's own
 revision and the full status at that revision; a report at or below the
 stored revision is ignored, so a late or repeated report never moves a step
 back. A newer report always sets the step's status, even on a settled step:
@@ -159,7 +166,10 @@ Who picks the step up, and how, is the sink's business:
 - **Neo's todo sink.** When Neo creates a goal it opens the goal's ask, as
   today. Each step becomes one todo on that ask (`after: []`), whose
   instruction is the step plus the step preamble, through `neo.todo.add`,
-  so the ask's approval and the pack checks apply (`requireAcceptedAsk`). It
+  so the ask's approval and the pack checks apply (`requireAcceptedAsk`).
+  While the ask's proposal is unanswered, submit holds the step; when the
+  human answers yes, Neo's answer path re-runs the submit jobs of that
+  ask's held steps, and a no settles them `failed`. It
   is added without a worker; Neo assigns one as it does for any todo. Neo's
   `insertTodo` and `writeTodo`, which every todo path goes through, enqueue a
   report job with the full snapshot whenever the todo's working or settled
@@ -223,6 +233,12 @@ no longer fits, settle it `failed` with why. End with a handoff.
   `goal_questions` row instead ("this goal has no open ask for its steps:
   approve a new one or stop the goal"), so it waits in `human` rather than
   sending steps that would be refused.
+- The goal journal. Rounds and steps replace it: `goal.journal.append`,
+  `goal.facts`, `works_note`, `works_note_through`, `facts_lines`,
+  and `next_steps` stop being written, and the operations go.
+  `goal_journal` rows stay as read-only history; migration folds each
+  goal's journal and works note into its first summary, so nothing is
+  recorded twice afterwards.
 - "Nothing moved; waiting on X" in both prompts. `goals/round.md` above
   replaces the work parts of `session-cycle.md` and `goal-cycle.md`; Neo's
   mandate-change rules stay.
@@ -267,8 +283,8 @@ inside it. Writes and enqueues sit in the last stage, in one transaction.
    its four actions, the brief, and `goals/round.md`.
 3. `human`: `goal-needs-human`, Neo's card handler and `goal.answer`; the
    Goals UI shows each goal's place, rounds and steps.
-4. The migration of existing goals; the hourly and daily schedules and
-   `SessionGoalSchedules`' Neo reads removed.
+4. The migration of existing goals; the hourly and daily schedules,
+   `SessionGoalSchedules`' Neo reads and the journal writers removed.
 
 ## Done when
 
