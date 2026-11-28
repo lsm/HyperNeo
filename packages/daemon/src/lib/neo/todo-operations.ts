@@ -357,7 +357,6 @@ type EditPlan = Omit<z.infer<typeof Edit>, 'hold'> & {
   hold?: string | null;
   until?: NeoTodoCheck;
   reviewAt?: number;
-  standing?: boolean;
   heldBy?: NeoTodoHolder;
   holdResult?: { heldAt: number; failure?: { url: string; reason: string } };
 };
@@ -371,10 +370,6 @@ const Hold = z.object({
     .number()
     .optional()
     .describe('Time in epoch milliseconds when a time wait ends and the todo resumes.'),
-  standing: z
-    .boolean()
-    .optional()
-    .describe('Human only: an open session that idles until their next instruction.'),
 });
 
 export function neoTodoHolder(caller: OperationCaller): NeoTodoHolder {
@@ -389,7 +384,6 @@ export type WriteNeoTodoHold = (
     reason: string | null;
     until?: NeoTodoCheck;
     reviewAt?: number;
-    standing?: boolean;
   },
   caller: OperationCaller
 ) => Promise<TodoReceipt | Rejection>;
@@ -537,11 +531,11 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
                 heldAt,
                 ...(input.heldBy ? { by: input.heldBy } : {}),
                 ...(input.until ? { until: input.until } : {}),
-                ...(input.standing
-                  ? { standing: true as const }
-                  : {
+                ...(input.reviewAt || input.until || input.heldBy !== 'human'
+                  ? {
                       reviewAt: input.reviewAt ?? heldAt + (input.until ? 7 : 1) * 24 * 3_600_000,
-                    }),
+                    }
+                  : {}),
               },
               blockedReason: input.hold,
               nextAction: 'Release it when ready.',
@@ -903,21 +897,15 @@ export function createNeoTodoOperations(
     .input(['input', 'caller'])
     .pipe(
       async (input: z.infer<typeof Hold>, caller: OperationCaller) => {
-        const fields = [input.until, input.reviewAt, input.standing || undefined].filter(
-          (field) => field !== undefined
-        ).length;
-        if (fields && (input.decision === true || input.reason === null))
-          return fail(
-            'invalid_hold: only a non-decision hold accepts until, reviewAt and standing.'
-          );
-        if (input.standing && fields > 1)
-          return fail('invalid_hold: a standing hold takes no until or reviewAt.');
-        const agent = neoTodoHolder(caller) === 'agent';
-        if (input.standing && agent)
-          return fail(
-            'standing_needs_human: only the human can keep a todo on a standing hold; ask them with decision true.'
-          );
-        if (input.reason !== null && input.decision !== true && !fields && agent)
+        const hasFields = input.until !== undefined || input.reviewAt !== undefined;
+        if (hasFields && (input.decision === true || input.reason === null))
+          return fail('invalid_hold: only a non-decision hold accepts until and reviewAt.');
+        if (
+          input.reason !== null &&
+          input.decision !== true &&
+          !hasFields &&
+          neoTodoHolder(caller) === 'agent'
+        )
           return fail(
             'hold_needs_release: say what releases this hold. Pass until for a PR condition, reviewAt for a time wait (the todo resumes then), or decision true to ask the human. To wait for another todo, use after on neo.todo.edit instead of a hold.'
           );
@@ -970,7 +958,6 @@ export function createNeoTodoOperations(
                     hold: plan.request.reason,
                     until: plan.request.until,
                     reviewAt: plan.request.reviewAt,
-                    standing: plan.request.standing,
                     heldBy: neoTodoHolder(caller),
                   },
                   caller
