@@ -69,7 +69,12 @@ try {
     { recorded: voice.recorded?.provider, live: voice.live?.provider, speech: voice.speech?.provider },
     { recorded: 'openai', live: 'openai-realtime', speech: 'openai' }
   );
-  for (const key of Object.keys(before) as (keyof typeof before)[]) assert.deepEqual(voice[key], before[key]);
+  const { endpoint: _endpoint, model: _model, ...kept } = before;
+  for (const key of Object.keys(kept) as (keyof typeof kept)[]) assert.deepEqual(voice[key], kept[key]);
+  assert.deepEqual(
+    [voice.endpoint, voice.model, voice.streamEndpoint, voice.streamProtocol],
+    [voice.recorded?.endpoint, voice.recorded?.model, voice.live?.endpoint, voice.live?.provider]
+  );
   assert.equal((await credentials.getCredentials('voice-transcription:api.openai.com'))?.apiKey, hostKey);
   assert.equal(published.length, 1);
   assert.equal(JSON.stringify(published).includes(hostKey), false);

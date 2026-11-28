@@ -189,10 +189,15 @@ class VoicePresetWriter extends SettingsRepository {
     const written = this.globalSettingsWrittenSecond();
     if (written !== null && written >= Math.floor(row.setAt / 1000))
       return { reason: 'settings_changed_since_answer' as const };
-    const base = voice ?? { enabled: false, endpoint: '', model: '' };
-    return {
-      value: { provider, settings: this.updateGlobalSettings({ voice: { ...base, ...parts } }) },
+    const next = {
+      ...(voice ?? { enabled: false }),
+      ...parts,
+      endpoint: parts.recorded.endpoint,
+      model: parts.recorded.model,
+      streamEndpoint: parts.live.endpoint,
+      streamProtocol: parts.live.provider,
     };
+    return { value: { provider, settings: this.updateGlobalSettings({ voice: next }) } };
   }
 }
 
