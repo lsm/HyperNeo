@@ -51,6 +51,7 @@ try {
   const unsandboxed = await rpc('work.start', {
     adapter: 'claude-desktop', place: { machine: hostname(), folder: existingFolder, name: 'Synthetic source' },
     title: 'Synthetic unsandboxed worker', message: 'Synthetic task only', inPlace: true,
+    model: 'claude-opus-5-5', effort: 'medium',
   }) as Result<WorkStarted>;
   assert(unsandboxed.ok, JSON.stringify(unsandboxed));
   const unsandboxedSettings = JSON.parse(readFileSync(sourceSettingsPath, 'utf8'));

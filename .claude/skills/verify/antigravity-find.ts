@@ -312,6 +312,8 @@ try {
       adapter,
       place: { machine: hostname(), folder: workspaceRoot, name: 'Fixture workspace' },
       title: 'Steering fixture',
+      model: 'model-default',
+      effort: 'high',
       message: 'Reply with a greeting.',
     });
     assert(started.ok, JSON.stringify(started));
@@ -361,6 +363,8 @@ try {
       adapter,
       place: { machine: hostname(), folder: workspaceRoot, name: 'Fixture workspace' },
       title: 'Fixture work',
+      model: 'model-default',
+      effort: 'high',
       message: 'Reply with a greeting.',
     };
     const rpc = <T>(name: string, input: object) => {
@@ -375,7 +379,7 @@ try {
     }
     if (healthyStart && !configFixture) {
       const refused = await rpc<Result<WorkStarted>>('work.start', { ...input, model: 'unsupported' });
-      assert(!refused.ok && refused.notSent && refused.reason === 'unsupported_model');
+      assert(!refused.ok && refused.notSent && refused.reason === 'unsupported_model', JSON.stringify(refused));
       if (existsSync(journal)) {
         assert(!readFileSync(journal, 'utf8').includes('"session/prompt"'));
         writeFileSync(journal, '');

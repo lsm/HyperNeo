@@ -51,7 +51,7 @@ function rpc(name: string, input: unknown): Promise<unknown> {
   });
 }
 const start = async (message: string) => {
-  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-model', message }) as Result<WorkStarted>;
+  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-effort-model', effort: 'medium', message }) as Result<WorkStarted>;
   assert(reply.ok, JSON.stringify(reply)); return reply.value;
 };
 const status = async (work: WorkStarted) => {
@@ -113,7 +113,7 @@ try {
   if (mode === 'file' || mode === 'all') {
     const folder = join(run, 'not-a-folder');
     writeFileSync(folder, 'file');
-    const refused = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder, name: 'Synthetic file' }, title: 'Invalid execution folder', model: 'synthetic-model', message: 'never delivered' }) as { ok: boolean; reason: string };
+    const refused = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder, name: 'Synthetic file' }, title: 'Invalid execution folder', model: 'synthetic-effort-model', effort: 'medium', message: 'never delivered' }) as { ok: boolean; reason: string };
     assert.equal(refused.ok, false); assert.equal(refused.reason, 'invalid_place');
     assert(!existsSync(join(run, 'not-a-folder/calls.jsonl')), 'folder admission must precede runtime spawn');
   }
@@ -176,13 +176,13 @@ try {
   assert.equal((await status(stopped)).status, 'stopped');
   assert.equal((await rpc('work.stop', { ref: { adapter: 'copilot-cli', id: crypto.randomUUID() } }) as { reason: string }).reason, 'not_found');
   installFixture('--logged-out');
-  const loggedOut = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'No login', model: 'synthetic-model', message: 'never delivered' }) as { ok: boolean; detail: string };
+  const loggedOut = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'No login', model: 'synthetic-effort-model', effort: 'medium', message: 'never delivered' }) as { ok: boolean; detail: string };
   assert.equal(loggedOut.ok, false); assert.match(loggedOut.detail, /copilot login/);
   installFixture('--no-models');
-  assert.equal((await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'No catalog', model: 'synthetic-model', message: 'never delivered' }) as { ok: boolean }).ok, false);
+  assert.equal((await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'No catalog', model: 'synthetic-effort-model', effort: 'medium', message: 'never delivered' }) as { ok: boolean }).ok, false);
   if (mode === 'model' || mode === 'all') {
     installFixture();
-    const refused = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'Unknown model', model: 'unknown-model', message: 'never delivered' }) as { ok: boolean; reason: string };
+    const refused = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'Unknown model', model: 'unknown-model', effort: 'medium', message: 'never delivered' }) as { ok: boolean; reason: string };
     assert.equal(refused.ok, false); assert.equal(refused.reason, 'unsupported_model');
     const calls = readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
     const pid = calls.at(-1).pid;
@@ -205,7 +205,7 @@ try {
     assert.equal(calls.filter(call => call.method === 'session.abort').length, 2, 'only active work may receive abort');
   }
   installFixture('--crash-on-ping');
-  const disconnected = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'Synthetic lost owner', model: 'synthetic-model', message: 'hold' }) as { ok: boolean; reason: string; detail: string };
+  const disconnected = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'Synthetic lost owner', model: 'synthetic-effort-model', effort: 'medium', message: 'hold' }) as { ok: boolean; reason: string; detail: string };
   assert.equal(disconnected.ok, false, 'a disconnected snapshot cannot return queued success');
   assert.equal(disconnected.reason, 'unreachable'); assert.match(disconnected.detail, /copilot-cli:[0-9a-f-]{36}/);
   installFixture();

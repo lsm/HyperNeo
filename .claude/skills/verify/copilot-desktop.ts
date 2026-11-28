@@ -120,7 +120,7 @@ try {
     mkdirSync(folder);
     const messageCount = peer.messages.length;
     const forced = await rpc<Result<WorkStarted>>('work.start', {
-      adapter, copilotClient: 'cli', title: 'Explicit CLI', model: 'synthetic-model', message: 'settled',
+      adapter, copilotClient: 'cli', title: 'Explicit CLI', model: 'synthetic-effort-model', effort: 'medium', message: 'settled',
       place: { machine: hostname(), folder, name: 'Fixture' },
     });
     assert.equal(peer.messages.length, messageCount);
@@ -261,7 +261,8 @@ try {
       adapter,
       place: { machine: hostname(), folder, name: 'Fixture' },
       title: 'Fixture',
-      model: 'synthetic-model',
+      model: 'synthetic-effort-model',
+      effort: 'medium',
       message: 'hold',
     };
     const desktopOnly = await rpc<Result<WorkStarted>>('work.start', { ...request, copilotClient: 'desktop' });
