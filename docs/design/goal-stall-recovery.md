@@ -27,7 +27,9 @@ During the existing attention sweep, emit one coalesced `goal.idle` event when b
 
 Paused, blocked, waiting-on-human, held and unapproved todos do not make Neo busy. A doing or runnable todo suppresses the event. Paused, completed and archived goals do not create one.
 
-Use the existing attention dedupe and a 1, 4 and 24-hour reminder ladder while the same idle condition persists. Do not emit one event per goal.
+Record one `goalIdleSince` timestamp in the default Neo session's existing metadata. Set it when the idle condition first appears and clear it when a todo becomes doing or runnable, or no active goals remain. The event uses that timestamp as `since`, not sweep or goal-update time. Restarts reuse it; a later idle episode gets a fresh timestamp even if its goal text is unchanged.
+
+Use the existing attention dedupe and a 1, 4 and 24-hour reminder ladder while the same idle episode persists. Unchanged goal content produces the same UUID. Changed content may produce a new message, but retains the episode's `since`, so it cannot reset the ladder or duplicate an unchanged reminder. Do not emit one event per goal.
 
 Add this guidance to Neo's system prompt:
 
@@ -35,7 +37,9 @@ Add this guidance to Neo's system prompt:
 
 ## 2. Escalate three ineffective goal work runs
 
-A work run is a goal journal entry whose `runId` starts with `schedule:`, not a daily `goal-review:` entry. For goals owned by dedicated goal sessions, derive the current streak from consecutive work entries with `effect: "no"`. Review entries neither increment nor reset this work-run streak.
+A work run is a goal journal entry whose `runId` starts with `schedule:`, not a daily `goal-review:` entry. For goals owned by dedicated goal sessions, derive the streak from consecutive work entries classified as having no effect. Review entries neither increment nor reset this work-run streak.
+
+Classify trimmed `effect` case-insensitively. `no` and legacy values beginning `nothing moved` count as no effect; every other existing value breaks the streak rather than guessing that it was ineffective. A new work-run `runId` requires `effect` to be `yes` or `no`, matching the existing review contract; retrying an existing legacy entry keeps its original compatibility. This accepts historical stall entries without a data migration.
 
 On the third consecutive no-effect work run, emit `goal.work_no_effect`. Key it to that third journal entry and include the goal id, title, current next steps, and the three entries' `done` and `failed` text. One streak produces one wakeup; an effective work run resets it, and a later streak gets a new key. Retrying a journal append with the same `runId` stays idempotent.
 
@@ -43,7 +47,7 @@ Keep daily review behavior unchanged, including its existing pause-and-ask path.
 
 Extend the goal-session prompt:
 
-> Do not spend a work wake only rechecking a blocker when another next step can advance. Do that step with your own tools, or return it to Neo for dispatch. Continue to keep ordinary work-run reports out of Neo; the daemon escalates the third consecutive no-effect run.
+> Append every work run with `effect: "yes"` or `effect: "no"`; use `no` when nothing moved. Do not spend a work wake only rechecking a blocker when another next step can advance. Do that step with your own tools, or return it to Neo for dispatch. Continue to keep ordinary work-run reports out of Neo; the daemon escalates the third consecutive no-effect run.
 
 Extend Neo's prompt for this event:
 
@@ -51,23 +55,25 @@ Extend Neo's prompt for this event:
 
 ## 3. Fall back to observed Claude Desktop identity
 
-Keep a complete `work_started_sessions` identity authoritative for non-configurable adapters. When that record is missing or incomplete, change `recordedIdentity` to use the session status already returned by the adapter:
+Keep a complete `work_started_sessions` identity authoritative for non-configurable adapters. Only when that record has none of `provider`, `model` or `effort` may `recordedIdentity` use the session status already returned by the adapter:
 
 - `model` and `effort` come from the latest assistant transcript identity.
 - `provider` comes from the adapter's fixed provider, `anthropic` for `claude-desktop`.
+
+A partial started identity is never supplemented from the transcript. If any recorded field conflicts with the request, keep the existing mismatch refusal. If none conflicts but required fields are missing, refuse with `incomplete recorded identity`; this prevents an observed value from masking a known conflict.
 
 Do not write the fallback back to `work_started_sessions`, backfill old rows, or trust caller-supplied identity as a substitute.
 
 The resulting refusal distinguishes absence from mismatch:
 
 - A complete fallback that matches the request allows the send.
-- A complete started or observed identity that differs keeps the existing `does not run provider …` refusal.
-- Missing model or effort after both reads returns `identity_required` with `no recorded identity for <adapter>:<session>; start a fresh worker for new todo work.`
+- A complete started or observed identity, or any present field in a partial started identity, that differs keeps the existing `does not run provider …` refusal.
+- A wholly absent started identity still missing model or effort after the transcript read returns `identity_required` with `no recorded identity for <adapter>:<session>; start a fresh worker for new todo work.`
 
 This preserves the gate for known mismatches while allowing pre-identity sessions with observable runtime facts to receive work.
 
 ## Done when
 
-- An idle Neo with an active goal receives one actionable wakeup within one attention sweep; doing or runnable work suppresses it, and unchanged sweeps do not duplicate it.
-- Two ineffective work runs stay quiet, the third wakes Neo with the recorded reasons, and an effective run starts a new streak. Daily reviews behave as before.
-- A legacy Claude Desktop session with observed model and effort accepts a matching send. A known mismatch is still refused, and a session without observable identity gets the explicit `no recorded identity` reason.
+- An idle Neo with an active goal receives one actionable wakeup within one attention sweep; doing or runnable work suppresses it, unchanged sweeps and restarts do not duplicate it, and a later idle episode gets a fresh identity.
+- Two ineffective work runs stay quiet, the third wakes Neo with the recorded reasons, including legacy `nothing moved` entries, and an effective run starts a new streak. Daily reviews behave as before.
+- A wholly unrecorded legacy Claude Desktop session with observed model and effort accepts a matching send. A known mismatch, including one in a partial started identity, is still refused, and a session without observable identity gets the explicit `no recorded identity` reason.
