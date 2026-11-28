@@ -62,12 +62,15 @@ A goal's work is the todos on its asks, found as `goal.facts` finds them today
 The only new record is the outcome, written when an item settles:
 
 ```sql
-goal_work_outcomes(work_id PRIMARY KEY, goal_id, outcome, settled_at, reviewed_at)
+goal_work_outcomes(work_id PRIMARY KEY, goal_id, outcome, reviewed_at)
 ```
 
-A failed item stays a todo, so Neo can still continue or replace it. If it
-moves back to `doing` (`neo.todo.continue`), its outcome row is deleted, and
-it counts as open again. The new operations are listed in `neo-discovery.ts`
+The settle time is the todo's `finished_at`. `decideTodoState` already sets it
+for `done` and `removed`; it now sets it for a failure settle too, so no
+second timestamp is stored. A failed item stays a todo, so Neo can still
+continue or replace it. If it moves back to `doing` (`neo.todo.continue`),
+its outcome row is deleted and `finished_at` is cleared, and it counts as
+open again. The new operations are listed in `neo-discovery.ts`
 with the other goal operations.
 
 **Scope.** All of this applies to goals that have an ask, which is how Neo
@@ -78,15 +81,16 @@ goals an ask is a separate change.
 
 ## 1. A wake leaves work behind
 
-New operation `goal.work.start {goalId, step, instruction, target?}`. It calls
-the port. `target` defaults to the goal's owner session.
+New operation `goal.work.start {goalId, title, instruction, target?}`. It
+passes `{title, instruction, target}` to the port as the step. `target` defaults to the goal's owner session.
 
 Any `goal.journal.append` that is not a review is refused when the goal has
-next steps and no open work item. A review is an append whose `runId` equals
-the review `runId` the daemon delivered in this goal's latest review wake
+next steps and no open work item. A review is an append whose `runId` is one
+the daemon delivered in a review wake for this goal
 (`goal-review:<schedule>:<nextRunAt>:<cursor>`, built in
-`SessionGoalSchedules`). The daemon records that `runId` when it delivers the
-wake, and it is accepted once. A made-up `goal-review:` `runId` is not a
+`SessionGoalSchedules`). The daemon records each `runId` when it delivers the
+wake, and accepts each one once, so a late answer to an older review wake
+still lands as a review. A made-up `goal-review:` `runId` is not a
 review. Every other append counts, including one with no `runId`, so leaving
 out or inventing the `runId` does not get around the rule. The refusal
 is `goal_idle: start a next step with goal.work.start`. A step that cannot
