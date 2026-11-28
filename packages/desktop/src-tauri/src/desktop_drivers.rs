@@ -3,6 +3,7 @@ mod peer;
 pub(crate) use peer::wait_unreaped;
 #[path = "desktop_driver_channel.rs"]
 mod channel;
+pub(crate) use channel::spawn_lock;
 #[path = "desktop_desk.rs"]
 mod desk;
 #[path = "desktop_grants.rs"]

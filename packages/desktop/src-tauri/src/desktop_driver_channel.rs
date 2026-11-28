@@ -13,10 +13,11 @@ use tokio::{
 
 /// macOS has no atomic close-on-exec socketpair, so a process spawned
 /// between a driver's socketpair and its spawn would inherit the host end and
-/// hold the channel open after we close ours. Driver launches and the
-/// long-lived Locked Use guardian spawn under this lock. Short-lived helper
-/// spawns outside it can delay EOF only until they exit.
-pub(super) fn spawn_lock() -> std::sync::MutexGuard<'static, ()> {
+/// hold the channel open after we close ours. Driver launches, the
+/// long-lived Locked Use guardian and its installer prompt spawn under this
+/// lock. Short-lived helper spawns outside it can delay EOF only until they
+/// exit.
+pub(crate) fn spawn_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
