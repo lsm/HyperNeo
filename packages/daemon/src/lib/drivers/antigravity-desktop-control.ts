@@ -6,7 +6,7 @@ import {
   readAntigravityDesktopEndpoint,
 } from './antigravity-desktop-channel.ts';
 import type { AntigravityDesktopSession } from './antigravity-desktop-discovery.ts';
-import type { Result, WorkAdapter, WorkDelivery } from './types.ts';
+import type { Result, WorkAdapter, WorkDelivery, WorkRef } from './types.ts';
 import { reject } from './work-operations.ts';
 
 const Id = z.string().regex(/^[\w-]{1,128}$/);
@@ -16,14 +16,19 @@ const Steps = z.object({
       z.looseObject({
         type: z.string(),
         status: z.string(),
-        userInput: z.looseObject({ userResponse: z.string().optional() }).optional(),
+        userInput: z.looseObject({ clientMessageId: z.string().optional() }).optional(),
       })
     )
     .default([]),
 });
+const Runs = z.object({
+  trajectorySummaries: z.record(z.string(), z.looseObject({ status: z.string() })).default({}),
+});
 const Accepted = z.looseObject({});
-const WORKING = new Set(['CORTEX_STEP_STATUS_GENERATING', 'CORTEX_STEP_STATUS_RUNNING']);
+const IDLE = 'CASCADE_RUN_STATUS_IDLE';
+const ERROR_STEP = 'CORTEX_STEP_TYPE_ERROR_MESSAGE';
 const CONFIRM_MS = 5_000;
+const OUTSTANDING_MS = 10 * 60_000;
 const POLL_MS = 250;
 
 type Deps = {
@@ -36,49 +41,78 @@ type Deps = {
 export function createAntigravityDesktopControl(deps: Deps): Required<Pick<WorkAdapter, 'send'>> {
   const now = deps.now ?? Date.now;
   const wait = deps.wait ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
-  return {
-    async send(ref, message): Promise<Result<WorkDelivery>> {
-      const session = Id.safeParse(ref.id).success ? await deps.find(ref.id) : undefined;
-      if (session?.id !== ref.id)
-        return reject('not_found', 'Antigravity Desktop conversation not found.', true);
-      const endpoint = readAntigravityDesktopEndpoint(deps.homeDir);
-      if (!endpoint) return reject('unreachable', ANTIGRAVITY_DESKTOP_UNAVAILABLE, true);
-      const steps = () =>
-        callAntigravityDesktop(endpoint, 'GetCascadeTrajectorySteps', { cascadeId: ref.id }, Steps);
-      const before = await steps();
-      if (!before.ok) return { ...before, notSent: true };
-      if (WORKING.has(before.value.steps.at(-1)?.status ?? ''))
-        return reject(
-          'busy',
-          'Antigravity Desktop is still working on this conversation. Stop it or wait for the turn to end.',
-          true
-        );
-      const clientMessageId = randomUUID();
-      const sent = await callAntigravityDesktop(
-        endpoint,
-        'SendUserCascadeMessage',
-        { cascadeId: ref.id, items: [{ text: message }], clientMessageId },
-        Accepted
-      );
-      if (!sent.ok) return { ...sent, clientMessageId };
-      const receipt = { executionId: ref.id, inputId: clientMessageId };
-      const deadline = now() + CONFIRM_MS;
-      do {
-        await wait(POLL_MS);
-        const after = await steps();
-        if (
-          after.ok &&
-          after.value.steps
-            .slice(before.value.steps.length)
-            .some(
-              (step) =>
-                step.type === 'CORTEX_STEP_TYPE_USER_INPUT' &&
-                step.userInput?.userResponse === message
-            )
-        )
-          return { ok: true, value: { delivered: true, receipt, confirmedAt: now() } };
-      } while (now() < deadline);
-      return { ok: true, value: { delivered: false, unconfirmed: true, receipt } };
-    },
+  const held = new Map<string, Promise<unknown>>();
+  const outstanding = new Map<string, { inputId: string; until: number }>();
+  const exclusive = <Value>(id: string, work: () => Promise<Value>): Promise<Value> => {
+    const turn = (held.get(id) ?? Promise.resolve()).then(work, work);
+    const settled = turn.catch(() => undefined);
+    held.set(id, settled);
+    void settled.then(() => held.get(id) === settled && held.delete(id));
+    return turn;
   };
+  return {
+    send: (ref, message) => exclusive(ref.id, () => send(ref, message)),
+  };
+
+  async function send(ref: WorkRef, message: string): Promise<Result<WorkDelivery>> {
+    const session = Id.safeParse(ref.id).success ? await deps.find(ref.id) : undefined;
+    if (session?.id !== ref.id)
+      return reject('not_found', 'Antigravity Desktop conversation not found.', true);
+    const endpoint = readAntigravityDesktopEndpoint(deps.homeDir);
+    if (!endpoint) return reject('unreachable', ANTIGRAVITY_DESKTOP_UNAVAILABLE, true);
+    const steps = () =>
+      callAntigravityDesktop(endpoint, 'GetCascadeTrajectorySteps', { cascadeId: ref.id }, Steps);
+    const before = await steps();
+    if (!before.ok) return { ...before, notSent: true };
+    const has = (inputId: string, list: typeof before.value.steps) =>
+      list.some(
+        (step) =>
+          step.type === 'CORTEX_STEP_TYPE_USER_INPUT' && step.userInput?.clientMessageId === inputId
+      );
+    const earlier = outstanding.get(ref.id);
+    if (earlier && (has(earlier.inputId, before.value.steps) || now() >= earlier.until))
+      outstanding.delete(ref.id);
+    else if (earlier)
+      return reject(
+        'busy',
+        'An earlier message to this Antigravity Desktop conversation is unconfirmed and may still arrive. Check the conversation in the app before sending again.',
+        true
+      );
+    const runs = await callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, Runs);
+    if (!runs.ok) return { ...runs, notSent: true };
+    if (
+      runs.value.trajectorySummaries[ref.id]?.status !== IDLE ||
+      before.value.steps.at(-1)?.type === ERROR_STEP
+    )
+      return reject(
+        'busy',
+        'Antigravity Desktop is still working on this conversation. Stop it or wait for the turn to end.',
+        true
+      );
+    const clientMessageId = randomUUID();
+    const sent = await callAntigravityDesktop(
+      endpoint,
+      'SendUserCascadeMessage',
+      { cascadeId: ref.id, items: [{ text: message }], clientMessageId },
+      Accepted
+    );
+    const receipt = { executionId: ref.id, inputId: clientMessageId };
+    if (!sent.ok && sent.notSent) return { ...sent, clientMessageId };
+    const unconfirmed = () => {
+      outstanding.set(ref.id, { inputId: clientMessageId, until: now() + OUTSTANDING_MS });
+      return {
+        ok: true as const,
+        value: { delivered: false, unconfirmed: true as const, receipt },
+      };
+    };
+    if (!sent.ok) return unconfirmed();
+    const deadline = now() + CONFIRM_MS;
+    do {
+      await wait(POLL_MS);
+      const after = await steps();
+      if (after.ok && has(clientMessageId, after.value.steps.slice(before.value.steps.length)))
+        return { ok: true, value: { delivered: true, receipt, confirmedAt: now() } };
+    } while (now() < deadline);
+    return unconfirmed();
+  }
 }

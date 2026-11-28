@@ -15,16 +15,24 @@ const TOKEN = 'csrf-token-0123456789abcdef';
 const ID = 'conversation-1';
 const cleanups: (() => Promise<void>)[] = [];
 type Call = { method: string; token: unknown; body: Record<string, unknown> };
-type Step = { type: string; status: string; userInput?: { userResponse: string } };
+type Step = {
+  type: string;
+  status: string;
+  userInput?: { userResponse: string; clientMessageId?: string };
+};
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-const user = (text: string): Step => ({
+const user = (text: string, clientMessageId?: string): Step => ({
   type: 'CORTEX_STEP_TYPE_USER_INPUT',
   status: 'CORTEX_STEP_STATUS_DONE',
-  userInput: { userResponse: text },
+  userInput: { userResponse: text, ...(clientMessageId ? { clientMessageId } : {}) },
+});
+const error = (): Step => ({
+  type: 'CORTEX_STEP_TYPE_ERROR_MESSAGE',
+  status: 'CORTEX_STEP_STATUS_DONE',
 });
 const reply = (status = 'CORTEX_STEP_STATUS_DONE'): Step => ({
   type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
@@ -32,11 +40,19 @@ const reply = (status = 'CORTEX_STEP_STATUS_DONE'): Step => ({
 });
 
 async function app(
-  options: { steps?: Step[]; echo?: boolean; sendStatus?: number; mode?: number } = {}
+  options: {
+    steps?: Step[];
+    echo?: 'id' | 'text' | 'none';
+    sendStatus?: number;
+    mode?: number;
+    run?: string;
+    runAfterSend?: string;
+  } = {}
 ) {
   const home = mkdtempSync(join(tmpdir(), 'antigravity-desktop-'));
   const calls: Call[] = [];
   const steps = options.steps ?? [user('hi'), reply()];
+  let status = options.run ?? 'CASCADE_RUN_STATUS_IDLE';
   const server = createServer(async (request: IncomingMessage, response) => {
     let text = '';
     for await (const chunk of request) text += chunk;
@@ -47,15 +63,26 @@ async function app(
       response.writeHead(401).end('{"code":"unauthenticated"}');
       return;
     }
-    if (method === 'SendUserCascadeMessage' && options.echo !== false) {
+    if (method === 'SendUserCascadeMessage' && options.echo !== 'none') {
       const items = body.items as { text: string }[];
-      steps.push(user(items[0].text));
+      const id = options.echo === 'text' ? undefined : (body.clientMessageId as string);
+      steps.push(user(items[0].text, id));
+      status = options.runAfterSend ?? status;
     }
+    const run = { status };
     response
       .writeHead(method === 'SendUserCascadeMessage' ? (options.sendStatus ?? 200) : 200, {
         'content-type': 'application/json',
       })
-      .end(JSON.stringify(method === 'GetCascadeTrajectorySteps' ? { steps } : {}));
+      .end(
+        JSON.stringify(
+          method === 'GetCascadeTrajectorySteps'
+            ? { steps }
+            : method === 'GetAllCascadeTrajectories'
+              ? { trajectorySummaries: { [ID]: run } }
+              : {}
+        )
+      );
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -117,8 +144,8 @@ describe('createAntigravityDesktopDiscovery send', () => {
     });
   });
 
-  test('reports an accepted send it cannot see yet as unconfirmed', async () => {
-    const { home } = await app({ echo: false });
+  test('confirms only by client id, not by matching text', async () => {
+    const { home } = await app({ echo: 'text' });
     let clock = 0;
     const { send } = createAntigravityDesktopControl({
       homeDir: home,
@@ -133,11 +160,19 @@ describe('createAntigravityDesktopDiscovery send', () => {
     expect(clock).toBeGreaterThanOrEqual(5_000);
   });
 
-  test('refuses a busy conversation, an unknown id or a missing app without sending', async () => {
-    const busy = await app({ steps: [user('hi'), reply('CORTEX_STEP_STATUS_GENERATING')] });
-    expect(
-      await busy.adapter.send!({ adapter: 'antigravity-desktop', id: ID }, 'go', context)
-    ).toMatchObject({ ok: false, reason: 'busy', notSent: true });
+  test('refuses a running conversation or a trailing error that may be retried', async () => {
+    const running = await app({ run: 'CASCADE_RUN_STATUS_RUNNING' });
+    const retrying = await app({ steps: [user('hi'), error()] });
+    for (const { adapter, calls } of [running, retrying]) {
+      expect(
+        await adapter.send!({ adapter: 'antigravity-desktop', id: ID }, 'go', context)
+      ).toMatchObject({ ok: false, reason: 'busy', notSent: true });
+      expect(calls.some((call) => call.method === 'SendUserCascadeMessage')).toBe(false);
+    }
+  });
+
+  test('refuses an unknown id or a missing app without sending', async () => {
+    const busy = await app();
     expect(
       await busy.adapter.send!({ adapter: 'antigravity-desktop', id: 'other' }, 'go', context)
     ).toMatchObject({ ok: false, reason: 'not_found', notSent: true });
@@ -149,15 +184,69 @@ describe('createAntigravityDesktopDiscovery send', () => {
     expect(busy.adapter.capabilities).toEqual(['find']);
   });
 
-  test('keeps the client id when the app rejects the send', async () => {
-    const { adapter, calls } = await app({ sendStatus: 500 });
+  test('reports a credential refusal as not sent, with the client id', async () => {
+    const { adapter, calls } = await app({ sendStatus: 401 });
     const result = await adapter.send!({ adapter: 'antigravity-desktop', id: ID }, 'go', context);
     const sent = calls.find((call) => call.method === 'SendUserCascadeMessage')!;
     expect(result).toEqual({
       ok: false,
       reason: 'unreachable',
-      detail: 'Antigravity Desktop rejected SendUserCascadeMessage (500).',
+      detail: 'Antigravity Desktop refused the SendUserCascadeMessage credentials.',
+      notSent: true,
       clientMessageId: sent.body.clientMessageId as string,
     });
+  });
+
+  for (const sendStatus of [403, 404, 500])
+    test(`reports a ${sendStatus} after dispatch as unconfirmed with the receipt`, async () => {
+      const { adapter, calls } = await app({ sendStatus, echo: 'none' });
+      const result = await adapter.send!({ adapter: 'antigravity-desktop', id: ID }, 'go', context);
+      const sent = calls.find((call) => call.method === 'SendUserCascadeMessage')!;
+      expect(result).toEqual({
+        ok: true,
+        value: {
+          delivered: false,
+          unconfirmed: true,
+          receipt: { executionId: ID, inputId: sent.body.clientMessageId as string },
+        },
+      });
+    });
+
+  test('holds later sends behind an unconfirmed one until its id appears or it expires', async () => {
+    const { home, steps } = await app({ echo: 'none' });
+    let clock = 0;
+    const { send } = createAntigravityDesktopControl({
+      homeDir: home,
+      find: async () => ({ id: ID, title: 'Probe', updatedAt: 1 }),
+      now: () => clock,
+      wait: async (ms) => {
+        clock += ms;
+      },
+    });
+    const ref = { adapter: 'antigravity-desktop', id: ID };
+    const first = await send(ref, 'one', context);
+    expect(first).toMatchObject({ ok: true, value: { unconfirmed: true } });
+    expect(await send(ref, 'two', context)).toMatchObject({
+      ok: false,
+      reason: 'busy',
+      notSent: true,
+    });
+    steps.push(user('one', first.ok ? first.value.receipt?.inputId : undefined), reply());
+    const second = await send(ref, 'two', context);
+    expect(second).toMatchObject({ ok: true, value: { unconfirmed: true } });
+    clock += 10 * 60_000;
+    expect(await send(ref, 'three', context)).toMatchObject({ ok: true });
+  });
+
+  test('serializes concurrent sends to one conversation', async () => {
+    const { adapter, calls } = await app({ runAfterSend: 'CASCADE_RUN_STATUS_RUNNING' });
+    const ref = { adapter: 'antigravity-desktop', id: ID };
+    const [first, second] = await Promise.all([
+      adapter.send!(ref, 'one', context),
+      adapter.send!(ref, 'two', context),
+    ]);
+    expect(first.ok && first.value.delivered).toBe(true);
+    expect(second).toMatchObject({ ok: false, reason: 'busy', notSent: true });
+    expect(calls.filter((call) => call.method === 'SendUserCascadeMessage')).toHaveLength(1);
   });
 });
