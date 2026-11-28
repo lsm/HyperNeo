@@ -259,8 +259,10 @@ human on the goal's ask, through the existing review card path
    already settled, so old work does not open cards on deploy.
 4. The rest of `SessionGoalSchedules`' Neo use moves behind the port
    (`askProblem`, `linkAsk`, `openReviewCard`, `reviewCard`, `inFlight`,
-   `inTransaction`).
-   Behaviour and card text stay the same.
+   `inTransaction`). `askProblem` covers both ask checks in
+   `goal.session.create`, the early one included. The answered-question
+   lines already come through `lines` since slice 1. Behaviour and card
+   text stay the same.
 
 ## Done when
 
