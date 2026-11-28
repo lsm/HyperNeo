@@ -45275,8 +45275,12 @@
             "description": "Why this step waits; null releases it."
           },
           "reviewAt": {
-            "description": "Time in epoch milliseconds for Neo to review the hold.",
+            "description": "Time in epoch milliseconds when a time wait ends and the todo resumes.",
             "type": "number"
+          },
+          "standing": {
+            "description": "Human only: an open session that idles until their next instruction.",
+            "type": "boolean"
           },
           "todoId": {
             "minLength": 1,

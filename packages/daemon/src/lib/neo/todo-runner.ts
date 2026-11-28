@@ -1134,10 +1134,15 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const refreshHold = async (id: string) => {
     const todo = store.getCheckable(id);
     const hold = todo?.hold;
-    if (todo?.blockedBy !== 'held' || !hold?.until) return;
+    if (todo?.blockedBy !== 'held' || !hold) return;
     const condition = hold.until;
-    const pack = deps.packs().find((pack) => pack.id === condition.pack);
-    const result = await pack?.todos?.hold?.read(condition);
+    const due = hold.by === 'agent' && hold.reviewAt !== undefined && Date.now() >= hold.reviewAt;
+    const result = condition
+      ? await deps
+          .packs()
+          .find((pack) => pack.id === condition.pack)
+          ?.todos?.hold?.read(condition)
+      : due && { merged: true as const };
     if (!result || (!result.merged && hold.failed)) return;
     const receipt = await deps.write(neoTodoMutations, {
       input: {
@@ -1155,7 +1160,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         'todo.hold_released',
         todo,
         hold.heldAt,
-        `Todo (${id}) hold was released after ${result.url} merged.${receipt.todo.startedAt === null ? '' : ' Please continue its worker.'}`,
+        `Todo (${id}) hold was released ${'url' in result ? `after ${result.url} merged` : 'at its review time'}.${receipt.todo.startedAt === null ? '' : ' Please continue its worker.'}`,
         { heldAt: hold.heldAt }
       );
   };
