@@ -39,6 +39,8 @@ import { createDaemonExtensionsOperation, type DaemonExtensions } from '../exten
 import { refreshNeoDriverWork, scheduleDriverRefresh } from '../neo/driver-refresh.ts';
 import { NEO_PACK_SWEEP, schedulePackSweep, sweepNeoPacks } from '../neo/pack-sweep.ts';
 import { NEO_REQUEST_REPLY } from '../neo/request-todo.ts';
+import { NEO_GOAL_STEP_REPORT, runNeoGoalStepReport } from '../neo/goal-sink.ts';
+import { invokeOperation } from '../operations/invoke.ts';
 import {
   runTurnEmbedding,
   scheduleTurnEmbedding,
@@ -610,6 +612,11 @@ export async function setupRPCHandlers<SpaceServices = never>(
   scheduleDriverRefresh(deps.jobQueue);
   deps.jobProcessor.register(NEO_PACK_SWEEP, () => sweepNeoPacks(deps.jobQueue, neoService));
   deps.jobProcessor.register(NEO_REQUEST_REPLY, (job) => neoService.deliverRequestReply(job));
+  deps.jobProcessor.register(NEO_GOAL_STEP_REPORT, (job) =>
+    runNeoGoalStepReport(job, (name, input, caller) =>
+      invokeOperation(deps.sessionManager.getOperationRegistry(), name, input, caller)
+    )
+  );
   schedulePackSweep(deps.jobQueue, 0);
   const reorganizeTopics = createNeoProjectsReorganizer(
     neoReorganizeRuntime(neoService, codingProjectIdentity)

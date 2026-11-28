@@ -20,6 +20,10 @@ const Check = z.discriminatedUnion('kind', [
       z.strictObject({ url: Text.url().regex(/^https:\/\//) }),
     ]),
   }),
+  z.object({
+    kind: z.literal('goal_step'),
+    params: z.strictObject({ stepId: Text, doneWhen: Text }),
+  }),
 ]);
 type CoreCheck = z.infer<typeof Check>;
 export type NeoLinkExists = (url: string) => Promise<boolean | null>;
@@ -27,6 +31,7 @@ const unmet: NeoTodoCheckResult = { done: false, evidence: null };
 
 function sentence(check: CoreCheck): string {
   if (check.kind === 'human_confirmed') return `The human answers card ${check.params.questionId}.`;
+  if (check.kind === 'goal_step') return check.params.doneWhen;
   if ('artifact' in check.params) return `Registered artifact ${check.params.artifact} exists.`;
   return 'url' in check.params
     ? `Link ${check.params.url} exists.`
@@ -110,6 +115,7 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
   const store = new NeoAskTodoRepository(db);
   const artifacts = new ArtifactFileReadRepository(db);
   async function observe(todo: NeoTodo, check: CoreCheck): Promise<boolean | null> {
+    if (check.kind === 'goal_step') return false;
     if (check.kind === 'human_confirmed') {
       const question = store.getQuestion(check.params.questionId);
       return (

@@ -81,7 +81,10 @@ function setup() {
   const invoke = (name: string, input: unknown, caller: Parameters<typeof invokeOperation>[3]) =>
     invokeOperation(registry, name, input, caller);
   const goal = goals.create('neo-a', { title: 'Ten paying users', summary: 'Three pay.' }, 1);
-  const sink = createNeoTodoSink({ askId: 'ask', sessionId: 'neo-a', target }, invoke);
+  const sink = createNeoTodoSink(
+    { askId: 'ask', sessionId: 'neo-a', target },
+    { invoke, todos: async (askId) => store.listTodos(askId) }
+  );
   const jobs = new JobQueueRepository(db);
   const reports = () =>
     jobs
