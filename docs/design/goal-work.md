@@ -30,7 +30,7 @@ directly:
 interface GoalWorkPort {
   start(
     goal: SessionGoal,
-    step: { title: string; instruction: string; target?: string; hold?: Hold },
+    step: { title: string; instruction: string; check: TodoCheck; target?: string; hold?: Hold },
   ): { workId: string } | { reason: string };
   state(workId: string): GoalWorkState; // running | waiting_human | waiting | settled + outcome
   onSettled(
@@ -42,8 +42,11 @@ interface GoalWorkPort {
 The Neo todo system implements it:
 
 - `start` adds a todo to the goal's newest open, accepted ask
-  (`neo_asks.goal_id`; a goal can have several, `listGoalAsks`). An ask still
-  waiting for the human's yes is skipped. Adding a todo to an accepted ask
+  (`neo_asks.goal_id`; a goal can have several, `listGoalAsks`). Accepted
+  means opened from the human's own message, or its proposal answered yes.
+  An ask still waiting for that yes, or one the daemon opened for a review
+  card (`reviewAsk`, no origin message, no proposal), is skipped. The step's
+  `check` is the pack completion check `neo.todo.add` already requires. Adding a todo to an accepted ask
   needs no new human yes (`requireAcceptedAsk` in `todo-add-operation.ts`), so
   goal work stays inside the mandate the human approved. Work outside the
   mandate's "Do alone" still needs a new ask and the human's yes, as it does
@@ -52,11 +55,15 @@ The Neo todo system implements it:
   - `doing` and startable `todo` are `running`.
   - `blocked` on `question` or `needs-human`, and decision holds, are
     `waiting_human`.
-  - `blocked` on `failure` or `stalled` is `settled` with outcome `failed`.
+  - `blocked` on `failure` is `settled` with outcome `failed`.
+  - `blocked` on `stalled` is `waiting`: the runner reopens it on worker
+    activity or rescue, so it keeps its place.
   - Other holds and blocks are `waiting`.
   - `done` is `settled` with outcome `done`, and `removed` with `removed`.
-- `onSettled` fires from the existing todo state writer (`decideTodoState`
-  results and removals). It does not poll.
+- `onSettled` fires from `store.updateTodo`, the one write every path uses
+  (`decideTodoState` results, the runner's settle `transition`, and
+  removals), whenever a write moves a todo into a settled state. It does not
+  poll.
 
 A goal's work is the todos on its asks, found as `goal.facts` finds them today
 (`neo_todos.ask_id` → `neo_asks.goal_id`). Nothing copies that membership.
@@ -71,8 +78,9 @@ A settled item is unreviewed when it has no review row and its own ask is
 still open. The goal is found through
 the todo (`work_id` → `neo_todos.ask_id` → `neo_asks.goal_id`), so the table
 does not store it. The settle time is the todo's `finished_at`. Today it is set for `done` and for todos removed when
-their ask closes, but not by `neo.todo.remove` or a failure settle. Both now
-set it, so every settled item has one, and no second timestamp is stored. A failed item stays a todo, so Neo can still
+their ask closes, but not by `neo.todo.remove` or a failure settle. Now
+`store.updateTodo` sets it on any write that settles a todo, so every
+settled item has one, and no second timestamp is stored. A failed item stays a todo, so Neo can still
 continue or replace it. Whenever an item's outcome changes, its review row is
 deleted. If it moves back to `doing` (`neo.todo.continue`), `finished_at` is
 cleared and it counts as open again. If a failed item turns `done` without a
@@ -99,7 +107,7 @@ daemon applies them itself, so a goal owned by its own session, which cannot
 call the Neo-only `neo.todo.hold`, can still record a waiting step. `target` defaults to the goal's owner session.
 
 Any `goal.journal.append` that is not a review is refused when the goal has
-next steps, no open work item, and `goal.work.start` would be accepted right
+next steps, no `running` item, and `goal.work.start` would be accepted right
 now. If start would be refused for any reason, the append goes through. A review is an append whose `runId` is one
 the daemon delivered in a review wake for this goal
 (`goal-review:<schedule>:<nextRunAt>:<cursor>`, built in
@@ -167,7 +175,7 @@ human on the goal's ask, through the existing review card path
 
 - A goal with a next step that waits on nothing has a running todo within one
   wake.
-- A wake that tries to journal "nothing moved" without an open work item is
+- A wake that tries to journal "nothing moved" without a running item is
   refused.
 - While one item waits on the human, the goal starts its next independent step.
 - A settled item wakes the owner within one minute. An item left unreviewed
