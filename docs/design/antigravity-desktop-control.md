@@ -102,18 +102,25 @@ admission and correlation slice closes both:
    `notSent`; the hint says to wait or to continue in the app.
 2. **Serialization.** The control module holds one in-process lock per
    conversation id across the admission read, the send and the confirmation
-   wait (and across stop). Two HyperNeo callers therefore never both see
-   `IDLE` and both send; the second one sees the first one's turn and is
-   `busy`.
-3. **Correlation.** `delivered: true` requires a step whose
+   wait (and across stop), so HyperNeo calls to one conversation never
+   overlap.
+3. **Outstanding sends.** When a send ends `unconfirmed`, the control module
+   keeps its receipt in memory for that conversation. While one is kept, a new
+   send is `busy` with `notSent` ("an earlier message may still arrive"),
+   even if the app reads `IDLE`. The receipt is released once a step carries
+   its id, and otherwise after 10 minutes. The guarantee is limited to one
+   daemon process: after a restart, after those 10 minutes, or from a second
+   HyperNeo daemon on the same machine, a new send can race an earlier
+   uncertain one, which then stays `unconfirmed`.
+4. **Correlation.** `delivered: true` requires a step whose
    `userInput.clientMessageId` equals the receipt's `inputId`. Text and step
    counts are not evidence.
 
 The app's own user is outside that lock. If they start a turn between the
-admission read and the send, the app may hold the message or drop it, exactly
-as for any send into a running turn. The contract does not hide this: such a
-send is not confirmed in time and ends `unconfirmed`, and only the echoed id
-can later turn it into a delivery.
+admission read and the send, the app may hold the message, run it, or drop it,
+exactly as for any send into a running turn. Such a send is `delivered` only
+if its id is observed within the wait, and stays `unconfirmed` until it is;
+nothing guarantees which.
 
 Outcomes:
 
@@ -141,12 +148,21 @@ status is left alone, because whether a retry is pending is unknown. After
 `CancelCascadeInvocation` it waits up to five seconds, under the same
 per-conversation lock:
 
-- `stopped: true` once the status is `IDLE` and the step that was running
-  reads `CANCELED`.
-- `stopped: false` if the turn finished on its own first (`IDLE`, not
-  `CANCELED`).
-- `unreachable` without `notSent` if the status is still `RUNNING`: the cancel
-  may have landed, so the caller checks before stopping again.
+Stop records the index of the last step at admission; results are tied to that
+step, never to whatever turn is running later:
+
+- `stopped: true` once the status is `IDLE` and that step reads `CANCELED`.
+- `stopped: false` if that step finished on its own (`DONE`) and no later
+  step was cancelled.
+- `unreachable` without `notSent` in every other case: the status is still
+  `RUNNING`, or a later step reads `CANCELED`.
+
+`CancelCascadeInvocation` is not scoped to a turn. If the observed turn ends
+and the app's own user starts another before the cancel arrives, the cancel
+can stop that new turn. The lock cannot prevent it; the contract reports it:
+the observed step reads `DONE` and a later step reads `CANCELED`, so stop
+returns `unreachable` with a detail saying a newer turn may have been
+stopped, and never `stopped: true`.
 
 A cancel may drop a message the app accepted while that turn ran. Admission
 refuses such sends from HyperNeo; a send that raced the app's own user ends
