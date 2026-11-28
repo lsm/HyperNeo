@@ -35,7 +35,12 @@ describe('neoPackBriefs', () => {
 
   test('ships the coding pack as a skill whose body is the pack instructions', () => {
     const briefs = neoPackBriefs(NEO_DEFAULT_PACKS);
-    expect(briefs.map((brief) => brief.skill)).toEqual(['coding-pack', undefined, undefined, undefined]);
+    expect(briefs.map((brief) => brief.skill)).toEqual([
+      'coding-pack',
+      undefined,
+      undefined,
+      undefined,
+    ]);
     expect(briefs[0].guidance).toBeUndefined();
     expect(Object.keys(NEO_PACK_SKILLS)).toEqual(['coding-pack']);
     for (const [name, skill] of Object.entries(NEO_PACK_SKILLS)) {
