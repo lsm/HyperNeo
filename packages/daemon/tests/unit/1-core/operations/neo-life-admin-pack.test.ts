@@ -11,18 +11,21 @@ describe('life-admin brief', () => {
       'coding',
       'life-admin',
       'delegation',
+      'voice',
       'model-routing',
       'computer-use',
     ]);
     expect(neoPackBriefs(NEO_DEFAULT_PACKS).map((brief) => brief.id)).toEqual([
       'coding',
       'delegation',
+      'voice',
       'computer-use',
     ]);
     expect(neoPackBriefs(['coding', 'life-admin']).map((brief) => brief.id)).toEqual([
       'coding',
       'life-admin',
       'delegation',
+      'voice',
       'computer-use',
     ]);
   });

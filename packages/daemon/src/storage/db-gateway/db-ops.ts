@@ -47,7 +47,10 @@ import {
   neoSessionTrackRootRead,
 } from '../repositories/neo-session-track-write.ts';
 import { neoTodoAddWrites } from '../repositories/neo-todo-add-write.ts';
-import { globalSettingsWrites } from '../repositories/global-settings-writes.ts';
+import {
+  globalSettingsWrites,
+  voiceProviderPresetWrites,
+} from '../repositories/global-settings-writes.ts';
 import {
   codingPollPageReads,
   codingPollPageWrites,
@@ -389,6 +392,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     cancelRateLimitDelivery,
     claimOwnedInputWithdrawal,
     globalSettingsWrites,
+    voiceProviderPresetWrites,
     releaseRateLimitDeliveries,
     providerRpcWrites,
     credentialStoreWrites,
