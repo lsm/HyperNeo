@@ -23,8 +23,7 @@ two flaws.
 
 ## Shape
 
-`lib/goals` gets one narrow port, and stops importing Neo repositories
-directly:
+`lib/goals` gets one narrow port for goal work:
 
 ```ts
 interface GoalWorkPort {
@@ -33,9 +32,6 @@ interface GoalWorkPort {
     step: { title: string; instruction: string; check: TodoCheck; target?: string; hold?: Hold },
   ): { workId: string } | { reason: string };
   state(workId: string): GoalWorkState; // running | waiting_human | waiting | settled + outcome
-  onSettled(
-    listener: (workId: string, outcome: "done" | "failed" | "removed") => void,
-  ): void;
   lines(goalId: string): string[]; // goal.facts' ask, todo and pack lines
 }
 ```
@@ -44,7 +40,12 @@ interface GoalWorkPort {
 prints today, in the same order and format. Neo core renders them, because
 they need raw todo state and the packs' status lines, which `lib/goals` must
 not see. So `goal.facts` output does not change, and `lib/goals` stops
-importing `NeoPack` and `NeoAskTodoRepository`.
+importing `NeoPack`.
+
+This port covers goal work only. `SessionGoalSchedules` keeps using
+`NeoAskTodoRepository` for what it does today: linking asks, review cards,
+transactions, in-flight review context and answered-question lines. Moving
+those behind a boundary is a separate change.
 
 The Neo todo system implements it:
 
@@ -67,11 +68,19 @@ The Neo todo system implements it:
     activity or rescue, so it keeps its place.
   - Other holds and blocks are `waiting`.
   - `done` is `settled` with outcome `done`, and `removed` with `removed`.
-- `onSettled` fires from the repository's private `writeTodo`, the one
-  write every path goes through (`updateTodo`, `commitState` and `recompute`
-  used by the runner's sweep and by `neo.todo.remove`, claims, question
-  effects and card rewrites), whenever a write moves a todo into a settled
-  state. It does not poll.
+- A settle is delivered as a job, not a listener. Several
+  `NeoAskTodoRepository` instances share one database (the goals wiring
+  builds its own, apart from Neo's service and runner), so a listener on
+  one instance would miss writes on another. The repository's private
+  `writeTodo`, the one write every path goes through (`updateTodo`,
+  `commitState` and `recompute` used by the runner's sweep and by
+  `neo.todo.remove`, claims, question effects and card rewrites), enqueues
+  a `neo-todo-settled` job `{todoId}` on the shared job queue, in the same
+  transaction as the write, whenever it moves a todo into a settled state.
+  The write and the job commit or roll back together. The goals handler
+  reads the todo through `state()` and wakes the owner. It does nothing
+  when the todo has no goal, is no longer settled, or already has a review
+  row, so a repeated job is harmless. Nothing polls.
 
 A goal's work is the todos on its asks, found as `goal.facts` finds them today
 (`neo_todos.ask_id` → `neo_asks.goal_id`). Nothing copies that membership.
@@ -131,13 +140,14 @@ inside. Effects sit at the pipeline's edges.
   reopen step.
 - `storage/repositories/neo-ask-todo-repository.ts`: `writeTodo` compares
   the row before and after with a pure `settles(before, after)`, stamps
-  `finished_at`, and emits the settle event the port listens to.
+  `finished_at`, and enqueues the `neo-todo-settled` job in the same
+  transaction. Its handler lives in `lib/job-handlers/` and calls into
+  `lib/goals`.
 - Packs: nothing new. The step's `check` is a pack check, validated by the
   existing pack hooks. Pack status lines reach `lines` through the existing
   `NeoPack` hooks.
 - Wiring: the port is built where `SessionGoalSchedules` is built
-  (`rpc-handlers/family-operations/goals.ts`) and passed in, so that file
-  stops importing `NeoAskTodoRepository` too.
+  (`rpc-handlers/family-operations/goals.ts`) and passed in.
 
 ## 1. A wake leaves work behind
 
@@ -196,7 +206,7 @@ review decides whether to retry, replace or remove it.
 
 ## 3. Every outcome is reviewed
 
-When the port reports an item settled, the daemon wakes the owner at once. It does not wait for the next schedule.
+When a `neo-todo-settled` job runs for a goal item, the daemon wakes the owner at once. It does not wait for the next schedule.
 The wake carries the item and its report.
 
 The owner resolves it with `goal.work.review {goalId, workId, summary?,
@@ -216,8 +226,8 @@ human on the goal's ask, through the existing review card path
 ## Slices
 
 1. The port, its Neo implementation, and `goal.facts` reading its ask, todo
-   and pack lines through `lines`. Facts stay the same. `onSettled` and the
-   `finished_at` stamp come in slice 3 with its migration.
+   and pack lines through `lines`. Facts stay the same. The settle job and
+   the `finished_at` stamp come in slice 3 with its migration.
 2. `goal.work.start`, the one-running rule and the cap, the journal refusal,
    and one line in each goal wake prompt.
 3. Settled outcomes, the immediate owner wake, `goal.work.review`, and the
