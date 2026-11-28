@@ -30,13 +30,25 @@ A field that differs keeps today's `does not run provider …` refusal. The
 observed identity is not written back to `work_started_sessions`, and a
 caller-supplied identity never stands in for it.
 
-The decision is a pure function of the started record and the status, called
-from `recordedIdentity`; nothing else in the send path changes.
+The decision is one pure function of the started record and the status,
+returning an identity or the reason it is missing, and `recordedIdentity`
+calls it. Its three callers in `work-operations.ts` use it the same way, so
+a worker's identity means one thing everywhere:
+
+- the send check (`requireSendIdentity`) returns the missing reason as its
+  refusal;
+- reusing an idle worker (`reuseIdleWorker`) and queueing behind a busy one
+  treat a missing identity as "not a match" and move on to the next
+  candidate, as they do for a mismatch today. So a pre-identity worker
+  whose observed model and effort match is reused or queued behind like
+  any other.
 
 ## Done when
 
 - A pre-identity Claude Desktop session whose transcript shows the requested
   model and effort accepts a todo send.
+- The same session is reused for a later matching todo, and a busy one is
+  queued behind.
 - A known mismatch, including one in a partial record, is still refused.
 - A session with no record and no observed model or effort gets the
   `identity_required` reason, not a mismatch.
