@@ -126,7 +126,6 @@ function renderStep(item: SessionItem) {
   return null;
 }
 
-/** A running turn with every kind of tool call, to check each step's icon and result. */
 function StepsExample() {
   const [start] = useState(() => Date.now() - 21_000);
   const steps: SessionSteps = {

@@ -25,7 +25,6 @@ function Chevron({ open, small }: { open: boolean; small?: boolean }) {
 
 type IconName = Parameters<typeof NeoIcon>[0]['name'];
 
-/** What a tool call does, as an icon and a color, matching the phone's steps. */
 export function toolKind(
   name: string,
   running: boolean
@@ -36,7 +35,6 @@ export function toolKind(
     badge,
   });
   switch (name) {
-    // An open book: blank pages while reading, lines of text once read.
     case 'Read':
     case 'ReadMcpResourceTool':
       return kind(running ? 'book' : 'bookText', 'read');
@@ -77,7 +75,6 @@ export function toolKind(
   }
 }
 
-/** A tool call's icon in its kind's color, a red alert when it failed; a running call pulses. */
 function ToolIcon({
   name,
   running,
@@ -174,7 +171,6 @@ export function NeoThinkingRow({ text }: { text: string }) {
   );
 }
 
-/** The step in progress, led by its own icon, pulsing while it runs. */
 function CurrentIcon({ item }: { item: SessionItem }) {
   if (item.kind.type === 'tool')
     return (
