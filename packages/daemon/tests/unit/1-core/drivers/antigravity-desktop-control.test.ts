@@ -48,6 +48,7 @@ async function app(
     run?: string;
     runAfterSend?: string;
     onCancel?: (steps: Step[]) => string;
+    runsStatus?: number;
   } = {}
 ) {
   const home = mkdtempSync(join(tmpdir(), 'antigravity-desktop-'));
@@ -73,9 +74,16 @@ async function app(
     if (method === 'CancelCascadeInvocation' && options.onCancel) status = options.onCancel(steps);
     const run = { status };
     response
-      .writeHead(method === 'SendUserCascadeMessage' ? (options.sendStatus ?? 200) : 200, {
-        'content-type': 'application/json',
-      })
+      .writeHead(
+        method === 'SendUserCascadeMessage'
+          ? (options.sendStatus ?? 200)
+          : method === 'GetAllCascadeTrajectories'
+            ? (options.runsStatus ?? 200)
+            : 200,
+        {
+          'content-type': 'application/json',
+        }
+      )
       .end(
         JSON.stringify(
           method === 'GetCascadeTrajectorySteps'
@@ -306,6 +314,17 @@ describe('createAntigravityDesktopDiscovery stop', () => {
       });
       expect(cancels(calls)).toHaveLength(0);
     }
+  });
+
+  test('passes on a failed run-state read instead of describing the conversation', async () => {
+    const { adapter, calls } = await app({ steps: generating(), run: RUNNING, runsStatus: 500 });
+    expect(await adapter.stop!(ref, context)).toEqual({
+      ok: false,
+      reason: 'unreachable',
+      detail: 'Antigravity Desktop failed GetAllCascadeTrajectories (500).',
+      notSent: true,
+    });
+    expect(cancels(calls)).toHaveLength(0);
   });
 
   test('never claims a stop when a newer turn appeared around the cancel', async () => {

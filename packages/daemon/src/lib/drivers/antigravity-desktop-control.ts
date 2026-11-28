@@ -77,16 +77,15 @@ export function createAntigravityDesktopControl(
     const endpoint = found.value;
     const steps = () =>
       callAntigravityDesktop(endpoint, 'GetCascadeTrajectorySteps', { cascadeId: ref.id }, Steps);
-    const status = async () => {
-      const runs = await callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, Runs);
-      return runs.ok ? runs.value.trajectorySummaries[ref.id]?.status : undefined;
-    };
+    const status = () => callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, Runs);
     const before = await steps();
     if (!before.ok) return { ...before, notSent: true };
+    const runs = await status();
+    if (!runs.ok) return { ...runs, notSent: true };
     const named = before.value.steps.length - 1;
     const last = before.value.steps[named];
     if (
-      (await status()) !== RUNNING ||
+      runs.value.trajectorySummaries[ref.id]?.status !== RUNNING ||
       last?.type !== PLANNER_STEP ||
       last.status !== 'CORTEX_STEP_STATUS_GENERATING'
     )
@@ -106,7 +105,8 @@ export function createAntigravityDesktopControl(
     let idle = false;
     do {
       await wait(POLL_MS);
-      idle = (await status()) === IDLE;
+      const current = await status();
+      idle = current.ok && current.value.trajectorySummaries[ref.id]?.status === IDLE;
     } while (!idle && now() < deadline);
     const after = idle ? await steps() : undefined;
     if (!after?.ok) return reject('unreachable', UNCERTAIN_STOP);
