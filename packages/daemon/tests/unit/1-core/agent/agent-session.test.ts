@@ -6613,6 +6613,15 @@ describe('AgentSession', () => {
         ]),
       ];
       try {
+        db.providers.createProvider({
+          providerId: 'custom:ai0',
+          displayName: 'AI0',
+          kind: 'custom_endpoint',
+          authType: 'api_key',
+          isEnabled: false,
+          isDefault: false,
+          sortOrder: 1,
+        });
         const session = createTestSession(sessionId);
         session.config = {
           ...session.config,
@@ -6643,9 +6652,16 @@ describe('AgentSession', () => {
         );
         agentSession.queryPromise = new Promise<void>(() => {});
 
-        await expect(
-          agentSession.driveDeliveryTurn(steerUuid, steerContent, null, false, () => true)
-        ).rejects.toThrow('This session uses Qwen3.5-9B-MTP on custom:ai0, which is off.');
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await expect(
+            agentSession.driveDeliveryTurn(steerUuid, steerContent, null, false, () => true)
+          ).rejects.toThrow('This session uses Qwen3.5-9B-MTP on AI0, which is off.');
+        }
+        const errors = db
+          .getSDKMessageRepo()
+          .getSDKMessages(sessionId)
+          .messages.filter((message) => JSON.stringify(message).includes('which is off'));
+        expect(errors).toHaveLength(1);
         expect(db.getSession(sessionId)?.config).toMatchObject({
           provider: 'custom:ai0',
           model: 'Qwen3.5-9B-MTP',

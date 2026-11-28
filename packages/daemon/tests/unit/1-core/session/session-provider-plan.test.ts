@@ -15,6 +15,7 @@ const on = (...models: ModelInfo[]) => ({ models, unreachable: false });
 
 const request = {
   wanted: 'anthropic',
+  wantedRemoved: false,
   pinned: false,
   model: 'sonnet',
   settings: {},
@@ -41,14 +42,27 @@ describe('decideSessionProvider', () => {
 
   it('fails a pinned session whose provider is off instead of moving it', () => {
     const plan = decideSessionProvider(
-      { ...request, wanted: 'custom:ai0', pinned: true, model: 'Qwen3.5-9B-MTP' },
+      { ...request, wanted: 'AI0', wantedRemoved: false, pinned: true, model: 'Qwen3.5-9B-MTP' },
       on(model('glm-5.3', 'glm'))
     );
 
     expect(plan).toEqual({
       kind: 'fail',
       notice:
-        'This session uses Qwen3.5-9B-MTP on custom:ai0, which is off. Turn custom:ai0 on under Providers, or choose another model for this session.',
+        'This session uses Qwen3.5-9B-MTP on AI0, which is off. Turn AI0 on under Providers, or choose another model for this session.',
+    });
+  });
+
+  it('does not ask to turn on a provider that was removed', () => {
+    const plan = decideSessionProvider(
+      { ...request, wanted: 'custom:gone', wantedRemoved: true, pinned: true, model: 'm' },
+      on(model('glm-5.3', 'glm'))
+    );
+
+    expect(plan).toEqual({
+      kind: 'fail',
+      notice:
+        'This session uses m on custom:gone, which has been removed. Choose another model for this session.',
     });
   });
 
