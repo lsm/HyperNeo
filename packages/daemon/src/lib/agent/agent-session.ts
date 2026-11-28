@@ -212,6 +212,7 @@ import { CustomEndpointProvider } from '../providers/custom-endpoint-provider.ts
 import {
   getProviderRegistry,
   initializeProviders,
+  isBuiltInProviderId,
   waitForOptionalProviderRegistration,
 } from '../providers/factory.js';
 import {
@@ -1931,7 +1932,7 @@ export class AgentSession
     return result;
   }
 
-  private providerWaitAnnounced = false;
+  private providerNoticeShown: string | null = null;
   private modelSwitchBusy = false;
   private modelSwitchChain: Promise<unknown> = Promise.resolve();
 
@@ -3352,9 +3353,11 @@ export class AgentSession
     registry: ProviderRegistry,
     pinned: string | undefined
   ): Promise<DeliveryOutcome | null> {
+    const record = pinned ? this.db.providers.getProviderByProviderId(pinned) : null;
     const plan = await planSessionProvider(
       {
-        wanted: pinned ?? 'anthropic',
+        wanted: record?.displayName ?? pinned ?? 'anthropic',
+        wantedRemoved: !!pinned && !record && !isBuiltInProviderId(pinned),
         pinned: pinned !== undefined,
         model: this.session.config.model || 'sonnet',
         settings: this.db.getGlobalSettings(),
@@ -3362,12 +3365,15 @@ export class AgentSession
       sdkFallbackProviders(registry.getAll(), (id) => this.db.providers.getProviderByProviderId(id))
     );
     if (plan.kind === 'fail') {
-      await this.queryRunner.displayErrorAsAssistantMessage(plan.notice, { markAsError: true });
+      if (this.providerNoticeShown !== plan.notice) {
+        this.providerNoticeShown = plan.notice;
+        await this.queryRunner.displayErrorAsAssistantMessage(plan.notice, { markAsError: true });
+      }
       throw new MessageDeliveryTerminalTurnError(plan.notice, 'provider_off');
     }
     if (plan.kind === 'wait') {
-      if (!this.providerWaitAnnounced) {
-        this.providerWaitAnnounced = true;
+      if (this.providerNoticeShown !== plan.notice) {
+        this.providerNoticeShown = plan.notice;
         await this.queryRunner.displayErrorAsAssistantMessage(plan.notice, { markAsError: false });
       }
       return {
@@ -3385,7 +3391,7 @@ export class AgentSession
       true
     );
     if (!moved.success) throw new MessageDeliveryTerminalTurnError(moved.error ?? plan.provider);
-    this.providerWaitAnnounced = false;
+    this.providerNoticeShown = null;
     return null;
   }
 
@@ -3468,7 +3474,7 @@ export class AgentSession
               const blocked = await this.applySessionProviderPlan(registry, pinned);
               if (blocked) return blocked;
             } else {
-              this.providerWaitAnnounced = false;
+              this.providerNoticeShown = null;
             }
           }
           if (this.isCleaningUp()) return { outcome: 'aborted' };

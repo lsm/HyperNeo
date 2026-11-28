@@ -13,6 +13,7 @@ export const PROVIDER_UNREACHABLE_NOTICE =
 
 export interface SessionProviderRequest {
   wanted: string;
+  wantedRemoved: boolean;
   pinned: boolean;
   model: string;
   settings: Pick<GlobalSettings, 'model' | 'modelProvider'>;
@@ -43,7 +44,9 @@ export function decideSessionProvider(
   if (request.pinned)
     return {
       kind: 'fail',
-      notice: `This session uses ${request.model} on ${request.wanted}, which is off. Turn ${request.wanted} on under Providers, or choose another model for this session.`,
+      notice: request.wantedRemoved
+        ? `This session uses ${request.model} on ${request.wanted}, which has been removed. Choose another model for this session.`
+        : `This session uses ${request.model} on ${request.wanted}, which is off. Turn ${request.wanted} on under Providers, or choose another model for this session.`,
     };
   return { kind: 'move', provider: choice.provider, model: choice.id };
 }
