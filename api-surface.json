@@ -58086,6 +58086,66 @@
         "properties": {},
         "type": "object"
       },
+      "name": "voice.applyProviderPreset",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "changed": {
+                "type": "boolean"
+              },
+              "provider": {
+                "enum": [
+                  "openai",
+                  "deepgram"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "provider",
+              "changed"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "provider_not_chosen",
+                  "legacy_key_host_changed",
+                  "settings_changed_since_answer"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
       "name": "voice.testConnection",
       "resultSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

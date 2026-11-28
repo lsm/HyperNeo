@@ -13,6 +13,7 @@ import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import { chooseLine } from '../../../../src/lib/neo/pack-selection.ts';
 import { validatePackPreference } from '../../../../src/lib/neo/preference-operations.ts';
 import { DELEGATION_PACK_BRIEF } from '../../../../src/lib/neo/packs/delegation/pack.ts';
+import { VOICE_PACK_BRIEF } from '../../../../src/lib/neo/packs/voice/pack.ts';
 import { COMPUTER_USE_PACK_BRIEF } from '../../../../src/lib/neo/packs/computer-use/pack.ts';
 
 const pack = (id: string, describe = id): NeoPack => ({ id, describe, instructions: () => null });
@@ -27,13 +28,14 @@ describe('neoPackBriefs', () => {
         skill: 'coding-pack',
       },
       DELEGATION_PACK_BRIEF,
+      VOICE_PACK_BRIEF,
       COMPUTER_USE_PACK_BRIEF,
     ]);
   });
 
   test('ships the coding pack as a skill whose body is the pack instructions', () => {
     const briefs = neoPackBriefs(NEO_DEFAULT_PACKS);
-    expect(briefs.map((brief) => brief.skill)).toEqual(['coding-pack', undefined, undefined]);
+    expect(briefs.map((brief) => brief.skill)).toEqual(['coding-pack', undefined, undefined, undefined]);
     expect(briefs[0].guidance).toBeUndefined();
     expect(Object.keys(NEO_PACK_SKILLS)).toEqual(['coding-pack']);
     for (const [name, skill] of Object.entries(NEO_PACK_SKILLS)) {

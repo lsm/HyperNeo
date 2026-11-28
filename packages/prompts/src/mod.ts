@@ -83,6 +83,7 @@ import mdneoPacksLifeAdminInstructions from './neo/packs/life-admin/instructions
 import mdneoPacksDelegationInstructions from './neo/packs/delegation/instructions.md' with {
   type: 'text',
 };
+import mdneoPacksVoiceInstructions from './neo/packs/voice/instructions.md' with { type: 'text' };
 import mdneoPacksComputerUseInstructions from './neo/packs/computer-use/instructions.md' with {
   type: 'text',
 };
@@ -290,6 +291,9 @@ import mdToolSpeechListen from './neo/tools/neo.speech.listen.md' with { type: '
 import mdToolSpeechPreview from './neo/tools/neo.speech.preview.md' with { type: 'text' };
 import mdToolSpeechSay from './neo/tools/neo.speech.say.md' with { type: 'text' };
 import mdToolVoiceTestSpeech from './neo/tools/voice.testSpeech.md' with { type: 'text' };
+import mdToolVoiceApplyProviderPreset from './neo/tools/voice.applyProviderPreset.md' with {
+  type: 'text',
+};
 import mdToolVoiceTestConnection from './neo/tools/voice.testConnection.md' with { type: 'text' };
 import mdToolVoiceTestLive from './neo/tools/voice.testLive.md' with { type: 'text' };
 import { buildPromptRegistry, fillPrompt } from './loader.ts';
@@ -422,6 +426,7 @@ const registry: Record<string, string> = {
   'neo/packs/coding/goal-pr-subscribe.md': mdneoPacksCodingGoalPrSubscribe,
   'neo/packs/life-admin/instructions.md': mdneoPacksLifeAdminInstructions,
   'neo/packs/delegation/instructions.md': mdneoPacksDelegationInstructions,
+  'neo/packs/voice/instructions.md': mdneoPacksVoiceInstructions,
   'neo/packs/computer-use/instructions.md': mdneoPacksComputerUseInstructions,
   'neo/packs/computer-use/worker.md': mdneoPacksComputerUseWorker,
   'neo/packs/computer-use/worker-guidance.md': mdneoPacksComputerUseWorkerGuidance,
@@ -546,6 +551,7 @@ export const {
   NEO_PACK_CODING_WORKTREE_BRIEF,
   NEO_PACK_LIFE_ADMIN_INSTRUCTIONS,
   NEO_PACK_DELEGATION_INSTRUCTIONS,
+  NEO_PACK_VOICE_INSTRUCTIONS,
   NEO_PACK_COMPUTER_USE_INSTRUCTIONS,
   NEO_PACK_COMPUTER_USE_WORKER,
   NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
@@ -776,6 +782,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.speech.preview.md': mdToolSpeechPreview,
     'neo/tools/neo.speech.say.md': mdToolSpeechSay,
     'neo/tools/voice.testSpeech.md': mdToolVoiceTestSpeech,
+    'neo/tools/voice.applyProviderPreset.md': mdToolVoiceApplyProviderPreset,
     'neo/tools/voice.testConnection.md': mdToolVoiceTestConnection,
     'neo/tools/voice.testLive.md': mdToolVoiceTestLive,
   })
