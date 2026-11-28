@@ -32,12 +32,12 @@ interface GoalWorkPort {
     step: { title: string; instruction: string; check: TodoCheck; target?: string; hold?: Hold },
   ): { workId: string } | { reason: string };
   state(workId: string): GoalWorkState; // running | waiting_human | waiting | settled + outcome
-  lines(goalId: string): string[]; // goal.facts' ask, todo and pack lines
+  lines(goalId: string): string[]; // goal.facts' ask, todo, pack and answer lines
 }
 ```
 
-`lines` returns the `Ask …`, `Todo …` and `Pack …` lines that `goal.facts`
-prints today, in the same order and format. Neo core renders them, because
+`lines` returns the `Ask …`, `Todo …`, `Pack …` and `Answer …` lines (answered
+questions on the goal's asks) that `goal.facts` prints today, in the same order and format. Neo core renders them, because
 they need raw todo state and the packs' status lines, which `lib/goals` must
 not see. So `goal.facts` output does not change, and `lib/goals` stops
 importing `NeoPack`.
@@ -48,8 +48,11 @@ transactions, in-flight review context and answered-question lines. Slice 4
 moves those behind the same port, so `lib/goals` imports nothing from
 `lib/neo` or Neo storage:
 
-- `linkAsk(askId, goalId, owner)` replaces `getAsk`, the ask checks and
-  `linkAskGoal`.
+- `askProblem(askId, owner)` replaces `goalAskProblem`. `goal.session.create`
+  keeps both of its calls: the early check before any goal row exists, and
+  the recheck inside its write transaction.
+- `linkAsk(askId, goalId, owner)` replaces `linkAskGoal`. It runs
+  `askProblem` again and links in the caller's transaction, as today.
 - `openReviewCard(goal, card)` replaces `reviewAsk`, `openHumanCard` and
   `choiceCard`. Neo core picks or opens the goal's review ask, as today.
 - `reviewCard(questionId)` follows `replacedBy` to the live card, replacing
@@ -245,8 +248,8 @@ human on the goal's ask, through the existing review card path
 
 ## Slices
 
-1. The port, its Neo implementation, and `goal.facts` reading its ask, todo
-   and pack lines through `lines`. Facts stay the same. The settle job and
+1. The port, its Neo implementation, and `goal.facts` reading its ask, todo,
+   pack and answer lines through `lines`. Facts stay the same. The settle job and
    the `finished_at` stamp come in slice 3 with its migration.
 2. `goal.work.start`, the one-running rule and the cap, the journal refusal,
    and one line in each goal wake prompt.
@@ -255,7 +258,8 @@ human on the goal's ask, through the existing review card path
    settled todos from `updated_at`, and writes a review row for every todo
    already settled, so old work does not open cards on deploy.
 4. The rest of `SessionGoalSchedules`' Neo use moves behind the port
-   (`linkAsk`, `openReviewCard`, `reviewCard`, `inFlight`, `inTransaction`).
+   (`askProblem`, `linkAsk`, `openReviewCard`, `reviewCard`, `inFlight`,
+   `inTransaction`).
    Behaviour and card text stay the same.
 
 ## Done when
