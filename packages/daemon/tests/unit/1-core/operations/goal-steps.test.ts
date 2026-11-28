@@ -186,7 +186,7 @@ describe('goal.step.brief', () => {
       await step('mine', Date.now() + 1);
       await step('later', Date.now() + 2);
       await step('open', Date.now() + 3);
-      await Bun.sleep(5);
+      await new Promise((resolve) => setTimeout(resolve, 5));
       await call('goal.step.report', {
         stepId: 'later',
         revision: 1,
