@@ -148,7 +148,10 @@ call what is policy.
 - `SessionGoalSchedules`' reads of Neo. Goals emits a `goal-needs-human` job
   when a goal enters `human`; Neo's handler opens the card, because only Neo
   writes cards, and records the answer back with `goal.answer`. The ask link
-  and its checks in `goal.session.create` stay on Neo's side.
+  and all three of its checks in `goal.session.create` stay on Neo's side,
+  unchanged: before any goal row exists, inside the write transaction, and
+  in the catch path, which returns the specific ask rejection when the ask
+  changed during a failed write and rethrows otherwise.
 
 ## Prompts
 
