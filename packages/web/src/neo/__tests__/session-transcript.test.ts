@@ -1,5 +1,6 @@
 import type { ChatMessage } from '@hyperneo/shared';
 import { describe, expect, it } from 'vitest';
+import { toolKind } from '../NeoSessionSteps.tsx';
 import {
   type SessionEntry,
   sessionClock,
@@ -209,7 +210,15 @@ describe('sessionItems tool headers', () => {
     ]);
     expect(items.map((item) => item.kind)).toMatchObject([
       { type: 'tool', name: 'invoke daemon.session.inspect', summary: '' },
-      { type: 'tool', name: 'read_file', summary: 'filesystem' },
+      {
+        type: 'tool',
+        name: 'read_file',
+        tool: 'mcp__filesystem__read_file',
+        summary: 'filesystem',
+      },
     ]);
+    const mcp = items[1].kind;
+    if (mcp.type !== 'tool') throw new Error('expected a tool');
+    expect(toolKind(mcp.tool ?? mcp.name, false).icon).toBe('puzzle');
   });
 });

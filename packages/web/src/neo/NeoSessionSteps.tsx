@@ -110,11 +110,13 @@ function ToolIcon({
 
 export function NeoToolRow({
   name,
+  tool,
   summary,
   result,
   isError,
 }: {
   name: string;
+  tool?: string;
   summary: string;
   result: string | null;
   isError: boolean;
@@ -130,7 +132,7 @@ export function NeoToolRow({
         onClick={() => setOpen(!open)}
         class="flex w-full min-w-0 items-center gap-2 px-1 py-1 text-left"
       >
-        <ToolIcon name={name} running={result === null} isError={isError} />
+        <ToolIcon name={tool ?? name} running={result === null} isError={isError} />
         <span class="shrink-0 text-xs font-semibold text-fg">{name}</span>
         <span class="min-w-0 flex-1 truncate font-mono text-xs text-fg-muted">{summary}</span>
         {!!result && <Chevron open={open} small />}
@@ -175,7 +177,7 @@ function CurrentIcon({ item }: { item: SessionItem }) {
   if (item.kind.type === 'tool')
     return (
       <ToolIcon
-        name={item.kind.name}
+        name={item.kind.tool ?? item.kind.name}
         running={item.kind.result === null}
         isError={item.kind.isError}
       />
