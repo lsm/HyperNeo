@@ -48,7 +48,10 @@ function harness(
     copilotClients?: WorkAdapter['copilotClients'];
   },
   history?: ReadonlyMap<string, { sameAskAt: number | null; settledAt: number | null }>,
-  claim?: Pick<WorkVerbDeps, 'claimWorker' | 'unclaimWorker' | 'isOpenTodo' | 'preparePlanCheck'>,
+  claim?: Pick<
+    WorkVerbDeps,
+    'claimWorker' | 'unclaimWorker' | 'isOpenTodo' | 'acceptedTodo' | 'preparePlanCheck'
+  >,
   recorded?: Record<string, { model?: string; effort?: string }>,
   noIdentity?: boolean
 ) {
@@ -751,10 +754,16 @@ describe('work.start required identity', () => {
 
   test.each<OperationCaller>([
     { source: 'rpc' },
-    { source: 'mcp', sessionId: 'chris', role: 'agent' },
+    { source: 'mcp', sessionId: 'chris', role: 'long_term_agent' },
   ])('refuses a non-Neo start that omits the triple (%o)', async (caller) => {
-    const run = harness([{ id: 'idle', status: 'done' }], ['idle']);
-    const result = await run.start(caller, false, { model: undefined, effort: undefined });
+    const run = harness([{ id: 'idle', status: 'done' }], ['idle'], undefined, undefined, {
+      acceptedTodo: () => true,
+    });
+    const result = await run.start(caller, false, {
+      model: undefined,
+      effort: undefined,
+      todoId: 'accepted',
+    });
     expect(result).toMatchObject({ ok: false, reason: 'identity_required' });
     expect(run.sent).toEqual([]);
     expect(run.started).toEqual([]);

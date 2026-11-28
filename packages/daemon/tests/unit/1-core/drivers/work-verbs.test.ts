@@ -62,6 +62,12 @@ const desktop: WorkAdapter = {
   send: async () => ({ ok: true, value: { delivered: false } }),
 };
 
+const codexCatalogEntry = {
+  id: 'codex-desktop',
+  capabilities: ['start'],
+  identity: { fixedProvider: 'openai', configurable: true },
+};
+
 type Invoke = (
   daemonId: string,
   name: string,
@@ -716,8 +722,18 @@ describe('work verb operations', () => {
             title: 't',
             message: 'm',
             preparation: { pack: 'coding', parameters: { target: 'dev' } },
+            provider: 'kimi',
+            model: 'kimi-for-coding',
+            effort: 'high',
           },
-          async () => {
+          async (_daemon, name) => {
+            if (name === 'work.adapters')
+              return {
+                ok: true,
+                value: [
+                  { id: 'hyperneo', capabilities: ['start'], identity: { configurable: true } },
+                ],
+              };
             forwards++;
             return { ok: true, value: summary('hyperneo', 's1') };
           },
@@ -878,12 +894,12 @@ describe('work verb operations', () => {
   );
 
   test.each([
-    [{ configurable: true }, true],
-    [{ fixedProvider: 'anthropic', configurable: false }, true],
-    [undefined, false],
+    [{ configurable: true }, { provider: 'kimi' }, true],
+    [{ fixedProvider: 'anthropic', configurable: false }, {}, true],
+    [undefined, { provider: 'kimi' }, false],
   ])(
     'forwards a remote model and effort only when that daemon advertises the adapter identity (%o)',
-    async (identity, forwards) => {
+    async (identity, provider, forwards) => {
       const forwarded: { name: string; input: unknown }[] = [];
       const remote: Invoke = async (_daemon, name, input) => {
         forwarded.push({ name, input });
@@ -906,6 +922,7 @@ describe('work verb operations', () => {
           place: { ...place, daemon: 'laptop' },
           title: 't',
           message: 'm',
+          ...provider,
           model: 'kimi-for-coding',
           effort: 'high',
         },
@@ -935,11 +952,13 @@ describe('work verb operations', () => {
       { source: 'rpc' } as const,
       { source: 'internal', role: 'neo', checkPlan: true } as const,
     ].flatMap((caller) =>
-      [
-        [{}, false],
-        [{ model: 'kimi-for-coding', effort: 'high' }, false],
-        [{ provider: 'kimi', model: 'kimi-for-coding', effort: 'high' }, true],
-      ].map(([identity, forwards]) => [caller, identity, forwards] as const)
+      (
+        [
+          [{}, false],
+          [{ model: 'kimi-for-coding', effort: 'high' }, false],
+          [{ provider: 'kimi', model: 'kimi-for-coding', effort: 'high' }, true],
+        ] as [Record<string, string>, boolean][]
+      ).map(([identity, forwards]) => [caller, identity, forwards] as const)
     )
   )('requires the full identity on a remote start by %o (%o)', async (from, identity, forwards) => {
     const { checkPlan, ...caller } = { checkPlan: false, ...from };
@@ -1292,29 +1311,51 @@ describe('work verb operations', () => {
 
   test('starts work on the daemon that owns the place', async () => {
     const calls: unknown[] = [];
+    const identity = { model: 'gpt-6.1-sol', effort: 'high' };
     await call(
       'work.start',
-      { adapter: 'codex-desktop', place: { ...place, daemon: 'laptop' }, title: 't', message: 'm' },
+      {
+        adapter: 'codex-desktop',
+        place: { ...place, daemon: 'laptop' },
+        title: 't',
+        message: 'm',
+        ...identity,
+      },
       async (daemonId, name, input) => {
         calls.push({ daemonId, name, input });
-        return { ok: true, value: summary('codex-desktop', 't2') };
+        return name === 'work.adapters'
+          ? { ok: true, value: [codexCatalogEntry] }
+          : { ok: true, value: summary('codex-desktop', 't2') };
       }
     );
-    expect(calls).toEqual([
-      {
-        daemonId: 'laptop',
-        name: 'work.start',
-        input: { adapter: 'codex-desktop', place, title: 't', message: 'm', from: 'chat' },
+    expect(calls.at(-1)).toEqual({
+      daemonId: 'laptop',
+      name: 'work.start',
+      input: {
+        adapter: 'codex-desktop',
+        place,
+        title: 't',
+        message: 'm',
+        ...identity,
+        from: 'chat',
       },
-    ]);
+    });
   });
 
   test('gives a remote start time to create its session and warns it may have started', async () => {
     const timeouts: unknown[] = [];
     const result = await call(
       'work.start',
-      { adapter: 'hyperneo', place: { ...place, daemon: 'laptop' }, title: 't', message: 'm' },
-      async (_daemonId, _name, _input, options) => {
+      {
+        adapter: 'codex-desktop',
+        place: { ...place, daemon: 'laptop' },
+        title: 't',
+        message: 'm',
+        model: 'gpt-6.1-sol',
+        effort: 'high',
+      },
+      async (_daemonId, name, _input, options) => {
+        if (name === 'work.adapters') return { ok: true, value: [codexCatalogEntry] };
         timeouts.push(options);
         throw new Error('Request timeout');
       }

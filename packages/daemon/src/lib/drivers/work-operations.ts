@@ -624,19 +624,12 @@ export function pickRoute<Verb extends RoutedVerb>(
   };
 }
 
-const needsRemoteAdapter = (input: StartInput, caller: OperationCaller) =>
-  (!!input.copilotClient && input.copilotClient !== 'auto') ||
-  input.model !== undefined ||
-  input.effort !== undefined ||
-  (caller.role === 'neo' && !input.checkPlan);
-
 async function readRemoteAdapter(
   route: Route<'start'>,
   input: StartInput,
-  caller: OperationCaller,
   deps: WorkVerbDeps
 ): Promise<Gate<Route<'start'>>> {
-  if (!('daemon' in route) || !needsRemoteAdapter(input, caller)) return { value: route };
+  if (!('daemon' in route)) return { value: route };
   const catalog = await listWorkAdapters(route.daemon, deps);
   if (!catalog.ok) return { reason: { ...catalog, notSent: true } };
   const entry = catalog.value.find(({ id }) => id === input.adapter);
@@ -649,16 +642,8 @@ async function readRemoteAdapter(
   };
 }
 
-function admitRemoteStartIdentity(
-  route: Route<'start'>,
-  input: StartInput,
-  caller: OperationCaller
-): Gate<Route<'start'>> {
-  return !('daemon' in route) ||
-    route.identity ||
-    (input.model === undefined &&
-      input.effort === undefined &&
-      (caller.role !== 'neo' || input.checkPlan))
+function admitRemoteStartIdentity(route: Route<'start'>, input: StartInput): Gate<Route<'start'>> {
+  return !('daemon' in route) || route.identity
     ? { value: route }
     : {
         reason: reject(
@@ -671,10 +656,9 @@ function admitRemoteStartIdentity(
 
 export function requireStartIdentity(
   route: Route<'start'>,
-  input: StartInput,
-  caller: OperationCaller
+  input: StartInput
 ): Gate<Route<'start'>> {
-  if (!route.identity || caller.role !== 'neo' || input.checkPlan) return { value: route };
+  if (!route.identity) return { value: route };
   const gated = workStartConfiguration.requireIdentity(input, {
     fixedProvider: route.identity.fixedProvider,
     configurable: route.identity.configurable,
@@ -1413,10 +1397,10 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
   .pipe((resolved: StartInput) => resolved, 'outcome', 'input')
   .pipe(routeStart, ['input', 'deps'], 'result:outcome')
   .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
-  .pipe(readRemoteAdapter, ['outcome', 'input', 'caller', 'deps'], 'result:outcome')
+  .pipe(readRemoteAdapter, ['outcome', 'input', 'deps'], 'result:outcome')
   .pipe(admitRemoteCopilotStart, ['outcome', 'input'], 'result:outcome')
-  .pipe(admitRemoteStartIdentity, ['outcome', 'input', 'caller'], 'result:outcome')
-  .pipe(requireStartIdentity, ['outcome', 'input', 'caller'], 'result:outcome')
+  .pipe(admitRemoteStartIdentity, ['outcome', 'input'], 'result:outcome')
+  .pipe(requireStartIdentity, ['outcome', 'input'], 'result:outcome')
   .pipe(
     (route: Route<'start'>, input: StartInput): Gate<Route<'start'>> => {
       const admitted = workStartPreparation.admit(
