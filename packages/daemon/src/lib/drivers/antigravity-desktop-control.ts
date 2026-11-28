@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   ANTIGRAVITY_DESKTOP_UNAVAILABLE,
+  type AntigravityDesktopEndpoint,
   callAntigravityDesktop,
   readAntigravityDesktopEndpoint,
 } from './antigravity-desktop-channel.ts';
@@ -26,8 +27,12 @@ const Runs = z.object({
 });
 const Accepted = z.looseObject({});
 const IDLE = 'CASCADE_RUN_STATUS_IDLE';
+const RUNNING = 'CASCADE_RUN_STATUS_RUNNING';
+const PLANNER_STEP = 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
 const ERROR_STEP = 'CORTEX_STEP_TYPE_ERROR_MESSAGE';
 const CONFIRM_MS = 5_000;
+const UNCERTAIN_STOP =
+  'Antigravity Desktop took the stop, but the turn has not visibly ended. Check it in the app before stopping again.';
 const OUTSTANDING_MS = 10 * 60_000;
 const POLL_MS = 250;
 
@@ -38,7 +43,9 @@ type Deps = {
   wait?: (ms: number) => Promise<void>;
 };
 
-export function createAntigravityDesktopControl(deps: Deps): Required<Pick<WorkAdapter, 'send'>> {
+export function createAntigravityDesktopControl(
+  deps: Deps
+): Required<Pick<WorkAdapter, 'send' | 'stop'>> {
   const now = deps.now ?? Date.now;
   const wait = deps.wait ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const held = new Map<string, Promise<unknown>>();
@@ -52,14 +59,72 @@ export function createAntigravityDesktopControl(deps: Deps): Required<Pick<WorkA
   };
   return {
     send: (ref, message) => exclusive(ref.id, () => send(ref, message)),
+    stop: (ref) => exclusive(ref.id, () => stop(ref)),
   };
 
-  async function send(ref: WorkRef, message: string): Promise<Result<WorkDelivery>> {
-    const session = Id.safeParse(ref.id).success ? await deps.find(ref.id) : undefined;
-    if (session?.id !== ref.id)
+  async function target(id: string): Promise<Result<AntigravityDesktopEndpoint>> {
+    const session = Id.safeParse(id).success ? await deps.find(id) : undefined;
+    if (session?.id !== id)
       return reject('not_found', 'Antigravity Desktop conversation not found.', true);
     const endpoint = readAntigravityDesktopEndpoint(deps.homeDir);
     if (!endpoint) return reject('unreachable', ANTIGRAVITY_DESKTOP_UNAVAILABLE, true);
+    return { ok: true, value: endpoint };
+  }
+
+  async function stop(ref: WorkRef): Promise<Result<{ stopped: boolean }>> {
+    const found = await target(ref.id);
+    if (!found.ok) return found;
+    const endpoint = found.value;
+    const steps = () =>
+      callAntigravityDesktop(endpoint, 'GetCascadeTrajectorySteps', { cascadeId: ref.id }, Steps);
+    const status = () => callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, Runs);
+    const before = await steps();
+    if (!before.ok) return { ...before, notSent: true };
+    const runs = await status();
+    if (!runs.ok) return { ...runs, notSent: true };
+    const named = before.value.steps.length - 1;
+    const last = before.value.steps[named];
+    if (
+      runs.value.trajectorySummaries[ref.id]?.status !== RUNNING ||
+      last?.type !== PLANNER_STEP ||
+      last.status !== 'CORTEX_STEP_STATUS_GENERATING'
+    )
+      return reject(
+        'unreachable',
+        'Antigravity Desktop has no running reply HyperNeo can name, so nothing was stopped. Stop the turn in the app.',
+        true
+      );
+    const cancelled = await callAntigravityDesktop(
+      endpoint,
+      'CancelCascadeInvocation',
+      { cascadeId: ref.id },
+      Accepted
+    );
+    if (!cancelled.ok) return cancelled.notSent ? cancelled : reject('unreachable', UNCERTAIN_STOP);
+    const deadline = now() + CONFIRM_MS;
+    let idle = false;
+    do {
+      await wait(POLL_MS);
+      const current = await status();
+      idle = current.ok && current.value.trajectorySummaries[ref.id]?.status === IDLE;
+    } while (!idle && now() < deadline);
+    const after = idle ? await steps() : undefined;
+    if (!after?.ok) return reject('unreachable', UNCERTAIN_STOP);
+    if (after.value.steps.length > named + 1)
+      return reject(
+        'unreachable',
+        'Antigravity Desktop started a newer turn around the stop, which the stop may have cancelled. Check the conversation in the app.'
+      );
+    const outcome = after.value.steps[named]?.status;
+    if (outcome === 'CORTEX_STEP_STATUS_CANCELED') return { ok: true, value: { stopped: true } };
+    if (outcome === 'CORTEX_STEP_STATUS_DONE') return { ok: true, value: { stopped: false } };
+    return reject('unreachable', UNCERTAIN_STOP);
+  }
+
+  async function send(ref: WorkRef, message: string): Promise<Result<WorkDelivery>> {
+    const found = await target(ref.id);
+    if (!found.ok) return found;
+    const endpoint = found.value;
     const steps = () =>
       callAntigravityDesktop(endpoint, 'GetCascadeTrajectorySteps', { cascadeId: ref.id }, Steps);
     const before = await steps();

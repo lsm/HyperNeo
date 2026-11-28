@@ -13,7 +13,7 @@ const Advertisement = z.object({
   httpPort: z.number().int().min(1024).max(65535),
   csrfToken: z.string().regex(/^[\w-]{16,256}$/),
 });
-type Endpoint = z.infer<typeof Advertisement>;
+export type AntigravityDesktopEndpoint = z.infer<typeof Advertisement>;
 
 function readPrivateFile(path: string): string | null {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -43,7 +43,7 @@ function ownsListener(port: number, pid: number) {
   }
 }
 
-export function readAntigravityDesktopEndpoint(home: string): Endpoint | null {
+export function readAntigravityDesktopEndpoint(home: string): AntigravityDesktopEndpoint | null {
   if (process.platform !== 'darwin' && process.platform !== 'linux') return null;
   const directory = join(home, '.gemini', 'antigravity', 'daemon');
   let names: string[];
@@ -52,7 +52,7 @@ export function readAntigravityDesktopEndpoint(home: string): Endpoint | null {
   } catch {
     return null;
   }
-  const live: Endpoint[] = [];
+  const live: AntigravityDesktopEndpoint[] = [];
   for (const name of names) {
     const port = /^hub_(\d+)\.json$/.exec(name)?.[1];
     if (!port) continue;
@@ -71,7 +71,7 @@ export function antigravityDesktopControlAvailable(home: string) {
 }
 
 export async function callAntigravityDesktop<Value>(
-  endpoint: Endpoint,
+  endpoint: AntigravityDesktopEndpoint,
   method: string,
   body: Record<string, unknown>,
   schema: z.ZodType<Value>,
