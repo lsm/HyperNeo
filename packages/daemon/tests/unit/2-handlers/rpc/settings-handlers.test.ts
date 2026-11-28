@@ -387,6 +387,48 @@ describe('Settings RPC Handlers', () => {
       );
     });
 
+    it('refuses a stale voice save with the fresh settings and stores no key', async () => {
+      const credentialManager = createMockCredentialManager();
+      const hubData = createMockMessageHub();
+      const fresh = {
+        ...defaultGlobalSettings,
+        voice: { enabled: true, endpoint: 'https://preset.example/v1', model: 'preset' },
+      };
+      registerSettingsHandlers(
+        hubData.hub,
+        {
+          ...settingsManagerData.settingsManager,
+          getGlobalSettings: () => fresh,
+          updateGlobalSettingsAsync: async () => {
+            throw new Error('voice_changed_since_edit');
+          },
+        } as unknown as SettingsManager,
+        internalEventBusData.bus,
+        dbData.db,
+        credentialManager.manager
+      );
+      const result = await hubData.handlers.get('settings.global.update')!(
+        {
+          updates: {
+            voice: {
+              enabled: true,
+              endpoint: 'https://preset.example/v1',
+              model: 'whisper-1',
+              hostKey: { host: 'preset.example', apiKey: 'sk-stale' },
+            },
+          },
+          voiceBaseline: { enabled: true, endpoint: 'https://preset.example/v1', model: 'old' },
+        },
+        {}
+      );
+      expect(result).toMatchObject({
+        success: false,
+        reason: 'voice_changed_since_edit',
+        settings: { voice: { model: 'preset' } },
+      });
+      expect(credentialManager.storeApiKey).not.toHaveBeenCalled();
+    });
+
     it('refuses clearing an inline key while changing a host key', async () => {
       const credentialManager = createMockCredentialManager();
       settingsManagerData.mocks.getGlobalSettings.mockReturnValue({

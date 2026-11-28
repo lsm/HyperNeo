@@ -76,7 +76,8 @@ describe('VoiceSettings endpoint fields', () => {
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenLastCalledWith(
         { voice: expect.objectContaining({ endpoint: 'https://h/custom/transcribe?x=1' }) },
-        { timeout: 120_000 }
+        { timeout: 120_000 },
+        globalSettings.value?.voice ?? null
       )
     );
     fireEvent.input(live, { target: { value: 'wss://other/live?language=zh' } });
@@ -89,7 +90,8 @@ describe('VoiceSettings endpoint fields', () => {
             streamEndpoint: 'wss://other/live?language=zh',
           }),
         },
-        { timeout: 120_000 }
+        { timeout: 120_000 },
+        null
       )
     );
     view.unmount();
@@ -108,7 +110,8 @@ describe('VoiceSettings endpoint fields', () => {
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenLastCalledWith(
         { voice: expect.objectContaining({ streamEndpoint: '' }) },
-        { timeout: 120_000 }
+        { timeout: 120_000 },
+        globalSettings.value?.voice ?? null
       )
     );
   });
@@ -189,7 +192,8 @@ describe('VoiceSettings mode', () => {
             streamEndpoint: 'wss://example.test/live',
           }),
         },
-        { timeout: 120_000 }
+        { timeout: 120_000 },
+        globalSettings.value?.voice ?? null
       )
     );
   });
