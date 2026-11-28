@@ -814,20 +814,18 @@ describe('work.start reuse of a non-configurable adapter', () => {
 
 describe('work.start behind a busy pre-identity worker', () => {
   test.each([
-    { model: 'claude-opus-5-5', queued: true },
-    { model: 'other', queued: false },
-  ])('queues behind it only when its observed identity matches: %j', async ({ model, queued }) => {
+    { effort: 'high', queued: true },
+    { effort: 'low', queued: false },
+  ])('queues behind it only when its observed identity matches: %j', async ({ effort, queued }) => {
     const run = harness(
       [{ id: 'legacy', status: 'running' }],
-      [],
+      ['legacy'],
+      { adapter: 'claude-desktop', effort, reuse: 'per_ask', sameAsk: ['legacy'] },
       undefined,
       undefined,
-      undefined,
-      {
-        legacy: {},
-      }
+      { legacy: {} }
     );
-    const result = await run.start(neo, false, { todoId: 'next', model });
+    const result = await run.start(neo, false, { todoId: 'next' });
     expect(run.waiting).toEqual(queued ? ['legacy'] : []);
     expect(result).toMatchObject(queued ? { ok: false, reason: 'worker_busy' } : { ok: true });
     expect(run.sent).toEqual([]);
