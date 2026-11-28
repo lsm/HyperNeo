@@ -142,48 +142,40 @@ again. An earlier "working" wake does not stop the reserved one.
 
 ## 3. The phone separates working from waiting
 
-The daemon adds two optional fields to each todo item in `neoHumanQueue`,
-computed from the same step row as `owner`:
+Every queue item carries one `step`, which is also its Inbox tab. A todo
+waiting on something also says what, computed from the same step row as
+`owner`:
 
 ```ts
-step?: 'working' | 'waiting' | 'paused' | 'neo' | 'you';
-waitingOn?: 'review' | 'earlier_step' | 'queue' | 'checking';
+step?: 'you' | 'working' | 'waiting' | 'held'; // a card is 'you' or 'held'
+waitingOn?: 'neo' | 'earlier_step' | 'daemon' | 'pack' | 'condition';
 ```
 
 | Step row | `step` | `waitingOn` |
 |---|---|---|
 | owner worker, last status `running` | working | — |
-| owner worker, last status `queued` | waiting | queue |
-| owner pack | waiting | review (its review, CI or merge) |
+| owner worker, last status `queued` | waiting | daemon |
+| owner pack | waiting | pack |
 | owner prerequisite | waiting | earlier_step |
-| owner daemon, held by the queue's capacity or worker rule | waiting | queue |
-| owner daemon, otherwise | waiting | checking |
-| owner nobody (held) | paused | — |
-| owner neo (including `hold_review`, `hold_failed`) | neo | — |
+| owner daemon | waiting | daemon |
+| owner nobody, held by the human | held | — |
+| owner nobody, waiting on a condition | waiting | condition, with `reason` |
+| owner neo (including `hold_review`, `hold_failed`) | waiting | neo |
 | owner human | you | — |
 
 `neoStepFacts` keeps the last observed `queued` apart from `running` for this;
 the owner rows themselves do not change. "Working" means the last observed
-status. It is accurate once blocked todos refresh their worker status (audit
-fault 2, fixed separately).
+status.
 
-The phone's filters become: Waiting on you, Working, Waiting, Held, All.
+The tabs are Waiting on you, Working, Waiting, On hold, All, with the codes
+`you`, `working`, `waiting`, `held`. "On hold" means only that the human set
+the work aside; anything that waits for a condition is under Waiting.
 
-Each todo item sits in exactly one of the first four chips:
-
-- Waiting on you: `step: you`, plus open cards as today. It still counts asks.
-- Working: `step: working`.
-- Waiting: `step: waiting` or `neo`, labelled from `waitingOn` ("Waiting for
-  review, CI or merge", "After an earlier step", "Queued", "HyperNeo is
-  checking") or "Neo's step". A Neo step over a day old stays here, not in
-  Waiting on you.
-- Held: held cards as today, plus `step: paused` todos. The ask filtering that
-  uses the card-only held predicate keeps that predicate.
-- Working, Waiting and Held count items, as today.
-- Rows, counts and deep links use the same predicate for each filter, and
-  each row's label comes from the same field. A todo blocked on its check
-  keeps no owner label, as today.
-- Both fields are optional. An absent or unknown value uses today's mapping.
+- Waiting on you counts asks; the other tabs count items.
+- Rows, counts and deep links read the same `step`.
+- A row shows a label only under Waiting, from `waitingOn`. A condition wait
+  also shows its stated reason. A Neo step over a day old stays under Waiting.
+- A todo with no `step` shows only under All.
 
 ## Slices
 

@@ -452,7 +452,7 @@ describe('Neo public work scenes', () => {
       hub.mockRestore();
     }
   });
-  it('shows older outcomes under All work while the queue is showing', async () => {
+  it('shows older outcomes under All while the queue is showing', async () => {
     const old = testAskEntry('older', 'Older completed work', { state: 'done' });
     old.ask.status = 'done';
     const request = vi.fn((_method: string, input: { name: string }) =>
@@ -473,20 +473,20 @@ describe('Neo public work scenes', () => {
           humanQueue: {
             items: [
               {
-                state: 'waiting',
+                step: 'you',
                 askId: 'waiting',
                 questionId: 'q-open',
                 text: 'Open card',
                 todos: [],
               },
             ],
-            counts: { waiting: { waiting: 1, held: 0, progress: 0 } },
+            counts: { waiting: { you: 1, working: 0, waiting: 0, held: 0 } },
           },
         } as never,
       };
     });
     const queue = container.querySelector('[data-human-queue]') as HTMLElement;
-    fireEvent.click(within(queue).getByRole('button', { name: /^All work/ }));
+    fireEvent.click(within(queue).getByRole('button', { name: /^All / }));
     fireEvent.click(screen.getByRole('button', { name: 'Show older outcomes' }));
     await waitFor(() => expect(container.querySelector('[data-ask="older"]')).toBeTruthy());
   });
@@ -691,7 +691,7 @@ describe('Neo public work scenes', () => {
   });
 
   const waits = (id: string, askId: string, held = false) => ({
-    state: held ? ('held' as const) : ('waiting' as const),
+    step: held ? ('held' as const) : ('you' as const),
     askId,
     questionId: id,
     text: `Card ${id}`,
@@ -730,7 +730,6 @@ describe('Neo public work scenes', () => {
               waits('a10', 'ask-a'),
               waits('a-held', 'ask-a', true),
               {
-                state: 'progress',
                 askId: 'ask-a',
                 todoId: 'a-step',
                 title: 'A step',
@@ -738,7 +737,6 @@ describe('Neo public work scenes', () => {
                 step: 'working',
               },
               {
-                state: 'progress',
                 askId: 'running',
                 todoId: 'run-step',
                 title: 'Run step',
@@ -747,9 +745,9 @@ describe('Neo public work scenes', () => {
               },
             ],
             counts: {
-              'ask-a': { waiting: 2, held: 1, progress: 1 },
-              'ask-b': { waiting: 1, held: 0, progress: 0 },
-              running: { waiting: 0, held: 0, progress: 1 },
+              'ask-a': { you: 2, working: 1, waiting: 0, held: 1 },
+              'ask-b': { you: 1, working: 0, waiting: 0, held: 0 },
+              running: { you: 0, working: 1, waiting: 0, held: 0 },
             },
           },
         } as never,
@@ -757,7 +755,7 @@ describe('Neo public work scenes', () => {
     });
     const queue = container.querySelector('[data-human-queue]') as HTMLElement;
     const seen: string[] = [];
-    for (const name of [/^Waiting on you/, /^Held/, /^In progress/]) {
+    for (const name of [/^Waiting on you/, /^On hold/, /^Working/]) {
       fireEvent.click(within(queue).getByRole('button', { name }));
       seen.push(
         ...[...container.querySelectorAll('[id^="neo-ref-question-"], [data-ask-todo]')].map(
@@ -790,9 +788,9 @@ describe('Neo public work scenes', () => {
             items: [
               waits('a-open', 'ask-a'),
               waits('a-held', 'ask-a', true),
-              { state: 'progress', askId: 'ask-a', todoId: 'a-step', title: 'A step', owner: null },
+              { askId: 'ask-a', todoId: 'a-step', title: 'A step', owner: null },
             ],
-            counts: { 'ask-a': { waiting: 1, held: 1, progress: 1 } },
+            counts: { 'ask-a': { you: 1, working: 1, waiting: 0, held: 1 } },
           },
         } as never,
       };
@@ -807,11 +805,11 @@ describe('Neo public work scenes', () => {
       );
     expect(shown()).toEqual(['ask-a', 'a-open']);
     expect(scenes.querySelector('[data-scene-group]')).toBeNull();
-    fireEvent.click(within(scenes).getByRole('button', { name: /^Held/ }));
+    fireEvent.click(within(scenes).getByRole('button', { name: /^On hold/ }));
     expect(shown()).toEqual(['ask-a', 'a-held']);
-    fireEvent.click(within(scenes).getByRole('button', { name: /^In progress/ }));
+    fireEvent.click(within(scenes).getByRole('button', { name: /^Working/ }));
     expect(shown()).toEqual([]);
-    fireEvent.click(within(scenes).getByRole('button', { name: /^All work/ }));
+    fireEvent.click(within(scenes).getByRole('button', { name: /^All / }));
     expect(shown()).toEqual(['ask-a', 'a-open', 'a-held', 'a-step', 'running', 'run-step', 'done']);
   });
 
@@ -844,7 +842,7 @@ describe('Neo public work scenes', () => {
           ],
           humanQueue: {
             items: [waits('doc', 'ask-doc')],
-            counts: { 'ask-doc': { waiting: 1, held: 0, progress: 0 } },
+            counts: { 'ask-doc': { you: 1, working: 0, waiting: 0, held: 0 } },
           },
         } as never,
       };
@@ -857,7 +855,7 @@ describe('Neo public work scenes', () => {
     expect(document.querySelectorAll('[id="neo-ref-question-doc"]')).toHaveLength(1);
   });
 
-  it('keeps a queued card answerable under All work once its ask is read', async () => {
+  it('keeps a queued card answerable under All once its ask is read', async () => {
     const { model } = mount(true, true);
     const full = testAskEntry('ask-q', 'Ask with a card', {
       state: 'waiting',
@@ -883,13 +881,13 @@ describe('Neo public work scenes', () => {
           ],
           humanQueue: {
             items: [waits('q-all', 'ask-q')],
-            counts: { 'ask-q': { waiting: 1, held: 0, progress: 0 } },
+            counts: { 'ask-q': { you: 1, working: 0, waiting: 0, held: 0 } },
           },
         } as never,
       };
     });
     const scenes = screen.getByRole('region', { name: 'Work scenes' });
-    fireEvent.click(within(scenes).getByRole('button', { name: /^All work/ }));
+    fireEvent.click(within(scenes).getByRole('button', { name: /^All / }));
     await waitFor(() => expect(request).toHaveBeenCalled());
     await act(async () => {
       await request.mock.results[0]?.value;
@@ -1122,7 +1120,7 @@ describe('card reply notice navigation', () => {
   });
 
   it.each([
-    ['an uncovered todo in progress', 'garage', 'In progress 1'],
+    ['an uncovered todo in progress', 'garage', 'Working 1'],
     ['a finished todo of an open ask', 'oil', null],
   ])('opens a quoted reference to %s from the queue', async (_name, todoId, chip) => {
     const { model } = mount();
@@ -1151,14 +1149,13 @@ describe('card reply notice navigation', () => {
           humanQueue: {
             items: [
               {
-                state: 'waiting',
+                step: 'you',
                 askId: 'tax',
                 questionId: 'qt',
                 text: 'Fictional tax?',
                 todos: [],
               },
               {
-                state: 'progress',
                 askId: 'car',
                 todoId: 'garage',
                 title: 'Fictional garage',
@@ -1167,8 +1164,8 @@ describe('card reply notice navigation', () => {
               },
             ],
             counts: {
-              tax: { waiting: 1, held: 0, progress: 0 },
-              car: { waiting: 0, held: 0, progress: 1 },
+              tax: { you: 1, working: 0, waiting: 0, held: 0 },
+              car: { you: 0, working: 1, waiting: 0, held: 0 },
             },
           },
         } as never,
@@ -1198,7 +1195,7 @@ describe('card reply notice navigation', () => {
       expect(screen.getByRole('button', { name: chip }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(
       within(screen.getByRole('group', { name: 'State' })).getByRole('button', {
-        name: 'In progress 1',
+        name: 'Working 1',
       })
     );
     for (const id of ['neo-ref-ask-car', 'neo-ref-todo-garage', `neo-ref-todo-${todoId}`])
@@ -1229,8 +1226,8 @@ describe('card reply notice navigation', () => {
             }),
           ],
           humanQueue: {
-            items: [{ state: 'waiting', askId: 'car', questionId: 'qc', text: 'Car?', todos: [] }],
-            counts: { car: { waiting: 1, held: 0, progress: 0 } },
+            items: [{ step: 'you', askId: 'car', questionId: 'qc', text: 'Car?', todos: [] }],
+            counts: { car: { you: 1, working: 0, waiting: 0, held: 0 } },
           },
         } as never,
         viewPublicConversation: {
@@ -1271,7 +1268,6 @@ describe('card reply notice navigation', () => {
     tax.ask.topic = 'Money';
     tax.ask.topicKey = 'Money';
     const progress = (askId: string) => ({
-      state: 'progress' as const,
       askId,
       todoId: `${askId}-step`,
       title: `${askId} step`,
@@ -1290,8 +1286,8 @@ describe('card reply notice navigation', () => {
               : {
                   items: [progress('trip'), progress('tax')],
                   counts: {
-                    trip: { waiting: 0, held: 0, progress: 1 },
-                    tax: { waiting: 0, held: 0, progress: 1 },
+                    trip: { you: 0, working: 1, waiting: 0, held: 0 },
+                    tax: { you: 0, working: 1, waiting: 0, held: 0 },
                   },
                 },
         } as never,
@@ -1384,14 +1380,14 @@ describe('card reply notice navigation', () => {
             humanQueue: {
               items: [
                 {
-                  state: 'waiting',
+                  step: 'you',
                   askId: 'trip',
                   questionId: 'qp',
                   text: 'Parent card?',
                   todos: [{ id: 'hotel', title: 'Fictional hotel' }],
                 },
               ],
-              counts: { trip: { waiting: 1, held: 0, progress: 0 } },
+              counts: { trip: { you: 1, working: 0, waiting: 0, held: 0 } },
             },
           } as never,
           viewPublicConversation: {
@@ -1467,16 +1463,16 @@ describe('card reply notice navigation', () => {
           ],
           humanQueue: {
             items: [
-              { state: 'held', askId: 'trip', questionId: 'qh', text: 'Held question?', todos: [] },
+              { step: 'held', askId: 'trip', questionId: 'qh', text: 'Held question?', todos: [] },
               {
-                state: 'waiting',
+                step: 'you',
                 askId: 'trip',
                 questionId: 'qw',
                 text: 'Waiting question?',
                 todos: [],
               },
             ],
-            counts: { trip: { waiting: 1, held: 1, progress: 0 } },
+            counts: { trip: { you: 1, working: 0, waiting: 0, held: 1 } },
           },
         },
       } as never;
@@ -1548,9 +1544,9 @@ describe('card reply notice navigation', () => {
           ],
           humanQueue: {
             items: [
-              { state: 'waiting', askId: 'trip', questionId: 'q1', text: 'Stale card?', todos: [] },
+              { step: 'you', askId: 'trip', questionId: 'q1', text: 'Stale card?', todos: [] },
             ],
-            counts: { trip: { waiting: 1, held: 0, progress: 0 } },
+            counts: { trip: { you: 1, working: 0, waiting: 0, held: 0 } },
           },
         },
       } as never;
@@ -1580,7 +1576,6 @@ describe('card reply notice navigation', () => {
           humanQueue: {
             items: [
               {
-                state: 'progress',
                 askId: 'trip',
                 todoId: 'hotel',
                 title: 'Fictional hotel',
@@ -1588,12 +1583,12 @@ describe('card reply notice navigation', () => {
                 step: 'working',
               },
             ],
-            counts: { trip: { waiting: 0, held: 0, progress: 1 } },
+            counts: { trip: { you: 0, working: 1, waiting: 0, held: 0 } },
           },
         } as never,
       };
     });
-    fireEvent.click(screen.getByRole('button', { name: 'In progress 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Working 1' }));
     const queue = screen.getByRole('region', { name: 'Fictional trip' });
     expect(within(queue).getByRole('button', { name: 'Ask actions' })).toBeTruthy();
     expect(
@@ -1615,7 +1610,6 @@ describe('card reply notice navigation', () => {
           humanQueue: {
             items: [
               {
-                state: 'progress',
                 askId: 'tax',
                 todoId: 'tax-step',
                 title: 'tax step',
@@ -1623,14 +1617,14 @@ describe('card reply notice navigation', () => {
                 step: 'working',
               },
             ],
-            counts: { tax: { waiting: 0, held: 0, progress: 1 } },
+            counts: { tax: { you: 0, working: 1, waiting: 0, held: 0 } },
           },
         } as never,
       };
     });
     expect(document.querySelector('[data-ask="empty"]')).toBeNull();
     expect(document.querySelector('article[data-ask="tax"]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^All work/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^All / }));
     expect(document.querySelector('[data-ask="empty"]')).toBeTruthy();
   });
 
@@ -1646,7 +1640,6 @@ describe('card reply notice navigation', () => {
     tax.ask.topic = 'Money';
     tax.ask.topicKey = 'Money';
     const progress = (askId: string) => ({
-      state: 'progress' as const,
       askId,
       todoId: `${askId}-step`,
       title: `${askId} step`,
@@ -1662,8 +1655,8 @@ describe('card reply notice navigation', () => {
           humanQueue: {
             items: [progress('trip'), progress('tax')],
             counts: {
-              trip: { waiting: 0, held: 0, progress: 1 },
-              tax: { waiting: 0, held: 0, progress: 1 },
+              trip: { you: 0, working: 1, waiting: 0, held: 0 },
+              tax: { you: 0, working: 1, waiting: 0, held: 0 },
             },
           },
         } as never,
@@ -1672,7 +1665,7 @@ describe('card reply notice navigation', () => {
     expect(container.querySelector('[data-topic-chips]')).toBeNull();
     const states = within(screen.getByRole('group', { name: 'State' }));
     const asks = within(screen.getByRole('group', { name: 'Ask' }));
-    fireEvent.click(states.getByRole('button', { name: 'In progress 2' }));
+    fireEvent.click(states.getByRole('button', { name: 'Working 2' }));
     const badge = screen.getByRole('button', { name: 'Travel', exact: true }) as HTMLButtonElement;
     expect(badge.disabled).toBe(true);
     expect(screen.getByRole('region', { name: 'Fictional tax' })).toBeTruthy();

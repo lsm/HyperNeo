@@ -9,7 +9,6 @@ import {
   type NeoHumanQueueItem,
   type NeoHumanQueueState,
   neoHumanQueueCounts,
-  neoHumanQueueTab,
 } from '@hyperneo/shared/types/neo-snapshot';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -22,7 +21,7 @@ import { neoTopicLabel } from './topic-label.ts';
 
 export type NeoInboxTab = NeoHumanQueueState | 'all';
 
-const STATES: NeoHumanQueueState[] = ['waiting', 'others', 'held', 'progress'];
+const STATES: NeoHumanQueueState[] = ['you', 'working', 'waiting', 'held'];
 const TABS: NeoInboxTab[] = [...STATES, 'all'];
 const SHOWN_TOPICS = 3;
 const chip = 'rounded-full border px-3 py-1 text-sm';
@@ -72,9 +71,9 @@ export function NeoHumanQueue({
   onDesktopControl?: (todoId: string, on: boolean) => void;
   renderAsk?: (entry: NeoAskEntry, refreshing?: boolean) => ComponentChildren;
 }) {
-  const [state, setState] = useState<NeoInboxTab>('waiting');
+  const [state, setState] = useState<NeoInboxTab>('you');
   useEffect(() => onState?.(state), [state]);
-  useEffect(() => () => onState?.('waiting'), []);
+  useEffect(() => () => onState?.('you'), []);
   const [topic, setTopic] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, NeoAskEntry>>({});
   const title = (id: string) => {
@@ -140,15 +139,12 @@ export function NeoHumanQueue({
     if (!queue.topics || topic !== topicKey(focus.askId)) setTopic(null);
     if (!focused) return;
     revealed.current = { reveal, done: false };
-    setState(neoHumanQueueTab(focused) ?? 'all');
+    setState(focused.step ?? 'all');
   }, [reveal, focus, focused]);
   useEffect(() => {
     const request = revealed.current;
     if (!focus || !focused || !request || request.reveal !== reveal || request.done) return;
-    if (
-      (neoHumanQueueTab(focused) ?? 'all') !== state ||
-      (topic !== null && topicKey(focused.askId) !== topic)
-    )
+    if ((focused.step ?? 'all') !== state || (topic !== null && topicKey(focused.askId) !== topic))
       return;
     let restore = () => {};
     const frame = requestAnimationFrame(() => {
@@ -176,7 +172,7 @@ export function NeoHumanQueue({
       cancelAnimationFrame(frame);
       restore();
     };
-  }, [focus, focused && neoHumanQueueTab(focused), state, topic, focusReady, reveal]);
+  }, [focus, focused && focused.step, state, topic, focusReady, reveal]);
   const count = (s: NeoInboxTab, key: string | null) =>
     s === 'all'
       ? queue.items.length
@@ -187,7 +183,7 @@ export function NeoHumanQueue({
   const overflow = choices.slice(SHOWN_TOPICS);
   const selectedOverflow = overflow.some(([key]) => key === topic) ? (topic ?? '') : '';
   const items = queue.items.filter(
-    (item) => neoHumanQueueTab(item) === state && (topic === null || topicKey(item.askId) === topic)
+    (item) => item.step === state && (topic === null || topicKey(item.askId) === topic)
   );
   const groups = [...new Set(items.map((item) => item.askId))];
   const runs: { id: string; first: boolean; items: NeoHumanQueueItem[] }[] = [];
@@ -219,7 +215,7 @@ export function NeoHumanQueue({
             (candidate) => 'todoId' in candidate && candidate.todoId === todo.id
           );
           const waitingOn = item && 'todoId' in item ? item.waitingOn : undefined;
-          return waitingOn && waitingOn !== 'hold'
+          return waitingOn && waitingOn !== 'condition'
             ? { ...todo, statusCodes: [{ code: `queue.waitingOn.${waitingOn}`, params: {} }] }
             : todo;
         }),
@@ -463,10 +459,8 @@ function QueueItem({
           ) : (
             <span>{item.title}</span>
           )}
-          {item.waitingOn ? (
+          {item.waitingOn && (
             <span class="text-fg-muted">{t(`queue.waitingOn.${item.waitingOn}`)}</span>
-          ) : (
-            item.owner && <span class="text-fg-muted">{t(`queue.owner.${item.owner}`)}</span>
           )}
         </p>
         {item.reason && <p class="mt-0.5 text-xs text-fg-muted">{item.reason}</p>}
@@ -495,7 +489,7 @@ function QueueItem({
       </div>
     );
   }
-  const held = item.state === 'held';
+  const held = item.step === 'held';
   const hold = { held, toggle: () => onHold(item.questionId, !held) };
   const known = entry?.questions.find((card) => card.id === item.questionId);
   const question = known?.state === 'open' ? known : undefined;

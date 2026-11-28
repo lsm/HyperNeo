@@ -210,24 +210,23 @@ export interface NeoSnapshot {
   };
 }
 
-export type NeoHumanQueueState = 'waiting' | 'others' | 'held' | 'progress';
+export type NeoHumanQueueState = 'you' | 'working' | 'waiting' | 'held';
 
 export type NeoHumanQueueItem =
   | {
-      state: 'waiting' | 'held';
+      step: 'you' | 'held';
       askId: string;
       questionId: string;
       text: string;
       todos: { id: string; title: string }[];
     }
   | {
-      state: 'progress' | 'waiting';
       askId: string;
       todoId: string;
       title: string;
       owner: 'human' | 'nobody' | 'prerequisite' | 'daemon' | 'worker' | 'pack' | 'neo' | null;
-      step?: 'working' | 'waiting' | 'paused' | 'neo' | 'you';
-      waitingOn?: 'review' | 'earlier_step' | 'queue' | 'checking' | 'hold';
+      step?: NeoHumanQueueState;
+      waitingOn?: 'neo' | 'earlier_step' | 'daemon' | 'pack' | 'condition';
       reason?: string;
     };
 
@@ -237,21 +236,12 @@ export interface NeoHumanQueue {
   topics?: Record<string, NeoTopicLabel>;
 }
 
-export function neoHumanQueueTab(item: NeoHumanQueueItem): NeoHumanQueueState | null {
-  if ('questionId' in item) return item.state;
-  if (item.owner === 'human') return 'waiting';
-  if (item.step === 'paused') return 'held';
-  if (item.step === 'working') return 'progress';
-  return item.step === 'waiting' ? 'others' : null;
-}
-
 export function neoHumanQueueCounts(queue: Pick<NeoHumanQueue, 'items'>): NeoHumanQueue['counts'] {
   const counts: NeoHumanQueue['counts'] = {};
   for (const item of queue.items) {
-    const tab = neoHumanQueueTab(item);
-    const ask = (counts[item.askId] ??= { waiting: 0, others: 0, held: 0, progress: 0 });
-    if (tab === 'waiting') ask.waiting = 1;
-    else if (tab) ask[tab]++;
+    const ask = (counts[item.askId] ??= { you: 0, working: 0, waiting: 0, held: 0 });
+    if (item.step === 'you') ask.you = 1;
+    else if (item.step) ask[item.step]++;
   }
   return counts;
 }

@@ -127,7 +127,7 @@ const Project = z.object({
 const NEO_SESSION_MESSAGES_SHOWN = 30;
 const Failure = z.object({ ok: z.literal(false), reason: z.string() });
 const HistoryCursor = z.object({ updatedAt: z.number().finite(), id: z.string().min(1) });
-const NeoHumanQueueState = z.enum(['waiting', 'others', 'held', 'progress']);
+const NeoHumanQueueState = z.enum(['you', 'working', 'waiting', 'held']);
 const SnapshotOk = z.object({
   ok: z.literal(true),
   sessionId: z.string().nullable(),
@@ -155,22 +155,21 @@ const SnapshotOk = z.object({
       items: z.array(
         z.union([
           z.object({
-            state: z.enum(['waiting', 'held']),
+            step: z.enum(['you', 'held']),
             askId: z.string(),
             questionId: z.string(),
             text: z.string(),
             todos: z.array(z.object({ id: z.string(), title: z.string() })),
           }),
           z.object({
-            state: z.enum(['progress', 'waiting']),
             askId: z.string(),
             todoId: z.string(),
             title: z.string(),
             owner: z
               .enum(['human', 'nobody', 'prerequisite', 'daemon', 'worker', 'pack', 'neo'])
               .nullable(),
-            step: z.enum(['working', 'waiting', 'paused', 'neo', 'you']).optional(),
-            waitingOn: z.enum(['review', 'earlier_step', 'queue', 'checking', 'hold']).optional(),
+            step: NeoHumanQueueState.optional(),
+            waitingOn: z.enum(['neo', 'earlier_step', 'daemon', 'pack', 'condition']).optional(),
             reason: z.string().optional(),
           }),
         ])

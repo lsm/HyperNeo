@@ -32316,18 +32316,18 @@
                       },
                       "propertyNames": {
                         "enum": [
+                          "you",
+                          "working",
                           "waiting",
-                          "others",
-                          "held",
-                          "progress"
+                          "held"
                         ],
                         "type": "string"
                       },
                       "required": [
+                        "you",
+                        "working",
                         "waiting",
-                        "others",
-                        "held",
-                        "progress"
+                        "held"
                       ],
                       "type": "object"
                     },
@@ -32348,9 +32348,9 @@
                             "questionId": {
                               "type": "string"
                             },
-                            "state": {
+                            "step": {
                               "enum": [
-                                "waiting",
+                                "you",
                                 "held"
                               ],
                               "type": "string"
@@ -32379,7 +32379,7 @@
                             }
                           },
                           "required": [
-                            "state",
+                            "step",
                             "askId",
                             "questionId",
                             "text",
@@ -32415,20 +32415,12 @@
                             "reason": {
                               "type": "string"
                             },
-                            "state": {
-                              "enum": [
-                                "progress",
-                                "waiting"
-                              ],
-                              "type": "string"
-                            },
                             "step": {
                               "enum": [
+                                "you",
                                 "working",
                                 "waiting",
-                                "paused",
-                                "neo",
-                                "you"
+                                "held"
                               ],
                               "type": "string"
                             },
@@ -32440,17 +32432,16 @@
                             },
                             "waitingOn": {
                               "enum": [
-                                "review",
+                                "neo",
                                 "earlier_step",
-                                "queue",
-                                "checking",
-                                "hold"
+                                "daemon",
+                                "pack",
+                                "condition"
                               ],
                               "type": "string"
                             }
                           },
                           "required": [
-                            "state",
                             "askId",
                             "todoId",
                             "title",
@@ -40816,18 +40807,18 @@
                       },
                       "propertyNames": {
                         "enum": [
+                          "you",
+                          "working",
                           "waiting",
-                          "others",
-                          "held",
-                          "progress"
+                          "held"
                         ],
                         "type": "string"
                       },
                       "required": [
+                        "you",
+                        "working",
                         "waiting",
-                        "others",
-                        "held",
-                        "progress"
+                        "held"
                       ],
                       "type": "object"
                     },
@@ -40848,9 +40839,9 @@
                             "questionId": {
                               "type": "string"
                             },
-                            "state": {
+                            "step": {
                               "enum": [
-                                "waiting",
+                                "you",
                                 "held"
                               ],
                               "type": "string"
@@ -40879,7 +40870,7 @@
                             }
                           },
                           "required": [
-                            "state",
+                            "step",
                             "askId",
                             "questionId",
                             "text",
@@ -40915,20 +40906,12 @@
                             "reason": {
                               "type": "string"
                             },
-                            "state": {
-                              "enum": [
-                                "progress",
-                                "waiting"
-                              ],
-                              "type": "string"
-                            },
                             "step": {
                               "enum": [
+                                "you",
                                 "working",
                                 "waiting",
-                                "paused",
-                                "neo",
-                                "you"
+                                "held"
                               ],
                               "type": "string"
                             },
@@ -40940,17 +40923,16 @@
                             },
                             "waitingOn": {
                               "enum": [
-                                "review",
+                                "neo",
                                 "earlier_step",
-                                "queue",
-                                "checking",
-                                "hold"
+                                "daemon",
+                                "pack",
+                                "condition"
                               ],
                               "type": "string"
                             }
                           },
                           "required": [
-                            "state",
                             "askId",
                             "todoId",
                             "title",
