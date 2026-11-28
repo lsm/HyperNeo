@@ -34,6 +34,8 @@ describe('Session Resume', () => {
         workspacePath,
         title: 'Session Resume Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: MODEL,
           permissionMode: 'acceptEdits',
         },

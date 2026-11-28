@@ -27,7 +27,7 @@ try {
   ws.onmessage=({data})=>{const r=JSON.parse(String(data)),id=r.requestId??r.id,p=pending.get(id);if(p){pending.delete(id);r.error?p.reject(new Error(JSON.stringify(r.error))):p.resolve(r.data);}};
   await new Promise<void>((resolve,reject)=>{ws!.onopen=()=>resolve();ws!.onerror=()=>reject(new Error('RPC socket failed'));});
   const rpc=(method:string,data:unknown={})=>new Promise<unknown>((resolve,reject)=>{const id=crypto.randomUUID();const timer=setTimeout(()=>reject(new Error('RPC timeout')),10000);pending.set(id,{resolve:(v)=>{clearTimeout(timer);resolve(v);},reject:(e)=>{clearTimeout(timer);reject(e);}});ws!.send(JSON.stringify({id,method,data,type:'REQ',sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));});
-  const {sessionId}=await rpc('session.create',{workspacePath:join(run,'workspace'),config:{queryMode:'manual'}}) as {sessionId:string};
+  const {sessionId}=await rpc('session.create',{workspacePath:join(run,'workspace'),config:{provider:'anthropic',model:'sonnet',thinkingLevel:'off',queryMode:'manual'}}) as {sessionId:string};
   const text='Full user text 🦊\n'.repeat(2000);
   await app.db.saveUserMessage(sessionId,{type:'user',uuid:'fault-retention',parent_tool_use_id:null,message:{role:'user',content:text}} as SDKMessage,'consumed');
   const hash=()=>{const h=createHash('sha256');for(const r of app!.db.getDatabase().prepare('SELECT sdk_message FROM sdk_message_bodies ORDER BY seq').iterate() as Iterable<{sdk_message:string}>)h.update(r.sdk_message);return h.digest('hex');};

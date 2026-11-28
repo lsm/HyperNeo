@@ -45,7 +45,7 @@ try {
   assert((await rpc('goal.session.update', { ownerSessionId: root, goalId, title: 'Publish the guide' })).accepted);
   const renamed = await list();
   assert.equal(renamed.find((schedule) => schedule.id === row.id)?.sourceLabel, 'Publish the guide');
-  const worker = (await rpc('rpc:session.create', { workspacePath: '/tmp', title: 'Other target' })).sessionId;
+  const worker = (await rpc('rpc:session.create', { workspacePath: '/tmp', title: 'Other target', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } })).sessionId;
   const otherTarget = { adapter: 'hyperneo', id: worker };
   assert((await rpc('schedule.session.create', { target: otherTarget, cadence, note: 'Check the release.' })).ok);
   const other = await rpc<SessionScheduleListResult>('schedule.session.list', { target: otherTarget });

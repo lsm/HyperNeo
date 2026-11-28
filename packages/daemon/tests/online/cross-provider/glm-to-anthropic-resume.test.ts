@@ -110,7 +110,7 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
       workspacePath: `${TMP_DIR}/test-glm-baseline-${Date.now()}`,
       title: 'GLM Baseline',
-      config: { model: 'sonnet', provider: 'glm' },
+      config: { thinkingLevel: 'off', model: 'sonnet', provider: 'glm' },
     })) as { sessionId: string };
     daemon.trackSession(sessionId);
 
@@ -125,7 +125,7 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
       workspacePath: `${TMP_DIR}/test-anthropic-baseline-${Date.now()}`,
       title: 'Anthropic Baseline',
-      config: { model: 'sonnet', provider: 'anthropic' },
+      config: { thinkingLevel: 'off', model: 'sonnet', provider: 'anthropic' },
     })) as { sessionId: string };
     daemon.trackSession(sessionId);
 
@@ -142,6 +142,7 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
       workspacePath,
       title: 'GLM→Anthropic Resume',
       config: {
+        thinkingLevel: 'off',
         model: 'sonnet',
         provider: 'glm',
         permissionMode: 'acceptEdits',
@@ -223,6 +224,7 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
       workspacePath: `${TMP_DIR}/test-glm-to-opus-${Date.now()}`,
       title: 'GLM→Opus Resume',
       config: {
+        thinkingLevel: 'off',
         model: 'sonnet',
         provider: 'glm',
         permissionMode: 'acceptEdits',
@@ -272,6 +274,7 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
       workspacePath: `${TMP_DIR}/test-anthropic-to-glm-${Date.now()}`,
       title: 'Anthropic→GLM Resume',
       config: {
+        thinkingLevel: 'off',
         model: 'sonnet',
         provider: 'anthropic',
         permissionMode: 'acceptEdits',
@@ -320,7 +323,12 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
     const { sessionId: glmSessionId } = (await daemon.messageHub.request('session.create', {
       workspacePath: `${TMP_DIR}/test-model-observe-glm-${Date.now()}`,
       title: 'Model Observe GLM',
-      config: { model: 'sonnet', provider: 'glm', permissionMode: 'acceptEdits' },
+      config: {
+        thinkingLevel: 'off',
+        model: 'sonnet',
+        provider: 'glm',
+        permissionMode: 'acceptEdits',
+      },
     })) as { sessionId: string };
     daemon.trackSession(glmSessionId);
 
@@ -332,7 +340,12 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
     const { sessionId: anthSessionId } = (await daemon.messageHub.request('session.create', {
       workspacePath: `${TMP_DIR}/test-model-observe-anth-${Date.now()}`,
       title: 'Model Observe Anthropic',
-      config: { model: 'sonnet', provider: 'anthropic', permissionMode: 'acceptEdits' },
+      config: {
+        thinkingLevel: 'off',
+        model: 'sonnet',
+        provider: 'anthropic',
+        permissionMode: 'acceptEdits',
+      },
     })) as { sessionId: string };
     daemon.trackSession(anthSessionId);
 
@@ -356,6 +369,7 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
       workspacePath,
       title: 'MiniMax→Anthropic Resume',
       config: {
+        thinkingLevel: 'off',
         model: 'MiniMax-M2.7',
         provider: 'minimax',
         permissionMode: 'acceptEdits',

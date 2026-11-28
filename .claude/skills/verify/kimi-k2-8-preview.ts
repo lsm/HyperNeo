@@ -150,7 +150,7 @@ try {
   const created = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: join(run, 'workspace'),
     title: 'Kimi K2.8 preview',
-    config: { model: 'kimi-for-coding', provider: 'kimi' },
+    config: { model: 'kimi-for-coding', provider: 'kimi', thinkingLevel: 'off' },
   });
   await hub.request('message.send', { sessionId: created.sessionId, content: 'Say hello.' });
   const deadline = Date.now() + 60_000;

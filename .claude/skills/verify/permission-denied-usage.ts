@@ -47,7 +47,7 @@ try {
  const registry=await hub.request<{servers:{id:string}[]}>('mcp.registry.list',{});
  for(const entry of registry.servers)await hub.request('mcp.registry.setEnabled',{id:entry.id,enabled:false});
  await hub.request('settings.global.update',{updates:{customEndpoints:[{id:'denial-proof',name:'Synthetic denial',type:'anthropic-messages',baseUrl:'http://127.0.0.1:'+mock.port,models:[{id:'synthetic-denial',capabilities:{thinking:false,toolUse:true}}],defaultModelId:'synthetic-denial'}]}});
- const {sessionId}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),title:'Permission denial proof',config:{provider:'custom:denial-proof',model:'synthetic-denial',permissionMode:'dontAsk',sdkToolsPreset:['Bash'],tools:{settingSources:[],loadSettingSources:false}}});evidence.sessionId=sessionId;
+ const {sessionId}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),title:'Permission denial proof',config:{provider:'custom:denial-proof',model:'synthetic-denial',thinkingLevel:'off',permissionMode:'dontAsk',sdkToolsPreset:['Bash'],tools:{settingSources:[],loadSettingSources:false}}});evidence.sessionId=sessionId;
  await hub.request('message.send',{sessionId,content:'PERMISSION_DENIAL_PROOF: attempt the scripted synthetic tool, then acknowledge its denial.'});
  const page=()=>hub.request<{sdkMessages:SDKMessage[]}>('message.sdkMessages',{sessionId});
  let current: {sdkMessages:SDKMessage[]}|undefined;

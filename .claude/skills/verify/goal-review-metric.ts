@@ -41,7 +41,7 @@ try {
   const prompt = app.db.getSession(ownerSessionId)?.config.systemPrompt;
   assert(typeof prompt === 'string' && prompt.includes('Metrics need Neo or goal sessions (ownSession:true)'), 'Neo did not receive metric owner guidance');
   evidence.neoGuidance = { delivered: true };
-  const plainOwner = await hub.request<any>('session.create', { workspacePath: run, title: 'Synthetic parent' });
+  const plainOwner = await hub.request<any>('session.create', { workspacePath: run, title: 'Synthetic parent', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
   const metric = { name: 'adopters', baseline: 2, target: 10, direction: 'increase' };
   evidence.plainOwner = await call('goal.session.create', { ownerSessionId: plainOwner.sessionId, title: 'Synthetic adoption', metric });
   assert.equal((evidence.plainOwner as any).reason, 'metric_review_unavailable: use a goal session or a Neo owner for a structured metric.');

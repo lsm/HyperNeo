@@ -20,7 +20,7 @@ describe('Session RPC Handlers - Extended', () => {
   ): Promise<string> {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
       workspacePath,
-      config,
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', ...config },
     })) as { sessionId: string };
     daemon.trackSession(sessionId);
     return sessionId;
@@ -190,7 +190,12 @@ describe('Session RPC Handlers - Extended', () => {
     test('should create session with config', async () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
         workspacePath: '/test/session-with-config',
-        config: { permissionMode: 'acceptEdits' },
+        config: {
+          provider: 'anthropic',
+          model: 'sonnet',
+          thinkingLevel: 'off',
+          permissionMode: 'acceptEdits',
+        },
       })) as { sessionId: string };
       daemon.trackSession(sessionId);
 

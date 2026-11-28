@@ -50,6 +50,7 @@ const created = (await rpc('session.create', {
   workspacePath: workspace,
   worktreeMode: 'direct',
   title: 'Session voice retry verification',
+  config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
 })) as { sessionId: string };
 assert(created.sessionId);
 const recordId = crypto.randomUUID();

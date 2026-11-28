@@ -29,7 +29,7 @@ read -r PORT MOCK_PORT <<< "$ports"
 VERIFY_MOCK_PORT="$MOCK_PORT" VERIFY_NORMAL_PRIORITY=1 bash .claude/skills/verify/launch.sh "$PORT" "$RUN" &
 job=$!; wait "$job"; job=''
 ENVV=(env -i HOME="$RUN/home" PATH="$PATH" NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data" VERIFY_PORT="$PORT")
-SESSION=$("${ENVV[@]}" bun .claude/skills/verify/rpc.ts 'rpc:session.create' '{"title":"Phone navigation proof"}' | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{const r=JSON.parse(s).reply;if(!r.sessionId)throw Error(JSON.stringify(r));console.log(r.sessionId)})')
+SESSION=$("${ENVV[@]}" bun .claude/skills/verify/rpc.ts 'rpc:session.create' '{"title":"Phone navigation proof","config":{"provider":"anthropic","model":"sonnet","thinkingLevel":"off"}}' | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{const r=JSON.parse(s).reply;if(!r.sessionId)throw Error(JSON.stringify(r));console.log(r.sessionId)})')
 mkdir -p "$RUN/workspace/space"
 SPACE=$("${ENVV[@]}" bun .claude/skills/verify/rpc.ts rpc:space.create "{\"name\":\"Phone nav Space\",\"workspacePath\":\"$RUN/workspace/space\"}" | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{const r=JSON.parse(s).reply;if(!r.slug)throw Error(JSON.stringify(r));console.log(r.slug)})')
 VERIFY_PORT="$PORT" VERIFY_SESSION="$SESSION" VERIFY_SPACE="$SPACE" node .claude/skills/verify/bottom-nav.mjs "$PORT" "$OUT" "$RUN" &

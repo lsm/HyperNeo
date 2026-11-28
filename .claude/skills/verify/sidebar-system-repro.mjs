@@ -72,7 +72,7 @@ try {
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('session creation timed out')), 10000);
         socket.onmessage = (event) => { const message = JSON.parse(event.data); if (message.id !== id && message.requestId !== id) return; clearTimeout(timer); if (message.error) reject(new Error(JSON.stringify(message.error))); else resolve(message.data); };
-        socket.send(JSON.stringify({id,type:'REQ',sessionId:'global',method:'session.create',data:{title:'Connectivity update',workspacePath:folder,config:{queryMode:'manual'}},timestamp:new Date().toISOString(),version:'1.0.0'}));
+        socket.send(JSON.stringify({id,type:'REQ',sessionId:'global',method:'session.create',data:{title:'Connectivity update',workspacePath:folder,config:{provider:'anthropic',model:'sonnet',thinkingLevel:'off',queryMode:'manual'}},timestamp:new Date().toISOString(),version:'1.0.0'}));
       });
       socket.close();
     }, `${run}/projects/beta`);
@@ -180,7 +180,7 @@ try {
         clearTimeout(timer);
         if (message.error) reject(new Error(JSON.stringify(message.error))); else resolve(message.data);
       };
-      socket.send(JSON.stringify({id, type:'REQ', sessionId:'global', method:'session.create', data:{title:'Unrelated update', workspacePath:folder, config:{queryMode:'manual'}}, timestamp:new Date().toISOString(), version:'1.0.0'}));
+      socket.send(JSON.stringify({id, type:'REQ', sessionId:'global', method:'session.create', data:{title:'Unrelated update', workspacePath:folder, config:{provider:'anthropic',model:'sonnet',thinkingLevel:'off',queryMode:'manual'}}, timestamp:new Date().toISOString(), version:'1.0.0'}));
     });
     socket.close();
   }, `${run}/projects/beta`);

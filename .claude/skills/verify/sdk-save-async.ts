@@ -19,7 +19,7 @@ const rpc = (method: string, data: unknown) =>
   });
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const { sessionId } = await rpc('session.create', { workspacePath: '/tmp', title: 'Async save check' });
+const { sessionId } = await rpc('session.create', { workspacePath: '/tmp', title: 'Async save check', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
 await rpc('liveQuery.subscribe', { queryName: 'messages.bySession', subscriptionId: 'chat', params: [sessionId, 50] });
 await rpc('message.send', { sessionId, content: 'Reply with one short sentence.' });
 

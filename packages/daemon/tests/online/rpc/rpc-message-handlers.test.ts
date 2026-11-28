@@ -25,6 +25,7 @@ describe('Message RPC Handlers', () => {
   async function createSessionWithMessages(title?: string): Promise<string> {
     const workspacePath = createTestDirectory(join(tmpdir(), 'hyperneo-rpc-message-'));
     const { sessionId } = (await daemon.messageHub.request('session.create', {
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
       workspacePath,
       title,
     })) as { sessionId: string };

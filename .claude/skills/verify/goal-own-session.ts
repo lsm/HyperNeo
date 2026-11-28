@@ -33,7 +33,7 @@ async function until<T>(read: () => T | null | undefined, message: string, timeo
 const transcript = (sessionId: string) => db.query('SELECT sdk_uuid, sdk_message AS content FROM sdk_messages WHERE session_id = ? ORDER BY rowid').all(sessionId) as { sdk_uuid: string; content: string }[];
 
 const root = (await rpc('neo.open', {})).sessionId;
-const otherParent = (await rpc('rpc:session.create', { workspacePath: run, title: 'Independent parent' })).sessionId;
+const otherParent = (await rpc('rpc:session.create', { workspacePath: run, title: 'Independent parent', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } })).sessionId;
 const other = await rpc('goal.session.create', { ownerSessionId: otherParent, title: 'Other goal', doneTest: 'Done', ownSession: true, reviewCadence: { kind: 'every', everyMs: 60000 } });
 assert(other.accepted, 'Could not create another goal session');
 const created = await rpc('goal.session.create', {

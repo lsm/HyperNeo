@@ -11,7 +11,7 @@ async function rpc(name: string, input: unknown) {
   return output.reply;
 }
 const db = new Database(`${run}/data/daemon.db`, { readonly: true });
-const created = await rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Archive before reminder' });
+const created = await rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Archive before reminder', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
 const sessionId = created.sessionId;
 if (!sessionId) throw new Error(JSON.stringify(created));
 const ids: string[] = [];

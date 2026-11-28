@@ -68,7 +68,7 @@ try {
     const { sessionId } = await rpc.request<{ sessionId: string }>('session.create', {
       workspacePath: join(run, 'workspace'),
       title: oxap ? 'oxap-codex' : 'SDK provider hold',
-      config: oxap ? { model: OXAP_CODEX_MODEL, provider: 'anthropic-codex' } : { model: 'haiku', provider: 'anthropic' },
+      config: oxap ? { model: OXAP_CODEX_MODEL, provider: 'anthropic-codex' } : { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' },
     });
     return sessionId;
   };

@@ -17,7 +17,7 @@ const rpc = (...args) =>
   });
 const sessionId = rpc(
   'rpc:session.create',
-  JSON.stringify({ workspacePath: join(run, 'home'), worktreeMode: 'direct', title: 'Overloaded model' })
+  JSON.stringify({ workspacePath: join(run, 'home'), worktreeMode: 'direct', title: 'Overloaded model', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } })
 ).match(/"sessionId":\s*"([^"]+)"/)?.[1];
 assert(sessionId, 'no session');
 const code = rpc('device.pair.create', JSON.stringify({ kind: 'human', name: 'Synthetic error browser' })).match(

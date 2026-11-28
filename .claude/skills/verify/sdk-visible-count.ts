@@ -25,7 +25,7 @@ const evidence: Record<string, unknown> = { calls };
 let heartbeat: ReturnType<typeof setInterval> | undefined;
 try {
   await transport.initialize();
-  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'home'), title: 'Large synthetic history', config: { queryMode: 'manual' } });
+  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'home'), title: 'Large synthetic history', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } });
   const db = app.db.getDatabase();
   db.exec('PRAGMA synchronous=NORMAL');
   const count = Number(process.env.VERIFY_COUNT_ROWS ?? 360000);

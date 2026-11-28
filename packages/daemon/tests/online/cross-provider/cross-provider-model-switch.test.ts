@@ -42,10 +42,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-minimax-to-glm-${Date.now()}`,
         title: 'MiniMax to GLM Test',
-        config: {
-          model: 'MiniMax-M2.7',
-          provider: 'minimax',
-        },
+        config: { thinkingLevel: 'off', model: 'MiniMax-M2.7', provider: 'minimax' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -86,10 +83,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-glm-to-minimax-${Date.now()}`,
         title: 'GLM to MiniMax Test',
-        config: {
-          model: 'glm-5',
-          provider: 'glm',
-        },
+        config: { thinkingLevel: 'off', model: 'glm-5', provider: 'glm' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -125,10 +119,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-e2e-minimax-to-glm-${Date.now()}`,
         title: 'E2E MiniMax to GLM',
-        config: {
-          model: 'MiniMax-M2.7',
-          provider: 'minimax',
-        },
+        config: { thinkingLevel: 'off', model: 'MiniMax-M2.7', provider: 'minimax' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -165,10 +156,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-e2e-glm-to-minimax-${Date.now()}`,
         title: 'E2E GLM to MiniMax',
-        config: {
-          model: 'glm-5',
-          provider: 'glm',
-        },
+        config: { thinkingLevel: 'off', model: 'glm-5', provider: 'glm' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -211,10 +199,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-fallback-chain-${Date.now()}`,
         title: 'Fallback Chain Test',
-        config: {
-          model: 'MiniMax-M2.7',
-          provider: 'minimax',
-        },
+        config: { thinkingLevel: 'off', model: 'MiniMax-M2.7', provider: 'minimax' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -243,10 +228,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-fallback-read-${Date.now()}`,
         title: 'Fallback Read Test',
-        config: {
-          model: 'glm-5',
-          provider: 'glm',
-        },
+        config: { thinkingLevel: 'off', model: 'glm-5', provider: 'glm' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -279,10 +261,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-sdk-restart-${Date.now()}`,
         title: 'SDK Restart Test',
-        config: {
-          model: 'glm-5',
-          provider: 'glm',
-        },
+        config: { thinkingLevel: 'off', model: 'glm-5', provider: 'glm' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -315,10 +294,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-context-preservation-${Date.now()}`,
         title: 'Context Preservation Test',
-        config: {
-          model: 'glm-5',
-          provider: 'glm',
-        },
+        config: { thinkingLevel: 'off', model: 'glm-5', provider: 'glm' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -344,10 +320,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-db-truth-${Date.now()}`,
         title: 'DB Truth Test',
-        config: {
-          model: 'glm-5',
-          provider: 'glm',
-        },
+        config: { thinkingLevel: 'off', model: 'glm-5', provider: 'glm' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -385,10 +358,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-multi-query-${Date.now()}`,
         title: 'Multi Query Test',
-        config: {
-          model: 'MiniMax-M2.7',
-          provider: 'minimax',
-        },
+        config: { thinkingLevel: 'off', model: 'MiniMax-M2.7', provider: 'minimax' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -427,10 +397,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-aliases-${Date.now()}`,
         title: 'Alias Test',
-        config: {
-          model: 'glm',
-          provider: 'glm',
-        },
+        config: { thinkingLevel: 'off', model: 'glm', provider: 'glm' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -449,10 +416,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-invalid-model-${Date.now()}`,
         title: 'Invalid Model Test',
-        config: {
-          model: 'glm-5',
-          provider: 'glm',
-        },
+        config: { thinkingLevel: 'off', model: 'glm-5', provider: 'glm' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -472,10 +436,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-no-provider-${Date.now()}`,
         title: 'No Provider Test',
-        config: {
-          model: 'glm-5',
-          provider: 'glm',
-        },
+        config: { thinkingLevel: 'off', model: 'glm-5', provider: 'glm' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -501,6 +462,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
         workspacePath: `${TMP_DIR}/test-sysinit-minimax-to-glm-${Date.now()}`,
         title: 'SysInit MiniMax→GLM',
         config: {
+          thinkingLevel: 'off',
           model: INITIAL_MODEL,
           provider: INITIAL_PROVIDER,
           permissionMode: 'acceptEdits',
@@ -550,6 +512,7 @@ describe('Cross-Provider Model Switching (MiniMax <-> GLM)', () => {
         workspacePath: `${TMP_DIR}/test-sysinit-glm-to-minimax-${Date.now()}`,
         title: 'SysInit GLM→MiniMax',
         config: {
+          thinkingLevel: 'off',
           model: INITIAL_MODEL,
           provider: INITIAL_PROVIDER,
           permissionMode: 'acceptEdits',

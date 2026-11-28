@@ -14,6 +14,7 @@ describe('Model RPC Handlers', () => {
 
   async function createSession(workspacePath: string): Promise<string> {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
       workspacePath,
     })) as { sessionId: string };
     daemon.trackSession(sessionId);
@@ -44,7 +45,7 @@ describe('Model RPC Handlers', () => {
     test('should return model info if available', async () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
         workspacePath: '/test/model-info',
-        config: { model: 'default' },
+        config: { provider: 'anthropic', thinkingLevel: 'off', model: 'default' },
       })) as { sessionId: string };
       daemon.trackSession(sessionId);
 

@@ -44,7 +44,7 @@ const transport = new WebSocketClientTransport({
   createSocket: createLocalSocket,
 });
 const codex = { provider: 'anthropic-codex', model: OXAP_CODEX_MODEL };
-const deepseek = { provider: 'deepseek', model: 'deepseek-v4-pro' };
+const deepseek = { provider: 'deepseek', model: 'deepseek-v4-pro', thinkingLevel: 'off' };
 const evidence: { creations: string[]; refusals: string[]; clones: string[]; cloneRefusals: string[] } = {
   creations: [], refusals: [], clones: [], cloneRefusals: [],
 };

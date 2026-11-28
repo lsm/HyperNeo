@@ -16,7 +16,7 @@ async function rpc(name: string, input: unknown) {
   return response.reply;
 }
 const root = (await rpc('neo.open', {})).sessionId;
-const worker = (await rpc('rpc:session.create', { workspacePath: '/tmp', title: 'Schedule worker' })).sessionId;
+const worker = (await rpc('rpc:session.create', { workspacePath: '/tmp', title: 'Schedule worker', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } })).sessionId;
 mkdirSync(`${run}/workspace`, { recursive: true });
 const space = await rpc('rpc:space.create', { name: 'Schedule scope', workspacePath: `${run}/workspace`, seedAgentTemplateKeys: [] });
 assert(space.id, JSON.stringify(space));

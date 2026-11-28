@@ -43,6 +43,7 @@ describe('Message Remove Output', () => {
   }, 30_000);
   async function createSession(): Promise<string> {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
       workspacePath: process.cwd(),
     })) as { sessionId: string };
     daemon.trackSession(sessionId);

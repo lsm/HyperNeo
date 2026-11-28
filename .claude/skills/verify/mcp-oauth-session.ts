@@ -164,7 +164,7 @@ try {
   };
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     title: 'Synthetic OAuth session', workspacePath: join(run, 'workspace'),
-    config: { model, provider: 'anthropic', permissionMode: 'bypassPermissions', operationTools: false },
+    config: { model, provider: 'anthropic', thinkingLevel: 'off', permissionMode: 'bypassPermissions', operationTools: false },
   });
   const send = (content: string) => hub.request('message.send', { sessionId, content });
   const inventory = () => hub.request<{ state: string; tools: string[]; mcpServers: Array<{ name: string }> }>('session.getToolInventory', { sessionId });

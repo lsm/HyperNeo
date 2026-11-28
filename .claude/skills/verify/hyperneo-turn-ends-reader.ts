@@ -35,7 +35,7 @@ try {
     pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } });
     socket!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method, data, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
-  const { sessionId } = await rpc('session.create', { workspacePath: join(run, 'workspace'), config: { queryMode: 'manual' } }) as { sessionId: string };
+  const { sessionId } = await rpc('session.create', { workspacePath: join(run, 'workspace'), config: { queryMode: 'manual', provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } }) as { sessionId: string };
   const count = 160, text = 'Complete assistant report 🔬\n'.repeat(2048);
   const insert = prepare(`INSERT INTO sdk_messages(id,session_id,sdk_uuid,message_type,sdk_message,timestamp,send_status,is_terminal) VALUES (?,?,?,?,?,?,'consumed',?)`);
   raw.transaction(() => {

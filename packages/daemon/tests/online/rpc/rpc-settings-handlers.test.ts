@@ -194,6 +194,7 @@ describe('Settings RPC Handlers', () => {
       await updateGlobalSettings({ autoScroll: false });
 
       const result = (await daemon.messageHub.request('session.create', {
+        config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
         workspacePath: '/test/settings-autoscroll',
       })) as { sessionId: string; session: { config: { autoScroll?: boolean } } };
       daemon.trackSession(result.sessionId);
@@ -210,11 +211,7 @@ describe('Settings RPC Handlers', () => {
 
       const result = (await daemon.messageHub.request('session.create', {
         workspacePath: '/test/settings-override',
-        config: {
-          model: 'haiku',
-          thinkingLevel: 'off',
-          autoScroll: true,
-        },
+        config: { provider: 'anthropic', model: 'haiku', thinkingLevel: 'off', autoScroll: true },
       })) as {
         sessionId: string;
         session: {

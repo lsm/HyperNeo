@@ -82,7 +82,7 @@ try {
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: join(run, 'home'),
     title: 'Usage limit result resume proof',
-    config: { model: 'haiku', provider: 'anthropic' },
+    config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' },
   });
   evidence.sessionId = sessionId;
   const agent = await app.sessionManager.getSessionForControl(sessionId);
