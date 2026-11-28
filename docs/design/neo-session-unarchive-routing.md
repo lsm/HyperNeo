@@ -24,7 +24,7 @@ Change `neo.session.unarchive` to the same `{ ref: WorkRef }` input and routed-r
 
 A local route calls the adapter. A ref with `daemon` forwards `neo.session.unarchive` to that daemon with only `{ adapter, id }`, parses the same result schema, and returns `unreachable` for an old or malformed reply. Never fall back to treating a remote id as local.
 
-Keep the human `session.unarchive` RPC unchanged. Its existing bridge wraps `sessionId` as `{ adapter: 'hyperneo', id }` and translates the routed result back to `UnarchiveSessionResponse`; existing web callers keep the same contract.
+Keep the human `session.unarchive` RPC unchanged. Its bridge must wrap `sessionId` as `{ adapter: 'hyperneo', id }` and translate the routed result back to `UnarchiveSessionResponse`; existing web callers keep the same contract.
 
 Implement the five supported routes only:
 
@@ -50,6 +50,6 @@ Report `unarchived: false` as already open, and report `worktreeBaseBranch` when
 
 ## Implementation and proof
 
-Touch `drivers/types.ts`, `work-operations.ts`, the five supported adapters, `neo/session-unarchive-operation.ts`, the HyperNeo control registration, `rpc-handlers/operation-handlers.ts`, the Claude helper pipeline/brief/request, the unarchive/work.adapters tool prompts, and the four web files named above. Add no operation, table or duplicate archive-state record.
+Touch `drivers/types.ts`, `work-operations.ts`, the five supported adapters, `neo/session-unarchive-operation.ts`, the HyperNeo control registration, `rpc-handlers/operation-handlers.ts`, the Claude helper pipeline/brief/request, the unarchive/work.adapters tool prompts, and the four web files named above. Run `bun run api:surface` and commit the regenerated `api-surface.json` with the operation and capability schema changes. Add no operation, table or duplicate archive-state record.
 
 Unit tests cover caller admission, local and attached-daemon routing, idempotence, every supported driver's native call or owned-record write, unsupported refusals, and the unchanged human RPC response. Chat header tests cover archived Unarchive versus active Archive, callback wiring and busy state; hook tests cover RPC success and failure. Extend the existing session-unarchive journey to invoke Neo by ref and restore from the desktop header menu while retaining sidebar coverage on touch. Add a Claude Desktop helper journey that requires a fresh `isArchived: false` record and fails on an SDK-only change; add other driver-journey checks that archived state becomes visible as open and history remains. Test paired-daemon forwarding against the new contract and an old-daemon rejection.
