@@ -51,10 +51,15 @@ The Neo todo system implements it:
   - `doing` and startable `todo` are `running`.
   - `blocked` on `question` or `needs-human`, and decision holds, are
     `waiting_human`.
+  - `blocked` on `failure` or `stalled` is `settled` with outcome `failed`.
   - Other holds and blocks are `waiting`.
-  - `done` and `removed` are `settled`.
+  - `done` is `settled` with outcome `done`, and `removed` with `removed`.
 - `onSettled` fires from the existing todo state writer (`decideTodoState`
   results and removals). It does not poll.
+
+A failed item stays a todo, so Neo can still continue or replace it. If it
+moves back to `doing` (`neo.todo.continue`), its row is reopened: `settled_at`,
+`outcome` and `reviewed_at` are cleared.
 
 A new table records which todos belong to which goal:
 
@@ -62,8 +67,11 @@ A new table records which todos belong to which goal:
 goal_work(goal_id, work_id, step, started_at, settled_at, outcome, reviewed_at)
 ```
 
-`goal.facts` reads this table instead of scanning every todo under the goal's
-asks.
+Every todo on a goal's ask gets a row, whatever added it. `neo.todo.add` on a
+goal ask writes the row in the same transaction. Slice 1 backfills rows for
+the existing todos of goal asks. So the table matches what `goal.facts` scans
+today, and `goal.facts` reads it instead of scanning. The new operations are
+listed in `neo-discovery.ts` with the other goal operations.
 
 ## 1. A wake leaves work behind
 
@@ -86,8 +94,10 @@ lacks to its owner or Neo, as today.
 A goal has at most one `running` item at a time. When one is running, a wake
 reports on it instead of starting another. Items that are `waiting_human` or
 `waiting` do not count, so the goal starts its next independent step while
-the human has not yet answered. At most three open items per goal keep this
-from spreading. Over the cap, `goal.work.start` is refused with `goal_busy`.
+the human has not yet answered. At most three unsettled items per goal keep
+this from spreading. Over the cap, `goal.work.start` is refused with
+`goal_busy`. A failed item is settled, so it leaves the cap at once, and its
+review decides whether to retry, replace or remove it.
 
 ## 3. Every outcome is reviewed
 
@@ -103,16 +113,17 @@ human on the goal's ask, through the existing review card path
 
 ## Relation to other designs
 
-- The open stall-recovery design (#11939), §1 (wake Neo when nothing is running), stays as the
-  Neo-wide safety net.
+- The open stall-recovery design (#11939), §1 (wake Neo when nothing is
+  running), stays as the Neo-wide safety net.
 - Its §2 (three no-effect work runs) becomes rare under §1 here, and stays as a
   backstop.
 - `work-waits.md` supplies the hold conditions that §1 relies on.
 
 ## Slices
 
-1. The port, the `goal_work` table, the Neo implementation, and `goal.facts`
-   reading it. No behaviour change.
+1. The port, the `goal_work` table with its backfill and the row written by
+   `neo.todo.add`, the Neo implementation, and `goal.facts` reading it. Facts
+   stay the same, because the table holds the same todos the scan finds.
 2. `goal.work.start`, the one-running rule and the cap, the journal refusal,
    and one line in each goal wake prompt.
 3. Settled outcomes, the immediate owner wake, `goal.work.review`, and the
