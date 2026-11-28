@@ -58,8 +58,9 @@ Each line is backed by the evidence file below.
 - A send into a `RUNNING` conversation also answers `200 {}` but adds no step.
   When the server later retried a failed turn, a message sent during that turn
   ran after the retry. When the running turn was cancelled instead, the message
-  had still not appeared 20 s later. So `200 {}` means "accepted", never
-  "delivered".
+  had still not appeared 20 s later, and then appeared just before the next
+  accepted send. So `200 {}` means "accepted", never "delivered", and an
+  accepted message can surface much later.
 - After a server-side failure the last step is an `ERROR_MESSAGE`, and the
   server may retry the turn later; a message sent before the retry was held
   back. The run status during a retry was not captured, so this design treats
@@ -142,30 +143,28 @@ because no barrier proves one.
 
 ### Stop
 
-Stop cancels only an invocation it can name. It is admitted when the status
-is `RUNNING` and the last step is a `PLANNER_RESPONSE` reading `GENERATING`;
-that step's index identifies the active turn. If the status is not `RUNNING`,
-it returns `stopped: false` and sends nothing. If the status is `RUNNING` but
-the last step is anything else (a new input not yet visible, a `USER_INPUT`, a
-tool step, a trailing `ERROR_MESSAGE`), it cannot prove which turn is active,
-so it returns `unreachable` with `notSent` and cancels nothing; the hint says
-to stop the turn in the app.
+Stop cancels only an invocation it can name: the status is `RUNNING` and the
+last step is a `PLANNER_RESPONSE` reading `GENERATING`. That step's index names
+the turn. Every other state returns `unreachable` with `notSent` and cancels
+nothing, with a hint to stop the turn in the app. That includes `IDLE` (a retry
+may be pending), the gap before a new input is visible, and a `USER_INPUT`,
+tool or `ERROR_MESSAGE` step.
 
 After `CancelCascadeInvocation` it waits up to five seconds for `IDLE`, under
-the same per-conversation lock, and judges only the named step:
+the same per-conversation lock, then reads the steps once. Exactly one row
+applies:
 
-- `stopped: true` if the named step reads `CANCELED` and no step after it
-  exists.
-- `stopped: false` if the named step reads `DONE` and no step after it reads
-  `CANCELED`.
-- `unreachable` without `notSent` in every other case: still `RUNNING` after
-  the wait, or any step after the named one, or any later `CANCELED` step.
+| After the wait | Result |
+| --- | --- |
+| `IDLE`, the named step reads `CANCELED`, no step after it | `stopped: true` |
+| `IDLE`, the named step reads `DONE`, no step after it | `stopped: false` |
+| Anything else: still `RUNNING`, any step after the named one, or the named step in another state | `unreachable` without `notSent` |
 
 `CancelCascadeInvocation` is not scoped to a turn. If the named turn ends and
 the app's own user starts another before the cancel arrives, the cancel can
 stop that new turn. The lock cannot prevent it, so the contract reports it:
-steps after the named one exist, stop returns `unreachable` with a detail
-saying a newer turn may have been stopped, and it never claims `stopped: true`.
+a step after the named one exists, so stop returns `unreachable` with a detail
+saying a newer turn may have been stopped, and never `stopped: true`.
 
 A cancel may drop a message the app accepted while that turn ran. Admission
 refuses such sends from HyperNeo; a send that raced the app's own user stays

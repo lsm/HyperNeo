@@ -34,6 +34,8 @@ cancel CancelCascadeInvocation {cascadeId} -> 200 {}
 next read         IDLE [USER_INPUT DONE "Write a 600 word essay"] [PLANNER_RESPONSE CANCELED]
 cancel again while idle -> 200 {}, nothing changes
 +20 s             IDLE, last steps unchanged: the message sent while running had not appeared
+later, after the next accepted send, it appeared as [USER_INPUT DONE "second message while running"]
+                  just before that send's step: it was held, not dropped
 
 ## Earlier stop run (A)
 send "Count slowly from 1 to 200, one number per line." -> 200 {}
