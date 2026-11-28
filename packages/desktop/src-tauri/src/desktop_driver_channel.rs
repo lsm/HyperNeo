@@ -25,6 +25,13 @@ pub(super) struct Channel {
 
 impl Channel {
     pub(super) async fn open(binary: &Path, environment: &[(&str, &str)]) -> Result<Self> {
+        // macOS has no atomic close-on-exec socketpair: hold one lock from the
+        // pair to the spawn so a concurrent launch cannot inherit this host end
+        // and keep the channel open after we close ours.
+        static LAUNCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let launch = LAUNCH
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (host, inherited) = std::os::unix::net::UnixStream::pair()?;
         let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
         let generation = format!("{}-{}", std::process::id(), clock.as_nanos());
@@ -53,6 +60,7 @@ impl Channel {
         }
         let child = command.spawn()?;
         drop(inherited);
+        drop(launch);
         host.set_nonblocking(true)?;
         let pid = child.id().ok_or("Driver exited at launch")?;
         let mut channel = Self {
