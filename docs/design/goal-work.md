@@ -143,8 +143,12 @@ answered question, or an edit of its `after`. So two items can run at once
 after a wait ends. At most three unsettled items per goal keep this from
 spreading. Over the cap, `goal.work.start` is refused with `goal_busy`.
 Both checks run in the todo admission gate for every ask with a `goal_id`,
-on the paths that add an item or reopen a settled one: `neo.todo.add`, and
-`neo.todo.continue` on a `done`, failed or removed todo. A todo added with
+on the paths that add an item or reopen a settled one: `neo.todo.add`,
+`neo.todo.continue` on a `done`, failed or removed todo, and
+`neo.todo.edit` when it changes a `done` todo's check, which reopens it
+today (`neo-todo-mutation-planning.ts`). The gate sits in the shared
+planning step that moves a settled todo back to open, so a later reopen
+path goes through it too. A todo added with
 `after` on an open item of the same goal joins that item's chain and is
 not checked. No path adds or reopens independent goal work around either
 rule. A failed item is settled, so it leaves the cap at once, and its
