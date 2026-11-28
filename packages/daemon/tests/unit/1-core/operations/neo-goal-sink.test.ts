@@ -227,6 +227,18 @@ describe('Neo goal step report job', () => {
     }
   });
 
+  test('a started todo shows its step running', async () => {
+    const { db, store, steps, sink, step, deliver } = setup();
+    try {
+      const { ref } = (await sink.submit(await step('s1'))) as { ref: string };
+      store.updateTodo(store.getTodo(ref)!, { state: 'doing', startedAt: 3 }, 3);
+      await deliver();
+      expect(await steps.get('s1')).toMatchObject({ status: 'open', working: true, note: 'running' });
+    } finally {
+      db.close();
+    }
+  });
+
   test('a change that keeps the step’s status queues no report', async () => {
     const { db, store, sink, step, reports } = setup();
     try {
