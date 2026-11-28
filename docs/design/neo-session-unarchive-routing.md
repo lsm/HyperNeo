@@ -24,7 +24,7 @@ Change `neo.session.unarchive` to the same `{ ref: WorkRef }` input and routed-r
 
 A local route calls the adapter. A ref with `daemon` forwards `neo.session.unarchive` to that daemon with only `{ adapter, id }`, parses the same result schema, and returns `unreachable` for an old or malformed reply. Never fall back to treating a remote id as local.
 
-Keep the human `session.unarchive` RPC unchanged. Its existing bridge wraps `sessionId` as `{ adapter: 'hyperneo', id }` and translates the routed result back to `UnarchiveSessionResponse`; the web UI does not change.
+Keep the human `session.unarchive` RPC unchanged. Its existing bridge wraps `sessionId` as `{ adapter: 'hyperneo', id }` and translates the routed result back to `UnarchiveSessionResponse`; existing web callers keep the same contract.
 
 Implement the four supported routes only:
 
@@ -35,6 +35,12 @@ Implement the four supported routes only:
 
 Unsupported adapters omit the capability and may provide a specific `unsupportedCapabilities.unarchive` explanation. Never write another application's database or metadata as a fallback. External-driver unarchive restores conversation state only; it does not recreate worktrees removed during archive. HyperNeo keeps its existing worktree restoration and rollback behavior.
 
+## Chat header menu
+
+The chat container's top-right menu currently disables Archive chat for an archived session, while only the sidebar exposes Unarchive. Under the existing `features.archive` gate, render Unarchive in place of Archive when archived; active chats keep the current item.
+
+Add `handleUnarchive` and `unarchiving` to `useSessionActions`, then pass the callback and busy state through `ChatContainer` and `ChatHeader` to `ChatHeaderMenu`. The handler calls the existing `unarchiveSession(sessionId)` helper and keeps the sidebar's success, `worktreeBaseBranch` and error toast behavior. Add no RPC, confirmation modal or second daemon path.
+
 ## Neo guidance
 
 Act only on an explicit human request. Find the session with `work.find` and `includeClosed: true`, then pass its complete ref unchanged, including `daemon`. Do not convert the ref to a session id.
@@ -43,6 +49,6 @@ Report `unarchived: false` as already open, and report `worktreeBaseBranch` when
 
 ## Implementation and proof
 
-Touch `drivers/types.ts`, `work-operations.ts`, the four supported adapters, `neo/session-unarchive-operation.ts`, the HyperNeo control registration, `rpc-handlers/operation-handlers.ts`, and the unarchive/work.adapters tool prompts. Add no operation, table or duplicate archive-state record.
+Touch `drivers/types.ts`, `work-operations.ts`, the four supported adapters, `neo/session-unarchive-operation.ts`, the HyperNeo control registration, `rpc-handlers/operation-handlers.ts`, the unarchive/work.adapters tool prompts, and the four web files named above. Add no operation, table or duplicate archive-state record.
 
-Unit tests cover caller admission, local and attached-daemon routing, idempotence, every supported driver's native call or owned-record write, unsupported refusals, and the unchanged human RPC response. Extend the existing session-unarchive journey to invoke Neo by ref; add driver-journey checks that archived state becomes visible as open and history remains. Test paired-daemon forwarding against the new contract and an old-daemon rejection.
+Unit tests cover caller admission, local and attached-daemon routing, idempotence, every supported driver's native call or owned-record write, unsupported refusals, and the unchanged human RPC response. Chat header tests cover archived Unarchive versus active Archive, callback wiring and busy state; hook tests cover RPC success and failure. Extend the existing session-unarchive journey to invoke Neo by ref and restore from the desktop header menu while retaining sidebar coverage on touch. Add driver-journey checks that archived state becomes visible as open and history remains, and test paired-daemon forwarding against the new contract and an old-daemon rejection.
