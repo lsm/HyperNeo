@@ -195,8 +195,8 @@ Who picks the step up, and how, is the sink's business:
   takes Neo's existing failure and blocked paths; a filed `failed` fails
   the todo. The settle report then carries the filed handoff. When a todo
   fails or is removed with no handoff filed, the sink writes one from the
-  todo itself: its state, its `reason`, and its report if any, so every
-  settle still has a handoff. The queue
+  todo itself: its state, its `reason` and `blockedReason`, and its report
+  if any, so every settle still has a handoff. The queue
   starts only todos whose check pack has a `workerTarget`
   (`todo-runner.ts`; today only the coding pack has one). The hook may now
   return `none`, which the queue treats exactly as a missing hook; the
