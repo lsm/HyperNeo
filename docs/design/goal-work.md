@@ -52,6 +52,7 @@ goal_steps(id, goal_id, round_id, title, done_when, instruction, sink_ref,
            status, working, note, outcome, handoff, report_revision,
            created_at, settled_at)
 goal_events(goal_id, seq, at, kind, by, detail)  -- edits, answers, approvals
+goal_questions(id, goal_id, text, asked_at, answered_at, answer)
 ```
 
 - A round's `note` is what it saw, what it decided and why. `outcome` is
@@ -63,6 +64,10 @@ goal_events(goal_id, seq, at, kind, by, detail)  -- edits, answers, approvals
   learned, what to do next. It cannot settle without one.
 - `goal_events` records every goal edit, human answer and approval, in
   order, so a round can see what changed since the last one.
+- `goal_questions` holds everything waiting on the human: a round's
+  `goal.round.ask`, a round that ended without an action, a round session
+  that could not start, and a migrated goal with no open ask. Answering one
+  (`goal.answer`) stamps it and writes a goal event.
 
 ## Where a goal is
 
@@ -71,7 +76,7 @@ first matching row wins:
 
 | Place | When | What happens |
 | --- | --- | --- |
-| `human` | a question to the human is unanswered | the goal is in the human's queue; nothing else runs |
+| `human` | a `goal_questions` row is unanswered | the goal is in the human's queue; nothing else runs |
 | `thinking` | a round is running | nothing else starts |
 | `think` | a step settled, or a goal event happened, since the last round began; or no step is open | a round starts |
 | `wait` | otherwise: steps are open and nothing is new since the last round | nothing runs; the next settle or event moves it |
@@ -93,6 +98,8 @@ The session runs with the planner settings, the round prompt and the brief.
 - the last N rounds in full (their notes, and the handoffs of the steps
   they started), newest first; N defaults to 10;
 - the open steps, with their notes;
+- the steps settled since the previous round began, with their handoffs,
+  whichever round started them;
 - the goal events since the previous round began.
 
 Rounds older than the last N reach the brief only through the summary.
@@ -115,8 +122,9 @@ round reads the brief again and decides again.
 When the session ends (it goes idle, `processing-state-manager.ts`), the
 daemon closes the round and stops the session. A round that ended without
 an action has outcome `none`, and the goal goes to `human` with "round N
-ended without a decision". A session that cannot be started does the same,
-with the error. So no round can end in "nothing moved".
+ended without a decision" written to `goal_questions`. A session that cannot
+be started does the same, with the error. Both are answered like any
+question, so neither can loop. So no round can end in "nothing moved".
 
 ## Sinks
 
@@ -140,7 +148,11 @@ record and returns the same ref on a retry. A refusal settles the step
 `failed` with the reason as its handoff. Reports carry the sink's own
 revision and the full status at that revision; a report at or below the
 stored revision is ignored, so a late or repeated report never moves a step
-back.
+back. A newer report always sets the step's status, even on a settled step:
+a failed todo that Neo continues reopens the step (outcome and handoff
+cleared), and a failed todo whose check later passes settles it again as
+`done` with a new handoff. Each new settle counts as a settle for the place,
+so the next round sees it.
 
 Who picks the step up, and how, is the sink's business:
 
@@ -207,7 +219,10 @@ no longer fits, settle it `failed` with why. End with a handoff.
   nothing goes to the human at once.
 - Neo-owned goals and long-lived goal sessions. Existing goals are migrated:
   the planner settings come from the old owner's model, and the sink is
-  Neo's todo sink on the goal's existing ask.
+  Neo's todo sink on the goal's open ask. A goal with no open ask gets a
+  `goal_questions` row instead ("this goal has no open ask for its steps:
+  approve a new one or stop the goal"), so it waits in `human` rather than
+  sending steps that would be refused.
 - "Nothing moved; waiting on X" in both prompts. `goals/round.md` above
   replaces the work parts of `session-cycle.md` and `goal-cycle.md`; Neo's
   mandate-change rules stay.
