@@ -58,6 +58,17 @@ const todoHandoff = (todo: NeoTodo) =>
     ),
   ].join('\n');
 
+function stepStatus(todo: NeoTodo): Omit<Report, 'stepId' | 'revision'> {
+  const outcome = settledAs(todo);
+  if (outcome) return { working: false, note: '', outcome, handoff: todoHandoff(todo) };
+  if (todo.state === 'doing' || todo.state === 'todo')
+    return { working: true, note: todo.state === 'doing' ? 'running' : 'queued' };
+  return {
+    working: false,
+    note: todo.blockedReason ?? `${todo.state}${todo.blockedBy ? `: ${todo.blockedBy}` : ''}`,
+  };
+}
+
 export function planNeoGoalStepReport(
   before: NeoTodo | null,
   after: NeoTodo,
@@ -65,34 +76,11 @@ export function planNeoGoalStepReport(
 ): Report | null {
   const stepId = neoGoalStepId(after);
   if (!stepId) return null;
-  const status = (todo: NeoTodo) => {
-    const outcome = settledAs(todo);
-    return { outcome, working: !outcome && (todo.state === 'todo' || todo.state === 'doing') };
-  };
-  const now = status(after);
-  if (before) {
-    const was = status(before);
-    if (was.outcome === now.outcome && was.working === now.working) return null;
-  }
-  if (now.outcome)
-    return {
-      stepId,
-      revision,
-      working: false,
-      note: '',
-      outcome: now.outcome,
-      handoff: todoHandoff(after),
-    };
-  return {
-    stepId,
-    revision,
-    working: now.working,
-    note: now.working
-      ? after.state === 'doing'
-        ? 'running'
-        : 'queued'
-      : (after.blockedReason ?? `${after.state}${after.blockedBy ? `: ${after.blockedBy}` : ''}`),
-  };
+  const now = stepStatus(after);
+  const was = before && stepStatus(before);
+  if (was && was.outcome === now.outcome && was.working === now.working && was.note === now.note)
+    return null;
+  return { stepId, revision, ...now };
 }
 
 export function queueNeoGoalStepReport(

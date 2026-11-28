@@ -233,7 +233,11 @@ describe('Neo goal step report job', () => {
       const { ref } = (await sink.submit(await step('s1'))) as { ref: string };
       store.updateTodo(store.getTodo(ref)!, { state: 'doing', startedAt: 3 }, 3);
       await deliver();
-      expect(await steps.get('s1')).toMatchObject({ status: 'open', working: true, note: 'running' });
+      expect(await steps.get('s1')).toMatchObject({
+        status: 'open',
+        working: true,
+        note: 'running',
+      });
     } finally {
       db.close();
     }
