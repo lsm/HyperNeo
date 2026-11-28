@@ -6,7 +6,14 @@ import { projectNeoMessageImageSources } from './neo-message-images.ts';
 export type SessionItemKind =
   | { type: 'user'; text: string }
   | { type: 'assistant'; text: string }
-  | { type: 'tool'; name: string; summary: string; result: string | null; isError: boolean }
+  | {
+      type: 'tool';
+      name: string;
+      tool?: string;
+      summary: string;
+      result: string | null;
+      isError: boolean;
+    }
   | { type: 'thinking'; text: string };
 
 export type SessionItem = {
@@ -148,7 +155,7 @@ export function sessionItems(messages: readonly ChatMessage[], neo = false): Ses
         const summary = header ? (header.detail ?? '') : sessionToolSummary(block.input);
         out.push({
           id: toolId,
-          kind: { type: 'tool', name, summary, result: null, isError: false },
+          kind: { type: 'tool', name, tool: raw, summary, result: null, isError: false },
           date,
           images: [],
         });

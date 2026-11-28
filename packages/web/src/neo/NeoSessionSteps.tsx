@@ -23,19 +23,105 @@ function Chevron({ open, small }: { open: boolean; small?: boolean }) {
   );
 }
 
+type IconName = Parameters<typeof NeoIcon>[0]['name'];
+
+export function toolKind(
+  name: string,
+  running: boolean
+): { icon: IconName; color: string; badge?: IconName } {
+  const kind = (icon: IconName, color: string, badge?: IconName) => ({
+    icon,
+    color: `var(--neo-tool-${color})`,
+    badge,
+  });
+  switch (name) {
+    case 'Read':
+    case 'ReadMcpResourceTool':
+      return kind(running ? 'book' : 'bookText', 'read');
+    case 'Edit':
+    case 'MultiEdit':
+    case 'NotebookEdit':
+      return kind('pencilLine', 'edit');
+    case 'Write':
+      return kind('squarePen', 'edit');
+    case 'Grep':
+      return kind('textSearch', 'search');
+    case 'Glob':
+      return kind('fileSearch', 'search');
+    case 'Bash':
+    case 'BashOutput':
+    case 'KillShell':
+      return kind('terminal', 'shell');
+    case 'Task':
+    case 'Agent':
+    case 'TaskOutput':
+    case 'TaskStop':
+      return kind('bot', 'agent');
+    case 'WebFetch':
+      return kind('globe', 'fetch', 'arrowDown');
+    case 'WebSearch':
+      return kind('globe', 'web-search', 'search');
+    case 'TodoWrite':
+      return kind('checklist', 'todo');
+    case 'AskUserQuestion':
+      return kind('question', 'ask');
+    case 'EnterPlanMode':
+    case 'ExitPlanMode':
+      return kind('map', 'plan');
+    default:
+      return name.startsWith('mcp__') || name.startsWith('mcp:')
+        ? kind('puzzle', 'mcp')
+        : { icon: 'wrench', color: 'var(--fg-muted)' };
+  }
+}
+
+function ToolIcon({
+  name,
+  running,
+  isError,
+}: {
+  name: string;
+  running: boolean;
+  isError: boolean;
+}) {
+  if (isError)
+    return (
+      <span class="inline-flex w-4 shrink-0 justify-center text-danger" aria-hidden="true">
+        <NeoIcon name="alert" class="!h-3.5 !w-3.5" />
+      </span>
+    );
+  const { icon, color, badge } = toolKind(name, running);
+  return (
+    <span
+      class={`relative inline-flex w-4 shrink-0 justify-center ${running ? 'animate-pulse' : ''}`}
+      style={{ color }}
+      aria-hidden="true"
+      data-tool-icon={icon}
+    >
+      <NeoIcon name={icon} class="!h-3.5 !w-3.5" />
+      {badge && (
+        <span class="absolute -bottom-1 -right-0.5 inline-flex rounded-full bg-[var(--bg)] p-px">
+          <NeoIcon name={badge} class="!h-2 !w-2 [stroke-width:3]" />
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function NeoToolRow({
   name,
+  tool,
   summary,
   result,
   isError,
 }: {
   name: string;
+  tool?: string;
   summary: string;
   result: string | null;
   isError: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const tone = isError ? 'text-danger' : result === null ? 'text-accent' : 'text-success';
   return (
     <div class={rowClass}>
       <button
@@ -46,12 +132,7 @@ export function NeoToolRow({
         onClick={() => setOpen(!open)}
         class="flex w-full min-w-0 items-center gap-2 px-1 py-1 text-left"
       >
-        <span class={`inline-flex w-4 shrink-0 justify-center ${tone}`} aria-hidden="true">
-          <NeoIcon
-            name={isError ? 'alert' : result === null ? 'spark' : 'check'}
-            class="!h-3.5 !w-3.5"
-          />
-        </span>
+        <ToolIcon name={tool ?? name} running={result === null} isError={isError} />
         <span class="shrink-0 text-xs font-semibold text-fg">{name}</span>
         <span class="min-w-0 flex-1 truncate font-mono text-xs text-fg-muted">{summary}</span>
         {!!result && <Chevron open={open} small />}
@@ -77,10 +158,10 @@ export function NeoThinkingRow({ text }: { text: string }) {
       class={`${rowClass} flex w-full min-w-0 items-baseline gap-2 px-1 py-1 text-left`}
     >
       <span
-        class="inline-flex w-4 shrink-0 justify-center self-center text-fg-muted"
+        class="inline-flex w-4 shrink-0 justify-center self-center text-[var(--neo-tool-think)]"
         aria-hidden="true"
       >
-        <NeoIcon name="spark" class="!h-3 !w-3" />
+        <NeoIcon name="bulb" class="!h-3.5 !w-3.5" />
       </span>
       <span class="shrink-0 text-xs font-semibold text-fg">{t('session.thinking')}</span>
       <span
@@ -89,6 +170,26 @@ export function NeoThinkingRow({ text }: { text: string }) {
         {open ? text : firstLine}
       </span>
     </button>
+  );
+}
+
+function CurrentIcon({ item }: { item: SessionItem }) {
+  if (item.kind.type === 'tool')
+    return (
+      <ToolIcon
+        name={item.kind.tool ?? item.kind.name}
+        running={item.kind.result === null}
+        isError={item.kind.isError}
+      />
+    );
+  if (item.kind.type !== 'thinking') return null;
+  return (
+    <span
+      class="inline-flex w-4 shrink-0 animate-pulse justify-center text-[var(--neo-tool-think)]"
+      aria-hidden="true"
+    >
+      <NeoIcon name="bulb" class="!h-3.5 !w-3.5" />
+    </span>
   );
 }
 
@@ -128,7 +229,8 @@ export function NeoSessionStepsLine({
   const [open, setOpen] = useState(false);
   const now = useNow(steps.running);
   const counts = sessionStepCountsLabel(steps);
-  const current = currentLine(steps.items[steps.items.length - 1]);
+  const currentItem = steps.items[steps.items.length - 1];
+  const current = currentLine(currentItem);
   return (
     <div class="flex flex-col gap-2">
       <button
@@ -160,8 +262,11 @@ export function NeoSessionStepsLine({
             )}
             {counts && <span class="text-fg-muted">{` · ${counts}`}</span>}
           </span>
-          {steps.running && current && (
-            <span class="truncate whitespace-pre font-mono text-xs text-fg-muted">{current}</span>
+          {steps.running && current && currentItem && (
+            <span class="flex min-w-0 items-center gap-1.5">
+              <CurrentIcon item={currentItem} />
+              <span class="truncate whitespace-pre font-mono text-xs text-fg-muted">{current}</span>
+            </span>
           )}
         </span>
         <Chevron open={open} />
