@@ -82,9 +82,13 @@ New operation `goal.work.start {goalId, step, instruction, target?}`. It calls
 the port. `target` defaults to the goal's owner session.
 
 Any `goal.journal.append` that is not a review is refused when the goal has
-next steps and no open work item. A review has a `runId` starting with
-`goal-review:`. Every other append counts, including one with no `runId`, so
-leaving out the `runId` does not get around the rule. The refusal
+next steps and no open work item. A review is an append whose `runId` equals
+the review `runId` the daemon delivered in this goal's latest review wake
+(`goal-review:<schedule>:<nextRunAt>:<cursor>`, built in
+`SessionGoalSchedules`). The daemon records that `runId` when it delivers the
+wake, and it is accepted once. A made-up `goal-review:` `runId` is not a
+review. Every other append counts, including one with no `runId`, so leaving
+out or inventing the `runId` does not get around the rule. The refusal
 is `goal_idle: start a next step with goal.work.start`. A step that cannot
 advance becomes a work item held with a release condition, using the hold
 rules from `work-waits.md` (`until`, `reviewAt` or `decision`). "Waiting on X"
@@ -100,7 +104,9 @@ reports on it instead of starting another. Items that are `waiting_human` or
 `waiting` do not count, so the goal starts its next independent step while
 the human has not yet answered. At most three unsettled items per goal keep
 this from spreading. Over the cap, `goal.work.start` is refused with
-`goal_busy`. A failed item is settled, so it leaves the cap at once, and its
+`goal_busy`. The same check runs in the todo admission gate for every ask with
+a `goal_id`, so `neo.todo.add` and `neo.todo.continue` on a goal's ask are
+refused the same way. No path adds or reopens goal work around the cap. A failed item is settled, so it leaves the cap at once, and its
 review decides whether to retry, replace or remove it.
 
 ## 3. Every outcome is reviewed
