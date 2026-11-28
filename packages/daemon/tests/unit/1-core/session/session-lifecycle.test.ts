@@ -1747,7 +1747,10 @@ describe('SessionLifecycle', () => {
       (mockDb.updateSession as ReturnType<typeof mock>).mockResolvedValue('written');
 
       expect(await lifecycle.unarchive('archive-id')).toEqual({ success: true, unarchived: true });
-      expect(existsSync(join(projectDir, current, 'archived.json'))).toBe(false);
+      expect(mockDb.updateSession).toHaveBeenCalledWith(
+        'archive-id',
+        expect.objectContaining({ status: 'active' })
+      );
 
       (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
         id: 'archive-id',

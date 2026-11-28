@@ -69,7 +69,8 @@ type RoutedVerb =
   | 'status'
   | 'turns'
   | 'stop'
-  | 'archive';
+  | 'archive'
+  | 'unarchive';
 type Route<Verb extends RoutedVerb> =
   | {
       daemon: string;
@@ -342,6 +343,7 @@ const RoutedCapabilitySchema = z.enum([
   'turns',
   'stop',
   'archive',
+  'unarchive',
 ]);
 
 export const WorkDriverHealthSchema = z.object({

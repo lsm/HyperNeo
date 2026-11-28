@@ -155,6 +155,7 @@ export interface HyperneoSessionControl {
   compact?: WorkAdapter['compact'];
   rename?: WorkAdapter['rename'];
   archive?: WorkAdapter['archive'];
+  unarchive?: WorkAdapter['unarchive'];
   withdraw?: (
     sessionId: string,
     queuedSubmissionId: string,
@@ -912,6 +913,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
       ...(deps.sessions.rename ? ['rename' as const] : []),
       ...(deps.sessions.compact ? ['compact' as const] : []),
       ...(deps.sessions.archive ? ['archive' as const] : []),
+      ...(deps.sessions.unarchive ? ['unarchive' as const] : []),
     ],
     find: async (query) =>
       runHyperneoFind(
@@ -946,6 +948,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
     status: async (ref, since, receipt) => runHyperneoStatus(ref, deps, since, receipt),
     stop: async (ref) => runHyperneoStop(ref, deps),
     compact: deps.sessions.compact,
+    unarchive: deps.sessions.unarchive,
     cacheUntil: async (ref) =>
       hyperneoCacheUntil(readWorkerLastTurn(deps.db(), ref.id), deps.sessions.provider?.(ref.id)),
     archive: async (ref, admit) => {

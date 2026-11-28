@@ -152,9 +152,9 @@ describe('Copilot owned archive', () => {
       status: async () => ({ ok: true, value: { status: 'stopped' } }) as never,
     };
     const f = setup('', desktop);
-    expect(await f.adapter.unarchive!({ adapter: 'copilot-cli', id: 'desktop-owned' })).toMatchObject(
-      { ok: false, reason: 'unsupported' }
-    );
+    expect(
+      await f.adapter.unarchive!({ adapter: 'copilot-cli', id: 'desktop-owned' })
+    ).toMatchObject({ ok: false, reason: 'unsupported' });
   });
 
   test('refuses live running work before asking for admission', async () => {

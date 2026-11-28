@@ -1161,8 +1161,10 @@ export default function ChatContainer({
         onExportClick={sessionActions.handleExportChat}
         onResetClick={resetConfirmModal.open}
         onArchiveClick={() => sessionActions.handleArchiveClick()}
+        onUnarchiveClick={sessionActions.handleUnarchive}
         onDeleteClick={deleteModal.open}
         archiving={sessionActions.archiving}
+        unarchiving={sessionActions.unarchiving}
         resettingAgent={sessionActions.resettingAgent}
         readonly={readonly}
         onBack={onBack}

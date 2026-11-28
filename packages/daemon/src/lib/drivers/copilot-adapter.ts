@@ -553,6 +553,17 @@ export function createCopilotAdapter(
     ref: W.WorkRef,
     admit: W.ArchiveAdmission
   ) => Promise<W.Result<W.WorkArchived>>;
+  const unarchive = async (ref: W.WorkRef): Promise<W.Result<W.WorkUnarchived>> => {
+    const found = lookup(ref);
+    if ('reason' in found) return found.reason;
+    const record = found.value;
+    if (!record.archived) return { ok: true, value: { unarchived: false } };
+    const { mtime } = fs.statSync(path(ref.id));
+    delete record.archived;
+    save(record);
+    fs.utimesSync(path(ref.id), mtime, mtime);
+    return { ok: true, value: { unarchived: true } };
+  };
   const find = createCopilotFind(
     discovery,
     deps.directory,
@@ -679,6 +690,7 @@ export function createCopilotAdapter(
       'stop',
       'compact',
       'archive',
+      'unarchive',
     ] as const,
     steerBehavior: 'best_effort',
     start: (request, context) => {
@@ -763,6 +775,13 @@ export function createCopilotAdapter(
         'archive',
         () => archive(ref, admit),
         () => deps.desktop?.archive?.(ref, admit)
+      ),
+    unarchive: (ref) =>
+      mutate(
+        ref,
+        'unarchive',
+        () => unarchive(ref),
+        () => deps.desktop?.unarchive?.(ref)
       ),
     async close() {
       closed = true;

@@ -13,7 +13,6 @@ import type {
   Provider,
   Session,
   SessionMetadata,
-  UnarchiveSessionResponse,
   WorktreeMetadata,
 } from '@hyperneo/shared';
 import { generateUUID } from '@hyperneo/shared';
@@ -60,6 +59,9 @@ export function buildTitleGenerationPrompt(messageText: string): string {
 
 export type ArchiveResourcesTrigger = 'ui_session_archive' | 'ui_task_archive' | 'work_archive';
 export type DeleteResourcesTrigger = 'ui_session_delete';
+export type SessionUnarchive =
+  | { success: true; unarchived: boolean; worktreeBaseBranch?: string }
+  | { success: false; reason: string; missing?: true };
 type WorktreeCleanup = NonNullable<WorkArchived['worktree']>;
 
 type SdkQueryFunction = typeof import('@anthropic-ai/claude-agent-sdk').query;
@@ -689,18 +691,18 @@ export class SessionLifecycle {
     return this.operationMcp.close();
   }
 
-  unarchive(sessionId: string): Promise<UnarchiveSessionResponse> {
-    return this.withSessionResources(sessionId, async () => {
+  unarchive(sessionId: string): Promise<SessionUnarchive> {
+    return this.withSessionResources(sessionId, async (): Promise<SessionUnarchive> => {
       const session = this.db.getSession(sessionId);
-      if (!session) return { success: false, reason: 'Session not found' };
-      if (session.status === 'active') return { success: true };
+      if (!session) return { success: false, reason: 'Session not found', missing: true };
+      if (session.status === 'active') return { success: true, unarchived: false };
       if (session.status !== 'archived')
         return { success: false, reason: 'Only archived sessions can be reopened' };
       return this.restoreArchivedSession(session);
     });
   }
 
-  private async restoreArchivedSession(session: Session): Promise<UnarchiveSessionResponse> {
+  private async restoreArchivedSession(session: Session): Promise<SessionUnarchive> {
     const archived = session.metadata.archivedWorktree;
     let worktree = session.worktree ?? (archived && { ...archived, isWorktree: true });
     const sdkWorkspacePath = sessionSdkPath({ workspacePath: session.workspacePath, worktree });
@@ -744,7 +746,11 @@ export class SessionLifecycle {
         session: { ...updates, archivedAt: undefined },
       })
       .catch((error: unknown) => this.logger.warn('Could not publish session restore', error));
-    return { success: true, ...(worktreeBaseBranch ? { worktreeBaseBranch } : {}) };
+    return {
+      success: true,
+      unarchived: true,
+      ...(worktreeBaseBranch ? { worktreeBaseBranch } : {}),
+    };
   }
 
   cleanupArchivedWorktree(sessionId: string): Promise<WorktreeCleanup | undefined> {

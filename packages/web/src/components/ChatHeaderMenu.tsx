@@ -30,11 +30,13 @@ export interface ChatHeaderMenuProps {
   showTools?: boolean;
   archived: boolean;
   archiving: boolean;
+  unarchiving?: boolean;
   resettingAgent: boolean;
   onToolsClick: () => void;
   onExportClick: () => void;
   onResetClick: () => void;
   onArchiveClick: () => void;
+  onUnarchiveClick?: () => void;
   onDeleteClick: () => void;
   onMoveUnderClick?: () => void;
   onMoveToTopClick?: () => void;
@@ -59,11 +61,13 @@ export function ChatHeaderMenu({
   showTools = true,
   archived,
   archiving,
+  unarchiving = false,
   resettingAgent,
   onToolsClick,
   onExportClick,
   onResetClick,
   onArchiveClick,
+  onUnarchiveClick,
   onDeleteClick,
   onMoveUnderClick,
   onMoveToTopClick,
@@ -167,13 +171,23 @@ export function ChatHeaderMenu({
     },
   ];
   if (features.archive) {
-    dangerItems.push({
-      label: archiving ? 'Archiving…' : 'Archive chat',
-      title: 'Archive chat',
-      icon: <ChatMenuGlyph name="archive" />,
-      onClick: onArchiveClick,
-      disabled: archiving || archived || !isConnected,
-    });
+    dangerItems.push(
+      archived && onUnarchiveClick
+        ? {
+            label: unarchiving ? 'Unarchiving…' : 'Unarchive chat',
+            title: 'Unarchive chat',
+            icon: <ChatMenuGlyph name="archive" />,
+            onClick: onUnarchiveClick,
+            disabled: unarchiving || !isConnected,
+          }
+        : {
+            label: archiving ? 'Archiving…' : 'Archive chat',
+            title: 'Archive chat',
+            icon: <ChatMenuGlyph name="archive" />,
+            onClick: onArchiveClick,
+            disabled: archiving || archived || !isConnected,
+          }
+    );
     dangerItems.push({
       label: 'Delete chat',
       title: 'Delete chat',

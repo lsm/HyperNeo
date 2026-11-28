@@ -192,6 +192,9 @@ import mddriversClaudeDesktopHelperBrief from './drivers/claude-desktop-helper-b
 import mddriversClaudeDesktopHelperArchiveRequest from './drivers/claude-desktop-helper-archive-request.md' with {
   type: 'text',
 };
+import mddriversClaudeDesktopHelperUnarchiveRequest from './drivers/claude-desktop-helper-unarchive-request.md' with {
+  type: 'text',
+};
 import mdmailboxDeliveryFailed from './mailbox/delivery-failed.md' with { type: 'text' };
 import mdmessagingReplyProtocol from './messaging/reply-protocol.md' with { type: 'text' };
 import mdmessagingReplyToTarget from './messaging/reply-to-target.md' with { type: 'text' };
@@ -487,6 +490,8 @@ const registry: Record<string, string> = {
   'drivers/claude-rc-toggle-request.md': mddriversClaudeRcToggleRequest,
   'drivers/claude-desktop-helper-brief.md': mddriversClaudeDesktopHelperBrief,
   'drivers/claude-desktop-helper-archive-request.md': mddriversClaudeDesktopHelperArchiveRequest,
+  'drivers/claude-desktop-helper-unarchive-request.md':
+    mddriversClaudeDesktopHelperUnarchiveRequest,
   'mailbox/delivery-failed.md': mdmailboxDeliveryFailed,
   'messaging/reply-protocol.md': mdmessagingReplyProtocol,
   'messaging/reply-to-target.md': mdmessagingReplyToTarget,
@@ -635,6 +640,7 @@ export const {
   CLAUDE_RC_TOGGLE_REQUEST,
   CLAUDE_DESKTOP_HELPER_BRIEF,
   CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,
+  CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
   MAILBOX_DELIVERY_FAILED,
   MESSAGING_REPLY_PROTOCOL,
   MESSAGING_REPLY_TO_TARGET,

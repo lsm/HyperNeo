@@ -7,16 +7,18 @@ import {
 } from '../../../../src/lib/operations/registry.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { setupOperationHandlers } from '../../../../src/lib/rpc-handlers/operation-handlers.ts';
-import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
+import type { Result, WorkRef, WorkUnarchived } from '../../../../src/lib/drivers/types.ts';
 
 describe('neo.session.unarchive', () => {
   const ref = { adapter: 'hyperneo', id: 'archived-chat' };
   const user: OperationCaller = { source: 'rpc', principal: 'local' };
   const neo: OperationCaller = { source: 'mcp', role: 'neo', sessionId: 'neo-root' };
-  const unarchive = mock(async (_ref: WorkRef) => ({
-    ok: true as const,
-    value: { unarchived: true, worktreeBaseBranch: 'dev' },
-  }));
+  const unarchive = mock(
+    async (_ref: WorkRef): Promise<Result<WorkUnarchived>> => ({
+      ok: true,
+      value: { unarchived: true, worktreeBaseBranch: 'dev' },
+    })
+  );
   const remote = {
     list: () => [],
     invoke: mock(async (): Promise<unknown> => ({ ok: true, value: { unarchived: true } })),
@@ -28,9 +30,7 @@ describe('neo.session.unarchive', () => {
         daemonName: 'here',
         remote,
         readBinding: (sessionId) =>
-          sessionId === 'neo-root'
-            ? ({ sessionId, kind: 'neo', projectId: null } as never)
-            : null,
+          sessionId === 'neo-root' ? ({ sessionId, kind: 'neo', projectId: null } as never) : null,
         adapters: () => [
           {
             id: 'hyperneo',

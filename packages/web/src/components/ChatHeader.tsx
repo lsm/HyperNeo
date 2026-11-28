@@ -21,8 +21,10 @@ export interface ChatHeaderProps {
   onExportClick: () => void;
   onResetClick: () => void;
   onArchiveClick: () => void;
+  onUnarchiveClick?: () => void;
   onDeleteClick: () => void;
   archiving?: boolean;
+  unarchiving?: boolean;
   resettingAgent?: boolean;
   readonly?: boolean;
   titleOverride?: string;
@@ -39,8 +41,10 @@ export function ChatHeader({
   onExportClick,
   onResetClick,
   onArchiveClick,
+  onUnarchiveClick,
   onDeleteClick,
   archiving = false,
+  unarchiving = false,
   resettingAgent = false,
   readonly = false,
   titleOverride,
@@ -194,11 +198,13 @@ export function ChatHeader({
           showTools={!isOxapHarness(session?.config?.harness)}
           archived={session?.status === 'archived'}
           archiving={archiving}
+          unarchiving={unarchiving}
           resettingAgent={resettingAgent}
           onToolsClick={onToolsClick}
           onExportClick={onExportClick}
           onResetClick={onResetClick}
           onArchiveClick={onArchiveClick}
+          onUnarchiveClick={onUnarchiveClick}
           onDeleteClick={onDeleteClick}
           onMoveUnderClick={movable && !isChild && !hasChildren ? () => setMoving(true) : undefined}
           onMoveToTopClick={
