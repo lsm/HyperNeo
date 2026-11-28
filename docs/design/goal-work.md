@@ -1,0 +1,129 @@
+# Goals own their work
+
+Status: proposal. Design only; no code in this PR.
+
+## Problem
+
+A goal wake today is a message to the goal's owner session asking it to do one
+cycle (`SessionGoalSchedules.message`). Nothing records whether the goal has
+work in progress, and a finished or stuck todo does not reach the goal until
+its next scheduled wake. The wake prompt allows a cycle to end with "nothing
+moved; waiting on X" (`goals/session-cycle.md`). So a goal can wake every hour,
+recheck one blocker, and never start a next step that waits on nothing.
+
+The older Space goals had the missing pieces. Each check-in created a task,
+the goal kept an active-task pointer, and a finished task left an outcome
+notification that the owner had to resolve. They also showed what to avoid.
+A task waiting for human approval still counted as active, so later
+check-ins were skipped and only logged. Pending outcomes waited for an owner
+agent, and nothing escalated when no one resolved them.
+
+This design moves those pieces onto session goals and Neo todos, without the
+two flaws.
+
+## Shape
+
+`lib/goals` gets one narrow port, and stops importing Neo repositories
+directly:
+
+```ts
+interface GoalWorkPort {
+  start(
+    goal: SessionGoal,
+    step: { title: string; instruction: string; target?: string },
+  ): { workId: string } | { reason: string };
+  state(workId: string): GoalWorkState; // running | waiting_human | waiting | settled
+  onSettled(
+    listener: (workId: string, outcome: "done" | "failed" | "removed") => void,
+  ): void;
+}
+```
+
+The Neo todo system implements it:
+
+- `start` adds a todo to the goal's own ask (`neo_asks.goal_id`). That ask
+  was accepted when the goal was created. Adding a todo to an accepted ask
+  needs no new human yes (`requireAcceptedAsk` in `todo-add-operation.ts`), so
+  goal work stays inside the mandate the human approved. Work outside the
+  mandate's "Do alone" still needs a new ask and the human's yes, as it does
+  today.
+- `state` maps todo state:
+  - `doing` and startable `todo` are `running`.
+  - `blocked` on `question` or `needs-human`, and decision holds, are
+    `waiting_human`.
+  - Other holds and blocks are `waiting`.
+  - `done` and `removed` are `settled`.
+- `onSettled` fires from the existing todo state writer (`decideTodoState`
+  results and removals). It does not poll.
+
+A new table records which todos belong to which goal:
+
+```sql
+goal_work(goal_id, work_id, step, started_at, settled_at, outcome, reviewed_at)
+```
+
+`goal.facts` reads this table instead of scanning every todo under the goal's
+asks.
+
+## 1. A wake leaves work behind
+
+New operation `goal.work.start {goalId, step, instruction, target?}`. It calls
+the port and records a `goal_work` row. `target` defaults to the goal's owner
+session.
+
+A work-run `goal.journal.append` (its `runId` starts with `schedule:`) is
+refused when the goal has next steps and no open `goal_work` row. The refusal
+is `goal_idle: start a next step with goal.work.start`. A step that cannot
+advance becomes a work item held with a release condition, using the hold
+rules from `work-waits.md` (`until`, `reviewAt` or `decision`). "Waiting on X"
+is then a todo the daemon can check, not a sentence in the journal.
+
+A goal with no next steps may append. It still must say what direction it
+lacks to its owner or Neo, as today.
+
+## 2. Waiting on the human does not block the goal
+
+A goal has at most one `running` item at a time. When one is running, a wake
+reports on it instead of starting another. Items that are `waiting_human` or
+`waiting` do not count, so the goal starts its next independent step while
+the human has not yet answered. At most three open items per goal keep this
+from spreading. Over the cap, `goal.work.start` is refused with `goal_busy`.
+
+## 3. Every outcome is reviewed
+
+When the port reports an item settled, the daemon sets `settled_at` and
+`outcome` and wakes the owner at once. It does not wait for the next schedule.
+The wake carries the item and its report.
+
+The owner resolves it with `goal.work.review {goalId, workId, summary?,
+nextSteps?}`, which sets `reviewed_at`. Every later wake lists unreviewed
+items first. An item still unreviewed after 24 hours opens one card for the
+human on the goal's ask, through the existing review card path
+(`SessionGoalSchedules.reviewAsk`).
+
+## Relation to other designs
+
+- The open stall-recovery design (#11939), §1 (wake Neo when nothing is running), stays as the
+  Neo-wide safety net.
+- Its §2 (three no-effect work runs) becomes rare under §1 here, and stays as a
+  backstop.
+- `work-waits.md` supplies the hold conditions that §1 relies on.
+
+## Slices
+
+1. The port, the `goal_work` table, the Neo implementation, and `goal.facts`
+   reading it. No behaviour change.
+2. `goal.work.start`, the one-running rule and the cap, the journal refusal,
+   and one line in each goal wake prompt.
+3. Settled outcomes, the immediate owner wake, `goal.work.review`, and the
+   24-hour card.
+
+## Done when
+
+- A goal with a next step that waits on nothing has a running todo within one
+  wake.
+- A wake that tries to journal "nothing moved" without an open work item is
+  refused.
+- While one item waits on the human, the goal starts its next independent step.
+- A settled item wakes the owner within one minute. An item left unreviewed
+  for 24 hours shows the human one card.
