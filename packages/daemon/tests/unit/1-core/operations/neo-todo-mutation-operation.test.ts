@@ -252,7 +252,11 @@ describe('Writer-backed todo operation activation', () => {
   });
 
   test('a hold records whether the human or an agent held it', async () => {
-    await call('neo.todo.hold', { todoId: 'first', reason: 'Wait for the deploy.' });
+    await call('neo.todo.hold', {
+      todoId: 'first',
+      reason: 'Wait for the deploy.',
+      standing: true,
+    });
     expect(store.getTodo('first')?.hold?.by).toBe('agent');
     await call('neo.todo.hold', { todoId: 'first', reason: null });
     const human = await invokeOperation(
@@ -266,7 +270,11 @@ describe('Writer-backed todo operation activation', () => {
   });
 
   test('a todo change returns only the changed todo', async () => {
-    const result = await call('neo.todo.hold', { todoId: 'first', reason: 'Human said wait.' });
+    const result = await call('neo.todo.hold', {
+      todoId: 'first',
+      reason: 'Human said wait.',
+      standing: true,
+    });
     expect(result).toMatchObject({
       ok: true,
       todo: { id: 'first', state: 'blocked', blockedBy: 'held', worker: null },
@@ -315,12 +323,20 @@ describe('Writer-backed todo operation activation', () => {
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
     stopFailure = 'stop_failed';
     expect(
-      await call('neo.todo.hold', { todoId: 'first', reason: 'Wait for a prerequisite.' })
+      await call('neo.todo.hold', {
+        todoId: 'first',
+        reason: 'Wait for a prerequisite.',
+        standing: true,
+      })
     ).toMatchObject({ ok: false });
     expect(store.getTodo('first')?.state).toBe('doing');
     stopFailure = null;
     expect(
-      await call('neo.todo.hold', { todoId: 'first', reason: 'Wait for a prerequisite.' })
+      await call('neo.todo.hold', {
+        todoId: 'first',
+        reason: 'Wait for a prerequisite.',
+        standing: true,
+      })
     ).toMatchObject({
       ok: true,
       todo: { state: 'blocked', blockedBy: 'held' },
@@ -353,7 +369,9 @@ describe('Writer-backed todo operation activation', () => {
         );
       if (late) duringStop = open;
       else open();
-      expect(await call('neo.todo.hold', { todoId: 'first', reason: 'Wait.' })).toMatchObject({
+      expect(
+        await call('neo.todo.hold', { todoId: 'first', reason: 'Wait.', standing: true })
+      ).toMatchObject({
         ok: false,
         reason: expect.stringContaining('already_waiting'),
       });
@@ -366,7 +384,9 @@ describe('Writer-backed todo operation activation', () => {
   test('a passive hold refuses a worker started after planning', async () => {
     beforeWrite = () =>
       store.updateTodo(store.getTodo('peer')!, { state: 'doing', startedAt: 4 }, 4);
-    expect(await call('neo.todo.hold', { todoId: 'peer', reason: 'Wait.' })).toMatchObject({
+    expect(
+      await call('neo.todo.hold', { todoId: 'peer', reason: 'Wait.', standing: true })
+    ).toMatchObject({
       ok: false,
       reason: expect.stringContaining('todo_changed'),
     });
@@ -376,7 +396,9 @@ describe('Writer-backed todo operation activation', () => {
   test('a passive hold refuses a worker that changed while stopping', async () => {
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
     duringStop = () => store.updateTodo(store.getTodo('first')!, { startedAt: 4 }, 4);
-    expect(await call('neo.todo.hold', { todoId: 'first', reason: 'Wait.' })).toMatchObject({
+    expect(
+      await call('neo.todo.hold', { todoId: 'first', reason: 'Wait.', standing: true })
+    ).toMatchObject({
       ok: false,
       reason: expect.stringContaining('todo_changed'),
     });

@@ -145,7 +145,13 @@ function world(readPrs?: NeoWorkPrReader) {
       },
       { source: 'mcp', role: 'neo', sessionId: 'neo' }
     );
-  return { db, store, runner, started, add, todo, edit, hold, events };
+  const holdWith = (input: Record<string, unknown>) =>
+    invokeOperation(registry, 'neo.todo.hold', input, {
+      source: 'mcp',
+      role: 'neo',
+      sessionId: 'neo',
+    });
+  return { db, store, runner, started, add, todo, edit, hold, holdWith, events };
 }
 
 let current: ReturnType<typeof world> | null = null;
@@ -188,6 +194,41 @@ describe('a held todo', () => {
     await refresh();
     await refresh();
     expect(w.started).toEqual([id]);
+    expect(w.events.filter((kind) => kind === 'todo.hold_released')).toHaveLength(1);
+  });
+
+  test('an agent hold must say what releases it', async () => {
+    const w = (current = world());
+    const id = w.add('plain');
+    expect(await w.holdWith({ todoId: id, reason: 'Still waiting.' })).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('hold_needs_release') },
+    });
+    expect(w.todo(id).blockedBy).not.toBe('held');
+  });
+
+  test('a time hold resumes its todo when the time passes; a standing hold stays', async () => {
+    const w = (current = world());
+    const timed = w.add('timed');
+    const standing = w.add('standing');
+    await w.holdWith({ todoId: timed, reason: 'Quota resets.', reviewAt: Date.now() + 60_000 });
+    await w.holdWith({ todoId: standing, reason: 'Idle until asked.', standing: true });
+    expect(w.todo(standing).hold).toMatchObject({ standing: true, by: 'agent' });
+    expect(w.todo(standing).hold?.reviewAt).toBeUndefined();
+    const refresh = () =>
+      w.runner.refresh((_message, error) => {
+        throw error;
+      });
+    await refresh();
+    expect(w.todo(timed).blockedBy).toBe('held');
+    w.store.updateTodo(
+      w.todo(timed),
+      { hold: { ...w.todo(timed).hold!, reviewAt: 1 } },
+      Date.now()
+    );
+    await refresh();
+    expect(w.started).toContain(timed);
+    expect(w.todo(standing).blockedBy).toBe('held');
     expect(w.events.filter((kind) => kind === 'todo.hold_released')).toHaveLength(1);
   });
 

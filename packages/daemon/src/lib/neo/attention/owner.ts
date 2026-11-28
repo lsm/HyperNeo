@@ -49,7 +49,11 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
   if (facts.covered) return { owner: 'human' };
   if (facts.held) {
     if (todo.hold?.failed) return neo('hold_failed', todo.hold.failed.at);
-    if (todo.hold && facts.now >= todo.hold.reviewAt) return neo('hold_review', todo.hold.reviewAt);
+    const reviewAt = todo.hold?.reviewAt;
+    if (reviewAt !== undefined && facts.now >= reviewAt)
+      return todo.hold?.by === 'agent' && !todo.hold.until
+        ? { owner: 'daemon' }
+        : neo('hold_review', reviewAt);
     return { owner: 'nobody' };
   }
   if (failed(todo)) return neo('failed', facts.failedAt ?? latest(began, worker?.since));
