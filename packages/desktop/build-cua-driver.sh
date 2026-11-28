@@ -7,10 +7,9 @@ name=hyperneo-cua-driver-0.67.0-2-darwin-universal
 requirement='identifier "io.hyperneo.app" and anchor apple generic and certificate leaf[subject.OU] = "P5R65T296V" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
 output="$(mkdir -p "${1:?Usage: build-cua-driver.sh <output-dir>}" && cd "$1" && pwd)"
 
-# A fixed, neutral build folder: crate paths are compiled into the binary
-# (CARGO_MANIFEST_DIR), and a temp folder would publish the builder's.
-work=/tmp/hyperneo-cua-driver-build
-rm -rf "$work" && mkdir "$work"
+# Crate paths are compiled into the binary (CARGO_MANIFEST_DIR), so build
+# under a neutral folder name rather than the builder's per-user temp folder.
+work="$(mktemp -d /tmp/hyperneo-cua-driver-build.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 git clone -q --filter=blob:none --no-checkout --depth 1 --branch "$tag" \
     https://github.com/lsm/cua.git "$work/src"

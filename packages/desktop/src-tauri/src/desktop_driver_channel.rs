@@ -11,6 +11,16 @@ use tokio::{
     time::timeout,
 };
 
+/// macOS has no atomic close-on-exec socketpair, so a process spawned
+/// between a driver's socketpair and its spawn would inherit the host end and
+/// hold the channel open after we close ours. Driver launches and the
+/// long-lived Locked Use guardian spawn under this lock. Short-lived helper
+/// spawns outside it can delay EOF only until they exit.
+pub(super) fn spawn_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const TRANSPORT_FD: i32 = 3;
 
@@ -25,13 +35,7 @@ pub(super) struct Channel {
 
 impl Channel {
     pub(super) async fn open(binary: &Path, environment: &[(&str, &str)]) -> Result<Self> {
-        // macOS has no atomic close-on-exec socketpair: hold one lock from the
-        // pair to the spawn so a concurrent launch cannot inherit this host end
-        // and keep the channel open after we close ours.
-        static LAUNCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let launch = LAUNCH
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let launch = spawn_lock();
         let (host, inherited) = std::os::unix::net::UnixStream::pair()?;
         let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
         let generation = format!("{}-{}", std::process::id(), clock.as_nanos());
