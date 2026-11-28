@@ -106,7 +106,15 @@ export function queueNeoGoalStepReport(
 }
 
 export async function runNeoGoalStepReport(job: Job, invoke: Invoke) {
-  const outcome = await invoke('goal.step.report', job.payload, caller());
+  const { stepId, revision, working, note, outcome: settled, handoff } = job.payload as Report;
+  const report = {
+    stepId,
+    revision,
+    working,
+    note,
+    ...(settled ? { outcome: settled, handoff } : {}),
+  };
+  const outcome = await invoke('goal.step.report', report, caller());
   if (outcome.kind !== 'completed') throw new Error(outcome.message);
   return outcome.value as Record<string, unknown>;
 }
