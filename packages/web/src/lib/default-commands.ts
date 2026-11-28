@@ -6,10 +6,6 @@ import {
   settingsSectionSignal,
 } from './signals.ts';
 import { navigateToSessions, navigateToSettings } from './router.ts';
-import { createSession } from './api-helpers.ts';
-import { toast } from './toast.ts';
-import { connectionState } from './state.ts';
-import { ConnectionNotReadyError } from './errors.ts';
 
 function closePalette() {
   commandPaletteOpenSignal.value = false;
@@ -18,29 +14,6 @@ function closePalette() {
 function openPalette(mode: 'commands' | 'quick-open') {
   commandPaletteModeSignal.value = mode;
   commandPaletteOpenSignal.value = true;
-}
-
-async function runCreateSession() {
-  if (connectionState.value !== 'connected') {
-    toast.error('Not connected to server. Please wait...');
-    return;
-  }
-  try {
-    const response = await createSession({ workspacePath: undefined });
-    if (!response?.sessionId) {
-      toast.error('No sessionId in response');
-      return;
-    }
-    const { navigateToSession } = await import('./router.ts');
-    navigateToSession(response.sessionId);
-    toast.success('Session created');
-  } catch (err) {
-    if (err instanceof ConnectionNotReadyError) {
-      toast.error('Connection lost. Please try again.');
-    } else {
-      toast.error(err instanceof Error ? err.message : 'Failed to create session');
-    }
-  }
 }
 
 export const DEFAULT_COMMANDS: readonly CommandDescriptor[] = [
@@ -70,12 +43,12 @@ export const DEFAULT_COMMANDS: readonly CommandDescriptor[] = [
     id: 'session.new',
     label: 'New session',
     category: 'session',
-    description: 'Create a new chat session',
+    description: 'Open the new chat form',
     keywords: ['create', 'chat', 'start'],
     shortcut: { code: 'KeyN', mod: true, shift: true },
-    run: async () => {
+    run: () => {
       closePalette();
-      await runCreateSession();
+      navigateToSessions();
     },
   },
   {

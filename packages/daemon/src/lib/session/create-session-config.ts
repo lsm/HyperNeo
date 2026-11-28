@@ -1,6 +1,7 @@
-import type { SessionConfig } from '@hyperneo/shared';
+import type { CreateSessionRequest, ModelInfo, SessionConfig } from '@hyperneo/shared';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import { isDeepStrictEqual } from 'node:util';
+import { workStartConfiguration } from '../drivers/start-configuration.ts';
 import {
   codexSessionRefusal,
   decideSwitch,
@@ -128,6 +129,40 @@ export function stripRejectedSessionConfig(config: SessionConfig): SessionConfig
     delete admitted[field as string];
   }
   return admitted;
+}
+
+function catalogProviderFor(
+  config: Partial<SessionConfig>,
+  catalog: readonly Pick<ModelInfo, 'id' | 'alias' | 'provider'>[]
+): string | undefined {
+  const providers = new Set(
+    catalog
+      .filter(
+        (model) => config.model !== undefined && [model.id, model.alias].includes(config.model)
+      )
+      .map((model) => model.provider)
+  );
+  if (config.provider !== undefined && providers.has(config.provider)) return config.provider;
+  return providers.size === 1 ? [...providers][0] : undefined;
+}
+
+export function admitCreateSessionIdentity(
+  request: Pick<CreateSessionRequest, 'config' | 'harness'>,
+  catalog: readonly Pick<ModelInfo, 'id' | 'alias' | 'provider'>[]
+): { value: Partial<SessionConfig> } | { reason: string } {
+  const config = request.config ?? {};
+  const gated = workStartConfiguration.requireIdentity(
+    {
+      adapter: request.harness ?? 'sdk',
+      provider: config.provider,
+      model: config.model,
+      effort: config.thinkingLevel,
+    },
+    { catalogProvider: catalogProviderFor(config, catalog), configurable: true }
+  );
+  return 'ok' in gated
+    ? { reason: gated.detail }
+    : { value: { ...config, provider: gated.provider as SessionConfig['provider'] } };
 }
 
 export function admitCreateSessionConfig(

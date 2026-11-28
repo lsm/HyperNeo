@@ -190,7 +190,7 @@ describe('SessionsPage', () => {
     });
   });
 
-  it('keeps Start chat off when only a harness is chosen', async () => {
+  it('offers no Create from a global default model and provider alone', async () => {
     globalSettings.value = { modelProvider: 'anthropic-codex', model: 'codex' };
     mockListProviders.mockResolvedValue({
       providers: [{ providerId: 'anthropic-codex', readyHarnesses: ['oxap-codex'] }],
@@ -199,8 +199,7 @@ describe('SessionsPage', () => {
     render(<SessionsPage />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Choose model, client and thinking' }));
-    fireEvent.click(await screen.findByRole('button', { name: /^Client,/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'OXAP Codex' }));
+    await waitFor(() => expect(mockListProviders).toHaveBeenCalled());
     fireEvent.input(screen.getByPlaceholderText('Ask anything to start a new chat...'), {
       target: { value: 'Hello' },
     });
