@@ -137,10 +137,9 @@ describe('neo.session.unarchive', () => {
     } as unknown as MessageHub;
     setupOperationHandlers(hub, registry(), () => ({ kind: 'daemon' }) as never);
     expect(
-      await handlers.get('operation.invoke')!(
-        { name: 'neo.session.unarchive', input: { ref } },
-        { clientId: 'peer-daemon' } as never
-      )
+      await handlers.get('operation.invoke')!({ name: 'neo.session.unarchive', input: { ref } }, {
+        clientId: 'peer-daemon',
+      } as never)
     ).toEqual({ ok: true, value: { unarchived: true, worktreeBaseBranch: 'dev' } });
     expect(unarchive).toHaveBeenCalledWith(ref);
   });
