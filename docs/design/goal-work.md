@@ -36,8 +36,15 @@ interface GoalWorkPort {
   onSettled(
     listener: (workId: string, outcome: "done" | "failed" | "removed") => void,
   ): void;
+  lines(goalId: string): string[]; // goal.facts' ask, todo and pack lines
 }
 ```
+
+`lines` returns the `Ask …`, `Todo …` and `Pack …` lines that `goal.facts`
+prints today, in the same order and format. Neo core renders them, because
+they need raw todo state and the packs' status lines, which `lib/goals` must
+not see. So `goal.facts` output does not change, and `lib/goals` stops
+importing `NeoPack` and `NeoAskTodoRepository`.
 
 The Neo todo system implements it:
 
@@ -98,6 +105,39 @@ human's yes: it can journal while it waits. Items on an ask that has closed are 
 unreviewed, even while the goal has another open ask; closing the ask
 already decided them. Giving
 those goals an ask is a separate change.
+
+## Placement and code shape
+
+Each new business path is one superpipe pipeline (ADR 0004). Each decision
+is a pure function over facts read before it: no database, clock or send
+inside. Effects sit at the pipeline's edges.
+
+- `lib/goals/goal-work.ts` (goals subsystem): the `GoalWorkPort` type and
+  the goal-side decisions as pure functions. `decideWorkStart` returns
+  accept, `goal_no_ask`, `goal_running` or `goal_busy`. `decideJournalAppend`
+  returns allow or `goal_idle`. `decideReviewCard` says when an unreviewed
+  item is 24 hours old. Nothing here imports `lib/neo` or storage.
+- `lib/goals/session-goal-operations.ts`: `goal.work.start` and
+  `goal.work.review` as superpipe pipelines, and the journal refusal as a
+  step in the existing `goal.journal.append` pipeline. Each reads facts
+  through the port, decides, then writes.
+- `lib/neo/goal-work-port.ts` (Neo core): the port's implementation. It
+  holds the pure `goalWorkState(todo)` mapping, the ask choice for `start`,
+  and `lines`. `start` adds the todo through the existing `neo.todo.add`
+  path, so its checks run unchanged. Core knows asks and todos only; it
+  never branches on a pack id.
+- The admission checks (one running, cap of three) are one pure function in
+  Neo core, run as a step in the todo admission gate and in the shared
+  reopen step.
+- `storage/repositories/neo-ask-todo-repository.ts`: `writeTodo` compares
+  the row before and after with a pure `settles(before, after)`, stamps
+  `finished_at`, and emits the settle event the port listens to.
+- Packs: nothing new. The step's `check` is a pack check, validated by the
+  existing pack hooks. Pack status lines reach `lines` through the existing
+  `NeoPack` hooks.
+- Wiring: the port is built where `SessionGoalSchedules` is built
+  (`rpc-handlers/family-operations/goals.ts`) and passed in, so that file
+  stops importing `NeoAskTodoRepository` too.
 
 ## 1. A wake leaves work behind
 
@@ -175,8 +215,9 @@ human on the goal's ask, through the existing review card path
 
 ## Slices
 
-1. The port, its Neo implementation, and `goal.facts` reading todos through
-   it. Facts stay the same.
+1. The port, its Neo implementation, and `goal.facts` reading its ask, todo
+   and pack lines through `lines`. Facts stay the same. `onSettled` and the
+   `finished_at` stamp come in slice 3 with its migration.
 2. `goal.work.start`, the one-running rule and the cap, the journal refusal,
    and one line in each goal wake prompt.
 3. Settled outcomes, the immediate owner wake, `goal.work.review`, and the
