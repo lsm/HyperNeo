@@ -3284,7 +3284,13 @@ describe('Session RPC Handlers — session.create universal-read operations inje
 
     const handler = messageHubData.handlers.get('session.create');
     expect(handler).toBeDefined();
-    await handler!({ workspacePath: '/tmp/hyperneo-ws' }, {});
+    await handler!(
+      {
+        workspacePath: '/tmp/hyperneo-ws',
+        config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
+      },
+      {}
+    );
 
     expect(fixture.setOperationRegistryProvider).not.toHaveBeenCalled();
     expect(fixture.mergeRuntimeMcpServers).not.toHaveBeenCalled();
@@ -3301,6 +3307,92 @@ describe('Session RPC Handlers — session.create universal-read operations inje
     ).rejects.toThrow('no longer created inside a Space');
 
     expect(fixture.sessionManager.createSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('Session RPC Handlers — session.create identity admission', () => {
+  const catalog = [
+    { id: 'opus', name: 'Opus', provider: 'anthropic', available: true },
+    { id: 'glm-5', name: 'GLM 5', provider: 'glm', available: true },
+  ] as ModelInfo[];
+
+  async function create(request: Record<string, unknown>) {
+    const messageHubData = createMockMessageHub();
+    const createSession = mock(async () => 'sess-identity');
+    const sessionManager = {
+      createSession,
+      getSession: mock(() => ({ getSessionData: () => ({ id: 'sess-identity' }) })),
+    } as unknown as SessionManager;
+    const { setupSessionHandlers } = await import(
+      '../../../../src/lib/rpc-handlers/session-handlers'
+    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus());
+    const handler = messageHubData.handlers.get('session.create')!;
+    const outcome = await handler(request, {}).then(
+      (value) => ({ value }),
+      (error: Error) => ({ error: error.message })
+    );
+    return { outcome, createSession };
+  }
+
+  beforeEach(() => setModelsCache(new Map([['global', catalog]])));
+  afterEach(() => clearModelsCache());
+
+  it('refuses a create without model or effort before any session exists', async () => {
+    const { outcome, createSession } = await create({ workspacePath: '/tmp/ws' });
+    expect(outcome).toEqual({
+      error:
+        'identity_required: name provider, model and effort for new work (missing: provider, model, effort)',
+    });
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('refuses a model without an effort', async () => {
+    const { outcome, createSession } = await create({ config: { model: 'opus' } });
+    expect(outcome).toEqual({
+      error: 'identity_required: name provider, model and effort for new work (missing: effort)',
+    });
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('takes the provider from the model catalog when the request omits it', async () => {
+    const { outcome, createSession } = await create({
+      config: { model: 'glm-5', thinkingLevel: 'think8k' },
+    });
+    expect(outcome).toMatchObject({ value: { sessionId: 'sess-identity' } });
+    expect(createSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: { model: 'glm-5', thinkingLevel: 'think8k', provider: 'glm' },
+      })
+    );
+  });
+
+  it('refuses a request provider that disagrees with the model catalog', async () => {
+    const { outcome, createSession } = await create({
+      config: { provider: 'anthropic', model: 'glm-5', thinkingLevel: 'off' },
+    });
+    expect(outcome).toEqual({
+      error: 'identity_required: the model catalog names provider glm, not anthropic',
+    });
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('refuses a model the catalog does not list when the request names no provider', async () => {
+    const { outcome, createSession } = await create({
+      config: { model: 'unknown-model', thinkingLevel: 'off' },
+    });
+    expect(outcome).toEqual({
+      error: 'identity_required: name provider, model and effort for new work (missing: provider)',
+    });
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('starts a complete triple the catalog does not list', async () => {
+    const { outcome, createSession } = await create({
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
+    });
+    expect(outcome).toMatchObject({ value: { sessionId: 'sess-identity' } });
+    expect(createSession).toHaveBeenCalledTimes(1);
   });
 });
 
