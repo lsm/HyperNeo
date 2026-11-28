@@ -255,7 +255,7 @@ describe('Writer-backed todo operation activation', () => {
     await call('neo.todo.hold', {
       todoId: 'first',
       reason: 'Wait for the deploy.',
-      standing: true,
+      reviewAt: Date.now() + 3_600_000,
     });
     expect(store.getTodo('first')?.hold?.by).toBe('agent');
     await call('neo.todo.hold', { todoId: 'first', reason: null });
@@ -273,7 +273,7 @@ describe('Writer-backed todo operation activation', () => {
     const result = await call('neo.todo.hold', {
       todoId: 'first',
       reason: 'Human said wait.',
-      standing: true,
+      reviewAt: Date.now() + 3_600_000,
     });
     expect(result).toMatchObject({
       ok: true,
@@ -326,7 +326,7 @@ describe('Writer-backed todo operation activation', () => {
       await call('neo.todo.hold', {
         todoId: 'first',
         reason: 'Wait for a prerequisite.',
-        standing: true,
+        reviewAt: Date.now() + 3_600_000,
       })
     ).toMatchObject({ ok: false });
     expect(store.getTodo('first')?.state).toBe('doing');
@@ -335,7 +335,7 @@ describe('Writer-backed todo operation activation', () => {
       await call('neo.todo.hold', {
         todoId: 'first',
         reason: 'Wait for a prerequisite.',
-        standing: true,
+        reviewAt: Date.now() + 3_600_000,
       })
     ).toMatchObject({
       ok: true,
@@ -370,7 +370,11 @@ describe('Writer-backed todo operation activation', () => {
       if (late) duringStop = open;
       else open();
       expect(
-        await call('neo.todo.hold', { todoId: 'first', reason: 'Wait.', standing: true })
+        await call('neo.todo.hold', {
+          todoId: 'first',
+          reason: 'Wait.',
+          reviewAt: Date.now() + 3_600_000,
+        })
       ).toMatchObject({
         ok: false,
         reason: expect.stringContaining('already_waiting'),
@@ -385,7 +389,11 @@ describe('Writer-backed todo operation activation', () => {
     beforeWrite = () =>
       store.updateTodo(store.getTodo('peer')!, { state: 'doing', startedAt: 4 }, 4);
     expect(
-      await call('neo.todo.hold', { todoId: 'peer', reason: 'Wait.', standing: true })
+      await call('neo.todo.hold', {
+        todoId: 'peer',
+        reason: 'Wait.',
+        reviewAt: Date.now() + 3_600_000,
+      })
     ).toMatchObject({
       ok: false,
       reason: expect.stringContaining('todo_changed'),
@@ -397,7 +405,11 @@ describe('Writer-backed todo operation activation', () => {
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
     duringStop = () => store.updateTodo(store.getTodo('first')!, { startedAt: 4 }, 4);
     expect(
-      await call('neo.todo.hold', { todoId: 'first', reason: 'Wait.', standing: true })
+      await call('neo.todo.hold', {
+        todoId: 'first',
+        reason: 'Wait.',
+        reviewAt: Date.now() + 3_600_000,
+      })
     ).toMatchObject({
       ok: false,
       reason: expect.stringContaining('todo_changed'),

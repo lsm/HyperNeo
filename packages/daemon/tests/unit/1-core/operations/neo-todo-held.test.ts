@@ -145,12 +145,15 @@ function world(readPrs?: NeoWorkPrReader) {
       },
       { source: 'mcp', role: 'neo', sessionId: 'neo' }
     );
-  const holdWith = (input: Record<string, unknown>) =>
-    invokeOperation(registry, 'neo.todo.hold', input, {
-      source: 'mcp',
-      role: 'neo',
-      sessionId: 'neo',
-    });
+  const holdWith = (input: Record<string, unknown>, human = false) =>
+    invokeOperation(
+      registry,
+      'neo.todo.hold',
+      input,
+      human
+        ? { source: 'rpc', principal: 'local' }
+        : { source: 'mcp', role: 'neo', sessionId: 'neo' }
+    );
   return { db, store, runner, started, add, todo, edit, hold, holdWith, events };
 }
 
@@ -204,16 +207,22 @@ describe('a held todo', () => {
       kind: 'completed',
       value: { ok: false, reason: expect.stringContaining('hold_needs_release') },
     });
+    expect(
+      await w.holdWith({ todoId: id, reason: 'Idle until asked.', standing: true })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('standing_needs_human') },
+    });
     expect(w.todo(id).blockedBy).not.toBe('held');
   });
 
-  test('a time hold resumes its todo when the time passes; a standing hold stays', async () => {
+  test("a time hold resumes its todo when the time passes; the human's standing hold stays", async () => {
     const w = (current = world());
     const timed = w.add('timed');
     const standing = w.add('standing');
     await w.holdWith({ todoId: timed, reason: 'Quota resets.', reviewAt: Date.now() + 60_000 });
-    await w.holdWith({ todoId: standing, reason: 'Idle until asked.', standing: true });
-    expect(w.todo(standing).hold).toMatchObject({ standing: true, by: 'agent' });
+    await w.holdWith({ todoId: standing, reason: 'Idle until asked.', standing: true }, true);
+    expect(w.todo(standing).hold).toMatchObject({ standing: true, by: 'human' });
     expect(w.todo(standing).hold?.reviewAt).toBeUndefined();
     const refresh = () =>
       w.runner.refresh((_message, error) => {

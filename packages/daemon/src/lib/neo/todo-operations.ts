@@ -374,7 +374,7 @@ const Hold = z.object({
   standing: z
     .boolean()
     .optional()
-    .describe('An open session that idles until the human gives its next instruction.'),
+    .describe('Human only: an open session that idles until their next instruction.'),
 });
 
 export function neoTodoHolder(caller: OperationCaller): NeoTodoHolder {
@@ -912,14 +912,14 @@ export function createNeoTodoOperations(
           );
         if (input.standing !== undefined && fields > 1)
           return fail('invalid_hold: a standing hold takes no until or reviewAt.');
-        if (
-          input.reason !== null &&
-          input.decision !== true &&
-          !fields &&
-          neoTodoHolder(caller) === 'agent'
-        )
+        const agent = neoTodoHolder(caller) === 'agent';
+        if (input.standing && agent)
           return fail(
-            'hold_needs_release: say what releases this hold. Pass until for a PR condition, reviewAt for a time wait (the todo resumes then), decision true to ask the human, or standing true for an open session that idles until the human instructs it. To wait for another todo, use after on neo.todo.edit instead of a hold.'
+            'standing_needs_human: only the human can keep a todo on a standing hold; ask them with decision true.'
+          );
+        if (input.reason !== null && input.decision !== true && !fields && agent)
+          return fail(
+            'hold_needs_release: say what releases this hold. Pass until for a PR condition, reviewAt for a time wait (the todo resumes then), or decision true to ask the human. To wait for another todo, use after on neo.todo.edit instead of a hold.'
           );
         const condition =
           input.until === undefined ? undefined : TodoCheck.strict().safeParse(input.until);

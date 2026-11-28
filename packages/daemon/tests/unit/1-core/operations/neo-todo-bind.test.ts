@@ -195,7 +195,11 @@ describe('bind an already running worker without dispatch', () => {
       });
       const todo = opened.todos[0];
       expect(
-        await invoke('neo.todo.hold', { todoId: todo.id, reason: 'Wait.', standing: true })
+        await invoke('neo.todo.hold', {
+          todoId: todo.id,
+          reason: 'Wait.',
+          reviewAt: Date.now() + 3_600_000,
+        })
       ).toMatchObject({
         ok: true,
         todo: { state: 'blocked', blockedBy: 'held' },
