@@ -4,6 +4,29 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-11-28
+
+Changes since v0.63.0 (0.63.1 was bumped but not tagged; its fixes ship here).
+
+- Give Neo its own memory with any-word, Chinese-English and vector recall (#11925, #11931, #11933).
+- Require provider, model and effort on every Neo dispatch entry point, with a required-identity gate (#11879, #11880, #11921, #11927, #11897, #11929).
+- Send to Antigravity Desktop conversations (#11935). Let Antigravity, Copilot CLI and every external driver reply with `hyperneo send` (#11698, #11701, #11695, #11731).
+- Add the Cursor CLI driver: start, send, history, model and effort (#11699, #11903, #11906, #11736, #11754).
+- Connect remote MCP servers over daemon-owned OAuth, with Slack, Jira and Basecamp presets and Settings connect, reconnect and disconnect (#11783, #11806, #11814, #11818, #11824, #11830, #11831, #11833, #11835, #11837, #11841, #11847, #11851, #11856, #11874, #11876).
+- Desktop workers: one worker at a time on the Mac, approved-app scoping, ordered screenshot-capable model lists with fallback, collapsible observations and an isolated worker (#11885, #11774, #11839, #11788, #11858, #11866, #11793, #11804, #11798).
+- Ship the Locked Use guardian as a named helper app and show per-display wallpaper during Locked Use (#11819, #11630).
+- Neo: list waits under a Waiting tab, show open card questions in web chat, match the web composer to the phone, refine the workspace and sort the Inbox like the phone (#11889, #11891, #11909, #11843, #11882, #11860).
+- Neo todos: plan todos and plan completion, hold wake conditions, a clean worker for every todo, audit decisions and queued-work descriptions (#11799, #11810, #11825, #11808, #11750, #11781, #11816, #11718).
+- Run the daemon as a macOS launchd service from the CLI (#11714). The desktop app starts its own local daemon and signs it with its own entitlements (#11654, #11727).
+- Codex: keep start turn and send message ids, register Desktop projects through the app-server and restart it when it goes away (#11801, #11821, #11716, #11723).
+- OXAP: attach HyperNeo operations to Codex chats, enable thinking controls, route DeepSeek through catalogued providers, validate harness paths and stop replaying accepted prompts (#11849, #11623, #11778, #11616, #11624).
+- Serve chat operations over loopback MCP (#11775). Stage phone attachment uploads (#11765, #11768).
+- Voice: type the live transcript out smoothly and keep several dictation chunks in flight (#11895, #11917, #11862).
+- Remote daemons: edit paired daemons, test with the saved pairing credential and route work replies by paired identity (#11796, #11752, #11786, #11693).
+- Keep Anthropic on the selected login and its usage on the active login (#11743, #11640). Respect Thinking Off with llama.cpp overrides and named efforts on custom Messages models (#11761, #11872). Offer DSH for OpenCode Go chats (#11791).
+- Other fixes: desktop preview tabs, Goals tab, goal and rule cards, Claude Desktop routing and relay mode, PR notices, Neo pack sweeps, Neo publish refusals and shorter compaction summaries (#11878, #11864, #11706, #11738, #11745, #11710, #11735, #11809, #11756, #11912, #11758, #11762, #11759, #11923, #11789, #11724, #11771).
+- API: v0.63.0 -> v0.64.0: phone-used operations: 3 breaking, 0 risky, 4 safe; all changes: 6 breaking, 12 risky, 97 safe. The phone-used breaking flags are conservative: `neo.message.send` content widens to accept staged uploads (old payloads still accepted), and `humanQueue.counts` gains a required `others` key. `neo.coding.assign` candidates now require `model` and `effort`.
+
 ## [0.63.1] - 2026-11-25
 
 - Let the Claude inbox accept senders on an attached daemon (#11693).
