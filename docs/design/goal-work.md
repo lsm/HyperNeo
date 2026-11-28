@@ -1,195 +1,298 @@
-# Goals own their work
+# Goals: one loop
 
-Status: proposal. Design only; no code in this PR.
+Status: proposal. Design only; no code in this PR. Replaces the stall-recovery
+proposal (#11939).
 
 ## Problem
 
-A goal wake today is a message to the goal's owner session asking it to do one
-cycle (`SessionGoalSchedules.message`). Nothing records whether the goal has
-work in progress, and a finished or stuck todo does not reach the goal until
-its next scheduled wake. The wake prompt allows a cycle to end with "nothing
-moved; waiting on X" (`goals/session-cycle.md`). So a goal can wake every hour,
-recheck one blocker, and never start a next step that waits on nothing.
+A goal wake today asks the goal's owner, Neo or one long-lived goal
+session, to "do one cycle". The prompts let a cycle end with "nothing moved;
+waiting on X" (`goals/session-cycle.md`, `neo/system/goal-cycle.md`),
+nothing records whether work is in flight, and a finished step does not
+reach the goal until the next hourly wake. A long-lived goal session keeps
+its old picture of the situation and rechecks the same blocker every hour.
+A Neo-owned goal costs Neo's own attention, so ten goals would leave Neo no
+time for anything else.
 
-The older Space goals had the missing pieces. Each check-in created a task,
-the goal kept an active-task pointer, and a finished task left an outcome
-notification that the owner had to resolve. They also showed what to avoid.
-A task waiting for human approval still counted as active, so later
-check-ins were skipped and only logged. Pending outcomes waited for an owner
-agent, and nothing escalated when no one resolved them.
+Goals are also part of Neo: `SessionGoalSchedules` reads Neo's todos, packs,
+cards and proposal rules, so nothing but Neo can use a goal.
 
-This design moves those pieces onto session goals and Neo todos, without the
-two flaws.
+## The loop
 
-## Shape
+A goal is a long-term aim, possibly vague. It is never given its steps. It
+runs in rounds, and each round is a fresh session that:
 
-`lib/goals` gets one narrow port, and stops importing Neo repositories
-directly:
+1. reads the aim, the summary, what the last rounds did and found, and the
+   current state;
+2. decides what next step brings the goal closest to the aim at the least
+   cost;
+3. hands that step to the goal's sink, or asks the human, or waits, or
+   declares the goal complete.
 
-```ts
-interface GoalWorkPort {
-  start(
-    goal: SessionGoal,
-    step: { title: string; instruction: string; check: TodoCheck; target?: string; hold?: Hold },
-  ): { workId: string } | { reason: string };
-  state(workId: string): GoalWorkState; // running | waiting_human | waiting | settled + outcome
-  onSettled(
-    listener: (workId: string, outcome: "done" | "failed" | "removed") => void,
-  ): void;
-}
-```
+The step itself is done elsewhere. Goals only thinks and hands off. It
+knows nothing about the domain: code, sales, travel and the human's
+calendar run the same loop.
 
-The Neo todo system implements it:
+A fresh session per round, not one long-lived owner: each round must look
+at the present state anyway, since anything may have changed since the
+last one, and a long-lived session drifts on its old picture. The memory
+lives in the records instead, so a round costs only a short read, and no
+session is kept open between rounds.
 
-- `start` adds a todo to the goal's newest open, accepted ask
-  (`neo_asks.goal_id`; a goal can have several, `listGoalAsks`). Accepted
-  means opened from the human's own message, or its proposal answered yes.
-  An ask still waiting for that yes, or one the daemon opened for a review
-  card (`reviewAsk`, no origin message, no proposal), is skipped. The step's
-  `check` is the pack completion check `neo.todo.add` already requires. Adding a todo to an accepted ask
-  needs no new human yes (`requireAcceptedAsk` in `todo-add-operation.ts`), so
-  goal work stays inside the mandate the human approved. Work outside the
-  mandate's "Do alone" still needs a new ask and the human's yes, as it does
-  today.
-- `state` maps todo state:
-  - `doing` and startable `todo` are `running`.
-  - `blocked` on `question` or `needs-human`, and decision holds, are
-    `waiting_human`.
-  - `blocked` on `failure` is `settled` with outcome `failed`.
-  - `blocked` on `stalled` is `waiting`: the runner reopens it on worker
-    activity or rescue, so it keeps its place.
-  - Other holds and blocks are `waiting`.
-  - `done` is `settled` with outcome `done`, and `removed` with `removed`.
-- `onSettled` fires from the repository's private `writeTodo`, the one
-  write every path goes through (`updateTodo`, `commitState` and `recompute`
-  used by the runner's sweep and by `neo.todo.remove`, claims, question
-  effects and card rewrites), whenever a write moves a todo into a settled
-  state. It does not poll.
+## Records
 
-A goal's work is the todos on its asks, found as `goal.facts` finds them today
-(`neo_todos.ask_id` → `neo_asks.goal_id`). Nothing copies that membership.
-Whether an item is settled, and its outcome, come from the todo through
-`state()`. The only new record is the owner's review:
+`neo_goals` keeps the aim (title, description, done-test, metrics), the
+summary and the status, and gains `planner` (provider, model, effort for
+round sessions) and `sink`. Its existing `revision`, bumped on every
+update, is the revision rounds observe. Four tables are new:
 
 ```sql
-goal_work_reviews(work_id PRIMARY KEY, reviewed_at)
+goal_rounds(id, goal_id, number, session_id, started_at, ended_at,
+            observed_revision, outcome, note)
+goal_steps(id, goal_id, round_id, title, done_when, instruction, sink_ref,
+           status, working, note, outcome, handoff, report_revision,
+           created_at, settled_at)
+goal_events(goal_id, seq, at, kind, by, detail)  -- edits, answers, approvals
+goal_questions(id, goal_id, text, asked_at, answered_at, answer)
 ```
 
-A settled item is unreviewed when it has no review row and its own ask is
-still open. The goal is found through
-the todo (`work_id` → `neo_todos.ask_id` → `neo_asks.goal_id`), so the table
-does not store it. The settle time is the todo's `finished_at`. Today it is set for `done` and for todos removed when
-their ask closes, but not by `neo.todo.remove` or a failure settle. Now
-`writeTodo` sets it on any write that settles a todo, so every
-settled item has one, and no second timestamp is stored. A failed item stays a todo, so Neo can still
-continue or replace it. Whenever an item's outcome changes, its review row is
-deleted. If it moves back to `doing` (`neo.todo.continue`), `finished_at` is
-cleared and it counts as open again. If a failed item turns `done` without a
-continue (its check passes, `todo-runner.ts`), `finished_at` is set to that
-time, not kept from the failure, and it settles again with a new wake. The new operations are listed in `neo-discovery.ts`
-with the other goal operations.
+- A round's `note` is what it saw, what it decided and why. `outcome` is
+  `step`, `ask`, `wait`, `complete` or `none`.
+- A step is `open` or `settled`. While open, its sink reports `working`
+  (true or false) and a short `note` for the UI (`waiting for the venue to
+  confirm`, `waiting for the review`). When settled, it has an `outcome` (`done`, `failed`, `dropped`)
+  and a `handoff`: what was done, the evidence, what changed, what was
+  learned, what to do next. It cannot settle without one.
+- `goal_events` records every goal edit, human answer and approval, in
+  order, so a round can see what changed since the last one.
+- `goal_questions` holds everything waiting on the human: a round's
+  `goal.round.ask`, a round that ended without an action, a round session
+  that could not start, and a migrated goal with no open ask. Answering one
+  (`goal.answer`) stamps it and writes a goal event.
 
-**Scope.** All of this applies to goals that have an open, accepted ask, which is how
-Neo creates goals (`goal.session.create {askId}` in Neo's root prompt). A goal
-without one keeps today's behaviour: `goal.work.start` is refused with
-`goal_no_ask`, and the journal refusal below does not apply. That includes a
-goal whose ask was settled, or whose only open ask still waits for the
-human's yes: it can journal while it waits. Items on an ask that has closed are never listed as
-unreviewed, even while the goal has another open ask; closing the ask
-already decided them. Giving
-those goals an ask is a separate change.
+## Where a goal is
 
-## 1. A wake leaves work behind
+A pure function of the records, recomputed after every write to them. The
+first matching row wins:
 
-New operation `goal.work.start {goalId, title, instruction, check, target?, hold?}`.
-It passes them to the port as the step. `check` is required, as in
-`neo.todo.add`. The port adds the todo with `after: []`, since a started
-item waits on no earlier step. `hold` takes the same release
-conditions as `neo.todo.hold` (`until`, `reviewAt` or `decision`), and the
-daemon applies them itself, so a goal owned by its own session, which cannot
-call the Neo-only `neo.todo.hold`, can still record a waiting step. `target` defaults to the goal's owner session.
+| Place | When | What happens |
+| --- | --- | --- |
+| `human` | a `goal_questions` row is unanswered | the goal is in the human's queue; nothing else runs |
+| `thinking` | a round is running | nothing else starts |
+| `think` | a step settled, or a goal event happened, since the last round began; or no step is open | a round starts |
+| `wait` | otherwise: steps are open and nothing is new since the last round | nothing runs; the next settle or event moves it |
 
-Any `goal.journal.append` that is not a review is refused when the goal has
-next steps, no `running` item, and `goal.work.start` would be accepted right
-now. If start would be refused for any reason, the append goes through. A review is an append whose `runId` is one
-the daemon delivered in a review wake for this goal
-(`goal-review:<schedule>:<nextRunAt>:<cursor>`, built in
-`SessionGoalSchedules`). The daemon records each `runId` when it delivers the
-wake, and accepts each one once, so a late answer to an older review wake
-still lands as a review. A made-up `goal-review:` `runId` is not a
-review. Every other append counts, including one with no `runId`, so leaving
-out or inventing the `runId` does not get around the rule. The refusal
-is `goal_idle: start a next step with goal.work.start`. A step that cannot
-advance is started with `hold`, so it becomes a work item held with a release
-condition under the rules in `work-waits.md`. "Waiting on X"
-is then a todo the daemon can check, not a sentence in the journal.
+Only active goals are placed; paused, completed and archived goals run no
+rounds. That is the whole state machine. There is one wake rule: whenever
+a goal is in `think`, the daemon starts its round. There is no schedule,
+no idle sweep and no counter.
 
-A goal with no next steps may append. It still must say what direction it
-lacks to its owner or Neo, as today.
+## A round
 
-## 2. Waiting on the human does not block the goal
+Starting a round writes the `goal_rounds` row and a `goal-round-start` job
+in one transaction; the job starts the session idempotently by round id.
+The session runs with the planner settings, the round prompt and the brief.
 
-A chain of todos linked by `after` counts as one item: Neo adds all ask
-steps that way before the first starts (`neo/system/root.md`), and only one
-step of a chain runs at a time. The rule is about starting new items, not
-resuming old ones. While one item is `running`, a new independent item can
-be started only with `hold`: `goal.work.start` without `hold` is refused
-with `goal_running`, and a wake reports on the running item instead. Items
-that are `waiting_human` or `waiting` do not count, so the goal starts its
-next independent step while the human has not yet answered. An item that
-was already open keeps every path back to running it has today: a
-`neo.todo.continue` to its worker, a released hold, a stalled rescue, an
-answered question, or an edit of its `after`. So two items can run at once
-after a wait ends. At most three unsettled items per goal keep this from
-spreading. Over the cap, `goal.work.start` is refused with `goal_busy`.
-Both checks run in the todo admission gate for every ask with a `goal_id`,
-on the paths that add an item or reopen a settled one: `neo.todo.add`,
-`neo.todo.continue` on a `done`, failed or removed todo, and
-`neo.todo.edit` when it changes a `done` todo's check, which reopens it
-today (`neo-todo-mutation-planning.ts`). The gate sits in the shared
-planning step that moves a settled todo back to open, so a later reopen
-path goes through it too. A todo added with
-`after` on an open item of the same goal joins that item's chain and is
-not checked. No path adds or reopens independent goal work around either
-rule. A failed item is settled, so it leaves the cap at once, and its
-review decides whether to retry, replace or remove it.
+**The brief** is built when the round starts:
 
-## 3. Every outcome is reviewed
+- the aim, and the summary as it stands;
+- the last N rounds in full (their notes, and the handoffs of the steps
+  they started), newest first; N defaults to 10;
+- the open steps, with their notes;
+- the steps settled since the previous round began, with their handoffs,
+  whichever round started them;
+- the goal events since the previous round began.
 
-When the port reports an item settled, the daemon wakes the owner at once. It does not wait for the next schedule.
-The wake carries the item and its report.
+Rounds older than the last N reach the brief only through the summary.
 
-The owner resolves it with `goal.work.review {goalId, workId, summary?,
-nextSteps?}`, which writes its `goal_work_reviews` row. Every later wake lists unreviewed
-items first. An item still unreviewed after 24 hours opens one card for the
-human on the goal's ask, through the existing review card path
-(`SessionGoalSchedules.reviewAsk`).
+**The round ends** with exactly one action, and every action carries the
+round's `note`, the rewritten `summary` and the goal revision it read:
 
-## Relation to other designs
+- `goal.round.step {steps: [{title, doneWhen, instruction}]}`: hands one or
+  more steps to the sink, as long as no more than three are then open;
+- `goal.round.ask {question}`: puts the goal in `human`;
+- `goal.round.wait {reason}`: only while a step is open; nothing new can be
+  started until one settles;
+- `goal.round.complete {evidence}`: the aim is met.
 
-- The open stall-recovery design (#11939), §1 (wake Neo when nothing is
-  running), stays as the Neo-wide safety net.
-- Its §2 (three no-effect work runs) becomes rare under §1 here, and stays as a
-  backstop.
-- `work-waits.md` supplies the hold conditions that §1 relies on.
+The rewritten summary folds in any round that falls out of the last N, so
+the brief stays short however long the goal runs. If the goal changed after
+the revision the round read, the action is refused with `goal_changed`; the
+round reads the brief again and decides again.
+
+When the session ends (it goes idle, `processing-state-manager.ts`), the
+daemon closes the round and stops the session. A round that ended without
+an action has outcome `none`, and the goal goes to `human` with "round N
+ended without a decision" written to `goal_questions`. A session that cannot
+be started does the same, with the error. Both are answered like any
+question, so neither can loop. So no round can end in "nothing moved".
+
+## Sinks
+
+A sink is where steps go. It is chosen when the goal is created, and goals
+talks to it through one contract:
+
+```ts
+interface GoalSink {
+  id: string;
+  submit(step: GoalStepSubmit):
+    | { ref: string }      // taken
+    | { held: string }     // not yet: the sink will submit or refuse later
+    | { reason: string };  // refused
+}
+// the sink reports back with:
+// goal.step.report {stepId, revision, working, note, outcome?, handoff?}
+```
+
+Handing a step over writes the `goal_steps` row and a `goal-step-submit`
+job in one transaction, and the open-step count is checked inside that
+transaction, so two rounds cannot open a fourth step. The job calls
+`submit` idempotently by step id; the sink stores the step id with its own
+record and returns the same ref on a retry. A refusal settles the step
+`failed` with the reason as its handoff. A hold leaves the step open and not
+working, with the hold as its note, so the next round can `wait` on it; the
+sink owns the hold's exit and later re-runs the submit or reports the step
+settled. Reports carry the sink's own
+revision and the full status at that revision; a report at or below the
+stored revision is ignored, so a late or repeated report never moves a step
+back. A newer report always sets the step's status, even on a settled step:
+a failed todo that Neo continues reopens the step (outcome and handoff
+cleared), and a failed todo whose check later passes settles it again as
+`done` with a new handoff. Each new settle counts as a settle for the place,
+so the next round sees it.
+
+Who picks the step up, and how, is the sink's business:
+
+- **Neo's todo sink.** When Neo creates a goal it opens the goal's ask, as
+  today. Each step becomes one todo on that ask (`after: []`), whose
+  instruction is the step plus the step preamble, through `neo.todo.add`,
+  so the ask's approval and the pack checks apply (`requireAcceptedAsk`).
+  While the ask's proposal is unanswered, submit holds the step; when the
+  human answers yes, Neo's answer path re-runs the submit jobs of that
+  ask's held steps, and a no settles them `failed`. It
+  is added without a worker; Neo assigns one as it does for any todo. Neo's
+  `insertTodo` and `writeTodo`, which every todo path goes through, enqueue a
+  report job with the full snapshot whenever the todo's working or settled
+  status changes, keyed by a new `neo_todos.revision`. `doing` and queued
+  `todo` are working; `done`, `removed` and a failure settle the step; every
+  other todo state is open and not working, and its exit is Neo's
+  (`work-waits.md`). Other todos Neo adds to the ask are not steps.
+- **Other sinks.** A GitHub issue or Jira sink opens an issue per step and
+  settles it when the issue closes, with the closing comment as the
+  handoff. These are not part of this change; the contract is what lets
+  them exist.
+
+## The human
+
+The human creates a goal by telling Neo; Neo calls `goal.session.create`
+with the aim, the planner settings, its todo sink and the approval the human
+gave. From then on the goal runs itself. Neo is a user of goals, never their
+owner, so goals cost Neo nothing between steps.
+
+The Goals UI reads and edits goals through the same operations: aim, summary,
+pause, stop, and answers. A goal in `human` emits a `goal-needs-human` job;
+Neo's handler opens one card for it, because only Neo writes cards, and
+writes the answer back with `goal.answer`, which records a goal event and so
+moves the goal to `think`.
+
+## Prompts
+
+Both prompts are generic: they never mention code, pull requests or any
+other domain. What a step involves comes only from the goal's own aim and
+the steps the rounds write.
+
+`goals/round.md`, the round session's prompt:
+
+> You are one round of a long-running goal. You did not run the earlier
+> rounds; everything they did is in the brief below. Read the aim, the
+> summary, the recent rounds and their handoffs, the open steps, and what
+> changed since the last round. Then decide the one move that brings the
+> goal closest to its aim at the least cost, given where things stand now.
+> End with exactly one action: hand off the next steps, ask the human,
+> wait for an open step, or complete the goal. Write your note (what you
+> saw, what you decided, why) and rewrite the summary so it still holds
+> everything older than the recent rounds. If an action is refused because
+> the goal changed, read the brief again and decide again.
+
+## The step preamble
+
+Every step's instruction starts with: read `goal.step.brief {stepId}` first.
+It is built when read, so a step that starts hours after it was planned
+sees the present: the aim, the summary, the step and its done-when, and
+the goal events and settled steps since the step was created. If the step
+no longer fits, settle it `failed` with why. End with a handoff.
+
+## What goes away
+
+- The hourly work wake and the daily review schedule, with its no-effect
+  count, pause and card: a round is the review, and a round that decides
+  nothing goes to the human at once.
+- Neo-owned goals and long-lived goal sessions. Existing goals are migrated:
+  the planner settings come from the old owner's model, and the sink is
+  Neo's todo sink on the goal's open ask. A goal with no open ask gets a
+  `goal_questions` row instead ("this goal has no open ask for its steps:
+  approve a new one or stop the goal"), so it waits in `human` rather than
+  sending steps that would be refused.
+- The goal journal. Rounds and steps replace it: `goal.journal.append`,
+  `goal.facts`, `works_note`, `works_note_through`, `facts_lines`,
+  and `next_steps` stop being written, and the operations go.
+  `goal_journal` rows stay as read-only history; migration folds each
+  goal's journal and works note into its first summary, so nothing is
+  recorded twice afterwards.
+- "Nothing moved; waiting on X" in both prompts. `goals/round.md` above
+  replaces the work parts of `session-cycle.md` and `goal-cycle.md`; Neo's
+  mandate-change rules stay.
+- From #11939: the idle sweep, its reminder ladder and the count of three
+  ineffective runs.
+- `SessionGoalSchedules`' reads of Neo. The ask link and all three of its
+  checks in `goal.session.create` stay on Neo's side, unchanged: before any
+  goal row exists, inside the write transaction, and in the catch path,
+  which returns the specific ask rejection and rethrows otherwise.
+
+## Placement
+
+Every operation and job is one exported superpipe pipeline named after it,
+so the system map lists each one with its stages. Every decision is a pure
+function over facts read in an earlier stage: no database, clock or send
+inside it. Writes and enqueues sit in the last stage, in one transaction.
+
+| Pipeline | Reads | Decides (pure) | Writes |
+| --- | --- | --- | --- |
+| `goal.session.create` | the request, the approval | `admitGoal` | goal, `goal_events`, place |
+| `goal.round.step` / `ask` / `wait` / `complete` | goal, round, open steps | `admitRoundAction` (revision, open-step cap, wait needs an open step) | round outcome, note, summary, steps and their submit jobs |
+| `goal.step.report` | step | `admitReport` (revision order, handoff on settle) | step |
+| `goal.answer`, `goal.session.update` | goal | `admitEdit` | goal, `goal_events` |
+| `goal.step.brief`, `goal.round.brief` | goal, rounds, steps, events | `buildBrief` | nothing |
+| `goal-place` (after every write above) | goal, rounds, steps, events | `placeOf` | place; a `goal-round-start` or `goal-needs-human` job on entry |
+| `goal-round-start` job | round | `roundSession` (planner settings, prompt, brief) | session started, round linked |
+| `goal-round-end` (round session idle) | round | `closeRound` | round closed, session stopped |
+| `goal-step-submit` job | step, sink | none | the sink's `submit`; a refusal settles the step |
+
+- `lib/goals/`: the records, the place function, the round runner, the
+  operations, the `GoalSink` contract and the job handlers. It imports
+  nothing from `lib/neo`.
+- `lib/neo/goal-sink.ts`: Neo's todo sink, its report job and the card
+  handler.
+- Packs: nothing new.
 
 ## Slices
 
-1. The port, its Neo implementation, and `goal.facts` reading todos through
-   it. Facts stay the same.
-2. `goal.work.start`, the one-running rule and the cap, the journal refusal,
-   and one line in each goal wake prompt.
-3. Settled outcomes, the immediate owner wake, `goal.work.review`, and the
-   24-hour card. Its migration sets a missing `finished_at` on already
-   settled todos from `updated_at`, and writes a review row for every todo
-   already settled, so old work does not open cards on deploy.
+1. `goal_steps`, the sink contract, `goal.step.report`, `goal.step.brief`,
+   and Neo's todo sink with its report job.
+2. `goal_rounds`, `goal_events`, the place function, the round runner and
+   its four actions, the brief, and `goals/round.md`.
+3. `human`: `goal-needs-human`, Neo's card handler and `goal.answer`; the
+   Goals UI shows each goal's place, rounds and steps.
+4. The migration of existing goals; the hourly and daily schedules,
+   `SessionGoalSchedules`' Neo reads and the journal writers removed.
 
 ## Done when
 
-- A goal with a next step that waits on nothing has a running todo within one
-  wake.
-- A wake that tries to journal "nothing moved" without a running item is
-  refused.
-- While one item waits on the human, the goal starts its next independent step.
-- A settled item wakes the owner within one minute. An item left unreviewed
-  for 24 hours shows the human one card.
+- Every active goal is in one of four places, and the UI shows which.
+- A goal in `think` has a round running within a minute, and every round
+  ends in one of four actions or puts the goal in the human's queue.
+- A round's brief holds the summary, the last N rounds in full and every
+  goal event since the previous round.
+- A step that starts after the goal changed reads a brief that says so.
+- Neo spends no turns on a goal between steps, and `lib/goals` imports
+  nothing from Neo.
