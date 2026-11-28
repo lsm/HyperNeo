@@ -41,9 +41,9 @@ interface GoalWorkPort {
 
 The Neo todo system implements it:
 
-- `start` adds a todo to the goal's newest open ask (`neo_asks.goal_id`; a
-  goal can have several, `listGoalAsks`). That ask was accepted when it was
-  opened. Adding a todo to an accepted ask
+- `start` adds a todo to the goal's newest open, accepted ask
+  (`neo_asks.goal_id`; a goal can have several, `listGoalAsks`). An ask still
+  waiting for the human's yes is skipped. Adding a todo to an accepted ask
   needs no new human yes (`requireAcceptedAsk` in `todo-add-operation.ts`), so
   goal work stays inside the mandate the human approved. Work outside the
   mandate's "Do alone" still needs a new ask and the human's yes, as it does
@@ -73,17 +73,19 @@ the todo (`work_id` → `neo_todos.ask_id` → `neo_asks.goal_id`), so the table
 does not store it. The settle time is the todo's `finished_at`. Today it is set for `done` and for todos removed when
 their ask closes, but not by `neo.todo.remove` or a failure settle. Both now
 set it, so every settled item has one, and no second timestamp is stored. A failed item stays a todo, so Neo can still
-continue or replace it. If it moves back to `doing` (`neo.todo.continue`),
-any review row is deleted and `finished_at` is cleared, and it counts as
-open again. The new operations are listed in `neo-discovery.ts`
+continue or replace it. Whenever an item's outcome changes, its review row is
+deleted. If it moves back to `doing` (`neo.todo.continue`), `finished_at` is
+cleared and it counts as open again. If a failed item turns `done` without a
+continue (its check passes, `todo-runner.ts`), `finished_at` is set to that
+time, not kept from the failure, and it settles again with a new wake. The new operations are listed in `neo-discovery.ts`
 with the other goal operations.
 
-**Scope.** All of this applies to goals that have an open ask, which is how
+**Scope.** All of this applies to goals that have an open, accepted ask, which is how
 Neo creates goals (`goal.session.create {askId}` in Neo's root prompt). A goal
 without one keeps today's behaviour: `goal.work.start` is refused with
 `goal_no_ask`, and the journal refusal below does not apply. That includes a
-goal whose ask was settled: it can journal while it waits for the human's
-yes to a new ask. Items on an ask that has closed are never listed as
+goal whose ask was settled, or whose only open ask still waits for the
+human's yes: it can journal while it waits. Items on an ask that has closed are never listed as
 unreviewed, even while the goal has another open ask; closing the ask
 already decided them. Giving
 those goals an ask is a separate change.
@@ -94,7 +96,8 @@ New operation `goal.work.start {goalId, title, instruction, target?}`. It
 passes `{title, instruction, target}` to the port as the step. `target` defaults to the goal's owner session.
 
 Any `goal.journal.append` that is not a review is refused when the goal has
-next steps and no open work item. A review is an append whose `runId` is one
+next steps, no open work item, and `goal.work.start` would be accepted right
+now. If start would be refused for any reason, the append goes through. A review is an append whose `runId` is one
 the daemon delivered in a review wake for this goal
 (`goal-review:<schedule>:<nextRunAt>:<cursor>`, built in
 `SessionGoalSchedules`). The daemon records each `runId` when it delivers the
@@ -112,14 +115,19 @@ lacks to its owner or Neo, as today.
 
 ## 2. Waiting on the human does not block the goal
 
-A goal has at most one `running` item at a time. When one is running, a wake
+A chain of todos linked by `after` counts as one item: Neo adds all ask
+steps that way before the first starts (`neo/system/root.md`), and only one
+step of a chain runs at a time. A goal has at most one `running` item at a
+time. When one is running, a wake
 reports on it instead of starting another. Items that are `waiting_human` or
 `waiting` do not count, so the goal starts its next independent step while
 the human has not yet answered. At most three unsettled items per goal keep
 this from spreading. Over the cap, `goal.work.start` is refused with
 `goal_busy`. The same check runs in the todo admission gate for every ask with
 a `goal_id`, so `neo.todo.add` and `neo.todo.continue` on a goal's ask are
-refused the same way. No path adds or reopens goal work around the cap. A failed item is settled, so it leaves the cap at once, and its
+refused the same way, except a todo added with `after` on an open item of
+the same goal, which joins that item's chain. No path adds or reopens
+independent goal work around the cap. A failed item is settled, so it leaves the cap at once, and its
 review decides whether to retry, replace or remove it.
 
 ## 3. Every outcome is reviewed
