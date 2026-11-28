@@ -42,10 +42,23 @@ they need raw todo state and the packs' status lines, which `lib/goals` must
 not see. So `goal.facts` output does not change, and `lib/goals` stops
 importing `NeoPack`.
 
-This port covers goal work only. `SessionGoalSchedules` keeps using
-`NeoAskTodoRepository` for what it does today: linking asks, review cards,
-transactions, in-flight review context and answered-question lines. Moving
-those behind a boundary is a separate change.
+Slices 1 to 3 use the port for goal work only. `SessionGoalSchedules` also
+uses `NeoAskTodoRepository` and Neo helpers for linking asks, review cards,
+transactions, in-flight review context and answered-question lines. Slice 4
+moves those behind the same port, so `lib/goals` imports nothing from
+`lib/neo` or Neo storage:
+
+- `linkAsk(askId, goalId, owner)` replaces `getAsk`, the ask checks and
+  `linkAskGoal`.
+- `openReviewCard(goal, card)` replaces `reviewAsk`, `openHumanCard` and
+  `choiceCard`. Neo core picks or opens the goal's review ask, as today.
+- `reviewCard(questionId)` follows `replacedBy` to the live card, replacing
+  `getQuestion` and `isHumanWorkDecision`.
+- `inFlight(goalId)` returns the in-flight todo lines for review context.
+- `inTransaction(work)` runs goal writes and Neo writes in one transaction.
+
+The goals wiring then builds the port from the one `NeoAskTodoRepository`
+Neo's service already uses, instead of constructing its own.
 
 The Neo todo system implements it:
 
@@ -234,6 +247,9 @@ human on the goal's ask, through the existing review card path
    24-hour card. Its migration sets a missing `finished_at` on already
    settled todos from `updated_at`, and writes a review row for every todo
    already settled, so old work does not open cards on deploy.
+4. The rest of `SessionGoalSchedules`' Neo use moves behind the port
+   (`linkAsk`, `openReviewCard`, `reviewCard`, `inFlight`, `inTransaction`).
+   Behaviour and card text stay the same.
 
 ## Done when
 
