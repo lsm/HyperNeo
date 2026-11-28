@@ -30,7 +30,7 @@ The quick-create command opens this form instead of creating an unconfigured ses
 At the daemon boundary, `session.create` resolves the selected model's `catalogProvider`, then applies the same pure gate to provider, `config.model` and `config.thinkingLevel` (the effort field) before `SessionManager.createSession`. The UI sends the derived provider; another client may omit it only when the catalog supplies it. Other internal `SessionManager.createSession` callers are unchanged.
 
 ### 2. Non-Neo agents and plan checks
-Remove the caller-role and `checkPlan` exemptions from `needsRemoteAdapter`, `admitRemoteStartIdentity` and `requireStartIdentity`. Every `work.start`, local or remote, Neo or non-Neo, ordinary or plan check, must resolve the complete triple before reuse or session creation. Existing remote-caller authorization remains unchanged. Tool text no longer describes the requirement as Neo-only.
+Remove the caller-role and `checkPlan` exemptions from `needsRemoteAdapter`, `admitRemoteStartIdentity` and `requireStartIdentity`. Every `work.start`, local or remote, Neo or non-Neo, ordinary or plan check, must resolve the complete triple before reuse or session creation. Both remote admission and `requireStartIdentity` refuse a remote route without advertised identity facts instead of forwarding it. Existing remote-caller authorization remains unchanged. Tool text no longer describes the requirement as Neo-only.
 
 ### 3. Delete the session-creation retry
 Delete only `createDriverSession`'s `ModelUnavailableError` catch-and-retry. If a no-model caller still reaches it, the original error propagates and no newest-model session is created; explicitly selected unavailable models keep their existing error.
