@@ -27,9 +27,11 @@ During the existing attention sweep, emit one coalesced `goal.idle` event when b
 
 Paused, blocked, waiting-on-human, held and unapproved todos do not make Neo busy. A doing or runnable todo suppresses the event. Paused, completed and archived goals do not create one.
 
-Record one `goalIdleSince` timestamp in the default Neo session's existing metadata. The first idle sweep sets it only when absent. The recorded mutation that makes a todo doing or runnable clears it synchronously, rather than waiting for the next sweep; removing the last active goal clears it too. A start and finish between sweeps therefore still clears the old episode, and the next idle sweep creates a fresh timestamp.
+Recompute doing and runnable at every attention sweep from current queue capacity and asynchronous pack waiting facts; do not hook todo mutations. Store one `goalIdleSince` timestamp in the default Neo session's existing metadata. A sweep that observes work or no active goals clears it. An idle sweep sets it to the current time only when absent, and otherwise retains it. Restarts preserve the recorded state.
 
-The event uses `goalIdleSince` as `since`, not sweep or goal-update time. Restarts reuse an existing timestamp and cannot restore a cleared one; a later idle episode gets a fresh timestamp even if its goal text is unchanged.
+An idle episode is a run of consecutive idle sweep observations. A doing or runnable interval wholly between sweeps does not invalidate it; the daemon has no durable fact from which to reconstruct that interval. The contract is continuous observed idleness, not a guarantee to restart reminders for every transient eligibility change.
+
+The event uses `goalIdleSince` as `since`, not goal-update time. A later episode observed after a busy sweep gets a fresh timestamp even if its goal text is unchanged.
 
 Use the existing attention dedupe and a 1, 4 and 24-hour reminder ladder while the same idle episode persists. Unchanged goal content produces the same UUID. Changed content may produce a new message, but retains the episode's `since`, so it cannot reset the ladder or duplicate an unchanged reminder. Do not emit one event per goal.
 
@@ -78,6 +80,6 @@ This preserves the gate for known mismatches while allowing pre-identity session
 
 ## Done when
 
-- An idle Neo with an active goal receives one actionable wakeup within one attention sweep; doing or runnable work suppresses it, unchanged sweeps and restarts do not duplicate it, and a start/finish between sweeps still produces a fresh idle episode.
+- An idle Neo with an active goal receives one actionable wakeup within one attention sweep; work observed at a sweep suppresses it and starts a fresh episode on the next idle sweep, while unchanged idle sweeps and restarts do not duplicate it.
 - Two ineffective work runs stay quiet, the third atomically records and queues a Neo wakeup with the recorded reasons, including legacy `nothing moved` entries. An effective run before the next sweep does not lose that event. Daily reviews behave as before.
 - A wholly unrecorded legacy Claude Desktop session with observed model and effort accepts a matching send. A known mismatch, including one in a partial started identity, is still refused, and a session without observable identity gets the explicit `no recorded identity` reason.
