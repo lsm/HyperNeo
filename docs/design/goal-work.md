@@ -62,22 +62,27 @@ A goal's work is the todos on its asks, found as `goal.facts` finds them today
 The only new record is the outcome, written when an item settles:
 
 ```sql
-goal_work_outcomes(work_id PRIMARY KEY, goal_id, outcome, reviewed_at)
+goal_work_outcomes(work_id PRIMARY KEY, outcome, reviewed_at)
 ```
 
-The settle time is the todo's `finished_at`. `decideTodoState` already sets it
-for `done` and `removed`; it now sets it for a failure settle too, so no
-second timestamp is stored. A failed item stays a todo, so Neo can still
+The goal is found through the todo (`work_id` → `neo_todos.ask_id` →
+`neo_asks.goal_id`), so the table does not store it. The settle time is the
+todo's `finished_at`. Today it is set for `done` and for todos removed when
+their ask closes, but not by `neo.todo.remove` or a failure settle. Both now
+set it, so every settled item has one, and no second timestamp is stored. A failed item stays a todo, so Neo can still
 continue or replace it. If it moves back to `doing` (`neo.todo.continue`),
 its outcome row is deleted and `finished_at` is cleared, and it counts as
 open again. The new operations are listed in `neo-discovery.ts`
 with the other goal operations.
 
-**Scope.** All of this applies to goals that have an ask, which is how Neo
-creates goals (`goal.session.create {askId}` in Neo's root prompt). A goal
-without an ask keeps today's behaviour: `goal.work.start` is refused with
-`goal_no_ask`, and the journal refusal below does not apply. Giving those
-goals an ask is a separate change.
+**Scope.** All of this applies to goals that have an open ask, which is how
+Neo creates goals (`goal.session.create {askId}` in Neo's root prompt). A goal
+without one keeps today's behaviour: `goal.work.start` is refused with
+`goal_no_ask`, and the journal refusal below does not apply. That includes a
+goal whose ask was settled: it can journal while it waits for the human's
+yes to a new ask. Todos removed because their ask closed get no outcome row;
+closing the ask already decided them, so they need no review or card. Giving
+those goals an ask is a separate change.
 
 ## 1. A wake leaves work behind
 
