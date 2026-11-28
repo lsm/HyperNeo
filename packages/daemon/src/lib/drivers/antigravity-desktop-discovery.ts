@@ -77,15 +77,24 @@ export function createAntigravityDesktopDiscovery(
   return {
     ...discovery,
     get capabilities(): WorkAdapter['capabilities'] {
-      return control.available() ? ['find', 'send', 'stop'] : ['find'];
+      return control.available() ? ['find', 'send', 'stop', 'status', 'turns'] : ['find'];
     },
     get unsupportedCapabilities() {
       return control.available()
         ? {}
-        : { send: ANTIGRAVITY_DESKTOP_UNAVAILABLE, stop: ANTIGRAVITY_DESKTOP_UNAVAILABLE };
+        : Object.fromEntries(
+            (['send', 'stop', 'status', 'turns'] as const).map((verb) => [
+              verb,
+              ANTIGRAVITY_DESKTOP_UNAVAILABLE,
+            ])
+          );
     },
     send,
     stop,
-    readTurns: createAntigravityDesktopHistory(control.homeDir, findSession),
+    ...createAntigravityDesktopHistory(
+      control.homeDir,
+      findSession,
+      (session) => groupSessions([session], machine)[0].work[0]
+    ),
   };
 }

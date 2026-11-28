@@ -57,8 +57,31 @@ try {
   observed.around = around?.turns.map((turn) => turn.messageId);
   assert.equal(around?.turns.at(-1)?.messageId, anchor);
   assert.equal((await adapter.readTurns!('not-a-desktop-conversation', undefined, 20, 0)), null);
+  const ref = { adapter: 'antigravity-desktop', id };
+  const inputs = (raw.value as { steps: Step[] }).steps.filter((step) => step.type.endsWith('USER_INPUT')).length;
+  const all = await adapter.turns!(ref, undefined, 500);
+  assert(all.ok, `turns: ${JSON.stringify(all)}`);
+  observed.turnFacts = all.value.turns.map(({ id: turnId, ended, inputs: ids, urls, complete, startedAt, endedAt }) => ({ id: turnId, ended, inputs: ids.length, urls: urls.length, complete, startedAt, endedAt }));
+  assert(all.value.turns.length > 0 && all.value.turns.length <= inputs);
+  for (const turn of all.value.turns) assert(turn.startedAt > 0 && turn.endedAt >= turn.startedAt, `times: ${turn.id}`);
+  const paged: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await adapter.turns!(ref, cursor, 1);
+    assert(page.ok);
+    if (!page.value.turns.length) break;
+    paged.push(page.value.turns[0].id);
+    cursor = page.value.turns[0].cursor;
+  }
+  assert.deepEqual(paged, all.value.turns.map((turn) => turn.id));
+  const status = await adapter.status!(ref, 0, { executionId: id, inputId: 'never-sent-by-this-check' });
+  assert(status.ok, `status: ${JSON.stringify(status)}`);
+  observed.status = { status: status.value.status, lastReplyLength: status.value.lastReply?.length, turnEnds: status.value.turnEnds?.length, inputEvidence: status.value.inputEvidence?.state };
+  assert.equal(status.value.inputEvidence?.state, 'pending');
+  assert.equal(status.value.turnEnds?.length, all.value.turns.length);
+  assert(expected.some((turn) => turn.role === 'assistant' && turn.text === status.value.lastReply));
   observed.passed = true;
-  console.log(`PASS: read ${latest.turns.length} of ${expected.length} saved messages in step order (${latest.availability}).`);
+  console.log(`PASS: read ${latest.turns.length} of ${expected.length} saved messages in step order (${latest.availability}); ${all.value.turns.length} finished turns of ${inputs} inputs, paged one at a time; status ${status.value.status}.`);
 } finally {
   writeFileSync(join(evidence, 'antigravity-desktop-history-live.json'), JSON.stringify(observed, null, 2));
 }

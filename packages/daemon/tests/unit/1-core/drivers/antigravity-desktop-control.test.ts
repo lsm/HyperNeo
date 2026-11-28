@@ -20,6 +20,7 @@ type Step = {
   status: string;
   userInput?: { userResponse: string; clientMessageId?: string };
   plannerResponse?: { response: string; modifiedResponse?: string };
+  metadata?: { createdAt?: string; completedAt?: string };
 };
 
 afterEach(async () => {
@@ -93,7 +94,7 @@ async function app(
       .end(
         JSON.stringify(
           method === 'GetCascadeTrajectorySteps'
-            ? { steps }
+            ? { steps: steps.slice(Number(body.stepOffset ?? 0)) }
             : method === 'GetAllCascadeTrajectories'
               ? { trajectorySummaries: { [ID]: run } }
               : {}
@@ -148,7 +149,7 @@ describe('readAntigravityDesktopEndpoint', () => {
 describe('createAntigravityDesktopDiscovery send', () => {
   test('sends with the CSRF token and confirms the new user step', async () => {
     const { adapter, calls } = await app();
-    expect(adapter.capabilities).toEqual(['find', 'send', 'stop']);
+    expect(adapter.capabilities).toEqual(['find', 'send', 'stop', 'status', 'turns']);
     const result = await adapter.send!({ adapter: 'antigravity-desktop', id: ID }, 'go', context);
     expect(result.ok && result.value.delivered).toBe(true);
     const sent = calls.find((call) => call.method === 'SendUserCascadeMessage')!;
@@ -474,5 +475,143 @@ describe('createAntigravityDesktopDiscovery readTurns', () => {
       turns: [],
       availability: 'reply_unavailable',
     });
+  });
+});
+
+describe('createAntigravityDesktopDiscovery turns and status', () => {
+  const ref = { adapter: 'antigravity-desktop', id: ID };
+  const tool = { type: 'CORTEX_STEP_TYPE_RUN_COMMAND', status: 'CORTEX_STEP_STATUS_DONE' };
+  const at = (step: Step, createdAt: string, completedAt?: string): Step => ({
+    ...step,
+    metadata: { createdAt, ...(completedAt ? { completedAt } : {}) },
+  });
+  const t = (second: number) => `2026-11-28T10:00:${String(second).padStart(2, '0')}.123456Z`;
+  const ms = (second: number) => Date.parse(t(second));
+  const conversation = () => [
+    at(user('first', 'input-1'), t(1)),
+    at(answer('see https://example.test/a'), t(2), t(3)),
+    at(user('second'), t(4)),
+    tool,
+    at(answer('step https://example.test/b'), t(5)),
+    at(answer('done https://example.test/c'), t(6), t(7)),
+    at(user('third', 'input-3'), t(8)),
+    reply('CORTEX_STEP_STATUS_GENERATING'),
+  ];
+
+  test('lists finished turns oldest first and pages from the cursor', async () => {
+    const { adapter, calls } = await app({
+      steps: conversation(),
+      run: 'CASCADE_RUN_STATUS_RUNNING',
+    });
+    expect(adapter.capabilities).toEqual(['find', 'send', 'stop', 'status', 'turns']);
+    const first = await adapter.turns!(ref);
+    expect(first).toEqual({
+      ok: true,
+      value: {
+        turns: [
+          {
+            id: 'step-0',
+            startedAt: ms(1),
+            endedAt: ms(3),
+            ended: 'done',
+            inputs: ['input-1'],
+            urls: ['https://example.test/a'],
+            finalUrls: ['https://example.test/a'],
+            complete: true,
+            cursor: '{"seq":0,"consumed":0}',
+          },
+          {
+            id: 'step-2',
+            startedAt: ms(4),
+            endedAt: ms(7),
+            ended: 'done',
+            inputs: ['step-2'],
+            urls: ['https://example.test/b', 'https://example.test/c'],
+            finalUrls: ['https://example.test/c'],
+            complete: true,
+            cursor: '{"seq":2,"consumed":0}',
+          },
+        ],
+      },
+    });
+    const next = await adapter.turns!(ref, '{"seq":0,"consumed":0}', 10);
+    expect(next.ok && next.value.turns.map((turn) => turn.id)).toEqual(['step-2']);
+    expect(calls.at(-2)?.body).toEqual({ cascadeId: ID, stepOffset: 1 });
+    expect(await adapter.turns!(ref, '{"seq":2,"consumed":0}', 10)).toEqual({
+      ok: true,
+      value: { turns: [] },
+    });
+    expect(await adapter.turns!(ref, 'nope')).toMatchObject({ ok: false, reason: 'not_found' });
+  });
+
+  test('closes the last turn only once the app is idle without a pending retry', async () => {
+    const stopped = await app({ steps: [user('go'), reply('CORTEX_STEP_STATUS_CANCELED')] });
+    const turns = await stopped.adapter.turns!(ref);
+    expect(turns.ok && turns.value.turns.map((turn) => turn.ended)).toEqual(['stopped']);
+    expect(await stopped.adapter.status!(ref)).toMatchObject({
+      ok: true,
+      value: { status: 'stopped' },
+    });
+    const failed = await app({ steps: [user('go'), error()] });
+    expect(await failed.adapter.turns!(ref)).toEqual({ ok: true, value: { turns: [] } });
+    expect(await failed.adapter.status!(ref)).toMatchObject({
+      ok: true,
+      value: { status: 'failed' },
+    });
+  });
+
+  test('reports live state, the last reply and whether a receipt was observed', async () => {
+    const { adapter } = await app({ steps: conversation(), run: 'CASCADE_RUN_STATUS_RUNNING' });
+    const running = await adapter.status!(ref, ms(5), { executionId: ID, inputId: 'input-1' });
+    expect(running).toMatchObject({
+      ok: true,
+      value: {
+        ref,
+        title: 'Probe',
+        status: 'running',
+        lastReply: 'done https://example.test/c',
+        lastReplyAt: ms(7),
+        turnEnds: [
+          { id: 'step-2', startedAt: ms(4), at: ms(7), message: 'done https://example.test/c' },
+        ],
+        inputEvidence: {
+          receipt: { executionId: ID, inputId: 'input-1' },
+          state: 'observed',
+          replyAvailability: 'complete',
+          replyReport: 'see https://example.test/a',
+          replyAt: ms(3),
+        },
+      },
+    });
+    const live = await adapter.status!(ref, undefined, { executionId: ID, inputId: 'input-3' });
+    expect(live.ok && live.value.inputEvidence).toEqual({
+      receipt: { executionId: ID, inputId: 'input-3' },
+      state: 'observed',
+      exchange: [],
+      exchangeCut: true,
+    });
+    const pending = await adapter.status!(ref, undefined, { executionId: ID, inputId: 'later' });
+    expect(pending.ok && pending.value.inputEvidence).toEqual({
+      receipt: { executionId: ID, inputId: 'later' },
+      state: 'pending',
+    });
+    expect(
+      await adapter.status!(ref, undefined, { executionId: 'other', inputId: 'input-1' })
+    ).toMatchObject({ ok: false, reason: 'not_found' });
+    expect(await adapter.status!({ ...ref, id: 'other' })).toMatchObject({
+      ok: false,
+      reason: 'not_found',
+    });
+  });
+
+  test('offers neither while the app is closed', async () => {
+    const { adapter, directory, port } = await app();
+    rmSync(join(directory, `hub_${port}.json`));
+    expect(adapter.capabilities).toEqual(['find']);
+    expect(adapter.unsupportedCapabilities).toMatchObject({
+      status: expect.any(String),
+      turns: expect.any(String),
+    });
+    expect(await adapter.status!(ref)).toMatchObject({ ok: false, reason: 'unreachable' });
   });
 });

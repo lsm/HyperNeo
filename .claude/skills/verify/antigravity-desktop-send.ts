@@ -83,7 +83,7 @@ try {
   writeFileSync(advertisement, JSON.stringify({ pid: process.pid, httpPort: port, lsVersion: '2.35.2', csrfToken: token }));
   chmodSync(advertisement, 0o600);
   const openApp = await capabilities();
-  assert.deepEqual(openApp, ['find', 'send', 'stop']);
+  assert.deepEqual(openApp, ['find', 'send', 'stop', 'status', 'turns']);
   const sent = await send('desktop-proof', 'Run the proof');
   assert(sent.ok && sent.value.delivered, JSON.stringify(sent));
   const request = calls.find((call) => call.method === 'SendUserCascadeMessage');

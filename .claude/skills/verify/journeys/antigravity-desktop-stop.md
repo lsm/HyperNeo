@@ -12,10 +12,10 @@ TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh /absolute/evidence \
 The proof sets up a synthetic catalog and a fake App: a local Connect server that the proof process owns, with a conversation that is `CASCADE_RUN_STATUS_RUNNING` and has a `GENERATING` planner reply. It checks:
 
 - `work.adapters` lists `antigravity-desktop` with `find` only while no advertisement exists, and `work.stop` is refused.
-- With the advertisement present, the adapter offers `find`, `send` and `stop`. `work.stop` then sends one `CancelCascadeInvocation` with the CSRF token and reports `stopped: true` once the named reply reads `CANCELED` and the conversation is `IDLE`.
+- With the advertisement present, the adapter offers `find`, `send`, `stop`, `status` and `turns`. `work.stop` then sends one `CancelCascadeInvocation` with the CSRF token and reports `stopped: true` once the named reply reads `CANCELED` and the conversation is `IDLE`.
 - A second stop on the now idle conversation is `unreachable` with `notSent`, and no second cancel is sent.
 - An unknown id is `not_found`.
-- Removing the advertisement drops `send` and `stop` again.
+- Removing the advertisement drops all but `find` again.
 
 ## Attended live check
 
