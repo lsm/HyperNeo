@@ -27,7 +27,9 @@ During the existing attention sweep, emit one coalesced `goal.idle` event when b
 
 Paused, blocked, waiting-on-human, held and unapproved todos do not make Neo busy. A doing or runnable todo suppresses the event. Paused, completed and archived goals do not create one.
 
-Record one `goalIdleSince` timestamp in the default Neo session's existing metadata. Set it when the idle condition first appears and clear it when a todo becomes doing or runnable, or no active goals remain. The event uses that timestamp as `since`, not sweep or goal-update time. Restarts reuse it; a later idle episode gets a fresh timestamp even if its goal text is unchanged.
+Record one `goalIdleSince` timestamp in the default Neo session's existing metadata. The first idle sweep sets it only when absent. The recorded mutation that makes a todo doing or runnable clears it synchronously, rather than waiting for the next sweep; removing the last active goal clears it too. A start and finish between sweeps therefore still clears the old episode, and the next idle sweep creates a fresh timestamp.
+
+The event uses `goalIdleSince` as `since`, not sweep or goal-update time. Restarts reuse an existing timestamp and cannot restore a cleared one; a later idle episode gets a fresh timestamp even if its goal text is unchanged.
 
 Use the existing attention dedupe and a 1, 4 and 24-hour reminder ladder while the same idle episode persists. Unchanged goal content produces the same UUID. Changed content may produce a new message, but retains the episode's `since`, so it cannot reset the ladder or duplicate an unchanged reminder. Do not emit one event per goal.
 
@@ -41,7 +43,9 @@ A work run is a goal journal entry whose `runId` starts with `schedule:`, not a 
 
 Classify trimmed `effect` case-insensitively. `no` and legacy values beginning `nothing moved` count as no effect; every other existing value breaks the streak rather than guessing that it was ineffective. A new work-run `runId` requires `effect` to be `yes` or `no`, matching the existing review contract; retrying an existing legacy entry keeps its original compatibility. This accepts historical stall entries without a data migration.
 
-On the third consecutive no-effect work run, emit `goal.work_no_effect`. Key it to that third journal entry and include the goal id, title, current next steps, and the three entries' `done` and `failed` text. One streak produces one wakeup; an effective work run resets it, and a later streak gets a new key. Retrying a journal append with the same `runId` stays idempotent.
+Detect the third consecutive no-effect work run inside `goal.journal.append`, not in a later attention sweep. Commit the third journal entry and its deterministic `goal.work_no_effect` delivery job in the same SQLite transaction. The existing job queue owns delivery and restart recovery, so an interruption cannot leave a committed third entry without its wakeup. A later effective entry starts a new streak but cannot erase an already queued event.
+
+Key the event to that third journal entry and include the goal id, title, current next steps, and the three entries' `done` and `failed` text. One streak produces one wakeup, and a later streak gets a new key. Retrying the same `runId` and event UUID stays idempotent.
 
 Keep daily review behavior unchanged, including its existing pause-and-ask path. Three ineffective work runs wake Neo but do not automatically pause the goal or open a human card.
 
@@ -74,6 +78,6 @@ This preserves the gate for known mismatches while allowing pre-identity session
 
 ## Done when
 
-- An idle Neo with an active goal receives one actionable wakeup within one attention sweep; doing or runnable work suppresses it, unchanged sweeps and restarts do not duplicate it, and a later idle episode gets a fresh identity.
-- Two ineffective work runs stay quiet, the third wakes Neo with the recorded reasons, including legacy `nothing moved` entries, and an effective run starts a new streak. Daily reviews behave as before.
+- An idle Neo with an active goal receives one actionable wakeup within one attention sweep; doing or runnable work suppresses it, unchanged sweeps and restarts do not duplicate it, and a start/finish between sweeps still produces a fresh idle episode.
+- Two ineffective work runs stay quiet, the third atomically records and queues a Neo wakeup with the recorded reasons, including legacy `nothing moved` entries. An effective run before the next sweep does not lose that event. Daily reviews behave as before.
 - A wholly unrecorded legacy Claude Desktop session with observed model and effort accepts a matching send. A known mismatch, including one in a partial started identity, is still refused, and a session without observable identity gets the explicit `no recorded identity` reason.
