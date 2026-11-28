@@ -1,0 +1,3 @@
+# OXAP provider-switch refusal comes first
+
+Run `proof-run.sh` with `oxap-provider-switch-order.ts` and a fresh evidence directory, following the shared isolated daemon setup. The helper registers a synthetic OXAP Codex provider and hub, creates a Codex chat, and asks it to move to Claude `haiku` with a thinking level through `session.update`, `session.model.switch` and the `session.runtimeSettings.update` operation over the real WebSocket door. Every reply must say the OXAP Codex chat cannot change its provider, not that the Codex model lacks the thinking level, and the saved model, provider and thinking level must be unchanged. Preserve `evidence/result.json`. It does not run a model turn.
