@@ -76,11 +76,13 @@ function reapplyEdit(
 ): VoiceSettingsConfig {
   const shown = baseline ?? DEFAULT_VOICE;
   const before = { ...shown, ...formParts(shown) } as Record<string, unknown>;
-  const next = { ...(fresh ?? DEFAULT_VOICE) } as Record<string, unknown>;
+  const latest = fresh ?? DEFAULT_VOICE;
+  const next = { ...latest } as Record<string, unknown>;
+  const latestParts = formParts(latest) as Record<string, unknown>;
   for (const [key, value] of Object.entries(edited)) {
     const old = before[key];
     if (same(value, old)) continue;
-    const base = next[key];
+    const base = next[key] ?? latestParts[key];
     next[key] =
       value && typeof value === 'object' && old && typeof old === 'object' && base
         ? {
@@ -114,8 +116,7 @@ export function VoiceSettings() {
     if (!pendingSavesRef.current) baselineRef.current = globalSettings.value?.voice ?? null;
   }, [settings]);
 
-  const commitVoice = async (voice: VoiceSettingsConfig) => {
-    const baseline = baselineRef.current;
+  const commitVoice = async (voice: VoiceSettingsConfig, baseline: VoiceSettingsConfig | null) => {
     let result = await updateGlobalSettings({ voice }, { timeout: 120_000 }, baseline);
     if (result.reason === 'voice_changed_since_edit') {
       const fresh = result.settings.voice ?? null;
@@ -140,9 +141,10 @@ export function VoiceSettings() {
     }
     if (!options?.silent) setSaving(true);
     pendingSavesRef.current += 1;
+    const baseline = baselineRef.current;
     const run = async () => {
       try {
-        await commitVoice(payload);
+        await commitVoice(payload, baseline);
         lastSaveFailedRef.current = false;
         if (options?.successMessage) toast.success(options.successMessage);
       } catch (error) {
@@ -167,7 +169,7 @@ export function VoiceSettings() {
     setSaving(true);
     pendingSavesRef.current += 1;
     try {
-      await commitVoice({ ...draft, hasApiKey: false, apiKey: undefined });
+      await commitVoice({ ...draft, hasApiKey: false, apiKey: undefined }, baselineRef.current);
       setDraft({ ...draft, hasApiKey: false, apiKey: undefined });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to remove voice key');
