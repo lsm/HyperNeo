@@ -32,7 +32,7 @@ interface GoalWorkPort {
     goal: SessionGoal,
     step: { title: string; instruction: string; target?: string },
   ): { workId: string } | { reason: string };
-  state(workId: string): GoalWorkState; // running | waiting_human | waiting | settled
+  state(workId: string): GoalWorkState; // running | waiting_human | waiting | settled + outcome
   onSettled(
     listener: (workId: string, outcome: "done" | "failed" | "removed") => void,
   ): void;
@@ -59,19 +59,20 @@ The Neo todo system implements it:
 
 A goal's work is the todos on its asks, found as `goal.facts` finds them today
 (`neo_todos.ask_id` → `neo_asks.goal_id`). Nothing copies that membership.
-The only new record is the outcome, written when an item settles:
+Whether an item is settled, and its outcome, come from the todo through
+`state()`. The only new record is the owner's review:
 
 ```sql
-goal_work_outcomes(work_id PRIMARY KEY, outcome, reviewed_at)
+goal_work_reviews(work_id PRIMARY KEY, reviewed_at)
 ```
 
-The goal is found through the todo (`work_id` → `neo_todos.ask_id` →
-`neo_asks.goal_id`), so the table does not store it. The settle time is the
-todo's `finished_at`. Today it is set for `done` and for todos removed when
+A settled item with no review row is unreviewed. The goal is found through
+the todo (`work_id` → `neo_todos.ask_id` → `neo_asks.goal_id`), so the table
+does not store it. The settle time is the todo's `finished_at`. Today it is set for `done` and for todos removed when
 their ask closes, but not by `neo.todo.remove` or a failure settle. Both now
 set it, so every settled item has one, and no second timestamp is stored. A failed item stays a todo, so Neo can still
 continue or replace it. If it moves back to `doing` (`neo.todo.continue`),
-its outcome row is deleted and `finished_at` is cleared, and it counts as
+any review row is deleted and `finished_at` is cleared, and it counts as
 open again. The new operations are listed in `neo-discovery.ts`
 with the other goal operations.
 
@@ -80,8 +81,9 @@ Neo creates goals (`goal.session.create {askId}` in Neo's root prompt). A goal
 without one keeps today's behaviour: `goal.work.start` is refused with
 `goal_no_ask`, and the journal refusal below does not apply. That includes a
 goal whose ask was settled: it can journal while it waits for the human's
-yes to a new ask. Todos removed because their ask closed get no outcome row;
-closing the ask already decided them, so they need no review or card. Giving
+yes to a new ask. Todos removed because their ask closed are on a goal
+without an open ask, so they are never listed as unreviewed; closing the ask
+already decided them. Giving
 those goals an ask is a separate change.
 
 ## 1. A wake leaves work behind
@@ -120,12 +122,11 @@ review decides whether to retry, replace or remove it.
 
 ## 3. Every outcome is reviewed
 
-When the port reports an item settled, the daemon writes its
-`goal_work_outcomes` row and wakes the owner at once. It does not wait for the next schedule.
+When the port reports an item settled, the daemon wakes the owner at once. It does not wait for the next schedule.
 The wake carries the item and its report.
 
 The owner resolves it with `goal.work.review {goalId, workId, summary?,
-nextSteps?}`, which sets `reviewed_at`. Every later wake lists unreviewed
+nextSteps?}`, which writes its `goal_work_reviews` row. Every later wake lists unreviewed
 items first. An item still unreviewed after 24 hours opens one card for the
 human on the goal's ask, through the existing review card path
 (`SessionGoalSchedules.reviewAsk`).
