@@ -284,7 +284,9 @@ default and target branch), near the repository's 300-line budget, failing tests
        registry entry in `packages/prompts/src/mod.ts`. The slice is not activated until
        slice 5's transactional baseline check has landed (see slice 5).
    - **7b. On-request part, model and voice changes:** `voice.setPart` on the same write
-     path; the part cards from the "one part or one voice" paragraph above.
+     path; the part cards from the "one part or one voice" paragraph above. Its input,
+     human-authored rows, refusals, acceptance tests and budget are fixed by the
+     [7b addendum](voice-set-part.md).
 
 Acceptance, one test per row: against local fake servers for requests and tests, and as
 daemon integration cases for cards and Neo messages:
