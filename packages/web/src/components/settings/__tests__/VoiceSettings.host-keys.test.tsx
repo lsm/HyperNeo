@@ -58,7 +58,8 @@ describe('VoiceSettings host keys', () => {
             hostKey: { host: 'api.deepgram.com', apiKey: 'synthetic-deepgram' },
           }),
         },
-        { timeout: 120_000 }
+        { timeout: 120_000 },
+        globalSettings.value?.voice ?? null
       )
     );
     expect(deepgram.value).toBe('');
@@ -72,7 +73,8 @@ describe('VoiceSettings host keys', () => {
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenLastCalledWith(
         { voice: expect.objectContaining({ hostKey: { host: 'api.deepgram.com' } }) },
-        { timeout: 120_000 }
+        { timeout: 120_000 },
+        null
       )
     );
     await waitFor(() =>
@@ -94,7 +96,8 @@ describe('VoiceSettings host keys', () => {
     await waitFor(() => expect(updateGlobalSettings).toHaveBeenCalledTimes(1));
     expect(updateGlobalSettings).toHaveBeenCalledWith(
       { voice: expect.objectContaining({ hostKey: { host: 'api.deepgram.com' } }) },
-      { timeout: 120_000 }
+      { timeout: 120_000 },
+      globalSettings.value?.voice ?? null
     );
     expect(JSON.stringify(vi.mocked(updateGlobalSettings).mock.calls)).not.toContain(
       'synthetic-unsaved-key'

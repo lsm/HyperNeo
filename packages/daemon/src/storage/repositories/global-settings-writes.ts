@@ -1,4 +1,4 @@
-import type { GlobalSettings } from '@hyperneo/shared';
+import type { GlobalSettings, VoiceSettings } from '@hyperneo/shared';
 import { neoStandingRules, type NeoModelPreference } from '@hyperneo/shared/types/settings';
 import { canonicalJson } from '../../lib/agent/prompt-comparison.ts';
 import { keepNeoOwnedSettings } from '../../lib/global-settings-patch.ts';
@@ -10,6 +10,13 @@ import { SettingsRepository } from './settings-repository.ts';
 type Patch = Partial<GlobalSettings>;
 export type GlobalSettingsRollback = { before: Patch; after: Patch };
 export type GlobalSettingsCommit = GlobalSettingsRollback & { settings: GlobalSettings };
+export const VOICE_CHANGED_SINCE_EDIT = 'voice_changed_since_edit';
+
+function voiceSeenByForm(voice: VoiceSettings | null | undefined): string {
+  if (!voice) return canonicalJson(null);
+  const { apiKey, hostKey: _omitHostKey, ...rest } = voice;
+  return canonicalJson({ ...rest, hasApiKey: rest.hasApiKey ?? !!apiKey?.trim() });
+}
 
 function selectedSettings(settings: GlobalSettings, patch: Patch): Patch {
   return Object.fromEntries(
@@ -92,8 +99,13 @@ class GlobalSettingsWriter extends SettingsRepository {
     };
   }
 
-  apply(updates: Patch): GlobalSettingsCommit {
+  apply(updates: Patch, voiceBaseline?: VoiceSettings | null): GlobalSettingsCommit {
     const current = this.getGlobalSettings();
+    if (
+      voiceBaseline !== undefined &&
+      voiceSeenByForm(current.voice) !== voiceSeenByForm(voiceBaseline)
+    )
+      throw new Error(VOICE_CHANGED_SINCE_EDIT);
     const patch = keepNeoOwnedSettings(updates, current);
     const settings = super.updateGlobalSettings(patch);
     return {

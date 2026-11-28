@@ -277,16 +277,19 @@ export async function testProvider(id: string): Promise<{ healthy: boolean; erro
 
 export async function updateGlobalSettings(
   updates: Partial<import('@hyperneo/shared').GlobalSettings>,
-  options?: { timeout?: number }
+  options?: { timeout?: number },
+  voiceBaseline?: import('@hyperneo/shared').VoiceSettings | null
 ): Promise<{
   success: boolean;
+  reason?: string;
   settings: import('@hyperneo/shared').GlobalSettings;
 }> {
   const hub = await connectionManager.getHub();
   return await hub.request<{
     success: boolean;
+    reason?: string;
     settings: import('@hyperneo/shared').GlobalSettings;
-  }>('settings.global.update', { updates }, options);
+  }>('settings.global.update', { updates, voiceBaseline }, options);
 }
 
 export async function getRewindPoints(sessionId: string): Promise<{

@@ -76,7 +76,8 @@ describe('VoiceSettings providers', () => {
             recorded: expect.objectContaining({ provider: 'deepgram' }),
           }),
         },
-        { timeout: 120_000 }
+        { timeout: 120_000 },
+        globalSettings.value?.voice ?? null
       )
     );
     const voice = screen.getByLabelText('Speech voice');
@@ -85,7 +86,8 @@ describe('VoiceSettings providers', () => {
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenLastCalledWith(
         { voice: expect.objectContaining({ speech: expect.objectContaining({ voice: 'nova' }) }) },
-        { timeout: 120_000 }
+        { timeout: 120_000 },
+        null
       )
     );
   });
