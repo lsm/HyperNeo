@@ -294,6 +294,7 @@ import mdToolVoiceTestSpeech from './neo/tools/voice.testSpeech.md' with { type:
 import mdToolVoiceApplyProviderPreset from './neo/tools/voice.applyProviderPreset.md' with {
   type: 'text',
 };
+import mdToolVoiceSetPart from './neo/tools/voice.setPart.md' with { type: 'text' };
 import mdToolVoiceTestConnection from './neo/tools/voice.testConnection.md' with { type: 'text' };
 import mdToolVoiceTestLive from './neo/tools/voice.testLive.md' with { type: 'text' };
 import { buildPromptRegistry, fillPrompt } from './loader.ts';
@@ -783,6 +784,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.speech.say.md': mdToolSpeechSay,
     'neo/tools/voice.testSpeech.md': mdToolVoiceTestSpeech,
     'neo/tools/voice.applyProviderPreset.md': mdToolVoiceApplyProviderPreset,
+    'neo/tools/voice.setPart.md': mdToolVoiceSetPart,
     'neo/tools/voice.testConnection.md': mdToolVoiceTestConnection,
     'neo/tools/voice.testLive.md': mdToolVoiceTestLive,
   })

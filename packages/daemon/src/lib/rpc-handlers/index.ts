@@ -96,6 +96,7 @@ import { registerCustomEndpointHandlers } from './custom-endpoint-handlers.ts';
 import { registerVoiceHandlers } from './voice-handlers.ts';
 import { createVoiceTestOperations } from '../voice/test-operations.ts';
 import { createVoicePresetOperation } from '../voice/apply-preset-operation.ts';
+import { createVoiceSetPartOperation } from '../voice/set-part-operation.ts';
 import { setupProviderHandlers } from './provider-handlers.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { setupRewindHandlers } from './rewind-handlers.ts';
@@ -534,6 +535,9 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ...createNeoOperations(neoService, codingProjectIdentity, readCodingTodoWorker, stagedImages),
     ...createVoiceTestOperations(deps.settingsManager, providerCredentialManager),
     createVoicePresetOperation(deps.db.gateway, (settings) =>
+      publishGlobalSettings(deps.internalEventBus, settings, deps.credentialManager)
+    ),
+    createVoiceSetPartOperation(deps.db.gateway, (settings) =>
       publishGlobalSettings(deps.internalEventBus, settings, deps.credentialManager)
     ),
     ...createNeoHomeOperations(neoService, neoHome),
