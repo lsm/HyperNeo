@@ -207,29 +207,17 @@ describe('a held todo', () => {
       kind: 'completed',
       value: { ok: false, reason: expect.stringContaining('hold_needs_release') },
     });
-    expect(
-      await w.holdWith({ todoId: id, reason: 'Idle until asked.', standing: true })
-    ).toMatchObject({
-      kind: 'completed',
-      value: { ok: false, reason: expect.stringContaining('standing_needs_human') },
-    });
-    expect(
-      await w.holdWith({ todoId: id, reason: 'Still waiting.', standing: false })
-    ).toMatchObject({
-      kind: 'completed',
-      value: { ok: false, reason: expect.stringContaining('hold_needs_release') },
-    });
     expect(w.todo(id).blockedBy).not.toBe('held');
   });
 
-  test("a time hold resumes its todo when the time passes; the human's standing hold stays", async () => {
+  test("a time hold resumes its todo when the time passes; the human's hold stays", async () => {
     const w = (current = world());
     const timed = w.add('timed');
-    const standing = w.add('standing');
+    const human = w.add('human');
     await w.holdWith({ todoId: timed, reason: 'Quota resets.', reviewAt: Date.now() + 60_000 });
-    await w.holdWith({ todoId: standing, reason: 'Idle until asked.', standing: true }, true);
-    expect(w.todo(standing).hold).toMatchObject({ standing: true, by: 'human' });
-    expect(w.todo(standing).hold?.reviewAt).toBeUndefined();
+    await w.holdWith({ todoId: human, reason: 'Not now.' }, true);
+    expect(w.todo(human).hold).toMatchObject({ by: 'human' });
+    expect(w.todo(human).hold?.reviewAt).toBeUndefined();
     const refresh = () =>
       w.runner.refresh((_message, error) => {
         throw error;
@@ -243,7 +231,7 @@ describe('a held todo', () => {
     );
     await refresh();
     expect(w.started).toContain(timed);
-    expect(w.todo(standing).blockedBy).toBe('held');
+    expect(w.todo(human).blockedBy).toBe('held');
     expect(w.events.filter((kind) => kind === 'todo.hold_released')).toHaveLength(1);
   });
 

@@ -45278,10 +45278,6 @@
             "description": "Time in epoch milliseconds when a time wait ends and the todo resumes.",
             "type": "number"
           },
-          "standing": {
-            "description": "Human only: an open session that idles until their next instruction.",
-            "type": "boolean"
-          },
           "todoId": {
             "minLength": 1,
             "type": "string"

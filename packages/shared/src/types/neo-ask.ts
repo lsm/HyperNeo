@@ -85,7 +85,6 @@ export interface NeoTodoHold {
   by?: NeoTodoHolder;
   until?: NeoTodoCheck;
   reviewAt?: number;
-  standing?: true;
   failed?: { at: number; url: string; reason: string };
 }
 
