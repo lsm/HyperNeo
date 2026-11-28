@@ -13,11 +13,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCopilotAdapter } from '../../../../src/lib/drivers/copilot-adapter';
-import type { WorkCallContext, WorkStarted } from '../../../../src/lib/drivers/types';
+import type { WorkAdapter, WorkCallContext, WorkStarted } from '../../../../src/lib/drivers/types';
 
 const context = { from: 'chat', caller: { source: 'rpc' } } as WorkCallContext;
 const runs: { run: string; close: () => Promise<void> }[] = [];
-function setup(flag = '') {
+function setup(flag = '', desktop?: WorkAdapter) {
   const run = mkdtempSync(join(tmpdir(), 'copilot-archive-'));
   mkdirSync(join(run, 'home'));
   const source = fileURLToPath(new URL('../../../fixtures/copilot-sdk.ts', import.meta.url));
@@ -35,6 +35,7 @@ function setup(flag = '') {
     env: { HOME: join(run, 'home'), PATH: process.env.PATH ?? '' },
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
+    desktop,
   };
   const discovery = { id: 'copilot-cli', capabilities: ['find'] as const, find: () => [] };
   let adapter = createCopilotAdapter(discovery, deps);
@@ -118,6 +119,42 @@ describe('Copilot owned archive', () => {
       value: { status: 'stopped', lastReply: 'REPLY_1' },
     });
     expect(existsSync(join(f.run, 'owned', work.ref.id, 'session-state', work.ref.id))).toBe(true);
+  });
+
+  test('unarchives owned work in place and reports open work as already open', async () => {
+    const f = setup();
+    expect(f.adapter.capabilities).toContain('unarchive');
+    const work = await f.start('settled');
+    await settled(f, work);
+    await f.archive(work);
+    const record = join(f.run, 'owned', `${work.ref.id}.json`);
+    utimesSync(record, 1_000, 1_000);
+    expect(await f.adapter.unarchive!(work.ref)).toEqual({ ok: true, value: { unarchived: true } });
+    expect(statSync(record).mtimeMs).toBe(1_000_000);
+    expect(await f.adapter.unarchive!(work.ref)).toEqual({
+      ok: true,
+      value: { unarchived: false },
+    });
+    expect((await f.find(false)).flatMap((group) => group.work)).toMatchObject([
+      { ref: work.ref, status: 'done' },
+    ]);
+    expect(await f.adapter.status!(work.ref)).toMatchObject({
+      ok: true,
+      value: { status: 'done', lastReply: 'REPLY_1' },
+    });
+  });
+
+  test('refuses to unarchive a Copilot Desktop session in HyperNeo', async () => {
+    const desktop: WorkAdapter = {
+      id: 'copilot-desktop',
+      capabilities: ['find', 'status', 'archive'],
+      find: () => [],
+      status: async () => ({ ok: true, value: { status: 'stopped' } }) as never,
+    };
+    const f = setup('', desktop);
+    expect(await f.adapter.unarchive!({ adapter: 'copilot-cli', id: 'desktop-owned' })).toMatchObject(
+      { ok: false, reason: 'unsupported' }
+    );
   });
 
   test('refuses live running work before asking for admission', async () => {

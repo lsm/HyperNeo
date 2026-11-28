@@ -522,6 +522,27 @@ describe('codex-desktop adapter status and send', () => {
     }
   });
 
+  test('unarchives an archived Codex thread and leaves an open one alone', async () => {
+    const calls: string[] = [];
+    const driver = adapter(0, '', async () => ({
+      call: async (method, params) => {
+        calls.push(`${method}:${params.threadId}`);
+        return {};
+      },
+      close: () => {},
+    }));
+    expect(driver.capabilities).toContain('unarchive');
+    expect(await driver.unarchive!({ adapter: driver.id, id: 'old' })).toEqual({
+      ok: true,
+      value: { unarchived: true },
+    });
+    expect(await driver.unarchive!({ adapter: driver.id, id: 'idle' })).toEqual({
+      ok: true,
+      value: { unarchived: false },
+    });
+    expect(calls).toEqual(['thread/unarchive:old']);
+  });
+
   test('retries runtime release for an already archived Codex thread', async () => {
     const root = join(dir, 'prepared');
     mkdirSync(join(root, '.git'), { recursive: true });
