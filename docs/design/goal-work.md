@@ -131,17 +131,23 @@ lacks to its owner or Neo, as today.
 
 A chain of todos linked by `after` counts as one item: Neo adds all ask
 steps that way before the first starts (`neo/system/root.md`), and only one
-step of a chain runs at a time. A goal has at most one `running` item at a
-time. While one runs, `goal.work.start` without `hold` is refused with
-`goal_running`, and a wake reports on the running item instead. Items that are `waiting_human` or
-`waiting` do not count, so the goal starts its next independent step while
-the human has not yet answered. At most three unsettled items per goal keep
-this from spreading. Over the cap, `goal.work.start` is refused with
-`goal_busy`. Both checks run in the todo admission gate for every ask with
-a `goal_id`, so `neo.todo.add` and `neo.todo.continue` on a goal's ask are
-refused the same way, except a todo added with `after` on an open item of
-the same goal, which joins that item's chain. No path adds or reopens
-independent goal work around either rule. A failed item is settled, so it leaves the cap at once, and its
+step of a chain runs at a time. The rule is about starting new items, not
+resuming old ones. While one item is `running`, a new independent item can
+be started only with `hold`: `goal.work.start` without `hold` is refused
+with `goal_running`, and a wake reports on the running item instead. Items
+that are `waiting_human` or `waiting` do not count, so the goal starts its
+next independent step while the human has not yet answered. An item that
+was already open keeps every path back to running it has today: a
+`neo.todo.continue` to its worker, a released hold, a stalled rescue, an
+answered question, or an edit of its `after`. So two items can run at once
+after a wait ends. At most three unsettled items per goal keep this from
+spreading. Over the cap, `goal.work.start` is refused with `goal_busy`.
+Both checks run in the todo admission gate for every ask with a `goal_id`,
+on the paths that add an item or reopen a settled one: `neo.todo.add`, and
+`neo.todo.continue` on a `done`, failed or removed todo. A todo added with
+`after` on an open item of the same goal joins that item's chain and is
+not checked. No path adds or reopens independent goal work around either
+rule. A failed item is settled, so it leaves the cap at once, and its
 review decides whether to retry, replace or remove it.
 
 ## 3. Every outcome is reviewed
