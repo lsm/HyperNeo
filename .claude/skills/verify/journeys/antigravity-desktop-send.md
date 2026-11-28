@@ -13,6 +13,7 @@ The proof sets up a synthetic catalog and a fake App: a local Connect server tha
 
 - `work.adapters` lists `antigravity-desktop` with `find` only while no advertisement exists, and `work.send` is refused.
 - With the advertisement present, the adapter offers `find` and `send`. `work.send` then calls `SendUserCascadeMessage` with the CSRF token, and the receipt's `inputId` is the sent `clientMessageId`.
+- While the fake app reports the conversation `CASCADE_RUN_STATUS_RUNNING`, `work.send` is refused as `busy` with `notSent`.
 - An unknown id is `not_found`.
 - Removing the advertisement drops `send` again.
 
@@ -28,7 +29,8 @@ It drives the running App through the adapter with the real home directory. It c
 
 - The adapter offers `find` and `send`.
 - The conversation is in the App catalog.
-- A send returns `delivered: true`, the App runs the message and replies.
+- A send returns `delivered: true`, confirmed by the step's echoed `clientMessageId`, and the App runs the message and replies.
+- A second send while a long turn runs is refused as `busy` with `notSent`; the proof then cancels that turn.
 - An unknown id is refused as `not_found` without sending.
 
 The CSRF token is never printed. The evidence holds only step types, statuses and the first 80 characters of each step.

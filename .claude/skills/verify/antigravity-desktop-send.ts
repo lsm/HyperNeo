@@ -18,6 +18,7 @@ const desktop = 'antigravity-desktop';
 const root = join(home, '.gemini', 'antigravity');
 const token = 'synthetic-csrf-token-0123456789';
 const calls: { method: string; token: unknown; body: Record<string, unknown> }[] = [];
+let runStatus = 'CASCADE_RUN_STATUS_IDLE';
 const steps: Record<string, unknown>[] = [
   { type: 'CORTEX_STEP_TYPE_USER_INPUT', status: 'CORTEX_STEP_STATUS_DONE', userInput: { userResponse: 'hi' } },
   { type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', status: 'CORTEX_STEP_STATUS_DONE' },
@@ -30,8 +31,9 @@ const fakeApp = createServer(async (request, response) => {
   calls.push({ method, token: request.headers['x-codeium-csrf-token'], body });
   if (request.headers['x-codeium-csrf-token'] !== token) return void response.writeHead(401).end('{}');
   if (method === 'SendUserCascadeMessage')
-    steps.push({ type: 'CORTEX_STEP_TYPE_USER_INPUT', status: 'CORTEX_STEP_STATUS_DONE', userInput: { userResponse: body.items[0].text } });
-  response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(method === 'GetCascadeTrajectorySteps' ? { steps } : {}));
+    steps.push({ type: 'CORTEX_STEP_TYPE_USER_INPUT', status: 'CORTEX_STEP_STATUS_DONE', userInput: { userResponse: body.items[0].text, clientMessageId: body.clientMessageId } });
+  const reply = method === 'GetCascadeTrajectorySteps' ? { steps } : method === 'GetAllCascadeTrajectories' ? { trajectorySummaries: { 'desktop-proof': { status: runStatus } } } : {};
+  response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(reply));
 });
 await new Promise<void>((resolve) => fakeApp.listen(0, '127.0.0.1', resolve));
 const { port } = fakeApp.address() as AddressInfo;
@@ -88,6 +90,10 @@ try {
   assert.equal(request?.token, token);
   assert.deepEqual(request?.body.items, [{ text: 'Run the proof' }]);
   assert.equal(sent.value.receipt?.inputId, request?.body.clientMessageId);
+  runStatus = 'CASCADE_RUN_STATUS_RUNNING';
+  const busy = await send('desktop-proof', 'while running');
+  assert(!busy.ok && busy.reason === 'busy' && busy.notSent, JSON.stringify(busy));
+  runStatus = 'CASCADE_RUN_STATUS_IDLE';
   const unknown = await send('no-such-conversation', 'x');
   assert(!unknown.ok && unknown.reason === 'not_found', JSON.stringify(unknown));
   rmSync(advertisement);
@@ -99,6 +105,7 @@ try {
     openApp,
     delivered: sent.value.delivered,
     receiptMatchesClientMessageId: true,
+    busyWhileRunning: busy.ok ? null : busy.reason,
     unknown: unknown.ok ? null : unknown.reason,
     sendRequests: calls.filter((call) => call.method === 'SendUserCascadeMessage').length,
   };

@@ -65,6 +65,12 @@ try {
   }
   observed.after = after.slice(before);
   assert(answered(after), 'The App must run the sent message and reply.');
+  const long = await adapter.send!(ref, 'Write a 600 word essay about lighthouses.', context);
+  assert(long.ok, `long send: ${JSON.stringify(long)}`);
+  const busy = await adapter.send!(ref, 'This must be refused while the turn runs.', context);
+  observed.busy = busy;
+  await callAntigravityDesktop(endpoint, 'CancelCascadeInvocation', { cascadeId: id }, Steps);
+  assert(!busy.ok && busy.reason === 'busy' && busy.notSent, `busy: ${JSON.stringify(busy)}`);
   const unknown = await adapter.send!({ ...ref, id: 'no-such-conversation' }, 'x', context);
   observed.unknown = unknown;
   assert(!unknown.ok && unknown.reason === 'not_found' && unknown.notSent);

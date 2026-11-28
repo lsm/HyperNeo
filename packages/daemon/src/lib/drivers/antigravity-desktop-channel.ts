@@ -92,14 +92,18 @@ export async function callAntigravityDesktop<Value>(
       redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ECONNREFUSED')
+      return reject('unreachable', ANTIGRAVITY_DESKTOP_UNAVAILABLE, true);
     return reject('unreachable', `Antigravity Desktop did not answer ${method}.`);
   }
   const reply = await response.json().catch(() => undefined);
+  if (response.status === 401)
+    return reject('unreachable', `Antigravity Desktop refused the ${method} credentials.`, true);
   if (response.status === 404)
-    return reject('not_found', 'Antigravity Desktop conversation not found.', true);
+    return reject('not_found', 'Antigravity Desktop conversation not found.');
   if (!response.ok)
-    return reject('unreachable', `Antigravity Desktop rejected ${method} (${response.status}).`);
+    return reject('unreachable', `Antigravity Desktop failed ${method} (${response.status}).`);
   const parsed = schema.safeParse(reply);
   return parsed.success
     ? { ok: true, value: parsed.data }
