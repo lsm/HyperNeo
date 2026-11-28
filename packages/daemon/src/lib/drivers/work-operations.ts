@@ -842,17 +842,70 @@ function matchesRequested(
   );
 }
 
+type WorkIdentity = { provider?: string; model?: string; effort?: string };
+
+function decideRecordedIdentity(
+  ref: WorkRef,
+  adapter: WorkAdapter['identity'],
+  record: WorkIdentity | null,
+  status: WorkIdentity | null
+): { identity: WorkIdentity | null; missing?: string } {
+  if (adapter?.configurable !== false)
+    return {
+      identity:
+        status && adapter?.fixedProvider
+          ? { ...status, provider: status.provider ?? adapter.fixedProvider }
+          : status,
+    };
+  const known = { ...record };
+  const gaps = (['provider', 'model', 'effort'] as const).filter((field) => !known[field]);
+  if (!gaps.length) return { identity: known };
+  if (gaps.length < 3)
+    return {
+      identity: known,
+      missing: `identity_required: incomplete recorded identity for ${ref.adapter}:${ref.id} (missing: ${gaps.join(', ')}); start a fresh worker`,
+    };
+  if (status?.model && status.effort)
+    return {
+      identity: {
+        ...(adapter.fixedProvider ? { provider: adapter.fixedProvider } : {}),
+        model: status.model,
+        effort: status.effort,
+      },
+    };
+  return {
+    identity: null,
+    missing: `identity_required: no recorded identity for ${ref.adapter}:${ref.id}; start a fresh worker`,
+  };
+}
+
 async function recordedIdentity(
   adapter: WorkAdapter,
   ref: WorkRef,
-  status: { provider?: string; model?: string; effort?: string } | null,
+  status: WorkIdentity | null,
   deps: WorkVerbDeps
 ) {
-  return adapter.identity?.configurable === false
-    ? { ...(await deps.startedIdentity?.(ref)) }
-    : status && adapter.identity?.fixedProvider
-      ? { ...status, provider: status.provider ?? adapter.identity.fixedProvider }
-      : status;
+  return decideRecordedIdentity(
+    ref,
+    adapter.identity,
+    adapter.identity?.configurable === false ? ((await deps.startedIdentity?.(ref)) ?? null) : null,
+    status
+  );
+}
+
+type RequestedIdentity = Parameters<typeof matchesRequested>[0];
+
+function identityMatches(
+  requested: RequestedIdentity,
+  decided: Awaited<ReturnType<typeof recordedIdentity>>
+) {
+  return !decided.missing && matchesRequested(requested, decided.identity);
+}
+
+function knownMismatch(requested: RequestedIdentity, known: WorkIdentity | null) {
+  return (['provider', 'model', 'effort'] as const).some(
+    (field) => !!known?.[field] && !!requested[field] && known[field] !== requested[field]
+  );
 }
 
 async function requireSendIdentity<Value>(
@@ -885,15 +938,17 @@ async function requireSendIdentity<Value>(
   if (configured && !configured.ok) return { reason: { ...configured, notSent: true } };
   const status = await adapter.status?.(input.ref).catch(() => null);
   const seen = await recordedIdentity(adapter, input.ref, status?.ok ? status.value : null, deps);
-  return matchesRequested({ ...gated, ...configured?.value }, seen)
-    ? { value: route }
-    : {
-        reason: reject(
-          'identity_required',
-          `identity_required: ${adapter.id}:${input.ref.id} does not run provider ${gated.provider}, model ${gated.model}, effort ${gated.effort}; start a fresh worker for new todo work.`,
-          true
-        ),
-      };
+  const requested = { ...gated, ...configured?.value };
+  if (identityMatches(requested, seen)) return { value: route };
+  return {
+    reason: reject(
+      'identity_required',
+      seen.missing && !knownMismatch(requested, seen.identity)
+        ? seen.missing
+        : `identity_required: ${adapter.id}:${input.ref.id} does not run provider ${gated.provider}, model ${gated.model}, effort ${gated.effort}; start a fresh worker for new todo work.`,
+      true
+    ),
+  };
 }
 
 /** @public */
@@ -1103,7 +1158,7 @@ export async function reuseIdleWorker(
       continue;
     }
     const seen = await recordedIdentity(adapter, work.ref, identity, deps);
-    if (requested && !matchesRequested(requested, seen)) {
+    if (requested && !identityMatches(requested, seen)) {
       reuseHolds.delete(key);
       continue;
     }
@@ -1121,8 +1176,8 @@ export async function reuseIdleWorker(
             work.ref,
             todoId,
             role,
-            seen?.model,
-            seen?.effort,
+            seen.identity?.model,
+            seen.identity?.effort,
             context?.shares[role]?.shareWith
           )
           .catch((error: unknown) => {
@@ -1214,7 +1269,7 @@ export async function reuseIdleWorker(
       status?.ok &&
       (isBusyWork(status.value.status) || (!busy.free && status.value.status === 'done')) &&
       (!requested ||
-        matchesRequested(
+        identityMatches(
           requested,
           await recordedIdentity(adapter, busy.work.ref, status.value, deps)
         ))

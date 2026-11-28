@@ -52,7 +52,7 @@ function harness(
     WorkVerbDeps,
     'claimWorker' | 'unclaimWorker' | 'isOpenTodo' | 'acceptedTodo' | 'preparePlanCheck'
   >,
-  recorded?: Record<string, { model?: string; effort?: string }>,
+  recorded?: Record<string, { provider?: string; model?: string; effort?: string }>,
   noIdentity?: boolean
 ) {
   const sent: string[] = [];
@@ -792,9 +792,14 @@ describe('work.start required identity', () => {
 
 describe('work.start reuse of a non-configurable adapter', () => {
   test.each([
-    { recorded: { model: 'claude-opus-5-5', effort: 'medium' }, reuse: true },
-    { recorded: { model: 'claude-opus-5-5', effort: 'low' }, reuse: false },
-    { recorded: {}, reuse: false },
+    {
+      recorded: { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' },
+      reuse: true,
+    },
+    { recorded: { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'low' }, reuse: false },
+    { recorded: {}, reuse: true },
+    { recorded: { model: 'claude-opus-5-5' }, reuse: false },
+    { recorded: { model: 'other', effort: 'medium' }, reuse: false },
   ])('matches the recorded request: %j', async ({ recorded, reuse }) => {
     const id = `recorded-${JSON.stringify(recorded)}`;
     const run = harness([{ id, status: 'done' }], [id], undefined, undefined, undefined, {
@@ -807,6 +812,26 @@ describe('work.start reuse of a non-configurable adapter', () => {
   });
 });
 
+describe('work.start behind a busy pre-identity worker', () => {
+  test.each([
+    { effort: 'high', queued: true },
+    { effort: 'low', queued: false },
+  ])('queues behind it only when its observed identity matches: %j', async ({ effort, queued }) => {
+    const run = harness(
+      [{ id: 'legacy', status: 'running' }],
+      ['legacy'],
+      { adapter: 'claude-desktop', effort, reuse: 'per_ask', sameAsk: ['legacy'] },
+      undefined,
+      undefined,
+      { legacy: {} }
+    );
+    const result = await run.start(neo, false, { todoId: 'next' });
+    expect(run.waiting).toEqual(queued ? ['legacy'] : []);
+    expect(result).toMatchObject(queued ? { ok: false, reason: 'worker_busy' } : { ok: true });
+    expect(run.sent).toEqual([]);
+  });
+});
+
 describe('work.start provenance for a non-configurable adapter', () => {
   test('does not present the recorded request as the observed runtime', async () => {
     const run = harness(
@@ -816,7 +841,7 @@ describe('work.start provenance for a non-configurable adapter', () => {
       undefined,
       undefined,
       {
-        prov: { model: 'requested-model', effort: 'medium' },
+        prov: { provider: 'anthropic', model: 'requested-model', effort: 'medium' },
       }
     );
     const result = await run.start(neo, true, { todoId: 'next', model: 'requested-model' });
