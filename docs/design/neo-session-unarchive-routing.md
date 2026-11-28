@@ -12,7 +12,7 @@ Checked against dev 7a09908a0024. Closes #11945.
 - Claude Code: yes. The pinned Claude Agent SDK exposes `getSessionInfo` and `unarchiveSession`; no Claude Desktop record is involved.
 - Codex Desktop: yes. The Codex app-server protocol exposes `thread/unarchive` beside the `thread/archive` call already used.
 - Copilot CLI: yes for HyperNeo-owned sessions. Archive is HyperNeo's atomic `record.archived` write, not a Copilot SDK mutation, so its inverse is valid.
-- Claude Desktop: no confirmed mutation. Its helper exposes `archive_session`, not `unarchive_session`; changing only the SDK transcript would leave Desktop's `isArchived` record stale.
+- Claude Desktop: yes. Its native `unarchive_session` tool checks the target's `isArchived` state and calls the Desktop session manager's `unarchiveSession`. Use the same neo-helper route as archive and require the Desktop record to reopen; never substitute an SDK-transcript-only write.
 - Copilot Desktop: no confirmed mutation. The control channel implements `archive_workspace`; do not invent `unarchive_workspace` or write its read-only app database.
 - Cursor/Cursor Desktop, Antigravity/Antigravity Desktop and Space: no unarchive capability in their adapter surfaces. Archived Cursor rows are discovery facts only.
 
@@ -26,10 +26,11 @@ A local route calls the adapter. A ref with `daemon` forwards `neo.session.unarc
 
 Keep the human `session.unarchive` RPC unchanged. Its existing bridge wraps `sessionId` as `{ adapter: 'hyperneo', id }` and translates the routed result back to `UnarchiveSessionResponse`; existing web callers keep the same contract.
 
-Implement the four supported routes only:
+Implement the five supported routes only:
 
 - HyperNeo delegates to the existing lifecycle and reports whether a transition occurred.
 - Claude Code reads `getSessionInfo(ref.id)`, returns early when not archived, otherwise calls `unarchiveSession` with the recorded `cwd` when present.
+- Claude Desktop returns early when open. Otherwise `unarchiveInApp` mirrors the helper archive pipeline: open neo-helper, send a request naming the session id, let the helper call native `unarchive_session`, then reread the Desktop record and confirm `isArchived` is false. Return `not_delivered` while unconfirmed. Add `unarchive_session` beside `archive_session` in the helper brief and add one unarchive-request prompt.
 - Codex Desktop returns early when open, otherwise calls `thread/unarchive` with `threadId`.
 - Copilot CLI clears its owned record's archived flag through the same atomic save as archive and preserves the record mtime; history and state stay in place.
 
@@ -49,6 +50,6 @@ Report `unarchived: false` as already open, and report `worktreeBaseBranch` when
 
 ## Implementation and proof
 
-Touch `drivers/types.ts`, `work-operations.ts`, the four supported adapters, `neo/session-unarchive-operation.ts`, the HyperNeo control registration, `rpc-handlers/operation-handlers.ts`, the unarchive/work.adapters tool prompts, and the four web files named above. Add no operation, table or duplicate archive-state record.
+Touch `drivers/types.ts`, `work-operations.ts`, the five supported adapters, `neo/session-unarchive-operation.ts`, the HyperNeo control registration, `rpc-handlers/operation-handlers.ts`, the Claude helper pipeline/brief/request, the unarchive/work.adapters tool prompts, and the four web files named above. Add no operation, table or duplicate archive-state record.
 
-Unit tests cover caller admission, local and attached-daemon routing, idempotence, every supported driver's native call or owned-record write, unsupported refusals, and the unchanged human RPC response. Chat header tests cover archived Unarchive versus active Archive, callback wiring and busy state; hook tests cover RPC success and failure. Extend the existing session-unarchive journey to invoke Neo by ref and restore from the desktop header menu while retaining sidebar coverage on touch. Add driver-journey checks that archived state becomes visible as open and history remains, and test paired-daemon forwarding against the new contract and an old-daemon rejection.
+Unit tests cover caller admission, local and attached-daemon routing, idempotence, every supported driver's native call or owned-record write, unsupported refusals, and the unchanged human RPC response. Chat header tests cover archived Unarchive versus active Archive, callback wiring and busy state; hook tests cover RPC success and failure. Extend the existing session-unarchive journey to invoke Neo by ref and restore from the desktop header menu while retaining sidebar coverage on touch. Add a Claude Desktop helper journey that requires a fresh `isArchived: false` record and fails on an SDK-only change; add other driver-journey checks that archived state becomes visible as open and history remains. Test paired-daemon forwarding against the new contract and an old-daemon rejection.
