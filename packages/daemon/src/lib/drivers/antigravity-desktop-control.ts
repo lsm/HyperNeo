@@ -10,7 +10,7 @@ import type { AntigravityDesktopSession } from './antigravity-desktop-discovery.
 import type { Result, WorkAdapter, WorkDelivery, WorkRef } from './types.ts';
 import { reject } from './work-operations.ts';
 
-const Id = z.string().regex(/^[\w-]{1,128}$/);
+export const AntigravityDesktopId = z.string().regex(/^[\w-]{1,128}$/);
 const Steps = z.object({
   steps: z
     .array(
@@ -63,7 +63,7 @@ export function createAntigravityDesktopControl(
   };
 
   async function target(id: string): Promise<Result<AntigravityDesktopEndpoint>> {
-    const session = Id.safeParse(id).success ? await deps.find(id) : undefined;
+    const session = AntigravityDesktopId.safeParse(id).success ? await deps.find(id) : undefined;
     if (session?.id !== id)
       return reject('not_found', 'Antigravity Desktop conversation not found.', true);
     const endpoint = readAntigravityDesktopEndpoint(deps.homeDir);

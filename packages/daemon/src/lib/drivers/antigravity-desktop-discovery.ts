@@ -2,6 +2,7 @@ import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { ANTIGRAVITY_DESKTOP_UNAVAILABLE } from './antigravity-desktop-channel.ts';
 import { createAntigravityDesktopControl } from './antigravity-desktop-control.ts';
+import { createAntigravityDesktopHistory } from './antigravity-desktop-history.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter } from './types.ts';
 
@@ -68,9 +69,10 @@ export function createAntigravityDesktopDiscovery(
 ): WorkAdapter {
   const discovery = { id: ADAPTER, find: (query: FindQuery) => find(query, read, machine) };
   if (!control) return { ...discovery, capabilities: ['find'] };
+  const findSession = async (id: string) => (await read({ id, includeClosed: true, limit: 1 }))[0];
   const { send, stop } = createAntigravityDesktopControl({
     homeDir: control.homeDir,
-    find: async (id) => (await read({ id, includeClosed: true, limit: 1 }))[0],
+    find: findSession,
   });
   return {
     ...discovery,
@@ -84,5 +86,6 @@ export function createAntigravityDesktopDiscovery(
     },
     send,
     stop,
+    readTurns: createAntigravityDesktopHistory(control.homeDir, findSession),
   };
 }
