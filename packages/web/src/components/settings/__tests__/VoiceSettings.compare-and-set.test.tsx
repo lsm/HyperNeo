@@ -91,6 +91,43 @@ describe('VoiceSettings compare-and-set save', () => {
     });
   });
 
+  it("keeps the other writer's part fields when the fresh voice has no part object", async () => {
+    const moved = { ...loaded, endpoint: 'https://moved.example/v1/audio/transcriptions' };
+    vi.mocked(updateGlobalSettings)
+      .mockResolvedValueOnce({ ...refused, settings: { voice: moved } } as never)
+      .mockResolvedValueOnce(saved(moved));
+    render(<VoiceSettings />);
+    const model = screen.getByLabelText('Recorded model');
+    fireEvent.input(model, { target: { value: 'gpt-4o-transcribe' } });
+    fireEvent.blur(model);
+    await waitFor(() => expect(updateGlobalSettings).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(updateGlobalSettings).mock.calls[1][0].voice).toMatchObject({
+      endpoint: 'https://moved.example/v1/audio/transcriptions',
+      model: 'gpt-4o-transcribe',
+      recorded: {
+        endpoint: 'https://moved.example/v1/audio/transcriptions',
+        model: 'gpt-4o-transcribe',
+      },
+    });
+  });
+
+  it('sends a queued save with the baseline its draft was built from', async () => {
+    let refuseFirst: (value: unknown) => void = () => {};
+    vi.mocked(updateGlobalSettings)
+      .mockReturnValueOnce(new Promise((resolve) => (refuseFirst = resolve)) as never)
+      .mockResolvedValueOnce(saved(preset))
+      .mockResolvedValueOnce(saved(preset));
+    render(<VoiceSettings />);
+    const voice = screen.getByLabelText('Speech voice');
+    fireEvent.input(voice, { target: { value: 'nova' } });
+    fireEvent.blur(voice);
+    fireEvent.click(screen.getAllByRole('switch')[1]);
+    refuseFirst(refused);
+    await waitFor(() => expect(updateGlobalSettings).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(updateGlobalSettings).mock.calls[1][2]).toEqual(preset);
+    expect(vi.mocked(updateGlobalSettings).mock.calls[2][2]).toEqual(loaded);
+  });
+
   it('reports the save as failed when the retry is refused too', async () => {
     vi.mocked(updateGlobalSettings).mockResolvedValue(refused as never);
     render(<VoiceSettings />);
