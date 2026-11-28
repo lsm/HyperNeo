@@ -24,8 +24,8 @@ It checks, as a user would see it:
   the global settings snapshot unchanged.
 - Choosing a level changes only `thinkingLevel` in global settings; Neo's own
   `neo.preferences.thinkingLevel` is unchanged.
-- A new `session.create` with no model or thinking gets the default model,
-  provider and the chosen thinking level.
+- The defaults never fill a new chat: a `session.create` with no model or
+  thinking is refused `identity_required` and adds no session.
 - After reload at 1280px and 390px the value persists and the control fits.
 
 Evidence: `evidence/default-thinking-settings.json` and
