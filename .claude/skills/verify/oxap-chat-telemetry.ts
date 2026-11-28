@@ -8,7 +8,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket, readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
-import { OXAP_CODEX_MODEL, oxapCodexProvider, serveLocalRelease } from './oxap-codex-provider.ts';
+import { OXAP_CODEX_MODEL, OXAP_CODEX_THINKING, oxapCodexProvider, publishSyntheticCodexCatalog, serveLocalRelease } from './oxap-codex-provider.ts';
 import { verifyHubLossToast } from './oxap-hub-loss-toast.ts';
 
 const [oxap, version, codex, codexHome] = process.argv.slice(2);
@@ -82,6 +82,7 @@ async function verify() {
     },
   });
   assert.deepEqual(saved, { accepted: true });
+  await publishSyntheticCodexCatalog();
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: workspace,
     title: 'Codex chat telemetry',
@@ -89,6 +90,7 @@ async function verify() {
     config: {
       provider: 'anthropic-codex',
       model: OXAP_CODEX_MODEL,
+      thinkingLevel: OXAP_CODEX_THINKING,
       chatDisplayMode: 'full',
     },
   });

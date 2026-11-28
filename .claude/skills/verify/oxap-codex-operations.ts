@@ -15,7 +15,7 @@ import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/loca
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { StreamableHTTPClientTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
-import { answerCodexProbeLocally, oxapCodexProvider } from './oxap-codex-provider.ts';
+import { answerCodexProbeLocally, OXAP_CODEX_THINKING, oxapCodexProvider, publishSyntheticCodexCatalog } from './oxap-codex-provider.ts';
 
 const [manifest, archive, codex, root] = process.argv.slice(2);
 const run = resolve(root);
@@ -368,6 +368,7 @@ try {
     }),
     { accepted: true }
   );
+  await publishSyntheticCodexCatalog('codex-5.4-mini');
   const pin = app.settingsManager.getGlobalSettings().oxapHub;
   assert(pin && `${pin.version}.tar.gz` === release);
   const options = await readHubOptions(app.oxapSettings);
@@ -420,7 +421,7 @@ try {
       await rpc.request<{ sessionId: string }>('session.create', {
         title,
         workspacePath: run,
-        config: { model: 'codex-5.4-mini', provider: 'anthropic-codex' },
+        config: { model: 'codex-5.4-mini', provider: 'anthropic-codex', thinkingLevel: OXAP_CODEX_THINKING },
       })
     ).sessionId;
   const first = await create('Operations sender');

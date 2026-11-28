@@ -8,6 +8,28 @@ import { OXAP_VERSION } from '../../../packages/daemon/src/lib/oxap/oxap-install
 const PROBE = 'https://api.openai.com/v1/responses';
 
 export const OXAP_CODEX_MODEL = 'codex-6-luna';
+export const OXAP_CODEX_THINKING = 'think16k';
+
+export async function publishSyntheticCodexCatalog(model = OXAP_CODEX_MODEL): Promise<void> {
+  const models = await import('../../../packages/daemon/src/lib/model-service.ts');
+  await models.refreshModels().catch(() => {});
+  const global = (models.getModelsCache().get('global') ?? []).filter(
+    (entry) => entry.provider !== 'anthropic-codex' || ![entry.id, entry.alias].includes(model)
+  );
+  global.push({
+    id: model,
+    name: 'Synthetic Codex',
+    alias: model,
+    family: 'gpt',
+    provider: 'anthropic-codex',
+    contextWindow: 0,
+    description: '',
+    releaseDate: '',
+    available: true,
+    codexReasoning: { levels: ['low', 'medium', 'high'], defaultLevel: 'medium' },
+  });
+  models.setModelsCache(new Map([...models.getModelsCache(), ['global', global]]));
+}
 
 export const oxapCodexProvider = {
   params: {
@@ -41,6 +63,7 @@ export async function seedSyntheticCodexAdmission(
       }),
     },
   });
+  await publishSyntheticCodexCatalog();
 }
 
 export function answerCodexProbeLocally(): string[] {

@@ -37,7 +37,7 @@ export function NeoModelMenu({
   id?: string;
   models: ModelInfo[];
   current?: ModelInfo;
-  level: ThinkingLevel;
+  level: ThinkingLevel | null;
   showThinking?: boolean;
   thinkingOptions?: typeof THINKING_OPTIONS;
   thinkingNote?: string;
@@ -260,8 +260,11 @@ export function NeoModelMenu({
   );
 }
 
-function nearestOptionIndex(level: ThinkingLevel, options: { value: ThinkingLevel }[]): number {
-  const rank = THINKING_LEVELS.indexOf(level);
+function nearestOptionIndex(
+  level: ThinkingLevel | null,
+  options: { value: ThinkingLevel }[]
+): number {
+  const rank = THINKING_LEVELS.indexOf(level ?? 'off');
   let best = 0;
   options.forEach((option, index) => {
     const distance = Math.abs(THINKING_LEVELS.indexOf(option.value) - rank);
@@ -277,7 +280,7 @@ function ThinkingSlider({
   onThinking,
   compact,
 }: {
-  level: ThinkingLevel;
+  level: ThinkingLevel | null;
   options: { value: ThinkingLevel; label: string }[];
   busy: boolean;
   onThinking: (level: ThinkingLevel) => void;
@@ -286,6 +289,7 @@ function ThinkingSlider({
   const [preview, setPreview] = useState<number | null>(null);
   const selected = nearestOptionIndex(level, options);
   const shown = preview ?? selected;
+  const shownLabel = level === null && preview === null ? 'Choose' : options[shown].label;
   const pick = (index: number) => {
     setPreview(null);
     if (options[index] && options[index].value !== level) onThinking(options[index].value);
@@ -302,9 +306,12 @@ function ThinkingSlider({
           value={shown}
           disabled={busy}
           aria-label="Thinking"
-          aria-valuetext={options[shown].label}
+          aria-valuetext={shownLabel}
           onInput={(event) => setPreview(Number((event.target as HTMLInputElement).value))}
           onChangeCapture={(event) => pick(Number((event.target as HTMLInputElement).value))}
+          onClick={(event) => {
+            if (level === null) pick(Number((event.target as HTMLInputElement).value));
+          }}
           class={`w-full cursor-pointer accent-accent disabled:cursor-not-allowed disabled:opacity-50 ${compact ? 'block h-11' : ''}`}
         />
         {!compact && (
@@ -323,7 +330,7 @@ function ThinkingSlider({
         class="w-[4.5rem] shrink-0 text-right text-xs font-medium text-accent"
         data-testid="thinking-slider-label"
       >
-        {options[shown].label}
+        {shownLabel}
       </span>
     </div>
   );

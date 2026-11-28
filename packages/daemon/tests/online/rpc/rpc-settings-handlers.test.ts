@@ -168,26 +168,20 @@ describe('Settings RPC Handlers', () => {
   });
 
   describe('Global Settings Applied to New Sessions', () => {
-    test('new session uses global model setting', async () => {
-      await updateGlobalSettings({ model: 'opus' });
+    test('global model and thinking settings never fill a new session identity', async () => {
+      await updateGlobalSettings({ model: 'opus', thinkingLevel: 'think16k' });
+      const before = (
+        (await daemon.messageHub.request('session.list', {})) as { sessions: unknown[] }
+      ).sessions.length;
 
-      const result = (await daemon.messageHub.request('session.create', {
-        workspacePath: '/test/settings-model',
-      })) as { sessionId: string; session: { config: { model: string } } };
-      daemon.trackSession(result.sessionId);
+      await expect(
+        daemon.messageHub.request('session.create', { workspacePath: '/test/settings-model' })
+      ).rejects.toThrow('identity_required');
 
-      expect(result.session.config.model).toBe('opus');
-    });
-
-    test('new session uses global thinkingLevel setting', async () => {
-      await updateGlobalSettings({ thinkingLevel: 'think16k' });
-
-      const result = (await daemon.messageHub.request('session.create', {
-        workspacePath: '/test/settings-thinking',
-      })) as { sessionId: string; session: { config: { thinkingLevel?: string } } };
-      daemon.trackSession(result.sessionId);
-
-      expect(result.session.config.thinkingLevel).toBe('think16k');
+      const after = (
+        (await daemon.messageHub.request('session.list', {})) as { sessions: unknown[] }
+      ).sessions.length;
+      expect(after).toBe(before);
     });
 
     test('new session uses global autoScroll setting', async () => {

@@ -92,6 +92,7 @@ describe('SessionsPage', () => {
         alias: 'codex',
         provider: 'anthropic-codex',
         available: true,
+        codexReasoning: { levels: ['low', 'medium'], defaultLevel: 'medium' },
       },
       {
         id: 'sonnet',
@@ -131,32 +132,42 @@ describe('SessionsPage', () => {
       'true'
     );
     fireEvent.click(screen.getByRole('button', { name: /Codex model/ }));
-    expect(screen.queryByRole('slider', { name: 'Thinking' })).toBeNull();
     fireEvent.input(screen.getByPlaceholderText('Ask anything to start a new chat...'), {
       target: { value: 'Hello' },
     });
+    expect(screen.getByRole('button', { name: 'Start chat' }).disabled).toBe(true);
+    fireEvent.change(screen.getByRole('slider', { name: 'Thinking' }), { target: { value: '1' } });
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Start chat' }).disabled).toBe(false)
     );
     fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
     await waitFor(() =>
       expect(createSession).toHaveBeenCalledWith({
-        config: { model: 'codex', provider: 'anthropic-codex' },
+        config: { model: 'codex', provider: 'anthropic-codex', thinkingLevel: 'think16k' },
       })
     );
-    expect(screen.queryByRole('slider')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sandbox' })).toBeNull();
   });
 
   it('sends a ready OXAP override instead of the SDK default for one new chat', async () => {
     modelFixture.models = [
-      { id: 'codex', name: 'Codex model', provider: 'anthropic-codex', available: true },
+      {
+        id: 'codex',
+        name: 'Codex model',
+        provider: 'anthropic-codex',
+        available: true,
+        codexReasoning: { levels: ['low', 'medium'], defaultLevel: 'medium' },
+      },
     ];
     mockListProviders.mockResolvedValue({
       providers: [{ providerId: 'anthropic-codex', readyHarnesses: ['oxap-codex'] }],
     });
     vi.mocked(localStorage.getItem).mockReturnValue(
-      JSON.stringify({ model: { id: 'codex', provider: 'anthropic-codex' }, sandbox: true })
+      JSON.stringify({
+        model: { id: 'codex', provider: 'anthropic-codex' },
+        thinkingLevel: 'think8k',
+        sandbox: true,
+      })
     );
     vi.mocked(createSession).mockReturnValue(new Promise(() => {}));
     render(<SessionsPage />);
@@ -175,12 +186,12 @@ describe('SessionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
     expect(createSession).toHaveBeenCalledWith({
       harness: 'oxap-codex',
-      config: { model: 'codex', provider: 'anthropic-codex' },
+      config: { model: 'codex', provider: 'anthropic-codex', thinkingLevel: 'think8k' },
     });
   });
 
-  it('lets the daemon pick the model when overriding the harness without a catalog match', async () => {
-    globalSettings.value = { modelProvider: 'anthropic-codex' };
+  it('offers no Create from a global default model and provider alone', async () => {
+    globalSettings.value = { modelProvider: 'anthropic-codex', model: 'codex' };
     mockListProviders.mockResolvedValue({
       providers: [{ providerId: 'anthropic-codex', readyHarnesses: ['oxap-codex'] }],
     });
@@ -188,16 +199,50 @@ describe('SessionsPage', () => {
     render(<SessionsPage />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Choose model, client and thinking' }));
-    fireEvent.click(await screen.findByRole('button', { name: /^Client,/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'OXAP Codex' }));
+    await waitFor(() => expect(mockListProviders).toHaveBeenCalled());
     fireEvent.input(screen.getByPlaceholderText('Ask anything to start a new chat...'), {
       target: { value: 'Hello' },
     });
+    expect(screen.getByRole('button', { name: 'Start chat' }).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
 
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('starts only from a model and thinking the human picked, never the global defaults', async () => {
+    globalSettings.value = {
+      model: 'sonnet',
+      modelProvider: 'anthropic',
+      thinkingLevel: 'think8k',
+    };
+    modelFixture.models = [
+      { id: 'sonnet', name: 'Sonnet model', provider: 'anthropic', available: true },
+    ];
+    mockListProviders.mockResolvedValue({ providers: [{ providerId: 'anthropic' }] });
+    vi.mocked(createSession).mockReturnValue(new Promise(() => {}));
+    render(<SessionsPage />);
+
+    const trigger = screen.getByRole('button', { name: 'Choose model, client and thinking' });
+    expect(trigger.textContent).toContain('Choose model');
+    const prompt = screen.getByPlaceholderText('Ask anything to start a new chat...');
+    fireEvent.input(prompt, { target: { value: 'Hello' } });
+    expect(screen.getByRole('button', { name: 'Start chat' }).disabled).toBe(true);
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: /^Model & thinking,/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Sonnet model/ }));
+    expect(screen.getByRole('button', { name: 'Start chat' }).disabled).toBe(true);
+    expect(screen.getByTestId('thinking-slider-label').textContent).toBe('Choose');
+    expect(createSession).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByRole('slider', { name: 'Thinking' }), { target: { value: '2' } });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Start chat' }).disabled).toBe(false)
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
     expect(createSession).toHaveBeenCalledWith({
-      harness: 'oxap-codex',
-      config: { provider: 'anthropic-codex' },
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'think16k' },
     });
   });
 
@@ -215,7 +260,10 @@ describe('SessionsPage', () => {
       ],
     });
     vi.mocked(localStorage.getItem).mockReturnValue(
-      JSON.stringify({ model: { id: 'deepseek-v4-pro', provider: 'deepseek' } })
+      JSON.stringify({
+        model: { id: 'deepseek-v4-pro', provider: 'deepseek' },
+        thinkingLevel: 'off',
+      })
     );
     vi.mocked(createSession).mockReturnValue(new Promise(() => {}));
     render(<SessionsPage />);
@@ -236,7 +284,7 @@ describe('SessionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
     expect(createSession).toHaveBeenCalledWith({
       harness: 'sdk',
-      config: { model: 'deepseek-v4-pro', provider: 'deepseek' },
+      config: { model: 'deepseek-v4-pro', provider: 'deepseek', thinkingLevel: 'off' },
     });
   });
 

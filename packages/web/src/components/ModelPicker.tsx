@@ -23,7 +23,7 @@ interface ModelPickerProps {
   harness?: SessionConfig['harness'];
   provider?: string;
   loading: boolean;
-  thinkingLevel: ThinkingLevel;
+  thinkingLevel: ThinkingLevel | null;
   thinkingOptions?: typeof THINKING_OPTIONS;
   showCodexUltraNote?: boolean;
   onSelectModel: (model: ModelInfo) => void;
@@ -164,7 +164,10 @@ export function ModelPicker({
   );
   const showThinking = thinkingOptions.length > 0;
   const level = thinkingLevel;
-  const thinking = thinkingOptions.find((option) => option.value === level)?.label ?? 'Default';
+  const thinking =
+    level === null
+      ? 'Choose'
+      : (thinkingOptions.find((option) => option.value === level)?.label ?? 'Default');
   const label = activeModelInfo
     ? shortenModelName(activeModelInfo.name, activeProvider)
     : activeModelLabel;
@@ -216,7 +219,7 @@ export function ModelPicker({
               ·
             </span>
             <span class="shrink-0" role="img" aria-label={`Thinking: ${thinking}`}>
-              <ThinkingLevelIcon level={level} />
+              <ThinkingLevelIcon level={level ?? 'off'} />
             </span>
           </>
         )}

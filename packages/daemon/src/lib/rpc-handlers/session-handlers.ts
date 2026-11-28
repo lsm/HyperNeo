@@ -39,7 +39,10 @@ import {
   type ResolveClones,
 } from '../session/clone-cascade.ts';
 import { setSessionThinkingLevel } from '../session/runtime-settings-operations.ts';
-import { admitUpdateSessionConfig } from '../session/create-session-config.ts';
+import {
+  admitCreateSessionIdentity,
+  admitUpdateSessionConfig,
+} from '../session/create-session-config.ts';
 import {
   codexSessionRefusal,
   engineForProvider,
@@ -201,11 +204,14 @@ export function setupSessionHandlers(
         `Invalid worktreeMode: ${String(req.worktreeMode)}. Must be 'worktree' or 'direct'`
       );
     }
+    const { getAvailableModels } = await import('../model-service.js');
+    const identity = admitCreateSessionIdentity(req, getAvailableModels('global'));
+    if ('reason' in identity) throw new Error(identity.reason);
 
     const sessionId = await sessionManager.createSession({
       workspacePath: req.workspacePath,
       initialTools: req.initialTools,
-      config: req.config,
+      config: identity.value,
       harness: req.harness,
       worktreeBaseBranch: req.worktreeBaseBranch,
       worktreeMode: req.worktreeMode,

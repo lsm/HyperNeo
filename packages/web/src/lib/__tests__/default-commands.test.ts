@@ -1,4 +1,19 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+const { navigateToSessions, createSession } = vi.hoisted(() => ({
+  navigateToSessions: vi.fn(),
+  createSession: vi.fn(),
+}));
+
+vi.mock('../router.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../router.ts')>()),
+  navigateToSessions,
+}));
+
+vi.mock('../api-helpers.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api-helpers.ts')>()),
+  createSession,
+}));
 import { commandRegistry } from '../command-registry.ts';
 import {
   DEFAULT_COMMANDS,
@@ -30,6 +45,12 @@ describe('default commands', () => {
 
   it('includes a session.new command', () => {
     expect(DEFAULT_COMMANDS.find((c) => c.id === 'session.new')).toBeDefined();
+  });
+
+  it('opens the new-chat form instead of creating an unconfigured session', async () => {
+    await DEFAULT_COMMANDS.find((c) => c.id === 'session.new')!.run();
+    expect(navigateToSessions).toHaveBeenCalledTimes(1);
+    expect(createSession).not.toHaveBeenCalled();
   });
 
   it('includes a palette.open command bound to Cmd+K', () => {

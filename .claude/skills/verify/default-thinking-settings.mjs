@@ -71,10 +71,13 @@ try {
   evidence.neoThinkingAfter = rpc('neo.snapshot').preferences?.thinkingLevel ?? null;
   assert.equal(evidence.neoThinkingAfter, neoThinkingBefore);
 
-  const created = rpc('rpc:session.create', { workspacePath: `${run}/home`, worktreeMode: 'direct' });
-  const config = created.session.config;
-  evidence.newSession = { model: config.model, provider: config.provider, thinkingLevel: config.thinkingLevel };
-  assert.deepEqual(evidence.newSession, { model: model.id, provider: 'anthropic', thinkingLevel: 'think24k' });
+  const sessionsBefore = rpc('rpc:session.list').sessions.length;
+  const refused = JSON.parse(execFileSync('bun', ['.claude/skills/verify/rpc.ts', 'rpc:session.create', JSON.stringify({ workspacePath: `${run}/home`, worktreeMode: 'direct' })], {
+    env: { ...process.env, VERIFY_PORT: port }, encoding: 'utf8',
+  })).reply;
+  evidence.newSession = { error: refused.error, sessionsAdded: rpc('rpc:session.list').sessions.length - sessionsBefore };
+  assert.match(String(refused.error), /^identity_required: .*missing: provider, model, effort/);
+  assert.equal(evidence.newSession.sessionsAdded, 0);
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 1000 });
