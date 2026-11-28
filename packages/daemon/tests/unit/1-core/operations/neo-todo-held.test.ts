@@ -213,6 +213,12 @@ describe('a held todo', () => {
       kind: 'completed',
       value: { ok: false, reason: expect.stringContaining('standing_needs_human') },
     });
+    expect(
+      await w.holdWith({ todoId: id, reason: 'Still waiting.', standing: false })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('hold_needs_release') },
+    });
     expect(w.todo(id).blockedBy).not.toBe('held');
   });
 

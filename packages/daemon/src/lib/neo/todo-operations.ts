@@ -903,14 +903,14 @@ export function createNeoTodoOperations(
     .input(['input', 'caller'])
     .pipe(
       async (input: z.infer<typeof Hold>, caller: OperationCaller) => {
-        const fields = [input.until, input.reviewAt, input.standing].filter(
+        const fields = [input.until, input.reviewAt, input.standing || undefined].filter(
           (field) => field !== undefined
         ).length;
         if (fields && (input.decision === true || input.reason === null))
           return fail(
             'invalid_hold: only a non-decision hold accepts until, reviewAt and standing.'
           );
-        if (input.standing !== undefined && fields > 1)
+        if (input.standing && fields > 1)
           return fail('invalid_hold: a standing hold takes no until or reviewAt.');
         const agent = neoTodoHolder(caller) === 'agent';
         if (input.standing && agent)
