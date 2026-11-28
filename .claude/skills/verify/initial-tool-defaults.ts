@@ -38,7 +38,7 @@ try {
   const second = spaces.createSpace({ slug: 'initial-second', name: 'Second', workspacePath: join(run, 'second') });
   raw.prepare("UPDATE global_settings SET settings=json_set(settings,'$.toolSelectionDefaults',json(?)) WHERE id=1").run(JSON.stringify(selection()));
   for (const [space, selected] of [[first, false], [second, true]] as const) raw.prepare('UPDATE spaces SET config=?,stopped=1 WHERE id=?').run(JSON.stringify({toolSelectionDefaults:selection(selected)}), space.id);
-  const create = async (space?: typeof first, veto = false) => (await hub.request<{sessionId:string}>('session.create', { workspacePath: space?.workspacePath ?? join(run, 'workspace'), spaceId: space?.id, title: 'Initial defaults fixture', config: { model:'haiku', provider:'anthropic', queryMode:'manual', sdkToolsPreset:['Read'], ...(veto ? { tools:{disabledSkills:[wrapper.id,note.id]} } : {}) } })).sessionId;
+  const create = async (space?: typeof first, veto = false) => (await hub.request<{sessionId:string}>('session.create', { workspacePath: space?.workspacePath ?? join(run, 'workspace'), spaceId: space?.id, title: 'Initial defaults fixture', config: { model:'haiku', provider:'anthropic', thinkingLevel:'off', queryMode:'manual', sdkToolsPreset:['Read'], ...(veto ? { tools:{disabledSkills:[wrapper.id,note.id]} } : {}) } })).sessionId;
   const read = async (id: string) => (await hub.request<{session:Session}>('session.get',{sessionId:id})).session;
   const prepare = raw.prepare.bind(raw);
   raw.prepare = ((...args: Parameters<typeof raw.prepare>) => { if (new Error().stack?.includes('/packages/daemon/src/storage/repositories/session-initial-tool-selection.ts')) throw new Error('main-thread initial tool SQL'); return prepare(...args); }) as typeof raw.prepare;

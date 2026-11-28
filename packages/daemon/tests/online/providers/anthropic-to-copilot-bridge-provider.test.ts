@@ -210,7 +210,12 @@ describe('AnthropicToCopilotBridgeProvider (Online)', () => {
         const { sessionId } = (await daemon.messageHub.request('session.create', {
           workspacePath,
           title: 'Copilot Anthropic Basic Test',
-          config: { model: testModelId, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic-copilot',
+            thinkingLevel: 'off',
+            model: testModelId,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
         daemon.trackSession(sessionId);
 
@@ -257,7 +262,12 @@ describe('AnthropicToCopilotBridgeProvider (Online)', () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
         workspacePath,
         title: 'Copilot Anthropic Tool-Use Test',
-        config: { model: testModelId, permissionMode: 'acceptEdits' },
+        config: {
+          provider: 'anthropic-copilot',
+          thinkingLevel: 'off',
+          model: testModelId,
+          permissionMode: 'acceptEdits',
+        },
       })) as { sessionId: string };
       daemon.trackSession(sessionId);
 
@@ -302,6 +312,8 @@ describe('AnthropicToCopilotBridgeProvider (Online)', () => {
         workspacePath,
         title: 'Copilot Anthropic MCP Test',
         config: {
+          provider: 'anthropic-copilot',
+          thinkingLevel: 'off',
           model: testModelId,
           permissionMode: 'acceptEdits',
           mcpServers: {
@@ -358,6 +370,7 @@ describe('AnthropicToCopilotBridgeProvider (Online)', () => {
         workspacePath,
         title: 'Copilot Explicit Provider Test',
         config: {
+          thinkingLevel: 'off',
           model: testModelId,
           provider: 'anthropic-copilot',
           permissionMode: 'acceptEdits',
@@ -428,7 +441,12 @@ describe('AnthropicToCopilotBridgeProvider (Online)', () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
         workspacePath,
         title: 'Copilot Token Usage Test',
-        config: { model: testModelId, permissionMode: 'acceptEdits' },
+        config: {
+          provider: 'anthropic-copilot',
+          thinkingLevel: 'off',
+          model: testModelId,
+          permissionMode: 'acceptEdits',
+        },
       })) as { sessionId: string };
       daemon.trackSession(sessionId);
 

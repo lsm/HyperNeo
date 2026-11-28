@@ -51,6 +51,8 @@ describe('Sandbox Restrictions', { skip: skipTest }, () => {
         workspacePath,
         title: 'Sandbox File Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           sandbox: {
@@ -98,6 +100,8 @@ describe('Sandbox Restrictions', { skip: skipTest }, () => {
         workspacePath,
         title: 'Sandbox Inside Workspace Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           sandbox: {
@@ -140,6 +144,8 @@ describe('Sandbox Restrictions', { skip: skipTest }, () => {
         workspacePath,
         title: 'Sandbox Bash Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'bypassPermissions',
           sandbox: {
@@ -187,6 +193,8 @@ describe('Sandbox Restrictions', { skip: skipTest }, () => {
         workspacePath,
         title: 'No Sandbox Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           sandbox: {
@@ -228,6 +236,8 @@ describe('Sandbox Restrictions', { skip: skipTest }, () => {
         workspacePath,
         title: 'Sandbox Claude Dir Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           sandbox: {
@@ -273,6 +283,8 @@ describe('Sandbox Restrictions', { skip: skipTest }, () => {
         workspacePath,
         title: 'Sandbox HyperNeo Dir Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           sandbox: {
@@ -318,6 +330,8 @@ describe('Sandbox Restrictions', { skip: skipTest }, () => {
         workspacePath,
         title: 'Sandbox Home Dir Deny Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           sandbox: {
@@ -381,6 +395,8 @@ describe('Sandbox Restrictions', { skip: skipTest }, () => {
         workspacePath,
         title: 'Sandbox Documents Deny Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           sandbox: {
@@ -432,6 +448,8 @@ describe('Sandbox Restrictions', { skip: skipTest }, () => {
         workspacePath,
         title: 'Sandbox System Dir Deny Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           sandbox: {

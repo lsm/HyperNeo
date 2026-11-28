@@ -33,7 +33,7 @@ start_daemon() {
 }
 rpc() { (cd "$REPO" && "${clean[@]}" VERIFY_PORT="$PORT" bun .claude/skills/verify/rpc.ts "$@"); }
 create() {
-  rpc rpc:session.create "{\"workspacePath\":\"$RUN/home/workspace\",\"title\":\"$1\"}" \
+  rpc rpc:session.create "{\"config\":{\"provider\":\"anthropic\",\"model\":\"sonnet\",\"thinkingLevel\":\"off\"},\"workspacePath\":\"$RUN/home/workspace\",\"title\":\"$1\"}" \
     >"$RUN/evidence/create-$1.json"
   bun -e 'console.log(JSON.parse(await Bun.file(process.argv[1]).text()).reply.sessionId)' \
     "$RUN/evidence/create-$1.json"

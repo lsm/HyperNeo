@@ -107,7 +107,7 @@ if (mode === 'seed') {
     await assert.rejects(rpc('message.sdkMessages', { sessionId: 'synthetic-backfill', limit: 2 }), /being prepared/);
     evidence.historyPreparingReplyMs = performance.now() - readBegan;
     assert(performance.now() - readBegan < 5000, 'Preparation reply must precede client timeout');
-    const created = await rpc('session.create', { workspacePath: run, title: 'Synthetic new session' });
+    const created = await rpc('session.create', { workspacePath: run, title: 'Synthetic new session', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
     const fresh = await rpc('message.sdkMessages', { sessionId: created.sessionId, limit: 2 });
     evidence.newSessionDuringBackfill = { sessionId: created.sessionId, page: fresh };
     assert.equal((await rpc('system.health')).status, 'ok');

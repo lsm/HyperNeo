@@ -33,7 +33,7 @@ try {
   hub.registerTransport(transport);
   await transport.initialize();
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
-    workspacePath: join(run, 'workspace'), config: { queryMode: 'manual' },
+    workspacePath: join(run, 'workspace'), config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
   });
   const raw = app.db.getDatabase();
   const { SessionScheduler } = await import('../../../packages/daemon/src/lib/scheduler/session-schedules.ts');

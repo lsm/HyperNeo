@@ -205,7 +205,7 @@ try {
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: workspace,
     title: 'Synthetic provider switch',
-    config: { provider: 'anthropic', model: 'haiku' },
+    config: { provider: 'anthropic', model: 'haiku', thinkingLevel: 'off' },
   });
   await hub.request('message.send', { sessionId, content: 'Keep going after the switch.' });
   await until(async () => {

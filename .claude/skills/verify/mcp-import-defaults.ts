@@ -32,7 +32,7 @@ try {
   const original: SessionToolSelection = { version: 1, choices: {} };
   raw.prepare("UPDATE global_settings SET settings=json_set(settings,'$.toolSelectionDefaults',json(?)) WHERE id=1").run(JSON.stringify(original));
   raw.prepare('UPDATE spaces SET config=?,stopped=1 WHERE id=?').run(JSON.stringify({ toolSelectionDefaults: original }), space.id);
-  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), config: { model: 'haiku', provider: 'anthropic', queryMode: 'manual', sdkToolsPreset: ['Read'] } });
+  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off', queryMode: 'manual', sdkToolsPreset: ['Read'] } });
   assert.equal(await app.db.casSessionRuntimeSettings(app.db.captureSessionRuntimeSettings(sessionId)!, { toolSelection: original }), 'won');
   const file = join(run, 'workspace/.mcp.json');
   const write = (entries: Record<string, unknown>) => writeFileSync(file, JSON.stringify({ mcpServers: entries }));

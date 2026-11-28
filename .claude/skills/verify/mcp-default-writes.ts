@@ -43,7 +43,7 @@ try {
   for(const row of (await hub.request<{servers:{id:string}[]}>('mcp.registry.list',{})).servers)await hub.request('mcp.registry.setEnabled',{id:row.id,enabled:false});
   const {server}=await hub.request<{server:{id:string}}>('mcp.registry.create',{name:'rpc-default-fixture',sourceType:'stdio',command:'not-executed',enabled:false});
   await hub.request('skill.create',{params:{name:'rpc-default-wrapper',displayName:'Fixture wrapper',description:'Synthetic',sourceType:'mcp_server',config:{type:'mcp_server',appMcpServerId:server.id},enabled:false,validationStatus:'valid'}});
-  const {sessionId}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),config:{model:'haiku',provider:'anthropic',queryMode:'manual',sdkToolsPreset:['Read']}});
+  const {sessionId}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),config:{model:'haiku',provider:'anthropic',thinkingLevel:'off',queryMode:'manual',sdkToolsPreset:['Read']}});
   const raw=app.db.getDatabase();
   const original:SessionToolSelection={version:1,choices:{[`mcp:${server.id}`]:{selected:false,aliases:['frozen-rpc-default']}}};
   raw.prepare("UPDATE global_settings SET settings=json_set(settings,'$.toolSelectionDefaults',json(?)) WHERE id=1").run(JSON.stringify(original));

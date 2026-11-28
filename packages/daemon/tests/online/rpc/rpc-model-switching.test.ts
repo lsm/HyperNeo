@@ -18,7 +18,7 @@ describe('Model Switching', () => {
   ): Promise<string> {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
       workspacePath,
-      config,
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', ...config },
     })) as { sessionId: string };
     daemon.trackSession(sessionId);
     return sessionId;

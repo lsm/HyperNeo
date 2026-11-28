@@ -37,12 +37,12 @@ try {
   await app.jobProcessor.stop();
   await transport.initialize();
   await assert.rejects(
-    hub.request('session.create', { workspacePath: join(run, 'workspace'), config: { executable: 'retired-runtime' } }),
+    hub.request('session.create', { workspacePath: join(run, 'workspace'), config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', executable: 'retired-runtime' } }),
     /does not accept config field.*executable/
   );
   evidence.publicDoorRejected = true;
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
-    workspacePath: join(run, 'workspace'), title: 'Synthetic executable admission', config: { queryMode: 'manual' },
+    workspacePath: join(run, 'workspace'), title: 'Synthetic executable admission', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
   });
   const agent = app.sessionManager.getSession(sessionId)!;
   const stored = { ...agent.session.config, executable: 'retired-runtime' } as unknown as Session['config'];

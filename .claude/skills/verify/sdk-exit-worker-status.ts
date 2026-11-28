@@ -114,7 +114,7 @@ try {
   });
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: join(run, 'workspace'), title: 'SDK process exit worker status',
-    config: { model: 'haiku', provider: 'anthropic' },
+    config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' },
   });
   const status = async () => {
     const result = await hub.request<{ ok: boolean; value: { status: string } }>('operation.invoke', {

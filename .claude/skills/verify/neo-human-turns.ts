@@ -88,7 +88,7 @@ try {
   assert(root.ok);
   const started = copilot ? await hub.request<{ ok: boolean; value: { ref: { adapter: string; id: string } } }>('operation.invoke', { name: 'work.start', input: { adapter: 'copilot-cli', place: { machine: hostname(), folder: run, name: 'Synthetic project' }, title: 'Human direct-work tester', model: 'synthetic-effort-model', effort: 'medium', message: 'human-watch' } }) : null;
   if (started) assert(started.ok, JSON.stringify(started));
-  const worker = started ? { sessionId: started.value.ref.id } : await hub.request<{ sessionId: string }>('session.create', { workspacePath: run, title: 'Human direct-work tester', worktreeMode: 'direct' });
+  const worker = started ? { sessionId: started.value.ref.id } : await hub.request<{ sessionId: string }>('session.create', { workspacePath: run, title: 'Human direct-work tester', worktreeMode: 'direct', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
   const workerRef = { adapter: copilot ? 'copilot-cli' : 'hyperneo', id: worker.sessionId };
   const at = Date.now();
   todos.openAsk({ id: askId, title: 'Blue summary', request: 'Keep this matter current', projectId: null, sessionId: root.sessionId, originMessageId: null, createdAt: at });

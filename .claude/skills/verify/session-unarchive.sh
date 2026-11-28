@@ -32,7 +32,7 @@ init_repo "$repo" dev
 create_archive() {
   local title="$1" folder="${2:-$repo}" id params checkout worktree
   id=$(rpc rpc:session.create "$(jq -nc --arg path "$folder" --arg title "$title" \
-    '{workspacePath:$path,title:$title,worktreeMode:"worktree"}')" | jq -er '.reply.sessionId')
+    '{config:{provider:"anthropic",model:"sonnet",thinkingLevel:"off"},workspacePath:$path,title:$title,worktreeMode:"worktree"}')" | jq -er '.reply.sessionId')
   params=$(jq -nc --arg id "$id" '{sessionId:$id}')
   checkout=$(rpc rpc:session.get "$params" | jq -e '.reply.session.worktree')
   jq -e '.branch' <<< "$checkout" > "$out/$title-branch.json"
@@ -91,6 +91,6 @@ desktop=$(create_archive 'Desktop restore')
 phone=$(create_archive 'Phone restore')
 mkdir "$RUN/Other"
 rpc rpc:workspace.add "$(jq -nc --arg path "$RUN/Other" '{path:$path}')" >/dev/null
-other=$(rpc rpc:session.create "$(jq -nc --arg path "$RUN/Other"   '{workspacePath:$path,title:"Other archived chat",worktreeMode:"direct"}')" | jq -er '.reply.sessionId')
+other=$(rpc rpc:session.create "$(jq -nc --arg path "$RUN/Other"   '{config:{provider:"anthropic",model:"sonnet",thinkingLevel:"off"},workspacePath:$path,title:"Other archived chat",worktreeMode:"direct"}')" | jq -er '.reply.sessionId')
 rpc rpc:session.archive "$(jq -nc --arg id "$other" '{sessionId:$id}')" | jq -e '.reply.success'
 node "$verify/session-unarchive-web.mjs" "$out" "$desktop" "$phone"

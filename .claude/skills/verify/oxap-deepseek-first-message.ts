@@ -213,14 +213,14 @@ async function verify() {
     workspacePath: workspace,
     title: 'Synthetic DeepSeek first message',
     ...(go ? { harness } : {}),
-    config: { provider: providerId, model },
+    config: { provider: providerId, model, thinkingLevel: 'off' },
   });
   if (mode === 'routed' || mode === 'routed-with-key') {
     const createSdk = () => hub.request<{ sessionId: string }>('session.create', {
       workspacePath: workspace,
       title: 'Synthetic DeepSeek Claude Code override',
       harness: 'sdk',
-      config: { provider: 'deepseek', model },
+      config: { provider: 'deepseek', model, thinkingLevel: 'off' },
     });
     if (mode === 'routed') {
       await assert.rejects(createSdk(), /Claude Code needs DEEPSEEK_API_KEY/);

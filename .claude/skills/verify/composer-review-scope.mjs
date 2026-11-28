@@ -16,7 +16,7 @@ try {
   assert.equal((await pair.request.post(`${base}/pair`, { headers: { origin: base }, data: { code: made.code, name: 'Synthetic scope browser' } })).status(), 200);
   const storageState = await pair.storageState();
   await pair.close();
-  const session = rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Classic recording proof', config: { queryMode: 'manual' } });
+  const session = rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Classic recording proof', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } });
   assert(session.sessionId, JSON.stringify(session));
   for (const theme of ['light', 'dark']) for (const width of [390, 1280]) {
     const context = await browser.newContext({ storageState, viewport: { width, height: 900 }, hasTouch: width === 390, permissions: ['microphone'] });

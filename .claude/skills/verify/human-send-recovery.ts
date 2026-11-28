@@ -128,7 +128,7 @@ const parkedJobs = () => (daemon.app.db.getDatabase().prepare(
 
 const cases: Record<string, (marker: string) => Promise<Record<string, unknown>>> = {
   async healthy_chat_send_is_not_rebuilt(marker) {
-    const { sessionId } = await daemon.hub.request<{ sessionId: string }>('session.create', { title: 'Healthy Claude Code chat', workspacePath: join(run, 'home'), config: { model: 'haiku' } });
+    const { sessionId } = await daemon.hub.request<{ sessionId: string }>('session.create', { title: 'Healthy Claude Code chat', workspacePath: join(run, 'home'), config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' } });
     const first = await daemon.app.sessionManager.getSessionAsync(sessionId);
     await daemon.hub.request('message.send', { sessionId, content: marker });
     const resultCount = () => daemon.app.db.getSDKMessages(sessionId).messages

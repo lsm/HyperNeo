@@ -34,7 +34,7 @@ try {
   hub.registerTransport(transport);
   await transport.initialize();
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
-    workspacePath: join(run, 'workspace'), config: { queryMode: 'manual' },
+    workspacePath: join(run, 'workspace'), config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
   });
   const raw = app.db.getDatabase();
   new SessionEventSubscriptionRepository(raw).upsert({ sessionId, topic: 'github/synthetic/repo/pull_request/7.*' });

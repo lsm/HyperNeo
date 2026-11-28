@@ -39,7 +39,7 @@ try {
   const frozen: SessionToolSelection = { version: 1, choices: {} };
   raw.prepare("UPDATE global_settings SET settings=json_set(settings,'$.toolSelectionDefaults',json(?)) WHERE id=1").run(JSON.stringify(frozen));
   raw.prepare('UPDATE spaces SET config=?,stopped=1 WHERE id=?').run(JSON.stringify({ toolSelectionDefaults: frozen }), space.id);
-  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), config: { model: 'haiku', provider: 'anthropic', queryMode: 'manual', sdkToolsPreset: ['Read'] } });
+  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off', queryMode: 'manual', sdkToolsPreset: ['Read'] } });
   assert.equal(await app.db.casSessionRuntimeSettings(app.db.captureSessionRuntimeSettings(sessionId)!, { toolSelection: frozen }), 'won');
   const readDefault = (id?: string): SessionToolSelection => JSON.parse(String((id ? raw.prepare('SELECT config AS json FROM spaces WHERE id=?').get(id) : raw.prepare('SELECT settings AS json FROM global_settings WHERE id=1').get())!.json)).toolSelectionDefaults;
   const readChoice = (id: string, scoped = false) => readDefault(scoped ? space.id : undefined).choices[`skill:${id}`]?.selected;

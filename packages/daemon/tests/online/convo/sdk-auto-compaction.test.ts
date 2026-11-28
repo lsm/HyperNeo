@@ -322,6 +322,7 @@ test.each([
               workspacePath: join(run, 'workspace'),
               title: 'SDK compaction proof',
               config: {
+                thinkingLevel: 'off',
                 model: model,
                 provider: 'anthropic',
                 autoCompactPercent: native ? undefined : percent,

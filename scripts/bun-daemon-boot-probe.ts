@@ -158,7 +158,7 @@ try {
   }
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: join(run, 'workspace'),
-    config: { queryMode: 'manual' },
+    config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
   });
   const created = await hub.request<{ accepted: boolean; goal?: { id: string } }>(
     'operation.invoke',

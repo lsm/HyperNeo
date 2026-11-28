@@ -223,7 +223,7 @@ try {
     : await hub.request<{ sessionId: string }>('session.create', {
         workspacePath: join(run, 'workspace'),
         title: 'Synthetic fallback wait',
-        config: { provider: 'anthropic', model: 'haiku' },
+        config: { provider: 'anthropic', model: 'haiku', thinkingLevel: 'off' },
       });
   const read = async () =>
     (await hub.request<{ session: Session }>('session.get', { sessionId })).session;

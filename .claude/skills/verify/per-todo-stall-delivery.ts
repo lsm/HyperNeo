@@ -62,7 +62,7 @@ try {
   assert.notEqual(app.server.port, 8399);
   await transport.initialize();
   await hub.request('providers.create', { params: { providerId: 'anthropic', displayName: 'Synthetic only', kind: 'built_in', authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 }, credentials: { apiKey: 'synthetic-never-sent' } });
-  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic Neo stall reader', config: { model: 'haiku', provider: 'anthropic' } });
+  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic Neo stall reader', config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' } });
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
   const hour = 3_600_000, now = Date.now(), age = 2 * hour;

@@ -14,6 +14,7 @@ describe('Draft RPC Handlers', () => {
 
   async function createSession(workspacePath: string): Promise<string> {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
       workspacePath,
     })) as { sessionId: string };
     daemon.trackSession(sessionId);

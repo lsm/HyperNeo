@@ -25,7 +25,7 @@ async function until<T>(read: () => T | null | undefined, message: string): Prom
   }
   throw new Error(message);
 }
-const ownerSessionId = (await rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Returning goal owner' })).sessionId;
+const ownerSessionId = (await rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Returning goal owner', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } })).sessionId;
 assert(ownerSessionId);
 const cadence = { kind: 'every', everyMs: 60000 };
 const created = await rpc('goal.session.create', { ownerSessionId, title: 'Recover the guide wake', doneTest: 'Published', cadence, nudgeEvery: 7 });

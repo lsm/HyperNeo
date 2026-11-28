@@ -15,7 +15,7 @@ async function rpc(name: string, input: unknown) {
   return response.reply;
 }
 const root = (await rpc('neo.open', {})).sessionId;
-const worker = (await rpc('rpc:session.create', { workspacePath: run, title: 'Other goal owner' })).sessionId;
+const worker = (await rpc('rpc:session.create', { workspacePath: run, title: 'Other goal owner', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } })).sessionId;
 async function create(ownerSessionId: string, title: string, measured = false) {
   const result = await rpc('goal.session.create', { ownerSessionId, title,
     type: measured ? 'measurable' : 'one_shot', description: 'Synthetic goal definition',

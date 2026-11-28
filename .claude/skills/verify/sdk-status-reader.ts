@@ -45,7 +45,7 @@ globalThis.Worker = function(url: string | URL, options?: WorkerOptions) {
 } as unknown as typeof Worker;
 const unsubscribe = subscribeToStructuredLogs((event) => { if (event.module === 'hyperneo:daemon:sqlite.worker' || event.metadata?.workerKind === 'sdk-status') workerMetrics.push(event.metadata); });
 try {
-  const session = await rpc('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic status read', config: { queryMode: 'manual' } }) as { sessionId: string };
+  const session = await rpc('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic status read', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } }) as { sessionId: string };
   const sessionId = session.sessionId;
   const params = { sessionId, status: 'consumed', limit: 20 };
   const coldAt = performance.now();
@@ -61,7 +61,7 @@ try {
     await wait(0);
   }
   await app.db.saveSDKMessage(sessionId, { type: 'user', uuid: 'complete-tool', parent_tool_use_id: null, isReplay: true, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'synthetic-tool', content: 'tool-result-kept-forever\n'.repeat(50_000) }] } } as SDKMessage);
-  const largeSession = await rpc('session.create', { workspacePath: join(run, 'workspace'), title: 'Complete large text', config: { queryMode: 'manual' } }) as { sessionId: string };
+  const largeSession = await rpc('session.create', { workspacePath: join(run, 'workspace'), title: 'Complete large text', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } }) as { sessionId: string };
   const largeText = 'large-text-kept-forever\n'.repeat(500_000);
   await app.db.saveUserMessage(largeSession.sessionId, { type: 'user', uuid: 'complete-large-text', parent_tool_use_id: null, message: { role: 'user', content: largeText } } as SDKMessage, 'consumed');
   const raw = app.db.getDatabase();

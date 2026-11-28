@@ -64,7 +64,7 @@ try {
   for (const name of ['server-on-wrapper-off', 'wrapper-on', 'session-veto', 'session-server-off']) {
     if (name === 'wrapper-on') ({ skill } = await hub.request<{ skill: AppSkill }>('skill.setEnabled', { id: skill.id, enabled: true }));
     const disabledSkills = name === 'session-veto' ? [skill.id] : [];
-    const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: name, config: { model: 'haiku', provider: 'anthropic', tools: { disabledSkills } } });
+    const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: name, config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off', tools: { disabledSkills } } });
     const overrides: McpEnablementOverride[] = name === 'session-server-off' ? [{ scopeType: 'session', scopeId: sessionId, serverId: server.id, enabled: false }] : [];
     for (const override of overrides) await hub.request('mcp.enablement.setOverride', override);
     const input = { session: { id: sessionId }, skills: [skill], registry: [server], overrides, disabledSkillIds: disabledSkills };
