@@ -13,6 +13,11 @@ moved; waiting on X" (`goals/session-cycle.md`, `neo/system/goal-cycle.md`).
 So a goal can wake every hour, recheck one blocker, and never start a next
 step that waits on nothing. Nothing tells Neo either.
 
+Goals are also tangled with Neo. `SessionGoalSchedules` reads Neo's ask and
+todo repository, Neo's packs, Neo's human cards and Neo's proposal rules
+(its imports), and a goal's work is whatever todos sit on its Neo asks.
+Nothing else can use goals without being Neo.
+
 The older Space goals had the missing pieces. Each check-in created a task,
 the goal kept an active-task pointer, and a finished task left an outcome
 notification that the owner had to resolve. They also showed what to avoid.
@@ -20,166 +25,205 @@ A task waiting for human approval still counted as active, so later
 check-ins were skipped and only logged. Pending outcomes waited for an owner
 agent, and nothing escalated when no one resolved them.
 
-The fix is a state machine. Every active goal and every goal item is always
-in one named state, each state names the event that leaves it, and the
-daemon, not the model, applies the transitions. There is no catch-all: no
-idle sweep, no "N runs without effect" counter, no reminder ladder. A case
-the tables do not name is a bug in the tables.
+## Goals is its own system
 
-## Item states
+Goals is a subsystem in `lib/goals/`, like `scheduler/` and `tasks/`. It owns
+goals, their work items, their states, their wakes and their reviews, and
+knows nothing about Neo. Everyone uses it through the same operations:
 
-A goal's work is the todos on its asks (`neo_todos.ask_id` →
-`neo_asks.goal_id`), found as `goal.facts` finds them today. A chain of todos
-linked by `after` is one item; its state is the state of its first unfinished
-step. Each item is in exactly one state, a pure function of its todo
-(`goalWorkState(todo)`):
+- Neo creates goals, owns some, and does their work.
+- A goal session owns its goal and runs its wakes.
+- The human reads and edits goals in the Goals UI on web and phone: next
+  steps, items, approval, pause and stop.
 
-| Item state | Todo | Left by |
+What a caller may do is the operation's policy, not a separate path per
+caller. Neo is a client of goals and a provider of work for them; goals
+never call into Neo. The dependency runs one way, as the scheduler's does:
+subsystems register with it, it does not import them (`neo-company.md`,
+Placement).
+
+The fix to the stall is a state machine inside goals. Every active goal and
+every item is always in one named state, each state names the event that
+leaves it, and the daemon, not the model, applies the transitions. There is
+no catch-all: no idle sweep, no "N runs without effect" counter, no reminder
+ladder. A case the tables do not name is a bug in the tables.
+
+## Items
+
+A goal's work is its own records:
+
+```sql
+goal_items(id, goal_id, title, state, outcome, detail, provider, work_ref,
+           revision, created_at, settled_at, reviewed_at)
+```
+
+An item is one step of the goal. `provider` names who does it and
+`work_ref` is that provider's own reference (for Neo, a todo id). An item
+with no provider is done by hand: the human or the owner reports it. Goals
+stores no Neo fields; `detail` is the one line the provider reports for the
+UI and the wake.
+
+| Item state | Meaning | Left by |
 | --- | --- | --- |
-| `running` | `doing`, or `todo` (queued for the runner) | the todo leaving that state |
-| `waiting_daemon` | `blocked` on `check` | the runner's check pass or failure |
-| | `blocked` on `stalled` | worker activity or the runner's rescue |
-| | `blocked` on `held` with `until` | the condition met (`work-waits.md`) |
-| | `blocked` on `held` with `reviewAt` | that time reached |
-| `waiting_human` | `blocked` on `question` or `needs-human`, or `held` with `decision` | the human's answer |
-| `needs_neo` | `blocked` on `worker` or `environment` | Neo continuing, redispatching, holding or removing it |
-| `settled` | `done`, `removed`, or `blocked` on `failure` (outcome `failed`) | `neo.todo.continue`, or a check edit that reopens it |
+| `running` | being done, or queued to be done | the provider's report |
+| `waiting` | waits on something the daemon will see happen | the provider's report |
+| `waiting_human` | waits on the human's answer | the provider's report |
+| `needs_attention` | the provider cannot go on without its operator | the provider's report after the operator acts |
+| `settled` | finished, with outcome `done`, `failed` or `removed` | a reopen (`goal.item.reopen`) |
 
-Every hold has a release condition or a review time (`work-waits.md`), so
-`held` always lands in one of the rows above.
-
-Every transition is a write through the repository's private `writeTodo`,
-the one write every path goes through (`updateTodo`, `commitState` and
-`recompute` used by the runner's sweep and by `neo.todo.remove`, claims,
-question effects and card rewrites). `writeTodo` compares the item state
-before and after with the same pure function. When it changes, it enqueues
-a `goal-item-changed` job `{todoId, revision}` on the shared job queue in the
-same transaction, so the write and the job commit or roll back together.
-`revision` is a new integer column on `neo_todos`, incremented by every
-`writeTodo`; it identifies the occurrence. When the write settles a todo it
-also stamps `finished_at`, which today is missing for `neo.todo.remove` and
-failure settles.
-
-The handler does nothing for a todo with no goal, or whose `revision` has
-moved on (a later job covers the later change). Otherwise it recomputes the
-goal state and delivers the wake that state calls for under the existing
-submission receipt (`JobQueueRepository.commitSubmissionReceipt`), keyed
-`goal-item:<todoId>:<revision>`. The receipt and the queued wake commit in
-one transaction, so a retried job sends nothing. Several repository
-instances share one database, so a job, not an in-memory listener, is what
-reaches the goal whichever instance wrote.
+A provider reports with `goal.item.report {itemId, revision, state,
+outcome?, detail}`. `revision` is the provider's own counter for that work;
+a report at or below the stored revision is ignored, so repeats and late
+reports cannot move an item backwards. Each accepted report that changes
+the state enqueues a `goal-item-changed` job `{itemId, revision}` in the
+same transaction, so the change and its job commit or roll back together.
+Settling stamps `settled_at`; reopening clears it and `reviewed_at`.
 
 ## Goal states
 
 These apply to goals with status `active`; a paused, completed or archived
 goal is not woken and starts nothing. A goal's state is a pure function of
-the goal and its items (`goalState(facts)`), recomputed whenever a fact it
-reads changes: an item transition, `goal.session.update`, a card answer, or
-an ask settling. The first matching row wins.
+the goal and its items (`goalState(facts)`), recomputed on every item
+change, goal update or answer. The first matching row wins.
 
 | Goal state | When | What happens | Left by |
 | --- | --- | --- | --- |
-| `awaiting_mandate` | no open accepted ask, and one ask waits on its proposal card | nothing is woken; the card is the human's | the human's answer |
-| `no_mandate` | no open accepted ask, and no proposal waits | the goal is paused; one card asks the human to approve a new ask or stop the goal | the human's answer |
-| `needs_owner` | an item is `settled` and unreviewed, or `needs_neo` | the owner is woken with its settled items; Neo is woken with the `needs_neo` items | each listed item acted on (below) |
-| `needs_direction` | no next steps, no unsettled item | one card asks the human for direction or to stop the goal | the human's answer, or `goal.session.update` setting next steps |
-| `owner_stalled` | the owner's session went idle after a `can_start` wake and the goal is still `can_start` | Neo is woken for a session-owned goal; for a Neo-owned goal, one card shows the human the next steps | an item becoming `running`, or the human's answer |
-| `can_start` | next steps, no `running` item, fewer than three unsettled items | the owner is woken to start one | an item becoming `running`, or the owner going idle without one (`owner_stalled`) |
-| `running` | at least one `running` item | no work wake; the item's own transitions bring reports | no item `running` |
-| `busy` | next steps, no `running` item, three unsettled items all waiting | no work wake | any item transition |
+| `unapproved` | no recorded approval of its mandate | nothing is woken; the human approves in the UI or through Neo | an approval |
+| `needs_review` | an item is `settled` and not reviewed | the owner is woken with those items | `goal.item.review` on each |
+| `needs_attention` | an item is `needs_attention` | that item's provider is told (`onAttention`) | the provider's next report |
+| `needs_direction` | no next steps and no unsettled item | the goal shows as needing the human | the human's answer, or next steps set |
+| `owner_stalled` | the owner's session went idle after a `can_start` wake and the goal is still `can_start` | the goal shows as needing the human, with its next steps | an item becoming `running`, or the human's answer |
+| `can_start` | next steps, no `running` item, fewer than three unsettled items | the owner is woken to start one | an item becoming `running`, or the owner going idle without one |
+| `running` | at least one `running` item | no work wake; the item's own changes bring reports | no item `running` |
+| `busy` | next steps, no `running` item, three unsettled items all waiting | no work wake | any item change |
 
-An accepted ask is one opened from the human's own message, or whose
-proposal was answered yes. An ask the daemon opened for a review card
-(`reviewAsk`, no origin message, no proposal) is not one. The cards in
-`no_mandate` and `needs_direction` go through the existing review card path
-(`SessionGoalSchedules.reviewAsk` and `openHumanCard`), one per entry into
-the state.
+"Shows as needing the human" means goals sets the state and emits a
+`goal-needs-human` job `{goalId, state, revision}` in the same transaction.
+The Goals UI shows every goal in those states. A subscriber may relay it:
+Neo's handler opens one card for it on the goal's ask, because only Neo
+writes cards, and records the human's answer back with `goal.session.update`
+or `goal.approve`. Goals do not open cards themselves.
 
-## Owner wakes
+A `needs_review` goal still in that state 24 hours after entering it emits
+`goal-needs-human` once, the same way. That is the state's own human step at
+a fixed time, not a retry; a later entry starts a new 24 hours.
 
-Work wakes are delivered only on entering `can_start` or `needs_owner`, from
-the transition jobs above, and on goal creation or `goal.session.update`
-when the new state is one of those. The hourly work schedule is removed. The
-daily review schedule stays as it is: a review is a different job from work.
+## Wakes and the owner's operations
 
-A `can_start` wake must end with an item `running`. The daemon sees the
-end: the owner's session returns to idle (`processing-state-manager.ts`).
-If the goal is still `can_start` then, it enters `owner_stalled`, once per
-wake. The owner starts an item with `goal.work.start`:
+Work wakes are delivered only on entering `can_start` or `needs_review`:
+from the `goal-item-changed` job, from goal creation, or from a goal update
+whose new state is one of those. The handler skips a job whose revision has
+moved on, and delivers the wake under the existing submission receipt
+(`JobQueueRepository.commitSubmissionReceipt`) keyed
+`goal-wake:<goalId>:<itemId>:<revision>`, so a retried job sends nothing.
+The hourly work schedule is removed. The daily review schedule stays; a
+review is a different job from work.
+
+A `can_start` wake must end with an item `running`. The daemon sees the end:
+the owner's session returns to idle (`processing-state-manager.ts`). If the
+goal is still `can_start` then, it enters `owner_stalled`, once per wake.
+
+The owner, or the human, starts an item:
 
 ```
-goal.work.start {goalId, title, instruction, check, target?, hold?}
+goal.work.start {goalId, title, instruction, check?, provider?, hold?}
 ```
 
-It adds a todo to the goal's newest open accepted ask with `after: []`,
-through the existing `neo.todo.add` path, so its checks run unchanged.
-`check` is required, as in `neo.todo.add`; adding to an accepted ask needs
-no new human yes (`requireAcceptedAsk`). `target` defaults to the owner.
-`hold` takes the release conditions of `neo.todo.hold` (`until`, `reviewAt`
-or `decision`), applied by the daemon, so a session-owned goal, which cannot
-call the Neo-only `neo.todo.hold`, can still start a step that waits. It
-enters `waiting_daemon` or `waiting_human`, instead of becoming a sentence
-in the journal.
+It creates the item and, with a provider, hands it over (`provider.start`).
+`provider` defaults to the goal's default provider, set at creation; Neo
+creates goals with itself as provider. Without one, the item is manual and
+starts `running`. `hold` asks the provider to start it held, with a release
+condition (`until`, `reviewAt` or `decision`), so a step that cannot advance
+yet becomes a `waiting` or `waiting_human` item instead of a sentence in the
+journal.
 
-Starting is refused, with the state as the reason, when the goal is not in
-`can_start` or `needs_owner`: `goal_no_ask`, `goal_running` (start without
-`hold` while an item runs) or `goal_busy` (three unsettled items). Any
-`goal.journal.append` that is not a review is refused with `goal_idle: start
-a next step with goal.work.start` while the goal is in `can_start`. A review
-is an append whose `runId` is one the daemon delivered in a review wake for
-this goal (`goal-review:<schedule>:<nextRunAt>:<cursor>`); the daemon records
-each when it delivers the wake and accepts each once.
+Starting is refused with the state as the reason: `goal_unapproved`,
+`goal_running` (no `hold` while an item runs) or `goal_busy` (three
+unsettled items). Waiting items do not count against `goal_running`, so the
+goal starts its next independent step while the human has not answered. An
+item can go back to `running` from a wait (a released hold, an answer, a
+rescue), so two items can run after a wait ends; the cap of three bounds
+that. `goal.item.reopen` on a settled item passes through the same check.
 
-A `needs_owner` wake lists each item and what ends it:
+Any `goal.journal.append` that is not a review is refused with `goal_idle:
+start a next step with goal.work.start` while the goal is in `can_start`. A
+review is an append whose `runId` is one the daemon delivered in a review
+wake for this goal (`goal-review:<schedule>:<nextRunAt>:<cursor>`); the
+daemon records each when it delivers the wake and accepts each once.
 
-- `settled`, to the goal's owner: `goal.work.review {goalId, workId,
-  summary?, nextSteps?}` writes its `goal_work_reviews(work_id PRIMARY KEY,
-  reviewed_at)` row. An item is unreviewed when it has no row and its own
-  ask is open; items on a closed ask are decided by the close. When an
-  item's outcome changes, its row is deleted.
-- `needs_neo`, to Neo whoever owns the goal, because `neo.todo.continue`,
-  `neo.todo.remove` and `neo.todo.hold` are Neo-only: continue,
-  `neo.todo.redispatch`, hold with a release condition, or remove.
+`goal.item.review {goalId, itemId, summary?, nextSteps?}` stamps
+`reviewed_at`. A manual item is reported with `goal.item.report` by its
+owner or the human.
 
-Each of those writes is an item transition, so it recomputes the goal
-state. 24 hours after a goal enters `needs_owner`, if it is still there, one
-card on the goal's ask shows the human the items, through the same review
-card path. That card is the state's own human step at a fixed time, not a
-retry; a later entry into the state starts a new 24 hours.
+## Neo as a provider
 
-## Starting and reopening work
+Neo registers with goals as a provider, the way subsystems register sources
+with the scheduler:
 
-While an item is `running`, `goal.work.start` without `hold` is refused.
-Waiting items do not count, so the goal starts its next independent step
-while the human has not answered. An open item keeps every path back to
-`running` it has today (a continue to its worker, a released hold, a rescue,
-an answered question, an edit of its `after`), so two items can run after a
-wait ends. The cap of three unsettled items bounds that.
+```ts
+interface GoalWorkProvider {
+  id: string;
+  start(item: GoalItemStart): { workRef: string } | { reason: string };
+  onAttention(item: GoalItemRef): void;
+}
+```
 
-Both checks are one pure function in Neo core, run in the todo admission
-gate for every ask with a `goal_id`, on every path that adds an item or
-reopens a settled one: `neo.todo.add`, `neo.todo.continue` on a settled
-todo, and `neo.todo.edit` when a new check reopens a `done` todo
-(`neo-todo-mutation-planning.ts`). The gate sits in the shared planning step
-that moves a settled todo back to open. A todo added with `after` on an open
-item of the same goal joins that item's chain and is not checked.
+`start` adds a todo for the item to the goal's ask through the existing
+`neo.todo.add` path, so its checks run unchanged: `check` is required for a
+Neo item, and adding to the ask the human accepted needs no new yes
+(`requireAcceptedAsk`). Neo keeps its own link from ask to goal
+(`neo_asks.goal_id`); goals does not see asks.
 
-## What Neo is told
+Neo reports each todo change. Its private `writeTodo`, the one write every
+path goes through (`updateTodo`, `commitState` and `recompute` used by the
+runner's sweep and by `neo.todo.remove`, claims, question effects and card
+rewrites), compares the item state before and after with a pure
+`neoItemState(todo)`. When it changes, it enqueues a `todo-goal-report` job
+`{todoId, revision}` in the write's transaction; `revision` is a new counter
+on `neo_todos`, bumped by every write. The job calls `goal.item.report` with
+that revision. A chain of todos linked by `after` is one item; its state is
+its first unfinished step's.
 
-Neo learns about goal work only from these transitions: `needs_neo` items,
-reviews from goals it owns, and a session-owned goal's
-`session.clone.return` when a step needs the human, a new account, a channel
-or money, as today. No Neo-wide "nothing is running" wake is needed. Every
-active goal is in a state whose exit is named above, and todos outside goals
-keep their own exits (held todos release on their condition or review time,
+| Item state | Neo todo |
+| --- | --- |
+| `running` | `doing`, or `todo` queued for the runner |
+| `waiting` | `blocked` on `check`, `stalled`, or `held` with `until` or `reviewAt` |
+| `waiting_human` | `blocked` on `question` or `needs-human`, or `held` with `decision` |
+| `needs_attention` | `blocked` on `worker` or `environment` |
+| `settled` | `done`, `removed` (outcome `removed`), or `blocked` on `failure` (outcome `failed`) |
+
+Every hold has a release condition or a review time (`work-waits.md`), so
+every todo lands in one row. `detail` is today's `Todo …` line with the
+pack's status line (`NeoPack.todos.statusLine`), so `goal.facts` keeps
+showing it. `onAttention` wakes Neo with the item, because continuing,
+redispatching and removing todos are Neo's operations (`neo.todo.continue`,
+`neo.todo.remove`, `neo.todo.redispatch`). Reopening a settled Neo todo
+(`neo.todo.continue`, or `neo.todo.edit` with a new check on a `done` todo)
+calls `goal.item.reopen` first, in the shared planning step that moves a
+settled todo back to open, so it passes the same cap.
+
+No Neo-wide "nothing is running" wake is needed: every active goal is in a
+state whose exit is named above, and Neo's todos outside goals keep their
+own exits (held todos release on their condition or review time,
 `work-waits.md`).
+
+## Approval
+
+A goal starts `unapproved` unless its creator passes an approval the human
+gave. `goal.approve {goalId, by, evidence}` records it. In the UI the human
+approves directly. Neo passes the human's yes on the goal's proposal, as it
+creates goals today from an accepted ask (`goal.session.create {askId}`):
+Neo checks the ask, then calls goals with the approval. Goals stores who
+approved and when, not the ask. Existing goals with an accepted linked ask
+are migrated as approved.
 
 ## Workers whose identity was never recorded
 
-A Claude Desktop session whose `work_started_sessions` row predates identity
-recording has no provider, model or effort, so every todo send to it is
-refused as a mismatch (`recordedIdentity`, `work-operations.ts`). Each case
-has one answer:
+Separate from goals, but part of the same overnight stall. A Claude Desktop
+session whose `work_started_sessions` row predates identity recording has no
+provider, model or effort, so every todo send to it is refused as a
+mismatch (`recordedIdentity`, `work-operations.ts`). Each case has one
+answer:
 
 | Started record | Transcript | Result |
 | --- | --- | --- |
@@ -197,55 +241,43 @@ Each business path is one superpipe pipeline (ADR 0004). Each decision is a
 pure function over facts read before it: no database, clock or send inside.
 Effects sit at the pipeline's edges.
 
-- `lib/goals/goal-work.ts` (goals subsystem): the `GoalWorkPort` type and the
-  pure `goalState`, `decideWorkStart` and `decideJournalAppend`. Nothing
-  here imports `lib/neo` or storage.
-- `lib/goals/session-goal-operations.ts`: `goal.work.start` and
-  `goal.work.review` as pipelines, and the journal refusal as a step in
-  `goal.journal.append`.
-- `lib/neo/goal-work-port.ts` (Neo core): the port's implementation, with
-  the pure `goalWorkState(todo)`. Core knows asks and todos; it never
-  branches on a pack id.
-- `storage/repositories/neo-ask-todo-repository.ts`: `writeTodo` runs the
-  state comparison, bumps `revision`, stamps `finished_at` and enqueues the
-  job. The handler lives in `lib/job-handlers/` and calls into `lib/goals`.
+- `lib/goals/`: `goal_items` storage, the pure `goalState`,
+  `decideWorkStart` and `decideJournalAppend`, the operations
+  (`goal.work.start`, `goal.item.report`, `goal.item.reopen`,
+  `goal.item.review`, `goal.approve`) as pipelines, the journal refusal as a
+  step in `goal.journal.append`, the `GoalWorkProvider` contract, and the
+  wake handlers. It imports nothing from `lib/neo` or Neo storage.
+- `lib/neo/goal-provider.ts` (Neo core): the provider, the pure
+  `neoItemState(todo)`, the report job and the `goal-needs-human` card
+  handler. Core knows asks and todos; it never branches on a pack id.
+- `storage/repositories/neo-ask-todo-repository.ts`: `writeTodo` bumps
+  `revision` and enqueues the report job.
 - `lib/drivers/work-operations.ts`: `recordedIdentity` per its table.
-- Packs: nothing new. A step's `check` is a pack check, validated by the
-  existing pack hooks; pack status lines reach `lines` through them.
-- Wiring: the port is built in `rpc-handlers/family-operations/goals.ts`
-  from the `NeoAskTodoRepository` Neo's service already uses.
+- Packs: nothing new. A Neo item's `check` is a pack check, validated by
+  the existing pack hooks.
+- Policies: the goal operations accept the human's devices as callers, so
+  the Goals UI uses the same operations as Neo and goal sessions.
+- `neo_goals` keeps its name; renaming the table is not part of this.
 
-The port:
-
-```ts
-interface GoalWorkPort {
-  start(goal: SessionGoal, step: GoalStep): { workId: string } | { reason: string };
-  items(goalId: string): GoalItem[]; // id, item state, outcome, revision
-  lines(goalId: string): string[]; // goal.facts' Ask, Todo, Pack and Answer lines
-  askProblem(askId: string, owner: string): string | null;
-  linkAsk(askId: string, goalId: string, owner: string): boolean;
-  openReviewCard(goal: SessionGoal, card: GoalCard): string;
-  reviewCard(questionId: string): GoalCardState | null;
-  inFlight(goalId: string): string[];
-  inTransaction<T>(work: () => T): T;
-}
-```
-
-`lines` renders today's `goal.facts` lines in Neo core, so facts output does
-not change. `askProblem` replaces `goalAskProblem` at all three calls in
-`goal.session.create`: before any goal row exists, inside `linkAsk` in the
-write transaction, and in the catch path after a failed write, with the same
-rejection text. `openReviewCard` and `reviewCard` replace `reviewAsk`,
-`openHumanCard`, `choiceCard`, `getQuestion` and `isHumanWorkDecision`.
+Today `SessionGoalSchedules` reads Neo for linking asks, review cards,
+transactions, review context and answered-question lines. Each moves to the
+side that owns it. Ask linking and its three checks in `goal.session.create`
+(before any goal row exists, in the write transaction, and in the catch
+path, with the same rejection text) stay in Neo, which then calls goals with
+the approval. Review cards become `goal-needs-human` jobs that Neo's handler
+turns into cards. Review context and answered questions come from the
+goal's own items and journal.
 
 ## Prompts
 
 - `goals/session-cycle.md` and `neo/system/goal-cycle.md` drop "When nothing
   can advance, record 'nothing moved; waiting on X'". The wake names the
   goal state and its items; the prompt says to end a `can_start` wake with
-  `goal.work.start`, and a `needs_owner` wake by acting on each listed item.
+  `goal.work.start`, and a `needs_review` wake with `goal.item.review` on
+  each item.
 - `goal-cycle.md` keeps "every new ask is a proposal", and adds that a step
-  inside an accepted ask is started with `goal.work.start` without a new yes.
+  inside an approved goal is started with `goal.work.start` without a new
+  yes.
 
 ## Not in this design
 
@@ -254,28 +286,29 @@ with the laptop, were also seen overnight. They are separate changes.
 
 ## Slices
 
-1. The port with `lines` and `items` and its Neo implementation;
-   `goal.facts` reads through it. Facts stay the same.
-2. Item and goal states, `goal.work.start`, the start and reopen gate, the
-   journal refusal, and the prompt lines.
-3. `revision`, the `goal-item-changed` job and the wakes; `goal.work.review`;
-   the `no_mandate`, `needs_direction`, `owner_stalled` and 24-hour cards;
-   the hourly work
-   schedule removed. Its migration sets a missing `finished_at` from
-   `updated_at` and writes a review row for every already settled todo, so
-   old work opens no cards on deploy.
-4. The rest of `SessionGoalSchedules`' Neo use behind the port (`askProblem`,
-   `linkAsk`, `openReviewCard`, `reviewCard`, `inFlight`, `inTransaction`).
+1. `goal_items`, `goal.item.report`, `goal.approve`, the provider contract,
+   and Neo as provider reporting todo changes. The approval migration.
+2. Goal states, `goal.work.start`, `goal.item.reopen`, the cap, the journal
+   refusal, and the prompt lines.
+3. Wakes on state entry, `owner_stalled`, `goal.item.review`,
+   `goal-needs-human` and Neo's card handler; the hourly work schedule
+   removed. Its migration creates items for open todos on goal asks and
+   marks every already settled one reviewed, so old work opens no cards on
+   deploy.
+4. `SessionGoalSchedules` stops reading Neo; each piece moves as listed
+   under Placement. The Goals UI shows states and items and can edit them.
 5. `recordedIdentity` per its table.
 
 ## Done when
 
-- Every active goal is in one state from the table, and `goal.facts` shows it.
+- `lib/goals` imports nothing from Neo, and the Goals UI uses the same
+  operations as Neo.
+- Every active goal is in one state from the table, and the UI shows it.
 - A goal in `can_start` has a running item by the end of its wake; a journal
   "nothing moved" there is refused.
 - While one item waits on the human, the goal starts its next independent
   step.
-- An item changing state wakes the owner or Neo within one minute, once per
-  change.
+- An item changing state wakes whoever its new goal state names within one
+  minute, once per change.
 - A pre-identity Claude Desktop session with model and effort in its
   transcript receives matching todo work.
