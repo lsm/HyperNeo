@@ -1,0 +1,54 @@
+# Antigravity Desktop control probe, Antigravity 2.35.2 on macOS, November 2026.
+# Conversation ids, ports, timestamps, the token and account fields are not recorded.
+# A and B are two disposable conversations created for the probe.
+# Step lists show [type, status, first characters of the text]; "+n s" is time since the previous line.
+
+## Endpoint
+advertisements 1, mode 600, keys pid,httpsPort,httpPort,lsVersion,csrfToken, lsVersion 2.35.2
+no token     -> 401 {"code":"unauthenticated","message":"unauthenticated: missing CSRF token"}
+wrong token  -> 401 {"code":"unauthenticated","message":"unauthenticated: invalid CSRF token"}
+catalog (repo reader, app running) lists A and B
+GetCascadeTrajectorySteps {cascadeId, stepOffset: 2} returns the steps from index 2
+
+## Run state (GetAllCascadeTrajectories, per conversation)
+keys summary, stepCount, lastModifiedTime, trajectoryId, status, createdTime, lastUserInputTime,
+     lastUserInputStepIndex, annotations, trajectoryMetadata, trajectoryType, latestExecutorTerminationReason
+idle conversation: status CASCADE_RUN_STATUS_IDLE
+
+## Send and correlation (A)
+before            IDLE steps=9 lastUserInputStepIndex=7
+send SendUserCascadeMessage {cascadeId, items:[{text}], clientMessageId:<uuid>} -> 200 {}
+immediately       RUNNING steps=9 lastUserInputStepIndex=7
++0.3 s            RUNNING steps=10 lastUserInputStepIndex=9
++1.5 s            RUNNING steps=11
++0.3 s            IDLE steps=11
+new USER_INPUT keys type,status,metadata,userInput; userInput keys items,userResponse,activeUserState,clientMessageId
+userInput.clientMessageId equals the sent clientMessageId: true
+
+## Send while running, then stop (A)
+send "Write a 600 word essay about lighthouses." -> 200 {}
+running           RUNNING [PLANNER_RESPONSE DONE] [USER_INPUT DONE] [PLANNER_RESPONSE GENERATING]
+send "second message while running" -> 200 {}
++0.3 s            RUNNING, no new step
+cancel CancelCascadeInvocation {cascadeId} -> 200 {}
+next read         IDLE [USER_INPUT DONE "Write a 600 word essay"] [PLANNER_RESPONSE CANCELED]
+cancel again while idle -> 200 {}, nothing changes
++20 s             IDLE, last steps unchanged: the message sent while running had not appeared
+later, after the next accepted send, it appeared as [USER_INPUT DONE "second message while running"]
+                  just before that send's step: it was held, not dropped
+
+## Earlier stop run (A)
+send "Count slowly from 1 to 200, one number per line." -> 200 {}
++3 s              [USER_INPUT DONE "Count slowly from 1 to 200"] [PLANNER_RESPONSE GENERATING "1 2 ... 30"]
+cancel -> 200 {}
++3 s              [PLANNER_RESPONSE CANCELED "1 2 ... 30"]
+
+## Server retry holds a message back (B, a lower-capacity model)
+turn 1            [USER_INPUT DONE "Reply with the single word READY."]
+                  [ERROR_MESSAGE DONE "API error (attempt 1): transport error (Unavailable, HTTP 503 No capacity ...)"]
+send "Now reply with the single word SECOND." -> 200 {}
++12 s             still only the 2 steps above
++1 min            [USER_INPUT DONE "Reply with ... READY."] [ERROR_MESSAGE DONE ...] [PLANNER_RESPONSE DONE "READY"]
+                  [USER_INPUT DONE "Now reply ... SECOND."] [PLANNER_RESPONSE DONE "SECOND"]
+the held-back USER_INPUT's createdAt is earlier than the READY reply listed before it
+the run status during this retry was not captured
