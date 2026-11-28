@@ -41,8 +41,9 @@ interface GoalWorkPort {
 
 The Neo todo system implements it:
 
-- `start` adds a todo to the goal's own ask (`neo_asks.goal_id`). That ask
-  was accepted when the goal was created. Adding a todo to an accepted ask
+- `start` adds a todo to the goal's newest open ask (`neo_asks.goal_id`; a
+  goal can have several, `listGoalAsks`). That ask was accepted when it was
+  opened. Adding a todo to an accepted ask
   needs no new human yes (`requireAcceptedAsk` in `todo-add-operation.ts`), so
   goal work stays inside the mandate the human approved. Work outside the
   mandate's "Do alone" still needs a new ask and the human's yes, as it does
@@ -66,7 +67,8 @@ Whether an item is settled, and its outcome, come from the todo through
 goal_work_reviews(work_id PRIMARY KEY, reviewed_at)
 ```
 
-A settled item with no review row is unreviewed. The goal is found through
+A settled item is unreviewed when it has no review row and its own ask is
+still open. The goal is found through
 the todo (`work_id` → `neo_todos.ask_id` → `neo_asks.goal_id`), so the table
 does not store it. The settle time is the todo's `finished_at`. Today it is set for `done` and for todos removed when
 their ask closes, but not by `neo.todo.remove` or a failure settle. Both now
@@ -81,8 +83,8 @@ Neo creates goals (`goal.session.create {askId}` in Neo's root prompt). A goal
 without one keeps today's behaviour: `goal.work.start` is refused with
 `goal_no_ask`, and the journal refusal below does not apply. That includes a
 goal whose ask was settled: it can journal while it waits for the human's
-yes to a new ask. Todos removed because their ask closed are on a goal
-without an open ask, so they are never listed as unreviewed; closing the ask
+yes to a new ask. Items on an ask that has closed are never listed as
+unreviewed, even while the goal has another open ask; closing the ask
 already decided them. Giving
 those goals an ask is a separate change.
 
