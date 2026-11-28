@@ -27,7 +27,7 @@ log_has '\[SDK\] Downloading' || { echo 'FAIL: no first-start download (binary a
 for _ in $(seq 1 60); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.25; done
 
 rpc rpc:providers.create '{"params":{"providerId":"anthropic","displayName":"Anthropic (mock)","kind":"built_in","authType":"api_key","isEnabled":true,"isDefault":true,"sortOrder":0},"credentials":{"apiKey":"sk-devproxy-test-key"}}' > "$RUN/evidence/provider.json"
-SESSION=$(rpc rpc:session.create "{\"workspacePath\":\"$RUN/home\",\"worktreeMode\":\"direct\"}" | bun -e 'const r=JSON.parse(await Bun.stdin.text()).reply; console.log(r.sessionId)')
+SESSION=$(rpc rpc:session.create "{\"config\":{\"provider\":\"anthropic\",\"model\":\"sonnet\",\"thinkingLevel\":\"off\"},\"workspacePath\":\"$RUN/home\",\"worktreeMode\":\"direct\"}" | bun -e 'const r=JSON.parse(await Bun.stdin.text()).reply; console.log(r.sessionId)')
 rpc rpc:message.send "{\"sessionId\":\"$SESSION\",\"content\":\"hello during first download\"}" > "$RUN/evidence/send.json"
 sent_while_downloading=$(log_has '\[SDK\] Claude Code binary (ready|unavailable)' && echo no || echo yes)
 echo "session $SESSION sent while downloading: $sent_while_downloading"

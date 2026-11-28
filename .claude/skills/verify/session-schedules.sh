@@ -6,7 +6,7 @@ RUN=${2:?usage: session-schedules.sh <port> <run-dir>}
 cd "$(dirname "$0")/../../.."
 rpc() { VERIFY_PORT=$PORT bun .claude/skills/verify/rpc.ts "$@" | tr -d '\n' | sed 's/  */ /g'; echo; }
 jobs() { sqlite3 -readonly "$RUN/data/daemon.db" "SELECT status, run_at FROM job_queue WHERE queue = 'sessionSchedule.fire' AND status = 'pending'"; }
-B=$(VERIFY_PORT=$PORT bun .claude/skills/verify/rpc.ts rpc:session.create '{"workspacePath":"/tmp","title":"Worker B"}' | sed -n 's/.*"sessionId": "\([^"]*\)".*/\1/p' | head -1)
+B=$(VERIFY_PORT=$PORT bun .claude/skills/verify/rpc.ts rpc:session.create '{"config":{"provider":"anthropic","model":"sonnet","thinkingLevel":"off"},"workspacePath":"/tmp","title":"Worker B"}' | sed -n 's/.*"sessionId": "\([^"]*\)".*/\1/p' | head -1)
 TARGET=$(printf '{"adapter":"hyperneo","id":"%s"}' "$B")
 echo "--- too often"
 rpc schedule.session.create "{\"target\":$TARGET,\"cadence\":{\"kind\":\"every\",\"everyMs\":1000},\"note\":\"x\"}"
