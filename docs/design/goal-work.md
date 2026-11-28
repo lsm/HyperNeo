@@ -57,8 +57,8 @@ goal_events(goal_id, seq, at, kind, by, detail)  -- edits, answers, approvals
 - A round's `note` is what it saw, what it decided and why. `outcome` is
   `step`, `ask`, `wait`, `complete` or `none`.
 - A step is `open` or `settled`. While open, its sink reports `working`
-  (true or false) and a short `note` for the UI (`waiting for the PR to
-  merge`). When settled, it has an `outcome` (`done`, `failed`, `dropped`)
+  (true or false) and a short `note` for the UI (`waiting for the venue to
+  confirm`, `waiting for the review`). When settled, it has an `outcome` (`done`, `failed`, `dropped`)
   and a `handoff`: what was done, the evidence, what changed, what was
   learned, what to do next. It cannot settle without one.
 - `goal_events` records every goal edit, human answer and approval, in
@@ -173,6 +173,25 @@ Neo's handler opens one card for it, because only Neo writes cards, and
 writes the answer back with `goal.answer`, which records a goal event and so
 moves the goal to `think`.
 
+## Prompts
+
+Both prompts are generic: they never mention code, pull requests or any
+other domain. What a step involves comes only from the goal's own aim and
+the steps the rounds write.
+
+`goals/round.md`, the round session's prompt:
+
+> You are one round of a long-running goal. You did not run the earlier
+> rounds; everything they did is in the brief below. Read the aim, the
+> summary, the recent rounds and their handoffs, the open steps, and what
+> changed since the last round. Then decide the one move that brings the
+> goal closest to its aim at the least cost, given where things stand now.
+> End with exactly one action: hand off the next steps, ask the human,
+> wait for an open step, or complete the goal. Write your note (what you
+> saw, what you decided, why) and rewrite the summary so it still holds
+> everything older than the recent rounds. If an action is refused because
+> the goal changed, read the brief again and decide again.
+
 ## The step preamble
 
 Every step's instruction starts with: read `goal.step.brief {stepId}` first.
@@ -189,8 +208,8 @@ no longer fits, settle it `failed` with why. End with a handoff.
 - Neo-owned goals and long-lived goal sessions. Existing goals are migrated:
   the planner settings come from the old owner's model, and the sink is
   Neo's todo sink on the goal's existing ask.
-- "Nothing moved; waiting on X" in both prompts. `goals/round.md` replaces
-  the work parts of `session-cycle.md` and `goal-cycle.md`; Neo's
+- "Nothing moved; waiting on X" in both prompts. `goals/round.md` above
+  replaces the work parts of `session-cycle.md` and `goal-cycle.md`; Neo's
   mandate-change rules stay.
 - From #11939: the idle sweep, its reminder ladder and the count of three
   ineffective runs.
@@ -201,8 +220,22 @@ no longer fits, settle it `failed` with why. End with a handoff.
 
 ## Placement
 
-Each operation is one superpipe pipeline; each decision (the place, action
-admission, report admission) is a pure function over facts read first.
+Every operation and job is one exported superpipe pipeline named after it,
+so the system map lists each one with its stages. Every decision is a pure
+function over facts read in an earlier stage: no database, clock or send
+inside it. Writes and enqueues sit in the last stage, in one transaction.
+
+| Pipeline | Reads | Decides (pure) | Writes |
+| --- | --- | --- | --- |
+| `goal.session.create` | the request, the approval | `admitGoal` | goal, `goal_events`, place |
+| `goal.round.step` / `ask` / `wait` / `complete` | goal, round, open steps | `admitRoundAction` (revision, open-step cap, wait needs an open step) | round outcome, note, summary, steps and their submit jobs |
+| `goal.step.report` | step | `admitReport` (revision order, handoff on settle) | step |
+| `goal.answer`, `goal.session.update` | goal | `admitEdit` | goal, `goal_events` |
+| `goal.step.brief`, `goal.round.brief` | goal, rounds, steps, events | `buildBrief` | nothing |
+| `goal-place` (after every write above) | goal, rounds, steps, events | `placeOf` | place; a `goal-round-start` or `goal-needs-human` job on entry |
+| `goal-round-start` job | round | `roundSession` (planner settings, prompt, brief) | session started, round linked |
+| `goal-round-end` (round session idle) | round | `closeRound` | round closed, session stopped |
+| `goal-step-submit` job | step, sink | none | the sink's `submit`; a refusal settles the step |
 
 - `lib/goals/`: the records, the place function, the round runner, the
   operations, the `GoalSink` contract and the job handlers. It imports
