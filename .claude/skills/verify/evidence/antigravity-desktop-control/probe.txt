@@ -33,7 +33,7 @@ send "second message while running" -> 200 {}
 cancel CancelCascadeInvocation {cascadeId} -> 200 {}
 next read         IDLE [USER_INPUT DONE "Write a 600 word essay"] [PLANNER_RESPONSE CANCELED]
 cancel again while idle -> 200 {}, nothing changes
-+20 s             IDLE, last steps unchanged: the message sent while running was dropped
++20 s             IDLE, last steps unchanged: the message sent while running had not appeared
 
 ## Earlier stop run (A)
 send "Count slowly from 1 to 200, one number per line." -> 200 {}
@@ -49,3 +49,4 @@ send "Now reply with the single word SECOND." -> 200 {}
 +1 min            [USER_INPUT DONE "Reply with ... READY."] [ERROR_MESSAGE DONE ...] [PLANNER_RESPONSE DONE "READY"]
                   [USER_INPUT DONE "Now reply ... SECOND."] [PLANNER_RESPONSE DONE "SECOND"]
 the held-back USER_INPUT's createdAt is earlier than the READY reply listed before it
+the run status during this retry was not captured

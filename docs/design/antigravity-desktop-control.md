@@ -58,9 +58,14 @@ Each line is backed by the evidence file below.
 - A send into a `RUNNING` conversation also answers `200 {}` but adds no step.
   When the server later retried a failed turn, a message sent during that turn
   ran after the retry. When the running turn was cancelled instead, the message
-  was dropped. So `200 {}` means "accepted", never "delivered".
-- During a server retry the last step is an `ERROR_MESSAGE` while the turn is
-  not over, and a message sent then is held back.
+  had still not appeared 20 s later. So `200 {}` means "accepted", never
+  "delivered".
+- After a server-side failure the last step is an `ERROR_MESSAGE`, and the
+  server may retry the turn later; a message sent before the retry was held
+  back. The run status during a retry was not captured, so this design treats
+  it as unknown.
+- No barrier was found that proves an accepted message will never appear:
+  a dropped message and a late one look the same.
 - `CancelCascadeInvocation {cascadeId}` answers `200 {}` in any state. On a
   running turn, the `PLANNER_RESPONSE` becomes `CANCELED` and the status
   becomes `IDLE`. On an idle one it changes nothing.
@@ -92,47 +97,60 @@ admission and correlation slice closes both:
 
 1. **Admission.** Busy is decided by the conversation `status`, not the last
    step. Send is admitted only when the status is `IDLE` and the last step is
-   not a trailing `ERROR_MESSAGE` (a retry may still come). Anything else is
-   `busy` with `notSent`; the hint tells the caller to wait, or to stop the turn
-   first. This covers retries and concurrent sends from the app or another
-   caller: none of them is ever queued behind a running turn, so queue and
-   steer stay out of scope without hidden queueing.
-2. **Correlation.** `delivered: true` requires a step whose
+   not a trailing `ERROR_MESSAGE`, whatever the status, because a retry may
+   still come and its run status is unknown. Anything else is `busy` with
+   `notSent`; the hint says to wait or to continue in the app.
+2. **Serialization.** The control module holds one in-process lock per
+   conversation id across the admission read, the send and the confirmation
+   wait (and across stop). Two HyperNeo callers therefore never both see
+   `IDLE` and both send; the second one sees the first one's turn and is
+   `busy`.
+3. **Correlation.** `delivered: true` requires a step whose
    `userInput.clientMessageId` equals the receipt's `inputId`. Text and step
    counts are not evidence.
+
+The app's own user is outside that lock. If they start a turn between the
+admission read and the send, the app may hold the message or drop it, exactly
+as for any send into a running turn. The contract does not hide this: such a
+send is not confirmed in time and ends `unconfirmed`, and only the echoed id
+can later turn it into a delivery.
 
 Outcomes:
 
 | Where it stops | Result | Safe to resend? |
 | --- | --- | --- |
-| Before the request leaves (`not_found`, no live app, `busy`, connection refused) | rejection with `notSent: true` | yes |
-| The app answers `4xx` | rejection, no `notSent` | after `status` |
-| The request left but the reply is lost, times out, is `5xx` or malformed | `delivered: false, unconfirmed: true` with the receipt | after `status` |
-| `200 {}` but no step with the id yet | `delivered: false, unconfirmed: true` with the receipt | after `status` |
+| Before the request leaves (`not_found`, `busy`, no live app, connection refused) | rejection with `notSent: true` | yes |
+| The app answers `401` (the CSRF check, before any handler) | rejection with `notSent: true` | yes |
+| Anything else after the request left: another `4xx`, `5xx`, a lost or timed-out reply, a malformed reply, or `200 {}` with no step carrying the id yet | `delivered: false, unconfirmed: true` with the receipt | no |
 | A step carries the id | `delivered: true`, `confirmedAt` | n/a |
 
-Any outcome without `notSent` must be reconciled before a retry. `status` with
-the receipt reports it `observed` once a step carries the id. While no step
-does and the conversation is `RUNNING`, it reports `pending`, and a resend is
-`busy` anyway. Once the conversation is `IDLE` with no such step, it reports
-`unavailable`: the app dropped the message, and a resend cannot duplicate it.
+Every outcome without `notSent` returns the receipt, so the caller always holds
+it. `unconfirmed` means "may still arrive": HyperNeo never resends it on its
+own, and the hint tells the caller to check the conversation in the app before
+sending again. Each slice is safe without the next one, because no slice ever
+reports an uncertain send as safe to repeat. The history slice only adds a
+positive answer: `status` with the receipt reports `observed` once a step
+carries the id, and `pending` otherwise. It never reports a non-delivery,
+because no barrier proves one.
 
 ### Stop
 
-`stop` is admitted when the status is `RUNNING` or the last step is a trailing
-`ERROR_MESSAGE`. Otherwise it returns `stopped: false` and sends nothing.
-After `CancelCascadeInvocation` it waits up to five seconds:
+`stop` is admitted only when the status is `RUNNING`. Otherwise it returns
+`stopped: false` and sends nothing; a trailing `ERROR_MESSAGE` with an `IDLE`
+status is left alone, because whether a retry is pending is unknown. After
+`CancelCascadeInvocation` it waits up to five seconds, under the same
+per-conversation lock:
 
 - `stopped: true` once the status is `IDLE` and the step that was running
-  reads `CANCELED`, or the trailing error has no retry after it.
+  reads `CANCELED`.
 - `stopped: false` if the turn finished on its own first (`IDLE`, not
   `CANCELED`).
 - `unreachable` without `notSent` if the status is still `RUNNING`: the cancel
-  may have landed, so the caller reads `status` before stopping again.
+  may have landed, so the caller checks before stopping again.
 
-A cancel drops any message the app accepted while that turn ran. Admission
-already refuses such sends, so only a send from outside HyperNeo can be lost
-this way.
+A cancel may drop a message the app accepted while that turn ran. Admission
+refuses such sends from HyperNeo; a send that raced the app's own user ends
+`unconfirmed`, as above.
 
 ### History
 
@@ -145,10 +163,10 @@ keeps its `done` status and watch hint; live state is only on `status`.
 
 ## Slices
 
-1. **Send admission and correlation.** Add the run-state read to the control
-   module; admit send on `IDLE` with no trailing error; confirm by
-   `clientMessageId`; return `unconfirmed` with the receipt for every failure
-   after dispatch.
+1. **Send admission and correlation.** Add the run-state read and the
+   per-conversation lock to the control module; admit send on `IDLE` with no
+   trailing error; confirm by `clientMessageId`; return `unconfirmed` with the
+   receipt for every outcome after dispatch except `401`.
 2. **Stop.** `stop` in the control module, using the same run-state read, and
    the `stop` capability.
 3. **History.** `status` (including receipt observation), `turns` and
@@ -179,6 +197,9 @@ timestamps, the token and account fields are not recorded.
 - **The API is internal and unversioned.** `lsVersion` is in the advertisement,
   so slices validate every response with zod and turn a shape mismatch into
   `unreachable`, never a crash.
+- **The run status during a server retry is unknown.** Send treats a trailing
+  error as busy and stop leaves it alone. If a live check catches a retry, the
+  slice records its run status in the evidence before relaxing either rule.
 - **The run state could lag the step list.** Admission reads both, and the send
   and stop journeys check them against the live app.
 - **The catalog may not be visible while the app writes it.** A bare
