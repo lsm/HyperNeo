@@ -48,7 +48,7 @@ update, is the revision rounds observe. Four tables are new:
 
 ```sql
 goal_rounds(id, goal_id, number, session_id, started_at, ended_at,
-            observed_revision, outcome, note)
+            observed_revision, event_cursor, outcome, note)
 goal_steps(id, goal_id, round_id, title, done_when, instruction, sink_ref,
            status, working, note, outcome, handoff, report_revision,
            created_at, settled_at)
@@ -81,7 +81,7 @@ first matching row wins:
 | --- | --- | --- |
 | `human` | a `goal_questions` row is unanswered | the goal is in the human's queue; nothing else runs |
 | `thinking` | a round is running | nothing else starts |
-| `think` | a goal event (a settle included) happened since the last round began, or no step is open | a round starts |
+| `think` | a goal event (a settle included) has a `seq` above the last round's `event_cursor`, or no step is open | a round starts |
 | `wait` | otherwise: steps are open and nothing is new since the last round | nothing runs; the next settle or event moves it |
 
 Only active goals are placed; paused, completed and archived goals run no
@@ -93,6 +93,9 @@ no idle sweep and no counter.
 
 Starting a round writes the `goal_rounds` row and a `goal-round-start` job
 in one transaction; the job starts the session idempotently by round id.
+The row's `event_cursor` is the goal's highest event `seq` read in that
+same transaction. "Since a round began" always means events with a `seq`
+above its cursor, never a timestamp, so the place and the brief agree.
 The session runs with the planner settings, the round prompt and the brief.
 
 **The brief** is built when the round starts:
@@ -178,9 +181,12 @@ Who picks the step up, and how, is the sink's business:
   so the ask's approval and the pack checks apply (`requireAcceptedAsk`).
   While the ask's proposal is unanswered, submit holds the step; when the
   human answers yes, Neo's answer path re-runs the submit jobs of that
-  ask's held steps, and a no settles them `failed`. It is added without a
-  worker, and the daemon's todo queue starts it like any eligible todo
-  (`todo-runner.ts`), choosing the target; no Neo turn is needed. Neo's
+  ask's held steps, and a no settles them `failed`. `neo.todo.add` needs a
+  target with an instruction, so the sink's settings hold a start target
+  (adapter, place, model) that Neo sets when it creates the goal; every
+  step's todo is added with it. The daemon's todo queue then starts it like
+  any eligible todo (`todo-runner.ts`, where the pack's `workerTarget` may
+  pick another), so no Neo turn is needed. Neo's
   `insertTodo` and `writeTodo`, which every todo path goes through, enqueue a
   report job with the full snapshot whenever the todo's working or settled
   status changes, keyed by a new `neo_todos.revision`. `doing` and queued
@@ -240,8 +246,9 @@ no longer fits, settle it `failed` with why. End with a handoff.
   count, pause and card: a round is the review, and a round that decides
   nothing goes to the human at once.
 - Neo-owned goals and long-lived goal sessions. Existing goals are migrated:
-  the planner settings come from the old owner's model, and the sink is
-  Neo's todo sink on the goal's open ask. A goal with no open ask gets a
+  the planner settings and the sink's start target come from the old
+  owner's adapter and model, and the sink is Neo's todo sink on the goal's
+  open ask. A goal with no open ask gets a
   `goal_questions` row instead ("this goal has no open ask for its steps:
   approve a new one or stop the goal"), so it waits in `human` rather than
   sending steps that would be refused.
@@ -273,7 +280,8 @@ inside it. Writes and enqueues sit in the last stage, in one transaction.
 | `goal.session.create` | the request, the approval | `admitGoal` | goal, `goal_events`, place |
 | `goal.round.step` / `ask` / `wait` / `complete` | goal, round, open steps | `admitRoundAction` (revision, open-step cap, wait needs an open step) | round outcome, note, summary, steps and their submit jobs; for `ask`, a question and its `goal-needs-human` job |
 | `goal.step.report` | step | `admitReport` (revision order, handoff on settle) | step; a settle event on each settle |
-| `goal.answer`, `goal.session.update` | goal | `admitEdit` | goal, `goal_events` |
+| `goal.answer` | goal, the question | `admitAnswer` (open, belongs to the goal) | the question stamped with its answer, `goal_events` |
+| `goal.session.update` | goal | `admitEdit` | goal, `goal_events` |
 | `goal.step.brief`, `goal.round.brief` | goal, rounds, steps, events | `buildBrief` | nothing |
 | `goal-place` (after every write above) | goal, rounds, steps, events, questions | `placeOf` | place; a `goal-round-start` job on entering `think` |
 | `goal-round-start` job | round | `roundSession` (planner settings, prompt, brief) | session started, round linked; on a start failure, the round closed with a question and its job |
