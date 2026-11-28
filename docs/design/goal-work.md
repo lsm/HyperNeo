@@ -186,12 +186,21 @@ Who picks the step up, and how, is the sink's business:
   (adapter, place, model) that Neo sets when it creates the goal; every
   step's todo is added with it. Every todo also needs a pack check, so each
   step's todo carries a new core check, `core.goal_step {stepId,
-  doneWhen}`: its done-when sentence is the step's own `doneWhen`, and it is
-  met when the worker files its report, which becomes the step's handoff.
-  The queue starts only todos whose check pack has a `workerTarget`
-  (`todo-runner.ts`; today only the coding pack has one), so the core pack
-  gains a `workerTarget` that keeps the todo's start target. The daemon's
-  queue then starts the todo like any eligible one, so no Neo turn is
+  doneWhen}`: its done-when sentence is the step's own `doneWhen`. It is
+  met only by an explicit success: the worker ends with
+  `goal.step.handoff {stepId, outcome, handoff}`, which stores the handoff
+  on the step without settling it, and the check passes when that filed
+  outcome is `done`. A driver's reply, an empty or incomplete turn, or a
+  blocked report files nothing, so the check stays unmet and the todo
+  takes Neo's existing failure and blocked paths; a filed `failed` fails
+  the todo. The settle report then carries the filed handoff. The queue
+  starts only todos whose check pack has a `workerTarget`
+  (`todo-runner.ts`; today only the coding pack has one). The hook may now
+  return `none`, which the queue treats exactly as a missing hook; the
+  core pack's hook keeps the todo's start target for `goal_step` and
+  returns `none` for every other core check, so existing `evidence` and
+  `human_confirmed` todos are dispatched as today. The daemon's queue then
+  starts the step's todo like any eligible one, so no Neo turn is
   needed. Neo's
   `insertTodo` and `writeTodo`, which every todo path goes through, enqueue a
   report job with the full snapshot whenever the todo's working or settled
@@ -240,11 +249,12 @@ the steps the rounds write.
 
 ## The step preamble
 
-Every step's instruction starts with: read `goal.step.brief {stepId}` first.
+Every step's instruction starts with: read `goal.step.brief {stepId}` first,
+and end with `goal.step.handoff`.
 It is built when read, so a step that starts hours after it was planned
 sees the present: the aim, the summary, the step and its done-when, and
 the goal events and settled steps since the step was created. If the step
-no longer fits, settle it `failed` with why. End with a handoff.
+no longer fits, file a `failed` handoff saying why.
 
 ## What goes away
 
@@ -285,6 +295,7 @@ inside it. Writes and enqueues sit in the last stage, in one transaction.
 | --- | --- | --- | --- |
 | `goal.session.create` | the request, the approval | `admitGoal` | goal, `goal_events`, place |
 | `goal.round.step` / `ask` / `wait` / `complete` | goal, round, open steps | `admitRoundAction` (revision, open-step cap, wait needs an open step) | round outcome, note, summary, steps and their submit jobs; for `ask`, a question and its `goal-needs-human` job |
+| `goal.step.handoff` | step | `admitHandoff` (step open, outcome `done` or `failed`, handoff present) | the filed outcome and handoff on the step |
 | `goal.step.report` | step | `admitReport` (revision order, handoff on settle) | step; a settle event on each settle |
 | `goal.answer` | goal, the question | `admitAnswer` (open, belongs to the goal) | the question stamped with its answer, `goal_events` |
 | `goal.session.update` | goal | `admitEdit` | goal, `goal_events` |
@@ -300,7 +311,7 @@ inside it. Writes and enqueues sit in the last stage, in one transaction.
 - `lib/neo/goal-sink.ts`: Neo's todo sink, its report job and the card
   handler.
 - Packs: nothing new. The core pack gains the `goal_step` check and a
-  `workerTarget` that keeps the given start target.
+  `workerTarget` that acts only on it.
 
 ## Slices
 
