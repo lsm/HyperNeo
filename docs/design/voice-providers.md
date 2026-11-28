@@ -190,10 +190,10 @@ voice up by answering Neo:
   a server that echoes the token never puts it in Neo's context. After a provider choice or a key save,
   Neo runs the three and says which part works.
 
-- **One part or one voice: on request.** When the human asks to change one part, the
-  recorded or speech model, or the speech voice ("use voice X"), Neo asks a card naming
-  that part's choices (the adapter's voice list, or a typed name by reply). The web voice settings form gains
-  fields for the same edits; no new page is built.
+- **One model or voice: on request.** When the human asks to change the recorded or speech
+  model, or the speech voice ("use voice X"), Neo asks a value-free reply card and applies the
+  human's exact answer (7b). Changing one part's provider is assigned separately to 7c. The web
+  voice settings form has fields for the same edits; no new page is built.
 
 **Upgrade.** Existing settings map without loss: the batch endpoint and model become the
 recorded part (`openai`), the live endpoint becomes the live part (`deepgram`, or its saved
@@ -283,10 +283,13 @@ default and target branch), near the repository's 300-line budget, failing tests
        `packages/prompts/src/neo/tools/voice.applyProviderPreset.md` with its import and
        registry entry in `packages/prompts/src/mod.ts`. The slice is not activated until
        slice 5's transactional baseline check has landed (see slice 5).
-   - **7b. On-request part, model and voice changes:** `voice.setPart` on the same write
-     path; the part cards from the "one part or one voice" paragraph above. Its input,
+   - **7b. On-request model and voice changes:** `voice.setPart` on the same write
+     path; the reply cards from the "one model or voice" paragraph above. Its input,
      human-authored rows, refusals, acceptance tests and budget are fixed by the
      [7b addendum](voice-set-part.md).
+   - **7c. On-request provider change for one part — later.** Recorded, live or speech
+     provider cards and their single-part preset write preserve the parent requirement.
+     This requires its own issue and contract; it is not #11967 and is not activated by 7b.
 
 Acceptance, one test per row: against local fake servers for requests and tests, and as
 daemon integration cases for cards and Neo messages:
