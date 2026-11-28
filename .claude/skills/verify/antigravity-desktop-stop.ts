@@ -85,7 +85,7 @@ try {
   writeFileSync(advertisement, JSON.stringify({ pid: process.pid, httpPort: port, lsVersion: '2.35.2', csrfToken: token }));
   chmodSync(advertisement, 0o600);
   const openApp = await capabilities();
-  assert.deepEqual(openApp, ['find', 'send', 'stop']);
+  assert.deepEqual(openApp, ['find', 'send', 'stop', 'status', 'turns']);
   const stopped = await stop('desktop-proof');
   assert(stopped.ok && stopped.value.stopped, JSON.stringify(stopped));
   assert.equal(cancels().length, 1);

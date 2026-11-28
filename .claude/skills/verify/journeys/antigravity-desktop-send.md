@@ -12,10 +12,10 @@ TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh /absolute/evidence \
 The proof sets up a synthetic catalog and a fake App: a local Connect server that the proof process owns, with a private `hub_<port>.json` advertisement. It checks:
 
 - `work.adapters` lists `antigravity-desktop` with `find` only while no advertisement exists, and `work.send` is refused.
-- With the advertisement present, the adapter offers `find`, `send` and `stop`. `work.send` then calls `SendUserCascadeMessage` with the CSRF token, and the receipt's `inputId` is the sent `clientMessageId`.
+- With the advertisement present, the adapter offers `find`, `send`, `stop`, `status` and `turns`. `work.send` then calls `SendUserCascadeMessage` with the CSRF token, and the receipt's `inputId` is the sent `clientMessageId`.
 - While the fake app reports the conversation `CASCADE_RUN_STATUS_RUNNING`, `work.send` is refused as `busy` with `notSent`.
 - An unknown id is `not_found`.
-- Removing the advertisement drops `send` and `stop` again.
+- Removing the advertisement drops all but `find` again.
 
 ## Attended live check
 
@@ -27,7 +27,7 @@ bun .claude/skills/verify/antigravity-desktop-live.ts --attended CONVERSATION_ID
 
 It drives the running App through the adapter with the real home directory. It checks:
 
-- The adapter offers `find`, `send` and `stop`.
+- The adapter offers `find`, `send`, `stop`, `status` and `turns`.
 - The conversation is in the App catalog.
 - A send returns `delivered: true`, confirmed by the step's echoed `clientMessageId`, and the App runs the message and replies.
 - A second send while a long turn runs is refused as `busy` with `notSent`; the proof then cancels that turn.
