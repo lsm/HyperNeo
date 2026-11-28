@@ -47,6 +47,55 @@ function hasLiveRoute(voice: VoiceSettingsConfig): boolean {
   }
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function formParts(voice: VoiceSettingsConfig) {
+  return {
+    recorded: voice.recorded ?? {
+      provider: 'openai' as const,
+      endpoint: voice.endpoint,
+      model: voice.model,
+    },
+    live: voice.live ?? {
+      provider: voice.streamProtocol ?? 'deepgram',
+      endpoint: voice.streamEndpoint ?? '',
+    },
+    speech: voice.speech ?? {
+      provider: 'openai' as const,
+      endpoint: '',
+      model: '',
+      voice: '',
+    },
+  };
+}
+
+function reapplyEdit(
+  fresh: VoiceSettingsConfig | null,
+  baseline: VoiceSettingsConfig | null,
+  edited: VoiceSettingsConfig
+): VoiceSettingsConfig {
+  const shown = baseline ?? DEFAULT_VOICE;
+  const before = { ...shown, ...formParts(shown) } as Record<string, unknown>;
+  const next = { ...(fresh ?? DEFAULT_VOICE) } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(edited)) {
+    const old = before[key];
+    if (same(value, old)) continue;
+    const base = next[key];
+    next[key] =
+      value && typeof value === 'object' && old && typeof old === 'object' && base
+        ? {
+            ...base,
+            ...Object.fromEntries(
+              Object.entries(value).filter(
+                ([field, part]) => !same(part, (old as Record<string, unknown>)[field])
+              )
+            ),
+          }
+        : value;
+  }
+  return next as unknown as VoiceSettingsConfig;
+}
+
 export function VoiceSettings() {
   const [language, updateLanguage] = useState(getVoiceLanguage);
   const settings = globalSettings.value?.voice ?? DEFAULT_VOICE;
@@ -57,10 +106,27 @@ export function VoiceSettings() {
   const [hostKeys, setHostKeys] = useState<Record<string, string>>({});
   const pendingSaveRef = useRef<Promise<void>>(Promise.resolve());
   const lastSaveFailedRef = useRef(false);
+  const baselineRef = useRef<VoiceSettingsConfig | null>(globalSettings.value?.voice ?? null);
+  const pendingSavesRef = useRef(0);
 
   useEffect(() => {
     setDraft(globalSettings.value?.voice ?? DEFAULT_VOICE);
+    if (!pendingSavesRef.current) baselineRef.current = globalSettings.value?.voice ?? null;
   }, [settings]);
+
+  const commitVoice = async (voice: VoiceSettingsConfig) => {
+    const baseline = baselineRef.current;
+    let result = await updateGlobalSettings({ voice }, { timeout: 120_000 }, baseline);
+    if (result.reason === 'voice_changed_since_edit') {
+      const fresh = result.settings.voice ?? null;
+      const retried = reapplyEdit(fresh, baseline, voice);
+      const { hostKey: _omitHostKey, apiKey: _omitApiKey, ...display } = retried;
+      setDraft(display);
+      result = await updateGlobalSettings({ voice: retried }, { timeout: 120_000 }, fresh);
+    }
+    if (!result.success) throw new Error('Failed to save voice settings');
+    baselineRef.current = result.settings.voice ?? null;
+  };
 
   const save = async (
     next: VoiceSettingsConfig,
@@ -73,17 +139,19 @@ export function VoiceSettings() {
       setDraft((d) => ({ ...d, apiKey: '' }));
     }
     if (!options?.silent) setSaving(true);
+    pendingSavesRef.current += 1;
     const run = async () => {
       try {
-        const result = await updateGlobalSettings({ voice: payload }, { timeout: 120_000 });
-        if (!result.success) throw new Error('Failed to save voice settings');
+        await commitVoice(payload);
         lastSaveFailedRef.current = false;
         if (options?.successMessage) toast.success(options.successMessage);
       } catch (error) {
         setDraft(globalSettings.value?.voice ?? DEFAULT_VOICE);
+        baselineRef.current = globalSettings.value?.voice ?? null;
         toast.error(error instanceof Error ? error.message : 'Failed to save voice settings');
         lastSaveFailedRef.current = true;
       } finally {
+        pendingSavesRef.current -= 1;
         if (!options?.silent) setSaving(false);
       }
     };
@@ -97,34 +165,19 @@ export function VoiceSettings() {
 
   const removeKey = async () => {
     setSaving(true);
+    pendingSavesRef.current += 1;
     try {
-      await updateGlobalSettings(
-        { voice: { ...draft, hasApiKey: false, apiKey: undefined } },
-        { timeout: 120_000 }
-      );
+      await commitVoice({ ...draft, hasApiKey: false, apiKey: undefined });
       setDraft({ ...draft, hasApiKey: false, apiKey: undefined });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to remove voice key');
     } finally {
+      pendingSavesRef.current -= 1;
       setSaving(false);
     }
   };
 
-  const recorded = draft.recorded ?? {
-    provider: 'openai' as const,
-    endpoint: draft.endpoint,
-    model: draft.model,
-  };
-  const live = draft.live ?? {
-    provider: draft.streamProtocol ?? 'deepgram',
-    endpoint: draft.streamEndpoint ?? '',
-  };
-  const speech = draft.speech ?? {
-    provider: 'openai' as const,
-    endpoint: '',
-    model: '',
-    voice: '',
-  };
+  const { recorded, live, speech } = formParts(draft);
   const hosts = [
     ...new Set(
       [
