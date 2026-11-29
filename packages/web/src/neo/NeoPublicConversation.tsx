@@ -449,12 +449,13 @@ function ChatQuestionRow({
 function CardReplyLine({ line }: { line: NeoCardReplyLine }) {
   const question = line.question;
   const asked = t('chat.cardReplyAsked', { title: line.title.split('\n')[0].slice(0, 120) });
+  const picked = [question?.answer ?? []].flat();
   const outcome =
     line.outcome === 'answered' && question
       ? t('chat.cardReplyChose', {
           answer:
-            question.kind === 'choice' && question.options
-              ? neoLabelledOptions(question.options, [question.answer ?? []].flat())
+            question.kind === 'choice' && question.options && picked.length
+              ? neoLabelledOptions(question.options, picked)
               : neoQuestionAnswerLabel(question, line.todos),
         })
       : line.outcome === 'held'

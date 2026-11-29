@@ -1269,6 +1269,10 @@ describe('card reply inside the card', () => {
       { state: 'answered', answer: 'Send' },
       'Asked: Send the fictional draft? · You chose: 1 (Send)',
     ],
+    [
+      { state: 'answered', answer: [], multiple: true },
+      'Asked: Send the fictional draft? · You chose: None',
+    ],
     [{ state: 'retired' }, 'Asked: Send the fictional draft? · Withdrawn'],
     [{ heldAt: 5 }, 'Asked: Send the fictional draft? · Set aside'],
   ])('leaves one faint line once the card closes: %o', (fields, line) => {
