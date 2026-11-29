@@ -48,3 +48,22 @@ cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.tom
 
 Pass shows four `reads::tests` passing: the real read keeps every page row,
 the toolbar, 1Password and the address field.
+
+## Clicks beside a control
+
+A coordinate `click` that lands within 24 points of a button, link, radio
+button, checkbox or popup button, but not on one, presses that control by
+element token. The host remembers each window's screenshot frame from the
+worker's reads, reads the window's controls in its own driver session
+(`hyperneo-aim`, so the worker's tokens stay valid), and sends the click with
+that session's token. A click on a control, a click far from one and a click
+before any read keep their coordinates.
+
+```bash
+cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml aim
+python3 packages/desktop/tests/worker-drivers.py \
+  packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
+  WorkerDrivers.test_a_click_beside_a_control_presses_it
+```
+
+Pass prints `near_miss=pressed_by_token far_click=unchanged`, then `OK`.

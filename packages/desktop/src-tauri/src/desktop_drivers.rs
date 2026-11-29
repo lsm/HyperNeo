@@ -1,3 +1,5 @@
+#[path = "desktop_aim.rs"]
+mod aim;
 #[path = "desktop_daemon_peer.rs"]
 mod peer;
 pub(crate) use peer::wait_unreaped;
@@ -112,6 +114,8 @@ const QUEUE_WAITS: u32 = 2;
 struct Worker {
     channel: channel::Channel,
     _directory: TempDir,
+    /// The screenshot frame of the worker's last read of each window.
+    frames: BTreeMap<u64, aim::Frame>,
 }
 struct Drivers {
     workers: Mutex<BTreeMap<String, Arc<Mutex<Option<Worker>>>>>,
@@ -1078,6 +1082,30 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
                     }
+                    if let Some((window, x, y)) = arguments
+                        .as_ref()
+                        .filter(|_| tool == "click")
+                        .and_then(aim::target)
+                    {
+                        if let (Some(frame), Some(click)) =
+                            (active.frames.get(&window).copied(), arguments.clone())
+                        {
+                            let read = timeout_at(
+                                deadline.min(Instant::now() + limit),
+                                active
+                                    .channel
+                                    .call("get_window_state", Some(aim::read(&click))),
+                            )
+                            .await;
+                            if let Some(token) = read
+                                .ok()
+                                .and_then(|read| read.ok())
+                                .and_then(|read| aim::nearest(&read, frame, (x, y)))
+                            {
+                                arguments = Some(aim::aimed(&click, &token));
+                            }
+                        }
+                    }
                     let mut call = timeout_at(
                         deadline.min(Instant::now() + limit),
                         active.channel.call(tool, arguments.clone()),
@@ -1121,6 +1149,11 @@ impl Drivers {
                         }
                     }
                     drop(acting);
+                    if let (Some(active), true) = (worker.as_mut(), tool == "get_window_state") {
+                        if let Some((window, frame)) = aim::frame(&body) {
+                            active.frames.insert(window, frame);
+                        }
+                    }
                     // The driver reports tool failures in its result, not on the channel.
                     let structured = &body["structuredContent"];
                     if (body["isError"] == true && structured["code"] == "screen_locked")
@@ -1345,6 +1378,7 @@ impl Drivers {
             *worker = Some(Worker {
                 channel,
                 _directory: directory,
+                frames: BTreeMap::new(),
             });
         }
         let pid = worker.as_ref().unwrap().channel.pid;
