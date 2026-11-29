@@ -88,7 +88,11 @@ with channel.makefile('rb') as stream:
                 {'role': 'AXStaticText', 'element_token': 's00000009:3',
                  'frame': {'x': 200, 'y': 100, 'w': 300, 'h': 20}},
                 {'role': 'AXButton', 'element_token': 's00000009:4',
-                 'frame': {'x': 200, 'y': 130, 'w': 200, 'h': 30}}]}}
+                 'frame': {'x': 200, 'y': 130, 'w': 200, 'h': 30}},
+                {'role': 'AXLink', 'element_token': 's00000009:5',
+                 'frame': {'x': 500, 'y': 300, 'w': 100, 'h': 20}},
+                {'role': 'AXTextField', 'element_token': 's00000009:6',
+                 'frame': {'x': 200, 'y': 400, 'w': 500, 'h': 30}}]}}
         if arguments.get('fixture_nudge'):
             result = {'content': [{'type': 'text', 'text': 'Clicked. Send known next actions in one run_steps call.'}],
                       'structuredContent': {'effect': 'confirmed', 'hint': 'Send known next actions in one '
@@ -1759,6 +1763,29 @@ open(sys.argv[2], 'w').write(reply.decode())
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
         print('near_miss=pressed_by_token far_click=unchanged')
+
+    def test_a_click_on_a_control_or_field_sends_no_pointer_events(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+
+        def click(x, y):
+            reply = self.dispatch('click', {'pid': pid, 'window_id': window, 'x': x, 'y': y},
+                                  workDir=str(self.work))['result']
+            self.assertTrue(reply['dispatched'], reply)
+            home = next(self.work.glob('d-*'))
+            return [json.loads(line[len('call click '):])
+                    for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                    if line.startswith('call click ')][-1]
+
+        self.assertEqual(click(900, 520), {'pid': pid, 'window_id': window, 'element_token': 's00000009:5',
+                                           'session': 'hyperneo-aim', 'delivery_mode': 'background'})
+        self.assertEqual(click(400, 730), {'pid': pid, 'window_id': window, 'x': 400, 'y': 730,
+                                           'action': 'focus', 'delivery_mode': 'background'})
+        print('on_control=pressed_by_token in_field=focused')
 
     def test_a_stop_during_the_aim_read_sends_no_click(self):
         pid = finder()
