@@ -42,7 +42,7 @@ const steps = async () => {
   }));
 };
 try {
-  assert.deepEqual(adapter.capabilities, ['find', 'send', 'stop', 'status', 'turns']);
+  assert.deepEqual(adapter.capabilities, ['find', 'start', 'rename', 'send', 'stop', 'status', 'turns', 'archive']);
   const [found] = (await adapter.find({ id, includeClosed: true, limit: 1 }))[0]?.work ?? [];
   assert.equal(found?.ref.id, id, 'The conversation must be in the App catalog.');
   const idleBefore = await adapter.stop!(ref, context);
