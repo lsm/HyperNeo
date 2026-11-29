@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { GOAL_SESSION_CYCLE, NEO_GOAL_CYCLE } from '@hyperneo/prompts';
 import { GOAL_PLACE } from '../../../../src/lib/goals/goal-round-admit.ts';
+import { NeoGoalAskLink } from '../../../../src/lib/neo/goal-ask-link.ts';
 import { createSessionGoalOperations } from '../../../../src/lib/goals/session-goal-operations.ts';
 import { SessionGoalSchedules } from '../../../../src/lib/goals/session-goal-schedules.ts';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules.ts';
@@ -78,6 +79,7 @@ function setup(
   const ops = createSessionGoalOperations({
     goals,
     schedules,
+    askLink: new NeoGoalAskLink(new NeoAskTodoRepository(db)),
     statusChanged: (goal) => statusChanges.push(goal.status),
     sessionExists: (sessionId) => sessions.includes(sessionId),
     parentProblem,
