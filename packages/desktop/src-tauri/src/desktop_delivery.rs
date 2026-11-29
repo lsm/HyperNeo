@@ -41,7 +41,8 @@ pub(super) fn person_away(arguments: &Value) -> bool {
 }
 
 fn escalates(structured: &Value) -> bool {
-    structured["escalation"].to_string().contains("foreground")
+    let escalation = &structured["escalation"];
+    escalation["target"] == "foreground" || escalation["recommended"] == "foreground"
 }
 
 /// The driver refused background input before sending any, and asks for foreground.
@@ -256,6 +257,9 @@ mod tests {
             noop["structuredContent"],
             json!({"effect": "suspected_noop", "hint": MISSED})
         );
+        let mut other = contract("refused", "window_not_foreground");
+        other["structuredContent"]["escalation"]["target"] = json!("page");
+        assert!(!wants_foreground(&other));
         let mut pixel = contract("suspected_noop", "suspected_noop");
         pixel["structuredContent"]["escalation"]["target"] = json!("pixel");
         let unchanged = pixel.clone();
