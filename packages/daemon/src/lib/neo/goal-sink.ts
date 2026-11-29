@@ -127,7 +127,15 @@ export function neoGoalSinks(asks: (goalId: string) => readonly NeoAsk[], reads:
   return async (id, settings, goalId) => {
     const all = asks(goalId);
     const ask = all.find((item) => item.status === 'open') ?? all.at(-1);
-    if (id !== 'neo.todo' || !ask) return null;
+    if (id !== 'neo.todo') return null;
+    if (!ask)
+      return {
+        id,
+        submit: async () => ({
+          reason:
+            'no_open_ask: this goal has no open ask for its steps: approve a new one or stop the goal.',
+        }),
+      };
     const { target } = settings as { target: NeoTodoAddTarget };
     return createNeoTodoSink({ askId: ask.id, sessionId: ask.sessionId, target }, reads);
   };

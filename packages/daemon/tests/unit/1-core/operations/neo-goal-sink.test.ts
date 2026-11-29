@@ -206,7 +206,9 @@ describe('Neo todo sink', () => {
     const { db, store, step, jobs } = setup();
     try {
       const { goalId } = await step('held');
-      db.prepare("UPDATE goal_steps SET note = 'ask_not_accepted: waiting.' WHERE id = 'held'").run();
+      db.prepare(
+        "UPDATE goal_steps SET note = 'ask_not_accepted: waiting.' WHERE id = 'held'"
+      ).run();
       expect(store.linkAskGoal('ask', goalId, 3)).toBe(true);
       store.settleAsk(store.getAsk('ask')!, 'dropped', 'The human dropped it.', 4);
       expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
@@ -226,7 +228,7 @@ describe('Neo todo sink', () => {
         todos: async (askId) => store.listTodos(askId),
       })('neo.todo', { target }, submit.goalId);
       expect(await sink!.submit(submit)).toEqual({
-        reason: expect.stringStartingWith('no_open_ask'),
+        reason: expect.stringContaining('no_open_ask:'),
       });
     } finally {
       db.close();

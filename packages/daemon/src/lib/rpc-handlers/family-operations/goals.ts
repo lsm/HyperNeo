@@ -7,6 +7,7 @@ import {
   createGoalRoundActions,
   GOAL_STEP_SUBMIT,
   runGoalStepSubmit,
+  settleDeadGoalStepSubmit,
 } from '../../goals/goal-round-actions.ts';
 import { neoGoalSinks } from '../../neo/goal-sink.ts';
 import { invokeOperation } from '../../operations/invoke.ts';
@@ -27,16 +28,24 @@ export function registerSessionGoalOperations(
   const rounds = new GoalRoundRepository(db);
   const steps = new GoalStepRepository(db);
   const asks = new NeoAskTodoRepository(db);
-  context.deps.jobProcessor.register(GOAL_STEP_SUBMIT, (job) =>
-    runGoalStepSubmit(job, {
-      steps,
-      rounds,
-      sinks: neoGoalSinks((goalId) => asks.listGoalAsks(goalId), {
-        invoke: (name, input, caller) =>
-          invokeOperation(context.deps.sessionManager.getOperationRegistry(), name, input, caller),
-        todos: async (askId) => asks.listTodos(askId),
+  context.deps.jobProcessor.register(
+    GOAL_STEP_SUBMIT,
+    (job) =>
+      runGoalStepSubmit(job, {
+        steps,
+        rounds,
+        sinks: neoGoalSinks((goalId) => asks.listGoalAsks(goalId), {
+          invoke: (name, input, caller) =>
+            invokeOperation(
+              context.deps.sessionManager.getOperationRegistry(),
+              name,
+              input,
+              caller
+            ),
+          todos: async (askId) => asks.listTodos(askId),
+        }),
       }),
-    })
+    { onDead: (job) => void settleDeadGoalStepSubmit(job, steps).catch(() => {}) }
   );
   const parentProblem = (sessionId: string) =>
     goalParentProblem(sessionId, {

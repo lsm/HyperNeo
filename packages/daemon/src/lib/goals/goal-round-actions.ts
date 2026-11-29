@@ -181,3 +181,9 @@ export async function runGoalStepSubmit(
   const saved = await deps.steps.applyReceipt(stepId, receipt, Date.now());
   return { stepId, status: saved?.status ?? null, sinkRef: saved?.sinkRef ?? null };
 }
+
+export async function settleDeadGoalStepSubmit(job: Job, steps: GoalStepRepository) {
+  const { stepId } = job.payload as { stepId: string };
+  const reason = `submit_failed: the step could not be handed to its sink: ${job.error ?? 'unknown error'}`;
+  await steps.applyReceipt(stepId, { reason }, Date.now());
+}

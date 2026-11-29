@@ -720,6 +720,7 @@ export class NeoAskTodoRepository {
         "UPDATE neo_asks SET status = ?, outcome = ?, settled_at = ?, updated_at = ? WHERE id = ? AND status = 'open'"
       )
       .run(status, outcome, now, now, ask.id);
+    queueHeldGoalStepSubmits(new JobQueueRepository(this.db), this.db, ask);
     for (const todo of this.listTodos(ask.id))
       if (['todo', 'doing', 'blocked'].includes(todo.state))
         queueNeoRequestReply(
@@ -1297,7 +1298,7 @@ export class NeoAskTodoRepository {
           if (ask?.status === 'open')
             this.settleAsk(ask, 'dropped', 'The human declined the proposal.', now);
         }
-        if (question.id === proposalQuestionId(question.askId))
+        if (question.id === proposalQuestionId(question.askId) && answer !== 'no')
           queueHeldGoalStepSubmits(
             new JobQueueRepository(this.db),
             this.db,
