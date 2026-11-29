@@ -3,6 +3,7 @@ import {
   GOAL_STEP_SUBMIT,
   createGoalRoundActions,
   runGoalStepSubmit,
+  settleDeadGoalStepSubmit,
 } from '../../../../src/lib/goals/goal-round-actions.ts';
 import { createGoalRoundOperations } from '../../../../src/lib/goals/goal-rounds.ts';
 import type {
@@ -243,6 +244,26 @@ describe('goal.round.complete', () => {
 });
 
 describe('goal-step-submit job', () => {
+  test('a submit that keeps failing settles its step failed and asks the human', async () => {
+    const { db, goal, steps, round, act, draft, questions } = setup();
+    try {
+      await act('goal.round.step', round(), { steps: [draft('A')] });
+      const [step] = await steps.listForGoal(goal.id);
+      await settleDeadGoalStepSubmit(
+        { payload: { stepId: step!.id }, error: 'neo.todo.add failed: disk full' } as never,
+        steps
+      );
+      expect(await steps.get(step!.id)).toMatchObject({
+        status: 'settled',
+        outcome: 'failed',
+        handoff: expect.stringContaining('neo.todo.add failed: disk full'),
+      });
+      expect(questions()).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
   test('a held step stays open and not working with the hold as its note', async () => {
     const { db, goal, steps, round, act, draft, deliver, questions } = setup(() => ({
       held: 'ask_not_accepted: waiting for the human’s yes.',
