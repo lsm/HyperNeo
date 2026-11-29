@@ -7,7 +7,7 @@ import {
   readClaudeDesktopRecords,
   type ClaudeRecordCache,
 } from './lib/drivers/claude-desktop-adapter.ts';
-import { setProviderRepository } from './lib/model-service.ts';
+import { getAvailableModels, setProviderRepository } from './lib/model-service.ts';
 import { createCodexSetupHost } from './lib/drivers/codex-setup-host.ts';
 import { createCodexSetup } from './lib/drivers/codex-setup.ts';
 import {
@@ -897,6 +897,14 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       engine: oxapEngine,
       stateDirectory: oxapStateDirectory,
       environment: process.env,
+      copilotModels: async () => [
+        ...new Set([
+          ...getAvailableModels()
+            .filter((model) => model.provider === 'anthropic-copilot')
+            .map((model) => model.id),
+          ...(await db.listOxapSessionModels('oxap-copilot')),
+        ]),
+      ],
     };
     const mcpOAuth = createMcpOAuthOperations(db, credentialManager.getCredentialStore(), () =>
       emitChanged(internalEventBus)

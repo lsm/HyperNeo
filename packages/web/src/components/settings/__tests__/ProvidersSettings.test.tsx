@@ -678,6 +678,20 @@ describe('ProvidersSettings', () => {
     expect(screen.getByText('a'.repeat(64))).toBeTruthy();
   });
 
+  it('asks for the Copilot CLI path when Copilot runs on OXAP', async () => {
+    const provider = createMockProvider('1', 'anthropic-copilot', { displayName: 'Copilot' });
+    mockListProviders.mockResolvedValue({ providers: [provider] });
+    mockRequest.mockResolvedValue({ accepted: true });
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByText('Copilot'));
+    fireEvent.change(screen.getByLabelText('Client', { exact: true }), {
+      target: { value: 'oxap-copilot' },
+    });
+    const field = screen.getByLabelText('Copilot CLI path') as HTMLInputElement;
+    expect(field.placeholder).toBe('Absolute path to copilot');
+    expect(screen.getByText('which copilot')).toBeTruthy();
+  });
+
   it('edits a saved executable while Claude Code is the default and no key is set', async () => {
     const provider = createMockProvider('1', 'deepseek', {
       displayName: 'DeepSeek',

@@ -5,7 +5,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { OpencodeProvider } from '../providers/opencode-provider.ts';
 import { type BinaryIdentity, type PreparedOxapBinary, prepareOxapBinary } from './oxap-binary.ts';
 import { OxapHubClient, type OxapHubClientOptions } from './oxap-hub-client.ts';
-import type { OxapHubConfig } from './oxap-hub-config.ts';
+import { hubRestartKey, type OxapHubConfig } from './oxap-hub-config.ts';
 import { createOxapQueryHub, type OxapQueryHub } from './oxap-query.ts';
 
 export interface OxapEngineOptions {
@@ -170,7 +170,7 @@ export class OxapEngine {
     if (this.closed) throw new Error('OAP engine is closed');
     const options = await read();
     if (this.closed) throw new Error('OAP engine is closed');
-    const key = JSON.stringify(options);
+    const key = JSON.stringify({ ...options, hub: hubRestartKey(options.hub) });
     const previous = this.slot;
     if (previous && !previous.failed && previous.key === key) return previous.start;
     if (previous) previous.failed = true;

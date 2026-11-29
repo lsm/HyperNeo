@@ -6,6 +6,7 @@ import type {
 } from '@hyperneo/shared';
 import {
   isOxapHarness,
+  copilotAdapter,
   isOxapModelLocked,
   OXAP_HARNESSES,
   oxapHarness,
@@ -161,7 +162,7 @@ export const decideSwitch = (superpipe({})('session.switch.admission') as Pipeli
 ) => true | string;
 
 function openGate(
-  config: Pick<SessionConfig, 'harness' | 'provider'>,
+  config: Pick<SessionConfig, 'harness' | 'provider' | 'model'>,
   record: Pick<ProviderRecord, 'configJson'> | null
 ) {
   const harness = selectSessionEngine(config.harness);
@@ -172,14 +173,16 @@ function openGate(
     return {
       reason: `This chat ran on ${oxapHarness(harness).label}, which this provider no longer uses; start a new chat`,
     };
-  return { value: { adapter: config.provider } };
+  if (oxapHarness(harness).adapter !== 'acp') return { value: { adapter: config.provider } };
+  if (!config.model) return { reason: 'This Copilot chat has no model.' };
+  return { value: { adapter: copilotAdapter(config.model) } };
 }
 
 export const decideOxapOpen = (superpipe({})('oap.session.open') as PipelineAPI)
   .input(['config', 'record'])
   .pipe(openGate, ['config', 'record'], 'result:open')
   .end('open') as (
-  config: Pick<SessionConfig, 'harness' | 'provider'>,
+  config: Pick<SessionConfig, 'harness' | 'provider' | 'model'>,
   record: Pick<ProviderRecord, 'configJson'> | null
 ) => { adapter: string } | string;
 
@@ -236,7 +239,7 @@ export function oxapModelSwitchRefusal(
     model !== config.model &&
     isOxapModelLocked(config.harness, nativeSessionId)
   )
-    return 'This DeepSeek thread has a fixed model. Start a new chat to use another model.';
+    return `This ${config.harness === 'oxap-copilot' ? 'Copilot' : 'DeepSeek'} thread has a fixed model. Start a new chat to use another model.`;
   if (
     config.harness === 'oxap-codex' &&
     model &&
