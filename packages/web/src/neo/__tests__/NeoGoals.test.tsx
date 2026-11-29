@@ -41,6 +41,7 @@ type State = {
     askedAt: number;
     answeredAt: number | null;
     answer: string | null;
+    cardId?: string | null;
   }[];
   rounds: {
     id: string;
@@ -117,6 +118,7 @@ beforeEach(() => {
           askedAt: now - 60_000,
           answeredAt: null,
           answer: null,
+          cardId: 'card-venue-reopened',
         },
       ],
       rounds: [round('o3', 3, 'ask', '', now - 1_200_000)],
@@ -223,7 +225,7 @@ describe('NeoGoals list', () => {
     );
     expect(within(needs).queryByRole('textbox')).toBeNull();
     fireEvent.click(within(needs).getByRole('button', { name: 'Open the card' }));
-    expect(onOpenCard).toHaveBeenCalledWith('q-venue');
+    expect(onOpenCard).toHaveBeenCalledWith('card-venue-reopened');
   });
   it('a new goal with no round yet is deciding and starting round 1', async () => {
     goals = [{ ...base, id: 'fresh', title: 'Fresh goal' }];
@@ -345,6 +347,6 @@ describe('NeoGoals goal page', () => {
     const nowSection = screen.getByRole('region', { name: 'Now' });
     expect(nowSection.textContent).toContain('Which of the three venues do we take?');
     fireEvent.click(screen.getAllByRole('button', { name: 'Open the card' })[0]!);
-    expect(onOpenCard).toHaveBeenCalledWith('q-venue');
+    expect(onOpenCard).toHaveBeenCalledWith('card-venue-reopened');
   });
 });

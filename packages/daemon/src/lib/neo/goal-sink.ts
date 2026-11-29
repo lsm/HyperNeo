@@ -152,7 +152,7 @@ type CardDeps = {
   store: NeoAskTodoRepository;
   rounds: GoalRoundRepository;
   goals: Pick<SessionGoalRepository, 'get'>;
-  neoSession: () => string | undefined;
+  neoSession: () => string | undefined | Promise<string | undefined>;
 };
 
 export function planGoalCard(
@@ -199,12 +199,14 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
         const question = await deps.rounds.question(
           (job.payload as { questionId: string }).questionId
         );
+        const card = question && currentCard(deps.store, question.id);
+        const needed = question?.answeredAt === null && (!card || card.state === 'retired');
         return {
           question,
-          card: question && currentCard(deps.store, question.id),
+          card,
           goal: question && deps.goals.get(question.goalId),
           asks: question ? deps.store.listGoalAsks(question.goalId) : [],
-          neo: deps.neoSession(),
+          neo: needed ? await deps.neoSession() : undefined,
         };
       },
       'job',

@@ -16,7 +16,10 @@ import { SessionGoalRepository } from '../../../../src/storage/repositories/sess
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
-function setup(withAsk = true) {
+function setup(
+  withAsk = true,
+  neoSession: () => string | undefined | Promise<string | undefined> = () => 'neo:root'
+) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -38,7 +41,7 @@ function setup(withAsk = true) {
     });
   }
   const registry = createOperationRegistry([createGoalAnswerOperation({ rounds })]);
-  const deps = { store, rounds, goals, neoSession: () => 'neo:root' };
+  const deps = { store, rounds, goals, neoSession };
   const needsHuman = async () => {
     for (const job of jobs.dequeue(GOAL_NEEDS_HUMAN, 100)) await runNeoGoalNeedsHuman(job, deps);
   };
@@ -59,6 +62,7 @@ function setup(withAsk = true) {
   return {
     db,
     store,
+    rounds,
     goal,
     needsHuman,
     deliverAnswers,
@@ -141,6 +145,27 @@ describe('Neo goal card handler', () => {
     }
   });
 
+  test('a goal question opens Neo when no Neo session exists yet', async () => {
+    const opened: string[] = [];
+    const { db, store, goal, needsHuman, ask, cards } = setup(false, async () => {
+      opened.push('neo:opened');
+      return 'neo:opened';
+    });
+    try {
+      ask('q1', 'Which city?');
+      await needsHuman();
+      expect(opened).toEqual(['neo:opened']);
+      expect(store.listGoalAsks(goal.id)).toEqual([
+        expect.objectContaining({ sessionId: 'neo:opened', status: 'open' }),
+      ]);
+      expect(cards().map((card) => card.id)).toEqual(['q1']);
+      await needsHuman();
+      expect(opened).toEqual(['neo:opened']);
+    } finally {
+      db.close();
+    }
+  });
+
   test('answering the card answers the goal question', async () => {
     const { db, store, needsHuman, deliverAnswers, ask, goalQuestion } = setup();
     try {
@@ -181,7 +206,8 @@ describe('Neo goal card handler', () => {
   });
 
   test('settling the goal’s ask reopens its card on another ask, and that card answers the goal', async () => {
-    const { db, store, goal, needsHuman, deliverAnswers, ask, goalQuestion, cards } = setup();
+    const { db, store, rounds, goal, needsHuman, deliverAnswers, ask, goalQuestion, cards } =
+      setup();
     try {
       ask('q1', 'Which city?');
       await needsHuman();
@@ -200,6 +226,9 @@ describe('Neo goal card handler', () => {
         goalId: goal.id,
         status: 'open',
       });
+      expect(
+        (await rounds.questionsSince(goal.id, 0)).map(({ id, cardId }) => ({ id, cardId }))
+      ).toEqual([{ id: 'q1', cardId: reopened[0]!.id }]);
       store.answerQuestion(reopened[0]!, 'Berlin', 'button', 5);
       await deliverAnswers();
       expect(goalQuestion('q1')).toEqual({ answer: 'Berlin', answeredAt: expect.any(Number) });

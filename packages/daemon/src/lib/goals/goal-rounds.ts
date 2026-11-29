@@ -3,7 +3,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type {
   GoalEvent,
-  GoalQuestion,
+  GoalCardQuestion,
   GoalRound,
   GoalRoundRepository,
 } from '../../storage/repositories/goal-round-repository.ts';
@@ -161,7 +161,7 @@ export function createGoalRoundOperations({
         place: Awaited<ReturnType<GoalRoundRepository['placeFacts']>>,
         recent: GoalRound[],
         all: GoalStep[],
-        questions: GoalQuestion[]
+        questions: GoalCardQuestion[]
       ) => ({
         accepted: true as const,
         place: place ? placeOf(place.facts) : null,
@@ -191,7 +191,7 @@ export function createGoalRoundOperations({
     defineOperation({
       name: 'goal.state.get',
       description:
-        'Read where a goal is (human, thinking, think or wait), its open questions and the ones answered during its last ten rounds, those rounds newest first, and its steps.',
+        'Read where a goal is (human, thinking, think or wait), its open questions and the ones answered during its last ten rounds, each with the id of its current Neo card, those rounds newest first, and its steps.',
       policy: GOAL_READ_POLICY,
       inputSchema: State,
       resultSchema: z.discriminatedUnion('accepted', [

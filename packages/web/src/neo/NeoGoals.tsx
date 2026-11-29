@@ -18,6 +18,7 @@ type GoalQuestion = {
   askedAt: number;
   answeredAt: number | null;
   answer: string | null;
+  cardId: string | null;
 };
 type GoalRound = {
   id: string;
@@ -143,7 +144,11 @@ function CardLink({ row, onOpenCard }: { row: GoalRow; onOpenCard?: Open }) {
   const question = row.state.place === 'human' && openQuestions(row.state)[0];
   if (!question || !onOpenCard || groupOf(row) !== 'needs') return null;
   return (
-    <button type="button" class={`mt-2 ${neoPrimaryClass}`} onClick={() => onOpenCard(question.id)}>
+    <button
+      type="button"
+      class={`mt-2 ${neoPrimaryClass}`}
+      onClick={() => onOpenCard(question.cardId ?? question.id)}
+    >
       {t('goals.openCard')}
     </button>
   );

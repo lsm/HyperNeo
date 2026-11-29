@@ -166,6 +166,7 @@ describe('goal.state.get', () => {
             askedAt: 2,
             answeredAt: null,
             answer: null,
+            cardId: null,
           },
         ],
         rounds: [

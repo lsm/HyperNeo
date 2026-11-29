@@ -46,7 +46,7 @@ export function registerSessionGoalOperations(
       store: asks,
       rounds,
       goals,
-      neoSession: () => context.defaultNeoSession?.(),
+      neoSession: async () => context.defaultNeoSession?.() ?? context.ensureNeo?.(),
     })
   );
   context.deps.jobProcessor.register(

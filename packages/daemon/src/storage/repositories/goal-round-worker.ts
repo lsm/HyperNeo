@@ -95,6 +95,10 @@ export interface GoalQuestion {
   answer: string | null;
 }
 
+export interface GoalCardQuestion extends GoalQuestion {
+  cardId: string | null;
+}
+
 const QUESTION = `SELECT id, goal_id AS goalId, text, asked_at AS askedAt,
   answered_at AS answeredAt, answer FROM goal_questions`;
 
@@ -314,13 +318,25 @@ export class GoalRoundRows {
     );
   }
 
-  questionsSince(goalId: string, since: number): GoalQuestion[] {
+  questionsSince(goalId: string, since: number): GoalCardQuestion[] {
     return this.db
       .prepare(
-        `${QUESTION} WHERE goal_id = ? AND (answered_at IS NULL OR asked_at >= ?)
-         ORDER BY asked_at, id`
+        `WITH RECURSIVE listed AS (
+           SELECT id FROM goal_questions
+           WHERE goal_id = ?1 AND (answered_at IS NULL OR asked_at >= ?2)
+         ), chain(root, id) AS (
+           SELECT id, id FROM listed
+           UNION SELECT chain.root, q.replaced_by FROM neo_questions q
+             JOIN chain ON q.id = chain.id WHERE q.replaced_by IS NOT NULL
+         )
+         SELECT g.id, g.goal_id AS goalId, g.text, g.asked_at AS askedAt,
+           g.answered_at AS answeredAt, g.answer,
+           (SELECT c.id FROM chain c JOIN neo_questions n ON n.id = c.id
+             WHERE c.root = g.id AND n.replaced_by IS NULL LIMIT 1) AS cardId
+         FROM goal_questions g WHERE g.id IN (SELECT id FROM listed)
+         ORDER BY g.asked_at, g.id`
       )
-      .all(goalId, since) as GoalQuestion[];
+      .all(goalId, since) as GoalCardQuestion[];
   }
 
   answer(question: GoalQuestion, answer: string, by: string, now: number): boolean {
