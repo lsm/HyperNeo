@@ -54,9 +54,17 @@ export async function runGoalRoundStart(job: Job, deps: GoalRoundStartDeps) {
   return { roundId, sessionId: roundId };
 }
 
-export async function settleDeadGoalRoundStart(job: Job, rounds: GoalRoundRepository) {
+export async function settleDeadGoalRoundStart(
+  job: Job,
+  deps: {
+    readonly rounds: GoalRoundRepository;
+    readonly releaseSession: (sessionId: string) => Promise<void>;
+    readonly sessionExists: (sessionId: string) => boolean;
+  }
+) {
   const { roundId } = job.payload as { roundId: string };
-  await rounds.end(roundId, generateUUID(), job.error ?? 'unknown error', Date.now());
+  await deps.rounds.end(roundId, generateUUID(), job.error ?? 'unknown error', Date.now());
+  if (deps.sessionExists(roundId)) await deps.releaseSession(roundId);
 }
 
 export async function endGoalRound(

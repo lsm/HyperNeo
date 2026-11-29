@@ -136,12 +136,32 @@ describe('goal.round.start job', () => {
   test('a start that keeps failing closes the round and asks the human with the error', async () => {
     const { db, startJob, rounds, place, round, questions, humanJobs } = await setup();
     try {
-      await settleDeadGoalRoundStart({ ...startJob, error: 'Model unavailable' }, rounds);
+      await settleDeadGoalRoundStart(
+        { ...startJob, error: 'Model unavailable' },
+        { rounds, releaseSession: async () => {}, sessionExists: () => false }
+      );
       expect(round()).toMatchObject({ endedAt: expect.any(Number), outcome: 'none' });
       const [question] = questions();
       expect(question.text).toContain('Round 1 could not start: Model unavailable');
       expect(humanJobs()).toEqual([{ questionId: question.id }]);
       expect(await place()).toEqual([expect.objectContaining({ place: 'human' })]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a start that dies after creating its session releases that session', async () => {
+    const { db, startJob, roundId, rounds, deps, round } = await setup();
+    try {
+      deps.handoff.mockImplementation(async () => ({ kind: 'rejected' as const, reason: 'full' }));
+      await expect(runGoalRoundStart(startJob, deps)).rejects.toThrow('full');
+      const releaseSession = mock(async () => {});
+      await settleDeadGoalRoundStart(
+        { ...startJob, error: 'round prompt handoff rejected: full' },
+        { rounds, releaseSession, sessionExists: deps.sessionExists }
+      );
+      expect(round()).toMatchObject({ endedAt: expect.any(Number), outcome: 'none' });
+      expect(releaseSession).toHaveBeenCalledWith(roundId);
     } finally {
       db.close();
     }

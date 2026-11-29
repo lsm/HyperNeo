@@ -97,7 +97,14 @@ export function registerSessionGoalOperations(
         },
         handoff: (args) => handoffPromptToMailbox({ ...args, jobQueue: context.deps.jobQueue }),
       }),
-    { onDead: (job) => void settleDeadGoalRoundStart(job, rounds).catch(() => {}) }
+    {
+      onDead: (job) =>
+        void settleDeadGoalRoundStart(job, {
+          rounds,
+          releaseSession,
+          sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
+        }).catch(() => {}),
+    }
   );
   context.deps.internalEventBus.subscribe(
     'session.updated',
