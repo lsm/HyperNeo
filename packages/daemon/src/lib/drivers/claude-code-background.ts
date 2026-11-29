@@ -1,0 +1,207 @@
+import { existsSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename } from 'node:path';
+import superpipe, { type PipelineAPI } from 'superpipe';
+import { z } from 'zod';
+import type { SpawnFn } from '../runtime-spawn/types.ts';
+import { runToExit } from './claude-desktop-adapter.ts';
+import { selectLocalStartFolder } from './start-folder.ts';
+import type {
+  ArchiveAdmission,
+  Rejected,
+  Result,
+  StartRequest,
+  WorkArchived,
+  WorkRef,
+  WorkStarted,
+} from './types.ts';
+import { reject } from './work-operations.ts';
+
+export interface ClaudeBackgroundDeps {
+  spawn: SpawnFn;
+  machine: string;
+}
+
+type Gate<T> = { value: T } | { reason: Rejected };
+type Ran = Awaited<ReturnType<typeof runToExit>>;
+
+const BackgroundSessionSchema = z.object({
+  id: z.string().regex(/^[\w-]+$/),
+  kind: z.literal('background'),
+  sessionId: z.string(),
+  state: z.string().optional(),
+});
+type BackgroundSession = z.infer<typeof BackgroundSessionSchema>;
+
+const NOT_BACKGROUND =
+  'Only sessions started with claude --bg can be stopped or archived from outside; this one runs in its own terminal or is gone.';
+
+const run = (deps: ClaudeBackgroundDeps, args: string[], cwd = homedir()) =>
+  runToExit(deps, ['claude', ...args], cwd).catch(
+    (error: unknown): Ran => ({ code: -1, stdout: '', stderr: String(error) })
+  );
+
+const said = (ran: Ran) => ran.stderr || ran.stdout || `claude exited with ${ran.code}.`;
+
+async function readBackgroundSessions(
+  deps: ClaudeBackgroundDeps
+): Promise<Gate<BackgroundSession[]>> {
+  const ran = await run(deps, ['agents', '--json', '--all']);
+  let output: unknown;
+  try {
+    output = ran.code === 0 ? JSON.parse(ran.stdout) : null;
+  } catch {
+    output = null;
+  }
+  const listed = z.array(z.unknown()).safeParse(output);
+  if (!listed.success) return { reason: reject('unreachable', said(ran)) };
+  return {
+    value: listed.data.flatMap((entry) => {
+      const session = BackgroundSessionSchema.safeParse(entry);
+      return session.success ? [session.data] : [];
+    }),
+  };
+}
+
+function selectFolder(request: StartRequest, deps: ClaudeBackgroundDeps): Gate<string> {
+  const selected = selectLocalStartFolder(
+    request,
+    { machine: deps.machine, homeDir: homedir(), folderExists: existsSync, makeFolder: mkdirSync },
+    'Claude Code needs a local workspace.'
+  );
+  return 'reason' in selected ? { reason: { ...selected.reason, notSent: true } } : selected;
+}
+
+async function launch(
+  folder: string,
+  request: StartRequest,
+  deps: ClaudeBackgroundDeps
+): Promise<Gate<string>> {
+  const ran = await run(
+    deps,
+    [
+      '--bg',
+      '-n',
+      request.sessionTitle ?? request.title,
+      ...(request.model ? ['--model', request.model] : []),
+      ...(request.effort ? ['--effort', request.effort] : []),
+      '--',
+      request.message,
+    ],
+    folder
+  );
+  const shortId = ran.code === 0 ? ran.stdout.match(/backgrounded · ([\w-]+)/)?.[1] : undefined;
+  if (shortId) return { value: shortId };
+  return { reason: reject('not_delivered', said(ran), ran.code === 1 || undefined) };
+}
+
+function findStarted(sessions: BackgroundSession[], shortId: string): Gate<BackgroundSession> {
+  const session = sessions.find((listed) => listed.id === shortId);
+  return session
+    ? { value: session }
+    : {
+        reason: reject(
+          'unreachable',
+          `Claude Code started ${shortId} but does not list it; check claude agents.`
+        ),
+      };
+}
+
+const startClaudeBackground = (superpipe({})('claude-code-start') as PipelineAPI)
+  .input(['request', 'deps'])
+  .pipe(selectFolder, ['request', 'deps'], 'result:outcome')
+  .pipe((folder: string) => folder, 'outcome', 'folder')
+  .pipe(launch, ['folder', 'request', 'deps'], 'result:outcome')
+  .pipe((shortId: string) => shortId, 'outcome', 'shortId')
+  .pipe(readBackgroundSessions, 'deps', 'result:outcome')
+  .pipe(findStarted, ['outcome', 'shortId'], 'result:outcome')
+  .pipe(
+    (
+      session: BackgroundSession,
+      folder: string,
+      request: StartRequest,
+      deps: ClaudeBackgroundDeps
+    ): Result<WorkStarted> => ({
+      ok: true,
+      value: {
+        ref: { adapter: 'claude-code', id: session.sessionId },
+        title: request.sessionTitle ?? request.title,
+        place: { machine: deps.machine, folder, name: basename(folder) },
+        status: 'running',
+        lastActivityAt: Date.now(),
+      },
+    }),
+    ['outcome', 'folder', 'request', 'deps'],
+    'outcome'
+  )
+  .endAsync('outcome') as (
+  request: StartRequest,
+  deps: ClaudeBackgroundDeps
+) => Promise<Result<WorkStarted>>;
+
+function findBackground(sessions: BackgroundSession[], ref: WorkRef): Gate<BackgroundSession> {
+  const session = sessions.find((listed) => listed.sessionId === ref.id);
+  return session ? { value: session } : { reason: reject('unsupported', NOT_BACKGROUND) };
+}
+
+const ranOk = (ran: Ran): Gate<true> =>
+  ran.code === 0 ? { value: true } : { reason: reject('unreachable', said(ran)) };
+
+const stopClaudeBackground = (superpipe({})('claude-code-stop') as PipelineAPI)
+  .input(['ref', 'deps'])
+  .pipe(readBackgroundSessions, 'deps', 'result:outcome')
+  .pipe(findBackground, ['outcome', 'ref'], 'result:outcome')
+  .pipe(
+    (session: BackgroundSession) =>
+      session.state === 'stopped'
+        ? { reason: { ok: true, value: { stopped: false } } }
+        : { value: session },
+    'outcome',
+    'result:outcome'
+  )
+  .pipe(
+    async (session: BackgroundSession, deps: ClaudeBackgroundDeps) =>
+      ranOk(await run(deps, ['stop', session.id])),
+    ['outcome', 'deps'],
+    'result:outcome'
+  )
+  .pipe(
+    (): Result<{ stopped: boolean }> => ({ ok: true, value: { stopped: true } }),
+    'outcome',
+    'outcome'
+  )
+  .endAsync('outcome') as (
+  ref: WorkRef,
+  deps: ClaudeBackgroundDeps
+) => Promise<Result<{ stopped: boolean }>>;
+
+const archiveClaudeBackground = (superpipe({})('claude-code-archive') as PipelineAPI)
+  .input(['ref', 'admit', 'deps'])
+  .pipe(
+    (admit: ArchiveAdmission): Gate<true> => {
+      const refused = admit();
+      return refused ? { reason: refused } : { value: true };
+    },
+    'admit',
+    'result:outcome'
+  )
+  .pipe(readBackgroundSessions, 'deps', 'result:outcome')
+  .pipe(findBackground, ['outcome', 'ref'], 'result:outcome')
+  .pipe(
+    async (session: BackgroundSession, deps: ClaudeBackgroundDeps) =>
+      ranOk(await run(deps, ['rm', session.id])),
+    ['outcome', 'deps'],
+    'result:outcome'
+  )
+  .pipe((): Result<WorkArchived> => ({ ok: true, value: { archived: true } }), 'outcome', 'outcome')
+  .endAsync('outcome') as (
+  ref: WorkRef,
+  admit: ArchiveAdmission,
+  deps: ClaudeBackgroundDeps
+) => Promise<Result<WorkArchived>>;
+
+export const claudeBackgroundVerbs = (deps: ClaudeBackgroundDeps) => ({
+  start: (request: StartRequest) => startClaudeBackground(request, deps),
+  stop: (ref: WorkRef) => stopClaudeBackground(ref, deps),
+  archive: (ref: WorkRef, admit: ArchiveAdmission) => archiveClaudeBackground(ref, admit, deps),
+});
