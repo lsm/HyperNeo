@@ -130,7 +130,7 @@ export class GoalRoundRows {
     const round = this.get(roundId);
     const goal = round
       ? (this.db
-          .prepare('SELECT id, revision, status FROM neo_goals WHERE id = ?')
+          .prepare('SELECT id, title, revision, status FROM neo_goals WHERE id = ?')
           .get(round.goalId) as GoalRoundActFacts['goal'])
       : null;
     const open = this.db

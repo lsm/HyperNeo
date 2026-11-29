@@ -215,6 +215,7 @@ export function registerSessionGoalOperations(
       goals,
       rounds,
       steps,
+      language: () => context.deps.db.getGlobalSettings().language,
       changed: async (goalId, outcome) => {
         context.deps.reactiveDb?.notifyChange('neo_goals');
         const goal = outcome === 'complete' ? goals.get(goalId) : null;
