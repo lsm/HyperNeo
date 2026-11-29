@@ -339,24 +339,24 @@ test('the RPC snapshot carries the human queue with each todo owner and step', a
   expect((await snapshot(rpc)).humanQueue).toEqual({
     items: [
       {
-        state: 'waiting',
+        step: 'you',
         askId: 'index-1',
         questionId: 'queue-card',
         text: 'Ship it?',
         todos: [{ id: 'todo-1', title: 'Title '.repeat(100) }],
       },
       {
-        state: 'waiting',
         askId: 'index-0',
         todoId: 'todo-0',
         title: 'todo-0',
         owner: 'neo',
-        step: 'neo',
+        step: 'waiting',
+        waitingOn: 'neo',
       },
     ],
     counts: {
-      'index-0': { waiting: 0, others: 0, held: 0, progress: 0 },
-      'index-1': { waiting: 1, others: 0, held: 0, progress: 0 },
+      'index-0': { you: 0, working: 0, waiting: 1, held: 0 },
+      'index-1': { you: 1, working: 0, waiting: 0, held: 0 },
     },
     topics: {
       'index-0': { topic: NEO_OTHER_TOPIC, topicKey: NEO_OTHER_TOPIC_KEY },
@@ -389,8 +389,8 @@ test('a project-scoped snapshot still carries the whole human queue, like needsY
   expect(scoped.todoAsks?.map((entry) => entry.ask.id)).toEqual(['index-0']);
   expect(scoped.needsYou).toBe(1);
   expect(scoped.humanQueue?.counts).toEqual({
-    'index-0': { waiting: 0, others: 0, held: 0, progress: 0 },
-    'index-1': { waiting: 1, others: 0, held: 0, progress: 0 },
+    'index-0': { you: 0, working: 0, waiting: 1, held: 0 },
+    'index-1': { you: 1, working: 0, waiting: 0, held: 0 },
   });
   expect(scoped.humanQueue?.topics).toEqual({
     'index-0': { topic: 'Scoped', topicKey: 'scoped', topicSource: 'project' },
@@ -473,6 +473,6 @@ test('a card written during the snapshot does not leave its todo owned by the hu
   const { humanQueue } = await snapshot(rpc);
   expect(wrote).toBe(true);
   expect(humanQueue?.items).toEqual([
-    expect.objectContaining({ state: 'waiting', todoId: 'todo-0', owner: 'neo' }),
+    expect.objectContaining({ todoId: 'todo-0', owner: 'neo', step: 'waiting' }),
   ]);
 });

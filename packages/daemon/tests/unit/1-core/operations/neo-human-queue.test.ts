@@ -37,31 +37,18 @@ describe('neoHumanQueue', () => {
       owners: new Map([['t1', { owner: 'worker' }]]),
     });
     expect(queue.items).toEqual([
-      { state: 'progress', askId: 'ask-a', todoId: 't1', title: 'Todo t1', owner: 'worker' },
+      { askId: 'ask-a', todoId: 't1', title: 'Todo t1', owner: 'worker' },
     ]);
-  });
-
-  test("Neo's step left for a day waits on the human", () => {
-    const owner: NeoStepOwner = { owner: 'neo', reason: 'idle_worker', since: 0 };
-    const at = (now: number) =>
-      neoHumanQueue({
-        questions: [],
-        todos: [todo('t1', 'doing')],
-        owners: new Map([['t1', owner]]),
-        now,
-      }).items[0].state;
-    expect(at(24 * 60 * 60 * 1000 - 1)).toBe('progress');
-    expect(at(24 * 60 * 60 * 1000)).toBe('waiting');
   });
 
   test.each([
     ['worker', 'running', null, 'working', undefined],
-    ['worker', 'queued', null, 'waiting', 'queue'],
-    ['pack', 'idle', null, 'waiting', 'review'],
+    ['worker', 'queued', null, 'waiting', 'daemon'],
+    ['pack', 'idle', null, 'waiting', 'pack'],
     ['prerequisite', undefined, null, 'waiting', 'earlier_step'],
-    ['daemon', undefined, 'held', 'waiting', 'queue'],
-    ['daemon', undefined, 'ready', 'waiting', 'checking'],
-    ['neo', 'idle', null, 'neo', undefined],
+    ['daemon', undefined, 'held', 'waiting', 'daemon'],
+    ['daemon', undefined, 'ready', 'waiting', 'daemon'],
+    ['neo', 'idle', null, 'waiting', 'neo'],
     ['human', undefined, null, 'you', undefined],
   ] as const)(
     'shows %s with worker %s and queue state %s',
@@ -76,14 +63,13 @@ describe('neoHumanQueue', () => {
         questions: [],
         todos: [todo('step', 'doing')],
         owners: new Map([['step', { ...ownership, ...facts }]]),
-        now: 25 * 60 * 60_000,
       });
       expect(queue.items[0]).toMatchObject({ owner, step, ...(waitingOn ? { waitingOn } : {}) });
       if (!waitingOn) expect(queue.items[0]).not.toHaveProperty('waitingOn');
     }
   );
 
-  test('only a hold the human made is paused; any other hold waits with its reason', () => {
+  test('only a hold the human made is held; any other hold waits on its condition with its reason', () => {
     const held = (by?: 'human' | 'agent') => ({
       ...todo(`held-${by ?? 'old'}`, 'blocked'),
       blockedReason: 'Wait for the deploy.',
@@ -96,12 +82,22 @@ describe('neoHumanQueue', () => {
       owners: new Map(todos.map((row) => [row.id, { owner: 'nobody' as const }])),
     });
     expect(queue.items.map((item) => ('todoId' in item ? item : null))).toMatchObject([
-      { todoId: 'held-human', step: 'paused' },
-      { todoId: 'held-agent', step: 'waiting', waitingOn: 'hold', reason: 'Wait for the deploy.' },
-      { todoId: 'held-old', step: 'waiting', waitingOn: 'hold', reason: 'Wait for the deploy.' },
+      { todoId: 'held-human', step: 'held' },
+      {
+        todoId: 'held-agent',
+        step: 'waiting',
+        waitingOn: 'condition',
+        reason: 'Wait for the deploy.',
+      },
+      {
+        todoId: 'held-old',
+        step: 'waiting',
+        waitingOn: 'condition',
+        reason: 'Wait for the deploy.',
+      },
     ]);
     expect(queue.items[0]).not.toHaveProperty('reason');
-    expect(queue.counts).toEqual({ 'ask-a': { waiting: 0, others: 2, held: 1, progress: 0 } });
+    expect(queue.counts).toEqual({ 'ask-a': { you: 0, working: 0, waiting: 2, held: 1 } });
   });
 
   test('a finished todo is not listed, with or without an answered card', () => {
@@ -121,7 +117,7 @@ describe('neoHumanQueue', () => {
     });
     expect(queue.items).toEqual([
       {
-        state: 'waiting',
+        step: 'you',
         askId: 'ask-a',
         questionId: 'q1',
         text: 'Card q1?',
@@ -140,8 +136,8 @@ describe('neoHumanQueue', () => {
       owners: none,
     });
     expect(queue.items).toMatchObject([
-      { state: 'waiting', questionId: 'q1', todos: [{ id: 't1' }] },
-      { state: 'waiting', questionId: 'q2', todos: [{ id: 't1' }] },
+      { step: 'you', questionId: 'q1', todos: [{ id: 't1' }] },
+      { step: 'you', questionId: 'q2', todos: [{ id: 't1' }] },
     ]);
     expect(queue.items).toHaveLength(2);
   });
@@ -165,7 +161,7 @@ describe('neoHumanQueue', () => {
   test('an ask-level card is one item about the whole ask', () => {
     const queue = neoHumanQueue({ questions: [card('q1', [])], todos: [], owners: none });
     expect(queue.items).toEqual([
-      { state: 'waiting', askId: 'ask-a', questionId: 'q1', text: 'Card q1?', todos: [] },
+      { step: 'you', askId: 'ask-a', questionId: 'q1', text: 'Card q1?', todos: [] },
     ]);
   });
 
@@ -191,12 +187,12 @@ describe('neoHumanQueue', () => {
     });
     expect(queue.items).toEqual([
       {
-        state: 'progress',
         askId: 'ask-a',
         todoId: 't1',
         title: 'Todo t1',
         owner: 'neo',
-        step: 'neo',
+        step: 'waiting',
+        waitingOn: 'neo',
       },
     ]);
   });
@@ -207,7 +203,7 @@ describe('neoHumanQueue', () => {
       todos: [todo('t1', 'blocked')],
       owners: none,
     });
-    expect(queue.items).toMatchObject([{ state: 'held', questionId: 'q1' }]);
+    expect(queue.items).toMatchObject([{ step: 'held', questionId: 'q1' }]);
     expect(queue.items).toHaveLength(1);
   });
 
@@ -232,8 +228,8 @@ describe('neoHumanQueue', () => {
       owners: none,
     });
     expect(queue.counts).toEqual({
-      'ask-a': { waiting: 1, others: 0, held: 1, progress: 0 },
-      'ask-b': { waiting: 1, others: 0, held: 0, progress: 0 },
+      'ask-a': { you: 1, working: 0, waiting: 0, held: 1 },
+      'ask-b': { you: 1, working: 0, waiting: 0, held: 0 },
     });
   });
 });

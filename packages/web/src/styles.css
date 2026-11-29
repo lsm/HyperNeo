@@ -1487,11 +1487,11 @@ html.tauri-desktop .neo-shell:not(.neo-preview-focus) > .neo-scroll {
   stroke-width: 3;
 }
 
-.neo-work-counters [data-state="waiting"] {
+.neo-work-counters [data-state="you"] {
   color: var(--warning);
 }
 
-.neo-work-counters [data-state="waiting"] svg {
+.neo-work-counters [data-state="you"] svg {
   stroke-width: 12;
 }
 
@@ -1499,7 +1499,7 @@ html.tauri-desktop .neo-shell:not(.neo-preview-focus) > .neo-scroll {
   color: var(--danger);
 }
 
-.neo-work-counters [data-state="progress"] {
+.neo-work-counters [data-state="working"] {
   color: var(--neo-teal);
 }
 

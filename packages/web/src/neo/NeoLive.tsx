@@ -556,7 +556,7 @@ export function NeoLive() {
   });
   const attentionCount = view?.needsYou ?? 0;
   const fullQueue = workQuery.trim() ? undefined : inboxQueue;
-  const [queueState, setQueueState] = useState<NeoInboxTab>('waiting');
+  const [queueState, setQueueState] = useState<NeoInboxTab>('you');
   const outsideQueue =
     fullQueue && cardTarget && !neoHumanQueueHolds(fullQueue, cardTarget) ? cardTarget.askId : null;
   const withoutQueued = (entry: NeoAskEntry): NeoAskEntry =>
@@ -830,14 +830,14 @@ export function NeoLive() {
   const desktopSettingsOpen = desktopSettings && drawerOpen;
   const workStatusCounts = Object.values(inboxQueue ? neoHumanQueueCounts(inboxQueue) : {}).reduce(
     (totals, counts) => ({
+      you: totals.you + counts.you,
+      working: totals.working + counts.working,
       waiting: totals.waiting + counts.waiting,
-      others: totals.others + counts.others,
       held: totals.held + counts.held,
-      progress: totals.progress + counts.progress,
     }),
-    { waiting: inboxQueue ? 0 : attentionCount, others: 0, held: 0, progress: 0 }
+    { you: inboxQueue ? 0 : attentionCount, working: 0, waiting: 0, held: 0 }
   );
-  const workStatuses = (['waiting', 'others', 'held', 'progress'] as const).map((state) => ({
+  const workStatuses = (['you', 'working', 'waiting', 'held'] as const).map((state) => ({
     state,
     count: workStatusCounts[state],
     label: `${t(`queue.state.${state}`)} ${workStatusCounts[state]}`,
@@ -971,15 +971,15 @@ export function NeoLive() {
                     <span key={state} data-state={state} title={label}>
                       <NeoIcon
                         name={
-                          state === 'waiting'
+                          state === 'you'
                             ? 'dot'
-                            : state === 'others'
+                            : state === 'waiting'
                               ? 'clock'
                               : state === 'held'
                                 ? 'pause'
                                 : 'progress'
                         }
-                        class={state === 'progress' && count > 0 ? 'motion-safe:animate-spin' : ''}
+                        class={state === 'working' && count > 0 ? 'motion-safe:animate-spin' : ''}
                       />
                       {count}
                     </span>
