@@ -101,7 +101,8 @@ pub(super) enum Aim {
 }
 
 /// A click on or just beside a control presses it by token, and a click inside a text field
-/// focuses it; the innermost control or field under the point decides. A click elsewhere, on a
+/// focuses it; the smallest control or field under the point decides, whatever order the driver
+/// lists them in. A click elsewhere, on a
 /// slider, or after the window moved since the worker's screenshot keeps its pointer events.
 /// In a web window a near miss counts only page controls, not the browser's chrome.
 pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Aim> {
@@ -118,7 +119,7 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
     let web = elements
         .iter()
         .any(|element| element["in_web_content"] == true);
-    let mut on: Option<(&str, Option<&str>)> = None;
+    let mut on: Option<(f64, &str, Option<&str>)> = None;
     let mut best: Option<(f64, &str)> = None;
     for element in elements {
         let role = element["role"].as_str().unwrap_or_default();
@@ -127,7 +128,12 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
         };
         let clickable = CLICKABLE.contains(&role);
         if away == 0.0 && (clickable || INPUTS.contains(&role)) {
-            on = Some((role, element["element_token"].as_str()));
+            let frame = &element["frame"];
+            let area =
+                frame["w"].as_f64().unwrap_or_default() * frame["h"].as_f64().unwrap_or_default();
+            if on.is_none_or(|(smallest, _, _)| area <= smallest) {
+                on = Some((area, role, element["element_token"].as_str()));
+            }
             continue;
         }
         let Some(token) = element["element_token"].as_str() else {
@@ -145,10 +151,10 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
         }
     }
     match on {
-        Some((role, Some(token))) if CLICKABLE.contains(&role) => {
+        Some((_, role, Some(token))) if CLICKABLE.contains(&role) => {
             Some(Aim::Press(token.to_owned()))
         }
-        Some((role, _)) if role != "AXSlider" && INPUTS.contains(&role) => Some(Aim::Focus),
+        Some((_, role, _)) if role != "AXSlider" && INPUTS.contains(&role) => Some(Aim::Focus),
         Some(_) => None,
         None => best.map(|(_, token)| Aim::Press(token.to_owned())),
     }
@@ -209,14 +215,15 @@ mod tests {
             element("AXTextField", "s1:1", 300.0, 10.0, 400.0, 30.0),
             element("AXButton", "s1:2", 720.0, 10.0, 30.0, 30.0),
             link,
-            element("AXSearchField", "s1:4", 600.0, 400.0, 200.0, 30.0),
             element("AXButton", "s1:5", 770.0, 405.0, 20.0, 20.0),
+            element("AXSearchField", "s1:4", 600.0, 400.0, 200.0, 30.0),
             slider,
         ]));
         assert_eq!(choose(&read, SCREEN, (735.0, 25.0)), Some(press("s1:2")));
         assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(press("s1:3")));
         assert_eq!(choose(&read, SCREEN, (500.0, 25.0)), Some(Aim::Focus));
         assert_eq!(choose(&read, SCREEN, (780.0, 415.0)), Some(press("s1:5")));
+        assert_eq!(choose(&read, SCREEN, (650.0, 415.0)), Some(Aim::Focus));
         assert_eq!(choose(&read, SCREEN, (150.0, 510.0)), None);
         let click = json!({"pid": 42, "window_id": 7, "x": 500, "y": 25});
         assert_eq!(

@@ -72,7 +72,7 @@ So the host sends a coordinate click without pointer events when it can:
 
 - On a button, radio button, checkbox, link or popup button, including
   Safari's toolbar, tabs and extension buttons such as 1Password: pressed by
-  element token. The innermost control or field under the point decides, so
+  element token. The smallest control or field under the point decides, so
   a search field's clear button is pressed, not the field.
 - Inside a text field, text area, combo box or search field, such as Safari's
   address field: sent with `action:focus` at the same point, which sets
