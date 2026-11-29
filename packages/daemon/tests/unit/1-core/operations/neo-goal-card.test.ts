@@ -179,4 +179,32 @@ describe('Neo goal card handler', () => {
       db.close();
     }
   });
+
+  test('settling the goal’s ask reopens its card on another ask, and that card answers the goal', async () => {
+    const { db, store, goal, needsHuman, deliverAnswers, ask, goalQuestion, cards } = setup();
+    try {
+      ask('q1', 'Which city?');
+      await needsHuman();
+      store.settleAsk(store.getAsk('ask')!, 'done', 'Shipped.', 3);
+      expect(cards()).toEqual([]);
+      await needsHuman();
+      const reopened = cards();
+      expect(reopened.map(({ askId, text, kind }) => ({ askId, text, kind }))).toEqual([
+        {
+          askId: expect.not.stringMatching(/^ask$/),
+          text: 'Ten paying users: Which city?',
+          kind: 'reply',
+        },
+      ]);
+      expect(store.getAsk(reopened[0]!.askId)).toMatchObject({
+        goalId: goal.id,
+        status: 'open',
+      });
+      store.answerQuestion(reopened[0]!, 'Berlin', 'button', 5);
+      await deliverAnswers();
+      expect(goalQuestion('q1')).toEqual({ answer: 'Berlin', answeredAt: expect.any(Number) });
+    } finally {
+      db.close();
+    }
+  });
 });
