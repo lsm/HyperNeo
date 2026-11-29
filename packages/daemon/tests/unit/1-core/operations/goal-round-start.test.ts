@@ -12,6 +12,7 @@ import {
   runGoalRoundStart,
   settleDeadGoalRoundStart,
 } from '../../../../src/lib/goals/goal-round-start.ts';
+import type { MailboxHandoffOutcome } from '../../../../src/lib/mailbox/handoff.ts';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { openGoalRoundSession } from '../../../../src/storage/repositories/goal-round-worker.ts';
@@ -57,10 +58,16 @@ async function setup() {
       return params.sessionId!;
     }),
     brief: mock(async () => 'Goal: Ten paying users'),
-    handoff: mock(async (args: { messageUuid?: string; to: string; message: unknown }) => {
-      handoffs.set(args.messageUuid!, args);
-      return { kind: 'enqueued' as const, id: 'entry' };
-    }),
+    handoff: mock(
+      async (args: {
+        messageUuid?: string;
+        to: string;
+        message: unknown;
+      }): Promise<MailboxHandoffOutcome> => {
+        handoffs.set(args.messageUuid!, args);
+        return { kind: 'enqueued', id: 'entry' };
+      }
+    ),
   };
   const round = () =>
     db
