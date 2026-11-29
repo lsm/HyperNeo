@@ -37,7 +37,7 @@ async function checkLateReference(context) {
   await page.goto(`${base}/neo`);
   const queue = page.locator('[data-human-queue]');
   await queue.getByRole('button', { name: 'Finance 2', exact: true }).click();
-  await page.getByRole('button', { name: /I replied · View card/ }).click();
+  await page.locator('[data-reply-to="question:trip-card"] button').click();
   await page.locator('[data-ask="trip"]').first().waitFor();
   assert.equal(await page.getByRole('button', { name: 'Back to chat', exact: true }).count(), 0);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

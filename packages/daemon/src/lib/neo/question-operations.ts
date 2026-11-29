@@ -834,15 +834,31 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (plan: QuestionPlan, input: z.infer<typeof Ask>) => {
+      (
+        plan: QuestionPlan,
+        input: z.infer<typeof Ask>,
+        reply: { context: NeoCardReplyContext | null }
+      ) => {
         const replaced = requireNeoQuestionReplaceable(
           input.replaces ? store.getQuestion(input.replaces) : null,
           plan.ask,
           input.replaces
         );
-        return 'reason' in replaced ? replaced : { value: { ...plan, replaced: replaced.value } };
+        if ('reason' in replaced) return replaced;
+        const replyTo = reply.context
+          ? [...new Set(reply.context.sourceMessageIds)]
+          : plan.draft.replyTo?.length
+            ? plan.draft.replyTo
+            : replaced.value?.replyTo;
+        return {
+          value: {
+            ...plan,
+            draft: { ...plan.draft, ...(replyTo ? { replyTo } : {}) },
+            replaced: replaced.value,
+          },
+        };
       },
-      ['outcome', 'input'],
+      ['outcome', 'input', 'reply'],
       'result:outcome'
     )
     .pipe(

@@ -7,6 +7,7 @@ import { createTables, runMigrations } from '../../../packages/daemon/src/storag
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -148,14 +149,12 @@ try {
     if (phase === 'late-reference') {
       const conversationId = projects.conversationId();
       assert(conversationId);
-      const publicationId = crypto.randomUUID();
-      const payload = {
-        conversationId, publicationId, shortText: 'I replied · View card · Held trip question',
-        fullText: 'Synthetic reference', links: [],
-        cardReply: { askId: 'trip', questionId: 'trip-card', mutationId: crypto.randomUUID(), sourceMessageIds: [crypto.randomUUID()] },
-      };
-      db.prepare('INSERT INTO neo_publications (conversation_id, publication_id, payload_json, created_at) VALUES (?, ?, ?, ?)')
-        .run(conversationId, publicationId, JSON.stringify(payload), new Date().toISOString());
+      const requestId = crypto.randomUUID();
+      assert(new NeoConversationAskRepository(db).append({
+        conversationId, requestId, askOrigin: { sessionId: root, messageId: requestId },
+        content: 'About the held trip question',
+        replyTo: { kind: 'question', id: 'trip-card', excerpt: 'Held trip question' },
+      }).accepted);
     }
   }
   writeFileSync(join(run, 'evidence/seed.json'), JSON.stringify({ root, synthetic: true }, null, 2));

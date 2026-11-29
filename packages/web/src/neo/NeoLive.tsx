@@ -1,14 +1,13 @@
 import { ChatErrorMessage } from '../components/ChatErrorMessage.tsx';
 import { Fragment } from 'preact';
 import { NeoSendFlight, type NeoSendFlightRequest } from './NeoSendFlight.tsx';
-import { resolveNeoCardReply } from './public-conversation.ts';
+import { type NeoPublicEntry, resolveNeoCardReply } from './public-conversation.ts';
 import {
   neoWorkReferenceEntry,
   resolveNeoWorkReference,
   type NeoWorkFocus,
   type NeoWorkSelector,
 } from './neo-work-reference.ts';
-import type { NeoCardReply } from '@hyperneo/shared/types/neo-publication';
 import type { NeoAskEntry, NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import {
   type NeoAskHistoryPage,
@@ -92,6 +91,10 @@ import { artifactTabIds, artifactWorkTabId } from '../components/artifacts/Artif
 import { previewFileKey, sessionTabKey } from '../lib/artifact-preview-workspace.ts';
 import { NeoPreviewResize } from './NeoPreviewResize.tsx';
 import { neoQuestionText } from './todo-status.ts';
+import { useNeoCardReplyLines } from './useNeoCardReplyLines.ts';
+
+const NO_ASKS: NeoAskEntry[] = [];
+const NO_ASKS_ENTRIES: NeoPublicEntry[] = [];
 
 async function loadNeoAskDetails(input: string | NeoWorkSelector): Promise<NeoAskEntry> {
   const hub = await connectionManager.getHub();
@@ -304,6 +307,11 @@ export function NeoLive() {
       if (currentScope.current === sceneScope) setLoadingHistory(false);
     }
   }
+  const cardReplyLines = useNeoCardReplyLines(
+    publicConversation?.entries ?? NO_ASKS_ENTRIES,
+    view?.todoAsks ?? NO_ASKS,
+    loadNeoAskDetails
+  );
   const replyLabels = new Map(
     workEntries.flatMap((entry) => [
       [`ask:${entry.ask.id}`, { label: entry.ask.title, askId: entry.ask.id }] as const,
@@ -855,7 +863,7 @@ export function NeoLive() {
     neo.publications.refresh();
   }
 
-  const openWork = (anchor: string, cardReply?: NeoCardReply) => {
+  const openWork = (anchor: string) => {
     const element = scroll.current ?? mainScroll.current;
     if (element && !returnToChat.current)
       returnToChat.current = {
@@ -874,11 +882,7 @@ export function NeoLive() {
     setCardOpening(true);
     setChat(null);
     setScenesOpen(true);
-    void resolveNeoWorkReference(
-      cardReply ? `neo-ref-question-${cardReply.questionId}` : anchor,
-      workEntries,
-      loadNeoAskDetails
-    ).then(
+    void resolveNeoWorkReference(anchor, workEntries, loadNeoAskDetails).then(
       (result) => {
         if (referenceRequest.current !== ticket) return;
         setCardOpening(false);
@@ -1042,6 +1046,7 @@ export function NeoLive() {
               onOpenSession={openSession}
               publicConversation={publicConversation}
               onOpenWork={openWork}
+              cardReplyLines={cardReplyLines}
               questions={{
                 disabled: !connected || !!neo.busyWork,
                 onAnswer: (questionId, answer) => void neo.answerQuestion(questionId, answer),

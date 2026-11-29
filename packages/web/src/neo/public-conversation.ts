@@ -247,3 +247,112 @@ export const resolveNeoCardReply = (superpipe({})('neo-card-reply-target') as Pi
   reply: Pick<NeoCardReply, 'askId' | 'questionId'>,
   entries: readonly NeoAskEntry[]
 ) => { askId: string; questionId: string } | 'unavailable';
+
+export type NeoCardReplyLine = {
+  title: string;
+  outcome: 'answered' | 'held' | 'withdrawn' | null;
+  question: NeoQuestionEntry | null;
+  todos: NeoAskEntry['todos'];
+};
+
+function currentCardQuestion(
+  reply: Pick<NeoCardReply, 'questionId'>,
+  open: NeoAskEntry | undefined,
+  read: NeoAskEntry | undefined
+): string {
+  const next = new Map<string, string | null>();
+  for (const question of read?.questions ?? []) next.set(question.id, question.replacedBy);
+  for (const question of [...(open?.summary?.questionRefs ?? []), ...(open?.questions ?? [])])
+    next.set(question.id, question.replacedBy);
+  let id = reply.questionId;
+  const seen = new Set<string>();
+  while (next.get(id) && !seen.has(id)) {
+    seen.add(id);
+    id = next.get(id)!;
+  }
+  return id;
+}
+
+function cardReplyTarget(
+  reply: NeoCardReply,
+  open: readonly NeoAskEntry[],
+  read: ReadonlyMap<string, NeoAskEntry>
+) {
+  const snapshot = open.find((item) => item.ask.id === reply.askId);
+  const cached = read.get(reply.askId);
+  const id = currentCardQuestion(reply, snapshot, cached);
+  return {
+    id,
+    snapshot,
+    cached,
+    live: snapshot?.questions.find((question) => question.id === id),
+    stored: cached?.questions.find((question) => question.id === id),
+  };
+}
+
+export function neoCardReplyLines(
+  entries: readonly NeoPublicEntry[],
+  open: readonly NeoAskEntry[],
+  read: ReadonlyMap<string, NeoAskEntry>
+): Map<string, NeoCardReplyLine | null> {
+  const lines = new Map<string, NeoCardReplyLine | null>();
+  const shown = new Set<string>();
+  for (const entry of [...entries].reverse()) {
+    if (entry.kind !== 'publication' || !entry.publication.cardReply) continue;
+    const { publication } = entry;
+    const target = cardReplyTarget(entry.publication.cardReply, open, read);
+    if (shown.has(target.id) || (target.live?.state === 'open' && !target.live.heldAt)) {
+      lines.set(publication.publicationId, null);
+      continue;
+    }
+    shown.add(target.id);
+    const question = target.live ?? target.stored ?? null;
+    lines.set(publication.publicationId, {
+      title: question ? question.text : neoCardReplyTitle(publication),
+      outcome: !question
+        ? null
+        : question.state === 'open'
+          ? 'held'
+          : question.answer !== null
+            ? 'answered'
+            : question.state === 'retired'
+              ? 'withdrawn'
+              : null,
+      question,
+      todos: (target.live ? target.snapshot : target.cached)?.todos ?? [],
+    });
+  }
+  return lines;
+}
+
+export function neoCardReplyReads(
+  entries: readonly NeoPublicEntry[],
+  open: readonly NeoAskEntry[],
+  read: ReadonlyMap<string, NeoAskEntry>
+): string[] {
+  return [
+    ...new Set(
+      entries.flatMap((entry) => {
+        if (entry.kind !== 'publication' || !entry.publication.cardReply) return [];
+        const target = cardReplyTarget(entry.publication.cardReply, open, read);
+        return target.live || target.stored ? [] : [entry.publication.cardReply.askId];
+      })
+    ),
+  ];
+}
+
+export function neoCardAsksLeftOpen(
+  before: readonly NeoAskEntry[],
+  after: readonly NeoAskEntry[]
+): string[] {
+  return before.flatMap((entry) => {
+    const now = after.find((item) => item.ask.id === entry.ask.id);
+    return entry.questions.some(
+      (question) =>
+        question.state === 'open' &&
+        !now?.questions.some((next) => next.id === question.id && next.state === 'open')
+    )
+      ? [entry.ask.id]
+      : [];
+  });
+}

@@ -14,7 +14,7 @@ export async function verifyFilteredWorkReference(page, fixture, { phase, eviden
   await input.fill('navigationmissingword999');
   await page.getByText('No matching work', { exact: true }).waitFor();
   if (touch) await use(page.getByRole('button', { name: 'Close work list', exact: true }));
-  await use(page.getByRole('button', { name: /I replied · View card.*Saved answered reference/ }));
+  await use(page.locator('[data-reply-to="question:nav-answered"] button'));
   const dialog = page.getByRole('dialog', { name: 'Stored navigation card', exact: true });
   if (phase === 'before') {
     await page.getByText('Opening work…', { exact: true }).waitFor({ state: 'detached' });
@@ -48,7 +48,7 @@ export async function verifyWorkReferenceRecovery(page, fixture, { evidence, tou
     });
   });
   const use = control => touch ? control.tap() : control.click();
-  const link = page.getByRole('button', { name: /I replied · View card.*Saved answered reference/ });
+  const link = page.locator('[data-reply-to="question:nav-answered"] button');
   const dialog = page.getByRole('dialog', { name: 'Stored navigation card', exact: true });
   const back = page.getByRole('button', { name: 'Back to chat', exact: true });
   await page.goto(fixture.url);
@@ -99,7 +99,7 @@ export async function verifyWorkItemNavigation(page, fixture, { phase, evidence,
     await page.goto(fixture.url);
     const control = item.kind === 'todo'
       ? page.locator('[data-reply-to="todo:nav-done-25"] button')
-      : page.getByRole('button', { name: new RegExp(`I replied · View card.*${item.label}`) });
+      : page.locator(`[data-reply-to="question:${item.id}"] button`);
     await control.waitFor();
     await use(control);
     if (phase === 'before') {

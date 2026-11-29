@@ -171,6 +171,32 @@ describe('card reply notices', () => {
     }
   });
 
+  test('the question records the human message it answers, and replacements keep or retarget it', async () => {
+    const f = setup();
+    try {
+      const consumed = await f.ask({}, { ...owner, consumedInputId: human1 });
+      expect(f.store.getQuestion(consumed.question.id)?.replyTo).toEqual([human1]);
+      const kept = await f.ask({ replaces: consumed.question.id, text: 'Revised sign-off?' });
+      expect(f.store.getQuestion(kept.question.id)?.replyTo).toEqual([human1]);
+      const moved = await f.ask({
+        replyTo: [human2],
+        replaces: kept.question.id,
+        text: 'A later human reply?',
+      });
+      expect(f.store.getQuestion(moved.question.id)?.replyTo).toEqual([human2]);
+      const rejected = await f.ask({
+        replyTo: [crypto.randomUUID()],
+        replaces: moved.question.id,
+        text: 'Another revision?',
+      });
+      expect(f.store.getQuestion(rejected.question.id)?.replyTo).toEqual([human2]);
+      const background = await f.ask({ text: 'Unrelated background question?' });
+      expect(f.store.getQuestion(background.question.id)?.replyTo).toBeUndefined();
+    } finally {
+      f.db.close();
+    }
+  });
+
   test('overlapping reconnect retries reserve one mutation and one replacement', async () => {
     const f = setup();
     try {
