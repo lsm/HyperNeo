@@ -26,8 +26,11 @@ open questions reach both clients in full through the snapshot. Today `replyTo`
 holds only the IDs Neo passed explicitly. When `neo.question.ask` resolves a
 card-reply context, it writes that context's `sourceMessageIds` into the
 question's `replyTo` (this also covers the consumed-input fallback). A
-replacement takes the same draft, so it keeps the IDs. Older questions written
-before this change have no IDs and show no quote line; there is no backfill.
+replacement is written from a new draft, so the same step picks its `replyTo`:
+the new card-reply context's IDs when the replacing call has one (an explicitly
+different reply wins), otherwise the replaced question's `replyTo`. Older
+questions written before this change have no IDs and show no quote line; there
+is no backfill.
 
 **Closed line → what was asked and chosen.** The snapshot keeps only open
 questions in full; closed ones are just `questionRefs` (ID and `replacedBy`).
@@ -37,6 +40,10 @@ ask ID. It returns the full entry, including answered and retired questions.
 The client follows `replacedBy` inside that entry and keeps the result in
 memory while the conversation stays open. iOS calls the same operation
 through its existing hub invoke.
+
+**iOS model.** The app's ask-entry question model does not decode `replyTo`
+today. It gains one optional `replyTo: [String]?` field; the snapshot and
+`neo.ask.read` both decode into that model.
 
 ## Display rule
 
@@ -126,14 +133,14 @@ iPhone, after the answer:
 
 - Daemon: `packages/daemon/src/lib/neo/question-operations.ts`, where
   `neo.question.ask` builds the question draft, sets `replyTo` from the
-  card-reply context.
+  card-reply context, or from the replaced question when there is none.
 - Web, `packages/web/src/neo/`: `NeoPublicConversation.tsx` (the `cardReply`
   branch and `ChatQuestionRow`), `public-conversation.ts` (closed-line text),
   `NeoLive.tsx` (reuse `loadNeoAskDetails` for the closed-line read), and the
   zh-Hans/en i18n strings.
 - iOS app: the chat message view's card-reply link becomes the faint line, the
-  in-chat question row gains the quote line, and the API layer adds a
-  `neo.ask.read` call.
+  in-chat question row gains the quote line, the question model decodes
+  `replyTo`, and the API layer adds a `neo.ask.read` call.
 
 **Acceptance:** with an open question that answers a human message, the chat
 shows the question once, with the quote line, and no notice bubble. After
