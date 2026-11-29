@@ -50,7 +50,7 @@ export class SessionScheduler {
   private readonly messageProgress = new Map<string, string | null>();
 
   constructor(
-    private readonly db: BunDatabase,
+    readonly db: BunDatabase,
     private readonly jobQueue: JobQueueRepository
   ) {
     this.repo = new SessionScheduleRepository(db);
@@ -60,6 +60,16 @@ export class SessionScheduler {
       facts: async (id) => {
         const row = this.repo.getBySource('reminder', id);
         return row ? { digest: 'reminder', summary: row.note ?? '' } : null;
+      },
+      message: (_id, change) => change.summary,
+    });
+    this.registerSource({
+      kind: 'self_wake',
+      label: (id) => this.repo.getBySource('self_wake', id)?.note ?? null,
+      dailyRunLimit: () => 1500,
+      facts: async (id) => {
+        const row = this.repo.getBySource('self_wake', id);
+        return row ? { digest: 'self_wake', summary: row.note ?? '' } : null;
       },
       message: (_id, change) => change.summary,
     });
