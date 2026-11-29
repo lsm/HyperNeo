@@ -3,7 +3,8 @@ use serde_json::{json, Value};
 const SAFARI: &str = "com.apple.Safari";
 /// Safari's chrome takes a share of the default 250-node walk, which cut off page controls.
 const SAFARI_MAX_ELEMENTS: u64 = 600;
-const ADDRESS_FIELD: &str = "id=WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD";
+/// Toolbar controls a worker needs: the address field and Back.
+const KEPT_TOOLBAR: [&str; 2] = ["id=WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD", "id=BackButton "];
 
 /// Raises the element limit of a Safari window read that does not set one.
 pub(super) fn widen(bundle: &Value, tool: &str, arguments: &mut Value) {
@@ -24,18 +25,19 @@ fn row(line: &str) -> &str {
     }
 }
 
-/// The tab bar, menu bar, window buttons and Safari's own toolbar buttons. The address
-/// field and extension buttons such as 1Password stay.
+/// The menu bar, window buttons and Safari's own toolbar buttons. The tabs, Back, the
+/// address field and extension buttons such as 1Password stay.
 fn chrome(line: &str, parent: Option<&str>) -> bool {
     let row = row(line);
-    row.starts_with("AXOpaqueProviderGroup (Tab bar")
-        || ((row.starts_with("AXMenuBar ") || row == "AXMenuBar")
-            && parent.is_none_or(|parent| {
-                parent.starts_with("AXWindow") || parent.starts_with("AXApplication")
-            }))
+    ((row.starts_with("AXMenuBar ") || row == "AXMenuBar")
+        && parent.is_none_or(|parent| {
+            parent.starts_with("AXWindow") || parent.starts_with("AXApplication")
+        }))
         || (parent.is_some_and(|parent| parent.starts_with("AXWindow"))
             && row.starts_with("AXButton ["))
-        || (parent == Some("AXToolbar") && row.contains(" [id=") && !row.contains(ADDRESS_FIELD))
+        || (parent == Some("AXToolbar")
+            && row.contains(" [id=")
+            && !KEPT_TOOLBAR.iter().any(|kept| row.contains(kept)))
 }
 
 fn without_chrome(tree: &str) -> String {
@@ -130,17 +132,17 @@ Invalidated snapshots s00000003: their element_tokens are stale.
             "[13] AXMenuBar (Editor menu)",
             "[14] AXMenuItem",
             "[4] AXToolbar",
+            "[5] AXButton (Go back)",
             "[6] AXButton (1Password)",
             "[7] AXTextField",
+            "Tab bar",
+            "[9] AXRadioButton \"Other tab\"",
             "Invalidated snapshots",
         ] {
             assert!(text.contains(kept), "{kept} missing:\n{text}");
         }
         for gone in [
-            "BackButton",
             "NewTabButton",
-            "Tab bar",
-            "Other tab",
             "[10] AXButton",
             "[11] AXMenuBar",
             "AXMenuBarItem",
@@ -160,7 +162,8 @@ Invalidated snapshots s00000003: their element_tokens are stale.
         };
         let kept = rows(&without_chrome(read));
         let page: Vec<u32> = rows(read).into_iter().filter(|row| *row <= 133).collect();
-        assert_eq!(kept, [page, vec![134, 138, 141]].concat());
+        let tabs: Vec<u32> = (147..=157).collect();
+        assert_eq!(kept, [page, vec![134, 137, 138, 141], tabs].concat());
         let trimmed = without_chrome(read);
         assert!(trimmed.contains("[129] AXRadioButton \"Only select repositories\""));
         assert!(trimmed.contains("[138] AXButton (1Password)"));

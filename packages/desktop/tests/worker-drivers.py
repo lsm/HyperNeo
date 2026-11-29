@@ -67,7 +67,7 @@ with channel.makefile('rb') as stream:
                 'structuredContent': {'effect': arguments['fixture_effect'],
                     'suggestion': 'Retry this action with delivery_mode:"foreground".',
                     'hint': 'Retry with delivery_mode:"foreground" if the user allows it.',
-                    'escalation': {'recommended': 'foreground', 'reason': 'background press ignored'}}}
+                    'escalation': {'target': 'foreground', 'reason': 'delivery_failed'}}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
                 'window_id': arguments['window_id'], 'screenshot_frame_valid': True,
@@ -87,6 +87,8 @@ with channel.makefile('rb') as stream:
         if name is not None and request.get('arguments', {}).get('fixture_large'):
             result = {'content': [{'type': 'image', 'data': 'A' * (3 << 20), 'mimeType': 'image/png'}]}
         if name is not None and request.get('arguments', {}).get('fixture_delay'):
+            time.sleep(0.3)
+        if arguments.get('fixture_foreground_delay') and arguments.get('delivery_mode') == 'foreground':
             time.sleep(0.3)
         timeline = name and not escalated and request.get('arguments', {}).get('fixture_timeline')
         if timeline:
@@ -1436,7 +1438,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         hold.touch()
         self.addCleanup(lambda: hold.unlink(missing_ok=True))
         front = {'fixture_effect': 'refused', 'fixture_away': True}
-        failed = self.dispatch('click', {'pid': pid, 'fixture_delay': True, 'fixture_close_fails': True,
+        failed = self.dispatch('click', {'pid': pid, 'fixture_foreground_delay': True, 'fixture_close_fails': True,
                                          **front}, workDir=str(self.work), todos=['todo-worker-a'])['result']
         self.assertTrue(failed['reason'].startswith('stop_unconfirmed'), failed)
         old = json.loads((self.lifecycle() / 'driver.json').read_text())['pid']
@@ -1449,8 +1451,14 @@ open(sys.argv[2], 'w').write(reply.decode())
             self.dispatch('click', {'pid': pid, 'fixture_deadline': True}, worker='worker-b',
                           workDir=str(other), todos=['todo-worker-b'])['result']['reason'],
             self.dispatch('click', {'pid': dock, 'fixture_deadline': True, **front}, worker='worker-b',
-                          workDir=str(other))['result']['reason'])
-        self.assertEqual(blocked(), ('window_busy', 'foreground_busy'))
+                          workDir=str(other))['result']['reason'],
+            self.dispatch('click', {'pid': dock, 'fixture_deadline': True, 'fixture_away': True},
+                          worker='worker-b', workDir=str(other))['result']['reason'])
+        self.assertEqual(blocked(), ('window_busy', 'driver_error', None))
+        modes = [json.loads(line.split(' ', 2)[2]).get('delivery_mode')
+                 for log in other.glob('log-*') for line in log.read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertNotIn('foreground', modes, modes)
         with ThreadPoolExecutor(max_workers=1) as pool:
             stopping = pool.submit(self.call, 'stop')
             time.sleep(0.5)

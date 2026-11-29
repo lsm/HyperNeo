@@ -989,25 +989,6 @@ impl Drivers {
                         )));
                     }
                     let tool = request.tool.as_deref().unwrap_or_default();
-                    let foreground = delivery::chosen(tool)
-                        && request
-                            .arguments
-                            .as_ref()
-                            .is_some_and(delivery::person_away);
-                    if foreground
-                        && !tokio::select! {
-                            available = self.take_foreground(&worker_id, deadline) => available,
-                            _ = Call::cancelled(&mut call) => return Ok(Some(stopped())),
-                        }
-                    {
-                        return Ok(Some(finish(
-                            bundle,
-                            class,
-                            "refused",
-                            json!("foreground_busy"),
-                            false,
-                        )));
-                    }
                     let current = target::resolve(
                         request.tool.as_deref().unwrap_or_default(),
                         request.arguments.as_ref().unwrap_or(&Value::Null),
@@ -1106,18 +1087,26 @@ impl Drivers {
                             }
                         }
                     }
-                    let mut call = timeout_at(
+                    let mut outcome = timeout_at(
                         deadline.min(Instant::now() + limit),
                         active.channel.call(tool, arguments.clone()),
                     )
                     .await;
                     if let (true, Ok(Ok(body)), Some(arguments)) =
-                        (foreground, &call, arguments.as_mut())
+                        (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
-                        // The person may have come back while this call waited.
-                        if delivery::wants_foreground(body) && delivery::person_away(arguments) {
+                        // Only a refused action goes foreground, while nobody is at the Mac,
+                        // also after waiting for another worker's foreground action.
+                        if delivery::wants_foreground(body)
+                            && delivery::person_away(arguments)
+                            && tokio::select! {
+                                available = self.take_foreground(&worker_id, deadline) => available,
+                                _ = Call::cancelled(&mut call) => false,
+                            }
+                            && delivery::person_away(arguments)
+                        {
                             arguments["delivery_mode"] = json!("foreground");
-                            call = timeout_at(
+                            outcome = timeout_at(
                                 deadline.min(Instant::now() + limit),
                                 active.channel.call(tool, Some(arguments.clone())),
                             )
@@ -1126,7 +1115,7 @@ impl Drivers {
                     }
                     let sent = active.channel.sent;
                     let mut body = Value::Null;
-                    let mut reason = match call {
+                    let mut reason = match outcome {
                         Ok(Ok(result)) => {
                             body = result;
                             acting.settled = true;

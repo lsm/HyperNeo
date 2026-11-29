@@ -241,6 +241,26 @@ mod tests {
         let refused = |effect: &str| json!({"structuredContent": {"effect": effect, "escalation": {"recommended": "foreground"}}});
         assert!(wants_foreground(&refused("refused")));
         assert!(!wants_foreground(&refused("unverifiable")));
+        let contract = |effect: &str, reason: &str| {
+            json!({"structuredContent": {"effect": effect,
+                "escalation": {"target": "foreground", "reason": reason}}})
+        };
+        assert!(wants_foreground(&contract("refused", "delivery_failed")));
+        assert!(!wants_foreground(&contract(
+            "unverifiable",
+            "delivery_failed"
+        )));
+        let mut noop = contract("suspected_noop", "suspected_noop");
+        reword(&mut noop);
+        assert_eq!(
+            noop["structuredContent"],
+            json!({"effect": "suspected_noop", "hint": MISSED})
+        );
+        let mut pixel = contract("suspected_noop", "suspected_noop");
+        pixel["structuredContent"]["escalation"]["target"] = json!("pixel");
+        let unchanged = pixel.clone();
+        reword(&mut pixel);
+        assert_eq!(pixel, unchanged);
         let mut body = refused("refused");
         reword(&mut body);
         assert_eq!(body["content"][0]["text"], KEPT);

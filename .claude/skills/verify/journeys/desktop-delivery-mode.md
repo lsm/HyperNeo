@@ -32,17 +32,19 @@ Pass prints `delivery=host_chosen missed_hint=reworded
 foreground=only_refused_while_away returned=stayed_background` and
 `foreground=serialized`, then `OK`. The host checks idle time again just before
 a foreground retry, so a person who came back while the call waited keeps
-background input. The fixture stands in for idle time with `fixture_away`
+background input. The foreground lock is taken only for that retry, so a
+worker whose action goes in the background never waits for it. The fake driver
+returns the 0.67 contract escalation, `{target: "foreground", reason}`. The fixture stands in for idle time with `fixture_away`
 (a flag, or a file that the fake driver deletes during the background attempt).
 The release host reads the HID idle time instead.
 
 ## Safari window reads
 
 A Safari `get_window_state` without `max_elements` asks the driver for 600
-elements instead of 250, so the page is not cut off. The host removes the tab
-bar, menu bar, window buttons and Safari's own toolbar buttons from the tree
-text. It keeps the address field and extension buttons such as 1Password, and
-the 1Password popup read. The fixture `safari-repository-access.md` is a real,
+elements instead of 250, so the page is not cut off. The host removes the menu
+bar, window buttons and Safari's own toolbar buttons from the tree text. It
+keeps the tabs, Back, the address field and extension buttons such as
+1Password, and the 1Password popup read. The fixture `safari-repository-access.md` is a real,
 anonymized read of a page that hit the 250 limit.
 
 ```bash
@@ -50,7 +52,7 @@ cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.tom
 ```
 
 Pass shows four `reads::tests` passing: the real read keeps every page row,
-the toolbar, 1Password and the address field.
+the toolbar, Back, 1Password, the address field and the tabs.
 
 ## Clicks beside a control
 
