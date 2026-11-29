@@ -104,13 +104,15 @@ python3 packages/desktop/tests/worker-drivers.py \
   WorkerDrivers.test_a_click_beside_a_control_presses_it \
   WorkerDrivers.test_a_click_on_a_control_or_field_sends_no_pointer_events \
   WorkerDrivers.test_a_browser_button_without_a_press_is_not_clicked_in_the_background \
-  WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click
+  WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click \
+  WorkerDrivers.test_a_person_back_during_the_window_listing_keeps_the_background_result
 ```
 
 Pass prints `near_miss=pressed_by_token far_click=unchanged`,
 `on_control=pressed_by_token in_field=focused`,
 `pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground` and
-`stop_during_aim_read=no_click`, then `OK`. A stop or shutdown that arrives
+`stop_during_aim_read=no_click` and
+`person_back_during_window_listing=no_foreground_retry`, then `OK`. A stop or shutdown that arrives
 while the host reads the controls returns `turn_stopped` or
 `desktop_shutting_down`, and the click is never sent.
 

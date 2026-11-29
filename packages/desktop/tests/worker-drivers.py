@@ -54,6 +54,8 @@ with channel.makefile('rb') as stream:
         stack = os.path.join(os.path.dirname(home), 'windows.json')
         if name == 'list_windows' and os.path.exists(stack):
             result = {'structuredContent': {'windows': json.load(open(stack))}}
+        if name == 'list_windows' and os.path.exists(returning):
+            os.remove(open(returning).read())
         if name is not None and request.get('arguments', {}).get('fixture_locked'):
             if name == 'get_window_state':
                 result = {'structuredContent': {'degraded_reason': 'screen_locked: window is hidden'}}
@@ -64,7 +66,8 @@ with channel.makefile('rb') as stream:
         if escalated and arguments.get('fixture_background_wait'):
             open(arguments['fixture_background_wait'], 'w').close()
             time.sleep(0.5)
-        if escalated and isinstance(arguments.get('fixture_away'), str):
+        returning = os.path.join(os.path.dirname(home), 'return-on-list')
+        if escalated and isinstance(arguments.get('fixture_away'), str) and not os.path.exists(returning):
             os.remove(arguments['fixture_away'])
         if escalated:
             result = {'isError': arguments['fixture_effect'] == 'refused', 'content': [{'type': 'text',
@@ -1865,6 +1868,30 @@ open(sys.argv[2], 'w').write(reply.decode())
         log = (home.parent / f'log-{home.name}').read_text()
         self.assertNotIn('call click ', log)
         print('stop_during_aim_read=no_click')
+
+    def test_a_person_back_during_the_window_listing_keeps_the_background_result(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='double_click', arguments={'pid': pid, 'window_id': window})
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'windows.json').write_text(json.dumps([{
+            'window_id': window, 'pid': pid, 'z_index': 9, 'is_on_screen': True,
+            'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}]))
+        away = self.root / 'away'
+        away.touch()
+        (self.work / 'return-on-list').write_text(str(away))
+        self.dispatch('double_click', {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
+                                       'fixture_effect': 'refused', 'fixture_away': str(away)},
+                      workDir=str(self.work))
+        self.assertFalse(away.exists())
+        home = next(self.work.glob('d-*'))
+        modes = [json.loads(line[len('call double_click '):])['delivery_mode']
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call double_click ')]
+        self.assertEqual(modes, ['background'], modes)
+        print('person_back_during_window_listing=no_foreground_retry')
 
     def test_a_stopped_turn_never_retries_in_the_foreground(self):
         pid = finder()
