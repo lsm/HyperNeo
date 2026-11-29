@@ -184,7 +184,11 @@ describe('Neo todo sink', () => {
         );
         const { goalId } = await step('held');
         await step('taken');
+        await step('unsubmitted');
         db.prepare("UPDATE goal_steps SET sink_ref = 'todo-9' WHERE id = 'taken'").run();
+        db.prepare(
+          "UPDATE goal_steps SET note = 'ask_not_accepted: waiting.' WHERE id = 'held'"
+        ).run();
         expect(store.linkAskGoal('ask', goalId, 3)).toBe(true);
         expect(await steps.get('held')).toMatchObject({ status: 'open', sinkRef: null });
         store.answerQuestion(card, answer, 'button', 4);
