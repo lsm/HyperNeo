@@ -35,12 +35,12 @@ expands in place.
 Rows are grouped by what the human should do, and groups with no goals
 are not shown:
 
-| Group        | Goals                                   | Order                   |
-| ------------ | --------------------------------------- | ----------------------- |
-| Needs you    | place `human`                           | oldest question first   |
-| In progress  | place `thinking`, `think` or `wait`     | most recent round first |
-| Paused       | status `paused`                         | most recent round first |
-| Finished (n) | completed goals, collapsed; tap to show | most recent first       |
+| Group        | Goals                                                    | Order                   |
+| ------------ | -------------------------------------------------------- | ----------------------- |
+| Needs you    | place `human`                                            | oldest question first   |
+| In progress  | place `thinking`, `think` or `wait`                      | most recent round first |
+| Paused       | status `paused`                                          | most recent round first |
+| Finished (n) | status `completed` or `archived`, collapsed; tap to show | most recent first       |
 
 Each row has three lines and nothing more:
 
@@ -53,6 +53,7 @@ Each row has three lines and nothing more:
     title and note; the dot is green when a step reports `working`, grey
     when none does;
   - paused: "Paused by you";
+  - finished: "Completed" for `completed`, "Stopped" for `archived`;
 - a muted meta line: "Round n · time of its start", then progress
   ("3 of 10") when the goal has metrics.
 
@@ -69,7 +70,8 @@ the web the Work column shows the page with "‹ Goals" above the title; on
 iOS it is pushed on the navigation stack. The page has, top to bottom:
 
 1. **Header**: title, the same status line as the row, and a `···` menu
-   with Pause or Resume and Stop. A goal in `human` keeps its
+   with Pause or Resume (status `paused` or `active`) and Stop (status
+   `archived`). A goal in `human` keeps its
    **Open the card** button here.
 2. **Now**: the open steps, each with its title, its sink's note and a
    dot for `working`. Tapping one opens its todo on its ask card in the
@@ -132,9 +134,12 @@ Mockups (rendered from `goals-view/mockups.html` by
 
 ## Data
 
-Both levels read `goal.session.list` and `goal.state.get` per goal
-(place, open questions, the last ten rounds, steps). Nothing new is
-stored. The list stops reading schedules and the journal, and the type,
+The list reads `goal.session.list` with `includeClosed: true`, so
+Finished can be filled. Both levels also need one read per goal that
+returns its place, open questions, last ten rounds and steps:
+`goal.state.get`, a new operation that slice 3 of
+[goal-work.md](goal-work.md) adds (#12043). `goal.session.get` returns
+only the goal row and is not enough. Nothing new is stored. The list stops reading schedules and the journal, and the type,
 done test, next wake, journal and "what works" lines go.
 
 ## Done when
