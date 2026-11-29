@@ -53,8 +53,8 @@ function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref
   const round = () => {
     number += 1;
     db.prepare(
-      `INSERT INTO goal_rounds (id, goal_id, number, started_at, observed_revision, event_cursor)
-       VALUES (?, ?, ?, ?, 1, 0)`
+      `INSERT INTO goal_rounds (id, goal_id, number, session_id, started_at, observed_revision, event_cursor)
+       VALUES (?, ?, ?, 'round-session', ?, 1, 0)`
     ).run(`r${number}`, goal.id, number, number);
     return `r${number}`;
   };
@@ -194,6 +194,27 @@ describe('goal.round.step', () => {
       expect(brief.brief).toContain('Summary: Four pay.');
       expect(brief.brief).toContain('Round 1 (step): note r1');
       expect(brief.brief.slice(brief.brief.indexOf('Changed since'))).not.toContain('Four pay.');
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('goal round caller', () => {
+  test('only the round’s own session can end it', async () => {
+    const { db, round, call, revision, draft } = setup();
+    try {
+      const roundId = round();
+      db.prepare("UPDATE goal_rounds SET session_id = 'other-session' WHERE id = ?").run(roundId);
+      const refused = await call('goal.round.step', {
+        roundId,
+        revision: revision(),
+        note: 'Price it.',
+        summary: 'Three pay.',
+        steps: [draft('Price')],
+      });
+      expect(refused.accepted).toBe(false);
+      expect(refused.reason).toStartWith('not_round_session');
     } finally {
       db.close();
     }

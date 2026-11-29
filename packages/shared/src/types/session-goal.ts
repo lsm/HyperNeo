@@ -21,6 +21,19 @@ export interface SessionGoal {
   updatedAt: number;
   completedAt: number | null;
   revision: number;
+  planner?: GoalPlanner | null;
+  sink?: GoalSinkRecord | null;
+}
+
+export interface GoalPlanner {
+  provider: string;
+  model: string;
+  effort: string;
+}
+
+export interface GoalSinkRecord {
+  id: string;
+  settings: Record<string, unknown>;
 }
 
 export type SessionGoalDraft = Pick<SessionGoal, 'title'> &
@@ -38,6 +51,8 @@ export type SessionGoalDraft = Pick<SessionGoal, 'title'> &
       | 'mandateRef'
       | 'mandateRev'
       | 'dailyRunLimit'
+      | 'planner'
+      | 'sink'
     >
   >;
 

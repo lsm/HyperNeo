@@ -523,6 +523,7 @@ export class SessionManager {
 
   resolveCallerScope(sessionId: string) {
     if (neoCoordinatorBinding(this.db, sessionId)) return { role: 'neo' as const };
+    if (this.db.isOpenGoalRoundSession(sessionId)) return { role: 'goal_round' as const };
     return this.callerScopeResolver(sessionId);
   }
 

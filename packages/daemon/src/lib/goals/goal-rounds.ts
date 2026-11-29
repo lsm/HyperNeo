@@ -12,28 +12,9 @@ import type {
 } from '../../storage/repositories/goal-step-repository.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { GOAL_READ_POLICY } from './goal-contract.ts';
-
-export type GoalPlace = 'human' | 'thinking' | 'think' | 'wait';
-
-export interface GoalPlaceFacts {
-  status: SessionGoal['status'];
-  unansweredQuestions: number;
-  running: boolean;
-  lastCursor: number | null;
-  lastSeq: number;
-  openSteps: number;
-}
+import { GOAL_ROUND_POLICY } from './goal-contract.ts';
 
 const RECENT_ROUNDS = 10;
-
-/** @public */
-export function placeOf(facts: GoalPlaceFacts): GoalPlace | null {
-  if (facts.status !== 'active') return null;
-  if (facts.unansweredQuestions > 0) return 'human';
-  if (facts.running) return 'thinking';
-  return facts.lastSeq > (facts.lastCursor ?? 0) || facts.openSteps === 0 ? 'think' : 'wait';
-}
 
 function stepLine(step: GoalStep): string {
   return step.status === 'settled'
@@ -156,7 +137,7 @@ export function createGoalRoundOperations({
       name: 'goal.round.brief',
       description:
         'Read a goal round’s brief: the aim, the summary, the last ten rounds with the steps they started, the open steps, and every goal event since the previous round began. revision is the goal revision the round’s action must carry.',
-      policy: GOAL_READ_POLICY,
+      policy: GOAL_ROUND_POLICY,
       inputSchema: Brief,
       resultSchema: z.discriminatedUnion('accepted', [
         z.object({ accepted: z.literal(true), revision: z.number(), brief: z.string() }),

@@ -36,19 +36,32 @@ const COLUMNS: Record<keyof SessionGoalPatch, string> = {
   mandateRef: 'mandate_ref',
   mandateRev: 'mandate_rev',
   dailyRunLimit: 'daily_run_limit',
+  planner: 'planner',
+  sink: 'sink',
 };
-const JSON_FIELDS = new Set<keyof SessionGoalPatch>(['metrics', 'nextSteps']);
+const JSON_FIELDS = new Set<keyof SessionGoalPatch>(['metrics', 'nextSteps', 'planner', 'sink']);
 
 const SELECT = `SELECT id, owner_session_id AS ownerSessionId, title, description, status, type,
   priority, metrics, done_test AS doneTest, summary, works_note AS worksNote, progress, next_steps AS nextSteps,
   mandate_ref AS mandateRef, mandate_rev AS mandateRev, daily_run_limit AS dailyRunLimit,
   created_at AS createdAt,
-  updated_at AS updatedAt, completed_at AS completedAt, revision FROM neo_goals`;
+  updated_at AS updatedAt, completed_at AS completedAt, revision, planner, sink FROM neo_goals`;
 
-type Row = Omit<SessionGoal, 'metrics' | 'nextSteps'> & { metrics: string; nextSteps: string };
+type Row = Omit<SessionGoal, 'metrics' | 'nextSteps' | 'planner' | 'sink'> & {
+  metrics: string;
+  nextSteps: string;
+  planner: string | null;
+  sink: string | null;
+};
 
 function toGoal(row: Row): SessionGoal {
-  return { ...row, metrics: JSON.parse(row.metrics), nextSteps: JSON.parse(row.nextSteps) };
+  return {
+    ...row,
+    metrics: JSON.parse(row.metrics),
+    nextSteps: JSON.parse(row.nextSteps),
+    planner: row.planner ? JSON.parse(row.planner) : null,
+    sink: row.sink ? JSON.parse(row.sink) : null,
+  };
 }
 
 const JOURNAL_SELECT = `SELECT id, goal_id AS goalId, run_id AS runId, session_id AS sessionId, done,
@@ -98,8 +111,8 @@ export class SessionGoalRepository {
         .prepare(
           `INSERT INTO neo_goals (id, owner_session_id, title, description, type, priority,
              metrics, done_test, summary, progress, next_steps, mandate_ref, mandate_rev,
-             daily_run_limit, created_at, updated_at, revision)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+             daily_run_limit, created_at, updated_at, revision, planner, sink)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
         )
         .run(
           id,
@@ -117,8 +130,17 @@ export class SessionGoalRepository {
           draft.mandateRev ?? null,
           draft.dailyRunLimit ?? 24,
           now,
-          now
+          now,
+          draft.planner ? JSON.stringify(draft.planner) : null,
+          draft.sink ? JSON.stringify(draft.sink) : null
         );
+      appendGoalEvent(this.db, {
+        goalId: id,
+        at: now,
+        kind: 'create',
+        by: ownerSessionId,
+        detail: {},
+      });
       changed?.(this.get(id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');
