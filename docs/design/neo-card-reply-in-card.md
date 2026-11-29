@@ -35,10 +35,16 @@ is no backfill.
 **Closed line → what was asked and chosen.** The snapshot keeps only open
 questions in full; closed ones are just `questionRefs` (ID and `replacedBy`).
 For each `cardReply` publication in loaded history whose question is not open
-in the snapshot, the client calls the existing `neo.ask.read {askId}` once per
-ask ID. It returns the full entry, including answered and retired questions.
-The client follows `replacedBy` inside that entry and keeps the result in
-memory while the conversation stays open. iOS calls the same operation
+in the snapshot, the client reads the existing `neo.ask.read {askId}`. It
+returns the full entry, including answered and retired questions. The client
+keeps the last entry per ask ID in memory and follows `replacedBy` inside it.
+Whenever a snapshot shows a question of that ask leave the snapshot's open
+questions (answered, retired, or replaced), the client drops the cached entry
+and reads the ask again. A held question stays among them with `heldAt`, so
+its line comes from the snapshot, and answering it later triggers the re-read. A read is also
+repeated when the resolved question is missing from the cached entry. One read
+per ask is in flight at a time, and a failed or still-stale read waits for the
+next snapshot change, so this cannot loop. iOS calls the same operation
 through its existing hub invoke.
 
 **iOS model.** The app's ask-entry question model does not decode `replyTo`
