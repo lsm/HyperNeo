@@ -12,6 +12,8 @@ import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
 import { locateClaudeTranscript } from './claude-desktop-adapter.ts';
 import { claudeTranscriptCwd, isTempCwd } from './claude-feed.ts';
 import { readClaudeTurnFacts } from './claude-turn-facts.ts';
+import { claudeBackgroundVerbs } from './claude-code-background.ts';
+import type { SpawnFn } from '../runtime-spawn/types.ts';
 import { listFeedFilesAsync, readFeedPrefix } from './work-feed.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
 import { mergePlaceGroups, withChatEvidence } from './places.ts';
@@ -49,6 +51,7 @@ export interface ClaudeCodeAdapterDeps {
   liveSessions?: () => Promise<readonly ClaudeLiveSession[]>;
   liveSessionsListed?: () => Promise<readonly ClaudeLiveSession[]>;
   machine: string;
+  spawn?: SpawnFn;
   searchChats: (text: string) => Promise<readonly WorkChatMatch[]>;
   desktopSessions: () => Promise<ReadonlySet<string>>;
   ownedSessions?: () => ReadonlySet<string>;
@@ -472,15 +475,20 @@ export function createClaudeCodeAdapter(deps: ClaudeCodeAdapterDeps): WorkAdapte
     projectsDir && deps.sessionInfo && deps.unarchiveSession
       ? (ref) => unarchiveClaudeCode(ref, deps, projectsDir)
       : undefined;
+  const background = deps.spawn
+    ? claudeBackgroundVerbs({ spawn: deps.spawn, machine: deps.machine })
+    : undefined;
   return {
     id: 'claude-code',
     capabilities: [
       'find',
+      ...(background ? (['start', 'stop', 'archive'] as const) : []),
       ...(status ? (['status'] as const) : []),
       ...(turns ? (['turns'] as const) : []),
       ...(send ? (['send', 'steer'] as const) : []),
       ...(unarchive ? (['unarchive'] as const) : []),
     ],
+    ...background,
     ...(send ? { send, steer: send } : {}),
     ...(unarchive ? { unarchive } : {}),
     ...(status ? { status } : {}),

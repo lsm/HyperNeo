@@ -1496,7 +1496,7 @@ export function selectClaudeStartFolder(
 }
 
 export async function runToExit(
-  deps: ClaudeDesktopAdapterDeps,
+  deps: Pick<ClaudeDesktopAdapterDeps, 'spawn'>,
   args: string[],
   cwd: string
 ): Promise<{ code: number; stdout: string; stderr: string }> {

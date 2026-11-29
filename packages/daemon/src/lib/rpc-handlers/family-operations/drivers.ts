@@ -450,6 +450,7 @@ function claudeCodeAdapters(
       liveSessionsListed: sharedLiveSessions(spawnProcess).listed,
       ownedSessions,
       machine: hostname(),
+      spawn: spawnProcess,
       sessionInfo: (sessionId, dir) => getSessionInfo(sessionId, { dir }),
       unarchiveSession: (sessionId, dir) => unarchiveSession(sessionId, { dir }),
       searchChats: (text) => searchChats(text, ['claude']),
