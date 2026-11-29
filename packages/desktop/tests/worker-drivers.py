@@ -51,6 +51,9 @@ with channel.makefile('rb') as stream:
             result = {'content': [{'type': 'text', 'text': 'every window'}], 'structuredContent': {'windows': [
                 {'pid': pid, 'app_name': 'App', 'title': f'Secret {pid}', 'window_id': pid}
                 for pid in request['arguments']['fixture_windows']]}}
+        stack = os.path.join(os.path.dirname(home), 'windows.json')
+        if name == 'list_windows' and os.path.exists(stack):
+            result = {'structuredContent': {'windows': json.load(open(stack))}}
         if name is not None and request.get('arguments', {}).get('fixture_locked'):
             if name == 'get_window_state':
                 result = {'structuredContent': {'degraded_reason': 'screen_locked: window is hidden'}}
@@ -1821,10 +1824,20 @@ open(sys.argv[2], 'w').write(reply.decode())
         text = json.dumps(reply.get('content'))
         self.assertIn('no accessibility press', text, reply)
         self.assertIn('did not bring the window forward', text, reply)
+        safari = {'window_id': window, 'pid': pid, 'layer': 0, 'z_index': 9, 'is_on_screen': True,
+                  'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}
+        cover = {'window_id': window + 1, 'pid': pid + 1, 'layer': 0, 'z_index': 12, 'is_on_screen': True,
+                 'bounds': {'x': 600, 'y': 40, 'width': 300, 'height': 200}}
+        (self.work / 'windows.json').write_text(json.dumps([cover, safari]))
+        reply, calls = click(1230, 50, fixture_away=True)
+        self.assertEqual(len(calls), before, calls)
+        self.assertIn('did not bring the window forward', json.dumps(reply.get('content')), reply)
+        cover['bounds']['x'] = 750
+        (self.work / 'windows.json').write_text(json.dumps([cover, safari]))
         reply, calls = click(1230, 50, fixture_away=True)
         self.assertEqual(calls[before:], [{'pid': pid, 'window_id': window, 'x': 1230, 'y': 50,
                                            'fixture_away': True, 'delivery_mode': 'foreground'}])
-        print('pressless_toolbar_button=kept_behind away=foreground')
+        print('pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground')
 
     def test_a_stop_during_the_aim_read_sends_no_click(self):
         pid = finder()
