@@ -14,7 +14,8 @@ import { connectionState } from '../../lib/state.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { NeoConversation } from '../NeoConversation.tsx';
 import { NeoPublicConversation, PendingAsk, publicAskText } from '../NeoPublicConversation.tsx';
-import { projectNeoPublicConversation } from '../public-conversation.ts';
+import { neoCardReplyLines, projectNeoPublicConversation } from '../public-conversation.ts';
+import type { NeoAskEntry } from '@hyperneo/shared/types/neo-ask';
 import { neoMessageAnchor } from '../reply-context.ts';
 
 const clipboard = vi.hoisted(() => vi.fn(async () => true));
@@ -1172,4 +1173,126 @@ it('shows an open card question in the chat, answered and held from there', asyn
   expect(onHold).toHaveBeenCalledWith('q-chat', true);
   fireEvent.click(within(row).getByRole('button', { name: 'Fictional draft card' }));
   expect(onOpenWork).toHaveBeenCalledWith('neo-ref-question-q-chat');
+});
+
+describe('card reply inside the card', () => {
+  const reply = (publicationId: string, sequence: number) =>
+    publication({
+      publicationId,
+      sequence,
+      shortText: 'I replied · View card · Send the fictional draft?',
+      fullText: 'I replied · View card · Send the fictional draft?',
+      links: [],
+      cardReply: {
+        sourceMessageIds: ['original'],
+        askId: 'ask-card',
+        questionId: 'q-chat',
+        mutationId: publicationId,
+      },
+    });
+  const question = (fields: Record<string, unknown> = {}) => ({
+    id: 'q-chat',
+    askId: 'ask-card',
+    text: 'Send the fictional draft?',
+    kind: 'choice',
+    options: ['Send', 'Wait'],
+    multiple: false,
+    state: 'open',
+    answer: null,
+    replacedBy: null,
+    replyTo: ['original'],
+    createdAt: Date.parse('2026-09-30T12:00:02Z'),
+    ...fields,
+  });
+  const card = (questions: unknown[]) =>
+    ({
+      ask: { id: 'ask-card', title: 'Fictional draft card' },
+      state: 'waiting',
+      todos: [],
+      doneCount: 0,
+      questions,
+    }) as unknown as NeoAskEntry;
+  const show = (
+    asks: NeoConversationAsk[],
+    publications: NeoPublication[],
+    cards: NeoAskEntry[],
+    read: ReadonlyMap<string, NeoAskEntry> = new Map()
+  ) => {
+    const projected = projectNeoPublicConversation(
+      root,
+      {
+        conversationId,
+        status: 'ready',
+        items: asks,
+        nextAfter: asks.length,
+        hasMore: false,
+        hasEarlier: false,
+      },
+      {
+        conversationId,
+        status: 'ready',
+        items: publications,
+        nextAfter: publications.length,
+        hasMore: false,
+        hasEarlier: false,
+      },
+      [],
+      [],
+      cards
+    );
+    return render(
+      <NeoPublicConversation
+        conversation={projected}
+        cardReplyLines={neoCardReplyLines(projected.entries, cards, read)}
+        questions={{ disabled: false, onAnswer: vi.fn(), onHold: vi.fn() }}
+      />
+    );
+  };
+
+  it('quotes the human message on the open card and shows no notice', () => {
+    const { container } = show([ask()], [reply('p1', 1)], [card([question()])]);
+    const row = container.querySelector('[data-chat-question="q-chat"]') as HTMLElement;
+    expect(within(row).getByRole('button', { name: /Re: Compare/ })).toBeTruthy();
+    expect(container.textContent).not.toContain('I replied');
+    expect(container.querySelector('[data-card-reply-line]')).toBeNull();
+    expect(container.querySelectorAll('article')).toHaveLength(1);
+  });
+
+  it('says "your message" until the quoted message is loaded', () => {
+    const { container } = show([], [reply('p1', 1)], [card([question()])]);
+    const row = container.querySelector('[data-chat-question="q-chat"]') as HTMLElement;
+    expect(row.textContent).toContain('Re: your message');
+  });
+
+  it.each([
+    [
+      { state: 'answered', answer: 'Send' },
+      'Asked: Send the fictional draft? · You chose: 1 (Send)',
+    ],
+    [{ state: 'retired' }, 'Asked: Send the fictional draft? · Withdrawn'],
+    [{ heldAt: 5 }, 'Asked: Send the fictional draft? · Set aside'],
+  ])('leaves one faint line once the card closes: %o', (fields, line) => {
+    const closed = question(fields);
+    const cards = closed.state === 'open' ? [card([closed])] : [];
+    const { container } = show(
+      [ask()],
+      [reply('p1', 1)],
+      cards,
+      new Map([['ask-card', card([closed])]])
+    );
+    const lines = [...container.querySelectorAll('[data-card-reply-line]')];
+    expect(lines.map((item) => item.textContent)).toEqual([line]);
+    expect(container.querySelector('[data-chat-question]')).toBeNull();
+  });
+
+  it('shows only the title while the card is unread, once per question', () => {
+    const { container } = show(
+      [ask()],
+      [reply('p1', 1), reply('p2', 2)],
+      [],
+      new Map([['ask-card', card([])]])
+    );
+    const lines = [...container.querySelectorAll('[data-card-reply-line]')];
+    expect(lines.map((item) => item.textContent)).toEqual(['Asked: Send the fictional draft?']);
+  });
 });
