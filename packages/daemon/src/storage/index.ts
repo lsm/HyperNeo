@@ -542,6 +542,10 @@ export class Database {
     return this.getSDKReader().readAntigravityDesktop(args);
   }
 
+  readAntigravityStepsAsync(args: Parameters<SDKStatusReader['readAntigravitySteps']>[0]) {
+    return this.getSDKReader().readAntigravitySteps(args);
+  }
+
   readClaudeRecordsAsync(sessionsDir: string) {
     return this.getSDKReader().readClaudeRecords(sessionsDir);
   }

@@ -1,12 +1,19 @@
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, normalize } from 'node:path';
+import { basename, isAbsolute, join, normalize } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { ProcessJsonRpcTransport } from '../process-json-rpc.ts';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
+import type {
+  AntigravitySteps,
+  AntigravityStepsRead,
+} from '../../storage/antigravity-cli-steps-read.ts';
+import { finishedTurns, readTurnCursor } from './antigravity-desktop-history.ts';
 import { createAntigravityHistory } from './antigravity-history.ts';
 import { createAntigravityStart } from './antigravity-start.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter } from './types.ts';
+import { reject } from './work-operations.ts';
 
 const ADAPTER = 'antigravity-cli';
 const MAX_PAGES = 10;
@@ -28,6 +35,8 @@ const SessionPage = z.object({
 });
 type Session = z.infer<typeof SessionPage>['sessions'][number] & { folder?: string };
 type ReadOwnedFolders = (adapter: string) => Promise<readonly [id: string, folder: string][]>;
+type ReadSteps = (read: AntigravityStepsRead) => Promise<AntigravitySteps>;
+const ConversationId = z.uuid();
 
 async function listSessions(
   query: FindQuery,
@@ -168,18 +177,40 @@ export function createAntigravityAdapter(
   executable: string,
   machine: string,
   readOwnedFolders: ReadOwnedFolders = async () => [],
-  readDesktopIds: () => Promise<readonly string[]> = async () => []
+  readDesktopIds: () => Promise<readonly string[]> = async () => [],
+  readSteps?: ReadSteps
 ): WorkAdapter & { close: () => Promise<void> } {
   const readOwnedFolder = async (id: string) =>
     (await readOwnedFolders(ADAPTER)).find(([sessionId]) => sessionId === id)?.[1];
   const readTurns = createAntigravityHistory(executable, readOwnedFolder);
   const control = createAntigravityStart(executable, machine, ADAPTER, readOwnedFolder, readTurns);
+  const turns: WorkAdapter['turns'] = readSteps && (async (ref, cursor, limit = 10) => {
+    const position = readTurnCursor(cursor);
+    if (!position) return reject('not_found', 'Invalid Antigravity CLI turn cursor.');
+    const path = ConversationId.safeParse(ref.id).success
+      ? join(homedir(), '.gemini', 'antigravity-cli', 'conversations', `${ref.id}.db`)
+      : undefined;
+    if (!path || !existsSync(path))
+      return reject('not_found', 'Antigravity CLI has no saved steps for that conversation.');
+    const { steps, idle } = await readSteps({ path, stepOffset: position.seq + 1 });
+    return { ok: true, value: { turns: finishedTurns(steps, position.seq, idle, limit) } };
+  });
   return {
     ...control,
     readTurns,
+    ...(turns ? { turns } : {}),
     id: ADAPTER,
     identity: { fixedProvider: 'antigravity', configurable: true },
-    capabilities: ['find', 'start', 'status', 'send', 'steer', 'stop', 'compact'],
+    capabilities: [
+      'find',
+      'start',
+      'status',
+      'send',
+      'steer',
+      'stop',
+      'compact',
+      ...(turns ? (['turns'] as const) : []),
+    ],
     steerBehavior: 'best_effort',
     unsupportedCapabilities: {
       rename:

@@ -3,6 +3,7 @@ import type { WorkDetail, WorkTurnFact } from '../lib/drivers/types.ts';
 import { runtimeWorkerUrl } from '../lib/runtime-worker-url.ts';
 import type { CodexSnapshot } from '../lib/drivers/codex-desktop-adapter.ts';
 import type { AntigravityDesktopRead } from '../lib/drivers/antigravity-desktop-discovery.ts';
+import type { AntigravitySteps, AntigravityStepsRead } from './antigravity-cli-steps-read.ts';
 import type { readAntigravityDesktop } from './antigravity-desktop-read.ts';
 import type {
   CursorDesktopRead,
@@ -64,6 +65,7 @@ type SDKReadArgs =
   | { copilotDesktop: CopilotDesktopRead }
   | { cursorDesktop: CursorDesktopRead }
   | { antigravityDesktop: AntigravityDesktopRead }
+  | { antigravitySteps: AntigravityStepsRead }
   | {
       codexSnapshot: {
         statePath: string;
@@ -80,7 +82,8 @@ export function isDesktopDatabaseRead(args: SDKReadArgs): boolean {
     'codexSnapshot' in args ||
     'copilotDesktop' in args ||
     'cursorDesktop' in args ||
-    'antigravityDesktop' in args
+    'antigravityDesktop' in args ||
+    'antigravitySteps' in args
   );
 }
 
@@ -99,6 +102,7 @@ export type SDKReadResult =
   | CopilotDesktopSession[]
   | CursorDesktopSession[]
   | ReturnType<typeof readAntigravityDesktop>
+  | AntigravitySteps
   | WorkTurnFact[];
 export type SDKStatusRequest = {
   id: number;
@@ -281,6 +285,10 @@ export class SDKStatusReader {
     >;
   }
 
+  readAntigravitySteps(args: AntigravityStepsRead) {
+    return this.enqueue({ antigravitySteps: args }) as Promise<AntigravitySteps>;
+  }
+
   readCodexSnapshot(
     statePath: string,
     includeClosed: boolean,
@@ -405,7 +413,9 @@ export class SDKStatusReader {
                                       ? 'sdk-page'
                                       : 'antigravityDesktop' in args
                                         ? 'antigravity-desktop'
-                                        : 'sdk-status'
+                                        : 'antigravitySteps' in args
+                                          ? 'antigravity-steps'
+                                          : 'sdk-status'
               : 'close',
             id,
             epoch,

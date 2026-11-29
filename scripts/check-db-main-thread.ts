@@ -42,6 +42,7 @@ const workers = new Set([
   'storage/sdk-message-body-admission-worker.ts',
   'storage/sdk-message-body-backup-worker.ts',
   'storage/sdk-status-worker.ts',
+  'storage/antigravity-cli-steps-read.ts',
   'storage/antigravity-desktop-read.ts',
   'storage/copilot-desktop-read.ts',
 ]);
