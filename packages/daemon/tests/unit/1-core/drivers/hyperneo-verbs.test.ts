@@ -894,16 +894,24 @@ describe('hyperneo adapter send and status', () => {
     });
   });
 
-  test.each(['idle', 'gone', 'space', 'missing'])(
-    'steer refuses a %s session without a running turn and hands nothing over',
-    async (id) => {
-      expect(await adapter().steer!(ref(id), 'steer', from)).toMatchObject({
-        ok: false,
-        reason: expect.stringMatching(/^not_(open|found)$/),
-      });
-      expect(handed).toEqual([]);
-    }
-  );
+  test('steer refuses an idle session as not sent and hands nothing over', async () => {
+    expect(await adapter().steer!(ref('idle'), 'steer', from)).toEqual({
+      ok: false,
+      reason: 'not_open',
+      detail: 'Session idle has no running turn to steer.',
+      notSent: true,
+    });
+    expect(handed).toEqual([]);
+  });
+
+  test.each([
+    ['gone', 'not_open'],
+    ['space', 'not_found'],
+    ['missing', 'not_found'],
+  ])('steer refuses a %s session with %s and hands nothing over', async (id, reason) => {
+    expect(await adapter().steer!(ref(id), 'steer', from)).toMatchObject({ ok: false, reason });
+    expect(handed).toEqual([]);
+  });
 
   test('send rejects archived sessions and reports a refused handoff', async () => {
     expect(await adapter().send?.(ref('gone'), 'hi', from)).toMatchObject({

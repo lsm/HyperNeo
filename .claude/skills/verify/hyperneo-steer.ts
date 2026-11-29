@@ -136,10 +136,12 @@ try {
     "SELECT COUNT(*) AS n FROM sdk_messages WHERE session_id = ? AND message_type = 'result'"
   ).get(busy.sessionId) as { n: number };
   await until(() => results().n >= 1, 'turn never finished');
+  await new Promise((done) => setTimeout(done, 3000));
   const continued = requests.filter((request) => request.active && request.toolResult);
   evidence.continued = continued;
-  assert(continued.some((request) => request.marker), 'steer text was not in the same turn as the tool result');
+  assert(continued[0]?.marker, 'the first request after the tool call did not carry the steer');
   evidence.resultsInSession = results().n;
+  assert.equal(results().n, 1, 'the steer started another turn');
   evidence.pass = true;
   console.log(`PASS: steer reached the running turn with the tool result; idle steer refused. ${run}/evidence/hyperneo-steer.json`);
 } finally {

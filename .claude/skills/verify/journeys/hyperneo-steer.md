@@ -14,9 +14,9 @@ It starts a turn in a second session and holds the first tool-capable model
 request open, so `work.status` reads `running`. It steers a unique marker into
 that session through `work.send` and waits until the marker row is consumed by
 the live query. It then answers the held request with a `Read` tool call. The
-pass condition is that the next model request carries both the tool result and
-the marker, and the session records one result: the input joined the running
-turn instead of starting a new one.
+pass condition is that the first model request after the tool call carries
+both the tool result and the marker, and three seconds later the session still
+has one result: the input joined the running turn instead of starting a new one.
 
 Evidence is `hyperneo-steer.json` in the evidence directory: every model
 request seen, the adapter row, both `work.send` replies and the marker row
