@@ -1,0 +1,70 @@
+# Worker self-wake
+
+Status: Design proposal; human approval is required before implementation.
+
+A worker sometimes has to look at something on a clock, for example a support queue
+every few minutes. The SDK's own cron tools exist only in Claude Agent SDK sessions,
+live in memory, and the daemon cannot see them. OXAP sessions have none. Session
+schedules already run for every engine: they live in the daemon database, survive
+restarts and deliver through the session mailbox. Only Neo and the user can create
+them today, and a reminder whose note does not change backs off after its first
+delivery. This design lets a worker schedule its own wake-ups on that path.
+
+## Source: `self_wake`
+
+Register a `self_wake` source in the `SessionScheduler` constructor, next to
+`reminder`. Its facts and message are the schedule's note. Its `dailyRunLimit`
+returns 1440. A source with a daily limit fires on every due time: the
+unchanged-content skip and its back-off only apply when there is no limit. A due
+time is still skipped while the session is busy or waiting on the human, so wakes
+never pile up. The source does not set `alwaysFire`.
+
+When a schedule reaches its limit, the existing budget path sends one notice and
+skips due times until runs from the last 24 hours age out.
+
+## Operations
+
+Add three operations in `lib/scheduler/operations.ts` and their names in the shared
+schedule operation names:
+
+- `schedule.self.create { cadence, note }` creates a `self_wake` schedule.
+- `schedule.self.list {}` lists the caller's own `self_wake` schedules.
+- `schedule.self.delete { scheduleId }` deletes one of them. Deleting is how a worker
+  stops waking.
+
+Rules, checked in the pipeline gates:
+
+- The caller must be a session: `neo`, `direct_task_worker`, `workflow_worker` or
+  `long_term_agent`, with a `sessionId`.
+- There is no target input. The target is always the caller's session
+  (`{ adapter: 'hyperneo', id: caller.sessionId }`) and `createdBySession` is the
+  caller's session id.
+- List and delete only see `self_wake` schedules whose target is the caller's
+  session. Any other id answers `not_found`.
+- Cadence uses the existing `requireValidCadence`: `every` at least 60 s, `cron`, or
+  `once`. 60 s is the minimum; nothing goes lower.
+
+When the session is closed, the next due time ends the schedule as `target_gone`.
+Neo and the user still see and manage these schedules with the existing
+`schedule.session.list`, `runs`, `pause`, `resume` and `delete`.
+
+## Worker guidance
+
+Add this paragraph to the worker blocker guidance, right after the paragraph that
+forbids polling, in the same change as the operations:
+
+> If the task itself needs a regular look at something no event reports, such as a
+> queue, call `schedule.self.create` with a cadence of at least 60 seconds and a note
+> saying what to check. Each due time wakes you with that note while you are idle;
+> do the check, act on what changed, and end the turn. Delete the schedule with
+> `schedule.self.delete` when the task no longer needs it. Use this instead of
+> sleep loops, background watchers or the SDK's cron tools, and never to wait for
+> CI, reviews or Neo.
+
+## Verify
+
+With an isolated daemon, a worker session creates a 60 s `self_wake` schedule
+through the operations MCP. It receives the note on consecutive due times with the
+same note, a due time while it is running is recorded as `skipped_busy`, a second
+worker cannot list or delete the first worker's schedule, `everyMs: 30000` is
+refused, and after delete no further wake arrives.
