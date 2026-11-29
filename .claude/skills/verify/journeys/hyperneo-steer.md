@@ -20,4 +20,6 @@ has one result: the input joined the running turn instead of starting a new one.
 
 Evidence is `hyperneo-steer.json` in the evidence directory: every model
 request seen, the adapter row, both `work.send` replies and the marker row
-status. Browser rendering and real provider traffic are not exercised.
+status. Browser rendering and real provider traffic are not exercised. The
+refusal is checked when the steer is admitted: a turn that ends just after that
+check can take the steer as the next turn, which this proof does not exercise.
