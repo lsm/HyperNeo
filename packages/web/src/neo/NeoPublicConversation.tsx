@@ -445,7 +445,13 @@ function ChatQuestionRow({
   );
 }
 
-function CardReplyLine({ line }: { line: NeoCardReplyLine }) {
+function CardReplyLine({
+  line,
+  anchor,
+}: {
+  line: NeoCardReplyLine;
+  anchor: { 'data-message-ref': string; id: string };
+}) {
   const question = line.question;
   const asked = t('chat.cardReplyAsked', { title: line.title.split('\n')[0].slice(0, 120) });
   const picked = [question?.answer ?? []].flat();
@@ -463,7 +469,7 @@ function CardReplyLine({ line }: { line: NeoCardReplyLine }) {
           ? t('chat.cardReplyWithdrawn')
           : '';
   return (
-    <p data-card-reply-line class="break-words px-1 text-sm text-fg-faint">
+    <p data-card-reply-line {...anchor} class="break-words px-1 text-sm text-fg-faint">
       {outcome ? `${asked} · ${outcome}` : asked}
     </p>
   );
@@ -1111,10 +1117,18 @@ export function NeoPublicConversation({
           ) : null
         ) : entry.kind === 'publication' && entry.publication.cardReply ? (
           (() => {
-            const line = cardReplyLines?.get(entry.publication.publicationId);
-            return line === null ? null : (
+            const { publicationId, conversationId } = entry.publication;
+            const ref = {
+              'data-message-ref': publicationId,
+              id: neoMessageAnchor(conversationId, `publication-${publicationId}`),
+            };
+            const line = cardReplyLines?.get(publicationId);
+            return line === null ? (
+              <div key={entry.key} {...ref} class="!mt-0" />
+            ) : (
               <CardReplyLine
                 key={entry.key}
+                anchor={ref}
                 line={
                   line ?? {
                     title: neoCardReplyTitle(entry.publication),

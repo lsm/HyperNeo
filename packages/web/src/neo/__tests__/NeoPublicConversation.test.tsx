@@ -1289,6 +1289,25 @@ describe('card reply inside the card', () => {
     expect(container.querySelector('[data-chat-question]')).toBeNull();
   });
 
+  it.each([
+    ['open', [card([question()])]],
+    ['closed', []],
+  ])('lets an older quote of the notice land on it while the card is %s', (_state, cards) => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const quoting = ask({
+      requestId: 'quoting',
+      askOrigin: { sessionId: root, messageId: 'quoting' },
+      sequence: 2,
+      createdAt: '2026-09-30T12:00:05Z',
+      replyTo: { kind: 'message', id: 'p1', author: 'neo', excerpt: 'Old notice' },
+    });
+    const { container } = show([ask(), quoting], [reply('p1', 1)], cards as NeoAskEntry[]);
+    fireEvent.click(within(container as HTMLElement).getByRole('button', { name: /Old notice/ }));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(container.querySelector('[data-message-ref="p1"]'));
+  });
+
   it('shows only the title while the card is unread, once per question', () => {
     const { container } = show(
       [ask()],

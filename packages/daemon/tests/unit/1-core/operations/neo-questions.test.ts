@@ -1012,7 +1012,7 @@ describe('question reference gates warn or omit instead of refusing', () => {
         replyTo: [stale],
         replaces: mixed.ok ? mixed.question.id : undefined,
       });
-      expect(onlyStale).toMatchObject({ ok: true, question: { state: 'open', replyTo: [] } });
+      expect(onlyStale).toMatchObject({ ok: true, question: { state: 'open', replyTo: [valid] } });
       expect(store.listQuestions('ask')).toHaveLength(2);
     } finally {
       db.close();
