@@ -51,6 +51,7 @@ export const EXCLUDED_TABLE_NAMES: string[] = [
   'pairing_requests',
   'goal_journal',
   'goal_events',
+  'goal_questions',
   'goal_rounds',
   'goal_steps',
   'neo_goals',

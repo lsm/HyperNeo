@@ -18125,6 +18125,90 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "note": {
+            "description": "What this round saw, what it decided and why.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "question": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "description": "The goal revision the round read in its brief.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "roundId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "summary": {
+            "description": "The rewritten summary; fold in anything older than the recent rounds.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "roundId",
+          "revision",
+          "note",
+          "summary",
+          "question"
+        ],
+        "type": "object"
+      },
+      "name": "goal.round.ask",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "roundId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "roundId",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "roundId": {
             "minLength": 1,
             "type": "string"
@@ -18157,6 +18241,282 @@
               "accepted",
               "revision",
               "brief"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "description": "What this round saw, what it decided and why.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "description": "The goal revision the round read in its brief.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "roundId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "summary": {
+            "description": "The rewritten summary; fold in anything older than the recent rounds.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "roundId",
+          "revision",
+          "note",
+          "summary",
+          "evidence"
+        ],
+        "type": "object"
+      },
+      "name": "goal.round.complete",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "roundId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "roundId",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "What this round saw, what it decided and why.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "description": "The goal revision the round read in its brief.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "roundId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "doneWhen": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "instruction": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "doneWhen",
+                "instruction"
+              ],
+              "type": "object"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "type": "array"
+          },
+          "summary": {
+            "description": "The rewritten summary; fold in anything older than the recent rounds.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "roundId",
+          "revision",
+          "note",
+          "summary",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "name": "goal.round.step",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "roundId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "roundId",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "What this round saw, what it decided and why.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "reason": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "description": "The goal revision the round read in its brief.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "roundId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "summary": {
+            "description": "The rewritten summary; fold in anything older than the recent rounds.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "roundId",
+          "revision",
+          "note",
+          "summary",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "goal.round.wait",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "roundId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "roundId",
+              "outcome"
             ],
             "type": "object"
           },

@@ -1,6 +1,6 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { appendGoalEvent } from './goal-round-worker.ts';
+import { appendGoalEvent, insertGoalQuestion } from './goal-round-worker.ts';
 
 export type GoalStepOutcome = 'done' | 'failed' | 'dropped';
 
@@ -70,6 +70,51 @@ export class GoalStepRows {
     ).map(toStep);
   }
 
+  held(goalId: string): GoalStep[] {
+    return this.listForGoal(goalId).filter((step) => step.status === 'open' && !step.sinkRef);
+  }
+
+  applyReceipt(
+    id: string,
+    receipt: { ref: string } | { held: string } | { reason: string },
+    now: number
+  ): GoalStep | null {
+    const pending = `WHERE id = ? AND status = 'open' AND sink_ref IS NULL`;
+    if ('ref' in receipt)
+      this.db
+        .prepare(`UPDATE goal_steps SET sink_ref = ?, note = '' ${pending}`)
+        .run(receipt.ref, id);
+    else if ('held' in receipt)
+      this.db
+        .prepare(`UPDATE goal_steps SET note = ?, working = 0 ${pending}`)
+        .run(receipt.held, id);
+    else {
+      const step = this.get(id);
+      const refused = this.db
+        .prepare(
+          `UPDATE goal_steps SET status = 'settled', working = 0, outcome = 'failed', handoff = ?,
+             settled_at = ? ${pending}`
+        )
+        .run(receipt.reason, now, id);
+      if (step && refused.changes) {
+        appendGoalEvent(this.db, {
+          goalId: step.goalId,
+          at: now,
+          kind: 'settle',
+          by: 'goals',
+          detail: { stepId: id, outcome: 'failed', handoff: receipt.reason },
+        });
+        insertGoalQuestion(this.db, {
+          id: `step-refused:${id}`,
+          goalId: step.goalId,
+          text: `The sink refused step "${step.title}": ${receipt.reason}`,
+          askedAt: now,
+        });
+      }
+    }
+    return this.get(id);
+  }
+
   saveStatus(id: string, status: GoalStepStatus, by: string): GoalStep | null {
     const result = this.db
       .prepare(
@@ -108,4 +153,5 @@ export const goalStepReads = defineRepositoryOp('goal_steps.read', 'read', GoalS
 export const goalStepWrites = defineRepositoryOp('goal_steps.write', 'write', GoalStepRows, [
   'create',
   'saveStatus',
+  'applyReceipt',
 ]);

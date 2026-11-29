@@ -62,6 +62,7 @@ import { runMigration543 } from './m543-neo-memory-vectors.ts';
 import { runMigration544 } from './m544-goal-steps.ts';
 import { runMigration545 } from './m545-neo-todo-revision.ts';
 import { runMigration546 } from './m546-goal-rounds.ts';
+import { runMigration547 } from './m547-goal-questions.ts';
 import { runMigration483 } from './m483-neo-session-seen-question.ts';
 import { runMigration481 } from './m481-agent-devices.ts';
 import { runMigration476 } from './m476-neo-todo-approved-at.ts';
@@ -1127,6 +1128,7 @@ export function runMigrations(
   run(migrationMarkerKey(544), () => runMigration544(db));
   run(migrationMarkerKey(545), () => runMigration545(db));
   run(migrationMarkerKey(546), () => runMigration546(db));
+  run(migrationMarkerKey(547), () => runMigration547(db));
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
 }

@@ -1,6 +1,10 @@
-import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { GoalStepRows } from '../../storage/repositories/goal-step-worker.ts';
 import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import type { Database } from '../../storage/sqlite-compat.ts';
+import { GOAL_STEP_SUBMIT } from '../goals/goal-round-admit.ts';
+import type { GoalSinks } from '../goals/goal-round-actions.ts';
 import type { GoalSink, GoalSinkReceipt, GoalStepSubmit } from '../goals/goal-steps.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
@@ -93,6 +97,16 @@ export function queueNeoGoalStepReport(
   if (report) jobs.enqueue({ queue: NEO_GOAL_STEP_REPORT, payload: report, maxRetries: 5 });
 }
 
+export function queueHeldGoalStepSubmits(
+  jobs: JobQueueRepository,
+  db: Database,
+  ask: Pick<NeoAsk, 'goalId'> | null
+): void {
+  if (!ask?.goalId) return;
+  for (const step of new GoalStepRows(db).held(ask.goalId))
+    jobs.enqueue({ queue: GOAL_STEP_SUBMIT, payload: { stepId: step.id }, maxRetries: 5 });
+}
+
 export async function runNeoGoalStepReport(job: Job, invoke: Invoke) {
   const { stepId, revision, working, note, outcome: settled, handoff } = job.payload as Report;
   const report = {
@@ -109,7 +123,16 @@ export async function runNeoGoalStepReport(job: Job, invoke: Invoke) {
 
 type Submit = (step: GoalStepSubmit) => Promise<GoalSinkReceipt>;
 
-/** @public */
+export function neoGoalSinks(asks: (goalId: string) => readonly NeoAsk[], reads: Reads): GoalSinks {
+  return async (id, settings, goalId) => {
+    const all = asks(goalId);
+    const ask = all.find((item) => item.status === 'open') ?? all.at(-1);
+    if (id !== 'neo.todo' || !ask) return null;
+    const { target } = settings as { target: NeoTodoAddTarget };
+    return createNeoTodoSink({ askId: ask.id, sessionId: ask.sessionId, target }, reads);
+  };
+}
+
 export function createNeoTodoSink(settings: Settings, reads: Reads): GoalSink {
   const submit = (superpipe({})('neo.goal.step.submit') as PipelineAPI)
     .input(['step'])

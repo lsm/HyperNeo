@@ -1,5 +1,13 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import {
+  GOAL_STEP_SUBMIT,
+  admitRoundAction,
+  type GoalRoundAction,
+  type GoalRoundActFacts,
+} from '../../lib/goals/goal-round-admit.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { GoalStepRows } from './goal-step-worker.ts';
+import { JobQueueRepository } from './job-queue-repository.ts';
 
 export type GoalRoundOutcome = 'step' | 'ask' | 'wait' | 'complete' | 'none';
 
@@ -36,8 +44,88 @@ export function appendGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): vo
   ).run(event.goalId, event.at, event.kind, event.by, JSON.stringify(event.detail));
 }
 
+export function insertGoalQuestion(
+  db: Database,
+  question: { id: string; goalId: string; text: string; askedAt: number }
+): void {
+  db.prepare('INSERT INTO goal_questions (id, goal_id, text, asked_at) VALUES (?, ?, ?, ?)').run(
+    question.id,
+    question.goalId,
+    question.text,
+    question.askedAt
+  );
+}
+
+export interface GoalRoundActWrite {
+  roundId: string;
+  action: GoalRoundAction;
+  revision: number;
+  note: string;
+  summary: string;
+  steps: { id: string; title: string; doneWhen: string; instruction: string }[];
+  question: { id: string; text: string } | null;
+  evidence: string | null;
+  by: string;
+  now: number;
+}
+
 export class GoalRoundRows {
   constructor(private readonly db: Database) {}
+
+  actFacts(roundId: string): GoalRoundActFacts {
+    const round = this.get(roundId);
+    const goal = round
+      ? (this.db
+          .prepare('SELECT id, revision, status FROM neo_goals WHERE id = ?')
+          .get(round.goalId) as GoalRoundActFacts['goal'])
+      : null;
+    const open = this.db
+      .prepare("SELECT COUNT(*) AS open FROM goal_steps WHERE goal_id = ? AND status = 'open'")
+      .get(round?.goalId ?? '') as { open: number };
+    return { round, goal, openSteps: open.open };
+  }
+
+  act(write: GoalRoundActWrite): string | null {
+    const facts = this.actFacts(write.roundId);
+    const refusal = admitRoundAction(facts, { ...write, steps: write.steps.length });
+    if (refusal) return refusal;
+    const goalId = facts.goal!.id;
+    const complete = write.action === 'complete' ? 1 : 0;
+    this.db
+      .prepare('UPDATE goal_rounds SET outcome = ?, note = ?, observed_revision = ? WHERE id = ?')
+      .run(write.action, write.note, write.revision, write.roundId);
+    this.db
+      .prepare(
+        `UPDATE neo_goals SET summary = ?1, revision = revision + 1, updated_at = ?2,
+           status = CASE WHEN ?3 THEN 'completed' ELSE status END,
+           completed_at = CASE WHEN ?3 THEN ?2 ELSE completed_at END WHERE id = ?4`
+      )
+      .run(write.summary, write.now, complete, goalId);
+    const steps = new GoalStepRows(this.db);
+    const jobs = new JobQueueRepository(this.db);
+    for (const step of write.steps) {
+      steps.create({ ...step, goalId, roundId: write.roundId, createdAt: write.now });
+      jobs.enqueue({ queue: GOAL_STEP_SUBMIT, payload: { stepId: step.id }, maxRetries: 5 });
+    }
+    if (write.question)
+      insertGoalQuestion(this.db, { ...write.question, goalId, askedAt: write.now });
+    if (write.evidence !== null)
+      appendGoalEvent(this.db, {
+        goalId,
+        at: write.now,
+        kind: 'complete',
+        by: write.by,
+        detail: { evidence: write.evidence },
+      });
+    return null;
+  }
+
+  sink(goalId: string): { id: string; settings: unknown } | null {
+    const row = this.db.prepare('SELECT sink FROM neo_goals WHERE id = ?').get(goalId) as {
+      sink: string | null;
+    } | null;
+    return row?.sink ? JSON.parse(row.sink) : null;
+  }
 
   get(id: string): GoalRound | null {
     return (this.db.prepare(`${ROUND} WHERE id = ?`).get(id) as GoalRound | null) ?? null;
@@ -65,4 +153,9 @@ export const goalRoundReads = defineRepositoryOp('goal_rounds.read', 'read', Goa
   'get',
   'before',
   'eventsAfter',
+  'actFacts',
+  'sink',
+]);
+export const goalRoundWrites = defineRepositoryOp('goal_rounds.write', 'write', GoalRoundRows, [
+  'act',
 ]);

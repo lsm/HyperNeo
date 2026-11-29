@@ -1,0 +1,181 @@
+import { generateUUID } from '@hyperneo/shared';
+import superpipe, { type PipelineAPI } from 'superpipe';
+import { z } from 'zod';
+import type { GoalRoundRepository } from '../../storage/repositories/goal-round-repository.ts';
+import type { GoalStepRepository } from '../../storage/repositories/goal-step-repository.ts';
+import type { Job } from '../../storage/repositories/job-queue-repository.ts';
+import type { GoalRoundActWrite } from '../../storage/repositories/goal-round-worker.ts';
+import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
+import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { GOAL_WRITE_POLICY, goalActor } from './goal-contract.ts';
+import {
+  admitRoundAction,
+  type GoalRoundAction,
+  type GoalRoundActFacts,
+  MAX_OPEN_STEPS,
+} from './goal-round-admit.ts';
+import type { GoalSink } from './goal-steps.ts';
+
+export { GOAL_STEP_SUBMIT } from './goal-round-admit.ts';
+
+export type GoalSinks = (id: string, settings: unknown, goalId: string) => Promise<GoalSink | null>;
+
+const Text = z.string().min(1);
+const Common = {
+  roundId: Text,
+  revision: z.number().int().positive().describe('The goal revision the round read in its brief.'),
+  note: Text.describe('What this round saw, what it decided and why.'),
+  summary: Text.describe('The rewritten summary; fold in anything older than the recent rounds.'),
+};
+const StepDraft = z.object({ title: Text, doneWhen: Text, instruction: Text }).strict();
+const Inputs = {
+  step: z.object({ ...Common, steps: z.array(StepDraft).min(1).max(MAX_OPEN_STEPS) }).strict(),
+  ask: z.object({ ...Common, question: Text }).strict(),
+  wait: z.object({ ...Common, reason: Text }).strict(),
+  complete: z.object({ ...Common, evidence: Text }).strict(),
+};
+type Input = z.infer<(typeof Inputs)['step']> &
+  Partial<{ question: string; reason: string; evidence: string }>;
+
+const DESCRIPTIONS: Record<GoalRoundAction, string> = {
+  step: `End the round by handing one or more steps to the goal’s sink; at most ${MAX_OPEN_STEPS} steps may then be open.`,
+  ask: 'End the round by asking the human; the goal waits in the human’s queue until it is answered.',
+  wait: 'End the round waiting for an open step to settle; refused when no step is open.',
+  complete: 'End the round and the goal: the aim is met, with the evidence.',
+};
+
+const CARRY =
+  ' Carry the round’s note, the rewritten summary and the revision from goal.round.brief; goal_changed means read the brief again and decide again.';
+const Result = z.discriminatedUnion('accepted', [
+  z.object({ accepted: z.literal(true), roundId: z.string(), outcome: z.string() }),
+  z.object({ accepted: z.literal(false), reason: z.string() }),
+]);
+type Rejection = { accepted: false; reason: string };
+const refuse = (reason: string): { reason: Rejection } => ({ reason: { accepted: false, reason } });
+
+export function planRoundAction(
+  action: GoalRoundAction,
+  input: Input,
+  by: string,
+  now: number
+): GoalRoundActWrite {
+  return {
+    roundId: input.roundId,
+    action,
+    revision: input.revision,
+    note: input.reason ? `${input.note}\nWaiting: ${input.reason}` : input.note,
+    summary: input.summary,
+    steps: (input.steps ?? []).map((step) => ({ ...step, id: generateUUID() })),
+    question: input.question ? { id: generateUUID(), text: input.question } : null,
+    evidence: input.evidence ?? null,
+    by,
+    now,
+  };
+}
+
+export function createGoalRoundActions({
+  rounds,
+}: {
+  readonly goals: SessionGoalRepository;
+  readonly rounds: GoalRoundRepository;
+  readonly steps: GoalStepRepository;
+}) {
+  const act = (pipeline: PipelineAPI, action: GoalRoundAction) =>
+    pipeline
+      .input(['input', 'caller'])
+      .pipe((input: Input) => rounds.actFacts(input.roundId), 'input', 'facts')
+      .pipe(
+        (facts: GoalRoundActFacts, input: Input) => {
+          const reason = admitRoundAction(facts, {
+            action,
+            revision: input.revision,
+            steps: input.steps?.length ?? 0,
+          });
+          return reason ? refuse(reason) : { value: input };
+        },
+        ['facts', 'input'],
+        'result:outcome'
+      )
+      .pipe(
+        (input: Input, caller: OperationCaller) =>
+          planRoundAction(action, input, goalActor(caller), Date.now()),
+        ['outcome', 'caller'],
+        'plan'
+      )
+      .pipe(
+        async (plan: GoalRoundActWrite) => {
+          const reason = await rounds.act(plan);
+          return reason
+            ? { accepted: false as const, reason }
+            : { accepted: true as const, roundId: plan.roundId, outcome: action };
+        },
+        'plan',
+        'outcome'
+      )
+      .endAsync('outcome');
+
+  const step = act(superpipe({})('goal.round.step') as PipelineAPI, 'step');
+  const ask = act(superpipe({})('goal.round.ask') as PipelineAPI, 'ask');
+  const wait = act(superpipe({})('goal.round.wait') as PipelineAPI, 'wait');
+  const complete = act(superpipe({})('goal.round.complete') as PipelineAPI, 'complete');
+
+  type Run = (input: unknown, caller: OperationCaller) => Promise<unknown>;
+  return [
+    defineOperation({
+      name: 'goal.round.step',
+      description: `${DESCRIPTIONS.step}${CARRY}`,
+      policy: GOAL_WRITE_POLICY,
+      inputSchema: Inputs.step,
+      resultSchema: Result,
+      execute: async (input, caller) => (step as Run)(input, caller) as never,
+    }),
+    defineOperation({
+      name: 'goal.round.ask',
+      description: `${DESCRIPTIONS.ask}${CARRY}`,
+      policy: GOAL_WRITE_POLICY,
+      inputSchema: Inputs.ask,
+      resultSchema: Result,
+      execute: async (input, caller) => (ask as Run)(input, caller) as never,
+    }),
+    defineOperation({
+      name: 'goal.round.wait',
+      description: `${DESCRIPTIONS.wait}${CARRY}`,
+      policy: GOAL_WRITE_POLICY,
+      inputSchema: Inputs.wait,
+      resultSchema: Result,
+      execute: async (input, caller) => (wait as Run)(input, caller) as never,
+    }),
+    defineOperation({
+      name: 'goal.round.complete',
+      description: `${DESCRIPTIONS.complete}${CARRY}`,
+      policy: GOAL_WRITE_POLICY,
+      inputSchema: Inputs.complete,
+      resultSchema: Result,
+      execute: async (input, caller) => (complete as Run)(input, caller) as never,
+    }),
+  ];
+}
+
+export async function runGoalStepSubmit(
+  job: Job,
+  deps: { steps: GoalStepRepository; rounds: GoalRoundRepository; sinks: GoalSinks }
+) {
+  const { stepId } = job.payload as { stepId: string };
+  const step = await deps.steps.get(stepId);
+  if (!step || step.status !== 'open' || step.sinkRef) return { skipped: true };
+  const stored = await deps.rounds.sink(step.goalId);
+  const sink = stored && (await deps.sinks(stored.id, stored.settings, step.goalId));
+  const receipt = sink
+    ? await sink.submit({
+        stepId,
+        goalId: step.goalId,
+        title: step.title,
+        doneWhen: step.doneWhen,
+        instruction: step.instruction,
+      })
+    : {
+        reason: `no_sink: the goal has no ${stored ? `sink ${stored.id}` : 'sink'} to take steps.`,
+      };
+  const saved = await deps.steps.applyReceipt(stepId, receipt, Date.now());
+  return { stepId, status: saved?.status ?? null, sinkRef: saved?.sinkRef ?? null };
+}

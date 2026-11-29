@@ -5,7 +5,11 @@ import {
   runGoalStepSubmit,
 } from '../../../../src/lib/goals/goal-round-actions.ts';
 import { createGoalRoundOperations } from '../../../../src/lib/goals/goal-rounds.ts';
-import type { GoalSink, GoalSinkReceipt, GoalStepSubmit } from '../../../../src/lib/goals/goal-steps.ts';
+import type {
+  GoalSink,
+  GoalSinkReceipt,
+  GoalStepSubmit,
+} from '../../../../src/lib/goals/goal-steps.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
@@ -25,9 +29,9 @@ function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref
   const steps = new GoalStepRepository(db);
   const jobs = new JobQueueRepository(db);
   const goal = goals.create('neo:root', { title: 'Ten paying users', summary: 'Three pay.' }, 1);
-  db.prepare(`UPDATE neo_goals SET sink = '{"id":"fake","settings":{"lane":"a"}}' WHERE id = ?`).run(
-    goal.id
-  );
+  db.prepare(
+    `UPDATE neo_goals SET sink = '{"id":"fake","settings":{"lane":"a"}}' WHERE id = ?`
+  ).run(goal.id);
   const ops = [
     ...createGoalRoundOperations({ goals, rounds, steps }),
     ...createGoalRoundActions({ goals, rounds, steps }),
@@ -66,20 +70,45 @@ function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref
   };
   const revision = () => goals.get(goal.id)!.revision;
   const act = (name: string, roundId: string, input: Record<string, unknown> = {}) =>
-    call(name, { roundId, revision: revision(), note: `note ${roundId}`, summary: 'Four pay.', ...input });
-  const draft = (title: string) => ({ title, doneWhen: `${title} is done`, instruction: `Do ${title}.` });
+    call(name, {
+      roundId,
+      revision: revision(),
+      note: `note ${roundId}`,
+      summary: 'Four pay.',
+      ...input,
+    });
+  const draft = (title: string) => ({
+    title,
+    doneWhen: `${title} is done`,
+    instruction: `Do ${title}.`,
+  });
   const questions = () =>
-    db.prepare('SELECT text, answered_at AS answeredAt FROM goal_questions WHERE goal_id = ?').all(
-      goal.id
-    ) as { text: string; answeredAt: number | null }[];
-  return { db, goal, goals, steps, call, round, act, draft, deliver, submitted, questions, revision };
+    db
+      .prepare('SELECT text, answered_at AS answeredAt FROM goal_questions WHERE goal_id = ?')
+      .all(goal.id) as { text: string; answeredAt: number | null }[];
+  return {
+    db,
+    goal,
+    goals,
+    steps,
+    call,
+    round,
+    act,
+    draft,
+    deliver,
+    submitted,
+    questions,
+    revision,
+  };
 }
 
 describe('goal.round.step', () => {
   test('hands each step to the goal’s sink and stores the ref it returns', async () => {
     const { db, goal, steps, round, act, draft, deliver, submitted, goals } = setup();
     try {
-      const handed = await act('goal.round.step', round(), { steps: [draft('Price'), draft('Mail')] });
+      const handed = await act('goal.round.step', round(), {
+        steps: [draft('Price'), draft('Mail')],
+      });
       expect(handed.accepted).toBe(true);
       expect(goals.get(goal.id)!.summary).toBe('Four pay.');
       await deliver();

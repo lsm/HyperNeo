@@ -51,7 +51,11 @@ import { readNeoAskTopics, readNeoTopicCounts, rewriteNeoTopicPick } from './neo
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoQuestionAnswerRepository } from './neo-question-answer-repository.ts';
 import { cardAskId } from '../../lib/neo/card-ask.ts';
-import { neoGoalStepId, queueNeoGoalStepReport } from '../../lib/neo/goal-sink.ts';
+import {
+  neoGoalStepId,
+  queueHeldGoalStepSubmits,
+  queueNeoGoalStepReport,
+} from '../../lib/neo/goal-sink.ts';
 import { applyNeoRuleAnswer } from './neo-rule-answer.ts';
 import type { neoTodoAddWrites } from './neo-todo-add-write.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
@@ -1276,6 +1280,12 @@ export class NeoAskTodoRepository {
           if (ask?.status === 'open')
             this.settleAsk(ask, 'dropped', 'The human declined the proposal.', now);
         }
+        if (question.id === proposalQuestionId(question.askId))
+          queueHeldGoalStepSubmits(
+            new JobQueueRepository(this.db),
+            this.db,
+            this.getAsk(question.askId)
+          );
         for (const { todo, patch } of effects) this.writeTodo(todo, patch, now, false, false);
         this.pruneQuestions(question.askId, now);
         const preferences = applyPackPreferenceAnswer(this.db, question.id);
