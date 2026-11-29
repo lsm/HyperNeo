@@ -50,7 +50,8 @@ const Steps = z.object({
 const Runs = z.object({
   trajectorySummaries: z.record(z.string(), z.looseObject({ status: z.string() })).default({}),
 });
-type Step = z.infer<typeof Steps>['steps'][number];
+export type AntigravityStep = z.infer<typeof Steps>['steps'][number];
+type Step = AntigravityStep;
 type Turn = { fact: Omit<WorkTurnFact, 'cursor'>; start: number; reply: string; finished: boolean };
 
 const time = (value: string | undefined) => {
@@ -60,7 +61,8 @@ const time = (value: string | undefined) => {
 
 const Cursor = z.object({ seq: z.number().int().nonnegative().safe() });
 
-function readCursor(cursor: string) {
+export function readTurnCursor(cursor: string | undefined) {
+  if (cursor === undefined) return { seq: -1 };
   try {
     return Cursor.safeParse(JSON.parse(cursor)).data;
   } catch {
@@ -106,6 +108,17 @@ function groupTurns(steps: readonly Step[], offset: number, idle: boolean): Turn
   close(true);
   return turns;
 }
+
+export const finishedTurns = (
+  steps: readonly Step[],
+  after: number,
+  idle: boolean,
+  limit: number
+): WorkTurnFact[] =>
+  groupTurns(steps, after + 1, idle)
+    .filter((turn) => turn.finished)
+    .slice(0, limit)
+    .map(({ fact, start }) => ({ ...fact, cursor: JSON.stringify({ seq: start, consumed: 0 }) }));
 
 export function createAntigravityDesktopHistory(
   homeDir: string,
@@ -167,20 +180,12 @@ export function createAntigravityDesktopHistory(
     },
 
     async turns(ref, cursor, limit = 10) {
-      const position = cursor === undefined ? { seq: -1 } : readCursor(cursor);
+      const position = readTurnCursor(cursor);
       if (!position) return reject('not_found', 'Invalid Antigravity Desktop turn cursor.');
-      const after = position.seq;
-      const found = await read(ref.id, after + 1);
+      const found = await read(ref.id, position.seq + 1);
       if (!found.ok) return found;
       const { steps, idle } = found.value;
-      const turns = groupTurns(steps, after + 1, idle)
-        .filter((turn) => turn.finished)
-        .slice(0, limit)
-        .map(({ fact, start }) => ({
-          ...fact,
-          cursor: JSON.stringify({ seq: start, consumed: 0 }),
-        }));
-      return { ok: true, value: { turns } };
+      return { ok: true, value: { turns: finishedTurns(steps, position.seq, idle, limit) } };
     },
 
     async status(ref, since, receipt) {

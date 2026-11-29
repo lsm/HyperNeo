@@ -14,6 +14,7 @@ import type {
   CursorDesktopSession,
 } from '../lib/drivers/cursor-desktop-discovery.ts';
 import { readCopilotDesktop } from './copilot-desktop-read.ts';
+import { readAntigravitySteps } from './antigravity-cli-steps-read.ts';
 import { readAntigravityDesktop } from './antigravity-desktop-read.ts';
 import { SDKMessageRepository } from './repositories/sdk-message-repository.ts';
 import { subscribeToStructuredLogs } from '../lib/logger.ts';
@@ -135,7 +136,9 @@ worker.onmessage = ({ data }) => {
                             ? 'sdk-page'
                             : 'antigravityDesktop' in args
                               ? 'antigravity-desktop'
-                              : 'sdk-status'
+                              : 'antigravitySteps' in args
+                                ? 'antigravity-steps'
+                                : 'sdk-status'
     : 'close';
   try {
     let result: SDKReadResult | null = null;
@@ -151,6 +154,8 @@ worker.onmessage = ({ data }) => {
       result = readCursorDesktop(args.cursorDesktop);
     } else if ('antigravityDesktop' in args) {
       result = readAntigravityDesktop(args.antigravityDesktop);
+    } else if ('antigravitySteps' in args) {
+      result = readAntigravitySteps(args.antigravitySteps);
     } else if ('codexSnapshot' in args) {
       result = readCodexSnapshot(
         args.codexSnapshot.statePath,

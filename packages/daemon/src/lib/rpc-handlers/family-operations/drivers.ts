@@ -722,7 +722,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
             .readAntigravityDesktopAsync({ statePath: antigravityDesktopState })
             .catch(() => null);
           return catalog?.ids ?? [];
-        }
+        },
+        (read) => context.deps.db.readAntigravityStepsAsync(read)
       )
     : null;
   if (antigravity) context.driverCleanup?.push(antigravity.close);
