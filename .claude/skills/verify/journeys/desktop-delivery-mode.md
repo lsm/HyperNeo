@@ -25,8 +25,14 @@ cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.tom
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_host_chooses_the_delivery_mode \
+  WorkerDrivers.test_a_stopped_turn_never_retries_in_the_foreground \
   WorkerDrivers.test_foreground_calls_on_different_apps_take_turns
 ```
+
+A turn stopped, or an app shutting down, while the background attempt runs
+keeps the background result: the stop wins over the foreground lock, and the
+retry checks the stop, shutdown and unconfirmed-driver state after the lock.
+Pass prints `stopped_turn=no_foreground_retry`.
 
 Pass prints `delivery=host_chosen missed_hint=reworded
 foreground=only_refused_while_away returned=stayed_background` and

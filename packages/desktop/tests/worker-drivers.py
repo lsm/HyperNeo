@@ -58,6 +58,9 @@ with channel.makefile('rb') as stream:
                 result = {'isError': True, 'structuredContent': {'code': 'screen_locked', 'effect': 'refused'}}
         arguments = request.get('arguments') or {}
         escalated = arguments.get('fixture_effect') and arguments.get('delivery_mode') != 'foreground'
+        if escalated and arguments.get('fixture_background_wait'):
+            open(arguments['fixture_background_wait'], 'w').close()
+            time.sleep(0.5)
         if escalated and isinstance(arguments.get('fixture_away'), str):
             os.remove(arguments['fixture_away'])
         if escalated:
@@ -1749,6 +1752,28 @@ open(sys.argv[2], 'w').write(reply.decode())
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
         print('near_miss=pressed_by_token far_click=unchanged')
+
+    def test_a_stopped_turn_never_retries_in_the_foreground(self):
+        pid = finder()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+        waiting = self.root / 'background'
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.dispatch, 'click', {
+                'pid': pid, 'fixture_effect': 'refused', 'fixture_away': True,
+                'fixture_background_wait': str(waiting), 'fixture_timeline': str(self.root / 'timeline')},
+                workDir=str(self.work), callId='stop-retry')
+            wait_until(waiting.exists)
+            self.cancel_turn('stop-retry')
+            reply = pending.result(timeout=10)['result']
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        home = next(self.work.glob('d-*'))
+        modes = [json.loads(line[len('call click '):])['delivery_mode']
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual(modes, ['background'], modes)
+        self.assertEqual((reply['dispatched'], reply['reason']), (True, 'driver_error'), reply)
+        self.assertFalse((self.root / 'timeline').exists())
+        print('stopped_turn=no_foreground_retry')
 
     def test_hints_name_only_tools_the_worker_has(self):
         pid = finder()

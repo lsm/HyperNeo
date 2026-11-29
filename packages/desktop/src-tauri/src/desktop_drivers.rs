@@ -1096,13 +1096,19 @@ impl Drivers {
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
                         // Only a refused action goes foreground, while nobody is at the Mac,
-                        // also after waiting for another worker's foreground action.
+                        // also after waiting for another worker's foreground action. A stop or
+                        // shutdown during the wait keeps the background result.
                         if delivery::wants_foreground(body)
                             && delivery::person_away(arguments)
+                            && !Call::stopped(&call)
                             && tokio::select! {
-                                available = self.take_foreground(&worker_id, deadline) => available,
+                                biased;
                                 _ = Call::cancelled(&mut call) => false,
+                                available = self.take_foreground(&worker_id, deadline) => available,
                             }
+                            && !Call::stopped(&call)
+                            && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                            && !self.unconfirmed.lock().unwrap().contains(&worker_id)
                             && delivery::person_away(arguments)
                         {
                             arguments["delivery_mode"] = json!("foreground");
