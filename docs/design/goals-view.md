@@ -84,8 +84,10 @@ Sending that message answers the card.
 Answering inline calls the same answer action as the Inbox card. There
 is no goal-specific answer box and no second answer path, so the card in
 the Inbox, the row and the page are one card: answered in one place, it
-is answered in all of them. After an answer the row leaves Needs you and
-shows "Deciding the next step".
+is answered in all of them. After an answer the row shows the goal's
+next open card, if any, and stays in Needs you. Once none remain, the
+row takes its group and status line from the goal's place, as every
+other row does.
 
 The row omits the card's Hold button and session link; those stay in
 the Inbox. Tapping inside the card never opens the goal page; tapping
