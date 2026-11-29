@@ -209,4 +209,78 @@ describe('NeoGoals', () => {
     expect(container.textContent).toBe('');
     expect(request).not.toHaveBeenCalled();
   });
+  it('shows where a planner goal is, its rounds and steps, and answers its question', async () => {
+    goals = [
+      {
+        ...goal,
+        planner: {
+          provider: 'anthropic',
+          model: 'claude-opus-5-5',
+          effort: 'medium',
+        },
+        sink: { id: 'neo.todo', settings: {} },
+      },
+    ];
+    const state = {
+      accepted: true,
+      place: 'human',
+      questions: [
+        {
+          id: 'q1',
+          text: 'Which city?',
+          askedAt: 1,
+          answeredAt: null,
+          answer: null,
+        },
+      ],
+      rounds: [{ id: 'r1', number: 1, outcome: 'ask', note: 'Need a launch city.' }],
+      steps: [
+        {
+          id: 's1',
+          title: 'Draft the guide',
+          status: 'settled',
+          working: false,
+          note: '',
+          outcome: 'done',
+          handoff: 'Draft is public.',
+        },
+        {
+          id: 's2',
+          title: 'Ask ten readers',
+          status: 'open',
+          working: true,
+          note: 'waiting for replies',
+          outcome: null,
+          handoff: null,
+        },
+      ],
+    };
+    const fallback = request.getMockImplementation()!;
+    request.mockImplementation(async (method, data) => {
+      if (data.name === 'goal.state.get') return state;
+      if (data.name === 'goal.answer') return { accepted: true, questionId: 'q1' };
+      return fallback(method, data);
+    });
+    render(<NeoGoals sessionId="root" />);
+    const card = await screen.findByText('Waiting for you');
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'goal.state.get',
+      input: { goalId: 'guide' },
+    });
+    expect(card).toBeTruthy();
+    expect(screen.getByText('Which city?')).toBeTruthy();
+    expect(screen.getByText(/Need a launch city\./)).toBeTruthy();
+    expect(screen.getByText(/Draft is public\./)).toBeTruthy();
+    expect(screen.getByText(/waiting for replies/)).toBeTruthy();
+    fireEvent.input(screen.getByRole('textbox', { name: 'Which city?' }), {
+      target: { value: 'Berlin' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('operation.invoke', {
+        name: 'goal.answer',
+        input: { goalId: 'guide', questionId: 'q1', answer: 'Berlin' },
+      })
+    );
+  });
 });
