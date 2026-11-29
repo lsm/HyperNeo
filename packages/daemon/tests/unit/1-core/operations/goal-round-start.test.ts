@@ -222,6 +222,19 @@ describe('goal round end on idle', () => {
     }
   });
 
+  test('ending a round does not wait for its session to be released', async () => {
+    const { db, startJob, roundId, rounds, deps, round } = await setup();
+    try {
+      await runGoalRoundStart(startJob, deps);
+      const releaseSession = mock(() => new Promise<void>(() => {}));
+      await endGoalRound(roundId, { rounds, releaseSession });
+      expect(round().endedAt).toEqual(expect.any(Number));
+      expect(releaseSession).toHaveBeenCalledWith(roundId);
+    } finally {
+      db.close();
+    }
+  });
+
   test('an idle session that runs no open round is left alone', async () => {
     const { db, rounds } = await setup();
     try {

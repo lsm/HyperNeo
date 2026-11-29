@@ -77,7 +77,7 @@ export async function endGoalRound(
   const roundId = await deps.rounds.openBySession(sessionId);
   if (!roundId) return;
   await deps.rounds.end(roundId, generateUUID(), null, Date.now());
-  await deps.releaseSession(sessionId);
+  void deps.releaseSession(sessionId).catch(() => {});
 }
 
 export async function endStrandedGoalRounds(deps: {
