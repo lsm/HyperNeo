@@ -1898,6 +1898,20 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(modes, ['background'], modes)
         print('person_back_during_window_listing=no_foreground_retry')
 
+    def test_a_coordinate_action_without_a_screenshot_frame_stays_in_the_background(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='double_click', arguments={'pid': pid, 'window_id': window})
+        self.dispatch('double_click', {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
+                                       'fixture_effect': 'refused', 'fixture_away': True}, workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        home = next(self.work.glob('d-*'))
+        modes = [json.loads(line[len('call double_click '):])['delivery_mode']
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call double_click ')]
+        self.assertEqual(modes, ['background'], modes)
+        print('no_screenshot_frame=no_foreground_retry')
+
     def test_a_stopped_turn_never_retries_in_the_foreground(self):
         pid = finder()
         self.call('fixture-admit', tool='click', arguments={'pid': pid})
