@@ -1,0 +1,107 @@
+# Desktop delivery mode
+
+The model cannot choose foreground input. The desktop catalog has no
+`delivery_mode`, so a call that sends one gets `invalid_arguments` before
+dispatch:
+
+```bash
+cd packages/daemon && bunx vitest run tests/unit/1-core/desktop/mcp-proxy.test.ts
+```
+
+The host sends every pointer and keyboard action with
+`delivery_mode:"background"`. It retries once in the foreground only when the
+driver refused (`effect: refused`, nothing sent) with a foreground escalation
+and the Mac has had no keyboard or mouse input for 5 seconds. A
+`suspected_noop` or `unverifiable` result is never retried. Its foreground
+advice becomes "You may have missed: check the screenshot, or click by
+element_token." A refusal that is not retried, for any reason, says it cannot
+be done in the background and HyperNeo did not bring the window forward. A
+retry is never sent once the call deadline has passed.
+
+Fake driver, no GUI input (also runs in CI). Build the fixture as in
+`desktop-driver-private-channel.md`, then:
+
+```bash
+cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml delivery
+python3 packages/desktop/tests/worker-drivers.py \
+  packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
+  WorkerDrivers.test_host_chooses_the_delivery_mode \
+  WorkerDrivers.test_a_stopped_turn_never_retries_in_the_foreground \
+  WorkerDrivers.test_foreground_calls_on_different_apps_take_turns
+```
+
+A turn stopped, or an app shutting down, while the background attempt runs
+keeps the background result: the stop wins over the foreground lock, and the
+retry checks the stop, shutdown and unconfirmed-driver state after the lock.
+Pass prints `stopped_turn=no_foreground_retry`.
+
+Pass prints `delivery=host_chosen missed_hint=reworded
+foreground=only_refused_while_away returned=stayed_background` and
+`foreground=serialized`, then `OK`. The host checks idle time again just before
+a foreground retry, so a person who came back while the call waited keeps
+background input. The foreground lock is taken only for that retry, so a
+worker whose action goes in the background never waits for it. The fake driver
+returns the 0.67 contract escalation, `{target: "foreground", reason}`. The fixture stands in for idle time with `fixture_away`
+(a flag, or a file that the fake driver deletes during the background attempt).
+The release host reads the HID idle time instead.
+
+## Safari window reads
+
+A Safari `get_window_state` without `max_elements` asks the driver for 600
+elements instead of 250, so the page is not cut off. The host removes the menu
+bar, window buttons and Safari's own toolbar buttons from the tree text. It
+keeps the tabs, Back, the address field and extension buttons such as
+1Password, and the 1Password popup read. A `since` diff read is not trimmed:
+its `+`/`~` rows carry no parent, so the host cannot tell chrome rows from page
+rows there. Window reads keep the driver's own hints; only actions get the
+reworded foreground hint. The fixture `safari-repository-access.md` is a real,
+anonymized read of a page that hit the 250 limit.
+
+```bash
+cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml reads
+```
+
+Pass shows four `reads::tests` passing: the real read keeps every page row,
+the toolbar, Back, 1Password, the address field and the tabs.
+
+## Clicks beside a control
+
+A coordinate `click` that lands within 24 points of a button, link, radio
+button, checkbox or popup button, but not on one, presses that control by
+element token. A click inside a text field, slider or control, a click beside
+a browser's own toolbar or tabs (elements without `in_web_content` in a web
+window), a click beside a window's close, minimize or zoom button, and a click
+after the window moved or resized since the worker's screenshot keep their
+coordinates. The host remembers each window's screenshot frame from the
+worker's reads, reads the window's controls in its own driver session
+(`hyperneo-aim`, so the worker's tokens stay valid), and sends the click with
+that session's token. A click on a control, a click far from one and a click
+before any read keep their coordinates.
+
+```bash
+cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml aim
+python3 packages/desktop/tests/worker-drivers.py \
+  packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
+  WorkerDrivers.test_a_click_beside_a_control_presses_it \
+  WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click
+```
+
+Pass prints `near_miss=pressed_by_token far_click=unchanged` and
+`stop_during_aim_read=no_click`, then `OK`. A stop or shutdown that arrives
+while the host reads the controls returns `turn_stopped` or
+`desktop_shutting_down`, and the click is never sent.
+
+## Hints for tools the worker does not have
+
+The driver's hints name tools HyperNeo does not expose, such as `run_steps`,
+`set_config` and `verify_state`. The host drops those sentences from action
+results and from every result's `hint` and `suggestion`, and drops a
+`next_call` for such a tool. Window reads keep their tree text.
+
+```bash
+python3 packages/desktop/tests/worker-drivers.py \
+  packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
+  WorkerDrivers.test_hints_name_only_tools_the_worker_has
+```
+
+Pass prints `run_steps_hints=dropped`, then `OK`.
