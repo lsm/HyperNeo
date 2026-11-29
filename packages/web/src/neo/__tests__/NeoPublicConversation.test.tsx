@@ -1258,10 +1258,13 @@ describe('card reply inside the card', () => {
     expect(container.querySelectorAll('article')).toHaveLength(1);
   });
 
-  it('says "your message" until the quoted message is loaded', () => {
-    const { container } = show([], [reply('p1', 1)], [card([question()])]);
+  it.each([
+    ['is not loaded', []],
+    ['has only a photo', [ask({ content: [photo] })]],
+  ])('says "your message" when the quoted message %s', (_case, asks) => {
+    const { container } = show(asks, [reply('p1', 1)], [card([question()])]);
     const row = container.querySelector('[data-chat-question="q-chat"]') as HTMLElement;
-    expect(row.textContent).toContain('Re: your message');
+    expect(within(row).getByRole('button', { name: 'Re: your message' })).toBeTruthy();
   });
 
   it.each([

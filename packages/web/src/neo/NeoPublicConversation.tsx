@@ -409,7 +409,7 @@ function ChatQuestionRow({
   onSeek: (messageId: string) => void;
 }) {
   const source = question.replyTo?.[0];
-  const words = source ? labels.get(`message:${source}`)?.label : undefined;
+  const words = (source && labels.get(`message:${source}`)?.label.trim()) || undefined;
   return (
     <div class="rounded-2xl border border-line p-4" data-chat-question={question.id}>
       {source && (
