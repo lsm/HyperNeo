@@ -17,8 +17,10 @@ import {
 } from '../../../packages/shared/src/mod.ts';
 import { serveLocalRelease } from './oxap-codex-provider.ts';
 
-const [binary, version, sha256, copilot, signedInHome, model, runArgument] = process.argv.slice(2);
-const run = resolve(runArgument);
+const [binary, version, sha256, copilot, signedInHome, model, ...rest] = process.argv.slice(2);
+const mode = rest.length === 2 ? rest[0] : 'chat';
+assert(['chat', 'unavailable'].includes(mode));
+const run = resolve(rest.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -63,7 +65,13 @@ const boot = async () => {
 };
 let app = await boot();
 const evidence: Record<string, unknown> = { version, model };
-type ChatRow = { id: string; type: string; message?: { content?: { type: string; text?: string }[] } };
+type ChatRow = {
+  id: string;
+  type: string;
+  is_error?: boolean;
+  result?: string;
+  message?: { content?: { type: string; text?: string }[] };
+};
 
 async function connect() {
   const transport = new WebSocketClientTransport({
@@ -131,6 +139,38 @@ try {
     title: 'Live Copilot through OXAP',
     config: { provider: 'anthropic-copilot', model, thinkingLevel: 'off' },
   });
+  if (mode === 'unavailable') {
+    const errors: string[] = [];
+    app.internalEventBus.subscribe('session.errorObserved', ({ sessionId: id, details }) => {
+      const message = (details as { userMessage?: string } | undefined)?.userMessage;
+      if (id === sessionId && message) errors.push(message);
+    }, { subscriberName: 'oxap-copilot-unavailable-proof' });
+    const rows = new Map<string, ChatRow>();
+    hub.onEvent('liveQuery.delta', (event) => {
+      const delta = event as LiveQueryDeltaEvent;
+      if (delta.subscriptionId !== 'copilot-unavailable') return;
+      for (const row of [...(delta.added ?? []), ...(delta.updated ?? [])] as ChatRow[])
+        rows.set(row.id, row);
+    });
+    await hub.request('liveQuery.subscribe', {
+      queryName: 'messages.bySession',
+      params: [sessionId, 50],
+      subscriptionId: 'copilot-unavailable',
+    });
+    await hub.request('message.send', { sessionId, content: 'Reply with exactly: READY' });
+    const expected = `Copilot cannot use model "${model}" on this account. Choose another model.`;
+    const deadline = Date.now() + 90_000;
+    while (!errors.includes(expected) && Date.now() < deadline) await Bun.sleep(100);
+    const assistantText = [...rows.values()]
+      .filter((row) => row.type === 'assistant')
+      .flatMap((row) => (row.message?.content ?? []).map((block) => block.text ?? ''));
+    Object.assign(evidence, { errors, assistantText, rows: [...rows.values()].map(({ type, is_error, result }) => ({ type, is_error, result })) });
+    assert(errors.includes(expected), `The turn did not fail with "${expected}"`);
+    assert(!assistantText.some((text) => text.includes('Execution failed')), 'The CLI error must not show as an answer');
+    evidence.pass = true;
+    console.log(JSON.stringify(evidence));
+    process.exitCode = 0;
+  } else {
   evidence.firstReply = await ask(
     hub,
     sessionId,
@@ -160,6 +200,7 @@ try {
   evidence.sameNativeAfterRestart = true;
   evidence.pass = true;
   console.log(JSON.stringify(evidence));
+  }
 } finally {
   await connection.transport.close();
   await app.cleanup();
