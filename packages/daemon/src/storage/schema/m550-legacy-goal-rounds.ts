@@ -7,8 +7,7 @@ type LegacyGoal = {
   id: string;
   summary: string;
   worksNote: string | null;
-  config: string | null;
-  openAsk: number;
+  ownerSessionId: string;
 };
 type JournalEntry = {
   done: string;
@@ -43,25 +42,29 @@ function foldedSummary(goal: LegacyGoal, journal: readonly JournalEntry[]): stri
 }
 
 export function runMigration550(db: Database): void {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'neo_goals'").get())
+    return;
   const legacy = db
     .prepare(
-      `SELECT g.id, g.summary, g.works_note AS worksNote, s.config,
-         EXISTS (SELECT 1 FROM neo_asks a WHERE a.goal_id = g.id AND a.status = 'open') AS openAsk
-       FROM neo_goals g LEFT JOIN sessions s ON s.id = g.owner_session_id
-       WHERE g.planner IS NULL AND g.status IN ('active', 'paused')`
+      `SELECT id, summary, works_note AS worksNote, owner_session_id AS ownerSessionId FROM neo_goals
+       WHERE planner IS NULL AND status IN ('active', 'paused')`
     )
     .all() as LegacyGoal[];
+  if (!legacy.length) return;
+  const owner = db.prepare('SELECT config FROM sessions WHERE id = ?');
+  const openAsk = db.prepare("SELECT 1 FROM neo_asks WHERE goal_id = ? AND status = 'open'");
   const journal = db.prepare(
     `SELECT done, effect, evidence, worked, failed, created_at AS createdAt
      FROM goal_journal WHERE goal_id = ? ORDER BY created_at, rowid`
   );
   for (const goal of legacy) {
-    const config = goal.config
-      ? (JSON.parse(goal.config) as { provider?: string; model?: string; thinkingLevel?: string })
+    const row = owner.get(goal.ownerSessionId) as { config: string } | null;
+    const config = row
+      ? (JSON.parse(row.config) as { provider?: string; model?: string; thinkingLevel?: string })
       : null;
     if (!config?.model) continue;
     const provider = config.provider ?? 'anthropic';
-    const effort = config.thinkingLevel ?? 'default';
+    const effort = config.thinkingLevel ?? 'off';
     const planner = { provider, model: config.model, effort };
     const sink = {
       id: 'neo.todo',
@@ -71,7 +74,7 @@ export function runMigration550(db: Database): void {
           adapter: 'hyperneo',
           provider,
           model: config.model,
-          ...(config.thinkingLevel ? { effort } : {}),
+          effort,
         },
       },
     };
@@ -94,7 +97,7 @@ export function runMigration550(db: Database): void {
         by: 'migration',
         detail: { planner, sink },
       });
-      if (!goal.openAsk)
+      if (!openAsk.get(goal.id))
         insertGoalQuestion(db, {
           id: crypto.randomUUID(),
           goalId: goal.id,

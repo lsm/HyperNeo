@@ -150,7 +150,14 @@ describe('migration 550: legacy goals run in rounds', () => {
       expect(JSON.parse(row(goal.id).planner!)).toEqual({
         provider: 'anthropic',
         model: 'claude-sonnet-5-5',
-        effort: 'default',
+        effort: 'off',
+      });
+      expect(JSON.parse(row(goal.id).sink!).settings.target).toEqual({
+        verb: 'start',
+        adapter: 'hyperneo',
+        provider: 'anthropic',
+        model: 'claude-sonnet-5-5',
+        effort: 'off',
       });
       expect(questions(goal.id)).toEqual([
         {
