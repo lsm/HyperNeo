@@ -188,6 +188,18 @@ describe('goal.round.brief', () => {
 });
 
 describe('goal.step.brief', () => {
+  test('an update that changes no goal field is not a goal event', async () => {
+    const { db, goal, call, step } = setup();
+    try {
+      await step('mine', null, 0);
+      new SessionGoalRepository(db).update(goal, {}, Date.now());
+      const read = await call('goal.step.brief', { stepId: 'mine' });
+      expect(read.brief).not.toContain('Goal edited');
+    } finally {
+      db.close();
+    }
+  });
+
   test('a step that starts after the goal changed reads a brief that says so', async () => {
     const { db, call, step, edit } = setup();
     try {
