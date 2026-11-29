@@ -46,8 +46,8 @@ Each row has three lines and nothing more:
 
 - the title;
 - one status line, from the place:
-  - `human`: "Your answer:" and the question text, plus an
-    **Open the card** button;
+  - `human`: "Needs your answer"; the question itself is the card under
+    it (see [The question inline](#the-question-inline));
   - `thinking` or `think`: "Deciding the next step";
   - `wait`: "n steps running" or "Waiting on" and the first open step's
     title and note; the dot is green when a step reports `working`, grey
@@ -57,11 +57,39 @@ Each row has three lines and nothing more:
 - a muted meta line: "Round n · time of its start", then progress
   ("3 of 10") when the goal has metrics.
 
-A Needs-you row uses the soft accent fill that question cards use, so it
-reads as the same kind of thing as the card it links to. **Open the
-card** focuses the question card in the Inbox, as it does today; the
-answer is given only on that card. A goal with two open questions shows
-the first and "+1 more" on its status line.
+A Needs-you row shows the goal's open question card inline, between the
+status line and the meta line. A goal with two open questions shows the
+first card and "+1 more" on its meta line; the goal page shows both.
+
+### The question inline
+
+The goal's question is an ordinary Neo question card, so the row shows
+that card, not a link to it. The web renders `QuestionBox`, the
+component the Inbox uses; iOS renders its existing question card view.
+Its answer actions are the card's own, by question kind:
+
+| Kind               | Shown in the row and on the page                  |
+| ------------------ | ------------------------------------------------- |
+| `choice`           | one button per option, "Recommended" tag as today |
+| `choice`, multiple | checkboxes and **Confirm**                        |
+| `yesno`            | the card's yes and no buttons                     |
+| `reply`            | **Reply in chat**                                 |
+
+Every card also keeps **Reply in chat** for an answer the options do not
+cover. It does what it does on the Inbox card: it puts the question in
+the composer as a quoted reference ("Replying to Neo: …") and focuses
+the input. On a phone the Work sheet closes first, as it does today.
+Sending that message answers the card.
+
+Answering inline calls the same answer action as the Inbox card. There
+is no goal-specific answer box and no second answer path, so the card in
+the Inbox, the row and the page are one card: answered in one place, it
+is answered in all of them. After an answer the row leaves Needs you and
+shows "Deciding the next step".
+
+The row omits the card's Hold button and session link; those stay in
+the Inbox. Tapping inside the card never opens the goal page; tapping
+the title or chevron does.
 
 ### The goal page
 
@@ -71,12 +99,12 @@ iOS it is pushed on the navigation stack. The page has, top to bottom:
 
 1. **Header**: title, the same status line as the row, and a `···` menu
    with Pause or Resume (status `paused` or `active`) and Stop (status
-   `archived`). A goal in `human` keeps its
-   **Open the card** button here.
+   `archived`). A goal in `human` shows its open question cards here,
+   under the status line, the same as in the row.
 2. **Now**: the open steps, each with its title, its sink's note and a
    dot for `working`. Tapping one opens its todo on its ask card in the
-   Inbox. With no open step the section says "Deciding the next step" or,
-   for `human`, repeats the question.
+   Inbox. With no open step the section says "Deciding the next step";
+   for `human` it is left out, since the card is in the header.
 3. **Aim**: the description, "Done when", and the progress bar when the
    goal has metrics.
 4. **Summary**: the rolling summary, clamped to three lines with
@@ -118,7 +146,8 @@ The two levels are the same everywhere; only the container changes.
 
 Rows reuse the card surface and button styles already used for Inbox
 cards (`neoCardClass`, `neoPrimaryClass` on the web; the card parts on
-iOS). The summary uses `NeoClampedText` on the web. Empty states use
+iOS). The question in a row or a page is the Inbox's question card
+component itself, given the same answer and reply handlers. The summary uses `NeoClampedText` on the web. Empty states use
 `NeoWorkEmpty` and the iOS empty view. Nothing opens a modal, a new panel
 kind or a new route: the goal page is state inside the Goals tab, so
 closing the Work column and reopening it returns to the list.
@@ -128,6 +157,7 @@ Mockups (rendered from `goals-view/mockups.html` by
 
 - [Web desktop, list](goals-view/desktop-list.png)
 - [Web desktop, goal page](goals-view/desktop-goal.png)
+- [Web desktop, goal page with a reply question, after Reply in chat](goals-view/desktop-question.png)
 - [Web on a phone, list and goal page](goals-view/phone-web.png)
 - [iPad](goals-view/ipad.png)
 - [iPhone, list and goal page](goals-view/ios.png)
@@ -146,5 +176,7 @@ done test, next wake, journal and "what works" lines go.
 
 - A user opening Goals sees, without expanding anything, which goals need
   them and what each other goal is waiting on.
+- A goal's question is answered from its row or page with the card's own
+  buttons, or with Reply in chat, and the Inbox card shows it answered.
 - Every row opens one goal's page, and every page leads back to the list.
 - Web desktop, web on a phone, iPad and iPhone show the same two levels.
