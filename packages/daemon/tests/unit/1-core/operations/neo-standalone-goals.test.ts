@@ -28,7 +28,7 @@ describe('standalone Neo goals', () => {
       db.close();
     }
   });
-  test('journal retries, compaction and saved wake settings retain the session goal', () => {
+  test('journal retries and compaction retain the session goal', () => {
     const { db, goals } = setup();
     try {
       const goal = goals.create('neo:root', { title: 'Independent', doneTest: 'Measured' }, 1);
@@ -44,10 +44,6 @@ describe('standalone Neo goals', () => {
         { runId: 'run', done: 'Read again', effect: 'Learned', worked: 'Examples', evidence: [] },
         3
       );
-      goals.saveWakeSchedule(goal.id, {
-        cadence: { kind: 'every', everyMs: 900000 },
-        nudgeEvery: 2,
-      });
       goals.update(goal, { worksNote: 'Examples help' }, 4);
       expect(goals.factState(goal.id)).toMatchObject({
         note: 'Examples help',
@@ -55,10 +51,6 @@ describe('standalone Neo goals', () => {
         entries: 1,
       });
       expect(goals.listJournal(goal.id, null, 10)[0].done).toBe('Read again');
-      expect(goals.wakeSchedule(goal.id)).toEqual({
-        cadence: { kind: 'every', everyMs: 900000 },
-        nudgeEvery: 2,
-      });
       expect(db.prepare('SELECT COUNT(*) AS n FROM space_goal_events').get()).toEqual({ n: 0 });
     } finally {
       db.close();

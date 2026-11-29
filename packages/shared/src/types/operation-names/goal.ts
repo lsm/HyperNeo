@@ -2,7 +2,6 @@ export const GOAL_OPERATION_NAMES = [
   'goal.answer',
   'goal.create',
   'goal.event.list',
-  'goal.facts',
   'goal.get',
   'goal.journal.append',
   'goal.journal.list',

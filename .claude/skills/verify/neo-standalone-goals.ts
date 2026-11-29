@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -21,7 +22,7 @@ async function open() {
   app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
-  ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+  ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`, join(run, 'data/local-rpc.credential'));
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('connect')); });
 }
 const rpc = (name: string, input: unknown = {}) => new Promise<any>((done, fail) => {
@@ -38,7 +39,7 @@ const rpc = (name: string, input: unknown = {}) => new Promise<any>((done, fail)
 try {
   await open();
   const ownerSessionId = (await rpc('neo.open')).sessionId;
-  const created = await rpc('goal.session.create', { ownerSessionId, title: 'Independent guide', doneTest: 'Guide published', cadence: { kind: 'every', everyMs: 900000 }, nudgeEvery: 2 });
+  const created = await rpc('goal.session.create', { ownerSessionId, title: 'Independent guide', doneTest: 'Guide published' });
   assert(created.accepted, JSON.stringify(created));
   const input = { ownerSessionId, goalId: created.goal.id };
   const db = app!.db.getDatabase();
@@ -56,17 +57,12 @@ try {
   assert((await rpc('goal.session.update', { ...input, worksNote: 'Examples help', progress: 40 })).accepted);
   evidence.goal = await rpc('goal.session.get', input);
   evidence.journal = await rpc('goal.journal.list', input);
-  evidence.facts = await rpc('goal.facts', input);
   evidence.cursor = db.prepare('SELECT works_note_through FROM neo_goals WHERE id=?').get(input.goalId);
   assert.equal(evidence.goal.goal.worksNote, 'Examples help');
   assert.equal(evidence.journal.entries.length, 10);
   assert.equal(evidence.cursor.works_note_through, 10);
   assert((await rpc('goal.session.update', { ...input, status: 'completed' })).accepted);
   assert((await rpc('goal.session.update', { ...input, status: 'active' })).accepted);
-  evidence.schedules = await rpc('schedule.session.list', { target: { adapter: 'hyperneo', id: ownerSessionId } });
-  const schedule = evidence.schedules.schedules.find((s: any) => s.sourceId === input.goalId);
-  assert.deepEqual(schedule.cadence, { kind: 'every', everyMs: 900000 });
-  assert.equal(schedule.nudgeEvery, 2);
   evidence.beforeReopen = await rpc('goal.session.get', input);
   ws!.close(); await app!.cleanup(); app = undefined;
   await open();
@@ -78,7 +74,7 @@ try {
   assert.deepEqual(evidence.reopened, evidence.beforeReopen);
   assert.equal(evidence.reopenedJournal.entries.length, 10);
   assert.deepEqual(evidence.foreignKeys, []);
-  console.log(`PASS: standalone goal, retained journal, schedule restoration and daemon reopen. ${run}/evidence/neo-standalone-goals.json`);
+  console.log(`PASS: standalone goal, retained journal, completion and reopen, and daemon restart. ${run}/evidence/neo-standalone-goals.json`);
 } finally {
   writeFileSync(join(run, 'evidence/neo-standalone-goals.json'), JSON.stringify(evidence, null, 2));
   ws?.close(); await app?.cleanup();

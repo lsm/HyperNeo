@@ -1,9 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import { GOAL_SESSION_CYCLE, NEO_GOAL_CYCLE } from '@hyperneo/prompts';
 import { GOAL_PLACE } from '../../../../src/lib/goals/goal-round-admit.ts';
 import { NeoGoalAskLink } from '../../../../src/lib/neo/goal-ask-link.ts';
 import { createSessionGoalOperations } from '../../../../src/lib/goals/session-goal-operations.ts';
-import { SessionGoalSchedules } from '../../../../src/lib/goals/session-goal-schedules.ts';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules.ts';
 import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire.ts';
 import { createSessionScheduleOperations } from '../../../../src/lib/scheduler/operations.ts';
@@ -45,10 +43,7 @@ describe('ask goal-link upgrade', () => {
   });
 });
 
-function setup(
-  packs: NeoPack[] = [],
-  mandateChange?: (ref: string, revision: string | null) => Promise<string | null>
-) {
+function setup() {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -63,22 +58,13 @@ function setup(
       : sessionId === 'archived'
         ? ('inactive' as const)
         : null;
-  const schedules = new SessionGoalSchedules(
-    goals,
-    new NeoAskTodoRepository(db),
-    scheduler,
-    () => packs,
-    canReturn,
-    mandateChange
-  );
-  scheduler.registerSource(schedules);
   const sessions = ['neo:root', 'neo:other', 'plain', 'moved', 'archived'];
   const started: { parentSessionId: string; title: string }[] = [];
   const released: string[] = [];
   const statusChanges: string[] = [];
   const ops = createSessionGoalOperations({
     goals,
-    schedules,
+    inTransaction: (work) => new NeoAskTodoRepository(db).inTransaction(work),
     askLink: new NeoGoalAskLink(new NeoAskTodoRepository(db)),
     statusChanged: (goal) => statusChanges.push(goal.status),
     sessionExists: (sessionId) => sessions.includes(sessionId),
@@ -111,7 +97,6 @@ function setup(
     audited,
     scheduler,
     goals,
-    schedules,
     started,
     released,
     ops,
@@ -246,52 +231,6 @@ describe('goals that run in rounds', () => {
   });
 });
 
-describe('goal mandate reconciliation facts', () => {
-  test('changed mandates remain read-only until the owner reconciles the returned revision', async () => {
-    const seen: { ref: string; revision: string | null }[] = [];
-    const revision = 'confirmed-home-commit';
-    const { db, call } = setup([], async (ref, base) => {
-      seen.push({ ref, revision: base });
-      return base === revision ? null : revision;
-    });
-    try {
-      const goal = (
-        await call('goal.session.create', {
-          title: 'Guide',
-          doneTest: 'Published',
-          mandateRef: 'projects/guide/mandate.md#readers',
-          mandateRev: 'old-home-commit',
-        })
-      ).goal;
-      const first = await call('goal.facts', { goalId: goal.id });
-      expect(
-        first.facts.lines.some(
-          (line: string) => line.startsWith('Mandate changed:') && line.includes(revision)
-        )
-      ).toBe(true);
-      expect(await call('goal.facts', { goalId: goal.id })).toEqual(first);
-      expect((await call('goal.session.get', { goalId: goal.id })).goal.mandateRev).toBe(
-        'old-home-commit'
-      );
-      expect(seen).toEqual([
-        { ref: goal.mandateRef, revision: 'old-home-commit' },
-        { ref: goal.mandateRef, revision: 'old-home-commit' },
-      ]);
-      await call('goal.session.update', { goalId: goal.id, mandateRev: revision });
-      const after = await call('goal.facts', { goalId: goal.id });
-      expect(after.facts.digest).not.toBe(first.facts.digest);
-      expect(after.facts.lines.some((line: string) => line.startsWith('Mandate changed:'))).toBe(
-        false
-      );
-      expect(db.prepare('SELECT facts_lines FROM neo_goals WHERE id=?').get(goal.id)).toEqual({
-        facts_lines: null,
-      });
-    } finally {
-      db.close();
-    }
-  });
-});
-
 describe('goal what-works compaction', () => {
   test('cursor write failure rolls the note and cursor back together', async () => {
     const { db, call } = setup();
@@ -317,510 +256,6 @@ describe('goal what-works compaction', () => {
     } finally {
       db.close();
     }
-  });
-});
-
-describe('goal-owned schedules', () => {
-  test.each(['goal', 'goal_review'])(
-    'startup does not restore a deleted %s schedule',
-    async (kind) => {
-      const { db, call, scheduler, goals, schedules } = setup();
-      try {
-        const goal = (
-          await call('goal.session.create', { title: 'Deleted wake', doneTest: 'Done' })
-        ).goal;
-        const row = scheduler.repo.getBySource(kind, goal.id)!;
-        const remove = createSessionScheduleOperations(scheduler).find(
-          (op) => op.name === 'schedule.session.delete'
-        )!;
-        expect(
-          await remove.execute(remove.inputSchema.parse({ scheduleId: row.id }), neo)
-        ).toMatchObject({ ok: true });
-        for (const existing of await goals.listScheduled()) schedules.reconcile(existing);
-        expect(scheduler.repo.getBySource(kind, goal.id)).toBeNull();
-        const other = kind === 'goal' ? 'goal_review' : 'goal';
-        expect(scheduler.repo.getBySource(other, goal.id)?.status).toBe('active');
-      } finally {
-        db.close();
-      }
-    }
-  );
-  test('startup reconciliation preserves individually paused schedules', async () => {
-    const { db, call, scheduler, goals, schedules } = setup();
-    try {
-      const goal = (await call('goal.session.create', { title: 'Paused wakes', doneTest: 'Done' }))
-        .goal;
-      const ids = ['goal', 'goal_review'].map((kind) => {
-        const row = scheduler.repo.getBySource(kind, goal.id)!;
-        expect(scheduler.pause(row)?.status).toBe('paused');
-        return row.id;
-      });
-      for (const existing of await goals.listScheduled()) schedules.reconcile(existing);
-      for (const id of ids)
-        expect(scheduler.repo.get(id)).toMatchObject({ id, status: 'paused', pendingJobId: null });
-    } finally {
-      db.close();
-    }
-  });
-  test('review cadence changes appear in the session audit log', async () => {
-    const { db, call } = setup();
-    try {
-      const goal = (await call('goal.session.create', { title: 'Audit goal', doneTest: 'Done' }))
-        .goal;
-      const updated = await call('goal.session.update', {
-        goalId: goal.id,
-        reviewCadence: { kind: 'every', everyMs: 120_000 },
-      });
-      expect(updated.accepted).toBe(true);
-      const entry = new McpAuditLogRepository(db)
-        .listBySession('neo:root')
-        .find((item) => item.toolName === 'goal.session.update');
-      expect(entry?.paramsSummary && JSON.parse(entry.paramsSummary)).toMatchObject({
-        goalId: goal.id,
-        fields: ['reviewCadence'],
-      });
-    } finally {
-      db.close();
-    }
-  });
-  test('startup reconciliation does not rearm finished goal schedules', async () => {
-    const { db, call, scheduler, goals, schedules } = setup();
-    try {
-      const goal = (await call('goal.session.create', { title: 'Existing', doneTest: 'Done' }))
-        .goal;
-      const ids = ['goal', 'goal_review'].map((kind) => {
-        const row = scheduler.repo.getBySource(kind, goal.id)!;
-        scheduler.pause(row);
-        expect(scheduler.repo.setStatus(row.id, 'paused', 'done', null, null)).toBe(true);
-        return row.id;
-      });
-      for (const existing of await goals.listScheduled()) schedules.reconcile(existing);
-      for (const id of ids)
-        expect(scheduler.repo.get(id)).toMatchObject({ id, status: 'done', pendingJobId: null });
-    } finally {
-      db.close();
-    }
-  });
-  test('a goal assigned to an ordinary top-level session has no review schedule', async () => {
-    const { db, call, scheduler } = setup();
-    try {
-      const created = await call(
-        'goal.session.create',
-        {
-          ownerSessionId: 'plain',
-          title: 'Assigned goal',
-          doneTest: 'Done',
-        },
-        human
-      );
-      expect(created.accepted).toBe(true);
-      expect(scheduler.repo.getBySource('goal', created.goal.id)).not.toBeNull();
-      expect(scheduler.repo.getBySource('goal_review', created.goal.id)).toBeNull();
-      await call(
-        'goal.session.update',
-        { ownerSessionId: 'plain', goalId: created.goal.id, status: 'paused' },
-        human
-      );
-      await call(
-        'goal.session.update',
-        { ownerSessionId: 'plain', goalId: created.goal.id, status: 'active' },
-        human
-      );
-      expect(scheduler.repo.getBySource('goal_review', created.goal.id)).toBeNull();
-    } finally {
-      db.close();
-    }
-  });
-  test('an existing active goal gains a review schedule during reconciliation', async () => {
-    const { db, call, scheduler, goals, schedules } = setup();
-    try {
-      const goal = (await call('goal.session.create', { title: 'Existing', doneTest: 'Done' }))
-        .goal;
-      scheduler.delete(scheduler.repo.getBySource('goal_review', goal.id)!);
-      db.prepare(
-        "UPDATE neo_goals SET wake_schedule = json_remove(wake_schedule, '$.reviewCadence') WHERE id = ?"
-      ).run(goal.id);
-      for (const existing of await goals.listScheduled()) schedules.reconcile(existing);
-      expect(scheduler.repo.getBySource('goal_review', goal.id)).toMatchObject({
-        status: 'active',
-        cadence: { kind: 'every', everyMs: 86_400_000 },
-      });
-    } finally {
-      db.close();
-    }
-  });
-  test('a failed first review schedule creation is retried on startup', async () => {
-    const { db, call, scheduler, goals, schedules } = setup();
-    try {
-      const goal = (await call('goal.session.create', { title: 'Legacy', doneTest: 'Done' })).goal;
-      scheduler.delete(scheduler.repo.getBySource('goal_review', goal.id)!);
-      db.prepare(
-        "UPDATE neo_goals SET wake_schedule = json_remove(wake_schedule, '$.reviewCadence') WHERE id = ?"
-      ).run(goal.id);
-      db.exec(
-        "CREATE TRIGGER fail_review BEFORE INSERT ON session_schedules WHEN NEW.source_kind = 'goal_review' BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END"
-      );
-      expect(() => schedules.reconcile(goal)).toThrow('synthetic failure');
-      db.exec('DROP TRIGGER fail_review');
-      schedules.reconcile(goal);
-      expect(scheduler.repo.getBySource('goal_review', goal.id)?.status).toBe('active');
-    } finally {
-      db.close();
-    }
-  });
-  test('puts the full cycle only in goal wake content, preserving cadence and identity', async () => {
-    const { db, call, scheduler, schedules } = setup();
-    try {
-      const goal = (
-        await call('goal.session.create', {
-          title: 'Standing outcome',
-          doneTest: 'Measured outcome',
-          cadence: { kind: 'every', everyMs: 900000 },
-          nudgeEvery: 2,
-        })
-      ).goal;
-      const row = scheduler.repo.getBySource('goal', goal.id)!;
-      expect(row).toMatchObject({ cadence: { kind: 'every', everyMs: 900000 }, nudgeEvery: 2 });
-      for (const nudge of [false, true]) {
-        const message = schedules.message(goal.id, { summary: 'A measured change', nudge });
-        expect(message?.startsWith(`${NEO_GOAL_CYCLE}\n\nGoal`)).toBe(true);
-        expect(message).toContain(`goalId ${goal.id}`);
-        expect(message).toContain(`runId schedule:${row.id}:${row.nextRunAt}`);
-      }
-      expect(
-        scheduler
-          .source('reminder')!
-          .message('reminder', { summary: 'Only this reminder', nudge: false })
-      ).toBe('Only this reminder');
-    } finally {
-      db.close();
-    }
-  });
-
-  test.each(['completed', 'archived', 'schedule_deleted', 'goal_deleted'] as const)(
-    '%s during fact collection retires the wake without a failed delivery',
-    async (change) => {
-      const { db, call, scheduler, schedules } = setup();
-      const goal = (await call('goal.session.create', { title: 'Ship', doneTest: 'Released' }))
-        .goal;
-      const row = scheduler.repo.getBySource('goal', goal.id)!;
-      const jobs = new JobQueueRepository(db);
-      const job = jobs.getJob(row.pendingJobId!)!;
-      const clock = spyOn(Date, 'now').mockReturnValue(row.nextRunAt!);
-      const deliveries: string[] = [];
-      scheduler.registerSource({
-        kind: 'goal',
-        facts: async (id) => {
-          const facts = await schedules.facts(id);
-          if (change === 'schedule_deleted') scheduler.delete(scheduler.repo.get(row.id)!);
-          else if (change === 'goal_deleted')
-            db.prepare('DELETE FROM neo_goals WHERE id = ?').run(id);
-          else await call('goal.session.update', { goalId: id, status: change });
-          return facts;
-        },
-        message: (id, change) => schedules.message(id, change),
-      });
-      try {
-        const handler = createSessionScheduleFire({
-          scheduler,
-          status: async () => 'done',
-          deliver: async (_schedule, _messageId, text) => {
-            deliveries.push(text);
-          },
-        });
-        expect(await handler(job)).toEqual({ outcome: 'source_gone' });
-        expect(deliveries).toEqual([]);
-        if (change === 'goal_deleted')
-          expect(scheduler.repo.get(row.id)).toMatchObject({ status: 'done', pendingJobId: null });
-        else {
-          expect(scheduler.repo.get(row.id)).toBeNull();
-          expect(db.prepare('SELECT facts_lines FROM neo_goals WHERE id = ?').get(goal.id)).toEqual(
-            {
-              facts_lines: null,
-            }
-          );
-        }
-      } finally {
-        clock.mockRestore();
-        db.close();
-      }
-    }
-  );
-  test.each([false, true])(
-    'reactivating after target_gone restores wakes (pause first: %s)',
-    async (pauseFirst) => {
-      const { db, call, scheduler } = setup();
-      const jobs = new JobQueueRepository(db);
-      let now = Date.now();
-      const clock = spyOn(Date, 'now').mockImplementation(() => now);
-      let available = false;
-      const messages: string[] = [];
-      try {
-        const cadence = { kind: 'every', everyMs: 120000 };
-        const goal = (
-          await call('goal.session.create', {
-            title: 'Return to the guide',
-            doneTest: 'Published',
-            cadence,
-            nudgeEvery: 7,
-          })
-        ).goal;
-        const handler = createSessionScheduleFire({
-          scheduler,
-          status: async () => (available ? 'done' : 'not_open'),
-          deliver: async (_schedule, _messageId, text) => {
-            messages.push(text);
-          },
-        });
-        const fire = () => {
-          const schedule = scheduler.repo.getBySource('goal', goal.id)!;
-          now = schedule.nextRunAt!;
-          return handler(jobs.getJob(schedule.pendingJobId!)!);
-        };
-        const before = scheduler.repo.getBySource('goal', goal.id)!;
-        expect(await fire()).toEqual({ outcome: 'target_gone' });
-        expect(scheduler.repo.get(before.id)?.status).toBe('done');
-        expect(messages).toEqual([]);
-        available = true;
-        if (pauseFirst) await call('goal.session.update', { goalId: goal.id, status: 'paused' });
-        await call('goal.session.update', { goalId: goal.id, status: 'active' });
-        const after = scheduler.repo.getBySource('goal', goal.id)!;
-        expect(after).toMatchObject({ status: 'active', cadence, nudgeEvery: 7 });
-        expect(after.pendingJobId).not.toBeNull();
-        expect(await fire()).toEqual({ outcome: 'fired' });
-        expect(messages).toHaveLength(1);
-        expect(messages[0]).toContain('Return to the guide');
-      } finally {
-        clock.mockRestore();
-        db.close();
-      }
-    }
-  );
-  test.each(['completed', 'archived'] as const)(
-    'reopening a %s goal preserves its configured cadence and nudge interval',
-    async (status) => {
-      const { db, call, scheduler } = setup();
-      const cadence = { kind: 'cron', cron: '0 9 * * *', timezone: 'UTC' };
-      const goal = (
-        await call('goal.session.create', {
-          title: 'Daily guide',
-          doneTest: 'Published',
-          cadence,
-          nudgeEvery: 7,
-        })
-      ).goal;
-      const before = scheduler.repo.getBySource('goal', goal.id)!;
-      await call('goal.session.update', { goalId: goal.id, status });
-      expect(scheduler.repo.get(before.id)).toBeNull();
-      await call('goal.session.update', { goalId: goal.id, status: 'active' });
-      const after = scheduler.repo.getBySource('goal', goal.id)!;
-      expect(after.id).not.toBe(before.id);
-      expect(after).toMatchObject({ cadence, nudgeEvery: 7, status: 'active' });
-      db.close();
-    }
-  );
-  test('reads, busy skips and failed delivery preserve facts_lines until a confirmed wake', async () => {
-    const { db, call, scheduler } = setup();
-    const jobs = new JobQueueRepository(db);
-    let now = Date.now();
-    const clock = spyOn(Date, 'now').mockImplementation(() => now);
-    let busy = false;
-    let failed = false;
-    try {
-      const goal = (await call('goal.session.create', { title: 'Ship', doneTest: 'Released' }))
-        .goal;
-      const handler = createSessionScheduleFire({
-        scheduler,
-        status: async () => (busy ? 'running' : 'done'),
-        deliver: async () => {
-          if (failed) throw new Error('offline');
-        },
-      });
-      const fire = () => {
-        const schedule = scheduler.repo.getBySource('goal', goal.id)!;
-        now = schedule.nextRunAt!;
-        return handler(jobs.getJob(schedule.pendingJobId!)!);
-      };
-      const stored = () =>
-        (
-          db.prepare('SELECT facts_lines FROM neo_goals WHERE id = ?').get(goal.id) as {
-            facts_lines: string | null;
-          }
-        ).facts_lines;
-      await call('goal.facts', { goalId: goal.id });
-      expect(stored()).toBeNull();
-      await fire();
-      const baseline = stored();
-      expect(JSON.parse(baseline!)).toContain('Progress: 0');
-      await call('goal.session.update', { goalId: goal.id, progress: 20 });
-      const delta = (await call('goal.facts', { goalId: goal.id })).facts;
-      expect(delta.summary).toBe('- Progress: 0\n+ Progress: 20');
-      expect(stored()).toBe(baseline);
-      busy = true;
-      expect(await fire()).toEqual({ outcome: 'skipped_busy' });
-      expect(stored()).toBe(baseline);
-      busy = false;
-      failed = true;
-      await expect(fire()).rejects.toThrow('offline');
-      expect(stored()).toBe(baseline);
-      expect((await call('goal.facts', { goalId: goal.id })).facts).toEqual(delta);
-      failed = false;
-      expect(await fire()).toEqual({ outcome: 'fired' });
-      expect(JSON.parse(stored()!)).toContain('Progress: 20');
-      expect((await call('goal.facts', { goalId: goal.id })).facts.summary).toBe('');
-    } finally {
-      clock.mockRestore();
-      db.close();
-    }
-  });
-  test('linked asks, todos, pack PRs and answered questions change the same facts Neo reads', async () => {
-    let state = 'open';
-    const { db, call, schedules } = setup([
-      {
-        id: 'coding',
-        describe: 'Coding',
-        instructions: () => null,
-        snapshotRows: () => [
-          { todoId: 'linked', pr: 'verify/demo#8', state },
-          { todoId: 'unrelated', pr: 'verify/demo#9', state },
-        ],
-      },
-    ]);
-    const goal = (await call('goal.session.create', { title: 'Ship', doneTest: 'Released' })).goal;
-    const asks = new NeoAskTodoRepository(db);
-    asks.openAsk({
-      id: 'ask',
-      goalId: goal.id,
-      projectId: null,
-      sessionId: 'neo:root',
-      originMessageId: null,
-      title: 'Release',
-      topic: 'OAP',
-      request: 'Ship',
-      createdAt: 1,
-    });
-    asks.openAsk({
-      id: 'plain',
-      goalId: goal.id,
-      projectId: null,
-      sessionId: 'neo:root',
-      originMessageId: null,
-      title: 'Notes',
-      request: 'Write notes',
-      createdAt: 1,
-    });
-    asks.addTodo(
-      'linked',
-      'ask',
-      { title: 'Merge', doneWhen: 'Merged', check: null, instruction: null, named: null },
-      1
-    );
-    const question = asks.askQuestion(
-      'q',
-      'ask',
-      {
-        text: 'Ship now?',
-        kind: 'yesno',
-        options: null,
-        multiple: false,
-        noLabel: 'No',
-        yesLabel: 'Yes',
-      },
-      1
-    );
-    const before = (await call('goal.facts', { goalId: goal.id })).facts;
-    expect(before.lines).toContain('Ask ask topic=OAP "Release": open');
-    expect(before.lines).toContain('Ask plain topic=none "Notes": open');
-    expect(before.lines).toContain('Todo linked "Merge": todo');
-    expect(before.summary).toContain('verify/demo#8');
-    expect(before.summary).not.toContain('verify/demo#9');
-    expect(before.summary).not.toContain('Ship now?');
-    (await schedules.facts(goal.id))!.commit();
-    state = 'merged';
-    asks.answerQuestion(question, 'yes', 'button', 2);
-    const after = (await call('goal.facts', { goalId: goal.id })).facts;
-    expect(after.digest).not.toBe(before.digest);
-    expect(after.summary).toContain('"state":"merged"');
-    expect(after.summary).toContain('Answer q "Ship now?": "yes"');
-    expect(after.summary).not.toContain('Todo linked');
-    db.close();
-  });
-  test('one schedule follows pause, resume, completion and reopening', async () => {
-    const { db, call, scheduler, schedules } = setup();
-    const goal = (await call('goal.session.create', { title: 'Ship', doneTest: 'Released' })).goal;
-    const first = scheduler.repo.getBySource('goal', goal.id)!;
-    expect(first).toMatchObject({
-      target: { adapter: 'hyperneo', id: 'neo:root' },
-      cadence: { kind: 'every', everyMs: 3600000 },
-      nudgeEvery: 4,
-      status: 'active',
-    });
-    schedules.sync(goal);
-    expect(scheduler.repo.getBySource('goal', goal.id)?.id).toBe(first.id);
-    scheduler.pause(first);
-    await call('goal.session.update', { goalId: goal.id, progress: 20 });
-    expect(scheduler.repo.get(first.id)?.status).toBe('paused');
-    await call('goal.session.update', { goalId: goal.id, status: 'active' });
-    await call('goal.session.update', { goalId: goal.id, status: 'paused' });
-    expect(scheduler.repo.get(first.id)).toMatchObject({ status: 'paused', pendingJobId: null });
-    await call('goal.session.update', { goalId: goal.id, status: 'active' });
-    expect(scheduler.repo.get(first.id)).toMatchObject({
-      status: 'active',
-      pendingJobId: expect.any(String),
-    });
-    await call('goal.session.update', { goalId: goal.id, status: 'completed' });
-    expect(scheduler.repo.get(first.id)).toBeNull();
-    expect(await schedules.facts(goal.id)).toBeNull();
-    await call('goal.session.update', { goalId: goal.id, status: 'active' });
-    expect(scheduler.repo.getBySource('goal', goal.id)?.status).toBe('active');
-    await call('goal.session.update', { goalId: goal.id, status: 'archived' });
-    expect(scheduler.repo.getBySource('goal', goal.id)).toBeNull();
-    db.close();
-  });
-
-  test('each status change reports the updated goal once, and other edits report nothing', async () => {
-    const { db, call, statusChanges } = setup();
-    const goal = (await call('goal.session.create', { title: 'Ship', doneTest: 'Released' })).goal;
-    await call('goal.session.update', { goalId: goal.id, progress: 20 });
-    await call('goal.session.update', { goalId: goal.id, status: 'archived' });
-    await call('goal.session.update', { goalId: goal.id, status: 'active' });
-    expect(statusChanges).toEqual(['archived', 'active']);
-    db.close();
-  });
-
-  test('invalid cadence creates neither a goal nor a job; facts are scoped and reads preserve the delta', async () => {
-    const { db, call, goals, schedules } = setup();
-    expect(
-      await call('goal.session.create', {
-        title: 'Ship',
-        doneTest: 'Released',
-        cadence: { kind: 'every', everyMs: 1000 },
-      })
-    ).toMatchObject({ accepted: false, reason: expect.stringContaining('invalid_cadence') });
-    expect(goals.list('neo:root', false)).toEqual([]);
-    const goal = (await call('goal.session.create', { title: 'Ship', metrics: { z: 0, a: 1 } }))
-      .goal;
-    const first = await call('goal.facts', { goalId: goal.id });
-    expect(first.facts.lines).toEqual(['Metric a: 1', 'Metric z: 0', 'Progress: 0']);
-    expect(await call('goal.facts', { goalId: goal.id })).toEqual(first);
-    expect(
-      await call(
-        'goal.facts',
-        { goalId: goal.id },
-        { source: 'mcp', role: 'neo', sessionId: 'neo:other' }
-      )
-    ).toMatchObject({ accepted: true });
-    (await schedules.facts(goal.id))!.commit();
-    await call('goal.session.update', { goalId: goal.id, metrics: { a: 1, z: 0 } });
-    expect((await call('goal.facts', { goalId: goal.id })).facts).toMatchObject({
-      digest: first.facts.digest,
-      summary: '',
-    });
-    await call('goal.session.update', { goalId: goal.id, progress: 20 });
-    expect((await call('goal.facts', { goalId: goal.id })).facts.summary).toBe(
-      '- Progress: 0\n+ Progress: 20'
-    );
-    db.close();
   });
 });
 
@@ -973,8 +408,8 @@ describe('session-owned goals', () => {
 });
 
 describe('a goal in its own session', () => {
-  test('creating with ownSession starts a session that owns the goal, its wakes and its journal', async () => {
-    const { db, call, scheduler, schedules, started } = setup();
+  test('creating with ownSession starts a session that owns the goal and its journal', async () => {
+    const { db, call, started } = setup();
     try {
       const created = await call('goal.session.create', {
         title: 'Market the guide',
@@ -983,14 +418,6 @@ describe('a goal in its own session', () => {
       });
       expect(started).toEqual([{ parentSessionId: 'neo:root', title: 'Goal: Market the guide' }]);
       expect(created.goal.ownerSessionId).toBe('goal-session-1');
-      expect(scheduler.repo.getBySource('goal', created.goal.id)?.target).toEqual({
-        adapter: 'hyperneo',
-        id: 'goal-session-1',
-      });
-      const message = schedules.message(created.goal.id, { summary: 'changed', nudge: false })!;
-      expect(message.startsWith(GOAL_SESSION_CYCLE)).toBe(true);
-      expect(message).not.toContain(NEO_GOAL_CYCLE);
-      expect(message).not.toContain('new asks');
 
       const own: OperationCaller = {
         source: 'mcp',
@@ -1015,7 +442,6 @@ describe('a goal in its own session', () => {
       expect(
         (await call('goal.session.update', { goalId, status: 'completed' }, own)).goal.status
       ).toBe('completed');
-      expect(scheduler.repo.getBySource('goal', goalId)).toBeNull();
     } finally {
       db.close();
     }
@@ -1136,7 +562,6 @@ describe('a goal in its own session', () => {
       expect(listed).toEqual(
         expect.arrayContaining([
           'goal.session.get',
-          'goal.facts',
           'goal.journal.list',
           'goal.journal.append',
           'goal.session.update',
@@ -1181,55 +606,12 @@ describe('a goal in its own session', () => {
   });
 
   test('a chat moved under a parent cannot report back, so it owns no goals itself', async () => {
-    const { db, call, schedules } = setup();
+    const { db, call } = setup();
     try {
       const moved: OperationCaller = { source: 'mcp', sessionId: 'moved', role: 'universal_read' };
       expect(
         await call('goal.session.create', { title: 'Mine', doneTest: 'Done' }, moved)
       ).toMatchObject({ reason: expect.stringContaining('owner_denied') });
-      const named = await call(
-        'goal.session.create',
-        { ownerSessionId: 'moved', title: 'Named', doneTest: 'Done' },
-        human
-      );
-      expect(
-        schedules
-          .message(named.goal.id, { summary: 'changed', nudge: false })!
-          .startsWith(NEO_GOAL_CYCLE)
-      ).toBe(true);
-    } finally {
-      db.close();
-    }
-  });
-
-  test('a goal a human gives to a parentless session keeps the Neo cycle', async () => {
-    const { db, call, schedules } = setup();
-    try {
-      const created = await call(
-        'goal.session.create',
-        { ownerSessionId: 'plain', title: 'Plain', doneTest: 'Done' },
-        human
-      );
-      expect(
-        schedules
-          .message(created.goal.id, { summary: 'changed', nudge: false })!
-          .startsWith(NEO_GOAL_CYCLE)
-      ).toBe(true);
-    } finally {
-      db.close();
-    }
-  });
-
-  test('Neo-owned goals keep the root Neo cycle', async () => {
-    const { db, call, schedules, started } = setup();
-    try {
-      const created = await call('goal.session.create', { title: 'Ship', doneTest: 'Released' });
-      expect(started).toEqual([]);
-      expect(
-        schedules
-          .message(created.goal.id, { summary: 'changed', nudge: false })!
-          .startsWith(NEO_GOAL_CYCLE)
-      ).toBe(true);
     } finally {
       db.close();
     }
@@ -1255,59 +637,6 @@ describe('deleting the owner session', () => {
 });
 
 describe('goal journal', () => {
-  test('concurrent writes to one review keep the first metric point', async () => {
-    const { db, call, scheduler, goals } = setup();
-    const goal = (
-      await call('goal.session.create', {
-        title: 'Grow',
-        metric: { name: 'adopters', target: 10, direction: 'increase', baseline: 2 },
-      })
-    ).goal;
-    const schedule = scheduler.repo.getBySource('goal_review', goal.id)!;
-    scheduler.repo.recordRun({ ...schedule, nextRunAt: 1 }, 'fired', 'message-1', 1);
-    const runId = `goal-review:${schedule.id}:1:none`;
-    const snapshot = goals.metricSnapshot.bind(goals);
-    let releaseSecond!: () => void;
-    let secondStarted!: () => void;
-    const paused = new Promise<void>((resolve) => {
-      releaseSecond = resolve;
-    });
-    const started = new Promise<void>((resolve) => {
-      secondStarted = resolve;
-    });
-    let calls = 0;
-    spyOn(goals, 'metricSnapshot').mockImplementation(async (...args) => {
-      calls++;
-      if (calls === 2) {
-        secondStarted();
-        await paused;
-      }
-      return snapshot(...args);
-    });
-    const append = (value: number) =>
-      call('goal.journal.append', {
-        goalId: goal.id,
-        runId,
-        done: 'Reviewed',
-        effect: 'yes',
-        worked: 'Guide',
-        metricPoint: { value, evidence: 'Synthetic count' },
-      });
-    const first = append(4);
-    const second = append(8);
-    await started;
-    expect((await first).accepted).toBe(true);
-    releaseSecond();
-    expect(await second).toEqual({
-      accepted: false,
-      reason: 'metric_review_recorded: a measured review cannot be replaced.',
-    });
-    const entries = (await call('goal.journal.list', { goalId: goal.id })).entries;
-    expect(entries).toHaveLength(1);
-    expect(entries[0].metricPoint.value).toBe(4);
-    db.close();
-  });
-
   test('metric goals require an owner with review wakes', async () => {
     const { db, call } = setup();
     const input = {
@@ -1346,104 +675,6 @@ describe('goal journal', () => {
       accepted: false,
       reason: 'metric_point_required: reviews of a metric goal must include metricPoint.',
     });
-    db.close();
-  });
-
-  test('concurrent metric reviews do not lose the previous measurement', async () => {
-    const { db, call, scheduler } = setup();
-    const goal = (
-      await call('goal.session.create', {
-        title: 'Grow',
-        metric: { name: 'adopters', target: 10, direction: 'increase', baseline: 2 },
-      })
-    ).goal;
-    const schedule = scheduler.repo.getBySource('goal_review', goal.id)!;
-    for (const dueAt of [1, 2])
-      scheduler.repo.recordRun(
-        { ...schedule, nextRunAt: dueAt },
-        'fired',
-        `message-${dueAt}`,
-        dueAt
-      );
-    const append = (dueAt: number) =>
-      call('goal.journal.append', {
-        goalId: goal.id,
-        runId: `goal-review:${schedule.id}:${dueAt}:none`,
-        done: 'Reviewed',
-        effect: 'yes',
-        worked: 'Guide',
-        metricPoint: { value: dueAt + 2, evidence: 'Synthetic count' },
-      });
-    const results = await Promise.all([append(1), append(2)]);
-    expect(results.filter((result) => result.accepted)).toHaveLength(1);
-    expect(results.find((result) => !result.accepted)?.reason).toContain('metric_review_stale');
-    expect((await call('goal.journal.list', { goalId: goal.id })).entries).toHaveLength(1);
-    db.close();
-  });
-
-  test('review metrics retain history and show progress without completing the goal', async () => {
-    const { db, call, scheduler } = setup();
-    const goal = (
-      await call('goal.session.create', {
-        title: 'Grow',
-        metric: { name: 'adopters', target: 10, direction: 'increase', baseline: 2 },
-      })
-    ).goal;
-    const append = (runId: string, value: number) =>
-      call('goal.journal.append', {
-        goalId: goal.id,
-        runId,
-        done: 'Reviewed adoption',
-        effect: 'yes',
-        worked: 'Guides',
-        metricPoint: { value, evidence: 'Synthetic count' },
-      });
-    expect((await append('work:1', 4)).accepted).toBe(false);
-    const schedule = scheduler.repo.getBySource('goal_review', goal.id)!;
-    const run = (dueAt: number) => {
-      scheduler.repo.recordRun(
-        { ...schedule, nextRunAt: dueAt },
-        'fired',
-        `message-${dueAt}`,
-        dueAt
-      );
-      return `goal-review:${schedule.id}:${dueAt}:none`;
-    };
-    const firstRun = run(1);
-    const secondRun = run(2);
-    expect((await append(firstRun, 4)).accepted).toBe(true);
-    expect(await append(secondRun, 10)).toMatchObject({ accepted: true, metricReached: true });
-    expect((await append(secondRun, 11)).accepted).toBe(false);
-    expect(
-      (await append(`goal-review:${schedule.id}:2:00000000-0000-0000-0000-000000000000`, 11))
-        .accepted
-    ).toBe(false);
-    const entries = (await call('goal.journal.list', { goalId: goal.id })).entries;
-    expect(entries).toHaveLength(2);
-    expect(
-      entries.map(
-        (entry: { metricPoint: { value: number; evidence: string; time: number } }) =>
-          entry.metricPoint
-      )
-    ).toEqual([
-      expect.objectContaining({ value: 10, evidence: 'Synthetic count', time: expect.any(Number) }),
-      expect.objectContaining({ value: 4, evidence: 'Synthetic count', time: expect.any(Number) }),
-    ]);
-    expect((await call('goal.facts', { goalId: goal.id })).facts.lines.join('\n')).toContain(
-      'adopters: 10; target 10; change 6'
-    );
-    const read = (await call('goal.session.get', { goalId: goal.id })).goal;
-    expect(read.status).toBe('active');
-    expect(read.metric).toEqual({
-      name: 'adopters',
-      target: 10,
-      direction: 'increase',
-      baseline: 2,
-    });
-    expect(read.metrics).not.toHaveProperty('__goal_metric_v1');
-    expect((await call('goal.session.list', {})).goals[0].metrics).not.toHaveProperty(
-      '__goal_metric_v1'
-    );
     db.close();
   });
 

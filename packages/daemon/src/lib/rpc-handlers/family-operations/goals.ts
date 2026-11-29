@@ -17,7 +17,6 @@ import { invokeOperation } from '../../operations/invoke.ts';
 import { createGoalRoundOperations } from '../../goals/goal-rounds.ts';
 import { createGoalStepOperations } from '../../goals/goal-steps.ts';
 import { createSessionGoalOperations } from '../../goals/session-goal-operations.ts';
-import { SessionGoalSchedules } from '../../goals/session-goal-schedules.ts';
 import { goalParentProblem, startGoalSession } from '../../goals/goal-session-start.ts';
 import { runGoalPlace } from '../../goals/goal-place.ts';
 import { GOAL_NEEDS_HUMAN, GOAL_PLACE, GOAL_ROUND_START } from '../../goals/goal-round-admit.ts';
@@ -154,31 +153,9 @@ export function registerSessionGoalOperations(
   );
   const neoSession = (owner: string) =>
     context.defaultNeoSession?.() ?? (owner.startsWith('neo:') ? owner : undefined);
-  const schedules = new SessionGoalSchedules(
-    goals,
-    asks,
-    context.sessionScheduler,
-    context.neoPacks,
-    canReturn,
-    context.goalMandateChange,
-    (owner) => {
-      const neo = context.defaultNeoSession?.();
-      if (!neo || owner === neo) return '';
-      return context.deps.db.getSession(owner)?.parentSessionId === neo
-        ? ' Send Neo the review summary with session.clone.return.'
-        : ` Send Neo the review summary with message.send to ${neo}, kind done.`;
-    },
-    neoSession
-  );
-  context.sessionScheduler.registerSource(schedules);
-  context.startupTasks?.push(
-    goals.listScheduled().then((rows) => {
-      for (const goal of rows) schedules.reconcile(goal);
-    })
-  );
   return createSessionGoalOperations({
     goals,
-    schedules,
+    inTransaction: (work) => asks.inTransaction(work),
     askLink: new NeoGoalAskLink(asks, neoSession),
     statusChanged: (goal) => {
       syncGoalCards(asks, new JobQueueRepository(db), db, goal, Date.now());
@@ -220,10 +197,8 @@ export function registerSessionGoalOperations(
       rounds,
       steps,
       language: () => context.deps.db.getGlobalSettings().language,
-      changed: async (goalId, outcome) => {
+      changed: async () => {
         context.deps.reactiveDb?.notifyChange('neo_goals');
-        const goal = outcome === 'complete' ? goals.get(goalId) : null;
-        if (goal) schedules.sync(goal);
       },
     })
   );

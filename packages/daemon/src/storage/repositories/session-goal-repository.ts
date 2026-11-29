@@ -8,18 +8,9 @@ import type {
 } from '@hyperneo/shared/types/session-goal';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import type { SessionSchedule } from './session-schedule-repository.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import { appendGoalEvent } from './goal-round-worker.ts';
 import { sessionGoalReviewReads } from './session-goal-review-read-worker.ts';
-
-type WakeSchedule = Pick<SessionSchedule, 'cadence' | 'nudgeEvery'> & {
-  reviewCadence?: SessionSchedule['cadence'];
-  noEffectReviewLimit?: number;
-  noEffectReviewCount?: number;
-  escalationReviewId?: string;
-  escalationQuestionId?: string;
-};
 
 const COLUMNS: Record<keyof SessionGoalPatch, string> = {
   title: 'title',
@@ -93,10 +84,6 @@ export class SessionGoalRepository {
         )
         .all(ownerSessionId, includeClosed ? 1 : 0) as Row[]
     ).map(toGoal);
-  }
-
-  async listScheduled(): Promise<SessionGoal[]> {
-    return gatewayFor(this.db).call(sessionGoalReviewReads, 'scheduled');
   }
 
   create(
@@ -238,25 +225,6 @@ export class SessionGoalRepository {
     return { ...row, lines: JSON.parse(row.lines ?? '[]') };
   }
 
-  wakeSchedule(id: string): WakeSchedule | null {
-    const row = this.db
-      .prepare('SELECT wake_schedule AS config FROM neo_goals WHERE id = ?')
-      .get(id) as { config: string | null };
-    return row.config ? (JSON.parse(row.config) as WakeSchedule) : null;
-  }
-
-  saveWakeSchedule(id: string, config: WakeSchedule): void {
-    this.db
-      .prepare('UPDATE neo_goals SET wake_schedule = ? WHERE id = ?')
-      .run(JSON.stringify(config), id);
-  }
-
-  recordFacts(id: string, lines: readonly string[]): void {
-    this.db
-      .prepare('UPDATE neo_goals SET facts_lines = ? WHERE id = ?')
-      .run(JSON.stringify(lines), id);
-  }
-
   journalEntry(goalId: string, key: { id: string } | { runId: string }): GoalJournalEntry | null {
     const row = this.db
       .prepare(`${JOURNAL_SELECT} WHERE goal_id = ? AND ${'id' in key ? 'id' : 'run_id'} = ?`)
@@ -292,11 +260,5 @@ export class SessionGoalRepository {
           limit
         ) as JournalRow[]
     ).map((row) => ({ ...row, evidence: JSON.parse(row.evidence) }));
-  }
-
-  async journalSinceReview(
-    goalId: string
-  ): Promise<{ entries: GoalJournalEntry[]; earlier: number; cursor: string }> {
-    return gatewayFor(this.db).call(sessionGoalReviewReads, 'journal', goalId);
   }
 }
