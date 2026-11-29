@@ -2,7 +2,10 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { readClaudeInboxEndpoint } from './claude-inbox-endpoint.ts';
 import { requireClaudeReplyDestination } from './claude-inbox-submit.ts';
 import type { createClaudeDesktopModsRuntime } from './claude-desktop-mods-runtime.ts';
-import type { createClaudeDesktopModsServer } from './claude-desktop-mods-server.ts';
+import {
+  CLAUDE_DESKTOP_MODS_ENGINES,
+  type createClaudeDesktopModsServer,
+} from './claude-desktop-mods-server.ts';
 import type { Result, WorkCallContext, WorkDelivery, WorkWithdrawal } from './types.ts';
 import { reject } from './work-operations.ts';
 
@@ -29,7 +32,7 @@ async function requireBridge(sessionId: string, action: Action, deps: Deps) {
   );
   if ('ok' in owner) return { reason: owner };
   const state = deps.runtime.outbox.journal.active(sessionId);
-  return owner.version === '2.1.299' &&
+  return CLAUDE_DESKTOP_MODS_ENGINES.has(owner.version) &&
     state?.ownerPid === owner.pid &&
     state.state.phase !== 'ended' &&
     deps.runtime.connected(sessionId, owner.pid)
