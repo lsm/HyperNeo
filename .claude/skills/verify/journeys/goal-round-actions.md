@@ -13,8 +13,9 @@ calls operations over the owner-only local socket. No provider or model is used.
 
 Root Neo creates a goal. Until rounds start on their own and goals record their
 sink, the helper links the goal to an open ask with an unanswered yes/no card,
-writes Neo's todo sink into `neo_goals.sink`, and seeds `goal_rounds` rows.
-Then, over RPC:
+writes Neo's todo sink into `neo_goals.sink`, and seeds `goal_rounds` rows owned
+by one real session. The round actions run as that session, whose caller role
+resolves to `goal_round`; the card answer goes over RPC:
 
 - `goal.round.wait` with no open step is `nothing_open`.
 - `goal.round.step` hands one step over, and a second action on the same round

@@ -23,6 +23,11 @@ export const GOAL_WRITE_POLICY = {
   roles: GOAL_ACCESS_ROLE_LISTS.mutate,
 } as const satisfies OperationPolicy;
 
+export const GOAL_ROUND_POLICY = {
+  safetyClass: 'mutate',
+  roles: [...GOAL_ACCESS_ROLE_LISTS.mutate, 'goal_round'],
+} as const satisfies OperationPolicy;
+
 export const GOAL_OWNER_POLICY = {
   safetyClass: 'mutate',
   roles: GOAL_ACCESS_ROLE_LISTS.owner,

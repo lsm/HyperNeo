@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { createGoalRoundOperations, placeOf } from '../../../../src/lib/goals/goal-rounds.ts';
+import { placeOf } from '../../../../src/lib/goals/goal-round-admit.ts';
+import { createGoalRoundOperations } from '../../../../src/lib/goals/goal-rounds.ts';
 import { createGoalStepOperations } from '../../../../src/lib/goals/goal-steps.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';

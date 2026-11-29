@@ -36,7 +36,12 @@ function setup(withPlanner = true) {
       .prepare(
         'SELECT number, event_cursor AS cursor, observed_revision AS revision, ended_at AS endedAt FROM goal_rounds WHERE goal_id = ? ORDER BY number'
       )
-      .all(goal.id) as { number: number; cursor: number; revision: number; endedAt: number | null }[];
+      .all(goal.id) as {
+      number: number;
+      cursor: number;
+      revision: number;
+      endedAt: number | null;
+    }[];
   const starts = () => jobs.listJobs({ queue: GOAL_ROUND_START }).map((job) => job.payload);
   return { db, goal, goals, jobs, place, roundRows, starts };
 }
@@ -45,7 +50,9 @@ describe('goal.place job', () => {
   test('a new goal with a planner starts its first round at the goal’s last event', async () => {
     const { db, goal, place, roundRows, starts } = setup();
     try {
-      expect(await place()).toEqual([{ goalId: goal.id, place: 'think', roundId: expect.any(String) }]);
+      expect(await place()).toEqual([
+        { goalId: goal.id, place: 'think', roundId: expect.any(String) },
+      ]);
       expect(roundRows()).toEqual([{ number: 1, cursor: 1, revision: 1, endedAt: null }]);
       expect(starts()).toEqual([{ roundId: expect.any(String) }]);
     } finally {
@@ -72,9 +79,9 @@ describe('goal.place job', () => {
       await place();
       goals.update(goals.get(goal.id)!, { summary: 'Four pay.' }, Date.now());
       goals.update(goals.get(goal.id)!, { summary: 'Five pay.' }, Date.now());
-      expect(jobs.listJobs({ queue: GOAL_PLACE, status: 'pending' }).map((job) => job.payload)).toEqual([
-        { goalId: goal.id },
-      ]);
+      expect(
+        jobs.listJobs({ queue: GOAL_PLACE, status: 'pending' }).map((job) => job.payload)
+      ).toEqual([{ goalId: goal.id }]);
     } finally {
       db.close();
     }

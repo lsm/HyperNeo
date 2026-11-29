@@ -1,7 +1,11 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import {
+  GOAL_PLACE,
+  GOAL_ROUND_START,
   GOAL_STEP_SUBMIT,
   admitRoundAction,
+  placeOf,
+  type GoalPlace,
   type GoalRoundAction,
   type GoalRoundActFacts,
 } from '../../lib/goals/goal-round-admit.ts';
@@ -42,6 +46,23 @@ export function appendGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): vo
     `INSERT INTO goal_events (goal_id, seq, at, kind, by, detail)
      SELECT ?1, COALESCE(MAX(seq), 0) + 1, ?2, ?3, ?4, ?5 FROM goal_events WHERE goal_id = ?1`
   ).run(event.goalId, event.at, event.kind, event.by, JSON.stringify(event.detail));
+  queueGoalPlace(db, event.goalId);
+}
+
+function queueGoalPlace(db: Database, goalId: string): void {
+  new JobQueueRepository(db).enqueueUniquePending({
+    queue: GOAL_PLACE,
+    payload: { goalId },
+    matchPayload: { goalId },
+    activeStatuses: ['pending'],
+    maxRetries: 5,
+  });
+}
+
+export function openGoalRoundSession(db: Database, sessionId: string): boolean {
+  return !!db
+    .prepare('SELECT 1 FROM goal_rounds WHERE session_id = ? AND ended_at IS NULL')
+    .get(sessionId);
 }
 
 export function insertGoalQuestion(
@@ -66,6 +87,7 @@ export interface GoalRoundActWrite {
   question: { id: string; text: string } | null;
   evidence: string | null;
   by: string;
+  sessionId: string | null;
   now: number;
 }
 
@@ -120,6 +142,47 @@ export class GoalRoundRows {
     return null;
   }
 
+  place(
+    goalId: string,
+    roundId: string,
+    now: number
+  ): { place: GoalPlace | null; roundId?: string } {
+    const goal = this.db
+      .prepare('SELECT status, revision, planner FROM neo_goals WHERE id = ?')
+      .get(goalId) as { status: string; revision: number; planner: string | null } | null;
+    if (!goal?.planner) return { place: null };
+    const last = this.db
+      .prepare(`${ROUND} WHERE goal_id = ? ORDER BY number DESC LIMIT 1`)
+      .get(goalId) as GoalRound | null;
+    const count = (sql: string) => (this.db.prepare(sql).get(goalId) as { n: number }).n;
+    const lastSeq = count('SELECT COALESCE(MAX(seq), 0) AS n FROM goal_events WHERE goal_id = ?');
+    const place = placeOf({
+      status: goal.status,
+      unansweredQuestions: count(
+        'SELECT COUNT(*) AS n FROM goal_questions WHERE goal_id = ? AND answered_at IS NULL'
+      ),
+      running: !!last && last.endedAt === null,
+      lastCursor: last?.eventCursor ?? null,
+      lastSeq,
+      openSteps: count(
+        "SELECT COUNT(*) AS n FROM goal_steps WHERE goal_id = ? AND status = 'open'"
+      ),
+    });
+    if (place !== 'think') return { place };
+    this.db
+      .prepare(
+        `INSERT INTO goal_rounds (id, goal_id, number, started_at, observed_revision, event_cursor)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(roundId, goalId, (last?.number ?? 0) + 1, now, goal.revision, lastSeq);
+    new JobQueueRepository(this.db).enqueue({
+      queue: GOAL_ROUND_START,
+      payload: { roundId },
+      maxRetries: 5,
+    });
+    return { place, roundId };
+  }
+
   sink(goalId: string): { id: string; settings: unknown } | null {
     const row = this.db.prepare('SELECT sink FROM neo_goals WHERE id = ?').get(goalId) as {
       sink: string | null;
@@ -158,4 +221,5 @@ export const goalRoundReads = defineRepositoryOp('goal_rounds.read', 'read', Goa
 ]);
 export const goalRoundWrites = defineRepositoryOp('goal_rounds.write', 'write', GoalRoundRows, [
   'act',
+  'place',
 ]);

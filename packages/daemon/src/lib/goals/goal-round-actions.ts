@@ -7,7 +7,7 @@ import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import type { GoalRoundActWrite } from '../../storage/repositories/goal-round-worker.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { GOAL_WRITE_POLICY, goalActor } from './goal-contract.ts';
+import { GOAL_ROUND_POLICY, goalActor } from './goal-contract.ts';
 import {
   admitRoundAction,
   type GoalRoundAction,
@@ -56,7 +56,7 @@ const refuse = (reason: string): { reason: Rejection } => ({ reason: { accepted:
 export function planRoundAction(
   action: GoalRoundAction,
   input: Input,
-  by: string,
+  caller: OperationCaller,
   now: number
 ): GoalRoundActWrite {
   return {
@@ -68,7 +68,8 @@ export function planRoundAction(
     steps: (input.steps ?? []).map((step) => ({ ...step, id: generateUUID() })),
     question: input.question ? { id: generateUUID(), text: input.question } : null,
     evidence: input.evidence ?? null,
-    by,
+    by: goalActor(caller),
+    sessionId: caller.sessionId ?? null,
     now,
   };
 }
@@ -87,20 +88,21 @@ export function createGoalRoundActions({
       .input(['input', 'caller'])
       .pipe((input: Input) => rounds.actFacts(input.roundId), 'input', 'facts')
       .pipe(
-        (facts: GoalRoundActFacts, input: Input) => {
+        (facts: GoalRoundActFacts, input: Input, caller: OperationCaller) => {
           const reason = admitRoundAction(facts, {
             action,
             revision: input.revision,
             steps: input.steps?.length ?? 0,
+            sessionId: caller.sessionId ?? null,
           });
           return reason ? refuse(reason) : { value: input };
         },
-        ['facts', 'input'],
+        ['facts', 'input', 'caller'],
         'result:outcome'
       )
       .pipe(
         (input: Input, caller: OperationCaller) =>
-          planRoundAction(action, input, goalActor(caller), Date.now()),
+          planRoundAction(action, input, caller, Date.now()),
         ['outcome', 'caller'],
         'plan'
       )
@@ -126,7 +128,7 @@ export function createGoalRoundActions({
     defineOperation({
       name: 'goal.round.step',
       description: `${DESCRIPTIONS.step}${CARRY}`,
-      policy: GOAL_WRITE_POLICY,
+      policy: GOAL_ROUND_POLICY,
       inputSchema: Inputs.step,
       resultSchema: Result,
       execute: async (input, caller) => (step as Run)(input, caller) as never,
@@ -134,7 +136,7 @@ export function createGoalRoundActions({
     defineOperation({
       name: 'goal.round.ask',
       description: `${DESCRIPTIONS.ask}${CARRY}`,
-      policy: GOAL_WRITE_POLICY,
+      policy: GOAL_ROUND_POLICY,
       inputSchema: Inputs.ask,
       resultSchema: Result,
       execute: async (input, caller) => (ask as Run)(input, caller) as never,
@@ -142,7 +144,7 @@ export function createGoalRoundActions({
     defineOperation({
       name: 'goal.round.wait',
       description: `${DESCRIPTIONS.wait}${CARRY}`,
-      policy: GOAL_WRITE_POLICY,
+      policy: GOAL_ROUND_POLICY,
       inputSchema: Inputs.wait,
       resultSchema: Result,
       execute: async (input, caller) => (wait as Run)(input, caller) as never,
@@ -150,7 +152,7 @@ export function createGoalRoundActions({
     defineOperation({
       name: 'goal.round.complete',
       description: `${DESCRIPTIONS.complete}${CARRY}`,
-      policy: GOAL_WRITE_POLICY,
+      policy: GOAL_ROUND_POLICY,
       inputSchema: Inputs.complete,
       resultSchema: Result,
       execute: async (input, caller) => (complete as Run)(input, caller) as never,

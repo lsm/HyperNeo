@@ -31,6 +31,10 @@ export class GoalRoundRepository {
     return this.gateway.call(goalRoundReads, 'sink', goalId);
   }
 
+  place(...args: Parameters<GoalRoundRows['place']>) {
+    return this.gateway.call(goalRoundWrites, 'place', ...args);
+  }
+
   act(...args: Parameters<GoalRoundRows['act']>) {
     return this.gateway.call(goalRoundWrites, 'act', ...args);
   }

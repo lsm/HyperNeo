@@ -16,6 +16,8 @@ import { createGoalStepOperations } from '../../goals/goal-steps.ts';
 import { createSessionGoalOperations } from '../../goals/session-goal-operations.ts';
 import { SessionGoalSchedules } from '../../goals/session-goal-schedules.ts';
 import { goalParentProblem, startGoalSession } from '../../goals/goal-session-start.ts';
+import { runGoalPlace } from '../../goals/goal-place.ts';
+import { GOAL_PLACE } from '../../goals/goal-round-admit.ts';
 import type { OperationDefinition } from '../../operations/registry.ts';
 import type { FamilyOperationContext } from './context.ts';
 
@@ -28,6 +30,7 @@ export function registerSessionGoalOperations(
   const rounds = new GoalRoundRepository(db);
   const steps = new GoalStepRepository(db);
   const asks = new NeoAskTodoRepository(db);
+  context.deps.jobProcessor.register(GOAL_PLACE, (job) => runGoalPlace(job, rounds));
   context.deps.jobProcessor.register(
     GOAL_STEP_SUBMIT,
     (job) =>

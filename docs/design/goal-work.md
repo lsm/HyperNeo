@@ -97,6 +97,8 @@ The row's `event_cursor` is the goal's highest event `seq` read in that
 same transaction. "Since a round began" always means events with a `seq`
 above its cursor, never a timestamp, so the place and the brief agree.
 The session runs with the planner settings, the round prompt and the brief.
+It calls operations as `goal_round`, a role held only by the session of an
+open round, and may act only on its own round.
 
 **The brief** is built when the round starts:
 

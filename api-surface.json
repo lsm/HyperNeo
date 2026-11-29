@@ -18705,6 +18705,30 @@
             "minLength": 1,
             "type": "string"
           },
+          "planner": {
+            "additionalProperties": false,
+            "description": "Provider, model and effort for the goal’s round sessions. A goal with a planner runs in rounds.",
+            "properties": {
+              "effort": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "model": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "provider": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "provider",
+              "model",
+              "effort"
+            ],
+            "type": "object"
+          },
           "priority": {
             "enum": [
               "low",
@@ -18765,6 +18789,28 @@
                 "type": "object"
               }
             ]
+          },
+          "sink": {
+            "additionalProperties": false,
+            "description": "Where the goal’s steps go, e.g. { id: \"neo.todo\", settings: { target } }.",
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "settings": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "settings"
+            ],
+            "type": "object"
           },
           "summary": {
             "type": "string"
@@ -18899,6 +18945,36 @@
                   "ownerSessionId": {
                     "type": "string"
                   },
+                  "planner": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "effort": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "model": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "provider": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "model",
+                          "effort"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "priority": {
                     "enum": [
                       "low",
@@ -18913,6 +18989,34 @@
                   },
                   "revision": {
                     "type": "number"
+                  },
+                  "sink": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "settings": {
+                            "additionalProperties": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "settings"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "status": {
                     "enum": [
@@ -19132,6 +19236,36 @@
                   "ownerSessionId": {
                     "type": "string"
                   },
+                  "planner": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "effort": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "model": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "provider": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "model",
+                          "effort"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "priority": {
                     "enum": [
                       "low",
@@ -19146,6 +19280,34 @@
                   },
                   "revision": {
                     "type": "number"
+                  },
+                  "sink": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "settings": {
+                            "additionalProperties": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "settings"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "status": {
                     "enum": [
@@ -19363,6 +19525,36 @@
                     "ownerSessionId": {
                       "type": "string"
                     },
+                    "planner": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "effort": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "model": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "provider": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "model",
+                            "effort"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "priority": {
                       "enum": [
                         "low",
@@ -19377,6 +19569,34 @@
                     },
                     "revision": {
                       "type": "number"
+                    },
+                    "sink": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "settings": {
+                              "additionalProperties": {},
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "settings"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "status": {
                       "enum": [
@@ -19744,6 +19964,36 @@
                   "ownerSessionId": {
                     "type": "string"
                   },
+                  "planner": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "effort": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "model": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "provider": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "model",
+                          "effort"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "priority": {
                     "enum": [
                       "low",
@@ -19758,6 +20008,34 @@
                   },
                   "revision": {
                     "type": "number"
+                  },
+                  "sink": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "settings": {
+                            "additionalProperties": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "settings"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "status": {
                     "enum": [

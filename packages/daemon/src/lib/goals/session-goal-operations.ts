@@ -95,6 +95,13 @@ const Fields = {
     .describe('Work wakes allowed in any 24 hours; further due times are skipped. Default 24.'),
 };
 
+const Planner = z
+  .object({ provider: z.string().min(1), model: z.string().min(1), effort: z.string().min(1) })
+  .strict();
+const GoalSinkSchema = z
+  .object({ id: z.string().min(1), settings: z.record(z.string(), z.unknown()) })
+  .strict();
+
 const Create = z
   .object({
     ...Owner,
@@ -118,6 +125,12 @@ const Create = z
       .positive()
       .default(4)
       .describe('Legacy compatibility only; ignored.'),
+    planner: Planner.optional().describe(
+      'Provider, model and effort for the goal’s round sessions. A goal with a planner runs in rounds.'
+    ),
+    sink: GoalSinkSchema.optional().describe(
+      'Where the goal’s steps go, e.g. { id: "neo.todo", settings: { target } }.'
+    ),
     ownSession: z
       .boolean()
       .default(false)
@@ -219,6 +232,8 @@ const GoalSchema = z.object({
   updatedAt: z.number(),
   completedAt: z.number().nullable(),
   revision: z.number(),
+  planner: Planner.nullable().optional(),
+  sink: GoalSinkSchema.nullable().optional(),
 });
 const RejectionSchema = z.object({ accepted: z.literal(false), reason: z.string() });
 const GoalResult = z.discriminatedUnion('accepted', [

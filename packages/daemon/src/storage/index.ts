@@ -69,6 +69,7 @@ import {
 import { EvolutionRepository } from './repositories/evolution-repository.ts';
 import { GoalAutomationCursorRepository } from './repositories/goal-automation-cursor-repository.ts';
 import { ProviderRepository } from './repositories/provider-repository.ts';
+import { openGoalRoundSession } from './repositories/goal-round-worker.ts';
 import type { ReactiveDatabase } from './reactive-database.ts';
 
 export type { SendStatus } from './repositories/sdk-message-repository.ts';
@@ -236,6 +237,10 @@ export class Database {
 
   getSession(id: string): Session | null {
     return this.sessionRepo.getSession(id);
+  }
+
+  isOpenGoalRoundSession(sessionId: string): boolean {
+    return openGoalRoundSession(this.core.getDb(), sessionId);
   }
 
   getSessionIncarnation(id: string): number | null {

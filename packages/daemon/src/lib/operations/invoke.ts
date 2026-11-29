@@ -178,6 +178,7 @@ export function isOperationAdmitted(
   return (
     (caller.profile !== 'desktop' || DESKTOP_OPERATIONS.has(operation.name)) &&
     neoAdmitted &&
+    (caller.role !== 'goal_round' || policy?.roles?.includes('goal_round') === true) &&
     isDeviceAdmitted(operation, caller) &&
     (operation.policy?.caller !== 'local_user' || isLocalUser(caller))
   );

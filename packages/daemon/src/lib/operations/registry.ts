@@ -8,6 +8,7 @@ export type OperationCallerRole =
   | 'workflow_worker'
   | 'direct_task_worker'
   | 'long_term_agent'
+  | 'goal_round'
   | 'universal_read';
 
 export interface OperationCaller {
