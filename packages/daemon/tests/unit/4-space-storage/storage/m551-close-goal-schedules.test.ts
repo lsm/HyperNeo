@@ -7,7 +7,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 describe('migration 551: goal schedules close without losing rows', () => {
-  test('active goal and review schedules end as done, keep their rows and jobs, and no longer fire', async () => {
+  test('active and paused goal and review schedules end as done, keep their rows and jobs, and no longer fire', async () => {
     const db = new Database(':memory:');
     try {
       runMigrations(db, () => {});
@@ -49,7 +49,7 @@ describe('migration 551: goal schedules close without losing rows', () => {
       const after = Object.fromEntries(rows().map((row) => [row.id, row]));
       expect(after[work.id]).toMatchObject({ status: 'done', pending: null, next: null });
       expect(after[review.id]).toMatchObject({ status: 'done', pending: null, next: null });
-      expect(after[paused.id]).toMatchObject({ status: 'paused' });
+      expect(after[paused.id]).toMatchObject({ status: 'done', pending: null, next: null });
       expect(after[reminder.id]).toMatchObject({
         status: 'active',
         pending: reminder.pendingJobId,
