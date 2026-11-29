@@ -32,7 +32,7 @@ export const NEO_WAKE_ADDITIONS = `WITH asks AS (
       UNION ALL SELECT 'todo', t.id, t.title FROM neo_todos t JOIN asks a ON a.id = t.ask_id
       UNION ALL SELECT 'question', q.id, q.text FROM neo_questions q JOIN asks a ON a.id = q.ask_id
       UNION ALL SELECT 'publication', publication_id, json_extract(payload_json, '$.shortText')
-        FROM neo_publications WHERE conversation_id = ?3 AND (
+        FROM neo_publications WHERE conversation_id = ?3 AND created_at >= ?5 AND (
           (json_extract(payload_json, '$.producerInput.sessionId') = ?1 AND json_extract(payload_json, '$.producerInput.messageId') = ?2)
           OR (json_extract(payload_json, '$.askOrigin.sessionId') = ?1 AND json_extract(payload_json, '$.askOrigin.messageId') = ?2))
       UNION ALL SELECT 'journal', j.id, j.effect FROM goal_journal j
@@ -109,7 +109,8 @@ export class NeoConversationWakeRepository {
         `neo:${conversationId}`,
         messageId,
         conversationId,
-        source.sourceKind === 'goal' ? source.sourceId : null
+        source.sourceKind === 'goal' ? source.sourceId : null,
+        new Date(input.firedAt).toISOString()
       ) as NeoConversationWake['additions'];
     return {
       scheduleId: source.scheduleId,
