@@ -37,13 +37,9 @@ function setup() {
     },
     1
   );
-  const answered: string[] = [];
   const ops = [
     ...createGoalRoundOperations({ goals, rounds, steps }),
-    createGoalAnswerOperation({
-      rounds,
-      answered: async (id) => void answered.push(id),
-    }),
+    createGoalAnswerOperation({ rounds }),
   ];
   const call = (name: string, input: Record<string, unknown>, caller = human) => {
     const op = ops.find((item) => item.name === name)!;
@@ -56,12 +52,12 @@ function setup() {
   };
   const ask = (id: string, text: string) =>
     insertGoalQuestion(db, { id, goalId: goal.id, text, askedAt: 2 });
-  return { db, goal, goals, steps, call, place, ask, answered };
+  return { db, goal, goals, steps, call, place, ask };
 }
 
 describe('goal.answer', () => {
   test('the last answer moves the goal from the human to a new round', async () => {
-    const { db, goal, call, place, ask, answered } = setup();
+    const { db, goal, call, place, ask } = setup();
     try {
       await place();
       db.prepare('UPDATE goal_rounds SET ended_at = 3, outcome = ?').run('ask');
@@ -85,7 +81,6 @@ describe('goal.answer', () => {
       expect(await place()).toEqual([
         { goalId: goal.id, place: 'think', roundId: expect.any(String) },
       ]);
-      expect(answered).toEqual(['q1', 'q2']);
 
       const round = db.prepare('SELECT id FROM goal_rounds WHERE ended_at IS NULL').get() as {
         id: string;
@@ -103,7 +98,7 @@ describe('goal.answer', () => {
   });
 
   test('an answered question or another goal’s question is refused', async () => {
-    const { db, goal, goals, call, ask, answered } = setup();
+    const { db, goal, goals, call, ask } = setup();
     try {
       ask('q1', 'Which city?');
       await call('goal.answer', {
@@ -132,7 +127,6 @@ describe('goal.answer', () => {
         accepted: false,
         reason: expect.stringMatching(/^not_found/),
       });
-      expect(answered).toEqual(['q1']);
       expect(db.prepare("SELECT answer FROM goal_questions WHERE id = 'q1'").get()).toEqual({
         answer: 'Berlin',
       });

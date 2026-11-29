@@ -209,7 +209,7 @@ describe('NeoGoals', () => {
     expect(container.textContent).toBe('');
     expect(request).not.toHaveBeenCalled();
   });
-  it('shows where a planner goal is, its rounds and steps, and answers its question', async () => {
+  it('shows where a planner goal is, its rounds and steps, and opens the card of its question', async () => {
     goals = [
       {
         ...goal,
@@ -258,10 +258,10 @@ describe('NeoGoals', () => {
     const fallback = request.getMockImplementation()!;
     request.mockImplementation(async (method, data) => {
       if (data.name === 'goal.state.get') return state;
-      if (data.name === 'goal.answer') return { accepted: true, questionId: 'q1' };
       return fallback(method, data);
     });
-    render(<NeoGoals sessionId="root" />);
+    const onOpenCard = vi.fn();
+    render(<NeoGoals sessionId="root" onOpenCard={onOpenCard} />);
     const card = await screen.findByText('Waiting for you');
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'goal.state.get',
@@ -269,20 +269,15 @@ describe('NeoGoals', () => {
     });
     expect(card).toBeTruthy();
     expect(screen.getByText('Which city?')).toBeTruthy();
+    expect(screen.getByText('Waiting for your answer')).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the card' }));
+    expect(onOpenCard).toHaveBeenCalledWith('q1');
     expect(screen.queryByText(/Need a launch city\./)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'more — Publish guide' }));
     expect(await screen.findByText(/Need a launch city\./)).toBeTruthy();
     expect(screen.getByText(/Draft is public\./)).toBeTruthy();
     expect(screen.getByText(/waiting for replies/)).toBeTruthy();
-    fireEvent.input(screen.getByRole('textbox', { name: 'Which city?' }), {
-      target: { value: 'Berlin' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
-    await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('operation.invoke', {
-        name: 'goal.answer',
-        input: { goalId: 'guide', questionId: 'q1', answer: 'Berlin' },
-      })
-    );
+    expect(request.mock.calls.some(([, data]) => data.name === 'goal.answer')).toBe(false);
   });
 });

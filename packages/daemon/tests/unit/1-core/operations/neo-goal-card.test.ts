@@ -3,7 +3,6 @@ import { createGoalAnswerOperation } from '../../../../src/lib/goals/goal-answer
 import { GOAL_NEEDS_HUMAN } from '../../../../src/lib/goals/goal-round-admit.ts';
 import {
   NEO_GOAL_ANSWER,
-  retireGoalCard,
   runNeoGoalAnswer,
   runNeoGoalNeedsHuman,
 } from '../../../../src/lib/neo/goal-sink.ts';
@@ -38,9 +37,7 @@ function setup(withAsk = true) {
       createdAt: 1,
     });
   }
-  const registry = createOperationRegistry([
-    createGoalAnswerOperation({ rounds, answered: async () => {} }),
-  ]);
+  const registry = createOperationRegistry([createGoalAnswerOperation({ rounds })]);
   const deps = { store, rounds, goals, neoSession: () => 'neo:root' };
   const needsHuman = async () => {
     for (const job of jobs.dequeue(GOAL_NEEDS_HUMAN, 100)) await runNeoGoalNeedsHuman(job, deps);
@@ -178,18 +175,6 @@ describe('Neo goal card handler', () => {
         answer: 'Paris',
         answeredAt: expect.any(Number),
       });
-    } finally {
-      db.close();
-    }
-  });
-
-  test('an answer given in the Goals UI retires the open card', async () => {
-    const { db, store, needsHuman, ask, cards } = setup();
-    try {
-      ask('q1', 'Which city?');
-      await needsHuman();
-      retireGoalCard(store, 'q1', 8);
-      expect(cards()).toEqual([]);
     } finally {
       db.close();
     }
