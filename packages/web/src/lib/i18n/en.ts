@@ -113,6 +113,7 @@ export const en = {
   'goals.status.paused': 'Paused by you',
   'goals.status.yourAnswer': 'Your answer:',
   'goals.status.more': '+{n} more',
+  'goals.status.legacy': 'Runs on its old schedule until it moves to rounds',
   'goals.status.deciding': 'Deciding the next step',
   'goals.status.running1': '{n} step running',
   'goals.status.running': '{n} steps running',

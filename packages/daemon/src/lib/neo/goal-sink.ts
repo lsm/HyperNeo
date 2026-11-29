@@ -160,6 +160,8 @@ export function planGoalCard(
 ): { value: CardPlan } | { reason: { skipped: string } } {
   const { question, card, goal, asks } = facts;
   if (!question || !goal) return { reason: { skipped: 'gone' } };
+  if (goal.status === 'completed' || goal.status === 'archived')
+    return { reason: { skipped: 'finished' } };
   if (question.answeredAt !== null) return { reason: { skipped: 'answered' } };
   if (card && card.state !== 'retired') return { reason: { skipped: 'carded' } };
   const neo = facts.neo ?? asks.at(-1)?.sessionId;

@@ -166,6 +166,21 @@ describe('Neo goal card handler', () => {
     }
   });
 
+  test('a stopped goal gets no new ask or card when its card is retired', async () => {
+    const { db, store, goal, needsHuman, ask, cards } = setup();
+    try {
+      ask('q1', 'Which city?');
+      await needsHuman();
+      db.prepare("UPDATE neo_goals SET status = 'archived' WHERE id = ?").run(goal.id);
+      store.settleAsk(store.getAsk('ask')!, 'done', 'Shipped.', 3);
+      await needsHuman();
+      expect(cards()).toEqual([]);
+      expect(store.listGoalAsks(goal.id).map((item) => item.status)).not.toContain('open');
+    } finally {
+      db.close();
+    }
+  });
+
   test('answering the card answers the goal question', async () => {
     const { db, store, needsHuman, deliverAnswers, ask, goalQuestion } = setup();
     try {

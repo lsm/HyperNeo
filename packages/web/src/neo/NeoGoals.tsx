@@ -78,6 +78,7 @@ function statusOf({ goal, state }: GoalRow): { text: string; label?: string; dot
   if (goal.status === 'completed') return { text: t('goals.status.completed') };
   if (goal.status === 'archived') return { text: t('goals.status.stopped') };
   if (goal.status === 'paused') return { text: t('goals.status.paused') };
+  if (!goal.planner) return { text: t('goals.status.legacy') };
   const asked = openQuestions(state);
   if (state.place === 'human' && asked[0])
     return {
@@ -109,7 +110,7 @@ function metaOf({ goal, state }: GoalRow): string {
   const last = state.rounds[0];
   const round = last
     ? `${t('goals.round', { n: last.number })} · ${when(last.startedAt)}`
-    : goal.status === 'active'
+    : goal.status === 'active' && goal.planner
       ? t('goals.startingRound')
       : '';
   const progress = Object.keys(goal.metrics).length ? `${goal.progress}%` : '';

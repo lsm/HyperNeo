@@ -113,6 +113,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'goals.status.paused': '你已暂停',
   'goals.status.yourAnswer': '等你回答：',
   'goals.status.more': '还有 {n} 个',
+  'goals.status.legacy': '按旧日程运行，迁移到轮次后改变',
   'goals.status.deciding': '正在决定下一步',
   'goals.status.running1': '{n} 个步骤进行中',
   'goals.status.running': '{n} 个步骤进行中',
