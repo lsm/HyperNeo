@@ -110,7 +110,7 @@ try {
   const gone = await stop();
   assert(!gone.ok && gone.reason === 'unsupported', JSON.stringify(gone));
   const commands = background().map(([, args]) => args.split(' ').slice(0, 2).join(' '));
-  assert.deepEqual(commands.slice(1), ['stop ea644d62', 'stop ea644d62', 'rm ea644d62']);
+  assert.deepEqual(commands.slice(1), ['stop ea644d62', 'rm ea644d62']);
   const proof = {
     passed: true,
     capabilities,

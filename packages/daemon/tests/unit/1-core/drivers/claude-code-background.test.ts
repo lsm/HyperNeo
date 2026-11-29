@@ -8,7 +8,14 @@ import type { SpawnFn } from '../../../../src/lib/runtime-spawn/types';
 const SESSION = 'ea644d62-5fc4-4cd2-a449-601ab634fd49';
 const context = { from: 'neo:test', caller: { source: 'rpc', role: 'user' } } as never;
 
-function fakeClaude(options: { trusted?: boolean; listed?: Record<string, unknown>[] } = {}) {
+function fakeClaude(
+  options: {
+    trusted?: boolean;
+    listed?: Record<string, unknown>[];
+    started?: string;
+    agents?: string;
+  } = {}
+) {
   const calls: { args: string[]; cwd?: string }[] = [];
   let sessions: Record<string, unknown>[] = options.listed ?? [];
   const answer = (code: number, stdout: string, stderr = '') => ({
@@ -24,13 +31,14 @@ function fakeClaude(options: { trusted?: boolean; listed?: Record<string, unknow
     if (verb === '--bg') {
       if (options.trusted === false)
         return answer(1, '', 'Workspace not trusted. Run `claude` once and accept the prompt.');
+      if (options.started !== undefined) return answer(0, options.started);
       sessions = [
         ...sessions,
         { id: 'ea644d62', kind: 'background', sessionId: SESSION, name: 'x', state: 'blocked' },
       ];
       return answer(0, 'Starting background service…\nbackgrounded · ea644d62 · Fix it\n');
     }
-    if (verb === 'agents') return answer(0, JSON.stringify(sessions));
+    if (verb === 'agents') return answer(0, options.agents ?? JSON.stringify(sessions));
     const found = sessions.find((session) => session.id === id);
     if (!found) return answer(1, '', `No session matching '${id}'`);
     if (verb === 'stop') {
@@ -113,6 +121,30 @@ describe('Claude Code background sessions', () => {
     }
   });
 
+  test('a start the CLI ran but did not confirm is not reported as unsent', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'claude-bg-'));
+    try {
+      const adapter = adapterFor(fakeClaude({ started: 'Something new\n' }).spawn);
+      const started = await adapter.start!(
+        { place: { machine: 'laptop', name: 'repo', folder }, title: 't', message: 'm' },
+        context
+      );
+      expect(started).toMatchObject({ ok: false, reason: 'not_delivered' });
+      expect(started).not.toHaveProperty('notSent');
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  test('an unreadable session list is reported as unreachable', async () => {
+    const claude = fakeClaude({ agents: 'Error: not JSON' });
+    const stopped = await adapterFor(claude.spawn).stop!(
+      { adapter: 'claude-code', id: SESSION },
+      context
+    );
+    expect(stopped).toMatchObject({ ok: false, reason: 'unreachable', detail: 'Error: not JSON' });
+  });
+
   test('stop and archive drive claude stop and claude rm by the short id', async () => {
     const listed = [{ id: 'ea644d62', kind: 'background', sessionId: SESSION, state: 'blocked' }];
     const claude = fakeClaude({ listed });
@@ -127,7 +159,6 @@ describe('Claude Code background sessions', () => {
     expect(
       claude.calls.filter((call) => call.args[1] !== 'agents').map((call) => call.args)
     ).toEqual([
-      ['claude', 'stop', 'ea644d62'],
       ['claude', 'stop', 'ea644d62'],
       ['claude', 'rm', 'ea644d62'],
     ]);

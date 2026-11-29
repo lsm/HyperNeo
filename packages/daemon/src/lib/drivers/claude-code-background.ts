@@ -47,8 +47,14 @@ async function readBackgroundSessions(
   deps: ClaudeBackgroundDeps
 ): Promise<Gate<BackgroundSession[]>> {
   const ran = await run(deps, ['agents', '--json', '--all']);
-  const listed = ran.code === 0 ? z.array(z.unknown()).safeParse(JSON.parse(ran.stdout)) : null;
-  if (!listed?.success) return { reason: reject('unreachable', said(ran)) };
+  let output: unknown;
+  try {
+    output = ran.code === 0 ? JSON.parse(ran.stdout) : null;
+  } catch {
+    output = null;
+  }
+  const listed = z.array(z.unknown()).safeParse(output);
+  if (!listed.success) return { reason: reject('unreachable', said(ran)) };
   return {
     value: listed.data.flatMap((entry) => {
       const session = BackgroundSessionSchema.safeParse(entry);
@@ -85,7 +91,8 @@ async function launch(
     folder
   );
   const shortId = ran.code === 0 ? ran.stdout.match(/backgrounded · ([\w-]+)/)?.[1] : undefined;
-  return shortId ? { value: shortId } : { reason: reject('not_delivered', said(ran), true) };
+  if (shortId) return { value: shortId };
+  return { reason: reject('not_delivered', said(ran), ran.code === 1 || undefined) };
 }
 
 function findStarted(sessions: BackgroundSession[], shortId: string): Gate<BackgroundSession> {
@@ -144,19 +151,23 @@ const stopClaudeBackground = (superpipe({})('claude-code-stop') as PipelineAPI)
   .input(['ref', 'deps'])
   .pipe(readBackgroundSessions, 'deps', 'result:outcome')
   .pipe(findBackground, ['outcome', 'ref'], 'result:outcome')
-  .pipe((session: BackgroundSession) => session, 'outcome', 'session')
   .pipe(
-    async (session: BackgroundSession, deps: ClaudeBackgroundDeps) =>
-      ranOk(await run(deps, ['stop', session.id])),
-    ['session', 'deps'],
+    (session: BackgroundSession) =>
+      session.state === 'stopped'
+        ? { reason: { ok: true, value: { stopped: false } } }
+        : { value: session },
+    'outcome',
     'result:outcome'
   )
   .pipe(
-    (session: BackgroundSession): Result<{ stopped: boolean }> => ({
-      ok: true,
-      value: { stopped: session.state !== 'stopped' },
-    }),
-    'session',
+    async (session: BackgroundSession, deps: ClaudeBackgroundDeps) =>
+      ranOk(await run(deps, ['stop', session.id])),
+    ['outcome', 'deps'],
+    'result:outcome'
+  )
+  .pipe(
+    (): Result<{ stopped: boolean }> => ({ ok: true, value: { stopped: true } }),
+    'outcome',
     'outcome'
   )
   .endAsync('outcome') as (
