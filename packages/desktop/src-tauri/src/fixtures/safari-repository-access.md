@@ -1,0 +1,134 @@
+window_id=7 pid=42 size=1366x1161 elements=172 snapshot_id=s00000004
+element_token for row [N] = s00000004:N (row [1] is "s00000004:1"); this read stops at row [171], so rows past it from a larger read are not in s00000004
+
+- [0] AXWindow "Installed GitHub App - Example App" [id=SafariWindow?IsSecure=true&UUID=0 actions=[raise]]
+      - [1] AXWebArea (Installed GitHub App - Example App)
+        - [2] AXLink "Skip to content" [actions=[press]]
+        - AXGroup "Global navigation menu"
+          - [4] AXPopUpButton "Open menu" [actions=[press]]
+          - [5] AXLink "Homepage (g then d)" [actions=[press]]
+          - AXGroup "Breadcrumbs"
+            - [6] AXList
+              - [7] AXLink "Settings" [actions=[press]]
+          - [9] AXButton "Open quick search dialog, type / to search" [actions=[press]]
+          - [10] AXLink "Chat with Copilot" [actions=[press]]
+          - [11] AXPopUpButton "Open Copilot menu" [actions=[press]]
+          - [12] AXPopUpButton "Create new..." [actions=[press]]
+          - [13] AXLink "All issues (g then i)" [actions=[press]]
+          - [14] AXLink "All pull requests (g then p)" [actions=[press]]
+          - [15] AXLink "All repositories" [actions=[press]]
+          - [16] AXLink "You have unread notifications (g then n)" [actions=[press]]
+          - [17] AXPopUpButton "Open user navigation menu" [actions=[press]]
+        - AXGroup "Example Person (example-person) settings"
+          - [18] AXImage (@example-person)
+          - [19] AXHeading "Example Person (example-person) settings"
+            - [20] AXLink "Example Person (example-person)" [actions=[press]]
+          - [24] AXStaticText = "Your personal account"
+          - [25] AXPopUpButton "Switch settings context" [actions=[press]]
+        - AXGroup "User settings"
+          - [26] AXList
+            - [27] AXLink "Public profile" [actions=[press]]
+            - [29] AXLink "Account" [actions=[press]]
+            - [31] AXLink "Appearance" [actions=[press]]
+            - [33] AXLink "Accessibility" [actions=[press]]
+            - [35] AXLink "Notifications" [actions=[press]]
+            - [37] AXGroup = "Access"
+              - [38] AXHeading "Access"
+              - [40] AXList "Access"
+                - [41] AXButton "Billing and licensing" [actions=[press]]
+                - [42] AXLink "Emails" [actions=[press]]
+                - [44] AXLink "Password and authentication" [actions=[press]]
+                - [46] AXLink "Sessions" [actions=[press]]
+                - [48] AXLink "SSH and GPG keys" [actions=[press]]
+                - [50] AXLink "Credentials" [actions=[press]]
+                - [52] AXLink "Organizations" [actions=[press]]
+                - [54] AXLink "Enterprises" [actions=[press]]
+                - [56] AXLink "Teams" [actions=[press]]
+                - [58] AXButton "Moderation" [actions=[press]]
+            - [59] AXGroup = "Code, planning, and automation"
+              - [60] AXHeading "Code, planning, and automation"
+              - [62] AXList "Code, planning, and automation"
+                - [63] AXLink "Repositories" [actions=[press]]
+                - [65] AXButton "Planning" [actions=[press]]
+                - [66] AXLink "Codespaces" [actions=[press]]
+                - [68] AXLink "Packages" [actions=[press]]
+                - [70] AXButton "Copilot" [actions=[press]]
+                - [71] AXLink "Pages" [actions=[press]]
+                - [73] AXLink "Saved replies" [actions=[press]]
+            - [75] AXGroup = "Security"
+              - [76] AXHeading "Security"
+              - [78] AXList "Security"
+                - [79] AXLink "Code security" [actions=[press]]
+            - [81] AXGroup = "Integrations"
+              - [82] AXHeading "Integrations"
+              - [84] AXList "Integrations"
+                - [85] AXLink "Applications" [actions=[press]]
+                - [87] AXLink "Scheduled reminders" [actions=[press]]
+            - [89] AXGroup = "Archives"
+              - [90] AXHeading "Archives"
+              - [92] AXList "Archives"
+                - [93] AXLink "Security log" [actions=[press]]
+                - [95] AXLink "Sponsorship log" [actions=[press]]
+            - [97] AXLink "Developer settings" [actions=[press]]
+        - [99] AXImage (Example App)
+        - [100] AXHeading "Example App"
+        - [102] AXStaticText = "Installed"
+        - [103] AXStaticText = "12 hours ago"
+        - [104] AXStaticText = "Developed by"
+        - [105] AXLink "example-person" [actions=[press]]
+        - [107] AXLink "App settings" [actions=[press]]
+        - [109] AXLink "https://app.example.com" [actions=[press]]
+        - [111] AXHeading "Permissions"
+        - [113] AXGroup = "Read access to code, commit statuses, and metadata"
+        - [116] AXGroup = "Read and write access to GitHub App access, issues, pull requests, and repository projects"
+        - [121] AXHeading "Repository access"
+        - [123] AXRadioGroup (Repository access)
+          - [124] AXStaticText = "Repository access"
+          - [125] AXRadioButton "All repositories" [actions=[press]]
+          - [126] AXStaticText = "All repositories"
+          - [128] AXStaticText = "This applies to all current and future repositories owned by the resource owner. Also includes public repositories (read-only)."
+          - [129] AXRadioButton "Only select repositories" [actions=[press]]
+          - [130] AXStaticText = "Only select repositories"
+          - [132] AXStaticText = "Select at least one repository. Also includes public repositories (read-only)."
+      - [133] AXScrollBar
+  - [134] AXToolbar
+    - [135] AXButton (show sidebar) [id=SidebarButton help="Show sidebar" actions=[press]]
+    - [136] AXMenuButton (Tab Group picker) [id=TabGroupPickerButton?TabGroup= help="Tab Group picker" actions=[press]]
+    - [137] AXButton (Go back) [id=BackButton help="Show the previous page" actions=[press]]
+    - [138] AXButton (1Password) [help="1Password" custom_actions=["Move previous","Move next","Remove from toolbar"]]
+    - [139] AXButton "Page Menu" [id=AssistantButton actions=[press]]
+    - [140] AXButton "Add page to Reading List" [id=OneStepBookmarkingButton actions=[press]]
+    - [141] AXTextField = "https://github.com/settings/installations/1" (smart search field) [id=WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD actions=[confirm,showdefaultui,showalternateui]]
+    - [142] AXButton "Translation Available" [id=TranslationButton actions=[press]]
+    - [143] AXButton (Downloads) [id=DownloadsButton custom_actions=["Move previous","Move next","Remove from toolbar"]]
+    - [144] AXButton (Share) [id=ShareButton actions=[press] custom_actions=["Move previous","Move next","Remove from toolbar"]]
+    - [145] AXButton (New Tab) [id=NewTabButton custom_actions=["Move previous","Move next","Remove from toolbar"]]
+    - [146] AXButton (Tab Overview) [id=TabOverviewButton actions=[press] custom_actions=["Move previous","Remove from toolbar"]]
+  - AXOpaqueProviderGroup (Tab bar, 9 tabs, 2 pinned tabs)
+    - [147] AXRadioButton "Other tab 1" [id=TabBarTab?isPinned=true&isNarrow=true&isActive=false actions=[press]]
+    - [148] AXRadioButton "Other tab 2" [id=TabBarTab?isPinned=true&isNarrow=true&isActive=false actions=[press]]
+    - [149] AXRadioButton "Other tab 1" [id=TabBarTab?isPinned=false&isNarrow=false&isActive=false actions=[press] custom_actions=["close tab"]]
+    - [150] AXRadioButton "Other tab 3" [id=TabBarTab?isPinned=false&isNarrow=false&isActive=false actions=[press] custom_actions=["close tab"]]
+    - [151] AXRadioButton "Other tab 4" [id=TabBarTab?isPinned=false&isNarrow=false&isActive=false actions=[press] custom_actions=["close tab"]]
+    - [152] AXRadioButton "Other tab 5" [id=TabBarTab?isPinned=false&isNarrow=false&isActive=false actions=[press] custom_actions=["close tab"]]
+    - [153] AXRadioButton "Other tab 6" [id=TabBarTab?isPinned=false&isNarrow=false&isActive=false actions=[press] custom_actions=["close tab"]]
+    - [154] AXRadioButton "Installed GitHub App - Example App" [id=TabBarTab?isPinned=false&isNarrow=false&isActive=true help="To interact with the items in this button, press Control-Option-Shift-Down Arrow." actions=[press] custom_actions=["close tab"]]
+    - [155] AXRadioButton "Other tab 7" [id=TabBarTab?isPinned=false&isNarrow=false&isActive=false actions=[press] custom_actions=["close tab"]]
+    - [156] AXRadioButton "Other tab 8" [id=TabBarTab?isPinned=false&isNarrow=false&isActive=false actions=[press] custom_actions=["close tab"]]
+    - [157] AXRadioButton "GitHub Apps - Example App" [id=TabBarTab?isPinned=false&isNarrow=false&isActive=false actions=[press] custom_actions=["close tab"]]
+  - [158] AXButton [actions=[press]]
+  - [159] AXButton [help="this button also has an action to zoom the window" actions=[press,zoomwindow]]
+  - [160] AXButton [actions=[press]]
+- [161] AXMenuBar [id=_NS:1 actions=[cancel]] (menus collapsed: run an item with invoke_menu path, or pass query to search menu items)
+  - [162] AXMenuBarItem "Apple" [actions=[cancel,press,pick]]
+  - [163] AXMenuBarItem "Safari" [id=_NS:1 actions=[cancel,press,pick]]
+  - [164] AXMenuBarItem "File" [id=_NS:1 actions=[cancel,press,pick]]
+  - [165] AXMenuBarItem "Edit" [id=_NS:1 actions=[cancel,press,pick]]
+  - [166] AXMenuBarItem "View" [id=SafariViewMenu actions=[cancel,press,pick]]
+  - [167] AXMenuBarItem "History" [id=_NS:1 actions=[cancel,press,pick]]
+  - [168] AXMenuBarItem "Bookmarks" [id=SafariBookmarksMenu actions=[cancel,press,pick]]
+  - [169] AXMenuBarItem "Develop" [actions=[cancel,press,pick]]
+  - [170] AXMenuBarItem "Window" [id=SafariWindowMenu actions=[cancel,press,pick]]
+  - [171] AXMenuBarItem "Help" [id=SafariHelpMenu actions=[cancel,press,pick]]
+
+⚠️ PARTIAL TREE: the max_elements node budget ran out after 234 node(s) (37 discovered but not visited). Every element listed is real; elements after the cut are missing. If the element you need is absent, retry with a larger max_elements or narrow with query / max_depth.

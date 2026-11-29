@@ -1604,13 +1604,22 @@ export class NeoService {
       this.log.warn('Human queue pack waits failed', error);
       return null;
     });
-    return steps
-      ? neoHumanQueue({
-          questions: facts.cards,
-          todos: steps.map((row) => row.todo),
-          owners: neoStepOwners(steps),
-        })
-      : null;
+    if (!steps) return null;
+    const packs = this.installedPacks();
+    const todos = new Map(steps.map((row) => [row.todo.id, row.todo]));
+    return neoHumanQueue({
+      questions: facts.cards,
+      todos: steps.map((row) => row.todo),
+      owners: neoStepOwners(steps),
+      packStatus: (todoId) => {
+        const todo = todos.get(todoId);
+        return (
+          (todo &&
+            packs.find((pack) => pack.id === todo.check?.pack)?.todos?.statusLine(todo)?.status) ??
+          null
+        );
+      },
+    });
   }
 
   installedPacks(): NeoPack[] {

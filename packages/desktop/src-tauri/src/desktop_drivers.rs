@@ -1,9 +1,13 @@
+#[path = "desktop_aim.rs"]
+mod aim;
 #[path = "desktop_daemon_peer.rs"]
 mod peer;
 pub(crate) use peer::wait_unreaped;
 #[path = "desktop_driver_channel.rs"]
 mod channel;
 pub(crate) use channel::spawn_lock;
+#[path = "desktop_delivery.rs"]
+mod delivery;
 #[path = "desktop_desk.rs"]
 mod desk;
 #[path = "desktop_grants.rs"]
@@ -12,6 +16,8 @@ mod grants;
 mod leases;
 #[path = "locked_use.rs"]
 mod locked_use;
+#[path = "desktop_reads.rs"]
+mod reads;
 #[path = "desktop_driver_record.rs"]
 mod record;
 #[path = "desktop_target.rs"]
@@ -108,6 +114,8 @@ const QUEUE_WAITS: u32 = 2;
 struct Worker {
     channel: channel::Channel,
     _directory: TempDir,
+    /// The screenshot frame of the worker's last read of each window.
+    frames: BTreeMap<u64, aim::Frame>,
 }
 struct Drivers {
     workers: Mutex<BTreeMap<String, Arc<Mutex<Option<Worker>>>>>,
@@ -980,24 +988,7 @@ impl Drivers {
                             false,
                         )));
                     }
-                    let foreground = request
-                        .arguments
-                        .as_ref()
-                        .is_some_and(|args| args["delivery_mode"] == "foreground");
-                    if foreground
-                        && !tokio::select! {
-                            available = self.take_foreground(&worker_id, deadline) => available,
-                            _ = Call::cancelled(&mut call) => return Ok(Some(stopped())),
-                        }
-                    {
-                        return Ok(Some(finish(
-                            bundle,
-                            class,
-                            "refused",
-                            json!("foreground_busy"),
-                            false,
-                        )));
-                    }
+                    let tool = request.tool.as_deref().unwrap_or_default();
                     let current = target::resolve(
                         request.tool.as_deref().unwrap_or_default(),
                         request.arguments.as_ref().unwrap_or(&Value::Null),
@@ -1066,16 +1057,89 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
                     }
-                    let call = timeout_at(
+                    if let Some(arguments) = arguments.as_mut() {
+                        reads::widen(&bundle, tool, arguments);
+                    }
+                    if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
+                        arguments["delivery_mode"] = json!("background");
+                    }
+                    if let Some((window, x, y)) = arguments
+                        .as_ref()
+                        .filter(|_| tool == "click")
+                        .and_then(aim::target)
+                    {
+                        if let (Some(frame), Some(click)) =
+                            (active.frames.get(&window).copied(), arguments.clone())
+                        {
+                            let read = timeout_at(
+                                deadline.min(Instant::now() + limit),
+                                active
+                                    .channel
+                                    .call("get_window_state", Some(aim::read(&click))),
+                            )
+                            .await;
+                            if let Some(token) = read
+                                .ok()
+                                .and_then(|read| read.ok())
+                                .and_then(|read| aim::nearest(&read, frame, (x, y)))
+                            {
+                                arguments = Some(aim::aimed(&click, &token));
+                            }
+                        }
+                    }
+                    // The aim read can end after a stop or shutdown began: check again before input.
+                    if Call::stopped(&call) {
+                        acting.settled = true;
+                        return Ok(Some(stopped()));
+                    }
+                    if self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                        || self.unconfirmed.lock().unwrap().contains(&worker_id)
+                    {
+                        acting.settled = true;
+                        return Ok(Some(finish(
+                            bundle,
+                            class,
+                            "refused",
+                            json!("desktop_shutting_down"),
+                            false,
+                        )));
+                    }
+                    let mut outcome = timeout_at(
                         deadline.min(Instant::now() + limit),
-                        active
-                            .channel
-                            .call(request.tool.as_deref().unwrap_or_default(), arguments),
+                        active.channel.call(tool, arguments.clone()),
                     )
                     .await;
+                    if let (true, Ok(Ok(body)), Some(arguments)) =
+                        (delivery::chosen(tool), &outcome, arguments.as_mut())
+                    {
+                        // Only a refused action goes foreground, while nobody is at the Mac,
+                        // also after waiting for another worker's foreground action. A stop or
+                        // shutdown during the wait keeps the background result.
+                        if delivery::wants_foreground(body)
+                            && delivery::person_away(arguments)
+                            && !Call::stopped(&call)
+                            && tokio::select! {
+                                biased;
+                                _ = Call::cancelled(&mut call) => false,
+                                available = self.take_foreground(&worker_id, deadline) => available,
+                            }
+                            && !Call::stopped(&call)
+                            && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                            && !self.unconfirmed.lock().unwrap().contains(&worker_id)
+                            && delivery::person_away(arguments)
+                            && Instant::now() < deadline
+                        {
+                            arguments["delivery_mode"] = json!("foreground");
+                            outcome = timeout_at(
+                                deadline.min(Instant::now() + limit),
+                                active.channel.call(tool, Some(arguments.clone())),
+                            )
+                            .await;
+                        }
+                    }
                     let sent = active.channel.sent;
                     let mut body = Value::Null;
-                    let mut reason = match call {
+                    let mut reason = match outcome {
                         Ok(Ok(result)) => {
                             body = result;
                             acting.settled = true;
@@ -1099,6 +1163,11 @@ impl Drivers {
                         }
                     }
                     drop(acting);
+                    if let (Some(active), true) = (worker.as_mut(), tool == "get_window_state") {
+                        if let Some((window, frame)) = aim::frame(&body) {
+                            active.frames.insert(window, frame);
+                        }
+                    }
                     // The driver reports tool failures in its result, not on the channel.
                     let structured = &body["structuredContent"];
                     if (body["isError"] == true && structured["code"] == "screen_locked")
@@ -1114,6 +1183,9 @@ impl Drivers {
                     if unscoped_windows {
                         body = scoped_windows(body, request.apps.as_deref().unwrap_or_default());
                     }
+                    reads::trim(&bundle, tool, &mut body);
+                    delivery::reword(tool, &mut body);
+                    delivery::drop_hidden_tools(tool, &mut body);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
                     log::info!(
                         "Desktop dispatch {worker}: {reply}",
@@ -1321,6 +1393,7 @@ impl Drivers {
             *worker = Some(Worker {
                 channel,
                 _directory: directory,
+                frames: BTreeMap::new(),
             });
         }
         let pid = worker.as_ref().unwrap().channel.pid;

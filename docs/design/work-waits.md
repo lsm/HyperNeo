@@ -178,7 +178,9 @@ the work aside; anything that waits for a condition is under Waiting.
 - Waiting on you counts asks; the other tabs count items.
 - Rows, counts and deep links read the same `step`.
 - A row shows a label only under Waiting, from `waitingOn`. A condition wait
-  also shows its stated reason. A Neo step over a day old stays under Waiting.
+  also shows its stated reason, and a pack wait the pack's own status line
+  (`NeoTodoPack.statusLine`), so core never names what a pack waits for. A Neo
+  step over a day old stays under Waiting.
 - A todo with no `step` shows only under All.
 
 ## Slices
