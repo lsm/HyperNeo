@@ -287,7 +287,7 @@ try {
   const registered = catalog.value.find((entry) => entry.id === adapter);
   results.catalog = registered ?? null;
   if (mode === 'absent') assert.equal(registered, undefined);
-  else assert.deepEqual(registered?.capabilities, ['find', 'start', 'status', 'send', 'steer', 'stop']);
+  else assert.deepEqual(registered?.capabilities, ['find', 'start', 'status', 'send', 'steer', 'stop', 'turns']);
 
   let operations = 1;
   if (mode === 'fixture') {
