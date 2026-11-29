@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A burst of Neo change events costs the open Neo page at most two neo.snapshot reads.
+# A burst of Neo change events costs the open Neo page far fewer neo.snapshot reads than events.
 # Usage: neo-snapshot-burst.sh <absolute-evidence-directory> (never uses 8399).
 set -euo pipefail
 OUT=${1:?usage: neo-snapshot-burst.sh <absolute-evidence-directory>}

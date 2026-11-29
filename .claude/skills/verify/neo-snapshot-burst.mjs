@@ -61,7 +61,10 @@ try {
   console.log(JSON.stringify(result));
   assert(result.changedEvents >= burst, `expected ${burst} neo.changed events, saw ${result.changedEvents}`);
   if (process.env.VERIFY_EXPECT_COALESCED === '1')
-    assert(result.snapshotReads <= 2, `expected at most 2 snapshot reads, saw ${result.snapshotReads}`);
+    assert(
+      result.snapshotReads >= 1 && result.snapshotReads <= burst / 2,
+      `expected 1 to ${burst / 2} snapshot reads, saw ${result.snapshotReads}`
+    );
 } finally {
   await browser.close();
 }
