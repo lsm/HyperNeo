@@ -243,6 +243,25 @@ describe('Neo goal step report job', () => {
     }
   });
 
+  test('a write from a stale snapshot still reports the status it restores', async () => {
+    const { db, store, steps, sink, step, deliver } = setup();
+    try {
+      const { ref } = (await sink.submit(await step('s1'))) as { ref: string };
+      const stale = store.getTodo(ref)!;
+      store.updateTodo(stale, { state: 'doing', startedAt: 3 }, 3);
+      const write = Reflect.get(store, 'writeTodo') as (
+        todo: typeof stale,
+        change: Record<string, unknown>,
+        now: number
+      ) => unknown;
+      write.call(store, stale, { state: 'todo', startedAt: null }, 4);
+      await deliver();
+      expect(await steps.get('s1')).toMatchObject({ status: 'open', note: 'queued' });
+    } finally {
+      db.close();
+    }
+  });
+
   test('a change that keeps the step’s status queues no report', async () => {
     const { db, store, sink, step, reports } = setup();
     try {
