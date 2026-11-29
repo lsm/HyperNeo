@@ -15,6 +15,7 @@ import {
 import {
   GOAL_READ_POLICY,
   GOAL_WRITE_POLICY,
+  goalActor,
   GoalMetricsSchema,
   GoalPrioritySchema,
   GoalStatusSchema,
@@ -516,15 +517,21 @@ export function createSessionGoalOperations({
           ],
         });
         return done(
-          goals.update(goal, patch, Date.now(), (updated) => {
-            if (patch.status || input.reviewCadence)
-              schedules.sync(updated, undefined, undefined, input.reviewCadence);
-            if (input.noEffectReviewLimit !== undefined)
-              goals.saveWakeSchedule(goal.id, {
-                ...goals.wakeSchedule(goal.id)!,
-                noEffectReviewLimit: input.noEffectReviewLimit,
-              });
-          })
+          goals.update(
+            goal,
+            patch,
+            Date.now(),
+            (updated) => {
+              if (patch.status || input.reviewCadence)
+                schedules.sync(updated, undefined, undefined, input.reviewCadence);
+              if (input.noEffectReviewLimit !== undefined)
+                goals.saveWakeSchedule(goal.id, {
+                  ...goals.wakeSchedule(goal.id)!,
+                  noEffectReviewLimit: input.noEffectReviewLimit,
+                });
+            },
+            goalActor(caller)
+          )
         );
       },
       ['outcome', 'input', 'caller'],

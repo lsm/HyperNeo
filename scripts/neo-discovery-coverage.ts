@@ -35,6 +35,7 @@ const excludedOperations = {
   'goal.task.list': 'Space goal administration; Neo uses session goals and journals.',
   'goal.task.trigger': 'Space goal administration; Neo uses session goals and journals.',
   'goal.update': 'Space goal administration; Neo uses session goals and journals.',
+  'goal.round.brief': 'Read by the round session planning a goal.',
   'goal.step.brief': 'Read by the worker doing a goal step.',
   'goal.step.report': 'Written by the goal sink that took the step.',
   'schedule.create': 'Space-task schedules; Neo uses session schedules.',

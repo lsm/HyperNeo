@@ -10,6 +10,7 @@ export const GOAL_OPERATION_NAMES = [
   'goal.outcome.resolve',
   'goal.owner.get',
   'goal.owner.set',
+  'goal.round.brief',
   'goal.session.create',
   'goal.session.get',
   'goal.session.list',

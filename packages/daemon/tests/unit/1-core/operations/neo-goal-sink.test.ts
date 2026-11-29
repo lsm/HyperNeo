@@ -15,6 +15,7 @@ import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/sch
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
@@ -76,7 +77,7 @@ function setup() {
         project: async (todos) => [...todos],
       }
     ),
-    ...createGoalStepOperations({ goals, steps }),
+    ...createGoalStepOperations({ goals, rounds: new GoalRoundRepository(db), steps }),
   ]);
   const invoke = (name: string, input: unknown, caller: Parameters<typeof invokeOperation>[3]) =>
     invokeOperation(registry, name, input, caller);
