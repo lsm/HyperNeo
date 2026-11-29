@@ -151,7 +151,11 @@ pub(super) fn reword(tool: &str, body: &mut Value) {
         }
     }
     if !told {
-        body["content"] = json!([{"type": "text", "text": hint}]);
+        let block = json!({"type": "text", "text": hint});
+        match body.get_mut("content").and_then(Value::as_array_mut) {
+            Some(content) => content.push(block),
+            None => body["content"] = json!([block]),
+        }
     }
 }
 
@@ -278,5 +282,18 @@ mod tests {
         reword("get_window_state", &mut read);
         assert_eq!(read, unchanged);
         assert_eq!(px, before);
+    }
+
+    #[test]
+    fn a_screenshot_only_result_keeps_its_screenshot() {
+        let image = json!({"type": "image", "data": "AAAA", "mimeType": "image/png"});
+        let mut body = json!({"content": [image],
+            "structuredContent": {"effect": "suspected_noop",
+                "escalation": {"target": "foreground", "reason": "suspected_noop"}}});
+        reword("click", &mut body);
+        assert_eq!(
+            body["content"],
+            json!([image, {"type": "text", "text": MISSED}])
+        );
     }
 }
