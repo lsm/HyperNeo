@@ -93,6 +93,14 @@ with channel.makefile('rb') as stream:
                  'frame': {'x': 500, 'y': 300, 'w': 100, 'h': 20}},
                 {'role': 'AXTextField', 'element_token': 's00000009:6',
                  'frame': {'x': 200, 'y': 400, 'w': 500, 'h': 30}}]}}
+            if os.path.exists(os.path.join(os.path.dirname(home), 'browser-aim')):
+                result['structuredContent']['elements'] += [
+                    {'role': 'AXButton', 'element_token': 's00000009:7', 'actions': ['AXPress'],
+                     'frame': {'x': 660, 'y': 60, 'w': 30, 'h': 30}},
+                    {'role': 'AXButton', 'element_token': 's00000009:8',
+                     'frame': {'x': 700, 'y': 60, 'w': 30, 'h': 30}},
+                    {'role': 'AXLink', 'element_token': 's00000009:9', 'in_web_content': True,
+                     'frame': {'x': 200, 'y': 500, 'w': 100, 'h': 20}}]
         if arguments.get('fixture_nudge'):
             result = {'content': [{'type': 'text', 'text': 'Clicked. Send known next actions in one run_steps call.'}],
                       'structuredContent': {'effect': 'confirmed', 'hint': 'Send known next actions in one '
@@ -1786,6 +1794,37 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(click(400, 730), {'pid': pid, 'window_id': window, 'x': 400, 'y': 730,
                                            'action': 'focus', 'delivery_mode': 'background'})
         print('on_control=pressed_by_token in_field=focused')
+
+    def test_a_browser_button_without_a_press_is_not_clicked_in_the_background(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'browser-aim').touch()
+
+        def click(x, y, **arguments):
+            reply = self.dispatch('click', {'pid': pid, 'window_id': window, 'x': x, 'y': y, **arguments},
+                                  workDir=str(self.work))['result']
+            home = next(self.work.glob('d-*'))
+            return reply, [json.loads(line[len('call click '):])
+                           for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                           if line.startswith('call click ')]
+
+        reply, calls = click(1150, 50)
+        self.assertEqual(calls[-1], {'pid': pid, 'window_id': window, 'element_token': 's00000009:7',
+                                     'session': 'hyperneo-aim', 'delivery_mode': 'background'})
+        before = len(calls)
+        reply, calls = click(1230, 50)
+        self.assertEqual(len(calls), before, calls)
+        text = json.dumps(reply.get('content'))
+        self.assertIn('no accessibility press', text, reply)
+        self.assertIn('did not bring the window forward', text, reply)
+        reply, calls = click(1230, 50, fixture_away=True)
+        self.assertEqual(calls[before:], [{'pid': pid, 'window_id': window, 'x': 1230, 'y': 50,
+                                           'fixture_away': True, 'delivery_mode': 'foreground'}])
+        print('pressless_toolbar_button=kept_behind away=foreground')
 
     def test_a_stop_during_the_aim_read_sends_no_click(self):
         pid = finder()
