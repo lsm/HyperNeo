@@ -203,6 +203,25 @@ describe('OxapEngine', () => {
     expect(await readFile(calls, 'utf8')).toBe('start\nping\nstart\nping\n');
   });
 
+  test('keeps the running hub and its adapters when only a Copilot model adapter is added', async () => {
+    const { engine, options, calls, root, read } = await fixture();
+    const first = await engine.getHub(read());
+    await first.request('ping');
+    const added = {
+      ...options,
+      hub: {
+        ...options.hub,
+        adapters: { ...options.hub.adapters, 'anthropic-copilot:gpt-5': { type: 'acp' } },
+      },
+    };
+    expect(await engine.getHub(read(added))).toBe(first);
+    expect(engine.isCurrentHub(first)).toBe(true);
+    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toEqual({
+      adapters: options.hub.adapters,
+    });
+    expect(await readFile(calls, 'utf8')).toBe('start\nping\n');
+  });
+
   test('restart stops the running hub and the next start writes the newly saved settings', async () => {
     const { engine, options, calls, root, read } = await fixture();
     const first = await engine.getHub(read());

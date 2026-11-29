@@ -34,6 +34,34 @@ function deepSeekNativeId(link: string): string | undefined {
     : undefined;
 }
 
+const ACP_SESSION_PREFIX = 'acp://sessions/';
+export const COPILOT_ADAPTER_PREFIX = 'anthropic-copilot:';
+
+function percentEncode(value: string): string {
+  return Array.from(new TextEncoder().encode(value), (byte) => {
+    const char = String.fromCharCode(byte);
+    return /[A-Za-z0-9._~-]/.test(char)
+      ? char
+      : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+  }).join('');
+}
+
+function acpNativeId(link: string): string | undefined {
+  if (!link.startsWith(ACP_SESSION_PREFIX)) return undefined;
+  const encoded = link.slice(ACP_SESSION_PREFIX.length);
+  if (!/^(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+$/.test(encoded)) return undefined;
+  try {
+    const id = decodeURIComponent(encoded);
+    return percentEncode(id) === encoded ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function copilotAdapter(model: string): string {
+  return `${COPILOT_ADAPTER_PREFIX}${percentEncode(model)}`;
+}
+
 export function oxapModelProvider(settings: Readonly<Record<string, string>>): string | undefined {
   const value = settings.model_provider;
   return typeof value === 'string' ? value.trim() || undefined : undefined;
@@ -101,6 +129,21 @@ export const OXAP_HARNESSES = {
     }),
     nativeId: deepSeekNativeId,
   },
+  'oxap-copilot': {
+    label: 'OXAP Copilot',
+    adapter: 'acp',
+    providers: ['anthropic-copilot'],
+    thinking: false,
+    settings: ['executable'],
+    environment: ['HOME', 'PATH', 'COPILOT_HOME'],
+    entry: (settings: Readonly<Record<string, string>>, environment: readonly string[]) => ({
+      type: 'acp',
+      executable: settings.executable,
+      environment,
+      any_directory: true,
+    }),
+    nativeId: acpNativeId,
+  },
 } as const satisfies Record<string, OxapHarness>;
 
 export type OxapHarnessId = keyof typeof OXAP_HARNESSES;
@@ -132,7 +175,9 @@ export function isOxapModelLocked(
   harness: unknown,
   nativeSessionId: string | null | undefined
 ): boolean {
-  return !!nativeSessionId && isOxapHarness(harness) && oxapHarness(harness).adapter === 'deepseek';
+  if (!nativeSessionId || !isOxapHarness(harness)) return false;
+  const { adapter } = oxapHarness(harness);
+  return adapter === 'deepseek' || adapter === 'acp';
 }
 
 const codexEfforts: Partial<Record<ThinkingLevel, string>> = {

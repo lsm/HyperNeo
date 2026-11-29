@@ -6,6 +6,7 @@ import { workerOwnershipFacts } from '../repositories/worker-ownership-read-work
 import { workerInputReads, workerInputWrites } from '../repositories/worker-input-worker.ts';
 import { neoFrontReads } from '../repositories/neo-front-read-worker.ts';
 import { sessionGoalReviewReads } from '../repositories/session-goal-review-read-worker.ts';
+import { oxapSessionModelReads } from '../repositories/oxap-session-models-read.ts';
 import {
   neoFrontDeliveryWrites,
   neoFrontInputWrites,
@@ -264,6 +265,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoFrontInputReads,
     neoFrontReads,
     sessionGoalReviewReads,
+    oxapSessionModelReads,
     workerOwnershipFacts,
     workerOwnershipWrites,
     neoAskSettlementReads,

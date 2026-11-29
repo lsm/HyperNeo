@@ -1,6 +1,75 @@
 import { describe, expect, test } from 'bun:test';
 import { OXAP_HARNESSES, type OxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
-import { buildHubConfig } from '../../../../src/lib/oxap/oxap-hub-config';
+import { buildHubConfig, hubRestartKey } from '../../../../src/lib/oxap/oxap-hub-config';
+
+describe('OXAP Copilot', () => {
+  const copilot = {
+    providerId: 'anthropic-copilot',
+    configJson: JSON.stringify({
+      harness: 'oxap-copilot',
+      harnessSettings: { executable: '/synthetic/bin/copilot' },
+    }),
+  };
+
+  test('registers one ACP adapter per exact model with the model in one argv value', () => {
+    const result = buildHubConfig(
+      [copilot],
+      OXAP_HARNESSES,
+      { HOME: '/h', PATH: '/usr/bin', COPILOT_HOME: '/c' },
+      {},
+      '/synthetic/state',
+      ['claude-haiku-4.5', '--allow-all a/b', 'bad\nmodel']
+    );
+    const entry = {
+      type: 'acp',
+      executable: '/synthetic/bin/copilot',
+      environment: ['HOME', 'PATH', 'COPILOT_HOME'],
+      any_directory: true,
+    };
+    expect(result).toEqual({
+      value: {
+        adapters: {
+          'anthropic-copilot:claude-haiku-4.5': {
+            ...entry,
+            args: ['--acp', '--model=claude-haiku-4.5'],
+          },
+          'anthropic-copilot:--allow-all%20a%2Fb': {
+            ...entry,
+            args: ['--acp', '--model=--allow-all a/b'],
+          },
+        },
+        environment: { HOME: '/h', PATH: '/usr/bin', COPILOT_HOME: '/c' },
+      },
+    });
+  });
+
+  test('keeps model adapters out of the hub restart key', () => {
+    const base = {
+      adapters: { 'anthropic-codex': { type: 'codex' } },
+      environment: { HOME: '/h' },
+    };
+    const expanded = {
+      ...base,
+      adapters: { ...base.adapters, 'anthropic-copilot:gpt-5': { type: 'acp' } },
+    };
+    expect(hubRestartKey(expanded)).toEqual(base);
+  });
+
+  test('reads the exact ACP session id from a canonical link only', () => {
+    const row = OXAP_HARNESSES['oxap-copilot'];
+    expect(row.nativeId('acp://sessions/5f0c-1a')).toBe('5f0c-1a');
+    expect(row.nativeId('acp://sessions/a%2Fb%20c%25d%C3%A9')).toBe('a/b c%dé');
+    for (const link of [
+      'acp://sessions/',
+      'acp://sessions/a%2fb',
+      'acp://sessions/%61',
+      'acp://sessions/a/b',
+      'acp://sessions/%C3',
+      'deepseek://sessions/abc',
+    ])
+      expect(row.nativeId(link)).toBeUndefined();
+  });
+});
 
 const codex = (providerId: string, settings: Record<string, string> = {}) => ({
   providerId,
