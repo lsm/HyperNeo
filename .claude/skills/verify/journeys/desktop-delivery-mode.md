@@ -122,7 +122,11 @@ page link, the address field and Back by coordinates. Safari must stay
 behind TextEdit after each click, and each click must still take effect. While
 you use the Mac, and also after 5 seconds without input, a coordinate click on
 the 1Password toolbar button under TextEdit must leave Safari behind TextEdit
-and return the no-accessibility-press refusal.
+and return the no-accessibility-press refusal. Then move TextEdit off the
+button and leave the Mac for 5 seconds: the same click must go through in the
+foreground and open the 1Password menu. If it is refused instead, the
+`list_windows` fields differ from what the host reads, and every covered-point
+check refuses.
 
 ## Hints for tools the worker does not have
 
