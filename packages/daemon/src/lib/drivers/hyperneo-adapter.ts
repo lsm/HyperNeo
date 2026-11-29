@@ -561,6 +561,12 @@ export function requireOpenHyperneoSession(row: HyperneoSessionRow): Gate<Hypern
     : { value: row };
 }
 
+function requireRunningHyperneoTurn(row: HyperneoSessionRow): Gate<HyperneoSessionRow> {
+  return hyperneoWorkStatus(row.status, row.processing) === 'running'
+    ? { value: row }
+    : { reason: reject('not_open', `Session ${row.id} has no running turn to steer.`, true) };
+}
+
 export async function describeHyperneoWork(
   row: HyperneoSessionRow,
   deps: HyperneoAdapterDeps,
@@ -858,6 +864,19 @@ const runHyperneoSend = (superpipe({})('hyperneo-send-work') as PipelineAPI)
   deliveryMode?: MailboxDeliveryMode
 ) => Promise<Result<WorkDelivery>>;
 
+const runHyperneoSteer = (superpipe({})('hyperneo-steer-work') as PipelineAPI)
+  .input(['ref', 'message', 'context', 'deps'])
+  .pipe(requireHyperneoSession, ['ref', 'deps'], 'result:outcome')
+  .pipe(requireOpenHyperneoSession, 'outcome', 'result:outcome')
+  .pipe(requireRunningHyperneoTurn, 'outcome', 'result:outcome')
+  .pipe(deliverToHyperneo, ['outcome', 'message', 'context', 'deps'], 'outcome')
+  .endAsync('outcome') as (
+  ref: WorkRef,
+  message: string,
+  context: WorkCallContext,
+  deps: HyperneoAdapterDeps
+) => Promise<Result<WorkDelivery>>;
+
 const runHyperneoWithdraw = (superpipe({})('hyperneo-withdraw-work') as PipelineAPI)
   .input(['ref', 'queuedSubmissionId', 'context', 'deps'])
   .pipe(requireHyperneoSession, ['ref', 'deps'], 'result:outcome')
@@ -905,6 +924,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
       'find',
       'start',
       'send',
+      'steer',
       'turns',
       'queue',
       'status',
@@ -915,6 +935,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
       ...(deps.sessions.archive ? ['archive' as const] : []),
       ...(deps.sessions.unarchive ? ['unarchive' as const] : []),
     ],
+    steerBehavior: 'best_effort',
     find: async (query) =>
       runHyperneoFind(
         query,
@@ -941,6 +962,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
       value: { turns: await deps.readTurnFacts(ref.id, cursor, limit) },
     }),
     send: (ref, message, context) => runHyperneoSend(ref, message, context, deps),
+    steer: (ref, message, context) => runHyperneoSteer(ref, message, context, deps),
     queue: (ref, message, context) => runHyperneoSend(ref, message, context, deps, 'defer'),
     withdraw: deps.sessions.withdraw
       ? (ref, id, context) => runHyperneoWithdraw(ref, id, context, deps)
