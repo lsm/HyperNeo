@@ -318,6 +318,7 @@ describe('NeoGoals goal page', () => {
         input: { ownerSessionId: 'root', goalId: 'users', status: 'paused' },
       })
     );
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Goal actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }));
     await waitFor(() =>

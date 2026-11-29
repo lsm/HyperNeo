@@ -314,10 +314,13 @@ export class GoalRoundRows {
     );
   }
 
-  openQuestions(goalId: string): GoalQuestion[] {
+  questionsSince(goalId: string, since: number): GoalQuestion[] {
     return this.db
-      .prepare(`${QUESTION} WHERE goal_id = ? AND answered_at IS NULL ORDER BY asked_at, id`)
-      .all(goalId) as GoalQuestion[];
+      .prepare(
+        `${QUESTION} WHERE goal_id = ? AND (answered_at IS NULL OR asked_at >= ?)
+         ORDER BY asked_at, id`
+      )
+      .all(goalId, since) as GoalQuestion[];
   }
 
   answer(question: GoalQuestion, answer: string, by: string, now: number): boolean {
@@ -379,7 +382,7 @@ export const goalRoundReads = defineRepositoryOp('goal_rounds.read', 'read', Goa
   'promptFailed',
   'placeFacts',
   'question',
-  'openQuestions',
+  'questionsSince',
 ]);
 export const goalRoundWrites = defineRepositoryOp('goal_rounds.write', 'write', GoalRoundRows, [
   'act',

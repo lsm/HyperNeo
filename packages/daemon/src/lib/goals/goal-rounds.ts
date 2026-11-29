@@ -150,7 +150,12 @@ export function createGoalRoundOperations({
       'recent'
     )
     .pipe((goal: SessionGoal) => steps.listForGoal(goal.id), 'outcome', 'steps')
-    .pipe((goal: SessionGoal) => rounds.openQuestions(goal.id), 'outcome', 'questions')
+    .pipe(
+      (goal: SessionGoal, recent: GoalRound[]) =>
+        rounds.questionsSince(goal.id, recent.at(-1)?.startedAt ?? Number.MAX_SAFE_INTEGER),
+      ['outcome', 'recent'],
+      'questions'
+    )
     .pipe(
       (
         place: Awaited<ReturnType<GoalRoundRepository['placeFacts']>>,
@@ -186,7 +191,7 @@ export function createGoalRoundOperations({
     defineOperation({
       name: 'goal.state.get',
       description:
-        'Read where a goal is (human, thinking, think or wait), the questions it waits on, its last ten rounds newest first, and its steps.',
+        'Read where a goal is (human, thinking, think or wait), its open questions and the ones answered during its last ten rounds, those rounds newest first, and its steps.',
       policy: GOAL_READ_POLICY,
       inputSchema: State,
       resultSchema: z.discriminatedUnion('accepted', [
