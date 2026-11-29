@@ -39,7 +39,7 @@ function setup() {
   );
   const ops = [
     ...createGoalRoundOperations({ goals, rounds, steps }),
-    createGoalAnswerOperation({ rounds }),
+    createGoalAnswerOperation({ rounds, goals }),
   ];
   const call = (name: string, input: Record<string, unknown>, caller = human) => {
     const op = ops.find((item) => item.name === name)!;
@@ -130,6 +130,24 @@ describe('goal.answer', () => {
       expect(db.prepare("SELECT answer FROM goal_questions WHERE id = 'q1'").get()).toEqual({
         answer: 'Berlin',
       });
+    } finally {
+      db.close();
+    }
+  });
+  test('a completed or stopped goal refuses answers to its questions', async () => {
+    const { db, goal, call, ask } = setup();
+    try {
+      ask('q1', 'Which city?');
+      db.prepare("UPDATE neo_goals SET status = 'archived' WHERE id = ?").run(goal.id);
+      expect(
+        await call('goal.answer', { goalId: goal.id, questionId: 'q1', answer: 'Berlin' })
+      ).toEqual({ accepted: false, reason: expect.stringMatching(/^goal_finished/) });
+      expect(db.prepare("SELECT answered_at FROM goal_questions WHERE id = 'q1'").get()).toEqual({
+        answered_at: null,
+      });
+      expect(
+        db.prepare("SELECT COUNT(*) AS n FROM goal_events WHERE kind = 'answer'").get()
+      ).toEqual({ n: 0 });
     } finally {
       db.close();
     }

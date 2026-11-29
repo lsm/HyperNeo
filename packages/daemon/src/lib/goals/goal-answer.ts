@@ -1,9 +1,11 @@
+import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type {
   GoalQuestion,
   GoalRoundRepository,
 } from '../../storage/repositories/goal-round-repository.ts';
+import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { GOAL_WRITE_POLICY, goalActor } from './goal-contract.ts';
 
@@ -14,21 +16,35 @@ type Input = z.infer<typeof Input>;
 
 const ANSWERED = 'already_answered: this question was answered already.';
 
-export function admitAnswer(question: GoalQuestion | null, goalId: string): string | null {
-  if (!question || question.goalId !== goalId) return 'not_found: no such question on this goal.';
+export function admitAnswer(
+  question: GoalQuestion | null,
+  goal: SessionGoal | null,
+  goalId: string
+): string | null {
+  if (!question || !goal || question.goalId !== goalId)
+    return 'not_found: no such question on this goal.';
+  if (goal.status === 'completed' || goal.status === 'archived')
+    return 'goal_finished: this goal is completed or stopped; resume it to answer.';
   return question.answeredAt === null ? null : ANSWERED;
 }
 
-export function createGoalAnswerOperation({ rounds }: { readonly rounds: GoalRoundRepository }) {
+export function createGoalAnswerOperation({
+  rounds,
+  goals,
+}: {
+  readonly rounds: GoalRoundRepository;
+  readonly goals: Pick<SessionGoalRepository, 'get'>;
+}) {
   const answer = (superpipe({})('goal.answer') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe((input: Input) => rounds.question(input.questionId), 'input', 'question')
+    .pipe((input: Input) => goals.get(input.goalId), 'input', 'goal')
     .pipe(
-      (question: GoalQuestion | null, input: Input) => {
-        const reason = admitAnswer(question, input.goalId);
+      (question: GoalQuestion | null, goal: SessionGoal | null, input: Input) => {
+        const reason = admitAnswer(question, goal, input.goalId);
         return reason ? { reason: { accepted: false, reason } } : { value: question! };
       },
-      ['question', 'input'],
+      ['question', 'goal', 'input'],
       'result:outcome'
     )
     .pipe(

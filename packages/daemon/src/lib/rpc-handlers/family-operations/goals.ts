@@ -205,7 +205,7 @@ export function registerSessionGoalOperations(
   }).concat(
     createGoalStepOperations({ goals, rounds, steps }),
     createGoalRoundOperations({ goals, rounds, steps }),
-    createGoalAnswerOperation({ rounds }),
+    createGoalAnswerOperation({ rounds, goals }),
     createGoalRoundActions({
       goals,
       rounds,

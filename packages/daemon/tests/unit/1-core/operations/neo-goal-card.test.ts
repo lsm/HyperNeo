@@ -40,7 +40,7 @@ function setup(
       createdAt: 1,
     });
   }
-  const registry = createOperationRegistry([createGoalAnswerOperation({ rounds })]);
+  const registry = createOperationRegistry([createGoalAnswerOperation({ rounds, goals })]);
   const deps = { store, rounds, goals, neoSession };
   const needsHuman = async () => {
     for (const job of jobs.dequeue(GOAL_NEEDS_HUMAN, 100)) await runNeoGoalNeedsHuman(job, deps);
