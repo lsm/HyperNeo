@@ -135,6 +135,30 @@ describe('useNeo root conversation', () => {
     for (const [, call] of request.mock.calls) expect(call.input).toEqual({});
     expect(screen.queryByRole('alert')).toBeNull();
   });
+  it('reads one snapshot for a burst of changes, then one more for the latest state', async () => {
+    let version = 'opened';
+    const pending: (() => void)[] = [];
+    request.mockImplementation(async (_method: string, { name }: { name: string }) => {
+      const reply = { ok: true, sessionId: 'root', projects: [{ id: version, title: 'P' }] };
+      if (name !== 'neo.snapshot') return reply;
+      await new Promise<void>((resolve) => pending.push(resolve));
+      return { ...reply, projects: [{ id: version, title: 'P' }] };
+    });
+    render(<ViewProbe />);
+    await waitFor(() => expect(screen.getByText('Overview projects: opened')).toBeTruthy());
+    const snapshots = () =>
+      request.mock.calls.filter(([, call]) => call.name === 'neo.snapshot').length;
+    for (let event = 0; event < 10; event++) {
+      version = `v${event}`;
+      act(() => neoEvents.changed?.());
+    }
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await act(async () => pending.shift()?.());
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await act(async () => pending.shift()?.());
+    await waitFor(() => expect(screen.getByText('Overview projects: v9')).toBeTruthy());
+    expect(snapshots()).toBe(2);
+  });
   it('shows the opened snapshot while the conversation is still loading', async () => {
     let release = () => {};
     selectGate.wait = new Promise<void>((resolve) => {
