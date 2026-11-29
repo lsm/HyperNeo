@@ -78,7 +78,11 @@ describe('migration 550: legacy goals run in rounds', () => {
         model: 'claude-opus-5-5',
         thinkingLevel: 'think16k',
       });
-      const goal = goals.create('neo:root', { title: 'Ten paying users', summary: 'Three pay.' }, 1);
+      const goal = goals.create(
+        'neo:root',
+        { title: 'Ten paying users', summary: 'Three pay.' },
+        1
+      );
       goals.update(goal, { worksNote: 'Demos convert; cold mail does not.' }, 2);
       goals.appendJournal(
         goal.id,
@@ -146,7 +150,7 @@ describe('migration 550: legacy goals run in rounds', () => {
       expect(JSON.parse(row(goal.id).planner!)).toEqual({
         provider: 'anthropic',
         model: 'claude-sonnet-5-5',
-        effort: 'off',
+        effort: 'default',
       });
       expect(questions(goal.id)).toEqual([
         {
