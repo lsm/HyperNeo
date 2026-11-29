@@ -70,6 +70,7 @@ type ChatRow = {
   type: string;
   is_error?: boolean;
   result?: string;
+  errors?: string[];
   message?: { content?: { type: string; text?: string }[] };
 };
 
@@ -140,11 +141,6 @@ try {
     config: { provider: 'anthropic-copilot', model, thinkingLevel: 'off' },
   });
   if (mode === 'unavailable') {
-    const errors: string[] = [];
-    app.internalEventBus.subscribe('session.errorObserved', ({ sessionId: id, details }) => {
-      const message = (details as { userMessage?: string } | undefined)?.userMessage;
-      if (id === sessionId && message) errors.push(message);
-    }, { subscriberName: 'oxap-copilot-unavailable-proof' });
     const rows = new Map<string, ChatRow>();
     hub.onEvent('liveQuery.delta', (event) => {
       const delta = event as LiveQueryDeltaEvent;
@@ -160,11 +156,13 @@ try {
     await hub.request('message.send', { sessionId, content: 'Reply with exactly: READY' });
     const expected = `Copilot cannot use model "${model}" on this account. Choose another model.`;
     const deadline = Date.now() + 90_000;
-    while (!errors.includes(expected) && Date.now() < deadline) await Bun.sleep(100);
+    const resultErrors = () => [...rows.values()].find((row) => row.type === 'result')?.errors ?? [];
+    while (!resultErrors().includes(expected) && Date.now() < deadline) await Bun.sleep(100);
+    const errors = resultErrors();
     const assistantText = [...rows.values()]
       .filter((row) => row.type === 'assistant')
       .flatMap((row) => (row.message?.content ?? []).map((block) => block.text ?? ''));
-    Object.assign(evidence, { errors, assistantText, rows: [...rows.values()].map(({ type, is_error, result }) => ({ type, is_error, result })) });
+    Object.assign(evidence, { errors, assistantText, rows: [...rows.values()].map(({ type, is_error, result, errors: shown }) => ({ type, is_error, result, errors: shown })) });
     assert(errors.includes(expected), `The turn did not fail with "${expected}"`);
     assert(!assistantText.some((text) => text.includes('Execution failed')), 'The CLI error must not show as an answer');
     evidence.pass = true;
