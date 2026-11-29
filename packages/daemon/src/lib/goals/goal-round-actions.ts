@@ -75,10 +75,12 @@ export function planRoundAction(
 
 export function createGoalRoundActions({
   rounds,
+  changed,
 }: {
   readonly goals: SessionGoalRepository;
   readonly rounds: GoalRoundRepository;
   readonly steps: GoalStepRepository;
+  readonly changed: (goalId: string, outcome: GoalRoundAction) => Promise<void>;
 }) {
   const act = (pipeline: PipelineAPI, action: GoalRoundAction) =>
     pipeline
@@ -103,13 +105,13 @@ export function createGoalRoundActions({
         'plan'
       )
       .pipe(
-        async (plan: GoalRoundActWrite) => {
+        async (plan: GoalRoundActWrite, facts: GoalRoundActFacts) => {
           const reason = await rounds.act(plan);
-          return reason
-            ? { accepted: false as const, reason }
-            : { accepted: true as const, roundId: plan.roundId, outcome: action };
+          if (reason) return { accepted: false as const, reason };
+          await changed(facts.goal!.id, action);
+          return { accepted: true as const, roundId: plan.roundId, outcome: action };
         },
-        'plan',
+        ['plan', 'facts'],
         'outcome'
       )
       .endAsync('outcome');

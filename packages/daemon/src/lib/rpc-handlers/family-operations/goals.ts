@@ -110,6 +110,15 @@ export function registerSessionGoalOperations(
   }).concat(
     createGoalStepOperations({ goals, rounds, steps }),
     createGoalRoundOperations({ goals, rounds, steps }),
-    createGoalRoundActions({ goals, rounds, steps })
+    createGoalRoundActions({
+      goals,
+      rounds,
+      steps,
+      changed: async (goalId, outcome) => {
+        context.deps.reactiveDb?.notifyChange('neo_goals');
+        const goal = outcome === 'complete' ? goals.get(goalId) : null;
+        if (goal) schedules.sync(goal);
+      },
+    })
   );
 }

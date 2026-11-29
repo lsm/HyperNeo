@@ -26,6 +26,6 @@ Then, over RPC:
   step's todo, and the step stores the todo id as its sink ref.
 - `goal.round.ask` writes one unanswered `goal_questions` row. The next brief
   shows the rewritten summary and the round's note, and `goal.round.complete`
-  closes the goal.
+  closes the goal and removes its work and review schedules.
 
 Inspect `goal-round-actions.json` for each reply, the rounds and the question.

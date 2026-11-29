@@ -36,6 +36,7 @@ try {
   assert(created.accepted, JSON.stringify(created));
   const goalId = created.goal.id;
   const db = app.db.getDatabase();
+  const schedulesAtStart = db.prepare('SELECT source_kind AS kind, status FROM session_schedules WHERE source_id = ?').all(goalId);
   const asks = new NeoAskTodoRepository(db);
   asks.openAsk({ id: 'goal-ask', projectId: null, sessionId, originMessageId: 'm-goal', title: 'Ten paying users', request: 'Ten paying users', createdAt: Date.now() });
   asks.askQuestion(proposalQuestionId('goal-ask'), 'goal-ask', { text: 'Start it?', kind: 'yesno', options: null, multiple: false, noLabel: null, yesLabel: null }, Date.now());
@@ -85,6 +86,11 @@ try {
   assert(done.accepted, JSON.stringify(done));
   const goal = await call('goal.session.get', { ownerSessionId: sessionId, goalId });
   assert.equal(goal.goal.status, 'completed');
+  const schedules = (kind: string) => db.prepare('SELECT source_kind AS kind, status FROM session_schedules WHERE source_id = ?').all(goalId).filter((row: any) => kind === '*' || row.kind === kind);
+  evidence.schedulesBefore = schedulesAtStart;
+  evidence.schedulesAfter = schedules('*');
+  assert(schedulesAtStart.length > 0, 'the goal had no schedule to stop');
+  assert.deepEqual(evidence.schedulesAfter, [], 'complete left the goal’s schedules running');
   evidence.replies = { idle, handed, again, stale, cap, asked, done, brief: read3.brief };
   evidence.rounds = db.prepare('SELECT number, outcome, note FROM goal_rounds WHERE goal_id = ? ORDER BY number').all(goalId);
   console.log(`PASS goal.round.* acted once per round and refused stale, over-cap and idle actions; the daemon's submit job held the step on the unanswered card and handed it to a todo after the human said yes; ask wrote a question and complete closed the goal. ${run}/evidence/goal-round-actions.json`);
