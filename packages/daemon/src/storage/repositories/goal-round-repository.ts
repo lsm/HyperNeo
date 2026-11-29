@@ -35,6 +35,10 @@ export class GoalRoundRepository {
     return this.gateway.call(goalRoundReads, 'startFacts', roundId);
   }
 
+  openLinked() {
+    return this.gateway.call(goalRoundReads, 'openLinked');
+  }
+
   openBySession(sessionId: string) {
     return this.gateway.call(goalRoundReads, 'openBySession', sessionId);
   }

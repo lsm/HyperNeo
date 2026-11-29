@@ -225,6 +225,14 @@ export class GoalRoundRows {
       .run(sessionId, roundId);
   }
 
+  openLinked(): { id: string; sessionId: string }[] {
+    return this.db
+      .prepare(
+        'SELECT id, session_id AS sessionId FROM goal_rounds WHERE ended_at IS NULL AND session_id IS NOT NULL'
+      )
+      .all() as { id: string; sessionId: string }[];
+  }
+
   openBySession(sessionId: string): string | null {
     const row = this.db
       .prepare('SELECT id FROM goal_rounds WHERE session_id = ? AND ended_at IS NULL')
@@ -284,6 +292,7 @@ export const goalRoundReads = defineRepositoryOp('goal_rounds.read', 'read', Goa
   'sink',
   'startFacts',
   'openBySession',
+  'openLinked',
 ]);
 export const goalRoundWrites = defineRepositoryOp('goal_rounds.write', 'write', GoalRoundRows, [
   'act',

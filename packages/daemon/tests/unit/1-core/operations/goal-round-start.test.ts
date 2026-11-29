@@ -8,6 +8,7 @@ import {
 } from '../../../../src/lib/goals/goal-round-admit.ts';
 import {
   endGoalRound,
+  endStrandedGoalRounds,
   runGoalRoundStart,
   settleDeadGoalRoundStart,
 } from '../../../../src/lib/goals/goal-round-start.ts';
@@ -200,6 +201,22 @@ describe('goal round end on idle', () => {
       const releaseSession = mock(async () => {});
       await endGoalRound('someone-else', { rounds, releaseSession });
       expect(releaseSession).not.toHaveBeenCalled();
+    } finally {
+      db.close();
+    }
+  });
+
+  test('after a restart, an open round whose session is not working is ended', async () => {
+    const { db, startJob, roundId, rounds, deps, round, questions } = await setup();
+    try {
+      await runGoalRoundStart(startJob, deps);
+      const releaseSession = mock(async () => {});
+      await endStrandedGoalRounds({ rounds, releaseSession, isProcessing: () => true });
+      expect(round().endedAt).toBeNull();
+      await endStrandedGoalRounds({ rounds, releaseSession, isProcessing: () => false });
+      expect(round()).toMatchObject({ endedAt: expect.any(Number), outcome: 'none' });
+      expect(releaseSession).toHaveBeenCalledWith(roundId);
+      expect(questions().map(({ text }) => text)).toEqual(['Round 1 ended without a decision.']);
     } finally {
       db.close();
     }

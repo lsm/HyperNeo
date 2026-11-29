@@ -20,6 +20,7 @@ import { runGoalPlace } from '../../goals/goal-place.ts';
 import { GOAL_PLACE, GOAL_ROUND_START } from '../../goals/goal-round-admit.ts';
 import {
   endGoalRound,
+  endStrandedGoalRounds,
   runGoalRoundStart,
   settleDeadGoalRoundStart,
 } from '../../goals/goal-round-start.ts';
@@ -105,6 +106,17 @@ export function registerSessionGoalOperations(
         await endGoalRound(sessionId, { rounds, releaseSession });
     },
     { subscriberName: 'goal-round-end' }
+  );
+  context.startupTasks?.push(
+    endStrandedGoalRounds({
+      rounds,
+      releaseSession,
+      isProcessing: (sessionId) =>
+        !['idle', 'interrupted'].includes(
+          context.deps.sessionManager.getCachedSession(sessionId)?.getProcessingState().status ??
+            'idle'
+        ),
+    })
   );
   const schedules = new SessionGoalSchedules(
     goals,

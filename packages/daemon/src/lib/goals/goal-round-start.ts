@@ -71,3 +71,12 @@ export async function endGoalRound(
   await deps.rounds.end(roundId, generateUUID(), null, Date.now());
   await deps.releaseSession(sessionId);
 }
+
+export async function endStrandedGoalRounds(deps: {
+  readonly rounds: GoalRoundRepository;
+  readonly releaseSession: (sessionId: string) => Promise<void>;
+  readonly isProcessing: (sessionId: string) => boolean;
+}) {
+  for (const { sessionId } of await deps.rounds.openLinked())
+    if (!deps.isProcessing(sessionId)) await endGoalRound(sessionId, deps);
+}
