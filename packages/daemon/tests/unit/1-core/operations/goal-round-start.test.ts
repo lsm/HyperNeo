@@ -8,7 +8,9 @@ import {
 } from '../../../../src/lib/goals/goal-round-admit.ts';
 import {
   endGoalRound,
+  endGoalRoundWhenIdle,
   endStrandedGoalRounds,
+  sessionIdle,
   runGoalRoundStart,
   settleDeadGoalRoundStart,
 } from '../../../../src/lib/goals/goal-round-start.ts';
@@ -134,6 +136,16 @@ describe('goal.round.start job', () => {
       await runGoalRoundStart(startJob, deps);
       await runGoalRoundStart(startJob, deps);
       expect(deps.createSession).toHaveBeenCalledTimes(1);
+      expect(deps.handoff).toHaveBeenCalledTimes(2);
+      const [first, second] = deps.handoff.mock.calls.map(([args]) => args) as {
+        messageUuid?: string;
+        once?: boolean;
+      }[];
+      expect(first).toMatchObject({
+        messageUuid: `goal-round:${startJob.payload.roundId}`,
+        once: true,
+      });
+      expect(second).toMatchObject({ messageUuid: first.messageUuid, once: true });
       expect(handoffs.size).toBe(1);
     } finally {
       db.close();
@@ -260,5 +272,36 @@ describe('goal round end on idle', () => {
     } finally {
       db.close();
     }
+  });
+
+  test('an idle publish ends the round only if the session is still idle after it settles', async () => {
+    const { db, startJob, roundId, rounds, deps, round } = await setup();
+    try {
+      await runGoalRoundStart(startJob, deps);
+      const releaseSession = mock(async () => {});
+      await endGoalRoundWhenIdle(roundId, {
+        rounds,
+        releaseSession,
+        isIdle: () => false,
+        settleMs: 0,
+      });
+      expect(round().endedAt).toBeNull();
+      await endGoalRoundWhenIdle(roundId, {
+        rounds,
+        releaseSession,
+        isIdle: () => true,
+        settleMs: 0,
+      });
+      expect(round().endedAt).toEqual(expect.any(Number));
+    } finally {
+      db.close();
+    }
+  });
+
+  test('only a persisted idle state counts as idle', () => {
+    expect(sessionIdle(undefined)).toBe(true);
+    expect(sessionIdle(JSON.stringify({ status: 'idle' }))).toBe(true);
+    for (const status of ['processing', 'rate_limit_cooldown', 'waiting_for_input', 'interrupted'])
+      expect(sessionIdle(JSON.stringify({ status }))).toBe(false);
   });
 });

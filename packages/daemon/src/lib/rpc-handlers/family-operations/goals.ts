@@ -19,8 +19,9 @@ import { goalParentProblem, startGoalSession } from '../../goals/goal-session-st
 import { runGoalPlace } from '../../goals/goal-place.ts';
 import { GOAL_PLACE, GOAL_ROUND_START } from '../../goals/goal-round-admit.ts';
 import {
-  endGoalRound,
+  endGoalRoundWhenIdle,
   endStrandedGoalRounds,
+  sessionIdle,
   runGoalRoundStart,
   settleDeadGoalRoundStart,
 } from '../../goals/goal-round-start.ts';
@@ -106,11 +107,18 @@ export function registerSessionGoalOperations(
         }).catch(() => {}),
     }
   );
+  const roundSessionIdle = (sessionId: string) =>
+    sessionIdle(context.deps.db.getSession(sessionId)?.processingState);
   context.deps.internalEventBus.subscribe(
     'session.updated',
     async ({ sessionId, processingState }) => {
       if (processingState?.status === 'idle')
-        await endGoalRound(sessionId, { rounds, releaseSession }).catch(() => {});
+        void endGoalRoundWhenIdle(sessionId, {
+          rounds,
+          releaseSession,
+          isIdle: roundSessionIdle,
+          settleMs: 2000,
+        }).catch(() => {});
     },
     { subscriberName: 'goal-round-end' }
   );
@@ -119,11 +127,7 @@ export function registerSessionGoalOperations(
       rounds,
       releaseSession,
       isProcessing: (sessionId) =>
-        !!context.deps.restartCutSessionIds?.includes(sessionId) ||
-        !['idle', 'interrupted'].includes(
-          context.deps.sessionManager.getCachedSession(sessionId)?.getProcessingState().status ??
-            'idle'
-        ),
+        !!context.deps.restartCutSessionIds?.includes(sessionId) || !roundSessionIdle(sessionId),
     })
   );
   const schedules = new SessionGoalSchedules(
