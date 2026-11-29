@@ -69,19 +69,17 @@ pub(super) fn target(arguments: &Value) -> Option<(u64, f64, f64)> {
     ))
 }
 
-/// The window and screenshot pixels a pointer action lands on, when it names them.
-pub(super) fn landing(tool: &str, arguments: &Value) -> Option<(u64, Vec<(f64, f64)>)> {
+/// The window, when named, and the screenshot pixels a coordinate pointer action lands on.
+pub(super) fn landing(tool: &str, arguments: &Value) -> Option<(Option<u64>, Vec<(f64, f64)>)> {
     let at = |x: &str, y: &str| Some((arguments[x].as_f64()?, arguments[y].as_f64()?));
-    match tool {
-        "drag" => Some((
-            arguments["window_id"].as_u64()?,
-            vec![at("from_x", "from_y")?, at("to_x", "to_y")?],
-        )),
-        "click" | "double_click" | "right_click" => {
-            target(arguments).map(|(window, x, y)| (window, vec![(x, y)]))
+    let pixels = match tool {
+        "drag" => vec![at("from_x", "from_y")?, at("to_x", "to_y")?],
+        "click" | "double_click" | "right_click" if arguments["element_token"].is_null() => {
+            vec![at("x", "y")?]
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    Some((arguments["window_id"].as_u64(), pixels))
 }
 
 fn point(frame: Frame, pixel: (f64, f64)) -> (f64, f64) {
@@ -421,7 +419,9 @@ mod tests {
         moved["structuredContent"]["windows"][1]["bounds"]["x"] = json!(40);
         assert!(!uncovered(&moved, 7, SCREEN, &at));
         let drag = json!({"window_id": 7, "from_x": 100, "from_y": 500, "to_x": 471, "to_y": 59});
-        let (window, pixels) = landing("drag", &drag).unwrap();
+        let (Some(window), pixels) = landing("drag", &drag).unwrap() else {
+            panic!("a drag names its window");
+        };
         assert!(!uncovered(
             &listing(400.0, json!(12)),
             window,
@@ -435,6 +435,17 @@ mod tests {
             &pixels
         ));
         assert_eq!(landing("scroll", &drag), None);
+        assert_eq!(
+            landing("click", &json!({"x": 471, "y": 59})),
+            Some((None, vec![(471.0, 59.0)]))
+        );
+        assert_eq!(
+            landing(
+                "click",
+                &json!({"x": 471, "y": 59, "element_token": "s1:1"})
+            ),
+            None
+        );
         let mut partial = listing(500.0, json!(12));
         partial["structuredContent"]["windows"][0]
             .as_object_mut()

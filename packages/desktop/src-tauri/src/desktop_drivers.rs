@@ -1119,7 +1119,9 @@ impl Drivers {
                         .as_ref()
                         .and_then(|arguments| aim::landing(tool, arguments))
                         .map(|(window, pixels)| {
-                            (window, active.frames.get(&window).copied(), pixels)
+                            let frame =
+                                window.and_then(|window| active.frames.get(&window).copied());
+                            (window, frame, pixels)
                         });
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
@@ -1136,7 +1138,7 @@ impl Drivers {
                                 available = self.take_foreground(&worker_id, deadline) => available,
                             }
                             && match point {
-                                Some((window, Some(frame), pixels)) => timeout_at(
+                                Some((Some(window), Some(frame), pixels)) => timeout_at(
                                     deadline.min(Instant::now() + limit),
                                     active.channel.call("list_windows", Some(json!({}))),
                                 )
@@ -1146,7 +1148,7 @@ impl Drivers {
                                 .is_some_and(|listing| {
                                     aim::uncovered(&listing, window, frame, &pixels)
                                 }),
-                                Some((_, None, _)) => false,
+                                Some(_) => false,
                                 None => true,
                             }
                             && !Call::stopped(&call)

@@ -1910,6 +1910,12 @@ open(sys.argv[2], 'w').write(reply.decode())
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                  if line.startswith('call double_click ')]
         self.assertEqual(modes, ['background'], modes)
+        self.dispatch('double_click', {'pid': pid, 'x': 400, 'y': 230, 'fixture_effect': 'refused',
+                                       'fixture_away': True}, workDir=str(self.work))
+        modes = [json.loads(line[len('call double_click '):])['delivery_mode']
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call double_click ')]
+        self.assertEqual(modes, ['background', 'background'], modes)
         print('no_screenshot_frame=no_foreground_retry')
 
     def test_a_stopped_turn_never_retries_in_the_foreground(self):
