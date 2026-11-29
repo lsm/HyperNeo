@@ -39,14 +39,18 @@ const adapter = () => {
   return { capabilities: agy.capabilities, turns };
 };
 
-function writeSteps(steps: [number, number, Uint8Array, Uint8Array][]) {
+function openStore() {
   const folder = join(home, '.gemini/antigravity-cli/conversations');
   mkdirSync(folder, { recursive: true });
-  const db = new Database(join(folder, `${id}.db`));
+  return new Database(join(folder, `${id}.db`));
+}
+
+function writeSteps(steps: [number, number, Uint8Array, Uint8Array][]) {
+  const db = openStore();
   db.exec(`CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, status integer,
     metadata blob, step_payload blob)`);
   const insert = db.prepare('INSERT INTO steps VALUES (?, ?, ?, ?, ?)');
-  for (const [index, step] of steps.entries()) insert.run(index, ...step);
+  for (const [index, step] of steps.entries()) insert.run(index * 3 + 5, ...step);
   db.close();
 }
 
@@ -61,7 +65,7 @@ describe('createAntigravityAdapter.turns', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it('lists finished turns from the saved steps and pages with the cursor', async () => {
+  it('lists finished turns from the saved steps and pages with the cursor across idx gaps', async () => {
     writeSteps([
       [101, 3, metadata(0), message()],
       [14, 3, metadata(1), user('Name a lighthouse.', 'input-1')],
@@ -112,6 +116,18 @@ describe('createAntigravityAdapter.turns', () => {
 
     expect(missing).toMatchObject({ ok: false, reason: 'not_found' });
     expect(traversal).toMatchObject({ ok: false, reason: 'not_found' });
+  });
+
+  it('rejects a store without a steps table and a step that does not decode', async () => {
+    const ref = { adapter: 'antigravity-cli', id };
+    openStore().close();
+    const empty = await adapter().turns(ref);
+    rmSync(join(home, '.gemini'), { recursive: true });
+    writeSteps([[14, 3, new Uint8Array([0x0b]), message()]]);
+    const malformed = await adapter().turns(ref);
+
+    expect(empty).toMatchObject({ ok: false, reason: 'not_found' });
+    expect(malformed).toMatchObject({ ok: false, reason: 'not_found' });
   });
 
   it('offers turns only when it can read saved steps', () => {

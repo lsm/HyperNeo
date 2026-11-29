@@ -35,7 +35,7 @@ const SessionPage = z.object({
 });
 type Session = z.infer<typeof SessionPage>['sessions'][number] & { folder?: string };
 type ReadOwnedFolders = (adapter: string) => Promise<readonly [id: string, folder: string][]>;
-type ReadSteps = (read: AntigravityStepsRead) => Promise<AntigravitySteps>;
+type ReadSteps = (read: AntigravityStepsRead) => Promise<AntigravitySteps | null>;
 const ConversationId = z.uuid();
 
 async function listSessions(
@@ -192,10 +192,14 @@ export function createAntigravityAdapter(
       const path = ConversationId.safeParse(ref.id).success
         ? join(homedir(), '.gemini', 'antigravity-cli', 'conversations', `${ref.id}.db`)
         : undefined;
-      if (!path || !existsSync(path))
+      const saved =
+        path && existsSync(path) ? await readSteps({ path, stepOffset: position.seq + 1 }) : null;
+      if (!saved)
         return reject('not_found', 'Antigravity CLI has no saved steps for that conversation.');
-      const { steps, idle } = await readSteps({ path, stepOffset: position.seq + 1 });
-      return { ok: true, value: { turns: finishedTurns(steps, position.seq, idle, limit) } };
+      return {
+        ok: true,
+        value: { turns: finishedTurns(saved.steps, position.seq, saved.idle, limit) },
+      };
     });
   return {
     ...control,

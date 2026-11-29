@@ -89,14 +89,32 @@ function step(row: Row): AntigravityStep {
   };
 }
 
-function readSteps(path: string, stepOffset: number, readonlyUri: boolean): AntigravitySteps {
+function decodeSteps(rows: Row[]) {
+  try {
+    return rows.map(step);
+  } catch {
+    return null;
+  }
+}
+
+function readSteps(
+  path: string,
+  stepOffset: number,
+  readonlyUri: boolean
+): AntigravitySteps | null {
   const db = new Database(path, { readonly: true, readonlyUri });
   try {
     db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=500');
+    const table = db
+      .prepare<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'steps'`
+      )
+      .get();
+    if (!table) return null;
     const rows = db
       .prepare<Row>(
         `SELECT step_type AS type, status, metadata, step_payload AS payload
-         FROM steps WHERE idx >= ? ORDER BY idx`
+         FROM steps ORDER BY idx LIMIT -1 OFFSET ?`
       )
       .all(stepOffset);
     const active = db
@@ -104,13 +122,17 @@ function readSteps(path: string, stepOffset: number, readonlyUri: boolean): Anti
         `SELECT count(*) AS count FROM steps WHERE status IN (${ACTIVE_STATUSES})`
       )
       .get();
-    return { steps: rows.map(step), idle: !active?.count };
+    const steps = decodeSteps(rows);
+    return steps && { steps, idle: !active?.count };
   } finally {
     db.close();
   }
 }
 
-export function readAntigravitySteps({ path, stepOffset }: AntigravityStepsRead): AntigravitySteps {
+export function readAntigravitySteps({
+  path,
+  stepOffset,
+}: AntigravityStepsRead): AntigravitySteps | null {
   try {
     return readSteps(path, stepOffset, false);
   } catch (error) {

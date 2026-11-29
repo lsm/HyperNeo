@@ -286,7 +286,7 @@ export class SDKStatusReader {
   }
 
   readAntigravitySteps(args: AntigravityStepsRead) {
-    return this.enqueue({ antigravitySteps: args }) as Promise<AntigravitySteps>;
+    return this.enqueue({ antigravitySteps: args }) as Promise<AntigravitySteps | null>;
   }
 
   readCodexSnapshot(
