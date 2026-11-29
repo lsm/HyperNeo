@@ -689,6 +689,56 @@ describe('NeoHumanQueue', () => {
     expect(view.getByText('Full ask File taxes')).toBeTruthy();
   });
 
+  it('keeps the pack status line on a pack wait and labels one without it', () => {
+    const own = [{ code: 'todo.pr.waitingCi', params: { pr: '#12' } }];
+    const todos = ['pr', 'quiet'].map((id) => ({
+      id,
+      title: `Step ${id}`,
+      state: 'doing',
+      statusCodes: own,
+    }));
+    const packs: Queue = {
+      items: [
+        {
+          askId: 'car',
+          todoId: 'pr',
+          title: 'Step pr',
+          owner: 'pack',
+          step: 'waiting',
+          waitingOn: 'pack',
+          reason: '#12 open, waiting on CI',
+        },
+        {
+          askId: 'car',
+          todoId: 'quiet',
+          title: 'Step quiet',
+          owner: 'pack',
+          step: 'waiting',
+          waitingOn: 'pack',
+        },
+      ],
+      counts: { car: { you: 0, working: 0, waiting: 2, held: 0 } },
+    };
+    const shown: NeoAskEntry[] = [];
+    const view = render(
+      <NeoHumanQueue
+        queue={packs}
+        entries={[{ ...entry('car', 'Service the car'), todos } as unknown as NeoAskEntry]}
+        onHold={vi.fn()}
+        onAnswer={vi.fn()}
+        renderAsk={(full) => {
+          shown.push(full);
+          return <p>Full ask</p>;
+        }}
+      />
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Waiting 2' }));
+    const codes = Object.fromEntries(
+      shown.at(-1)!.todos.map((todo) => [todo.id, todo.statusCodes?.map(({ code }) => code)])
+    );
+    expect(codes).toEqual({ pr: ['todo.pr.waitingCi'], quiet: ['queue.waitingOn.pack'] });
+  });
+
   it('leaves the full ask to the scene card a reference already shows', () => {
     const props = {
       queue,

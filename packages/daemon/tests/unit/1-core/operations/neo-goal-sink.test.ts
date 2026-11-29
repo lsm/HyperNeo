@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { GOAL_STEP_SUBMIT } from '../../../../src/lib/goals/goal-round-actions.ts';
 import { createGoalStepOperations } from '../../../../src/lib/goals/goal-steps.ts';
 import {
   createNeoTodoSink,
   NEO_GOAL_STEP_REPORT,
+  neoGoalSinks,
   runNeoGoalStepReport,
 } from '../../../../src/lib/neo/goal-sink.ts';
 import { proposalQuestionId } from '../../../../src/lib/neo/proposal.ts';
@@ -159,6 +161,75 @@ describe('Neo todo sink', () => {
       const held = await sink.submit(await step('s1'));
       expect(held).toEqual({ held: expect.stringContaining('ask_not_accepted') });
       expect(store.listTodos('ask')).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('the human’s answer on the ask’s card re-runs its held steps’ submits', async () => {
+    for (const answer of ['yes', 'no'] as const) {
+      const { db, store, step, jobs, steps } = setup();
+      try {
+        const card = store.askQuestion(
+          proposalQuestionId('ask'),
+          'ask',
+          {
+            text: 'Start it?',
+            kind: 'yesno',
+            options: null,
+            multiple: false,
+            noLabel: null,
+            yesLabel: null,
+          },
+          2
+        );
+        const { goalId } = await step('held');
+        await step('taken');
+        await step('unsubmitted');
+        db.prepare("UPDATE goal_steps SET sink_ref = 'todo-9' WHERE id = 'taken'").run();
+        db.prepare(
+          "UPDATE goal_steps SET note = 'ask_not_accepted: waiting.' WHERE id = 'held'"
+        ).run();
+        expect(store.linkAskGoal('ask', goalId, 3)).toBe(true);
+        expect(await steps.get('held')).toMatchObject({ status: 'open', sinkRef: null });
+        store.answerQuestion(card, answer, 'button', 4);
+        expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
+          { stepId: 'held' },
+        ]);
+      } finally {
+        db.close();
+      }
+    }
+  });
+
+  test('dropping the ask re-runs its held steps’ submits', async () => {
+    const { db, store, step, jobs } = setup();
+    try {
+      const { goalId } = await step('held');
+      db.prepare(
+        "UPDATE goal_steps SET note = 'ask_not_accepted: waiting.' WHERE id = 'held'"
+      ).run();
+      expect(store.linkAskGoal('ask', goalId, 3)).toBe(true);
+      store.settleAsk(store.getAsk('ask')!, 'dropped', 'The human dropped it.', 4);
+      expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
+        { stepId: 'held' },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a goal with no ask refuses its steps and says the ask is missing', async () => {
+    const { db, step, invoke, store } = setup();
+    try {
+      const submit = await step('s1');
+      const sink = await neoGoalSinks(() => [], {
+        invoke,
+        todos: async (askId) => store.listTodos(askId),
+      })('neo.todo', { target }, submit.goalId);
+      expect(await sink!.submit(submit)).toEqual({
+        reason: expect.stringContaining('no_open_ask:'),
+      });
     } finally {
       db.close();
     }

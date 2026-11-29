@@ -3,6 +3,14 @@ import { GoalStepRepository } from '../../../storage/repositories/goal-step-repo
 import { McpAuditLogRepository } from '../../../storage/repositories/mcp-audit-log-repository.ts';
 import { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { SessionGoalRepository } from '../../../storage/repositories/session-goal-repository.ts';
+import {
+  createGoalRoundActions,
+  GOAL_STEP_SUBMIT,
+  runGoalStepSubmit,
+  settleDeadGoalStepSubmit,
+} from '../../goals/goal-round-actions.ts';
+import { neoGoalSinks } from '../../neo/goal-sink.ts';
+import { invokeOperation } from '../../operations/invoke.ts';
 import { createGoalRoundOperations } from '../../goals/goal-rounds.ts';
 import { createGoalStepOperations } from '../../goals/goal-steps.ts';
 import { createSessionGoalOperations } from '../../goals/session-goal-operations.ts';
@@ -19,6 +27,26 @@ export function registerSessionGoalOperations(
   const goals = new SessionGoalRepository(db, context.deps.reactiveDb);
   const rounds = new GoalRoundRepository(db);
   const steps = new GoalStepRepository(db);
+  const asks = new NeoAskTodoRepository(db);
+  context.deps.jobProcessor.register(
+    GOAL_STEP_SUBMIT,
+    (job) =>
+      runGoalStepSubmit(job, {
+        steps,
+        rounds,
+        sinks: neoGoalSinks((goalId) => asks.listGoalAsks(goalId), {
+          invoke: (name, input, caller) =>
+            invokeOperation(
+              context.deps.sessionManager.getOperationRegistry(),
+              name,
+              input,
+              caller
+            ),
+          todos: async (askId) => asks.listTodos(askId),
+        }),
+      }),
+    { onDead: (job) => void settleDeadGoalStepSubmit(job, steps).catch(() => {}) }
+  );
   const parentProblem = (sessionId: string) =>
     goalParentProblem(sessionId, {
       getSession: (id) => context.deps.db.getSession(id),
@@ -38,7 +66,7 @@ export function registerSessionGoalOperations(
   };
   const schedules = new SessionGoalSchedules(
     goals,
-    new NeoAskTodoRepository(context.deps.db.getDatabase()),
+    asks,
     context.sessionScheduler,
     context.neoPacks,
     canReturn,
@@ -90,6 +118,16 @@ export function registerSessionGoalOperations(
       }),
   }).concat(
     createGoalStepOperations({ goals, rounds, steps }),
-    createGoalRoundOperations({ goals, rounds, steps })
+    createGoalRoundOperations({ goals, rounds, steps }),
+    createGoalRoundActions({
+      goals,
+      rounds,
+      steps,
+      changed: async (goalId, outcome) => {
+        context.deps.reactiveDb?.notifyChange('neo_goals');
+        const goal = outcome === 'complete' ? goals.get(goalId) : null;
+        if (goal) schedules.sync(goal);
+      },
+    })
   );
 }

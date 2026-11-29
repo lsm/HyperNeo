@@ -214,8 +214,10 @@ export function NeoHumanQueue({
           const item = own.find(
             (candidate) => 'todoId' in candidate && candidate.todoId === todo.id
           );
-          const waitingOn = item && 'todoId' in item ? item.waitingOn : undefined;
-          return waitingOn && waitingOn !== 'condition'
+          const queued = item && 'todoId' in item ? item : undefined;
+          const waitingOn = queued?.waitingOn;
+          const ownLine = waitingOn === 'condition' || (waitingOn === 'pack' && !!queued?.reason);
+          return waitingOn && !ownLine
             ? { ...todo, statusCodes: [{ code: `queue.waitingOn.${waitingOn}`, params: {} }] }
             : todo;
         }),

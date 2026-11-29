@@ -26,4 +26,8 @@ export class GoalStepRepository {
   saveStatus(...args: Parameters<GoalStepRows['saveStatus']>) {
     return this.gateway.call(goalStepWrites, 'saveStatus', ...args);
   }
+
+  applyReceipt(...args: Parameters<GoalStepRows['applyReceipt']>) {
+    return this.gateway.call(goalStepWrites, 'applyReceipt', ...args);
+  }
 }
