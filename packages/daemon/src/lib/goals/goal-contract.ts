@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import type { OperationCallerRole, OperationPolicy } from '../operations/registry.ts';
+import type {
+  OperationCaller,
+  OperationCallerRole,
+  OperationPolicy,
+} from '../operations/registry.ts';
 
 export type GoalAccess = 'read' | 'mutate' | 'owner';
 
@@ -23,6 +27,9 @@ export const GOAL_OWNER_POLICY = {
   safetyClass: 'mutate',
   roles: GOAL_ACCESS_ROLE_LISTS.owner,
 } as const satisfies OperationPolicy;
+
+export const goalActor = (caller: OperationCaller) =>
+  caller.sessionId ?? caller.principal ?? caller.source;
 
 export const GoalStatusSchema = z.enum(['active', 'paused', 'completed', 'archived']);
 export const GoalTypeSchema = z.enum(['one_shot', 'measurable', 'recurring']);

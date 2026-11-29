@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createGoalStepOperations } from '../../../../src/lib/goals/goal-steps.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
 import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -24,7 +25,7 @@ function setup() {
     },
     1
   );
-  const ops = createGoalStepOperations({ goals, steps });
+  const ops = createGoalStepOperations({ goals, rounds: new GoalRoundRepository(db), steps });
   const call = (name: string, input: unknown) => {
     const op = ops.find((item) => item.name === name)!;
     return op.execute(op.inputSchema.parse(input), sink) as Promise<Record<string, any>>;

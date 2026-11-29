@@ -1,5 +1,6 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { appendGoalEvent } from './goal-round-worker.ts';
 
 export type GoalStepOutcome = 'done' | 'failed' | 'dropped';
 
@@ -69,7 +70,7 @@ export class GoalStepRows {
     ).map(toStep);
   }
 
-  saveStatus(id: string, status: GoalStepStatus): GoalStep | null {
+  saveStatus(id: string, status: GoalStepStatus, by: string): GoalStep | null {
     const result = this.db
       .prepare(
         `UPDATE goal_steps SET status = ?, working = ?, note = ?, outcome = ?, handoff = ?,
@@ -86,7 +87,17 @@ export class GoalStepRows {
         id,
         status.reportRevision
       );
-    return result.changes ? this.get(id) : null;
+    if (!result.changes) return null;
+    const step = this.get(id)!;
+    if (step.outcome)
+      appendGoalEvent(this.db, {
+        goalId: step.goalId,
+        at: step.settledAt!,
+        kind: 'settle',
+        by,
+        detail: { stepId: id, outcome: step.outcome, handoff: step.handoff },
+      });
+    return step;
   }
 }
 

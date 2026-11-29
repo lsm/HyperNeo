@@ -6,9 +6,14 @@ import type {
   GoalStepRepository,
   GoalStepStatus,
 } from '../../storage/repositories/goal-step-repository.ts';
+import type {
+  GoalEvent,
+  GoalRoundRepository,
+} from '../../storage/repositories/goal-round-repository.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { GOAL_READ_POLICY, GOAL_WRITE_POLICY } from './goal-contract.ts';
+import { GOAL_READ_POLICY, GOAL_WRITE_POLICY, goalActor } from './goal-contract.ts';
+import { eventLines, goalAimLines } from './goal-rounds.ts';
 
 export interface GoalStepSubmit {
   stepId: string;
@@ -97,31 +102,21 @@ export function admitReport(
   };
 }
 
-export function buildBrief(goal: SessionGoal, step: GoalStep, steps: readonly GoalStep[]): string {
-  const settled = steps
-    .filter(
-      (other) =>
-        other.id !== step.id &&
-        other.status === 'settled' &&
-        (other.settledAt ?? 0) > step.createdAt
-    )
-    .sort((a, b) => (a.settledAt ?? 0) - (b.settledAt ?? 0));
-  const metrics = Object.entries(goal.metrics);
+export function buildBrief(
+  goal: SessionGoal,
+  step: GoalStep,
+  steps: readonly GoalStep[],
+  events: readonly GoalEvent[]
+): string {
   return [
-    `Goal: ${goal.title}`,
-    ...(goal.description ? [goal.description] : []),
-    ...(goal.doneTest ? [`Done when: ${goal.doneTest}`] : []),
-    ...(metrics.length ? [`Metrics: ${JSON.stringify(Object.fromEntries(metrics))}`] : []),
-    `Summary: ${goal.summary || 'none yet'}`,
+    ...goalAimLines(goal),
     '',
     `Your step: ${step.title}`,
     step.instruction,
     `Done when: ${step.doneWhen}`,
     '',
-    'Settled since this step was planned:',
-    ...(settled.length
-      ? settled.map((other) => `- ${other.title} (${other.outcome}): ${other.handoff}`)
-      : ['- Nothing.']),
+    'Changed since this step was planned:',
+    ...eventLines(events, steps),
     '',
     'If this step no longer fits, settle it failed with why. End with a handoff.',
   ].join('\n');
@@ -129,13 +124,15 @@ export function buildBrief(goal: SessionGoal, step: GoalStep, steps: readonly Go
 
 export function createGoalStepOperations({
   goals,
+  rounds,
   steps,
 }: {
   readonly goals: SessionGoalRepository;
+  readonly rounds: GoalRoundRepository;
   readonly steps: GoalStepRepository;
 }) {
   const report = (superpipe({})('goal.step.report') as PipelineAPI)
-    .input(['input'])
+    .input(['input', 'caller'])
     .pipe((input: z.infer<typeof Report>) => steps.get(input.stepId), 'input', 'step')
     .pipe(requireStep, 'step', 'result:outcome')
     .pipe(
@@ -144,15 +141,15 @@ export function createGoalStepOperations({
       'result:outcome'
     )
     .pipe(
-      async (status: GoalStepStatus | null, step: GoalStep) => {
-        const saved = status ? await steps.saveStatus(step.id, status) : null;
+      async (status: GoalStepStatus | null, step: GoalStep, caller: OperationCaller) => {
+        const saved = status ? await steps.saveStatus(step.id, status, goalActor(caller)) : null;
         return {
           accepted: true as const,
           applied: saved !== null,
           step: saved ?? (await steps.get(step.id))!,
         };
       },
-      ['outcome', 'step'],
+      ['outcome', 'step', 'caller'],
       'outcome'
     )
     .endAsync('outcome');
@@ -170,11 +167,16 @@ export function createGoalStepOperations({
     )
     .pipe((goal: SessionGoal) => steps.listForGoal(goal.id), 'outcome', 'steps')
     .pipe(
-      (goal: SessionGoal, step: GoalStep, all: GoalStep[]) => ({
+      (goal: SessionGoal, step: GoalStep) => rounds.eventsAfter(goal.id, 0, step.createdAt),
+      ['outcome', 'step'],
+      'events'
+    )
+    .pipe(
+      (goal: SessionGoal, step: GoalStep, all: GoalStep[], events: GoalEvent[]) => ({
         accepted: true as const,
-        brief: buildBrief(goal, step, all),
+        brief: buildBrief(goal, step, all, events),
       }),
-      ['outcome', 'step', 'steps'],
+      ['outcome', 'step', 'steps', 'events'],
       'outcome'
     )
     .endAsync('outcome');
@@ -196,7 +198,7 @@ export function createGoalStepOperations({
     defineOperation({
       name: 'goal.step.brief',
       description:
-        'Read a goal step’s brief before working on it: the goal’s aim and summary, the step and its done-when, and the steps settled since it was planned, with their handoffs.',
+        'Read a goal step’s brief before working on it: the goal’s aim and summary, the step and its done-when, and every goal event since it was planned: edits, and steps settled with their handoffs.',
       policy: GOAL_READ_POLICY,
       inputSchema: Brief,
       resultSchema: z.discriminatedUnion('accepted', [
