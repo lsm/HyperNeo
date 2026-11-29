@@ -148,6 +148,7 @@ export interface RPCHandlerDependencies {
   gitHubService?: GitHubService;
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
+  restartCutSessionIds?: readonly string[];
   purgeClaudeFeed?: (sessionIds: string[]) => Promise<void>;
   reactiveDb: ReactiveDatabase;
   liveQueries: LiveQueryEngine;

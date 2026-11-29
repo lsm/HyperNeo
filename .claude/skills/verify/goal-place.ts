@@ -59,6 +59,7 @@ try {
 
   const roundSession = await app.sessionManager.createSession({ title: 'Goal round 1' });
   const stranger = await app.sessionManager.createSession({ title: 'Someone else' });
+  await until(() => starts().find((start) => start.roundId === first.id && start.status === 'completed'), 'the round start job');
   db.prepare('UPDATE goal_rounds SET session_id = ? WHERE id = ?').run(roundSession, first.id);
   const scope = app.sessionManager.resolveCallerScope(roundSession);
   const strangerScope = app.sessionManager.resolveCallerScope(stranger);

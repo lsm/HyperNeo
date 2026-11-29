@@ -1,7 +1,10 @@
 export const GOAL_STEP_SUBMIT = 'goal.step.submit';
 export const GOAL_PLACE = 'goal.place';
 export const GOAL_ROUND_START = 'goal.round.start';
+export const GOAL_NEEDS_HUMAN = 'goal.needs.human';
 export const MAX_OPEN_STEPS = 3;
+
+export const roundPromptUuid = (roundId: string) => `goal-round:${roundId}`;
 
 export type GoalRoundAction = 'step' | 'ask' | 'wait' | 'complete';
 
@@ -46,4 +49,13 @@ export function placeOf(facts: GoalPlaceFacts): GoalPlace | null {
   if (facts.unansweredQuestions > 0) return 'human';
   if (facts.running) return 'thinking';
   return facts.lastSeq > (facts.lastCursor ?? 0) || facts.openSteps === 0 ? 'think' : 'wait';
+}
+
+export function roundEndQuestion(
+  number: number,
+  outcome: string | null,
+  failure: string | null
+): string | null {
+  if (failure !== null) return `Round ${number} could not start: ${failure}`;
+  return outcome ? null : `Round ${number} ended without a decision.`;
 }

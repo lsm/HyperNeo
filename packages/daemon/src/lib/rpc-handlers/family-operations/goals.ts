@@ -17,7 +17,16 @@ import { createSessionGoalOperations } from '../../goals/session-goal-operations
 import { SessionGoalSchedules } from '../../goals/session-goal-schedules.ts';
 import { goalParentProblem, startGoalSession } from '../../goals/goal-session-start.ts';
 import { runGoalPlace } from '../../goals/goal-place.ts';
-import { GOAL_PLACE } from '../../goals/goal-round-admit.ts';
+import { GOAL_PLACE, GOAL_ROUND_START } from '../../goals/goal-round-admit.ts';
+import {
+  endGoalRoundOnFailedPrompt,
+  endGoalRoundWhenIdle,
+  endStrandedGoalRounds,
+  sessionIdle,
+  runGoalRoundStart,
+  settleDeadGoalRoundStart,
+} from '../../goals/goal-round-start.ts';
+import { handoffPromptToMailbox } from '../../mailbox/handoff.ts';
 import type { OperationDefinition } from '../../operations/registry.ts';
 import type { FamilyOperationContext } from './context.ts';
 
@@ -67,6 +76,71 @@ export function registerSessionGoalOperations(
   const releaseSession = async (sessionId: string) => {
     await context.deps.sessionManager.archiveSessionResources(sessionId, 'work_archive');
   };
+  context.deps.jobProcessor.register(
+    GOAL_ROUND_START,
+    (job) =>
+      runGoalRoundStart(job, {
+        rounds,
+        sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
+        workspacePath: (owner) =>
+          (owner && context.deps.db.getSession(owner)?.workspacePath) ||
+          context.deps.config.workspaceRoot,
+        createSession: (params) => context.deps.sessionManager.createSession(params),
+        brief: async (roundId) => {
+          const read = await invokeOperation(
+            context.deps.sessionManager.getOperationRegistry(),
+            'goal.round.brief',
+            { roundId },
+            { source: 'internal' }
+          );
+          const value = read.kind === 'completed' ? (read.value as { brief?: string }) : null;
+          if (!value?.brief) throw new Error(`goal.round.brief failed: ${JSON.stringify(read)}`);
+          return value.brief;
+        },
+        handoff: (args) => handoffPromptToMailbox({ ...args, jobQueue: context.deps.jobQueue }),
+      }),
+    {
+      onDead: (job) =>
+        void settleDeadGoalRoundStart(job, {
+          rounds,
+          releaseSession,
+          sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
+        }).catch(() => {}),
+    }
+  );
+  const roundSessionIdle = async (sessionId: string) =>
+    sessionIdle(context.deps.db.getSession(sessionId)?.processingState) &&
+    !(await rounds.deliveryPending(sessionId));
+  context.deps.internalEventBus.subscribe(
+    'session.updated',
+    async ({ sessionId, processingState }) => {
+      if (processingState?.status === 'idle')
+        void endGoalRoundWhenIdle(sessionId, {
+          rounds,
+          releaseSession,
+          isIdle: roundSessionIdle,
+          settleMs: 2000,
+        }).catch(() => {});
+    },
+    { subscriberName: 'goal-round-end' }
+  );
+  context.deps.internalEventBus.subscribe(
+    'messages.statusChanged',
+    async ({ sessionId, status }) => {
+      if (sessionId && status === 'failed')
+        void endGoalRoundOnFailedPrompt(sessionId, { rounds, releaseSession }).catch(() => {});
+    },
+    { subscriberName: 'goal-round-prompt-failed' }
+  );
+  context.startupTasks?.push(
+    endStrandedGoalRounds({
+      rounds,
+      releaseSession,
+      isProcessing: async (sessionId) =>
+        !!context.deps.restartCutSessionIds?.includes(sessionId) ||
+        !(await roundSessionIdle(sessionId)),
+    })
+  );
   const schedules = new SessionGoalSchedules(
     goals,
     asks,

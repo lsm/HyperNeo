@@ -1,0 +1,59 @@
+import { existsSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+
+const ROUND = 'You are one round of a long-running goal.';
+type Body = { stream?: boolean; messages?: { role?: string; content?: unknown }[]; tools?: { name: string }[] };
+
+function nextBlock(body: Body) {
+  const invoke = body.tools?.find((tool) => tool.name.endsWith('hyperneo-operations__invoke'));
+  const messages = body.messages ?? [];
+  const promptAt = messages.findLastIndex((message) => message.role === 'user' && JSON.stringify(message.content).includes(ROUND));
+  if (promptAt < 0) return { type: 'text', text: 'Noted.' };
+  const prompt = JSON.stringify(messages[promptAt].content);
+  if (prompt.includes('Goal: Undecided goal')) return { type: 'text', text: 'I am not sure what to do.' };
+  const called = messages.slice(promptAt).some((message) => message.role === 'assistant' && JSON.stringify(message.content).includes('goal.round.ask'));
+  if (called) return { type: 'text', text: 'Asked the human which city comes first.' };
+  if (!invoke)
+    return { type: 'tool_use', id: `toolu_${Date.now()}_search`, name: 'ToolSearch', input: { query: 'select:mcp__hyperneo-operations__invoke', max_results: 1 } };
+  const [, roundId] = /roundId ([0-9a-f-]{36})/.exec(prompt) ?? [];
+  const [, revision] = /Revision: (\d+)/.exec(prompt) ?? [];
+  return {
+    type: 'tool_use', id: `toolu_${Date.now()}_ask`, name: invoke.name,
+    input: { name: 'goal.round.ask', input: { roundId, revision: Number(revision), note: 'Need the first city.', summary: 'Three users pay; the city is open.', question: 'Which city do we sell in first?' } },
+  };
+}
+
+createServer(async (req, res) => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(Buffer.from(chunk));
+  res.setHeader('content-type', 'application/json');
+  if (req.url?.startsWith('/v1/models')) return res.end(JSON.stringify({ data: [], has_more: false }));
+  if (req.url?.startsWith('/v1/messages/count_tokens')) return res.end(JSON.stringify({ input_tokens: 100 }));
+  const body = JSON.parse(Buffer.concat(chunks).toString() || '{}') as Body;
+  const stall = `${process.env.HOME}/goal-round-stalled`;
+  if (JSON.stringify(body.messages ?? []).includes('Goal: Restarted goal') && !existsSync(stall)) {
+    writeFileSync(stall, new Date().toISOString());
+    return;
+  }
+  const block = nextBlock(body);
+  console.log(`${new Date().toISOString()} ${req.url} -> ${block.type} ${'input' in block ? JSON.stringify(block.input).slice(0, 80) : ''}`);
+  const message = {
+    id: `msg_${Date.now()}`, type: 'message', role: 'assistant', model: 'claude-sonnet-4-20250514', content: [block],
+    stop_reason: block.type === 'tool_use' ? 'tool_use' : 'end_turn', stop_sequence: null, usage: { input_tokens: 100, output_tokens: 30 },
+  };
+  if (!body.stream) return res.end(JSON.stringify(message));
+  res.setHeader('content-type', 'text/event-stream');
+  const event = (type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+  event('message_start', { type: 'message_start', message: { ...message, content: [], stop_reason: null } });
+  event('content_block_start', { type: 'content_block_start', index: 0, content_block: block.type === 'tool_use' ? { ...block, input: {} } : { type: 'text', text: '' } });
+  event('content_block_delta', {
+    type: 'content_block_delta', index: 0,
+    delta: 'input' in block ? { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } : { type: 'text_delta', text: (block as { text?: string }).text },
+  });
+  event('content_block_stop', { type: 'content_block_stop', index: 0 });
+  event('message_delta', { type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: { output_tokens: 30 } });
+  event('message_stop', { type: 'message_stop' });
+  res.end();
+}).listen(Number(process.env.VERIFY_MOCK_PORT ?? 8000), '127.0.0.1', () =>
+  console.log(`scripted goal-round model ready on 127.0.0.1:${process.env.VERIFY_MOCK_PORT ?? 8000}`)
+);
