@@ -171,8 +171,8 @@ Mockups (rendered from `goals-view/mockups.html` by
 The list reads `goal.session.list` with `includeClosed: true`, so
 Finished can be filled. Both levels also need one read per goal that
 returns its place, open questions, last ten rounds and steps:
-`goal.state.get`, a new operation that slice 3 of
-[goal-work.md](goal-work.md) adds (#12043). `goal.session.get` returns
+`goal.state.get`, a new operation that #12043 adds while building slice 3
+of [goal-work.md](goal-work.md); that doc does not name it. `goal.session.get` returns
 only the goal row and is not enough. Each open question there carries
 the id of its current Neo card; the row reads that card with
 `neo.ask.read` and `{ questionId }`, the read the Inbox already uses,
