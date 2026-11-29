@@ -75,8 +75,9 @@ Neo and the user still see and manage these schedules with the existing
 
 A desktop-control worker runs with the `desktop` tool profile. Its operations MCP
 registers only the desktop catalog tools and `report`, and the dispatcher admits
-only `DESKTOP_OPERATIONS` (`desktop.call`, `message.send`) for that profile. Two
-changes put self-wake on that surface:
+only `DESKTOP_OPERATIONS` (`desktop.call`, `message.send`) for that profile, and
+the query builder passes only `DESKTOP_WORKER_TOOLS` as the session's
+`allowedTools`. Three changes put self-wake on that surface:
 
 - Add `schedule.self.create`, `schedule.self.list` and `schedule.self.delete` to
   `DESKTOP_OPERATIONS`, so the dispatcher admits them for a desktop caller.
@@ -84,8 +85,13 @@ changes put self-wake on that surface:
   `schedule_self_list` and `schedule_self_delete` next to `report`, each invoking
   its operation with the tool's arguments as input, the way `report` invokes
   `message.send`.
+- Add those three tool names to `DESKTOP_WORKER_TOOLS` in the desktop worker
+  profile, so the session's `allowedTools` lets them run without a permission
+  prompt. The desktop long-horizon template reads the same list.
 
-The admission gates above still decide who may call them.
+These are the only gates on that surface. Its other desktop rules (no built-in
+tools, no skills or agents, tool search off) do not filter MCP tools. The
+admission gates above still decide who may call them.
 
 ## Worker guidance
 
@@ -105,7 +111,8 @@ forbids polling, in the same change as the operations:
 With an isolated daemon, a desktop-control worker that Neo started with
 `neo.todo.add` and `desktopApps` on a non-Anthropic model sees the three
 `schedule_self_*` tools and creates a 60 s `self_wake` schedule with
-`schedule_self_create`. A non-desktop worker does the same through the
+`schedule_self_create`, and the session records no permission request for that
+call. A non-desktop worker does the same through the
 operations MCP, and a plain session nobody started as a worker is refused. Each
 receives the note on consecutive due times with the
 same note, a due time while it is running is recorded as `skipped_busy`, a second
