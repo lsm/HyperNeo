@@ -13,11 +13,13 @@ delivery. This design lets a worker schedule its own wake-ups on that path.
 ## Source: `self_wake`
 
 Register a `self_wake` source in the `SessionScheduler` constructor, next to
-`reminder`. Its facts and message are the schedule's note. Its `dailyRunLimit`
-returns 1500, a backstop above the 1440 runs a one-minute cadence makes in 24 h.
-At exactly 1440, the run from 24 h ago can still sit inside the budget window,
-because its fire time is its due time plus delivery latency, so a healthy
-one-minute schedule would hit the limit about once a day. A source with a daily limit fires on every due time: the
+`reminder`. Its label, facts and message are the schedule's note, read with
+`repo.getBySource('self_wake', id)` as `reminder` does; the label is what the
+Schedules panel shows for the row. Its `dailyRunLimit` returns 1500, a backstop
+above the 1440 runs a one-minute cadence makes in 24 h. At exactly 1440, the run
+from 24 h ago can still sit inside the budget window, because its fire time is its
+due time plus delivery latency, so a healthy one-minute schedule would hit the
+limit about once a day. A source with a daily limit fires on every due time: the
 unchanged-content skip and its back-off only apply when there is no limit. A due
 time is still skipped while the session is busy or waiting on the human, so wakes
 never pile up. The source does not set `alwaysFire`.
@@ -43,8 +45,10 @@ schedule operation names:
 
 Rules, checked in the pipeline gates:
 
-- The caller must be a session: `neo`, `direct_task_worker`, `workflow_worker` or
-  `long_term_agent`, with a `sessionId`.
+- The caller must be a `direct_task_worker` session with a `sessionId`: the
+  Neo-routed workers that receive the guidance below. Neo already has
+  `schedule.session.*`. Other roles are left out until their own guidance covers
+  self-wake; long-horizon agents, for example, are told to use the SDK's cron tools.
 - There is no target input. The target is always the caller's session
   (`{ adapter: 'hyperneo', id: caller.sessionId }`) and `createdBySession` is the
   caller's session id.
