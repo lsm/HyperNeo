@@ -1078,12 +1078,12 @@ impl Drivers {
                                     .call("get_window_state", Some(aim::read(&click))),
                             )
                             .await;
-                            if let Some(token) = read
+                            if let Some(aim) = read
                                 .ok()
                                 .and_then(|read| read.ok())
-                                .and_then(|read| aim::nearest(&read, frame, (x, y)))
+                                .and_then(|read| aim::choose(&read, frame, (x, y)))
                             {
-                                arguments = Some(aim::aimed(&click, &token));
+                                arguments = Some(aim::aimed(&click, aim));
                             }
                         }
                     }

@@ -64,32 +64,52 @@ cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.tom
 Pass shows four `reads::tests` passing: the real read keeps every page row,
 the toolbar, Back, 1Password, the address field and the tabs.
 
-## Clicks beside a control
+## Clicks on or beside a control
 
-A coordinate `click` that lands within 24 points of a button, link, radio
-button, checkbox or popup button, but not on one, presses that control by
-element token. A click inside a text field, slider or control, a click beside
-a browser's own toolbar or tabs (elements without `in_web_content` in a web
-window), a click beside a window's close, minimize or zoom button, and a click
-after the window moved or resized since the worker's screenshot keep their
-coordinates. The host remembers each window's screenshot frame from the
-worker's reads, reads the window's controls in its own driver session
+The driver sends a coordinate `click` as pointer events, and those raise a
+background Safari window over the person's work. Accessibility presses do not.
+So the host sends a coordinate click without pointer events when it can:
+
+- On a button, radio button, checkbox, link or popup button, including
+  Safari's toolbar, tabs and extension buttons such as 1Password: pressed by
+  element token. The innermost control or field under the point decides, so
+  a search field's clear button is pressed, not the field.
+- Inside a text field, text area, combo box or search field, such as Safari's
+  address field: sent with `action:focus` at the same point, which sets
+  keyboard focus without a mouse event. A click that names its own `action`
+  or a right or middle button keeps its pointer events there.
+- Within 24 points of a page control, but not on a control or field: pressed
+  by element token. A click beside a browser's own toolbar or tabs (elements
+  without `in_web_content` in a web window) or beside a window's close,
+  minimize or zoom button keeps its coordinates.
+
+A click on a slider, a click far from any control, a click before any read
+and a click after the window moved or resized since the worker's screenshot
+keep their coordinates. The host remembers each window's screenshot frame from
+the worker's reads, reads the window's controls in its own driver session
 (`hyperneo-aim`, so the worker's tokens stay valid), and sends the click with
-that session's token. A click on a control, a click far from one and a click
-before any read keep their coordinates.
+that session's token.
 
 ```bash
 cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml aim
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_a_click_beside_a_control_presses_it \
+  WorkerDrivers.test_a_click_on_a_control_or_field_sends_no_pointer_events \
   WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click
 ```
 
-Pass prints `near_miss=pressed_by_token far_click=unchanged` and
+Pass prints `near_miss=pressed_by_token far_click=unchanged`,
+`on_control=pressed_by_token in_field=focused` and
 `stop_during_aim_read=no_click`, then `OK`. A stop or shutdown that arrives
 while the host reads the controls returns `turn_stopped` or
 `desktop_shutting_down`, and the click is never sent.
+
+Live check, on a Mac running a signed HyperNeo Desktop with a worker allowed
+to use Safari: put a TextEdit window over Safari and have the worker click a
+page link, the address field and the 1Password toolbar button by coordinates.
+Safari must stay behind TextEdit after each click, and each click must still
+take effect.
 
 ## Hints for tools the worker does not have
 
