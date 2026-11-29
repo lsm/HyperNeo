@@ -20,13 +20,14 @@ phases:
   `neo.question.answer` on the undecided goal's card stamps its goal question
   and starts round 2.
 - `goal-human-web.mjs`: a paired browser opens `/neo`, the Goals tab, at 1280
-  and 390 px. "Ten paying users" sits under "Needs you" with "Your answer:"
-  and its question, "Round 1 · just now", an "Open the card" button and no
-  answer box. Its page shows Now, Aim, Summary and History, and round 1
-  expands to "Need the first city.". "Open the card" switches to the inbox and
-  focuses the goal's Neo card. The browser answers "Berlin" with the card's own
-  "Reply in chat", the only answer path. The goal then sits under "In
-  progress", and its History lists round 2 and "Asked you: … → Berlin".
+  and 390 px. "Ten paying users" sits under "Needs you" with "Needs your
+  answer", its Neo question card inline (the Inbox's own card, with "Reply in
+  chat"), "Round 1" and no answer box or "Open the card" link. Its page shows
+  the same card under the status line, then Aim, Summary and History, and
+  round 1 expands to "Need the first city.". The card's "Reply in chat" on the
+  goal page quotes the question in the composer; the browser answers "Berlin",
+  the card's only answer path. The goal then sits under "In progress", and its
+  History lists round 2 and "Asked you: … → Berlin".
 - `goal-human.ts after-ui`: the goal question holds "Berlin", Neo's card is
   answered, round 2 starts, and its brief carries the human's answer.
 

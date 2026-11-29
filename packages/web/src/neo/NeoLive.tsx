@@ -1345,7 +1345,9 @@ export function NeoLive() {
             {showTab('goals') && (
               <NeoGoals
                 sessionId={neo.sessionId}
-                onOpenCard={(questionId) => openWork(`neo-ref-question-${questionId}`)}
+                disabled={!connected || !!neo.busyWork}
+                onAnswer={(questionId, answer) => neo.answerQuestion(questionId, answer)}
+                onReply={replyToQuestion}
                 onOpenTodo={(todoId) => openWork(`neo-ref-todo-${todoId}`)}
               />
             )}

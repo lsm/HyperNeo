@@ -1,3 +1,8 @@
+import type {
+  NeoAskEntry,
+  NeoQuestionAnswer,
+  NeoQuestionEntry,
+} from '@hyperneo/shared/types/neo-ask';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { useEffect, useState } from 'preact/hooks';
@@ -7,7 +12,8 @@ import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation, requireAccepted, type OperationRejection } from '../lib/operations.ts';
 import { locale, t } from '../lib/i18n/index.ts';
 import { NeoClampedText } from './NeoClampedText.tsx';
-import { neoCardClass, NeoMoreIcon, neoPlainClass, neoPrimaryClass } from './NeoCardParts.tsx';
+import { QuestionBox } from './NeoAskTodos.tsx';
+import { neoCardClass, NeoMoreIcon, neoPlainClass } from './NeoCardParts.tsx';
 import { neoNow, neoRelativeTime } from './neo-time.ts';
 import { NeoWorkEmpty } from './NeoWorkEmpty.tsx';
 
@@ -44,9 +50,14 @@ type GoalState = {
   rounds: GoalRound[];
   steps: GoalStep[];
 };
-type GoalRow = { goal: SessionGoal; state: GoalState };
+type GoalRow = { goal: SessionGoal; state: GoalState; cards: NeoQuestionEntry[] };
 type Group = 'needs' | 'progress' | 'paused' | 'finished';
 type Open = (id: string) => void;
+type Answer = {
+  disabled?: boolean;
+  onAnswer?: (questionId: string, answer: NeoQuestionAnswer) => Promise<void> | void;
+  onReply?: (question: NeoQuestionEntry) => void;
+};
 type Dot = 'deciding' | 'working' | 'idle';
 
 async function read<T>(name: OperationName, input: unknown): Promise<T> {
@@ -55,13 +66,24 @@ async function read<T>(name: OperationName, input: unknown): Promise<T> {
   );
 }
 
+async function readCard(question: GoalQuestion): Promise<NeoQuestionEntry | null> {
+  const id = question.cardId ?? question.id;
+  const result = await invokeOperation<{ ok: true; entry: NeoAskEntry } | { ok: false }>(
+    await connectionManager.getHub(),
+    'neo.ask.read',
+    { questionId: id }
+  );
+  if (!result.ok) return null;
+  return result.entry.questions.find((card) => card.id === id && card.state === 'open') ?? null;
+}
+
 const openQuestions = (state: GoalState) => state.questions.filter((q) => q.answeredAt === null);
 const openSteps = (state: GoalState) => state.steps.filter((step) => step.status === 'open');
 
 function groupOf({ goal, state }: GoalRow): Group {
   if (goal.status === 'completed' || goal.status === 'archived') return 'finished';
   if (goal.status === 'paused') return 'paused';
-  return state.place === 'human' ? 'needs' : 'progress';
+  return state.place === 'human' || openQuestions(state).length ? 'needs' : 'progress';
 }
 
 const lastRoundAt = ({ goal, state }: GoalRow) => state.rounds[0]?.startedAt ?? goal.updatedAt;
@@ -74,19 +96,13 @@ const order: Record<Group, (a: GoalRow, b: GoalRow) => number> = {
     (b.goal.completedAt ?? b.goal.updatedAt) - (a.goal.completedAt ?? a.goal.updatedAt),
 };
 
-function statusOf({ goal, state }: GoalRow): { text: string; label?: string; dot?: Dot } {
+function statusOf({ goal, state }: GoalRow): { text: string; label?: boolean; dot?: Dot } {
   if (goal.status === 'completed') return { text: t('goals.status.completed') };
   if (goal.status === 'archived') return { text: t('goals.status.stopped') };
   if (goal.status === 'paused') return { text: t('goals.status.paused') };
   if (!goal.planner) return { text: t('goals.status.legacy') };
-  const asked = openQuestions(state);
-  if (state.place === 'human' && asked[0])
-    return {
-      label: t('goals.status.yourAnswer'),
-      text:
-        asked[0].text +
-        (asked.length > 1 ? ` ${t('goals.status.more', { n: asked.length - 1 })}` : ''),
-    };
+  if (state.place === 'human' || openQuestions(state).length)
+    return { text: t('goals.status.needsAnswer'), label: true };
   const open = openSteps(state);
   if (state.place !== 'wait' || !open[0])
     return { text: t('goals.status.deciding'), dot: 'deciding' };
@@ -106,15 +122,21 @@ function when(at: number) {
   return neoRelativeTime(at, neoNow.value, locale.value)?.label ?? '';
 }
 
-function metaOf({ goal, state }: GoalRow): string {
+function metaOf(row: GoalRow, page = false): string {
+  const { goal, state } = row;
+  const needs = groupOf(row) === 'needs';
   const last = state.rounds[0];
   const round = last
-    ? `${t('goals.round', { n: last.number })} · ${when(last.startedAt)}`
+    ? needs
+      ? t('goals.round', { n: last.number })
+      : `${t('goals.round', { n: last.number })} · ${when(last.startedAt)}`
     : goal.status === 'active' && goal.planner
       ? t('goals.startingRound')
       : '';
   const progress = Object.keys(goal.metrics).length ? `${goal.progress}%` : '';
-  return [round, progress].filter(Boolean).join(' · ');
+  const more = openQuestions(state).length - 1;
+  const extra = needs && !page && more > 0 ? t('goals.status.more', { n: more }) : '';
+  return [round, progress, extra].filter(Boolean).join(' · ');
 }
 
 function GoalDot({ dot }: { dot?: Dot }) {
@@ -135,57 +157,58 @@ function StatusLine({ row }: { row: GoalRow }) {
   return (
     <p class="break-words text-xs text-fg">
       <GoalDot dot={status.dot} />
-      {status.label && <span class="font-semibold text-accent">{status.label} </span>}
-      {status.text}
+      {status.label ? <span class="font-semibold text-accent">{status.text}</span> : status.text}
     </p>
   );
 }
 
-function CardLink({ row, onOpenCard }: { row: GoalRow; onOpenCard?: Open }) {
-  const question = row.state.place === 'human' && openQuestions(row.state)[0];
-  if (!question || !onOpenCard || groupOf(row) !== 'needs') return null;
+function GoalCards({ cards, answer }: { cards: NeoQuestionEntry[]; answer: Answer }) {
+  if (!cards.length) return null;
   return (
-    <button
-      type="button"
-      class={`mt-2 ${neoPrimaryClass}`}
-      onClick={() => onOpenCard(question.cardId ?? question.id)}
-    >
-      {t('goals.openCard')}
-    </button>
+    <div data-goal-cards>
+      {cards.map((question) => (
+        <QuestionBox
+          key={question.id}
+          question={question}
+          anchored={false}
+          disabled={answer.disabled || !answer.onAnswer}
+          onAnswer={(value) => void answer.onAnswer?.(question.id, value)}
+          onReply={answer.onReply && (() => answer.onReply!(question))}
+        />
+      ))}
+    </div>
   );
 }
 
 function GoalListRow({
   row,
   onOpen,
-  onOpenCard,
+  answer,
 }: {
   row: GoalRow;
   onOpen: () => void;
-  onOpenCard?: Open;
+  answer: Answer;
 }) {
   const needs = groupOf(row) === 'needs';
   return (
     <article
       data-neo-goal={row.goal.id}
-      class={`${neoCardClass} ${needs ? 'border-warning/30 bg-warning/10' : ''} px-3.5 py-3`}
+      class={`${neoCardClass} ${needs ? 'border-warning/30 bg-warning/10' : ''} space-y-0.5 px-3.5 py-3`}
     >
       <button
         type="button"
         aria-label={t('goals.openGoal', { title: row.goal.title })}
-        class="block w-full space-y-0.5 text-left"
+        class="flex w-full items-start justify-between gap-2 text-left"
         onClick={onOpen}
       >
-        <span class="flex items-start justify-between gap-2">
-          <span class="break-words text-sm font-semibold text-fg">{row.goal.title}</span>
-          <span aria-hidden="true" class="text-fg-faint">
-            ›
-          </span>
+        <span class="break-words text-sm font-semibold text-fg">{row.goal.title}</span>
+        <span aria-hidden="true" class="text-fg-faint">
+          ›
         </span>
-        <StatusLine row={row} />
-        <span class="block text-xs text-fg-muted">{metaOf(row)}</span>
       </button>
-      <CardLink row={row} onOpenCard={onOpenCard} />
+      <StatusLine row={row} />
+      {needs && <GoalCards cards={row.cards.slice(0, 1)} answer={answer} />}
+      <p class="text-xs text-fg-muted">{metaOf(row)}</p>
     </article>
   );
 }
@@ -199,11 +222,11 @@ const groupLabels: Record<Exclude<Group, 'finished'>, Parameters<typeof t>[0]> =
 function GoalGroups({
   rows,
   onOpen,
-  onOpenCard,
+  answer,
 }: {
   rows: GoalRow[];
   onOpen: (id: string) => void;
-  onOpenCard?: Open;
+  answer: Answer;
 }) {
   const [finishedOpen, setFinishedOpen] = useState(false);
   const by = (group: Group) => rows.filter((row) => groupOf(row) === group).sort(order[group]);
@@ -224,7 +247,7 @@ function GoalGroups({
                 key={row.goal.id}
                 row={row}
                 onOpen={() => onOpen(row.goal.id)}
-                onOpenCard={onOpenCard}
+                answer={answer}
               />
             ))}
           </section>
@@ -246,7 +269,12 @@ function GoalGroups({
           </button>
           {finishedOpen &&
             finished.map((row) => (
-              <GoalListRow key={row.goal.id} row={row} onOpen={() => onOpen(row.goal.id)} />
+              <GoalListRow
+                key={row.goal.id}
+                row={row}
+                onOpen={() => onOpen(row.goal.id)}
+                answer={answer}
+              />
             ))}
         </section>
       )}
@@ -357,19 +385,19 @@ function GoalPage({
   row,
   onBack,
   onChanged,
-  onOpenCard,
+  answer,
   onOpenTodo,
 }: {
   row: GoalRow;
   onBack: () => void;
   onChanged: () => void;
-  onOpenCard?: Open;
+  answer: Answer;
   onOpenTodo?: Open;
 }) {
   const { goal, state } = row;
   const [error, setError] = useState('');
   const open = openSteps(state);
-  const asked = openQuestions(state);
+  const needs = groupOf(row) === 'needs';
   const setStatus = async (status: SessionGoal['status']) => {
     setError('');
     try {
@@ -415,42 +443,42 @@ function GoalPage({
           )}
         </div>
         <StatusLine row={row} />
-        <p class="text-xs text-fg-muted">{metaOf(row)}</p>
-        <CardLink row={row} onOpenCard={onOpenCard} />
+        {needs && <GoalCards cards={row.cards} answer={answer} />}
+        <p class="text-xs text-fg-muted">{metaOf(row, true)}</p>
         {error && (
           <p role="alert" class="text-xs text-danger">
             {error}
           </p>
         )}
       </div>
-      <section aria-label={t('goals.now')} class="space-y-2">
-        <h4 class={sectionHead}>{t('goals.now')}</h4>
-        {open.length ? (
-          open.map((step) => (
-            <div key={step.id} class={`${neoCardClass} px-3 py-2.5 text-xs`}>
-              <p class="font-semibold text-fg">
-                <GoalDot dot={step.working ? 'working' : 'idle'} />
-                {step.title}
-              </p>
-              {step.note && <p class="mt-0.5 break-words text-fg-muted">{step.note}</p>}
-              {step.sinkRef && onOpenTodo && (
-                <button
-                  type="button"
-                  aria-label={`${t('goals.openTodo')} — ${step.title}`}
-                  class="mt-1 text-accent hover:underline"
-                  onClick={() => onOpenTodo(step.sinkRef!)}
-                >
-                  {t('goals.openTodo')} ›
-                </button>
-              )}
-            </div>
-          ))
-        ) : (
-          <p class="text-xs text-fg-soft">
-            {state.place === 'human' && asked[0] ? asked[0].text : t('goals.status.deciding')}
-          </p>
-        )}
-      </section>
+      {!(needs && !open.length) && (
+        <section aria-label={t('goals.now')} class="space-y-2">
+          <h4 class={sectionHead}>{t('goals.now')}</h4>
+          {open.length ? (
+            open.map((step) => (
+              <div key={step.id} class={`${neoCardClass} px-3 py-2.5 text-xs`}>
+                <p class="font-semibold text-fg">
+                  <GoalDot dot={step.working ? 'working' : 'idle'} />
+                  {step.title}
+                </p>
+                {step.note && <p class="mt-0.5 break-words text-fg-muted">{step.note}</p>}
+                {step.sinkRef && onOpenTodo && (
+                  <button
+                    type="button"
+                    aria-label={`${t('goals.openTodo')} — ${step.title}`}
+                    class="mt-1 text-accent hover:underline"
+                    onClick={() => onOpenTodo(step.sinkRef!)}
+                  >
+                    {t('goals.openTodo')} ›
+                  </button>
+                )}
+              </div>
+            ))
+          ) : (
+            <p class="text-xs text-fg-soft">{t('goals.status.deciding')}</p>
+          )}
+        </section>
+      )}
       {(goal.description || goal.doneTest || Object.keys(goal.metrics).length > 0) && (
         <section aria-label={t('goals.aim')} class="space-y-1.5 text-xs">
           <h4 class={sectionHead}>{t('goals.aim')}</h4>
@@ -490,11 +518,11 @@ function GoalPage({
 
 function GoalList({
   sessionId,
-  onOpenCard,
+  answer,
   onOpenTodo,
 }: {
   sessionId: string;
-  onOpenCard?: Open;
+  answer: Answer;
   onOpenTodo?: Open;
 }) {
   const [rows, setRows] = useState<GoalRow[]>([]);
@@ -513,10 +541,11 @@ function GoalList({
         includeClosed: true,
       });
       const next = await Promise.all(
-        goals.map(async (goal) => ({
-          goal,
-          state: await read<GoalState>('goal.state.get', { goalId: goal.id }),
-        }))
+        goals.map(async (goal) => {
+          const state = await read<GoalState>('goal.state.get', { goalId: goal.id });
+          const cards = await Promise.all(openQuestions(state).map(readCard));
+          return { goal, state, cards: cards.filter((card) => card !== null) };
+        })
       );
       if (alive) setRows(next);
     }
@@ -535,6 +564,15 @@ function GoalList({
     };
   }, [sessionId, version]);
   const page = selected ? rows.find((row) => row.goal.id === selected) : null;
+  const answered: Answer = {
+    ...answer,
+    onAnswer:
+      answer.onAnswer &&
+      (async (questionId, value) => {
+        await answer.onAnswer!(questionId, value);
+        setVersion((current) => current + 1);
+      }),
+  };
   return (
     <section aria-label={t('goals.title')} class="mt-2 text-sm" data-neo-goals={sessionId}>
       {loading && !rows.length && (
@@ -559,12 +597,12 @@ function GoalList({
           row={page}
           onBack={() => setSelected(null)}
           onChanged={() => setVersion((value) => value + 1)}
-          onOpenCard={onOpenCard}
+          answer={answered}
           onOpenTodo={onOpenTodo}
         />
       ) : (
         !(loading && !rows.length) &&
-        !error && <GoalGroups rows={rows} onOpen={setSelected} onOpenCard={onOpenCard} />
+        !error && <GoalGroups rows={rows} onOpen={setSelected} answer={answered} />
       )}
     </section>
   );
@@ -572,19 +610,13 @@ function GoalList({
 
 export function NeoGoals({
   sessionId,
-  onOpenCard,
   onOpenTodo,
+  ...answer
 }: {
   sessionId: string | null;
-  onOpenCard?: Open;
   onOpenTodo?: Open;
-}) {
+} & Answer) {
   return sessionId ? (
-    <GoalList
-      key={sessionId}
-      sessionId={sessionId}
-      onOpenCard={onOpenCard}
-      onOpenTodo={onOpenTodo}
-    />
+    <GoalList key={sessionId} sessionId={sessionId} answer={answer} onOpenTodo={onOpenTodo} />
   ) : null;
 }
