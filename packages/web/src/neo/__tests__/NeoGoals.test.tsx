@@ -8,6 +8,32 @@ vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: { getHub: async () => ({ request }) },
 }));
 const now = Date.now();
+const card = (id: string, text: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  askId: 'ask-offsite',
+  text,
+  kind: 'reply',
+  options: null,
+  multiple: false,
+  noLabel: null,
+  yesLabel: null,
+  todos: [],
+  state: 'open',
+  answer: null,
+  answeredBy: null,
+  answeredAt: null,
+  retiredReason: null,
+  replacedBy: null,
+  createdAt: now - 60_000,
+  ...extra,
+});
+const cards: Record<string, ReturnType<typeof card>> = {
+  'card-venue-reopened': card('card-venue-reopened', 'Which of the three venues do we take?', {
+    kind: 'choice',
+    options: ['Lisbon Hall', 'Porto Loft'],
+  }),
+  'q-date': card('q-date', 'Which week?'),
+};
 const planner = { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' };
 const base: SessionGoal = {
   id: 'base',
@@ -166,6 +192,12 @@ beforeEach(() => {
     if (name === 'goal.session.list') return { accepted: true, goals };
     if (name === 'goal.state.get') return { accepted: true, ...states[input.goalId] };
     if (name === 'goal.session.update') return { accepted: true };
+    if (name === 'neo.ask.read') {
+      const found = cards[input.questionId];
+      return found
+        ? { ok: true, entry: { ask: { id: 'ask-offsite' }, questions: [found], todos: [] } }
+        : { ok: false, reason: 'not_found' };
+    }
     throw new Error(`Unexpected operation ${name}`);
   });
 });
@@ -175,7 +207,7 @@ afterEach(() => {
 });
 const group = (name: RegExp) => screen.getByRole('region', { name });
 describe('NeoGoals list', () => {
-  it('groups goals by what the human should do and reads only goals and their state', async () => {
+  it('groups goals by what the human should do and reads goals, their state and open cards', async () => {
     render(<NeoGoals sessionId="root" />);
     await screen.findByText('Book the June offsite');
     expect(request).toHaveBeenCalledWith('operation.invoke', {
@@ -183,7 +215,11 @@ describe('NeoGoals list', () => {
       input: { ownerSessionId: 'root', includeClosed: true },
     });
     const names = new Set(request.mock.calls.map(([, data]) => data.name));
-    expect([...names].sort()).toEqual(['goal.session.list', 'goal.state.get']);
+    expect([...names].sort()).toEqual(['goal.session.list', 'goal.state.get', 'neo.ask.read']);
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.ask.read',
+      input: { questionId: 'card-venue-reopened' },
+    });
     expect(within(group(/^Needs you/)).getByText('Book the June offsite')).toBeTruthy();
     const progress = group(/^In progress/);
     expect(
@@ -201,37 +237,61 @@ describe('NeoGoals list', () => {
   it('shows one status line and one meta line per row', async () => {
     render(<NeoGoals sessionId="root" />);
     await screen.findByText('Ten paying users');
-    const users = screen.getByRole('button', { name: 'Open goal Ten paying users' });
+    const users = screen
+      .getByRole('button', { name: 'Open goal Ten paying users' })
+      .closest('article')!;
     expect(users.textContent).toContain('1 step running · Email 20 cafés in Lisbon');
     expect(users.textContent).toContain('Round 4 · 1 hour ago · 30%');
     expect(within(users).getByTestId('goal-dot').getAttribute('data-working')).toBe('true');
-    const tax = screen.getByRole('button', { name: 'Open goal Clear the tax paperwork' });
+    const tax = screen
+      .getByRole('button', { name: 'Open goal Clear the tax paperwork' })
+      .closest('article')!;
     expect(tax.textContent).toContain('Deciding the next step');
     expect(tax.textContent).toContain('Round 7 · just now');
   });
-  it('a goal that needs the human links to its card and answers nowhere else', async () => {
+  it('a goal that needs the human shows its card inline and answers through it', async () => {
     states.offsite.questions.push({
       id: 'q-date',
       text: 'Which week?',
       askedAt: now,
       answeredAt: null,
       answer: null,
+      cardId: null,
     });
-    const onOpenCard = vi.fn();
-    render(<NeoGoals sessionId="root" onOpenCard={onOpenCard} />);
-    const needs = await waitFor(() => group(/^Needs you/));
-    expect(needs.textContent).toContain(
-      'Your answer: Which of the three venues do we take? +1 more'
+    const onAnswer = vi.fn(async () => {});
+    const onReply = vi.fn();
+    render(<NeoGoals sessionId="root" onAnswer={onAnswer} onReply={onReply} />);
+    const row = await waitFor(
+      () =>
+        within(group(/^Needs you/))
+          .getByRole('button', { name: 'Open goal Book the June offsite' })
+          .closest('article')!
     );
-    expect(within(needs).queryByRole('textbox')).toBeNull();
-    fireEvent.click(within(needs).getByRole('button', { name: 'Open the card' }));
-    expect(onOpenCard).toHaveBeenCalledWith('card-venue-reopened');
+    await within(row).findByText('Which of the three venues do we take?');
+    expect(row.textContent).toContain('Needs your answer');
+    expect(row.lastElementChild?.textContent).toBe('Round 3 · +1 more');
+    expect(row.textContent).not.toContain('Which week?');
+    expect(within(row).queryByRole('textbox')).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Open the card' })).toBeNull();
+    const reads = request.mock.calls.filter(([, data]) => data.name === 'goal.state.get').length;
+    fireEvent.click(within(row).getByRole('button', { name: /Porto Loft/ }));
+    expect(onAnswer).toHaveBeenCalledWith('card-venue-reopened', ['Porto Loft']);
+    await waitFor(() =>
+      expect(
+        request.mock.calls.filter(([, data]) => data.name === 'goal.state.get').length
+      ).toBeGreaterThan(reads)
+    );
+    fireEvent.click(within(row).getByRole('button', { name: 'Reply in chat' }));
+    expect(onReply).toHaveBeenCalledWith(expect.objectContaining({ id: 'card-venue-reopened' }));
+    expect(screen.queryByRole('button', { name: 'Back to goals' })).toBeNull();
   });
   it('a new goal with no round yet is deciding and starting round 1', async () => {
     goals = [{ ...base, id: 'fresh', title: 'Fresh goal' }];
     states = { fresh: { place: 'think', questions: [], rounds: [], steps: [] } };
     render(<NeoGoals sessionId="root" />);
-    const row = await screen.findByRole('button', { name: 'Open goal Fresh goal' });
+    const row = (await screen.findByRole('button', { name: 'Open goal Fresh goal' })).closest(
+      'article'
+    )!;
     expect(row.textContent).toContain('Deciding the next step');
     expect(row.textContent).toContain('Starting round 1');
   });
@@ -239,7 +299,9 @@ describe('NeoGoals list', () => {
     goals = [{ ...base, id: 'legacy', title: 'Legacy goal', planner: null }];
     states = { legacy: { place: null, questions: [], rounds: [], steps: [] } };
     render(<NeoGoals sessionId="root" />);
-    const row = await screen.findByRole('button', { name: 'Open goal Legacy goal' });
+    const row = (await screen.findByRole('button', { name: 'Open goal Legacy goal' })).closest(
+      'article'
+    )!;
     expect(row.textContent).toContain('Runs on its old schedule until it moves to rounds');
     expect(row.textContent).not.toContain('Starting round 1');
     expect(row.textContent).not.toContain('Deciding the next step');
@@ -339,9 +401,17 @@ describe('NeoGoals goal page', () => {
       })
     );
   });
-  it('a paused goal offers Resume, and a goal in Needs you keeps its card link', async () => {
-    const onOpenCard = vi.fn();
-    render(<NeoGoals sessionId="root" onOpenCard={onOpenCard} />);
+  it('a paused goal offers Resume, and a goal page in Needs you shows every open card', async () => {
+    states.offsite.questions.push({
+      id: 'q-date',
+      text: 'Which week?',
+      askedAt: now,
+      answeredAt: null,
+      answer: null,
+      cardId: null,
+    });
+    const onReply = vi.fn();
+    render(<NeoGoals sessionId="root" onAnswer={async () => {}} onReply={onReply} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open goal Pass JLPT N4' }));
     fireEvent.click(screen.getByRole('button', { name: 'Goal actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Resume' }));
@@ -353,9 +423,12 @@ describe('NeoGoals goal page', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Back to goals' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Open goal Book the June offsite' }));
-    const nowSection = screen.getByRole('region', { name: 'Now' });
-    expect(nowSection.textContent).toContain('Which of the three venues do we take?');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Open the card' })[0]!);
-    expect(onOpenCard).toHaveBeenCalledWith('card-venue-reopened');
+    await screen.findByText('Which week?');
+    expect(screen.getByText('Which of the three venues do we take?')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
+    const replies = screen.getAllByRole('button', { name: 'Reply in chat' });
+    expect(replies).toHaveLength(2);
+    fireEvent.click(replies[1]!);
+    expect(onReply).toHaveBeenCalledWith(expect.objectContaining({ id: 'q-date' }));
   });
 });
