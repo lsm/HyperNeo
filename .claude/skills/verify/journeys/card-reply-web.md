@@ -17,14 +17,12 @@ bunx vitest run src/neo/__tests__/NeoLiveWorkScenes.test.tsx \
 bun run build
 ```
 
-The tests render one localized card-reply row without options in chat. They click
-the actual public-conversation component through NeoLive's Work callback at both
-mobile and desktop media settings, require the owning card to expand, focus and
-highlight its question, and expose existing answer controls. On mobile, Back to chat restores
-the previous scroller position. Answered/retired questions show their saved details;
-replacements resolve to their current question. Missing, broken or cyclic targets
-show explicit unavailable feedback. Repeated clicks focus again; removing an open
-target updates the feedback. The reader validates/preserves metadata, coalesced
+The chat no longer renders the notice as a bubble; `card-reply-in-card.md`
+covers what it shows instead. The tests open the owning card from the chat
+question row through NeoLive's Work callback at both mobile and desktop media
+settings, require it to expand, focus and highlight its question, and expose
+existing answer controls. On mobile, Back to chat restores the previous scroller
+position. The reader validates/preserves metadata, coalesced
 retarget refreshes keep one sequence/row, and card notices do not infer an answered
 human input, even from edit provenance.
 

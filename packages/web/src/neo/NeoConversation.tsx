@@ -14,7 +14,10 @@ import {
   type NeoSessionMute,
   PendingAsk,
 } from './NeoPublicConversation.tsx';
-import type { NeoPublicConversation as PublicConversation } from './public-conversation.ts';
+import type {
+  NeoCardReplyLine,
+  NeoPublicConversation as PublicConversation,
+} from './public-conversation.ts';
 
 type QuestionEpoch = Readonly<{ store: SessionStore; sessionId: string; toolUseId: string }>;
 type QuestionFailure = { epoch: QuestionEpoch; message: string };
@@ -36,9 +39,11 @@ export function NeoConversation({
   onOpenWork,
   onOpenSession,
   questions,
+  cardReplyLines,
 }: {
   store: SessionStore;
   questions?: NeoChatQuestionActions;
+  cardReplyLines?: ReadonlyMap<string, NeoCardReplyLine | null>;
   onQuote?: (quote: NeoQuote) => void;
   onOpenWork?: (anchor: string, cardReply?: NeoCardReply) => void;
   onOpenSession?: (link: string, label: string) => void;
@@ -107,6 +112,7 @@ export function NeoConversation({
             onOpenWork={onOpenWork}
             onOpenSession={onOpenSession}
             questions={questions}
+            cardReplyLines={cardReplyLines}
           />
         )}
         {pendingAsks

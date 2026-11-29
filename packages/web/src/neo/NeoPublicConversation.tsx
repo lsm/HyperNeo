@@ -2,10 +2,11 @@ import { PhotoThumbnail } from '../components/PhotoLightbox.tsx';
 import { neoSentWords, neoSplitSentMessage, type NeoSentFile } from './neo-attachments.ts';
 import { NeoSentFiles } from './NeoAttachments.tsx';
 import { previewLinkedReferenceCandidates } from '@hyperneo/shared/types/artifact-reference';
-import type {
-  NeoQuestionAnswer,
-  NeoQuestionEntry,
-  NeoReplyTo,
+import {
+  neoLabelledOptions,
+  type NeoQuestionAnswer,
+  type NeoQuestionEntry,
+  type NeoReplyTo,
 } from '@hyperneo/shared/types/neo-ask';
 import type {
   NeoConversationAskPageItem,
@@ -29,7 +30,7 @@ import {
   NEO_MESSAGE_STATUS_TITLES,
   type NeoMessageStatus,
 } from './message-status.ts';
-import { QuestionBox } from './NeoAskTodos.tsx';
+import { neoQuestionAnswerLabel, QuestionBox } from './NeoAskTodos.tsx';
 import { NeoSessionMark } from './NeoCardParts.tsx';
 import { NeoClampedText } from './NeoClampedText.tsx';
 import { NeoIcon } from './NeoIcon.tsx';
@@ -50,7 +51,7 @@ import type {
   NeoPublicConversation as Conversation,
   NeoPublicEntry,
 } from './public-conversation.ts';
-import { neoCardReplyTitle } from './public-conversation.ts';
+import { type NeoCardReplyLine, neoCardReplyTitle } from './public-conversation.ts';
 import { neoMessageAnchor } from './reply-context.ts';
 import {
   handoffNativeSessionLink,
@@ -398,14 +399,32 @@ function ChatQuestionRow({
   question,
   actions,
   onOpenCard,
+  labels,
+  onSeek,
 }: {
   title: string;
   question: NeoQuestionEntry;
   actions: NeoChatQuestionActions;
   onOpenCard?: () => void;
+  labels: ReadonlyMap<string, { label: string; askId: string }>;
+  onSeek: (messageId: string) => void;
 }) {
+  const source = question.replyTo?.[0];
+  const words = source ? labels.get(`message:${source}`)?.label : undefined;
   return (
     <div class="rounded-2xl border border-line p-4" data-chat-question={question.id}>
+      {source && (
+        <div data-reply-to={`message:${source}`}>
+          <NeoQuoteBar
+            excerpt={
+              words === undefined
+                ? t('chat.cardReplyQuoteMissing')
+                : t('chat.cardReplyQuote', { words })
+            }
+            onOpen={() => onSeek(source)}
+          />
+        </div>
+      )}
       <button
         type="button"
         class="block w-full break-words text-left text-sm font-medium text-fg hover:underline focus-visible:outline-accent"
@@ -424,6 +443,29 @@ function ChatQuestionRow({
         hold={{ held: false, toggle: () => actions.onHold(question.id, true) }}
       />
     </div>
+  );
+}
+
+function CardReplyLine({ line }: { line: NeoCardReplyLine }) {
+  const question = line.question;
+  const asked = t('chat.cardReplyAsked', { title: line.title.split('\n')[0].slice(0, 120) });
+  const outcome =
+    line.outcome === 'answered' && question
+      ? t('chat.cardReplyChose', {
+          answer:
+            question.kind === 'choice' && question.options
+              ? neoLabelledOptions(question.options, [question.answer ?? []].flat())
+              : neoQuestionAnswerLabel(question, line.todos),
+        })
+      : line.outcome === 'held'
+        ? t('chat.cardReplyHeld')
+        : line.outcome === 'withdrawn'
+          ? t('chat.cardReplyWithdrawn')
+          : '';
+  return (
+    <p data-card-reply-line class="break-words px-1 text-sm text-fg-faint">
+      {outcome ? `${asked} · ${outcome}` : asked}
+    </p>
   );
 }
 
@@ -653,28 +695,6 @@ function PublicEntry({
           )}
 
           {(() => {
-            if (publication?.cardReply)
-              return (
-                <button
-                  type="button"
-                  class="text-left text-accent hover:underline focus-visible:outline-accent"
-                  disabled={!onOpenWork}
-                  onClick={() =>
-                    onOpenWork?.(
-                      `neo-ref-question-${publication.cardReply!.questionId}`,
-                      publication.cardReply
-                    )
-                  }
-                >
-                  {t('chat.cardReply')}
-                  <span class="block text-sm text-fg">
-                    {neoCardReplyTitle(
-                      publication,
-                      replyLabels?.get(`question:${publication.cardReply.questionId}`)?.label
-                    )}
-                  </span>
-                </button>
-              );
             const fold = (
               <div class="mt-1 flow-root">
                 <ContentDisclosureControl
@@ -1009,9 +1029,11 @@ export function NeoPublicConversation({
   mute,
   onQuote,
   questions,
+  cardReplyLines,
 }: {
   conversation: Conversation;
   questions?: NeoChatQuestionActions;
+  cardReplyLines?: ReadonlyMap<string, NeoCardReplyLine | null>;
   skipArrival?: ReadonlySet<string>;
   replyLabels?: ReadonlyMap<string, { label: string; askId: string }>;
   statuses?: ReadonlyMap<string, NeoMessageStatus>;
@@ -1083,8 +1105,27 @@ export function NeoPublicConversation({
               question={entry.question}
               actions={questions}
               onOpenCard={onOpenWork && (() => onOpenWork(`neo-ref-question-${entry.question.id}`))}
+              labels={labels}
+              onSeek={seek}
             />
           ) : null
+        ) : entry.kind === 'publication' && entry.publication.cardReply ? (
+          (() => {
+            const line = cardReplyLines?.get(entry.publication.publicationId);
+            return line === null ? null : (
+              <CardReplyLine
+                key={entry.key}
+                line={
+                  line ?? {
+                    title: neoCardReplyTitle(entry.publication),
+                    outcome: null,
+                    question: null,
+                    todos: [],
+                  }
+                }
+              />
+            );
+          })()
         ) : entry.kind === 'notices' ? (
           <NoticeRow key={entry.key} entryKey={entry.key} group={entry.group} mute={mute} />
         ) : (

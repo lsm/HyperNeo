@@ -35,12 +35,16 @@ vi.mock('../NeoConversation.tsx', () => ({
     publicConversation?: Parameters<typeof NeoPublicConversation>[0]['conversation'];
     onOpenWork?: Parameters<typeof NeoPublicConversation>[0]['onOpenWork'];
     replyLabels?: Parameters<typeof NeoPublicConversation>[0]['replyLabels'];
+    questions?: Parameters<typeof NeoPublicConversation>[0]['questions'];
+    cardReplyLines?: Parameters<typeof NeoPublicConversation>[0]['cardReplyLines'];
   }) =>
     props.publicConversation ? (
       <NeoPublicConversation
         conversation={props.publicConversation}
         onOpenWork={props.onOpenWork}
         replyLabels={props.replyLabels}
+        questions={props.questions}
+        cardReplyLines={props.cardReplyLines}
       />
     ) : (
       <p>Durable fictional answer</p>
@@ -996,6 +1000,7 @@ function mountCard(state: NeoQuestionEntry['state'] = 'open', replacement = fals
     answeredAt: null,
     retiredReason: 'No longer needed',
     replacedBy: replacement ? 'q2' : null,
+    replyTo: ['30000000-0000-4000-8000-000000000001'],
     createdAt: 1,
   };
   const publication: NeoPublication = {
@@ -1720,6 +1725,7 @@ describe('card reply notice navigation', () => {
                 },
               ],
             },
+            viewPublicConversation: { ...model.value.viewPublicConversation!, entries: [] },
           };
         });
         fireEvent.click(container.querySelector('[data-ask="waiting"] [data-ask-details-toggle]')!);

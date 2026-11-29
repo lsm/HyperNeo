@@ -1,7 +1,7 @@
 import { ChatErrorMessage } from '../components/ChatErrorMessage.tsx';
 import { Fragment } from 'preact';
 import { NeoSendFlight, type NeoSendFlightRequest } from './NeoSendFlight.tsx';
-import { resolveNeoCardReply } from './public-conversation.ts';
+import { type NeoPublicEntry, resolveNeoCardReply } from './public-conversation.ts';
 import {
   neoWorkReferenceEntry,
   resolveNeoWorkReference,
@@ -92,6 +92,10 @@ import { artifactTabIds, artifactWorkTabId } from '../components/artifacts/Artif
 import { previewFileKey, sessionTabKey } from '../lib/artifact-preview-workspace.ts';
 import { NeoPreviewResize } from './NeoPreviewResize.tsx';
 import { neoQuestionText } from './todo-status.ts';
+import { useNeoCardReplyLines } from './useNeoCardReplyLines.ts';
+
+const NO_ASKS: NeoAskEntry[] = [];
+const NO_ASKS_ENTRIES: NeoPublicEntry[] = [];
 
 async function loadNeoAskDetails(input: string | NeoWorkSelector): Promise<NeoAskEntry> {
   const hub = await connectionManager.getHub();
@@ -304,6 +308,11 @@ export function NeoLive() {
       if (currentScope.current === sceneScope) setLoadingHistory(false);
     }
   }
+  const cardReplyLines = useNeoCardReplyLines(
+    publicConversation?.entries ?? NO_ASKS_ENTRIES,
+    view?.todoAsks ?? NO_ASKS,
+    loadNeoAskDetails
+  );
   const replyLabels = new Map(
     workEntries.flatMap((entry) => [
       [`ask:${entry.ask.id}`, { label: entry.ask.title, askId: entry.ask.id }] as const,
@@ -1042,6 +1051,7 @@ export function NeoLive() {
               onOpenSession={openSession}
               publicConversation={publicConversation}
               onOpenWork={openWork}
+              cardReplyLines={cardReplyLines}
               questions={{
                 disabled: !connected || !!neo.busyWork,
                 onAnswer: (questionId, answer) => void neo.answerQuestion(questionId, answer),
