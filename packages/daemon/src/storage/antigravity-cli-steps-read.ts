@@ -5,7 +5,7 @@ import { Database } from './sqlite-compat.ts';
 
 export type AntigravityStepsRead = { path: string; stepOffset: number };
 export type AntigravitySteps = { steps: AntigravityStep[]; idle: boolean };
-type Fields = Map<number, (number | Uint8Array)[]>;
+export type Fields = Map<number, (number | Uint8Array)[]>;
 type Row = {
   type: number;
   status: number;
@@ -24,7 +24,7 @@ const STATUSES: Record<number, string> = {
 };
 const ACTIVE_STATUSES = '1, 2, 8, 9, 11';
 
-function decode(bytes: Uint8Array): Fields {
+export function decode(bytes: Uint8Array): Fields {
   const fields: Fields = new Map();
   let index = 0;
   const varint = () => {

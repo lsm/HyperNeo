@@ -5,6 +5,7 @@ import type { CodexSnapshot } from '../lib/drivers/codex-desktop-adapter.ts';
 import type { AntigravityDesktopRead } from '../lib/drivers/antigravity-desktop-discovery.ts';
 import type { AntigravitySteps, AntigravityStepsRead } from './antigravity-cli-steps-read.ts';
 import type { readAntigravityDesktop } from './antigravity-desktop-read.ts';
+import type { CursorStore, CursorStoreRead } from './cursor-cli-store-read.ts';
 import type {
   CursorDesktopRead,
   CursorDesktopSession,
@@ -66,6 +67,7 @@ type SDKReadArgs =
   | { cursorDesktop: CursorDesktopRead }
   | { antigravityDesktop: AntigravityDesktopRead }
   | { antigravitySteps: AntigravityStepsRead }
+  | { cursorStore: CursorStoreRead }
   | {
       codexSnapshot: {
         statePath: string;
@@ -83,7 +85,8 @@ export function isDesktopDatabaseRead(args: SDKReadArgs): boolean {
     'copilotDesktop' in args ||
     'cursorDesktop' in args ||
     'antigravityDesktop' in args ||
-    'antigravitySteps' in args
+    'antigravitySteps' in args ||
+    'cursorStore' in args
   );
 }
 
@@ -103,6 +106,7 @@ export type SDKReadResult =
   | CursorDesktopSession[]
   | ReturnType<typeof readAntigravityDesktop>
   | AntigravitySteps
+  | CursorStore
   | WorkTurnFact[];
 export type SDKStatusRequest = {
   id: number;
@@ -289,6 +293,10 @@ export class SDKStatusReader {
     return this.enqueue({ antigravitySteps: args }) as Promise<AntigravitySteps | null>;
   }
 
+  readCursorStore(args: CursorStoreRead) {
+    return this.enqueue({ cursorStore: args }) as Promise<CursorStore | null>;
+  }
+
   readCodexSnapshot(
     statePath: string,
     includeClosed: boolean,
@@ -415,7 +423,9 @@ export class SDKStatusReader {
                                         ? 'antigravity-desktop'
                                         : 'antigravitySteps' in args
                                           ? 'antigravity-steps'
-                                          : 'sdk-status'
+                                          : 'cursorStore' in args
+                                            ? 'cursor-store'
+                                            : 'sdk-status'
               : 'close',
             id,
             epoch,

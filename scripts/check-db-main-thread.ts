@@ -44,6 +44,7 @@ const workers = new Set([
   'storage/sdk-status-worker.ts',
   'storage/antigravity-cli-steps-read.ts',
   'storage/antigravity-desktop-read.ts',
+  'storage/cursor-cli-store-read.ts',
   'storage/copilot-desktop-read.ts',
 ]);
 const patterns = {

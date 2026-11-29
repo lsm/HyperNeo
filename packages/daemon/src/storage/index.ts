@@ -551,6 +551,10 @@ export class Database {
     return this.getSDKReader().readAntigravitySteps(args);
   }
 
+  readCursorStoreAsync(args: Parameters<SDKStatusReader['readCursorStore']>[0]) {
+    return this.getSDKReader().readCursorStore(args);
+  }
+
   readClaudeRecordsAsync(sessionsDir: string) {
     return this.getSDKReader().readClaudeRecords(sessionsDir);
   }
