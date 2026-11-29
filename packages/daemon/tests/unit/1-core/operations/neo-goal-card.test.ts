@@ -181,6 +181,32 @@ describe('Neo goal card handler', () => {
     }
   });
 
+  test('a round that ends without a decision reaches the human as a card they answer', async () => {
+    const { db, store, rounds, goal, needsHuman, deliverAnswers, goalQuestion, cards } = setup();
+    try {
+      db.prepare(
+        `INSERT INTO goal_rounds (id, goal_id, number, started_at, observed_revision, event_cursor)
+         VALUES ('r1', ?, 1, 1, 1, 0)`
+      ).run(goal.id);
+      await rounds.end('r1', 'q-none', null, 3);
+      await needsHuman();
+      const [card] = cards();
+      expect(card).toMatchObject({
+        id: 'q-none',
+        kind: 'reply',
+        text: 'Ten paying users: Round 1 ended without a decision.',
+      });
+      store.answerQuestion(card!, 'Try a smaller step.', 'chat', 5);
+      await deliverAnswers();
+      expect(goalQuestion('q-none')).toEqual({
+        answer: 'Try a smaller step.',
+        answeredAt: expect.any(Number),
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   test('answering the card answers the goal question', async () => {
     const { db, store, needsHuman, deliverAnswers, ask, goalQuestion } = setup();
     try {
