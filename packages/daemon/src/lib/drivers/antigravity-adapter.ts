@@ -3,12 +3,12 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute, join, normalize } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { ProcessJsonRpcTransport } from '../process-json-rpc.ts';
-import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import type {
   AntigravitySteps,
   AntigravityStepsRead,
 } from '../../storage/antigravity-cli-steps-read.ts';
+import { ProcessJsonRpcTransport } from '../process-json-rpc.ts';
+import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import { finishedTurns, readTurnCursor } from './antigravity-desktop-history.ts';
 import { createAntigravityHistory } from './antigravity-history.ts';
 import { createAntigravityStart } from './antigravity-start.ts';

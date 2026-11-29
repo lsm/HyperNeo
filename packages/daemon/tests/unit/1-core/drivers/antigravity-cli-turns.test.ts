@@ -30,10 +30,14 @@ const user = (text: string, clientMessageId?: string) =>
 const reply = (text: string) => message(field(20, message(field(1, text))));
 
 let home: string;
-const adapter = () =>
-  createAntigravityAdapter('agy', 'fixture', undefined, undefined, async (read) =>
+const adapter = () => {
+  const agy = createAntigravityAdapter('agy', 'fixture', undefined, undefined, async (read) =>
     readAntigravitySteps(read)
   );
+  const { turns } = agy;
+  if (!turns) throw new Error('turns is not offered');
+  return { capabilities: agy.capabilities, turns };
+};
 
 function writeSteps(steps: [number, number, Uint8Array, Uint8Array][]) {
   const folder = join(home, '.gemini/antigravity-cli/conversations');
@@ -42,7 +46,7 @@ function writeSteps(steps: [number, number, Uint8Array, Uint8Array][]) {
   db.exec(`CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, status integer,
     metadata blob, step_payload blob)`);
   const insert = db.prepare('INSERT INTO steps VALUES (?, ?, ?, ?, ?)');
-  steps.forEach((step, index) => insert.run(index, ...step));
+  for (const [index, step] of steps.entries()) insert.run(index, ...step);
   db.close();
 }
 
@@ -71,7 +75,7 @@ describe('createAntigravityAdapter.turns', () => {
     expect(agy.capabilities).toContain('turns');
     const ref = { adapter: 'antigravity-cli', id };
 
-    const first = await agy.turns!(ref);
+    const first = await agy.turns(ref);
 
     expect(first.ok && first.value.turns.map(({ cursor: _, ...fact }) => fact)).toEqual([
       {
@@ -96,15 +100,15 @@ describe('createAntigravityAdapter.turns', () => {
       },
     ]);
     const cursor = first.ok ? first.value.turns[0].cursor : undefined;
-    const later = await agy.turns!(ref, cursor);
+    const later = await agy.turns(ref, cursor);
     expect(later.ok && later.value.turns.map((turn) => turn.id)).toEqual(['step-3']);
   });
 
   it('rejects a conversation without saved steps and an id that is not a conversation id', async () => {
     const agy = adapter();
 
-    const missing = await agy.turns!({ adapter: 'antigravity-cli', id });
-    const traversal = await agy.turns!({ adapter: 'antigravity-cli', id: '../x' });
+    const missing = await agy.turns({ adapter: 'antigravity-cli', id });
+    const traversal = await agy.turns({ adapter: 'antigravity-cli', id: '../x' });
 
     expect(missing).toMatchObject({ ok: false, reason: 'not_found' });
     expect(traversal).toMatchObject({ ok: false, reason: 'not_found' });
