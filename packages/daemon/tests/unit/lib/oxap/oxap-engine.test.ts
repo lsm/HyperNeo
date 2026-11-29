@@ -217,13 +217,17 @@ describe('OxapEngine', () => {
         },
       },
     });
+    expect(engine.servesAdapter('anthropic-copilot:gpt-5')).toBe(true);
     const empty = await engine.getHub(read());
     await empty.request('ping');
+    expect(engine.servesAdapter('anthropic-copilot:gpt-5')).toBe(true);
     const first = await engine.getHub(read(withModels('gpt-5')));
     expect(first).not.toBe(empty);
     await first.request('ping');
     expect(await engine.getHub(read(withModels('gpt-5', 'gpt-5.5')))).toBe(first);
     expect(engine.isCurrentHub(first)).toBe(true);
+    expect(engine.servesAdapter('anthropic-copilot:gpt-5')).toBe(true);
+    expect(engine.servesAdapter('anthropic-copilot:gpt-5.5')).toBe(false);
     expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toEqual({
       adapters: withModels('gpt-5').hub.adapters,
     });

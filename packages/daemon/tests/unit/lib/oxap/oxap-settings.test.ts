@@ -51,7 +51,7 @@ function host(
     },
     key: async (providerId) => options.keys?.[providerId],
     install,
-    engine: { restart },
+    engine: { restart, servesAdapter: () => true },
     stateDirectory: '/synthetic/state',
     environment: { HOME: '/synthetic/home' },
     copilotModels: async () => [],

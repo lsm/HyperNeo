@@ -54,12 +54,17 @@ const boot = async () => {
   return booted;
 };
 let signedIn = false;
+const lateModel = 'synthetic-late-model';
+let withLateModel = false;
 class OfflineCopilot extends AnthropicToCopilotBridgeProvider {
   override async isAvailable() {
     return signedIn;
   }
   override async getModels() {
-    return signedIn ? COPILOT_ANTHROPIC_MODELS : [];
+    if (!signedIn) return [];
+    return withLateModel
+      ? [...COPILOT_ANTHROPIC_MODELS, { ...COPILOT_ANTHROPIC_MODELS[0], id: lateModel, alias: 'synthetic-late' }]
+      : COPILOT_ANTHROPIC_MODELS;
   }
 }
 let app = await boot();
@@ -117,6 +122,7 @@ async function send(hub: MessageHub, rows: Map<string, ChatRow>, sessionId: stri
     assert(Date.now() < deadline, `Turn ${count} did not reply: ${JSON.stringify([...rows.values()])}`);
     await Bun.sleep(25);
     reply = replies(rows)
+      .filter((text) => text.startsWith('{'))
       .map((text) => JSON.parse(text) as Reply)
       .find((entry) => entry.prompts === count);
   }
@@ -222,6 +228,46 @@ try {
       `No launch for ${chat.model} in its workspace`
     );
 
+  const create = (model: string, workspace = workspaces[0]) =>
+    hub.request<{ sessionId: string }>('session.create', {
+      workspacePath: workspace,
+      title: `Synthetic Copilot ${model}`,
+      config: { provider: 'anthropic-copilot', model, thinkingLevel: 'off' },
+    });
+  const alias = COPILOT_ANTHROPIC_MODELS.find(({ id }) => id === chosen[1])?.alias;
+  assert(alias);
+  const aliased = await create(alias);
+  evidence.aliasStoredAs = app.db.getSession(aliased.sessionId)?.config.model;
+  assert.equal(evidence.aliasStoredAs, chosen[1], 'An alias must be stored as the exact catalog id');
+  await assert.rejects(create('not-a-copilot-model'), /Copilot has no model "not-a-copilot-model"/);
+  evidence.unknownModelRefused = true;
+
+  const hubBefore = await app.oxapEngine.getHub(() => readHubOptions(app.oxapSettings));
+  withLateModel = true;
+  clearModelsCache();
+  await hub.request('models.list', { useCache: true });
+  const unloaded = `The running OXAP hub has not loaded Copilot model "${lateModel}"`;
+  await assert.rejects(create(lateModel), new RegExp(unloaded));
+  evidence.lateModelCreationRefused = true;
+  const lateChat = aliased.sessionId;
+  await hub.request('session.update', { sessionId: lateChat, config: { model: lateModel } });
+  assert.equal(app.db.getSession(lateChat)?.config.model, lateModel);
+  const errors: string[] = [];
+  app.internalEventBus.subscribe('session.errorObserved', ({ sessionId, details }) => {
+    const message = (details as { userMessage?: string } | undefined)?.userMessage;
+    if (sessionId === lateChat && message) errors.push(message);
+  }, { subscriberName: 'oxap-copilot-late-model-proof' });
+  await hub.request('message.send', { sessionId: lateChat, content: 'Copilot late model turn' });
+  const lateDeadline = Date.now() + 20_000;
+  while (!errors.some((message) => message.includes(unloaded))) {
+    assert(Date.now() < lateDeadline, `The late model open was not refused: ${JSON.stringify(errors)}`);
+    await Bun.sleep(25);
+  }
+  evidence.lateModelOpenRefusal = errors.find((message) => message.includes(unloaded));
+  assert.equal(await app.oxapEngine.getHub(() => readHubOptions(app.oxapSettings)), hubBefore);
+  assert(!readFileSync(join(copilotHome, 'argv.jsonl'), 'utf8').includes(lateModel));
+  evidence.hubKeptForLateModel = true;
+
   const [first] = chats;
   const switching = await hub.request<{ success: boolean; error?: string }>('session.model.switch', {
     sessionId: first.sessionId,
@@ -249,6 +295,10 @@ try {
   assert.equal(second.session, (first as { native?: string }).native);
   assert.equal(second.prompts, 2);
   assert.equal(app.db.getSession(first.sessionId)?.sdkSessionId, second.session);
+  const lateRows = await watch(connection.hub, lateChat);
+  const late = await send(connection.hub, lateRows, lateChat, 1);
+  evidence.lateModelAfterRestart = late;
+  assert.equal(late.model, lateModel);
   Object.assign(evidence, {
     chats: chats.map(({ sessionId, model }) => ({ sessionId, model })),
     pass: true,

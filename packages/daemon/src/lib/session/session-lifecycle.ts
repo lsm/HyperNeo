@@ -44,7 +44,8 @@ import {
   thinkingRefusal,
 } from '../agent/session-engine.ts';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
-import { savedOxapAdapter } from '../oxap/oxap-hub-config.ts';
+import { copilotModelRefusal, savedOxapAdapter } from '../oxap/oxap-hub-config.ts';
+import { getAvailableModels } from '../model-service.ts';
 import { newSessionOxapRefusal, type OxapSettingsDeps } from '../oxap/oxap-settings.ts';
 import type { AgentSessionFactory, SessionCache } from './session-cache.ts';
 import {
@@ -79,7 +80,7 @@ export interface SessionLifecycleConfig {
   maxTokens: number;
   temperature: number;
   disableWorktrees?: boolean;
-  oxapCredentials?: Pick<OxapSettingsDeps, 'key' | 'environment'>;
+  oxapCredentials?: Pick<OxapSettingsDeps, 'key' | 'environment' | 'engine'>;
   titleGenerationQueryForTesting?: SdkQueryFunction;
   titleGenerationProviderServiceForTesting?: TitleGenerationProviderService;
 }
@@ -211,6 +212,15 @@ export class SessionLifecycle {
           false
         ) ??
         thinkingRefusal(harness, params.config?.thinkingLevel, modelId) ??
+        (harness === 'oxap-copilot'
+          ? copilotModelRefusal(
+              modelId,
+              (name) => this.config.oxapCredentials?.engine.servesAdapter(name) ?? true,
+              getAvailableModels('global')
+                .filter((model) => model.provider === 'anthropic-copilot')
+                .map((model) => model.id)
+            )
+          : undefined) ??
         (await newSessionOxapRefusal(
           harness,
           provider,
