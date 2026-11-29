@@ -71,7 +71,9 @@ export class GoalStepRows {
   }
 
   held(goalId: string): GoalStep[] {
-    return this.listForGoal(goalId).filter((step) => step.status === 'open' && !step.sinkRef);
+    return this.listForGoal(goalId).filter(
+      (step) => step.status === 'open' && !step.sinkRef && step.note !== ''
+    );
   }
 
   applyReceipt(
