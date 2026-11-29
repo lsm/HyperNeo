@@ -30,7 +30,7 @@ mods bridge accepts only the engines in `CLAUDE_DESKTOP_MODS_ENGINES`.
 | claude-code | CLI 2.1.332 | claude-code-background live | pass: listed `working`, then `stopped`, then removed; second archive `unsupported` |
 | claude-desktop | Desktop 7.37095.0, engine 2.1.331 | claude-desktop-mods-engine live | pass: registration, queued reply in transcript, stop ended `aborted` |
 | codex-desktop | Desktop 26.1120.50957, bundled CLI 0.171.0-alpha.13.2 | codex-new-thread-reaches-app-sidebar | pass, `failed=0`; sidebar GUI not checked |
-| copilot-cli | CLI 1.0.114, SDK 1.0.28 | copilot-owned-live | fail: the CLI exits with `--no-remote was removed`, so no worker opens; the daemon also pins runtime 1.0.105 |
+| copilot-cli | SDK 1.0.28 with its bundled runtime 1.0.105; installed CLI 1.0.114 | copilot-owned-live | pass on the runtime the daemon resolves: turn `done`, reply `pong`. CLI 1.0.114 is not reachable through the SDK: it speaks protocol 4, and SDK 1.0.28 through 1.0.34 accept only 3 |
 | copilot-desktop | App 1.5.0 | copilot-desktop-and-cli live | not run: needs approval to use the App credential |
 | antigravity-desktop | App 2.36.0 | antigravity-desktop-manage live | pass: start, send, rename, archive, `not_open` after archive |
 | antigravity-cli | agy 1.5.17 | antigravity-cli-turns live | pass: one finished turn `done`, paged with the cursor |

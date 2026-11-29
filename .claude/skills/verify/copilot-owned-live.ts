@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,19 +7,20 @@ import {
   COPILOT_CLI_VERSION,
   openCopilotWorker,
 } from '../../../packages/daemon/src/lib/drivers/copilot-worker.ts';
+import { resolveCopilotRuntime } from '../../../packages/daemon/src/lib/providers/anthropic-copilot/copilot-cli-resolver.ts';
 
-const [flag, cliPath, model, evidence, expected = COPILOT_CLI_VERSION] = process.argv.slice(2);
+const [flag, model, evidence, expected = COPILOT_CLI_VERSION] = process.argv.slice(2);
 assert.equal(flag, '--attended', 'This check runs a real Copilot turn; pass --attended.');
 assert(
-  cliPath?.startsWith('/') && model && evidence?.startsWith('/'),
-  'Usage: --attended /absolute/copilot MODEL /absolute/evidence [RUNTIME_VERSION]'
+  model && evidence?.startsWith('/'),
+  'Usage: --attended MODEL /absolute/evidence [RUNTIME_VERSION]'
 );
 mkdirSync(evidence, { recursive: true });
-const installed = execFileSync(cliPath, ['--version'], { encoding: 'utf8' }).trim();
+const { path: cliPath, source } = await resolveCopilotRuntime(process.env);
 const root = mkdtempSync(join(tmpdir(), 'hn-copilot-live-'));
 const cwd = join(root, 'work');
 mkdirSync(cwd);
-const proof: Record<string, unknown> = { installed, expectedRuntime: expected, model };
+const proof: Record<string, unknown> = { runtimeSource: source, expectedRuntime: expected, model };
 const finish = (code: number) => {
   writeFileSync(join(evidence, 'copilot-owned-live.json'), JSON.stringify(proof, null, 2));
   console.log(JSON.stringify(proof, null, 2));
