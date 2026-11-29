@@ -74,7 +74,8 @@ fn point(frame: Frame, pixel: (f64, f64)) -> (f64, f64) {
 }
 
 /// Whether the window listing shows no other app's window over the click point, which a
-/// foreground click would raise the window above. Unknown stacking counts as covered.
+/// foreground click would raise the window above. Unknown stacking, or a window that moved
+/// since the worker's screenshot, counts as covered.
 pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixel: (f64, f64)) -> bool {
     let (x, y) = point(frame, pixel);
     let Some(windows) = listing["structuredContent"]["windows"].as_array() else {
@@ -86,6 +87,17 @@ pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixel: (f64,
     else {
         return false;
     };
+    let moved = ["x", "y", "width", "height"]
+        .iter()
+        .zip(&frame)
+        .any(|(key, then)| {
+            target["bounds"][key]
+                .as_f64()
+                .is_none_or(|now| (now - then).abs() > 0.5)
+        });
+    if moved {
+        return false;
+    }
     let Some(z) = target["z_index"].as_i64() else {
         return false;
     };
@@ -389,6 +401,9 @@ mod tests {
         assert!(uncovered(&listing(500.0, json!(12)), 7, SCREEN, at));
         assert!(!uncovered(&listing(500.0, json!(12)), 8, SCREEN, at));
         assert!(!uncovered(&json!({}), 7, SCREEN, at));
+        let mut moved = listing(500.0, json!(12));
+        moved["structuredContent"]["windows"][1]["bounds"]["x"] = json!(40);
+        assert!(!uncovered(&moved, 7, SCREEN, at));
     }
 
     #[test]

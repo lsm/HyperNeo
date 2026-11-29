@@ -1832,6 +1832,13 @@ open(sys.argv[2], 'w').write(reply.decode())
         reply, calls = click(1230, 50, fixture_away=True)
         self.assertEqual(len(calls), before, calls)
         self.assertIn('did not bring the window forward', json.dumps(reply.get('content')), reply)
+        self.dispatch('double_click', {'pid': pid, 'window_id': window, 'x': 1230, 'y': 50,
+                                       'fixture_effect': 'refused', 'fixture_away': True}, workDir=str(self.work))
+        home = next(self.work.glob('d-*'))
+        doubles = [line for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                   if line.startswith('call double_click ')]
+        self.assertEqual([json.loads(line[len('call double_click '):])['delivery_mode'] for line in doubles],
+                         ['background'])
         cover['bounds']['x'] = 750
         (self.work / 'windows.json').write_text(json.dumps([cover, safari]))
         reply, calls = click(1230, 50, fixture_away=True)

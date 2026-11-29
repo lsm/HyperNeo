@@ -1117,7 +1117,7 @@ impl Drivers {
                     };
                     let point = arguments
                         .as_ref()
-                        .filter(|_| tool == "click")
+                        .filter(|_| ["click", "double_click", "right_click"].contains(&tool))
                         .and_then(aim::target)
                         .and_then(|(window, x, y)| {
                             Some((window, *active.frames.get(&window)?, (x, y)))
@@ -1136,11 +1136,6 @@ impl Drivers {
                                 _ = Call::cancelled(&mut call) => false,
                                 available = self.take_foreground(&worker_id, deadline) => available,
                             }
-                            && !Call::stopped(&call)
-                            && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
-                            && !self.unconfirmed.lock().unwrap().contains(&worker_id)
-                            && delivery::person_away(arguments)
-                            && Instant::now() < deadline
                             && match point {
                                 Some((window, frame, pixel)) => timeout_at(
                                     deadline.min(Instant::now() + limit),
@@ -1154,6 +1149,11 @@ impl Drivers {
                                 }),
                                 None => true,
                             }
+                            && !Call::stopped(&call)
+                            && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                            && !self.unconfirmed.lock().unwrap().contains(&worker_id)
+                            && delivery::person_away(arguments)
+                            && Instant::now() < deadline
                         {
                             arguments["delivery_mode"] = json!("foreground");
                             outcome = timeout_at(
