@@ -1,0 +1,184 @@
+import { describe, expect, mock, test } from 'bun:test';
+import { GOAL_ROUND } from '@hyperneo/prompts';
+import { runGoalPlace } from '../../../../src/lib/goals/goal-place.ts';
+import {
+  GOAL_NEEDS_HUMAN,
+  GOAL_PLACE,
+  GOAL_ROUND_START,
+} from '../../../../src/lib/goals/goal-round-admit.ts';
+import {
+  endGoalRound,
+  runGoalRoundStart,
+  settleDeadGoalRoundStart,
+} from '../../../../src/lib/goals/goal-round-start.ts';
+import type { Job } from '../../../../src/storage/repositories/job-queue-repository.ts';
+import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
+import { openGoalRoundSession } from '../../../../src/storage/repositories/goal-round-worker.ts';
+import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
+import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
+
+const planner = { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' };
+
+async function setup() {
+  const db = new Database(':memory:');
+  runMigrations(db, () => {});
+  createTables(db);
+  const goals = new SessionGoalRepository(db);
+  const rounds = new GoalRoundRepository(db);
+  const jobs = new JobQueueRepository(db);
+  const goal = goals.create(
+    'neo:root',
+    { title: 'Ten paying users', summary: 'Three pay.', planner, sink: { id: 'neo.todo', settings: {} } },
+    1
+  );
+  const place = async () => {
+    const results = [];
+    for (const job of jobs.dequeue(GOAL_PLACE, 100)) results.push(await runGoalPlace(job, rounds));
+    return results;
+  };
+  await place();
+  const [startJob] = jobs.dequeue(GOAL_ROUND_START, 1) as Job[];
+  const roundId = (startJob.payload as { roundId: string }).roundId;
+  const sessions = new Set<string>();
+  const handoffs = new Map<string, unknown>();
+  const deps = {
+    rounds,
+    sessionExists: (id: string) => sessions.has(id),
+    createSession: mock(async (params: { sessionId?: string }) => {
+      sessions.add(params.sessionId!);
+      return params.sessionId!;
+    }),
+    brief: mock(async () => 'Goal: Ten paying users'),
+    handoff: mock(async (args: { messageUuid?: string; to: string; message: unknown }) => {
+      handoffs.set(args.messageUuid!, args);
+      return { kind: 'enqueued' as const, id: 'entry' };
+    }),
+  };
+  const round = () =>
+    db
+      .prepare(
+        'SELECT session_id AS sessionId, ended_at AS endedAt, outcome FROM goal_rounds WHERE id = ?'
+      )
+      .get(roundId) as { sessionId: string | null; endedAt: number | null; outcome: string | null };
+  const questions = () =>
+    db.prepare('SELECT id, text FROM goal_questions WHERE goal_id = ?').all(goal.id) as {
+      id: string;
+      text: string;
+    }[];
+  const humanJobs = () => jobs.listJobs({ queue: GOAL_NEEDS_HUMAN }).map((job) => job.payload);
+  return { db, goal, rounds, jobs, place, startJob, roundId, deps, handoffs, round, questions, humanJobs };
+}
+
+describe('goal.round.start job', () => {
+  test('starts one session with the planner settings and hands it the round prompt and brief', async () => {
+    const { db, startJob, roundId, deps, handoffs, round } = await setup();
+    try {
+      await runGoalRoundStart(startJob, deps);
+      expect(deps.createSession).toHaveBeenCalledTimes(1);
+      expect(deps.createSession.mock.calls[0][0]).toMatchObject({
+        sessionId: roundId,
+        config: { provider: 'anthropic', model: 'claude-opus-5-5', thinkingLevel: expect.any(String) },
+      });
+      expect(round().sessionId).toBe(roundId);
+      expect(openGoalRoundSession(db, roundId)).toBe(true);
+      const [handoff] = [...handoffs.values()] as {
+        to: string;
+        once?: boolean;
+        message: { message: { content: string } };
+      }[];
+      expect(handoff.once).toBe(true);
+      const content = handoff.message.message.content;
+      expect(content).toContain(GOAL_ROUND.split('\n')[0]);
+      expect(content).toContain(roundId);
+      expect(content).toContain('Goal: Ten paying users');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a retried start reuses the round’s session and hands the prompt over once', async () => {
+    const { db, startJob, deps, handoffs } = await setup();
+    try {
+      await runGoalRoundStart(startJob, deps);
+      await runGoalRoundStart(startJob, deps);
+      expect(deps.createSession).toHaveBeenCalledTimes(1);
+      expect(handoffs.size).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a start that keeps failing closes the round and asks the human with the error', async () => {
+    const { db, startJob, rounds, place, round, questions, humanJobs } = await setup();
+    try {
+      await settleDeadGoalRoundStart({ ...startJob, error: 'Model unavailable' }, rounds);
+      expect(round()).toMatchObject({ endedAt: expect.any(Number), outcome: 'none' });
+      const [question] = questions();
+      expect(question.text).toContain('Round 1 could not start: Model unavailable');
+      expect(humanJobs()).toEqual([{ questionId: question.id }]);
+      expect(await place()).toEqual([expect.objectContaining({ place: 'human' })]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('goal round end on idle', () => {
+  test('a round that ended without an action goes to the human and its session is released', async () => {
+    const { db, startJob, roundId, rounds, deps, place, round, questions, humanJobs } = await setup();
+    try {
+      await runGoalRoundStart(startJob, deps);
+      const releaseSession = mock(async () => {});
+      await endGoalRound(roundId, { rounds, releaseSession });
+      expect(round()).toMatchObject({ endedAt: expect.any(Number), outcome: 'none' });
+      expect(releaseSession).toHaveBeenCalledWith(roundId);
+      expect(questions().map(({ text }) => text)).toEqual(['Round 1 ended without a decision.']);
+      expect(humanJobs()).toHaveLength(1);
+      expect(openGoalRoundSession(db, roundId)).toBe(false);
+      expect(await place()).toEqual([expect.objectContaining({ place: 'human' })]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a round that handed off a step ends and the goal waits on it', async () => {
+    const { db, goal, startJob, roundId, rounds, deps, place, round, questions } = await setup();
+    try {
+      await runGoalRoundStart(startJob, deps);
+      const write = {
+        roundId,
+        action: 'step' as const,
+        revision: goal.revision,
+        note: 'Price first.',
+        summary: 'Pricing next.',
+        steps: [{ id: 's1', title: 'Price', doneWhen: 'Priced', instruction: 'Price it.' }],
+        question: null,
+        evidence: null,
+        by: 'goal_round',
+        sessionId: roundId,
+        now: 2,
+      };
+      expect(await rounds.act(write)).toBeNull();
+      const releaseSession = mock(async () => {});
+      await endGoalRound(roundId, { rounds, releaseSession });
+      expect(round()).toMatchObject({ endedAt: expect.any(Number), outcome: 'step' });
+      expect(questions()).toEqual([]);
+      expect(await place()).toEqual([expect.objectContaining({ place: 'wait' })]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('an idle session that runs no open round is left alone', async () => {
+    const { db, rounds } = await setup();
+    try {
+      const releaseSession = mock(async () => {});
+      await endGoalRound('someone-else', { rounds, releaseSession });
+      expect(releaseSession).not.toHaveBeenCalled();
+    } finally {
+      db.close();
+    }
+  });
+});
