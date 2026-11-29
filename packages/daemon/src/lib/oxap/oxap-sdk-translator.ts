@@ -321,6 +321,27 @@ function translate(state: OxapTranslatorState, event: OxapTranslatorEvent): Oxap
   if (['run.completed', 'run.failed', 'run.cancelled'].includes(event.type)) {
     const model = event.payload.model_id;
     const completed = { ...state, model: typeof model === 'string' && model ? model : state.model };
+    const unavailable =
+      event.type === 'run.completed' &&
+      String(record(event.payload.final_response).content ?? '')
+        .trim()
+        .match(/^Error: Execution failed: Model "(.+)" is not available\.$/)?.[1];
+    if (unavailable)
+      return {
+        state: { ...completed, terminal: true, pending: [] },
+        messages: [
+          terminalMessage(completed, {
+            ...event,
+            type: 'run.failed',
+            payload: {
+              ...event.payload,
+              error: {
+                message: `Copilot cannot use model "${unavailable}" on this account. Choose another model.`,
+              },
+            },
+          }),
+        ],
+      };
     return {
       state: { ...completed, terminal: true, pending: [] },
       messages: [

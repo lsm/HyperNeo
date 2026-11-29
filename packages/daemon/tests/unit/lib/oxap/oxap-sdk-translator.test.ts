@@ -37,6 +37,26 @@ describe('translateOxapEvent', () => {
       }).messages
     ).toEqual([]);
   });
+  it('fails a run whose whole answer is the Copilot CLI unavailable-model error', () => {
+    const cliError = 'Error: Execution failed: Model "gpt-5-mini" is not available.';
+    const text = translateOxapEvent(initialOxapTranslatorState('session-1'), {
+      type: 'content.delta',
+      id: 'event-1',
+      payload: { part: { type: 'text', text: cliError } },
+    });
+    const completed = translateOxapEvent(text.state, {
+      type: 'run.completed',
+      id: 'event-2',
+      payload: { stop_reason: 'end_turn', final_response: { content: cliError } },
+    });
+    expect(completed.messages).toMatchObject([
+      {
+        type: 'result',
+        is_error: true,
+        errors: ['Copilot cannot use model "gpt-5-mini" on this account. Choose another model.'],
+      },
+    ]);
+  });
   it('translates a failed run into an error result', () => {
     const result = translateOxapEvent(initialOxapTranslatorState('session-1'), {
       type: 'run.failed',
