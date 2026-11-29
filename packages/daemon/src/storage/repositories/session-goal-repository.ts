@@ -157,7 +157,8 @@ export class SessionGoalRepository {
           .prepare('UPDATE neo_goals SET works_note_through = ? WHERE id = ?')
           .run(compaction.entries, goal.id);
       }
-      appendGoalEvent(this.db, { goalId: goal.id, at: now, kind: 'edit', by, detail: patch });
+      if (keys.length)
+        appendGoalEvent(this.db, { goalId: goal.id, at: now, kind: 'edit', by, detail: patch });
       changed?.(this.get(goal.id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');
