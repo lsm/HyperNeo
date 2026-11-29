@@ -14,6 +14,8 @@ mod grants;
 mod leases;
 #[path = "locked_use.rs"]
 mod locked_use;
+#[path = "desktop_reads.rs"]
+mod reads;
 #[path = "desktop_driver_record.rs"]
 mod record;
 #[path = "desktop_target.rs"]
@@ -1070,6 +1072,9 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
                     }
+                    if let Some(arguments) = arguments.as_mut() {
+                        reads::widen(&bundle, tool, arguments);
+                    }
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
                     }
@@ -1131,6 +1136,7 @@ impl Drivers {
                     if unscoped_windows {
                         body = scoped_windows(body, request.apps.as_deref().unwrap_or_default());
                     }
+                    reads::trim(&bundle, tool, &mut body);
                     delivery::reword(&mut body);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
                     log::info!(

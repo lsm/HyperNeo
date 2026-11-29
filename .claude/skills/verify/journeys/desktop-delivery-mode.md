@@ -32,3 +32,19 @@ Pass prints `delivery=host_chosen missed_hint=reworded
 foreground=only_refused_while_away` and `foreground=serialized`, then `OK`.
 The fixture stands in for idle time with `fixture_away`. The release host reads
 the HID idle time instead.
+
+## Safari window reads
+
+A Safari `get_window_state` without `max_elements` asks the driver for 600
+elements instead of 250, so the page is not cut off. The host removes the tab
+bar, menu bar, window buttons and Safari's own toolbar buttons from the tree
+text. It keeps the address field and extension buttons such as 1Password, and
+the 1Password popup read. The fixture `safari-repository-access.md` is a real,
+anonymized read of a page that hit the 250 limit.
+
+```bash
+cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml reads
+```
+
+Pass shows four `reads::tests` passing: the real read keeps every page row,
+the toolbar, 1Password and the address field.
