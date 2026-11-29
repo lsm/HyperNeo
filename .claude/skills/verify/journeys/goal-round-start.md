@@ -25,8 +25,8 @@ Root Neo creates two goals with a planner and Neo's todo sink over RPC:
   closes with outcome `none`, "Round 1 ended without a decision." is written
   to `goal_questions`, and the session is archived.
 
-Every question has a `goal.needs.human` job. The retried start and the start
-that keeps failing are covered by `goal-round-start.test.ts`, not this
-journey.
+Every question has a `goal.needs.human` job. The retried start, the start
+that keeps failing and the round whose prompt dead-letters are covered by
+`goal-round-start.test.ts`, not this journey.
 
 Evidence: `evidence/goal-round-start.json`. Set `VERIFY_KEEP_RUN=1` to keep it.
