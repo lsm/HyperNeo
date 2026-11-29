@@ -102,7 +102,7 @@ async function planNeoSweepEvents(
               facts:
                 row.todo.blockedBy === 'waiting' && row.todo.wait
                   ? {
-                      since: row.todo.wait.since,
+                      waitSince: row.todo.wait.since,
                       reason: next.reason,
                       detail: row.todo.wait.failed
                         ? `${row.todo.blockedReason} (${row.todo.wait.failed.url} ${row.todo.wait.failed.reason})`

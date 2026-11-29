@@ -228,3 +228,19 @@ describe('neoAttentionUuids', () => {
     ]);
   });
 });
+
+describe('neoAttentionUuid', () => {
+  test('a wait keeps one id per wait and reason, whatever the text or step start', () => {
+    const wait = (since: number, waitSince: number, reason = 'wait_review') =>
+      event('todo.neo_step', { waitSince, reason }, since);
+    expect(neoAttentionUuid(wait(1_000, 500), 0, 'a')).toBe(
+      neoAttentionUuid(wait(2_000, 500), 0, 'b')
+    );
+    expect(neoAttentionUuid(wait(1_000, 500), 0, 'a')).not.toBe(
+      neoAttentionUuid(wait(1_000, 600), 0, 'a')
+    );
+    expect(neoAttentionUuid(wait(1_000, 500), 0, 'a')).not.toBe(
+      neoAttentionUuid(wait(1_000, 500, 'wait_failed'), 0, 'a')
+    );
+  });
+});

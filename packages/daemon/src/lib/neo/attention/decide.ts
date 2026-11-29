@@ -170,8 +170,8 @@ export const neoAttentionUuid = (event: NeoAttentionEvent, step: number, text: s
       event.kind,
       event.subject.type,
       event.subject.id,
-      ...(typeof event.facts.heldAt === 'number'
-        ? [event.facts.heldAt, event.facts.reason, step]
+      ...(typeof event.facts.waitSince === 'number'
+        ? [event.facts.waitSince, event.facts.reason, step]
         : [event.since, step, text]),
     ])
   );
