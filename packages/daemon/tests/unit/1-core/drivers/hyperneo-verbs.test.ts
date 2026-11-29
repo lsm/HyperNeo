@@ -875,6 +875,36 @@ describe('hyperneo adapter send and status', () => {
     });
   });
 
+  test('steer hands the message to the running turn as immediate input', async () => {
+    const driver = adapter();
+    expect(driver.capabilities).toContain('steer');
+    expect(driver.steerBehavior).toBe('best_effort');
+    const steered = await driver.steer!(ref('busy'), 'also check the parser', from);
+    expect(handed).toEqual([
+      {
+        sessionId: 'busy',
+        message: `also check the parser\n\nReport milestones with ${sessionReplyCall('neo:root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+        from: 'session:neo:root',
+        messageUuid: expect.any(String),
+      },
+    ]);
+    expect(steered).toEqual({
+      ok: true,
+      value: { delivered: false, receipt: { executionId: 'busy', inputId: handed[0].messageUuid } },
+    });
+  });
+
+  test.each(['idle', 'gone', 'space', 'missing'])(
+    'steer refuses a %s session without a running turn and hands nothing over',
+    async (id) => {
+      expect(await adapter().steer!(ref(id), 'steer', from)).toMatchObject({
+        ok: false,
+        reason: expect.stringMatching(/^not_(open|found)$/),
+      });
+      expect(handed).toEqual([]);
+    }
+  );
+
   test('send rejects archived sessions and reports a refused handoff', async () => {
     expect(await adapter().send?.(ref('gone'), 'hi', from)).toMatchObject({
       ok: false,
