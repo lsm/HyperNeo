@@ -4,8 +4,8 @@ use serde_json::{json, Value};
 #[cfg(not(test))]
 const AWAY: f64 = 5.0;
 const MISSED: &str = "You may have missed: check the screenshot, or click by element_token.";
-const KEPT: &str = "The person is using this Mac, so this stays in the background: \
-                    act by element_token, or try again later.";
+const KEPT: &str = "This cannot be done in the background, and HyperNeo did not bring the \
+                    window forward: act by element_token, or try again later.";
 const TOOLS: [&str; 7] = [
     "click",
     "double_click",

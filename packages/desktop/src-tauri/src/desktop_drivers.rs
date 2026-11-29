@@ -1127,6 +1127,7 @@ impl Drivers {
                             && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
                             && !self.unconfirmed.lock().unwrap().contains(&worker_id)
                             && delivery::person_away(arguments)
+                            && Instant::now() < deadline
                         {
                             arguments["delivery_mode"] = json!("foreground");
                             outcome = timeout_at(

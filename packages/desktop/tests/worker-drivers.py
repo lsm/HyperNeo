@@ -1712,7 +1712,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             self.assertEqual(modes(calls, 1), ['background'], (effect, calls))
             text = json.dumps([reply.get('content'), reply.get('structuredContent')])
             self.assertNotIn('foreground', text, (effect, reply))
-            self.assertIn('stays in the background' if effect == 'refused' else 'You may have missed',
+            self.assertIn('did not bring the window forward' if effect == 'refused' else 'You may have missed',
                           text, (effect, reply))
             self.assertIn('element_token', text, (effect, reply))
         before = len(calls)
@@ -1725,7 +1725,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         before = len(calls)
         reply, calls = click(fixture_effect='refused', fixture_away=str(returned))
         self.assertEqual(len(calls) - before, 1, calls)
-        self.assertIn('stays in the background', json.dumps(reply.get('content')), reply)
+        self.assertIn('did not bring the window forward', json.dumps(reply.get('content')), reply)
         print('delivery=host_chosen missed_hint=reworded foreground=only_refused_while_away '
               'returned=stayed_background')
 

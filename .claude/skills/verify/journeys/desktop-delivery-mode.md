@@ -14,8 +14,9 @@ driver refused (`effect: refused`, nothing sent) with a foreground escalation
 and the Mac has had no keyboard or mouse input for 5 seconds. A
 `suspected_noop` or `unverifiable` result is never retried. Its foreground
 advice becomes "You may have missed: check the screenshot, or click by
-element_token." A refusal while the person is at the Mac says the action stays
-in the background.
+element_token." A refusal that is not retried, for any reason, says it cannot
+be done in the background and HyperNeo did not bring the window forward. A
+retry is never sent once the call deadline has passed.
 
 Fake driver, no GUI input (also runs in CI). Build the fixture as in
 `desktop-driver-private-channel.md`, then:
