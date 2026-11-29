@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/pre
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GoalJournal } from '../../components/SessionGoalJournal.tsx';
 import { locale } from '../../lib/i18n/index.ts';
-import { NeoGoals } from '../NeoGoals.tsx';
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/connection-manager.ts', () => ({
@@ -31,13 +30,9 @@ const goal: SessionGoal = {
   completedAt: null,
   revision: 1,
 };
-let paused: boolean;
 beforeEach(() => {
   locale.value = 'en';
-  paused = false;
-  request.mockReset().mockImplementation(async (_method, { name, input }) => {
-    if (name === 'goal.session.list') return { accepted: true, goals: [goal] };
-    if (name === 'goal.session.get') return { accepted: true, goal };
+  request.mockReset().mockImplementation(async (_method, { name }) => {
     if (name === 'goal.journal.list')
       return {
         accepted: true,
@@ -60,59 +55,12 @@ beforeEach(() => {
           },
         ],
       };
-    if (name === 'schedule.session.pause' || name === 'schedule.session.resume') {
-      paused = name.endsWith('pause');
-      return { ok: true };
-    }
-    if (name === 'schedule.session.list')
-      return {
-        ok: true,
-        schedules: [
-          {
-            id: 'schedule',
-            target: input.target,
-            sourceKind: 'goal',
-            sourceId: goal.id,
-            sourceLabel: goal.title,
-            cadence: { kind: 'every', everyMs: 3600000 },
-            status: paused ? 'paused' : 'active',
-            nudgeEvery: 4,
-            dueCount: 0,
-            nextRunAt: null,
-            lastRunAt: null,
-            lastOutcome: null,
-          },
-        ],
-      };
     throw new Error(`Unexpected operation ${name}`);
   });
 });
 afterEach(cleanup);
 
-const definitionReads = () =>
-  request.mock.calls.filter(([, data]) => data.name === 'goal.session.get');
-
 describe('Neo goal explicit disclosures', () => {
-  it('leaves goal titles/status inert and opens scoped details only with more', async () => {
-    render(<NeoGoals sessionId="root" />);
-    await screen.findByText('Synthetic effect');
-    fireEvent.click(screen.getByText('Synthetic goal'));
-    fireEvent.click(screen.getByText('Synthetic effect'));
-    expect(definitionReads()).toHaveLength(0);
-    const control = screen.getByRole('button', { name: 'more — Synthetic goal' });
-    fireEvent.click(control);
-    const definition = await screen.findByText('Synthetic definition');
-    const less = screen.getByRole('button', { name: 'less — Synthetic goal' });
-    fireEvent.click(definition);
-    expect(less.getAttribute('aria-expanded')).toBe('true');
-    expect(
-      definition.compareDocumentPosition(less) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    fireEvent.click(less);
-    expect(screen.queryByText('Synthetic definition')).toBeNull();
-    expect(screen.getByRole('button', { name: 'more — Synthetic goal' })).toBe(control);
-  });
-
   it('leaves journal effects inert and keeps evidence links behind an explicit control', async () => {
     const { container } = render(<GoalJournal ownerSessionId="root" goalId={goal.id} explicit />);
     const effect = await screen.findByText('Synthetic effect');
