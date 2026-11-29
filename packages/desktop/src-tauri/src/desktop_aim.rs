@@ -89,8 +89,8 @@ fn point(frame: Frame, pixel: (f64, f64)) -> (f64, f64) {
 }
 
 /// Whether the window listing shows no other app's window over any point the action lands on,
-/// which a foreground action would raise the window above. Unknown stacking, or a window that
-/// moved since the worker's screenshot, counts as covered.
+/// which a foreground action would raise the window above. Unknown stacking, bounds or on-screen
+/// state, or a window that moved since the worker's screenshot, counts as covered.
 pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixels: &[(f64, f64)]) -> bool {
     let Some(windows) = listing["structuredContent"]["windows"].as_array() else {
         return false;
@@ -121,10 +121,10 @@ pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixels: &[(f
             bounds[start]
                 .as_f64()
                 .zip(bounds[size].as_f64())
-                .is_some_and(|(start, size)| at >= start && at < start + size)
+                .is_none_or(|(start, size)| at >= start && at < start + size)
         };
         other["pid"] != target["pid"]
-            && other["is_on_screen"] == true
+            && other["is_on_screen"] != false
             && other["z_index"].as_i64().is_none_or(|above| above > z)
             && pixels.iter().any(|&pixel| {
                 let (x, y) = point(frame, pixel);
@@ -435,6 +435,15 @@ mod tests {
             &pixels
         ));
         assert_eq!(landing("scroll", &drag), None);
+        let mut partial = listing(500.0, json!(12));
+        partial["structuredContent"]["windows"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("is_on_screen");
+        partial["structuredContent"]["windows"][0]["bounds"] = json!({});
+        assert!(!uncovered(&partial, 7, SCREEN, &at));
+        partial["structuredContent"]["windows"][0]["is_on_screen"] = json!(false);
+        assert!(uncovered(&partial, 7, SCREEN, &at));
     }
 
     #[test]
