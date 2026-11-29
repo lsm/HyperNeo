@@ -169,6 +169,17 @@ describe('Claude Desktop mods transport', () => {
     expect(errors).toEqual([]);
   });
 
+  test.each([
+    ['2.1.299', 200],
+    ['2.1.331', 200],
+    ['2.1.330', 409],
+    ['2.1.332', 409],
+  ])('Desktop engine %s exchange answers %d', async (version, status) => {
+    await writeFile(join(dir, '456.json'), JSON.stringify({ ...registration, version }));
+    expect((await send()).status).toBe(status);
+    expect(saved).toHaveLength(status === 200 ? 1 : 0);
+  });
+
   test('bounds request memory and refuses oversized bodies without touching persistence', async () => {
     expect((await send('x'.repeat(1_048_577))).status).toBe(413);
     expect(saved).toEqual([]);
