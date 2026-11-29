@@ -47,11 +47,54 @@ pub(super) fn wants_foreground(body: &Value) -> bool {
     structured["effect"] == "refused" && escalates(structured)
 }
 
+/// Driver tools HyperNeo does not expose, which driver hints still name.
+const HIDDEN: [&str; 30] = [
+    "run_steps",
+    "run_script",
+    "get_guide",
+    "set_config",
+    "get_config",
+    "verify_state",
+    "bring_to_front",
+    "hotkey",
+    "move_cursor",
+    "get_browser_state",
+    "get_desktop_state",
+    "get_accessibility_tree",
+    "list_apps",
+    "type_text_chars",
+    "invoke_menu",
+    "kill_app",
+    "get_screen_size",
+    "get_cursor_position",
+    "check_permissions",
+    "start_recording",
+    "stop_recording",
+    "get_recording_state",
+    "replay_trajectory",
+    "history_query",
+    "history_status",
+    "health_report",
+    "install_ffmpeg",
+    "agent_display",
+    "mouse_drag",
+    "parallel_mouse_drag",
+];
+
+fn names_hidden_tool(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| word.starts_with("browser_") || HIDDEN.contains(&word))
+}
+
 fn without_foreground(text: &str) -> String {
+    without(text, |sentence| sentence.contains("foreground"))
+}
+
+fn without(text: &str, drop: impl Fn(&str) -> bool) -> String {
     text.lines()
         .map(|line| {
             line.split_inclusive(". ")
-                .filter(|sentence| !sentence.contains("foreground"))
+                .filter(|sentence| !drop(sentence))
                 .collect::<String>()
                 .trim_end()
                 .to_owned()
@@ -107,6 +150,45 @@ pub(super) fn reword(body: &mut Value) {
     }
 }
 
+/// Drops hints and next calls for driver tools the model cannot call.
+pub(super) fn drop_hidden_tools(tool: &str, body: &mut Value) {
+    if let Some(structured) = body
+        .get_mut("structuredContent")
+        .and_then(Value::as_object_mut)
+    {
+        for key in ["hint", "suggestion"] {
+            if let Some(text) = structured.get(key).and_then(Value::as_str) {
+                let kept = without(text, names_hidden_tool);
+                if kept.is_empty() {
+                    structured.remove(key);
+                } else {
+                    structured.insert(key.into(), json!(kept));
+                }
+            }
+        }
+        if structured
+            .get("next_call")
+            .is_some_and(|call| names_hidden_tool(call["tool"].as_str().unwrap_or_default()))
+        {
+            structured.remove("next_call");
+        }
+    }
+    if !chosen(tool) {
+        return;
+    }
+    for block in body
+        .get_mut("content")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter(|block| block["type"] == "text")
+    {
+        if let Some(text) = block["text"].as_str() {
+            block["text"] = json!(without(text, names_hidden_tool));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +212,25 @@ mod tests {
             "get_window_state"
         );
         assert!(!wants_foreground(&body));
+    }
+
+    #[test]
+    fn hints_for_hidden_tools_are_dropped() {
+        let mut body = json!({
+            "content": [{"type": "text", "text": "Clicked. Send known next actions in one run_steps call. Done."}],
+            "structuredContent": {"effect": "confirmed",
+                "hint": "Read the window. Send known next actions in one run_steps call with observe:{}.",
+                "next_call": {"tool": "verify_state", "arguments": {}}},
+        });
+        drop_hidden_tools("click", &mut body);
+        assert_eq!(body["content"][0]["text"], "Clicked. Done.");
+        assert_eq!(body["structuredContent"]["hint"], "Read the window.");
+        assert!(body["structuredContent"].get("next_call").is_none());
+        let mut tree = json!({"content": [{"type": "text", "text": "- [3] AXStaticText \"run_steps docs\""}],
+            "structuredContent": {"next_call": {"tool": "get_window_state"}}});
+        let before = tree.clone();
+        drop_hidden_tools("get_window_state", &mut tree);
+        assert_eq!(tree, before);
     }
 
     #[test]

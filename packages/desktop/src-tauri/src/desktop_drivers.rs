@@ -1171,6 +1171,7 @@ impl Drivers {
                     }
                     reads::trim(&bundle, tool, &mut body);
                     delivery::reword(&mut body);
+                    delivery::drop_hidden_tools(tool, &mut body);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
                     log::info!(
                         "Desktop dispatch {worker}: {reply}",

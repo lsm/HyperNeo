@@ -67,3 +67,18 @@ python3 packages/desktop/tests/worker-drivers.py \
 ```
 
 Pass prints `near_miss=pressed_by_token far_click=unchanged`, then `OK`.
+
+## Hints for tools the worker does not have
+
+The driver's hints name tools HyperNeo does not expose, such as `run_steps`,
+`set_config` and `verify_state`. The host drops those sentences from action
+results and from every result's `hint` and `suggestion`, and drops a
+`next_call` for such a tool. Window reads keep their tree text.
+
+```bash
+python3 packages/desktop/tests/worker-drivers.py \
+  packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
+  WorkerDrivers.test_hints_name_only_tools_the_worker_has
+```
+
+Pass prints `run_steps_hints=dropped`, then `OK`.

@@ -77,6 +77,11 @@ with channel.makefile('rb') as stream:
                  'frame': {'x': 200, 'y': 100, 'w': 300, 'h': 20}},
                 {'role': 'AXButton', 'element_token': 's00000009:4',
                  'frame': {'x': 200, 'y': 130, 'w': 200, 'h': 30}}]}}
+        if arguments.get('fixture_nudge'):
+            result = {'content': [{'type': 'text', 'text': 'Clicked. Send known next actions in one run_steps call.'}],
+                      'structuredContent': {'effect': 'confirmed', 'hint': 'Send known next actions in one '
+                                            'run_steps call with observe:{} (no separate read).',
+                                            'next_call': {'tool': 'run_steps', 'arguments': {}}}}
         if name is not None and request.get('arguments', {}).get('fixture_large'):
             result = {'content': [{'type': 'image', 'data': 'A' * (3 << 20), 'mimeType': 'image/png'}]}
         if name is not None and request.get('arguments', {}).get('fixture_delay'):
@@ -1727,6 +1732,15 @@ open(sys.argv[2], 'w').write(reply.decode())
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
         print('near_miss=pressed_by_token far_click=unchanged')
+
+    def test_hints_name_only_tools_the_worker_has(self):
+        pid = finder()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+        reply = self.dispatch('click', {'pid': pid, 'fixture_nudge': True}, workDir=str(self.work))['result']
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(reply['content'], [{'type': 'text', 'text': 'Clicked.'}], reply)
+        self.assertEqual(reply['structuredContent'], {'effect': 'confirmed'}, reply)
+        print('run_steps_hints=dropped')
 
     def test_busy_worker_returns_busy_instead_of_waiting_for_owner(self):
         pid = finder()
