@@ -107,6 +107,7 @@ export async function endGoalRoundWhenIdle(
     readonly settleMs: number;
   }
 ) {
+  if (!(await deps.rounds.openBySession(sessionId))) return;
   await new Promise((resolve) => setTimeout(resolve, deps.settleMs));
   if (await deps.isIdle(sessionId)) await endGoalRound(sessionId, deps);
 }

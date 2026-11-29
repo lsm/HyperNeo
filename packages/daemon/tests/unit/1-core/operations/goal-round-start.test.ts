@@ -328,4 +328,20 @@ describe('goal round end on idle', () => {
       db.close();
     }
   });
+
+  test('an idle session with no open round is not checked again', async () => {
+    const { db, rounds } = await setup();
+    try {
+      const isIdle = mock(() => true);
+      await endGoalRoundWhenIdle('someone-else', {
+        rounds,
+        releaseSession: async () => {},
+        isIdle,
+        settleMs: 0,
+      });
+      expect(isIdle).not.toHaveBeenCalled();
+    } finally {
+      db.close();
+    }
+  });
 });
