@@ -14,9 +14,12 @@ type QueueTodo = Extract<NeoHumanQueueItem, { todoId: string }>;
 
 type HeldTodo = Pick<NeoTodo, 'blockedBy' | 'blockedReason'>;
 
+const withReason = (reason: string | null | undefined) => (reason ? { reason } : {});
+
 function queueStep(
   row: StepOwner | undefined,
-  todo: Partial<HeldTodo>
+  todo: Partial<HeldTodo>,
+  packStatus: string | null
 ): Pick<QueueTodo, 'step' | 'waitingOn' | 'reason'> {
   switch (row?.owner) {
     case 'worker':
@@ -24,18 +27,14 @@ function queueStep(
       if (row.worker?.status === 'queued') return { step: 'waiting', waitingOn: 'daemon' };
       return {};
     case 'pack':
-      return { step: 'waiting', waitingOn: 'pack' };
+      return { step: 'waiting', waitingOn: 'pack', ...withReason(packStatus) };
     case 'prerequisite':
       return { step: 'waiting', waitingOn: 'earlier_step' };
     case 'daemon':
       return { step: 'waiting', waitingOn: 'daemon' };
     case 'nobody':
       return todo.blockedBy === 'waiting'
-        ? {
-            step: 'waiting',
-            waitingOn: 'condition',
-            ...(todo.blockedReason ? { reason: todo.blockedReason } : {}),
-          }
+        ? { step: 'waiting', waitingOn: 'condition', ...withReason(todo.blockedReason) }
         : { step: 'held' };
     case 'neo':
       return { step: 'waiting', waitingOn: 'neo' };
@@ -54,6 +53,7 @@ export function neoHumanQueue(input: {
   todos: readonly (Pick<NeoTodo, 'id' | 'askId' | 'title' | 'state' | 'named'> &
     Partial<HeldTodo>)[];
   owners: ReadonlyMap<string, StepOwner>;
+  packStatus?: (todoId: string) => string | null;
 }): NeoHumanQueue {
   const cards = input.questions.filter((card) => card.state === 'open');
   const items: NeoHumanQueueItem[] = [
@@ -87,7 +87,11 @@ export function neoHumanQueue(input: {
           todoId: todo.id,
           title: todo.title,
           owner: row?.owner ?? null,
-          ...queueStep(row, todo),
+          ...queueStep(
+            row,
+            todo,
+            row?.owner === 'pack' ? (input.packStatus?.(todo.id) ?? null) : null
+          ),
         };
       }),
   ];

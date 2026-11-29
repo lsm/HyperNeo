@@ -89,6 +89,30 @@ describe('neoHumanQueue', () => {
     expect(queue.counts).toEqual({ 'ask-a': { you: 0, working: 0, waiting: 1, held: 1 } });
   });
 
+  test('a pack wait shows the pack status line; other steps never ask for it', () => {
+    const asked: string[] = [];
+    const queue = neoHumanQueue({
+      questions: [],
+      todos: [todo('pr', 'doing'), todo('quiet', 'doing'), todo('run', 'doing')],
+      owners: new Map<string, NeoStepOwner>([
+        ['pr', { owner: 'pack' }],
+        ['quiet', { owner: 'pack' }],
+        ['run', { owner: 'daemon' }],
+      ]),
+      packStatus: (id) => {
+        asked.push(id);
+        return id === 'pr' ? '#12 open, waiting on CI' : null;
+      },
+    });
+    expect(queue.items).toMatchObject([
+      { todoId: 'pr', waitingOn: 'pack', reason: '#12 open, waiting on CI' },
+      { todoId: 'quiet', waitingOn: 'pack' },
+      { todoId: 'run', waitingOn: 'daemon' },
+    ]);
+    expect(queue.items[1]).not.toHaveProperty('reason');
+    expect(asked).toEqual(['pr', 'quiet']);
+  });
+
   test('a finished todo is not listed, with or without an answered card', () => {
     const queue = neoHumanQueue({
       questions: [card('q1', ['t1'], { state: 'answered' })],
