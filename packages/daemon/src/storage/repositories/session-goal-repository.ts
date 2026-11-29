@@ -10,6 +10,7 @@ import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
 import type { SessionSchedule } from './session-schedule-repository.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
+import { appendGoalEvent } from './goal-round-worker.ts';
 import { sessionGoalReviewReads } from './session-goal-review-read-worker.ts';
 
 type WakeSchedule = Pick<SessionSchedule, 'cadence' | 'nudgeEvery'> & {
@@ -128,7 +129,8 @@ export class SessionGoalRepository {
     goal: SessionGoal,
     patch: SessionGoalPatch,
     now: number,
-    changed?: (goal: SessionGoal) => void
+    changed?: (goal: SessionGoal) => void,
+    by = 'daemon'
   ): SessionGoal {
     const keys = Object.keys(patch) as (keyof SessionGoalPatch)[];
     const completedAt =
@@ -155,6 +157,7 @@ export class SessionGoalRepository {
           .prepare('UPDATE neo_goals SET works_note_through = ? WHERE id = ?')
           .run(compaction.entries, goal.id);
       }
+      appendGoalEvent(this.db, { goalId: goal.id, at: now, kind: 'edit', by, detail: patch });
       changed?.(this.get(goal.id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');

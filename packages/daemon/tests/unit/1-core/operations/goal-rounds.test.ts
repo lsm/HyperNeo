@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { placeOf } from '../../../../src/lib/goals/goal-rounds.ts';
+import { createGoalRoundOperations, placeOf } from '../../../../src/lib/goals/goal-rounds.ts';
 import { createGoalStepOperations } from '../../../../src/lib/goals/goal-steps.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
 import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -20,7 +21,11 @@ function setup() {
     { title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.' },
     1
   );
-  const ops = createGoalStepOperations({ goals, steps });
+  const rounds = new GoalRoundRepository(db);
+  const ops = [
+    ...createGoalStepOperations({ goals, rounds, steps }),
+    ...createGoalRoundOperations({ goals, rounds, steps }),
+  ];
   const call = (name: string, input: unknown) => {
     const op = ops.find((item) => item.name === name)!;
     return op.execute(op.inputSchema.parse(input), sink) as Promise<Record<string, any>>;
@@ -39,9 +44,9 @@ function setup() {
     call('goal.step.report', { stepId, revision, working: false, note: '', outcome, handoff });
   const lastSeq = () =>
     (
-      db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM goal_events WHERE goal_id = ?').get(
-        goal.id
-      ) as { seq: number }
+      db
+        .prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM goal_events WHERE goal_id = ?')
+        .get(goal.id) as { seq: number }
     ).seq;
   const round = (number: number, note: string, outcome: string | null = 'step') =>
     db
@@ -50,7 +55,16 @@ function setup() {
            observed_revision, event_cursor, outcome, note)
          VALUES (?, ?, ?, NULL, ?, ?, 1, ?, ?, ?)`
       )
-      .run(`r${number}`, goal.id, number, number, outcome ? number : null, lastSeq(), outcome, note);
+      .run(
+        `r${number}`,
+        goal.id,
+        number,
+        number,
+        outcome ? number : null,
+        lastSeq(),
+        outcome,
+        note
+      );
   const edit = (summary: string) => goals.update(goals.get(goal.id)!, { summary }, Date.now());
   return { db, goal, call, step, settle, round, edit };
 }
@@ -120,12 +134,12 @@ describe('goal.round.brief', () => {
       expect(brief.indexOf('Round 2 (step): Asked three users.')).toBeLessThan(
         brief.indexOf('Round 1 (step): Priced the plan.')
       );
-      expect(brief).toContain('Step old (done): Pricing page shipped.');
-      expect(brief).toContain('Step mail: waiting for replies');
-      expect(brief).toContain('Step call (failed): Nobody answered the phone.');
+      expect(brief).toContain('- Step old (done): Pricing page shipped.');
+      expect(brief).toContain('- Step mail: waiting for replies');
+      expect(brief).toContain('- Step call (failed): Nobody answered the phone.');
       expect(brief).toContain('Three users pay.');
       const changed = brief.slice(brief.indexOf('Changed since round 2 began'));
-      expect(changed).toContain('Step call (failed): Nobody answered the phone.');
+      expect(changed).toContain('- Step call (failed): Nobody answered the phone.');
       expect(changed).toContain('Three users pay.');
       expect(changed).not.toContain('Pricing page shipped.');
       expect(changed).not.toContain('Two pay now.');
@@ -178,7 +192,8 @@ describe('goal.step.brief', () => {
     const { db, call, step, edit } = setup();
     try {
       edit('Old summary before the step.');
-      await step('mine', null, Date.now() - 1);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await step('mine');
       await new Promise((resolve) => setTimeout(resolve, 5));
       edit('The venue moved to Friday.');
       const read = await call('goal.step.brief', { stepId: 'mine' });
