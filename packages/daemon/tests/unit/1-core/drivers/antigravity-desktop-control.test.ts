@@ -15,6 +15,7 @@ import { createAntigravityDesktopDiscovery } from '../../../../src/lib/drivers/a
 const TOKEN = 'csrf-token-0123456789abcdef';
 const ID = 'conversation-1';
 const STARTED = 'conversation-new';
+const DEFAULT_MODEL = 'MODEL_PLACEHOLDER_DEFAULT';
 const cleanups: (() => Promise<void>)[] = [];
 type Call = { method: string; token: unknown; body: Record<string, unknown> };
 type Step = {
@@ -61,6 +62,7 @@ async function app(
     startStatus?: number;
     annotateStatus?: number;
     keepAnnotations?: boolean;
+    defaultModel?: string | null;
   } = {}
 ) {
   const home = mkdtempSync(join(tmpdir(), 'antigravity-desktop-'));
@@ -85,6 +87,15 @@ async function app(
       status = options.runAfterSend ?? status;
     }
     if (method === 'CancelCascadeInvocation' && options.onCancel) status = options.onCancel(steps);
+    if (method === 'GetCascadeModelConfigData') {
+      const model = options.defaultModel === undefined ? DEFAULT_MODEL : options.defaultModel;
+      response
+        .writeHead(200)
+        .end(
+          JSON.stringify(model ? { defaultOverrideModelConfig: { modelOrAlias: { model } } } : {})
+        );
+      return;
+    }
     if (method === 'StartCascade' && !options.startStatus) {
       if (!body.source) {
         response.writeHead(400).end('{"code":"invalid_argument"}');
@@ -178,7 +189,16 @@ describe('readAntigravityDesktopEndpoint', () => {
 describe('createAntigravityDesktopDiscovery send', () => {
   test('sends with the CSRF token and confirms the new user step', async () => {
     const { adapter, calls } = await app();
-    expect(adapter.capabilities).toEqual(['find', 'start', 'rename', 'send', 'stop', 'status', 'turns', 'archive']);
+    expect(adapter.capabilities).toEqual([
+      'find',
+      'start',
+      'rename',
+      'send',
+      'stop',
+      'status',
+      'turns',
+      'archive',
+    ]);
     const result = await adapter.send!({ adapter: 'antigravity-desktop', id: ID }, 'go', context);
     expect(result.ok && result.value.delivered).toBe(true);
     const sent = calls.find((call) => call.method === 'SendUserCascadeMessage')!;
@@ -195,7 +215,9 @@ describe('createAntigravityDesktopDiscovery send', () => {
     let clock = 0;
     const { send } = createAntigravityDesktopControl({
       homeDir: home,
+      machine: 'mini6',
       find: async () => ({ id: ID, title: 'Probe', updatedAt: 1 }),
+      summarize: () => ({}) as never,
       now: () => clock,
       wait: async (ms) => {
         clock += ms;
@@ -263,7 +285,9 @@ describe('createAntigravityDesktopDiscovery send', () => {
     let clock = 0;
     const { send } = createAntigravityDesktopControl({
       homeDir: home,
+      machine: 'mini6',
       find: async () => ({ id: ID, title: 'Probe', updatedAt: 1 }),
+      summarize: () => ({}) as never,
       now: () => clock,
       wait: async (ms) => {
         clock += ms;
@@ -385,7 +409,9 @@ describe('createAntigravityDesktopDiscovery stop', () => {
     let clock = 0;
     const { stop } = createAntigravityDesktopControl({
       homeDir: home,
+      machine: 'mini6',
       find: async () => ({ id: ID, title: 'Probe', updatedAt: 1 }),
+      summarize: () => ({}) as never,
       now: () => clock,
       wait: async (ms) => {
         clock += ms;
@@ -532,7 +558,16 @@ describe('createAntigravityDesktopDiscovery turns and status', () => {
       steps: conversation(),
       run: 'CASCADE_RUN_STATUS_RUNNING',
     });
-    expect(adapter.capabilities).toEqual(['find', 'start', 'rename', 'send', 'stop', 'status', 'turns', 'archive']);
+    expect(adapter.capabilities).toEqual([
+      'find',
+      'start',
+      'rename',
+      'send',
+      'stop',
+      'status',
+      'turns',
+      'archive',
+    ]);
     const first = await adapter.turns!(ref);
     expect(first).toEqual({
       ok: true,
@@ -664,6 +699,7 @@ describe('createAntigravityDesktopDiscovery start', () => {
     const folder = folderIn(home);
     const result = await adapter.start!(request(folder), context);
     expect(calls.map((call) => call.method)).toEqual([
+      'GetCascadeModelConfigData',
       'StartCascade',
       'UpdateConversationAnnotations',
       'GetAllCascadeTrajectories',
@@ -672,19 +708,25 @@ describe('createAntigravityDesktopDiscovery start', () => {
       'SendUserCascadeMessage',
       'GetCascadeTrajectorySteps',
     ]);
-    expect(calls[0].body).toEqual({
+    expect(calls[1].body).toEqual({
       items: [],
       workspaceUris: [pathToFileURL(realpathSync(folder)).href],
       source: 'CORTEX_TRAJECTORY_SOURCE_INTERACTIVE_CASCADE',
       trajectoryType: 'CORTEX_TRAJECTORY_TYPE_INTERACTIVE_CASCADE',
     });
-    expect(calls[1].body).toEqual({
+    expect(calls[2].body).toEqual({
       cascadeId: STARTED,
       annotations: { title: 'Throwaway' },
       mergeAnnotations: true,
     });
     const sent = calls.find((call) => call.method === 'SendUserCascadeMessage')!;
-    expect(sent.body).toMatchObject({ cascadeId: STARTED, items: [{ text: 'go' }] });
+    expect(sent.body).toMatchObject({
+      cascadeId: STARTED,
+      items: [{ text: 'go' }],
+      cascadeConfig: {
+        plannerConfig: { conversational: {}, requestedModel: { model: DEFAULT_MODEL } },
+      },
+    });
     expect(result).toMatchObject({
       ok: true,
       value: {
@@ -729,7 +771,17 @@ describe('createAntigravityDesktopDiscovery start', () => {
       ok: false,
       reason: 'unreachable',
     });
-    expect(calls.map((call) => call.method)).toEqual(['StartCascade']);
+    expect(calls.map((call) => call.method)).toEqual(['GetCascadeModelConfigData', 'StartCascade']);
+  });
+
+  test('creates nothing when the app reports no default model for new conversations', async () => {
+    const { adapter, calls, home } = await app({ defaultModel: null });
+    expect(await adapter.start!(request(folderIn(home)), context)).toMatchObject({
+      ok: false,
+      reason: 'unreachable',
+      notSent: true,
+    });
+    expect(calls.map((call) => call.method)).toEqual(['GetCascadeModelConfigData']);
   });
 
   test('sends nothing to a conversation it could not name, and says which one exists', async () => {

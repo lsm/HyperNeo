@@ -4,9 +4,18 @@ import { ANTIGRAVITY_DESKTOP_UNAVAILABLE } from './antigravity-desktop-channel.t
 import { createAntigravityDesktopControl } from './antigravity-desktop-control.ts';
 import { createAntigravityDesktopHistory } from './antigravity-desktop-history.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
-import type { FindQuery, PlaceGroup, WorkAdapter } from './types.ts';
+import type { FindQuery, PlaceGroup, WorkAdapter, WorkVerb } from './types.ts';
 
 const ADAPTER = 'antigravity-desktop';
+const CONTROL_VERBS = [
+  'start',
+  'rename',
+  'send',
+  'stop',
+  'status',
+  'turns',
+  'archive',
+] as const satisfies readonly WorkVerb[];
 
 export type AntigravityDesktopRead = { statePath: string; query?: FindQuery };
 export type AntigravityDesktopSession = {
@@ -70,31 +79,24 @@ export function createAntigravityDesktopDiscovery(
   const discovery = { id: ADAPTER, find: (query: FindQuery) => find(query, read, machine) };
   if (!control) return { ...discovery, capabilities: ['find'] };
   const findSession = async (id: string) => (await read({ id, includeClosed: true, limit: 1 }))[0];
-  const { send, stop } = createAntigravityDesktopControl({
-    homeDir: control.homeDir,
-    find: findSession,
-  });
+  const summarize = (session: AntigravityDesktopSession) =>
+    groupSessions([session], machine)[0].work[0];
   return {
     ...discovery,
     get capabilities(): WorkAdapter['capabilities'] {
-      return control.available() ? ['find', 'send', 'stop', 'status', 'turns'] : ['find'];
+      return control.available() ? ['find', ...CONTROL_VERBS] : ['find'];
     },
     get unsupportedCapabilities() {
       return control.available()
         ? {}
-        : Object.fromEntries(
-            (['send', 'stop', 'status', 'turns'] as const).map((verb) => [
-              verb,
-              ANTIGRAVITY_DESKTOP_UNAVAILABLE,
-            ])
-          );
+        : Object.fromEntries(CONTROL_VERBS.map((verb) => [verb, ANTIGRAVITY_DESKTOP_UNAVAILABLE]));
     },
-    send,
-    stop,
-    ...createAntigravityDesktopHistory(
-      control.homeDir,
-      findSession,
-      (session) => groupSessions([session], machine)[0].work[0]
-    ),
+    ...createAntigravityDesktopControl({
+      homeDir: control.homeDir,
+      machine,
+      find: findSession,
+      summarize,
+    }),
+    ...createAntigravityDesktopHistory(control.homeDir, findSession, summarize),
   };
 }
