@@ -1115,6 +1115,13 @@ impl Drivers {
                         )
                         .await
                     };
+                    let point = arguments
+                        .as_ref()
+                        .filter(|_| tool == "click")
+                        .and_then(aim::target)
+                        .and_then(|(window, x, y)| {
+                            Some((window, *active.frames.get(&window)?, (x, y)))
+                        });
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
@@ -1134,6 +1141,19 @@ impl Drivers {
                             && !self.unconfirmed.lock().unwrap().contains(&worker_id)
                             && delivery::person_away(arguments)
                             && Instant::now() < deadline
+                            && match point {
+                                Some((window, frame, pixel)) => timeout_at(
+                                    deadline.min(Instant::now() + limit),
+                                    active.channel.call("list_windows", Some(json!({}))),
+                                )
+                                .await
+                                .ok()
+                                .and_then(|listing| listing.ok())
+                                .is_some_and(|listing| {
+                                    aim::uncovered(&listing, window, frame, pixel)
+                                }),
+                                None => true,
+                            }
                         {
                             arguments["delivery_mode"] = json!("foreground");
                             outcome = timeout_at(

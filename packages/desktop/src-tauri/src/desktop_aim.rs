@@ -69,6 +69,42 @@ pub(super) fn target(arguments: &Value) -> Option<(u64, f64, f64)> {
     ))
 }
 
+fn point(frame: Frame, pixel: (f64, f64)) -> (f64, f64) {
+    (frame[0] + pixel.0 * frame[4], frame[1] + pixel.1 * frame[5])
+}
+
+/// Whether the window listing shows no other app's window over the click point, which a
+/// foreground click would raise the window above. Unknown stacking counts as covered.
+pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixel: (f64, f64)) -> bool {
+    let (x, y) = point(frame, pixel);
+    let Some(windows) = listing["structuredContent"]["windows"].as_array() else {
+        return false;
+    };
+    let Some(target) = windows
+        .iter()
+        .find(|listed| listed["window_id"].as_u64() == Some(window))
+    else {
+        return false;
+    };
+    let Some(z) = target["z_index"].as_i64() else {
+        return false;
+    };
+    !windows.iter().any(|other| {
+        let bounds = &other["bounds"];
+        let within = |start: &str, size: &str, at: f64| {
+            bounds[start]
+                .as_f64()
+                .zip(bounds[size].as_f64())
+                .is_some_and(|(start, size)| at >= start && at < start + size)
+        };
+        other["pid"] != target["pid"]
+            && other["is_on_screen"] == true
+            && other["z_index"].as_i64().is_none_or(|above| above > z)
+            && within("x", "width", x)
+            && within("y", "height", y)
+    })
+}
+
 /// The read that lists the window's controls with their frames, and its current bounds.
 pub(super) fn read(arguments: &Value) -> Value {
     json!({
@@ -116,7 +152,7 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
     {
         return None;
     }
-    let point = (frame[0] + pixel.0 * frame[4], frame[1] + pixel.1 * frame[5]);
+    let point = point(frame, pixel);
     let elements = read["structuredContent"]["elements"].as_array()?;
     let web = elements
         .iter()
@@ -335,6 +371,24 @@ mod tests {
         assert_eq!(choose(&read, SCREEN, (115.0, 25.0)), Some(press("s1:1")));
         assert_eq!(choose(&read, SCREEN, (155.0, 25.0)), Some(Aim::Raises));
         assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(press("s1:3")));
+    }
+
+    #[test]
+    fn a_click_under_another_apps_window_is_covered() {
+        let listing = |cover_x: f64, cover_z: Value| {
+            json!({"structuredContent": {"windows": [
+                {"window_id": 9, "pid": 1, "z_index": cover_z, "is_on_screen": true,
+                 "bounds": {"x": cover_x, "y": 0, "width": 300, "height": 200}},
+                {"window_id": 7, "pid": 42, "z_index": 9, "is_on_screen": true,
+                 "bounds": {"x": 0, "y": 0, "width": 1000, "height": 1000}}]}})
+        };
+        let at = (471.0, 59.0);
+        assert!(!uncovered(&listing(400.0, json!(12)), 7, SCREEN, at));
+        assert!(!uncovered(&listing(400.0, Value::Null), 7, SCREEN, at));
+        assert!(uncovered(&listing(400.0, json!(3)), 7, SCREEN, at));
+        assert!(uncovered(&listing(500.0, json!(12)), 7, SCREEN, at));
+        assert!(!uncovered(&listing(500.0, json!(12)), 8, SCREEN, at));
+        assert!(!uncovered(&json!({}), 7, SCREEN, at));
     }
 
     #[test]

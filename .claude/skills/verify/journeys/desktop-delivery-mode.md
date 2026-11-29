@@ -82,7 +82,9 @@ So the host sends a coordinate click without pointer events when it can:
   Downloads in Safari: any click raises the browser, so the host sends
   nothing and returns a refusal that says the button has no accessibility
   press. As with a driver refusal, it is sent in the foreground only while
-  nobody is at the Mac.
+  nobody is at the Mac, and never when another app's window lies over the
+  click point (from `list_windows` `z_index` and `bounds`; unknown stacking
+  counts as covered).
 - Within 24 points of a page control, but not on a control or field: pressed
   by element token. A click beside a browser's own toolbar or tabs (elements
   without `in_web_content` in a web window) or beside a window's close,
@@ -107,7 +109,7 @@ python3 packages/desktop/tests/worker-drivers.py \
 
 Pass prints `near_miss=pressed_by_token far_click=unchanged`,
 `on_control=pressed_by_token in_field=focused`,
-`pressless_toolbar_button=kept_behind away=foreground` and
+`pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground` and
 `stop_during_aim_read=no_click`, then `OK`. A stop or shutdown that arrives
 while the host reads the controls returns `turn_stopped` or
 `desktop_shutting_down`, and the click is never sent.
@@ -116,8 +118,9 @@ Live check, on a Mac running a signed HyperNeo Desktop with a worker allowed
 to use Safari: put a TextEdit window over Safari and have the worker click a
 page link, the address field and Back by coordinates. Safari must stay
 behind TextEdit after each click, and each click must still take effect. While
-you use the Mac, a coordinate click on the 1Password toolbar button must leave
-Safari behind TextEdit and return the no-accessibility-press refusal.
+you use the Mac, and also after 5 seconds without input, a coordinate click on
+the 1Password toolbar button under TextEdit must leave Safari behind TextEdit
+and return the no-accessibility-press refusal.
 
 ## Hints for tools the worker does not have
 
