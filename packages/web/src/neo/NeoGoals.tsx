@@ -31,71 +31,36 @@ type GoalRow = {
   nextWake: number | null;
   state: GoalState | null;
 };
-function GoalAnswer({
-  goalId,
-  question,
-  answered,
-}: {
-  goalId: string;
-  question: GoalState['questions'][number];
-  answered: () => void;
-}) {
-  const [answer, setAnswer] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const send = async (event: Event) => {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await read('goal.answer', { goalId, questionId: question.id, answer: answer.trim() });
-      answered();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('goals.failed'));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form class="space-y-1 rounded bg-accent/10 px-2 py-1.5" onSubmit={send}>
-      <p class="break-words text-xs">{question.text}</p>
-      <textarea
-        aria-label={question.text}
-        rows={2}
-        class="w-full rounded border border-line bg-surface px-2 py-1 text-xs"
-        value={answer}
-        onInput={(event) => setAnswer(event.currentTarget.value)}
-      />
-      {error && (
-        <p role="alert" class="text-xs text-danger">
-          {error}
-        </p>
-      )}
-      <button
-        type="submit"
-        disabled={busy || !answer.trim()}
-        class="text-xs text-accent hover:underline disabled:opacity-50"
-      >
-        {t('goals.answer')}
-      </button>
-    </form>
-  );
-}
 function GoalLoop({
-  goalId,
   state,
   expanded,
-  answered,
+  onOpenCard,
 }: {
-  goalId: string;
   state: GoalState;
   expanded: boolean;
-  answered: () => void;
+  onOpenCard?: (questionId: string) => void;
 }) {
   return (
     <div class="space-y-2 text-xs">
       {state.questions.map((question) => (
-        <GoalAnswer key={question.id} goalId={goalId} question={question} answered={answered} />
+        <div key={question.id} class="space-y-0.5 rounded bg-accent/10 px-2 py-1.5">
+          <p class="break-words">{question.text}</p>
+          <p class="text-fg-muted">
+            <span>{t('goals.waitingAnswer')}</span>
+            {onOpenCard && (
+              <>
+                {' · '}
+                <button
+                  type="button"
+                  class="text-accent hover:underline"
+                  onClick={() => onOpenCard(question.id)}
+                >
+                  {t('goals.openCard')}
+                </button>
+              </>
+            )}
+          </p>
+        </div>
       ))}
       {expanded && state.steps.length > 0 && (
         <section aria-label={t('goals.steps')}>
@@ -139,7 +104,8 @@ async function read<T>(name: OperationName, input: unknown): Promise<T> {
     await invokeOperation<T | OperationRejection>(await connectionManager.getHub(), name, input)
   );
 }
-function GoalList({ sessionId }: { sessionId: string }) {
+type OpenCard = (questionId: string) => void;
+function GoalList({ sessionId, onOpenCard }: { sessionId: string; onOpenCard?: OpenCard }) {
   const [rows, setRows] = useState<GoalRow[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -278,12 +244,7 @@ function GoalList({ sessionId }: { sessionId: string }) {
             )}
           </p>
           {state && (
-            <GoalLoop
-              goalId={goal.id}
-              state={state}
-              expanded={selected === goal.id}
-              answered={() => setVersion((value) => value + 1)}
-            />
+            <GoalLoop state={state} expanded={selected === goal.id} onOpenCard={onOpenCard} />
           )}
           <div class="flow-root">
             <span class="break-words text-xs text-fg-muted">
@@ -303,6 +264,14 @@ function GoalList({ sessionId }: { sessionId: string }) {
     </section>
   );
 }
-export function NeoGoals({ sessionId }: { sessionId: string | null }) {
-  return sessionId ? <GoalList key={sessionId} sessionId={sessionId} /> : null;
+export function NeoGoals({
+  sessionId,
+  onOpenCard,
+}: {
+  sessionId: string | null;
+  onOpenCard?: OpenCard;
+}) {
+  return sessionId ? (
+    <GoalList key={sessionId} sessionId={sessionId} onOpenCard={onOpenCard} />
+  ) : null;
 }

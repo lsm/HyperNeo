@@ -249,12 +249,6 @@ export async function runNeoGoalAnswer(job: Job, invoke: Invoke) {
   return outcome.value as Record<string, unknown>;
 }
 
-export function retireGoalCard(store: NeoAskTodoRepository, questionId: string, now: number): void {
-  let card = store.getQuestion(questionId);
-  while (card?.state === 'retired' && card.replacedBy) card = store.getQuestion(card.replacedBy);
-  if (card?.state === 'open') store.retireQuestion(card, 'Answered in Goals.', null, now);
-}
-
 type Submit = (step: GoalStepSubmit) => Promise<GoalSinkReceipt>;
 
 export function neoGoalSinks(asks: (goalId: string) => readonly NeoAsk[], reads: Reads): GoalSinks {

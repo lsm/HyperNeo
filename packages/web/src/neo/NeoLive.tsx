@@ -1342,7 +1342,12 @@ export function NeoLive() {
                 )}
               </>
             )}
-            {showTab('goals') && <NeoGoals sessionId={neo.sessionId} />}
+            {showTab('goals') && (
+              <NeoGoals
+                sessionId={neo.sessionId}
+                onOpenCard={(questionId) => openWork(`neo-ref-question-${questionId}`)}
+              />
+            )}
             {showTab('inbox') && (
               <>
                 {!!workQuery.trim() &&

@@ -19,13 +19,7 @@ export function admitAnswer(question: GoalQuestion | null, goalId: string): stri
   return question.answeredAt === null ? null : ANSWERED;
 }
 
-export function createGoalAnswerOperation({
-  rounds,
-  answered,
-}: {
-  readonly rounds: GoalRoundRepository;
-  readonly answered: (questionId: string) => Promise<void>;
-}) {
+export function createGoalAnswerOperation({ rounds }: { readonly rounds: GoalRoundRepository }) {
   const answer = (superpipe({})('goal.answer') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe((input: Input) => rounds.question(input.questionId), 'input', 'question')
@@ -41,7 +35,6 @@ export function createGoalAnswerOperation({
       async (question: GoalQuestion, input: Input, caller: OperationCaller) => {
         if (!(await rounds.answer(question, input.answer, goalActor(caller), Date.now())))
           return { accepted: false as const, reason: ANSWERED };
-        await answered(question.id);
         return { accepted: true as const, questionId: question.id };
       },
       ['outcome', 'input', 'caller'],

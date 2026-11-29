@@ -9,7 +9,7 @@ import {
   runGoalStepSubmit,
   settleDeadGoalStepSubmit,
 } from '../../goals/goal-round-actions.ts';
-import { neoGoalSinks, retireGoalCard, runNeoGoalNeedsHuman } from '../../neo/goal-sink.ts';
+import { neoGoalSinks, runNeoGoalNeedsHuman } from '../../neo/goal-sink.ts';
 import { createGoalAnswerOperation } from '../../goals/goal-answer.ts';
 import { invokeOperation } from '../../operations/invoke.ts';
 import { createGoalRoundOperations } from '../../goals/goal-rounds.ts';
@@ -205,13 +205,7 @@ export function registerSessionGoalOperations(
   }).concat(
     createGoalStepOperations({ goals, rounds, steps }),
     createGoalRoundOperations({ goals, rounds, steps }),
-    createGoalAnswerOperation({
-      rounds,
-      answered: async (questionId) => {
-        retireGoalCard(asks, questionId, Date.now());
-        context.deps.reactiveDb?.notifyChange('neo_goals');
-      },
-    }),
+    createGoalAnswerOperation({ rounds }),
     createGoalRoundActions({
       goals,
       rounds,

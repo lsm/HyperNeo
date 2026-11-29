@@ -41,6 +41,8 @@ try {
     const goal = section.locator('[data-neo-goal]').filter({ hasText: 'Ten paying users' });
     await goal.getByText('Waiting for you', { exact: true }).waitFor();
     await goal.getByText(question, { exact: true }).waitFor();
+    await goal.getByText('Waiting for your answer', { exact: true }).waitFor();
+    assert.equal(await goal.getByRole('textbox').count(), 0);
     await goal.getByRole('button', { name: 'more — Ten paying users' }).click();
     await goal.getByText(/Round 1 · ask: Need the first city\./).waitFor();
     const box = await section.boundingBox();
@@ -49,13 +51,33 @@ try {
     await page.screenshot({ path: `${run}/evidence/goal-human-${width}.png`, fullPage: true });
     observed.push({ width, text: await goal.innerText() });
   }
+  const { questionId } = JSON.parse(readFileSync(`${run}/evidence/goal-human.json`, 'utf8')).city;
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(`${base}/neo`);
+  const tabs = page.getByRole('navigation', { name: 'Work views' });
+  await tabs.getByRole('button', { name: 'Goals', exact: true }).click();
   const section = page.getByRole('region', { name: 'Goals', exact: true });
   const goal = section.locator('[data-neo-goal]').filter({ hasText: 'Ten paying users' });
-  await goal.getByRole('textbox', { name: question }).fill('Berlin');
-  await goal.getByRole('button', { name: 'Answer', exact: true }).click();
-  await goal.getByRole('textbox', { name: question }).waitFor({ state: 'detached' });
+  await goal.getByRole('button', { name: 'Open the card', exact: true }).click();
+  const card = page.locator(`#neo-ref-question-${questionId}`);
+  await card.waitFor();
+  await page.waitForFunction((id) => document.activeElement?.id === id, `neo-ref-question-${questionId}`);
+  await page.screenshot({ path: `${run}/evidence/goal-human-card.png`, fullPage: true });
+  observed.push({ state: 'card opened', text: await card.innerText() });
+  await card.getByRole('button', { name: 'Reply in chat' }).click();
+  const input = page.locator('textarea#neo-thought');
+  await input.fill('Berlin');
+  await input.press('Enter');
+  const { goalId } = JSON.parse(readFileSync(`${run}/evidence/goal-human.json`, 'utf8')).city;
+  for (let tries = 0; rpc('goal.state.get', { goalId }).rounds.length < 2; tries++) {
+    assert(tries < 120, 'the card reply did not start round 2');
+    await page.waitForTimeout(500);
+  }
+  await tabs.getByRole('button', { name: 'Goals', exact: true }).click();
+  await goal.getByRole('button', { name: 'more — Ten paying users' }).click();
+  await goal.getByText(/^Round 2/).waitFor();
   await page.screenshot({ path: `${run}/evidence/goal-human-answered.png`, fullPage: true });
   observed.push({ state: 'answered', text: await goal.innerText() });
   writeFileSync(`${run}/evidence/goal-human-web.json`, JSON.stringify(observed, null, 2));
-  console.log(`PASS web: the goal shows its place, question, rounds and steps at desktop and phone width, and the UI answer cleared the question. ${run}/evidence/goal-human-web.json`);
+  console.log(`PASS web: the goal shows its place, question, rounds and steps at desktop and phone width; its link opened the Neo card, and the card reply answered the goal. ${run}/evidence/goal-human-web.json`);
 } finally { await browser.close(); }

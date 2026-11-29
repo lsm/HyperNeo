@@ -71,15 +71,15 @@ try {
     console.log(`PASS cards: each goal question opened one Neo reply card; answering a card answered the goal question and started round 2. ${file}`);
   } else {
     const { goalId, questionId } = evidence.city as { goalId: string; questionId: string };
-    const answered = await until(() => questions(goalId).find((row) => row.id === questionId && row.answeredAt), 'the UI answer never reached the goal');
-    assert(answered.answer === 'Berlin', `wrong UI answer: ${answered.answer}`);
-    const retired = await until(() => card(questionId)?.state === 'retired' && card(questionId), 'the Neo card stayed open after the UI answer');
-    const round2 = await until(() => rounds(goalId)[1], 'the UI answer did not start round 2');
+    const answered = await until(() => questions(goalId).find((row) => row.id === questionId && row.answeredAt), 'the card reply never reached the goal');
+    assert(answered.answer === 'Berlin', `wrong card answer: ${answered.answer}`);
+    const answeredCard = await until(() => card(questionId)?.state === 'answered' && card(questionId), 'the Neo card was not answered');
+    const round2 = await until(() => rounds(goalId)[1], 'the card reply did not start round 2');
     const brief = await until(() => transcript(round2.id).includes('The human answered') && transcript(round2.id), 'round 2 never received its brief');
     assert(brief.includes('The human answered \\"Which city do we sell in first?\\": Berlin') || brief.includes('The human answered "Which city do we sell in first?": Berlin'), 'round 2 brief lacks the answer');
-    evidence.uiAnswer = { answered, card: retired, round2, events: answers(goalId) };
+    evidence.cardReply = { answered, card: answeredCard, round2, events: answers(goalId) };
     await save();
-    console.log(`PASS after-ui: the Goals UI answer stamped the question, retired Neo's card and round 2's brief carries it. ${file}`);
+    console.log(`PASS after-ui: the reply on Neo's card answered the card and the goal question, and round 2's brief carries it. ${file}`);
   }
 } catch (error) {
   await save();
