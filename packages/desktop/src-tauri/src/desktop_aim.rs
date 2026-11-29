@@ -116,7 +116,10 @@ pub(super) fn nearest(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<S
         let Some(token) = element["element_token"].as_str() else {
             continue;
         };
+        let window_button = element["depth"].as_u64().is_some_and(|depth| depth <= 1)
+            && element["label"].as_str().is_none_or(str::is_empty);
         if clickable
+            && !window_button
             && away <= REACH
             && on_page(&element["frame"])
             && best.is_none_or(|(closest, _)| away < closest)
@@ -193,6 +196,19 @@ mod tests {
             nearest(&read, frame, (450.0, 240.0)).as_deref(),
             Some("s1:5")
         );
+    }
+
+    #[test]
+    fn a_click_beside_a_window_button_is_left_alone() {
+        let mut close = element("AXButton", "s1:1", 10.0, 10.0, 14.0, 14.0);
+        close["depth"] = json!(1);
+        let mut save = element("AXButton", "s1:2", 10.0, 60.0, 60.0, 24.0);
+        save["depth"] = json!(1);
+        save["label"] = json!("Save");
+        let read = read_with(json!([close, save]));
+        let frame = [0.0, 0.0, 1.0, 1.0];
+        assert_eq!(nearest(&read, frame, (30.0, 17.0)), None);
+        assert_eq!(nearest(&read, frame, (80.0, 70.0)).as_deref(), Some("s1:2"));
     }
 
     #[test]
