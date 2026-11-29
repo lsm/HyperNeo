@@ -89,11 +89,28 @@ export function useNeo() {
       .getHub()
       .then((hub) => {
         if (disposed) return;
-        const update = () =>
-          void refresh().catch((cause) => {
-            if (!disposed)
-              setError(cause instanceof Error ? cause.message : 'Could not refresh Neo.');
-          });
+        let reads = 0;
+        let reading = 0;
+        let stale = false;
+        const read = () => {
+          const id = ++reads;
+          reading = id;
+          stale = false;
+          void refresh()
+            .catch((cause) => {
+              if (!disposed)
+                setError(cause instanceof Error ? cause.message : 'Could not refresh Neo.');
+            })
+            .finally(() => {
+              if (reading !== id) return;
+              reading = 0;
+              if (stale && !disposed) read();
+            });
+        };
+        const update = () => {
+          if (reading) stale = true;
+          else read();
+        };
         const offChanged = hub.onEvent('neo.changed', update);
         const offNotices = hub.onEvent('neo.session.notices', update);
         const offWorking = hub.onEvent<NeoWorkingEvent>('neo.working', (event) => {
@@ -107,7 +124,7 @@ export function useNeo() {
         reconnect = hub.onConnection((state) => {
           if (state !== 'connected') return;
           setWorking(null);
-          update();
+          read();
         });
         void open();
       })
