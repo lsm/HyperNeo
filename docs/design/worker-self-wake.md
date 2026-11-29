@@ -14,13 +14,16 @@ delivery. This design lets a worker schedule its own wake-ups on that path.
 
 Register a `self_wake` source in the `SessionScheduler` constructor, next to
 `reminder`. Its facts and message are the schedule's note. Its `dailyRunLimit`
-returns 1440. A source with a daily limit fires on every due time: the
+returns 1500, a backstop above the 1440 runs a one-minute cadence makes in 24 h.
+At exactly 1440, the run from 24 h ago can still sit inside the budget window,
+because its fire time is its due time plus delivery latency, so a healthy
+one-minute schedule would hit the limit about once a day. A source with a daily limit fires on every due time: the
 unchanged-content skip and its back-off only apply when there is no limit. A due
 time is still skipped while the session is busy or waiting on the human, so wakes
 never pile up. The source does not set `alwaysFire`.
 
 The source id is the caller's session id, not a fresh id per schedule. The daily
-budget counts runs by source kind and source id, so the 1440 limit holds for the
+budget counts runs by source kind and source id, so the limit holds for the
 whole session, and a session holds at most one `self_wake` schedule (see the create
 gate below). Extra schedules cannot raise a worker's wake rate.
 
