@@ -1,12 +1,17 @@
-import { basename, isAbsolute } from 'node:path';
+import { existsSync } from 'node:fs';
+import { basename, isAbsolute, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import type { CursorStore, CursorStoreRead } from '../../storage/cursor-cli-store-read.ts';
+import { readTurnUrls } from '../../storage/hyperneo-turn-facts-read.ts';
 import { ProcessJsonRpcTransport } from '../process-json-rpc.ts';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
+import { readTurnCursor } from './antigravity-desktop-history.ts';
 import { createAcpReplayHistory } from './antigravity-history.ts';
 import { createCursorStart } from './cursor-start.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkSummary } from './types.ts';
+import { reject } from './work-operations.ts';
 
 const ADAPTER = 'cursor-cli';
 const MAX_PAGES = 10;
@@ -29,6 +34,8 @@ const SessionList = z.object({
   nextCursor: z.string().nullish(),
 });
 type Session = z.infer<typeof SessionList>['sessions'][number];
+type ReadStore = (read: CursorStoreRead) => Promise<CursorStore | null>;
+const SessionId = z.uuid();
 
 const titleOf = (session: Session) => session.title?.trim() || 'Untitled Cursor session';
 
@@ -153,16 +160,52 @@ export function createCursorDiscovery(
   machine: string,
   readOwnedFolders: (
     adapter: string
-  ) => Promise<readonly [id: string, folder: string][]> = async () => []
+  ) => Promise<readonly [id: string, folder: string][]> = async () => [],
+  readStore?: ReadStore
 ): WorkAdapter & { close: () => Promise<void> } {
   const readOwnedFolder = async (id: string) =>
     (await readOwnedFolders(ADAPTER)).find(([sessionId]) => sessionId === id)?.[1];
+  const turns: WorkAdapter['turns'] =
+    readStore &&
+    (async (ref, cursor, limit = 10) => {
+      const position = readTurnCursor(cursor);
+      if (!position) return reject('not_found', 'Invalid Cursor CLI turn cursor.');
+      const path = SessionId.safeParse(ref.id).success
+        ? join(home, '.cursor', 'acp-sessions', ref.id, 'store.db')
+        : undefined;
+      const saved = path && existsSync(path) ? await readStore({ path }) : null;
+      if (!saved)
+        return reject('not_found', 'Cursor CLI has no readable saved turns for that session.');
+      const first = position.seq + 1;
+      const finished = saved.idle ? saved.turns : saved.turns.slice(0, -1);
+      const page = finished.slice(first, first + limit).map((turn, index) => ({
+        id: turn.id,
+        startedAt: turn.startedAt,
+        endedAt: turn.endedAt,
+        ended: 'done',
+        inputs: [turn.id],
+        urls: readTurnUrls(turn.replies),
+        finalUrls: readTurnUrls(turn.replies.slice(-1)),
+        complete: true,
+        cursor: JSON.stringify({ seq: first + index, consumed: 0 }),
+      }));
+      return { ok: true, value: { turns: page } };
+    });
   return {
     ...createCursorStart(command, machine, ADAPTER, readOwnedFolder),
     readTurns: createAcpReplayHistory(command, ['acp'], 'cursor', readOwnedFolder),
+    ...(turns ? { turns } : {}),
     id: ADAPTER,
     identity: { fixedProvider: 'cursor', configurable: true },
-    capabilities: ['find', 'start', 'status', 'send', 'steer', 'stop'],
+    capabilities: [
+      'find',
+      'start',
+      'status',
+      'send',
+      'steer',
+      'stop',
+      ...(turns ? (['turns'] as const) : []),
+    ],
     steerBehavior: 'best_effort',
     unsupportedCapabilities: {
       queue:

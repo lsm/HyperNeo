@@ -728,8 +728,12 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     : null;
   if (antigravity) context.driverCleanup?.push(antigravity.close);
   const cursor = cursorPath
-    ? createCursorDiscovery(cursorPath, homedir(), machine, (adapter) =>
-        gatewayFor(db()).call(workStartedSessionReads, 'startedFolders', adapter)
+    ? createCursorDiscovery(
+        cursorPath,
+        homedir(),
+        machine,
+        (adapter) => gatewayFor(db()).call(workStartedSessionReads, 'startedFolders', adapter),
+        (read) => context.deps.db.readCursorStoreAsync(read)
       )
     : null;
   if (cursor) context.driverCleanup?.push(cursor.close);
