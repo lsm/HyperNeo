@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { GOAL_SESSION_CYCLE, NEO_GOAL_CYCLE } from '@hyperneo/prompts';
+import { GOAL_PLACE } from '../../../../src/lib/goals/goal-round-admit.ts';
 import { createSessionGoalOperations } from '../../../../src/lib/goals/session-goal-operations.ts';
 import { SessionGoalSchedules } from '../../../../src/lib/goals/session-goal-schedules.ts';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules.ts';
@@ -208,6 +209,32 @@ describe('session goal detail reads', () => {
       expect(
         db.prepare('SELECT works_note FROM neo_goals WHERE id = ?').get(created.goal.id)
       ).toEqual({ works_note: 'Concrete examples work' });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('goals that run in rounds', () => {
+  test('a goal created with a planner and a sink keeps both and is placed', async () => {
+    const { db, call } = setup();
+    try {
+      const planner = { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' };
+      const sink = { id: 'neo.todo', settings: { target: { verb: 'start', adapter: 'hyperneo' } } };
+      const created = await call('goal.session.create', {
+        title: 'Ten paying users',
+        doneTest: 'Ten invoices paid',
+        planner,
+        sink,
+      });
+      expect(created.goal).toMatchObject({ planner, sink });
+      expect((await call('goal.session.get', { goalId: created.goal.id })).goal).toMatchObject({
+        planner,
+        sink,
+      });
+      expect(
+        new JobQueueRepository(db).listJobs({ queue: GOAL_PLACE }).map((job) => job.payload)
+      ).toEqual([{ goalId: created.goal.id }]);
     } finally {
       db.close();
     }
