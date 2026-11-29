@@ -77,6 +77,14 @@ try {
   observed.rename = renamed;
   assert(renamed.ok && renamed.value.renamed, `rename: ${JSON.stringify(renamed)}`);
   assert.equal((await annotationsOf(id))?.title, 'HyperNeo throwaway renamed');
+  const titleDeadline = Date.now() + 20_000;
+  let listedTitle: string | undefined;
+  do {
+    listedTitle = (await adapter.find({ id, includeClosed: true, limit: 1 }))[0]?.work[0]?.title;
+    if (listedTitle !== 'HyperNeo throwaway renamed') await Bun.sleep(500);
+  } while (listedTitle !== 'HyperNeo throwaway renamed' && Date.now() < titleDeadline);
+  observed.listedTitle = listedTitle;
+  assert.equal(listedTitle, 'HyperNeo throwaway renamed', 'find must show the new title.');
   const archived = await adapter.archive!(started.value.ref, () => null);
   observed.archive = archived;
   assert(archived.ok && archived.value.archived, `archive: ${JSON.stringify(archived)}`);

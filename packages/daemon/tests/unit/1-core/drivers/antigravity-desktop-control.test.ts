@@ -64,6 +64,9 @@ async function app(
     keepAnnotations?: boolean;
     defaultModel?: string | null;
     uncatalogued?: boolean;
+    catalog?: { id: string; title: string; updatedAt: number }[];
+    archived?: string[];
+    catalogTitle?: string;
   } = {}
 ) {
   const home = mkdtempSync(join(tmpdir(), 'antigravity-desktop-'));
@@ -71,6 +74,7 @@ async function app(
   const steps = options.steps ?? [user('hi'), reply()];
   let status = options.run ?? 'CASCADE_RUN_STATUS_IDLE';
   const annotations: Record<string, Record<string, unknown>> = { [ID]: {} };
+  for (const id of options.archived ?? []) annotations[id] = { archived: true };
   let startedFolder: string | undefined;
   const server = createServer(async (request: IncomingMessage, response) => {
     let text = '';
@@ -162,14 +166,14 @@ async function app(
       : id === STARTED && startedFolder && !options.uncatalogued
         ? {
             id,
-            title: String(annotations[STARTED].title ?? ''),
+            title: options.catalogTitle ?? String(annotations[STARTED].title ?? ''),
             folder: startedFolder,
             updatedAt: 2,
           }
         : undefined;
   const adapter = createAntigravityDesktopDiscovery(
     async (query) => {
-      if (!query.id) return [session];
+      if (!query.id) return (options.catalog ?? [session]).slice(0, query.limit);
       const found = await find(query.id);
       return found ? [found] : [];
     },
@@ -801,12 +805,11 @@ describe('createAntigravityDesktopDiscovery start', () => {
     expect(calls).toHaveLength(0);
   });
 
-  test('reports a refused start without naming or sending', async () => {
+  test('warns that a conversation may exist after an unclear start failure', async () => {
     const { adapter, calls, home } = await app({ startStatus: 500 });
-    expect(await adapter.start!(request(folderIn(home)), context)).toMatchObject({
-      ok: false,
-      reason: 'unreachable',
-    });
+    const result = await adapter.start!(request(folderIn(home)), context);
+    expect(result).toMatchObject({ ok: false, reason: 'unreachable' });
+    expect(!result.ok && result.detail).toContain('A conversation may exist anyway');
     expect(calls.map((call) => call.method)).toEqual(['GetCascadeModelConfigData', 'StartCascade']);
   });
 
@@ -827,6 +830,12 @@ describe('createAntigravityDesktopDiscovery start', () => {
     expect(!result.ok && result.detail).toContain(STARTED);
     expect(!result.ok && result.notSent).toBeFalsy();
     expect(calls.some((call) => call.method === 'SendUserCascadeMessage')).toBe(false);
+  });
+
+  test('reports the confirmed title, not an older catalog title', async () => {
+    const { adapter, home } = await app({ catalogTitle: 'Untitled Antigravity session' });
+    const result = await adapter.start!(request(folderIn(home)), context);
+    expect(result).toMatchObject({ ok: true, value: { title: 'Throwaway' } });
   });
 
   test('says the conversation is unlisted when the catalog never shows it', async () => {
@@ -904,6 +913,24 @@ describe('createAntigravityDesktopDiscovery rename and archive', () => {
       value: { archived: false },
     });
     expect(annotates(calls)).toHaveLength(1);
+  });
+
+  test('fills the page with open work when archived rows take the first slots', async () => {
+    const { adapter } = await app({
+      catalog: [
+        { id: 'archived-new', title: 'Archived', updatedAt: 3 },
+        { id: ID, title: 'Probe', updatedAt: 1 },
+      ],
+      archived: ['archived-new'],
+    });
+    const groups = await adapter.find({ includeClosed: false, limit: 1 });
+    expect(groups.flatMap((group) => group.work.map((work) => work.ref.id))).toEqual([ID]);
+  });
+
+  test('asks the app nothing when the catalog has no conversations', async () => {
+    const { adapter, calls } = await app({ catalog: [] });
+    expect(await adapter.find({ includeClosed: false, limit: 10 })).toEqual([]);
+    expect(calls).toHaveLength(0);
   });
 
   test('hides an archived conversation from open work and refuses sends to it', async () => {

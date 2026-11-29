@@ -81,11 +81,29 @@ function groupSessions(
   return [...groups.values()];
 }
 
+async function withoutArchived(
+  query: FindQuery,
+  read: Read,
+  sessions: AntigravityDesktopSession[],
+  archived: ReadonlySet<string>
+) {
+  const dropped = query.includeClosed ? false : sessions.some(({ id }) => archived.has(id));
+  if (!dropped || sessions.length < query.limit) return sessions;
+  const wider = await read({ ...query, limit: query.limit + archived.size });
+  return wider.filter(({ id }) => !archived.has(id)).slice(0, query.limit);
+}
+
 const find = (superpipe({})('antigravity-desktop-find') as PipelineAPI)
   .input(['query', 'read', 'readArchived', 'machine'])
   .pipe(skipSpaceQuery, 'query', 'result:groups')
-  .pipe((query: FindQuery, read: Read) => read(query), ['query', 'read'], 'sessions')
-  .pipe((readArchived: ReadArchived) => readArchived(), ['readArchived'], 'archived')
+  .pipe((query: FindQuery, read: Read) => read(query), ['query', 'read'], 'found')
+  .pipe(
+    async (sessions: AntigravityDesktopSession[], readArchived: ReadArchived) =>
+      sessions.length ? readArchived() : new Set<string>(),
+    ['found', 'readArchived'],
+    'archived'
+  )
+  .pipe(withoutArchived, ['query', 'read', 'found', 'archived'], 'sessions')
   .pipe(groupSessions, ['sessions', 'query', 'archived', 'machine'], 'groups')
   .endAsync('groups') as (
   query: FindQuery,

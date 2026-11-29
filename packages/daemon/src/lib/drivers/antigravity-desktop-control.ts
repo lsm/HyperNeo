@@ -60,6 +60,7 @@ const PLANNER_STEP = 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
 const ERROR_STEP = 'CORTEX_STEP_TYPE_ERROR_MESSAGE';
 const CONFIRM_MS = 5_000;
 const CATALOG_MS = 20_000;
+const ARCHIVED_READ_MS = 1_000;
 const UNCERTAIN_STOP =
   'Antigravity Desktop took the stop, but the turn has not visibly ended. Check it in the app before stopping again.';
 const OUTSTANDING_MS = 10 * 60_000;
@@ -74,7 +75,8 @@ export async function readAntigravityDesktopArchived(
         endpoint,
         'GetAllCascadeTrajectories',
         {},
-        AntigravityDesktopRuns
+        AntigravityDesktopRuns,
+        ARCHIVED_READ_MS
       )
     : undefined;
   return new Set(
@@ -215,7 +217,13 @@ export function createAntigravityDesktopControl(
       { items: [], workspaceUris: [pathToFileURL(folder).href], ...INTERACTIVE },
       Started
     );
-    if (!started.ok) return started;
+    if (!started.ok)
+      return started.notSent
+        ? started
+        : {
+            ...started,
+            detail: `${started.detail} A conversation may exist anyway. Check Antigravity Desktop before starting again.`,
+          };
     const id = started.value.cascadeId;
     const title = request.sessionTitle ?? request.title;
     const named = await annotate(endpoint, id, { title });
@@ -245,7 +253,12 @@ export function createAntigravityDesktopControl(
       );
     return {
       ok: true,
-      value: { ...deps.summarize(listed), receipt: sent.value.receipt, delivery: sent.value },
+      value: {
+        ...deps.summarize(listed),
+        title,
+        receipt: sent.value.receipt,
+        delivery: sent.value,
+      },
     };
   }
 
