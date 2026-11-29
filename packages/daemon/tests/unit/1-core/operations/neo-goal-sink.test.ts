@@ -4,6 +4,7 @@ import { createGoalStepOperations } from '../../../../src/lib/goals/goal-steps.t
 import {
   createNeoTodoSink,
   NEO_GOAL_STEP_REPORT,
+  neoAskStartPlace,
   neoGoalSinks,
   runNeoGoalStepReport,
 } from '../../../../src/lib/neo/goal-sink.ts';
@@ -83,10 +84,11 @@ function setup() {
   ]);
   const invoke = (name: string, input: unknown, caller: Parameters<typeof invokeOperation>[3]) =>
     invokeOperation(registry, name, input, caller);
+  const startPlace = neoAskStartPlace(store, new NeoTodoSessionRepository(db));
   const goal = goals.create('neo-a', { title: 'Ten paying users', summary: 'Three pay.' }, 1);
   const sink = createNeoTodoSink(
     { askId: 'ask', sessionId: 'neo-a', target },
-    { invoke, todos: async (askId) => store.listTodos(askId) }
+    { invoke, todos: async (askId) => store.listTodos(askId), startPlace }
   );
   const jobs = new JobQueueRepository(db);
   const reports = () =>
@@ -115,7 +117,7 @@ function setup() {
       instruction: 'Put the paid plan on the pricing page.',
     };
   };
-  return { db, store, steps, sink, step, reports, deliver, jobs, invoke };
+  return { db, store, steps, sink, step, reports, deliver, jobs, invoke, startPlace };
 }
 
 describe('Neo todo sink', () => {
@@ -220,12 +222,13 @@ describe('Neo todo sink', () => {
   });
 
   test('a goal with no ask refuses its steps and says the ask is missing', async () => {
-    const { db, step, invoke, store } = setup();
+    const { db, step, invoke, store, startPlace } = setup();
     try {
       const submit = await step('s1');
       const sink = await neoGoalSinks(() => [], {
         invoke,
         todos: async (askId) => store.listTodos(askId),
+        startPlace,
       })('neo.todo', { target }, submit.goalId);
       expect(await sink!.submit(submit)).toEqual({
         reason: expect.stringContaining('no_open_ask:'),
@@ -236,7 +239,7 @@ describe('Neo todo sink', () => {
   });
 
   test('a step with no place starts where the ask’s earlier coding work started', async () => {
-    const { db, step, invoke, store, sink } = setup();
+    const { db, step, invoke, store, sink, startPlace } = setup();
     try {
       const place = {
         machine: 'mini6',
@@ -246,7 +249,7 @@ describe('Neo todo sink', () => {
       };
       const placed = createNeoTodoSink(
         { askId: 'ask', sessionId: 'neo-a', target: { ...target, place } },
-        { invoke, todos: async (askId) => store.listTodos(askId) }
+        { invoke, todos: async (askId) => store.listTodos(askId), startPlace }
       );
       expect(await placed.submit(await step('s0'))).toEqual({ ref: expect.any(String) });
       const taken = await sink.submit(await step('s1'));

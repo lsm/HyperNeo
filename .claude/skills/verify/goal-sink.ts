@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
-import { createNeoTodoSink } from '../../../packages/daemon/src/lib/neo/goal-sink.ts';
+import { createNeoTodoSink, neoAskStartPlace } from '../../../packages/daemon/src/lib/neo/goal-sink.ts';
 import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv[2]);
@@ -46,7 +47,7 @@ try {
   };
   const step = (id: string) => db.prepare('SELECT status, working, note, outcome, handoff, report_revision AS revision FROM goal_steps WHERE id = ?').get(id) as Record<string, unknown>;
   const invoke = (name: string, input: unknown, caller: Parameters<typeof invokeOperation>[3]) => invokeOperation(app!.sessionManager.getOperationRegistry(), name, input, caller);
-  const sink = (askId: string) => createNeoTodoSink({ askId, sessionId, target: { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' } }, { invoke, todos: async (id) => asks.listTodos(id) });
+  const sink = (askId: string) => createNeoTodoSink({ askId, sessionId, target: { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' } }, { invoke, todos: async (id) => asks.listTodos(id), startPlace: neoAskStartPlace(asks, new NeoTodoSessionRepository(db)) });
 
   const s1 = seed('s1');
   const taken = await sink('open-ask').submit(s1);
