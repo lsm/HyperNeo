@@ -32,9 +32,17 @@ function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref
   db.prepare(
     `UPDATE neo_goals SET sink = '{"id":"fake","settings":{"lane":"a"}}' WHERE id = ?`
   ).run(goal.id);
+  const changes: { goalId: string; outcome: string; status: string }[] = [];
   const ops = [
     ...createGoalRoundOperations({ goals, rounds, steps }),
-    ...createGoalRoundActions({ goals, rounds, steps }),
+    ...createGoalRoundActions({
+      goals,
+      rounds,
+      steps,
+      changed: async (goalId, outcome) => {
+        changes.push({ goalId, outcome, status: goals.get(goalId)!.status });
+      },
+    }),
   ];
   const call = (name: string, input: Record<string, unknown>) => {
     const op = ops.find((item) => item.name === name)!;
@@ -99,6 +107,7 @@ function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref
     submitted,
     questions,
     revision,
+    changes,
   };
 }
 
@@ -221,11 +230,12 @@ describe('goal.round.ask', () => {
 
 describe('goal.round.complete', () => {
   test('completes the goal with its evidence', async () => {
-    const { db, goal, goals, round, act } = setup();
+    const { db, goal, goals, round, act, changes } = setup();
     try {
       const done = await act('goal.round.complete', round(), { evidence: 'Ten invoices paid.' });
       expect(done.accepted).toBe(true);
       expect(goals.get(goal.id)!.status).toBe('completed');
+      expect(changes).toEqual([{ goalId: goal.id, outcome: 'complete', status: 'completed' }]);
     } finally {
       db.close();
     }
