@@ -12,7 +12,7 @@ export const NEO_RESIDENT_FAMILIES = [
   {
     name: 'neo_todo',
     prefix: 'neo.todo',
-    actions: ['add', 'continue', 'edit', 'remove', 'hold', 'done', 'read'],
+    actions: ['add', 'continue', 'edit', 'remove', 'hold', 'wait', 'done', 'read'],
   },
   {
     name: 'neo_publish',

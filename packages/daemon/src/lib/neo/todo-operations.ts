@@ -355,33 +355,41 @@ const Edit = z.object({
 });
 type EditPlan = Omit<z.infer<typeof Edit>, 'hold'> & {
   hold?: string | null;
+  wait?: string | null;
   until?: NeoTodoCheck;
   reviewAt?: number;
-  heldBy?: NeoTodoHolder;
-  holdResult?: { heldAt: number; failure?: { url: string; reason: string } };
+  waitResult?: { since: number; failure?: { url: string; reason: string } };
 };
 
 const Hold = z.object({
   todoId: Text,
-  reason: Text.nullable().describe('Why this step waits; null releases it.'),
+  reason: Text.nullable().describe('Why the human sets this step aside; null releases it.'),
   decision: z.boolean().optional().describe('Ask the human to start, resume or remove this step.'),
-  until: z.unknown().optional().describe('Pack condition that releases the hold when met.'),
+});
+
+const Wait = z.object({
+  todoId: Text,
+  reason: Text.nullable().describe('What this step waits for; null stops waiting.'),
+  until: z.unknown().optional().describe('Pack condition; the todo resumes when it is met.'),
   reviewAt: z
     .number()
     .optional()
-    .describe('Time in epoch milliseconds when a time wait ends and the todo resumes.'),
+    .describe(
+      'Epoch milliseconds. Alone, the todo resumes then. With until, Neo looks again then if the condition is still unmet.'
+    ),
 });
 
-export function neoTodoHolder(caller: OperationCaller): NeoTodoHolder {
+function neoTodoHolder(caller: OperationCaller): NeoTodoHolder {
   return isLocalUser(caller) && (!caller.device || caller.device.kind === 'human')
     ? 'human'
     : 'agent';
 }
 
-export type WriteNeoTodoHold = (
+export type WriteNeoTodoPause = (
   input: {
     todoId: string;
-    reason: string | null;
+    hold?: string | null;
+    wait?: string | null;
     until?: NeoTodoCheck;
     reviewAt?: number;
   },
@@ -425,6 +433,7 @@ export const NeoTodoSchema = z.object({
       'environment',
       'stalled',
       'held',
+      'waiting',
     ])
     .nullable(),
   priority: TodoPriority,
@@ -467,10 +476,10 @@ export function requireNeoOpenTodo(todo: NeoTodo | null, ask: NeoAsk | null): Ga
 
 export function requireNeoHoldCardClear(
   todo: NeoTodo,
-  input: { hold?: string | null },
+  input: { hold?: string | null; wait?: string | null },
   cards: readonly NeoQuestion[]
 ): Gate<NeoTodo> {
-  return input.hold != null && neoTodoCovered(todo, cards)
+  return (input.hold ?? input.wait) != null && neoTodoCovered(todo, cards)
     ? fail('already_waiting: this todo already waits on an open card; answer that one.')
     : { value: todo };
 }
@@ -486,31 +495,49 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
       'already_started: what a started todo waits for cannot change; its worker is already running.'
     );
   const held = todo.state === 'blocked' && todo.blockedBy === 'held';
-  const observed = input.holdResult;
-  if (observed && (!held || todo.hold?.heldAt !== observed.heldAt))
-    return fail('hold_changed: the todo no longer has that hold.');
+  const waiting = todo.state === 'blocked' && todo.blockedBy === 'waiting';
+  const observed = input.waitResult;
+  if (observed && (!waiting || todo.wait?.since !== observed.since))
+    return fail('wait_changed: the todo no longer waits on that.');
   if (observed?.failure) {
-    if (!todo.hold || todo.hold.failed) return fail('hold_failed: already recorded.');
+    if (!todo.wait || todo.wait.failed) return fail('wait_failed: already recorded.');
     const { url, reason } = observed.failure;
-    return { value: { todo, patch: { hold: { ...todo.hold, failed: { url, reason, at: now } } } } };
+    return { value: { todo, patch: { wait: { ...todo.wait, failed: { url, reason, at: now } } } } };
   }
   if (!input.instruction !== !input.target)
     return fail('work_incomplete: give a todo work with instruction and target together.');
   if (
     input.instruction &&
-    (todo.startedAt !== null || todo.instruction || !(isNeoTodoStartable(todo) || held))
+    (todo.startedAt !== null || todo.instruction || !(isNeoTodoStartable(todo) || held || waiting))
   )
     return fail(
       'has_work: only a todo that has not started and has no instruction yet can be given work.'
     );
-  if (input.hold !== undefined && (input.done || input.artifacts))
-    return fail('hold_with_done: hold or release a todo separately from ticking it done.');
-  if (input.hold && !isNeoTodoStartable(todo) && todo.state !== 'doing' && !held)
+  if ((input.hold !== undefined || input.wait !== undefined) && (input.done || input.artifacts))
+    return fail('hold_with_done: hold, wait or release a todo separately from ticking it done.');
+  if (
+    (input.hold || input.wait) &&
+    !isNeoTodoStartable(todo) &&
+    todo.state !== 'doing' &&
+    !held &&
+    !waiting
+  )
     return fail(
-      `not_holdable: only a waiting or running todo can be held; this one is ${todo.state}.`
+      `not_holdable: only a todo not yet started or running can be held or wait; this one is ${todo.state}.`
     );
+  if (input.wait && held) return fail('todo_held: the human set this todo aside.');
   if (input.hold === null && !held) return fail('not_held: this todo is not held.');
-  const heldAt = Math.max(now, todo.updatedAt + 1);
+  if (input.wait === null && !waiting) return fail('not_waiting: this todo is not waiting.');
+  const since = Math.max(now, todo.updatedAt + 1);
+  const resume =
+    todo.startedAt === null
+      ? { state: 'todo' as const }
+      : {
+          state: 'blocked' as const,
+          blockedBy: 'worker' as const,
+          blockedReason: NEO_TODO_HOLD_RELEASED,
+          nextAction: 'Continue the worker.',
+        };
   return {
     value: {
       todo,
@@ -527,30 +554,27 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
           ? {
               state: 'blocked',
               blockedBy: 'held',
-              hold: {
-                heldAt,
-                ...(input.heldBy ? { by: input.heldBy } : {}),
-                ...(input.until ? { until: input.until } : {}),
-                ...(input.reviewAt || input.until || input.heldBy !== 'human'
-                  ? {
-                      reviewAt: input.reviewAt ?? heldAt + (input.until ? 7 : 1) * 24 * 3_600_000,
-                    }
-                  : {}),
-              },
+              hold: { heldAt: since },
               blockedReason: input.hold,
               nextAction: 'Release it when ready.',
             }
           : {}),
-        ...(input.hold === null
-          ? todo.startedAt === null
-            ? { state: 'todo' }
-            : {
-                state: 'blocked',
-                blockedBy: 'worker',
-                blockedReason: NEO_TODO_HOLD_RELEASED,
-                nextAction: 'Continue the worker.',
-              }
+        ...(input.wait
+          ? {
+              state: 'blocked',
+              blockedBy: 'waiting',
+              wait: {
+                since,
+                ...(input.until ? { until: input.until } : {}),
+                ...(input.reviewAt || input.until
+                  ? { reviewAt: input.reviewAt ?? since + 7 * 24 * 3_600_000 }
+                  : {}),
+              },
+              blockedReason: input.wait,
+              nextAction: 'It resumes when the wait ends.',
+            }
           : {}),
+        ...(input.hold === null || input.wait === null ? resume : {}),
         ...(input.after ? { dependsOn: input.after } : {}),
       },
     },
@@ -643,7 +667,7 @@ export function createNeoTodoOperations(
   artifact: ArtifactRefReader,
   project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]> = async (todos) => [...todos],
   inputs: NeoInputReads = noNeoInputReads,
-  writeHold?: WriteNeoTodoHold
+  writePause?: WriteNeoTodoPause
 ) {
   const present = async (result: TodoReceipt | Rejection) => {
     if (!result.ok || !result.todo) return result;
@@ -698,16 +722,17 @@ export function createNeoTodoOperations(
   };
   const write = async (plan: TodoPlan, input?: EditPlan): Promise<TodoReceipt | Rejection> => {
     const checked = plan.todo;
-    if (input?.addUrls || input?.check || input?.hold !== undefined) {
+    const pausing = (input?.hold ?? input?.wait) != null;
+    if (input?.addUrls || input?.check || input?.hold !== undefined || input?.wait !== undefined) {
       const latest = requireNeoOpenTodo(todos.getTodo(plan.todo.id), todos.getAsk(plan.todo.askId));
       if ('reason' in latest) return latest.reason;
       const clear = requireNeoHoldCardClear(
         latest.value,
         input,
-        input.hold != null ? todos.todoCards(latest.value) : []
+        pausing ? todos.todoCards(latest.value) : []
       );
       if ('reason' in clear) return clear.reason;
-      if (input.hold != null && checked.startedAt !== latest.value.startedAt)
+      if (pausing && checked.startedAt !== latest.value.startedAt)
         return { ok: false, reason: 'todo_changed: the worker changed; retry the hold.' };
       const edited = planNeoTodoEdit(latest.value, input);
       if ('reason' in edited) return edited.reason;
@@ -798,7 +823,11 @@ export function createNeoTodoOperations(
   const edit = owned(superpipe({})('neo.todo.edit') as PipelineAPI)
     .pipe(
       (todo: NeoTodo, input: EditPlan) =>
-        requireNeoHoldCardClear(todo, input, input.hold != null ? todos.todoCards(todo) : []),
+        requireNeoHoldCardClear(
+          todo,
+          input,
+          (input.hold ?? input.wait) != null ? todos.todoCards(todo) : []
+        ),
       ['outcome', 'input'],
       'result:outcome'
     )
@@ -816,7 +845,9 @@ export function createNeoTodoOperations(
     .pipe(
       async (plan: TodoPlan, input: EditPlan): Promise<Gate<TodoPlan>> => {
         const failed =
-          input.hold && plan.todo.startedAt !== null ? await controls.stop(plan.todo) : null;
+          (input.hold || input.wait) && plan.todo.startedAt !== null
+            ? await controls.stop(plan.todo)
+            : null;
         return failed
           ? fail(`${failed}; the todo is unchanged, its session may still run.`)
           : { value: plan };
@@ -893,41 +924,23 @@ export function createNeoTodoOperations(
     caller: OperationCaller
   ) => Promise<TodoReceipt | Rejection>;
 
+  const pause: WriteNeoTodoPause = async (request, caller) =>
+    writePause ? writePause(request, caller) : present(await edit(request, caller));
+
   const hold = (superpipe({})('neo.todo.hold') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
       async (input: z.infer<typeof Hold>, caller: OperationCaller) => {
-        const hasFields = input.until !== undefined || input.reviewAt !== undefined;
-        if (hasFields && (input.decision === true || input.reason === null))
-          return fail('invalid_hold: only a non-decision hold accepts until and reviewAt.');
-        if (
-          input.reason !== null &&
-          input.decision !== true &&
-          !hasFields &&
-          neoTodoHolder(caller) === 'agent'
-        )
+        if (input.reason !== null && input.decision !== true && neoTodoHolder(caller) === 'agent')
           return fail(
-            'hold_needs_release: say what releases this hold. Pass until for a PR condition, reviewAt for a time wait (the todo resumes then), or decision true to ask the human. To wait for another todo, use after on neo.todo.edit instead of a hold.'
+            'hold_is_human: only the human sets a todo aside. To wait for a condition or a time, use neo.todo.wait; to ask the human, pass decision true.'
           );
-        const condition =
-          input.until === undefined ? undefined : TodoCheck.strict().safeParse(input.until);
-        if (
-          condition &&
-          (!condition.success ||
-            !packs()
-              .find((pack) => pack.id === condition.data.pack)
-              ?.todos?.hold?.accepts(condition.data))
-        )
-          return fail('unsupported_until: use a supported hold condition with valid parameters.');
-        const now = Date.now();
-        if (
-          input.reviewAt !== undefined &&
-          (input.reviewAt < now || input.reviewAt > now + 30 * 24 * 3_600_000)
-        )
-          return fail('invalid_review_at: reviewAt must be within the next 30 days.');
         if (input.reason === null || input.decision !== true)
           return {
-            value: { kind: 'edit' as const, request: { ...input, until: condition?.data } },
+            value: {
+              kind: 'edit' as const,
+              request: { todoId: input.todoId, hold: input.reason },
+            },
           };
         const todo = todos.getTodo(input.todoId);
         if (!todo) return requireNeoOpenTodo(todo, null);
@@ -944,25 +957,11 @@ export function createNeoTodoOperations(
     .pipe(
       async (
         plan:
-          | { kind: 'edit'; request: Parameters<WriteNeoTodoHold>[0] }
+          | { kind: 'edit'; request: Parameters<WriteNeoTodoPause>[0] }
           | { kind: 'card'; todo: NeoTodo; draft: NeoQuestionDraft },
         caller: OperationCaller
       ) => {
-        if (plan.kind === 'edit')
-          return writeHold
-            ? writeHold(plan.request, caller)
-            : present(
-                await edit(
-                  {
-                    todoId: plan.request.todoId,
-                    hold: plan.request.reason,
-                    until: plan.request.until,
-                    reviewAt: plan.request.reviewAt,
-                    heldBy: neoTodoHolder(caller),
-                  },
-                  caller
-                )
-              );
+        if (plan.kind === 'edit') return pause(plan.request, caller);
         const { todo, draft } = plan;
         const failed = todo.startedAt === null ? null : await controls.stop(todo);
         if (failed)
@@ -983,6 +982,53 @@ export function createNeoTodoOperations(
     )
     .endAsync('outcome') as (
     input: z.infer<typeof Hold>,
+    caller: OperationCaller
+  ) => Promise<TodoReceipt | Rejection>;
+
+  const wait = (superpipe({})('neo.todo.wait') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(
+      (input: z.infer<typeof Wait>) => {
+        const hasEnd = input.until !== undefined || input.reviewAt !== undefined;
+        if (input.reason === null)
+          return hasEnd
+            ? fail('invalid_wait: stopping a wait takes only todoId and reason null.')
+            : { value: { todoId: input.todoId, wait: null } };
+        if (!hasEnd)
+          return fail(
+            'wait_needs_end: pass until for a pack condition or reviewAt for a time. To wait for another todo, use after on neo.todo.edit.'
+          );
+        const condition =
+          input.until === undefined ? undefined : TodoCheck.strict().safeParse(input.until);
+        if (
+          condition &&
+          (!condition.success ||
+            !packs()
+              .find((pack) => pack.id === condition.data.pack)
+              ?.todos?.wait?.accepts(condition.data))
+        )
+          return fail('unsupported_until: use a supported wait condition with valid parameters.');
+        const now = Date.now();
+        if (
+          input.reviewAt !== undefined &&
+          (input.reviewAt < now || input.reviewAt > now + 30 * 24 * 3_600_000)
+        )
+          return fail('invalid_review_at: reviewAt must be within the next 30 days.');
+        return {
+          value: {
+            todoId: input.todoId,
+            wait: input.reason,
+            ...(condition ? { until: condition.data } : {}),
+            ...(input.reviewAt !== undefined ? { reviewAt: input.reviewAt } : {}),
+          },
+        };
+      },
+      'input',
+      'result:outcome'
+    )
+    .pipe(pause, ['outcome', 'caller'], 'outcome')
+    .endAsync('outcome') as (
+    input: z.infer<typeof Wait>,
     caller: OperationCaller
   ) => Promise<TodoReceipt | Rejection>;
 
@@ -1010,6 +1056,14 @@ export function createNeoTodoOperations(
       resultSchema: TodoResult,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: hold,
+    }),
+    defineOperation({
+      name: 'neo.todo.wait',
+      description: neoToolDescription('neo.todo.wait'),
+      inputSchema: Wait,
+      resultSchema: TodoResult,
+      policy: { safetyClass: 'mutate', roles: ['neo'] },
+      execute: wait,
     }),
     defineOperation({
       name: 'neo.todo.remove',

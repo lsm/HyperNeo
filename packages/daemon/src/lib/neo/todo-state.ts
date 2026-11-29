@@ -104,7 +104,8 @@ export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDe
   let patch = { ...change };
   if (!facts.askOpen && ['todo', 'doing', 'blocked'].includes(todo.state))
     patch = { ...patch, state: 'removed', finishedAt: now };
-  const held = todo.blockedBy === 'held' && !Object.keys(change).length;
+  const held =
+    (todo.blockedBy === 'held' || todo.blockedBy === 'waiting') && !Object.keys(change).length;
   if (patch.state !== 'removed') {
     if (judgement.state === 'done')
       patch = {
@@ -135,7 +136,9 @@ export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDe
       todo.blockedReason !== NEO_TODO_HOLD_RELEASED &&
       !(
         todo.state === 'blocked' &&
-        ['failure', 'stalled', 'held', 'check', 'environment'].includes(todo.blockedBy ?? '')
+        ['failure', 'stalled', 'held', 'waiting', 'check', 'environment'].includes(
+          todo.blockedBy ?? ''
+        )
       )
     ) {
       if (

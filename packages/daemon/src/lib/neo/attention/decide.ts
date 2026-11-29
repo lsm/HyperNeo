@@ -42,8 +42,8 @@ const NEO_STEP: Record<NeoStepReason, (detail: string) => string> = {
     'its prerequisites are done and it has no instruction or worker. Write the instruction and start it, or remove it.',
   check_overdue: () =>
     'its check has not passed for 24 hours. Ask whoever it waits on, mark it done, or remove it.',
-  hold_failed: (detail) => `its hold condition failed: ${detail}.`,
-  hold_review: (detail) => `its hold is due for review: ${detail}.`,
+  wait_failed: (detail) => `its wait condition failed: ${detail}.`,
+  wait_review: (detail) => `its wait is due for review: ${detail}.`,
   idle_worker: () =>
     'its worker is idle and nothing is pending. Continue it, mark it done, or remove it.',
 };
@@ -88,7 +88,7 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
     ladder: [HOUR, 4 * HOUR, DAY],
     every: DAY,
     render: ({ subject, facts }) => {
-      if (facts.reason === 'hold_failed' || facts.reason === 'hold_review') {
+      if (facts.reason === 'wait_failed' || facts.reason === 'wait_review') {
         return `Todo (${subject.id}) needs your next step: ${NEO_STEP[facts.reason](String(facts.detail ?? ''))}`;
       }
       return facts.reason === 'no_worker' && typeof facts.requestFrom === 'string'
@@ -96,7 +96,7 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
         : `Todo "${facts.title}" (${subject.id}) needs your next step: ${NEO_STEP[facts.reason as NeoStepReason](String(facts.detail ?? ''))}`;
     },
   },
-  { id: 'todo.hold_released', render: carried, decide: always('digest') },
+  { id: 'todo.wait_ended', render: carried, decide: always('digest') },
   { id: 'todo.line_moved', render: carried, decide: always('digest') },
   { id: 'todo.stalled', render: carried, decide: always('wake'), ladder: [4 * HOUR] },
   { id: 'ask.idle', render: carried, decide: always('digest'), ladder: [DAY] },

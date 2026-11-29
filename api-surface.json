@@ -22848,7 +22848,8 @@
                             "needs-human",
                             "environment",
                             "stalled",
-                            "held"
+                            "held",
+                            "waiting"
                           ],
                           "type": "string"
                         },
@@ -23981,7 +23982,8 @@
                                   "needs-human",
                                   "environment",
                                   "stalled",
-                                  "held"
+                                  "held",
+                                  "waiting"
                                 ],
                                 "type": "string"
                               },
@@ -24626,7 +24628,8 @@
                             "needs-human",
                             "environment",
                             "stalled",
-                            "held"
+                            "held",
+                            "waiting"
                           ],
                           "type": "string"
                         },
@@ -25618,7 +25621,8 @@
                             "needs-human",
                             "environment",
                             "stalled",
-                            "held"
+                            "held",
+                            "waiting"
                           ],
                           "type": "string"
                         },
@@ -26723,7 +26727,8 @@
                                     "needs-human",
                                     "environment",
                                     "stalled",
-                                    "held"
+                                    "held",
+                                    "waiting"
                                   ],
                                   "type": "string"
                                 },
@@ -27494,7 +27499,8 @@
                             "needs-human",
                             "environment",
                             "stalled",
-                            "held"
+                            "held",
+                            "waiting"
                           ],
                           "type": "string"
                         },
@@ -28080,7 +28086,8 @@
                             "needs-human",
                             "environment",
                             "stalled",
-                            "held"
+                            "held",
+                            "waiting"
                           ],
                           "type": "string"
                         },
@@ -34030,7 +34037,8 @@
                                   "needs-human",
                                   "environment",
                                   "stalled",
-                                  "held"
+                                  "held",
+                                  "waiting"
                                 ],
                                 "type": "string"
                               },
@@ -42521,7 +42529,8 @@
                                   "needs-human",
                                   "environment",
                                   "stalled",
-                                  "held"
+                                  "held",
+                                  "waiting"
                                 ],
                                 "type": "string"
                               },
@@ -43796,7 +43805,8 @@
                           "needs-human",
                           "environment",
                           "stalled",
-                          "held"
+                          "held",
+                          "waiting"
                         ],
                         "type": "string"
                       },
@@ -44192,7 +44202,8 @@
                           "needs-human",
                           "environment",
                           "stalled",
-                          "held"
+                          "held",
+                          "waiting"
                         ],
                         "type": "string"
                       },
@@ -44588,7 +44599,8 @@
                           "needs-human",
                           "environment",
                           "stalled",
-                          "held"
+                          "held",
+                          "waiting"
                         ],
                         "type": "string"
                       },
@@ -45327,7 +45339,8 @@
                           "needs-human",
                           "environment",
                           "stalled",
-                          "held"
+                          "held",
+                          "waiting"
                         ],
                         "type": "string"
                       },
@@ -45609,18 +45622,11 @@
                 "type": "null"
               }
             ],
-            "description": "Why this step waits; null releases it."
-          },
-          "reviewAt": {
-            "description": "Time in epoch milliseconds when a time wait ends and the todo resumes.",
-            "type": "number"
+            "description": "Why the human sets this step aside; null releases it."
           },
           "todoId": {
             "minLength": 1,
             "type": "string"
-          },
-          "until": {
-            "description": "Pack condition that releases the hold when met."
           }
         },
         "required": [
@@ -45743,7 +45749,8 @@
                           "needs-human",
                           "environment",
                           "stalled",
-                          "held"
+                          "held",
+                          "waiting"
                         ],
                         "type": "string"
                       },
@@ -46172,7 +46179,8 @@
                           "needs-human",
                           "environment",
                           "stalled",
-                          "held"
+                          "held",
+                          "waiting"
                         ],
                         "type": "string"
                       },
@@ -46583,7 +46591,8 @@
                           "needs-human",
                           "environment",
                           "stalled",
-                          "held"
+                          "held",
+                          "waiting"
                         ],
                         "type": "string"
                       },
@@ -46997,7 +47006,421 @@
                           "needs-human",
                           "environment",
                           "stalled",
-                          "held"
+                          "held",
+                          "waiting"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "blockedReason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "check": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "pack": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {},
+                            "default": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pack",
+                          "kind",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "createdAt": {
+                    "type": "number"
+                  },
+                  "dependsOn": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "desktopApps": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "bundleId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "bundleId",
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "doneWhen": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "finishedAt": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "instruction": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "named": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": {},
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "nextAction": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "plan": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "position": {
+                    "type": "number"
+                  },
+                  "priority": {
+                    "enum": [
+                      "low",
+                      "normal",
+                      "high",
+                      "urgent"
+                    ],
+                    "type": "string"
+                  },
+                  "producesFollowUp": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "replacedBy": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "report": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "startedAt": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "state": {
+                    "enum": [
+                      "todo",
+                      "doing",
+                      "blocked",
+                      "done",
+                      "removed"
+                    ],
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "updatedAt": {
+                    "type": "number"
+                  },
+                  "worker": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "adapter": {
+                            "type": "string"
+                          },
+                          "daemon": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "adapter",
+                          "name",
+                          "label"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "askId",
+                  "position",
+                  "title",
+                  "doneWhen",
+                  "check",
+                  "instruction",
+                  "named",
+                  "state",
+                  "reason",
+                  "blockedReason",
+                  "nextAction",
+                  "blockedBy",
+                  "priority",
+                  "dependsOn",
+                  "replacedBy",
+                  "addedAfterStart",
+                  "approvedAt",
+                  "approvalQuestionId",
+                  "report",
+                  "evidence",
+                  "createdAt",
+                  "updatedAt",
+                  "startedAt",
+                  "finishedAt"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What this step waits for; null stops waiting."
+          },
+          "reviewAt": {
+            "description": "Epoch milliseconds. Alone, the todo resumes then. With until, Neo looks again then if the condition is still unmet.",
+            "type": "number"
+          },
+          "todoId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "until": {
+            "description": "Pack condition; the todo resumes when it is met."
+          }
+        },
+        "required": [
+          "todoId",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "neo.todo.wait",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "records": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "todo": {
+                "additionalProperties": false,
+                "properties": {
+                  "addedAfterStart": {
+                    "type": "boolean"
+                  },
+                  "approvalQuestionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "approvedAt": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "artifacts": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "artifactId": {
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                          "type": "string"
+                        },
+                        "byteLength": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "daemonId": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "markdown",
+                            "html",
+                            "image",
+                            "json",
+                            "log",
+                            "text",
+                            "video"
+                          ],
+                          "type": "string"
+                        },
+                        "title": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "daemonId",
+                        "artifactId",
+                        "title",
+                        "kind",
+                        "byteLength"
+                      ],
+                      "type": "object"
+                    },
+                    "readOnly": true,
+                    "type": "array"
+                  },
+                  "askId": {
+                    "type": "string"
+                  },
+                  "blockedBy": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "check",
+                          "worker",
+                          "failure",
+                          "question",
+                          "needs-human",
+                          "environment",
+                          "stalled",
+                          "held",
+                          "waiting"
                         ],
                         "type": "string"
                       },

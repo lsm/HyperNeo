@@ -45,7 +45,6 @@ const NEO_TODO_STATUS_EN = {
   'todo.notStarted': 'Not started',
   'todo.doing': 'In progress',
   'todo.held': 'On hold',
-  'todo.paused': 'Paused',
   'todo.waitingOn': 'Waiting: {reason}',
   'todo.blocked': 'Blocked: {reason}',
   'todo.waitingResult': 'Waiting for its result',
@@ -72,11 +71,10 @@ export function neoTodoStatusLine(
         : coded('todo.replaced', { title });
     return todo.reason ? neoTextStatus(todo.reason) : coded('todo.removed');
   }
-  const held = neoTodoHeldBy(todo, cards);
-  if (!held && todo.state === 'blocked' && todo.blockedBy === 'held' && todo.hold?.by !== 'human')
+  if (neoTodoHeldBy(todo, cards) || (todo.state === 'blocked' && todo.blockedBy === 'held'))
+    return coded('todo.held');
+  if (todo.state === 'blocked' && todo.blockedBy === 'waiting')
     return coded('todo.waitingOn', { reason: todo.blockedReason ?? '' });
-  if (held || (todo.state === 'blocked' && todo.blockedBy === 'held'))
-    return coded((held ? held === 'hold' : todo.startedAt === null) ? 'todo.held' : 'todo.paused');
   if (todo.state === 'blocked' && todo.blockedBy === 'check') return coded('todo.waitingResult');
   if (todo.state === 'blocked') return coded('todo.blocked', { reason: todo.blockedReason ?? '' });
   if (packLine) return packLine;

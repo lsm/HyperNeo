@@ -70,6 +70,7 @@ export const NEO_OPERATION_NAMES = [
   'neo.todo.read',
   'neo.todo.remove',
   'neo.todo.retarget',
+  'neo.todo.wait',
   'neo.topic.merge',
   'neo.workerOwnership.apply',
   'neo.workerOwnership.candidates',

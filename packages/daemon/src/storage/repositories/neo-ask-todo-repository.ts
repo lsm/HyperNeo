@@ -13,6 +13,8 @@ import type {
   NeoQuestionAnswer,
   NeoTodo,
   NeoTodoCheck,
+  NeoTodoHold,
+  NeoTodoWait,
 } from '@hyperneo/shared/types/neo-ask';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -100,6 +102,7 @@ export type NeoTodoPatch = Partial<
     | 'nextAction'
     | 'blockedBy'
     | 'hold'
+    | 'wait'
     | 'priority'
     | 'dependsOn'
     | 'instruction'
@@ -127,6 +130,7 @@ const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
   nextAction: 'next_action',
   blockedBy: 'blocked_by',
   hold: 'hold_json',
+  wait: 'wait_json',
   priority: 'priority',
   dependsOn: 'depends_on',
   instruction: 'instruction',
@@ -160,7 +164,7 @@ const TODO_SELECT = `SELECT id, ask_id AS askId, position, title, done_when AS d
   next_action AS nextAction, blocked_by AS blockedBy, replaced_by AS replacedBy,
   added_after_start AS addedAfterStart, report, evidence, artifacts_json AS artifactsJson, priority, depends_on AS dependsOnJson, created_at AS createdAt,
   updated_at AS updatedAt, started_at AS startedAt, finished_at AS finishedAt,
-  approved_at AS approvedAt, approval_question_id AS approvalQuestionId, hold_json AS holdJson,
+  approved_at AS approvedAt, approval_question_id AS approvalQuestionId, hold_json AS holdJson, wait_json AS waitJson,
   produces_follow_up AS producesFollowUp, desktop_apps AS desktopAppsJson,
   plan, plan_check_json AS planCheckJson FROM neo_todos`;
 
@@ -279,8 +283,10 @@ type TodoRow = Omit<
   | 'plan'
   | 'desktopApps'
   | 'hold'
+  | 'wait'
 > & {
   holdJson: string | null;
+  waitJson: string | null;
   desktopAppsJson: string | null;
   checkJson: string | null;
   producesFollowUp: number;
@@ -303,10 +309,12 @@ const toTodo = ({
   planCheckJson,
   desktopAppsJson,
   holdJson,
+  waitJson,
   ...row
 }: TodoRow): NeoTodo => ({
   ...row,
-  ...(holdJson ? { hold: JSON.parse(holdJson) as NeoTodo['hold'] } : {}),
+  ...(holdJson ? { hold: { heldAt: (JSON.parse(holdJson) as NeoTodoHold).heldAt } } : {}),
+  ...(waitJson ? { wait: JSON.parse(waitJson) as NeoTodoWait } : {}),
   ...(desktopAppsJson ? { desktopApps: JSON.parse(desktopAppsJson) as NeoDesktopApp[] } : {}),
   ...(plan === 1 ? { plan: true as const } : {}),
   ...(planCheckJson ? { planCheck: JSON.parse(planCheckJson) as NeoTodo['planCheck'] } : {}),
@@ -1000,6 +1008,8 @@ export class NeoAskTodoRepository {
         : change;
     if (todo.hold && patch.blockedBy !== undefined && patch.blockedBy !== 'held')
       patch.hold = undefined;
+    if (todo.wait && patch.blockedBy !== undefined && patch.blockedBy !== 'waiting')
+      patch.wait = undefined;
     const keys = Object.keys(patch) as (keyof NeoTodoPatch)[];
     const changed = this.db.transaction(() => {
       const result = this.db
@@ -1012,11 +1022,18 @@ export class NeoAskTodoRepository {
           ...keys.map((key) =>
             key === 'check' || key === 'artifacts' || key === 'dependsOn' || key === 'named'
               ? JSON.stringify(patch[key] ?? null)
-              : key === 'hold' && patch.hold
-                ? JSON.stringify(patch.hold)
+              : (key === 'hold' || key === 'wait') && patch[key]
+                ? JSON.stringify(patch[key])
                 : (patch[key] ?? null)
           ),
-          Math.max(now, patch.hold?.heldAt ?? todo.hold?.heldAt ?? todo.updatedAt),
+          Math.max(
+            now,
+            patch.hold?.heldAt ??
+              patch.wait?.since ??
+              todo.hold?.heldAt ??
+              todo.wait?.since ??
+              todo.updatedAt
+          ),
           todo.id
         );
       if (

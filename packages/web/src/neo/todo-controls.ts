@@ -16,7 +16,7 @@ export const neoTodoControllable = (todo: Pick<NeoTodo, 'state'>) =>
 export const neoTodoHoldable = (
   todo: Pick<NeoTodoEntry, 'state' | 'blockedBy' | 'startedAt' | 'statusCodes'>
 ) =>
-  !todo.statusCodes?.some((code) => ['todo.held', 'todo.paused'].includes(code.code)) &&
+  !todo.statusCodes?.some((code) => code.code === 'todo.held') &&
   (todo.startedAt === null
     ? todo.state === 'todo' || (todo.state === 'blocked' && todo.blockedBy === 'question')
     : todo.state === 'doing' ||

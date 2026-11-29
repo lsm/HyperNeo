@@ -100,12 +100,12 @@ async function planNeoSweepEvents(
               subject: { type: 'todo', id: row.todo.id },
               since: next.since,
               facts:
-                row.facts.held && row.todo.hold
+                row.todo.blockedBy === 'waiting' && row.todo.wait
                   ? {
-                      heldAt: row.todo.hold.heldAt,
+                      since: row.todo.wait.since,
                       reason: next.reason,
-                      detail: row.todo.hold.failed
-                        ? `${row.todo.blockedReason} (${row.todo.hold.failed.url} ${row.todo.hold.failed.reason})`
+                      detail: row.todo.wait.failed
+                        ? `${row.todo.blockedReason} (${row.todo.wait.failed.url} ${row.todo.wait.failed.reason})`
                         : row.todo.blockedReason,
                     }
                   : {

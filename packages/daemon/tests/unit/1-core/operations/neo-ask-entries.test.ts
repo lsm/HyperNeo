@@ -130,20 +130,13 @@ describe('neoTodoStatusLine', () => {
     );
   });
 
-  test('a step held by the human is paused; a step Neo held says what it waits on', () => {
-    const held = (by?: 'human' | 'agent') =>
-      todo({
-        state: 'blocked',
-        blockedBy: 'held',
-        blockedReason: 'PR 12 merges',
-        startedAt: null,
-        hold: { heldAt: 1, reviewAt: 2, ...(by ? { by } : {}) },
-      });
-    expect(neoTodoStatusLine(held('human'), [], null)).toEqual(coded('On hold', 'todo.held'));
-    for (const step of [held('agent'), held()])
-      expect(neoTodoStatusLine(step, [], null)).toEqual(
-        coded('Waiting: PR 12 merges', 'todo.waitingOn', { reason: 'PR 12 merges' })
-      );
+  test('a step the human holds is on hold; a waiting step says what it waits for', () => {
+    const paused = (blockedBy: 'held' | 'waiting') =>
+      todo({ state: 'blocked', blockedBy, blockedReason: 'PR 12 merges', startedAt: null });
+    expect(neoTodoStatusLine(paused('held'), [], null)).toEqual(coded('On hold', 'todo.held'));
+    expect(neoTodoStatusLine(paused('waiting'), [], null)).toEqual(
+      coded('Waiting: PR 12 merges', 'todo.waitingOn', { reason: 'PR 12 merges' })
+    );
   });
 
   test('a step with an open pause or hold card says so instead of In progress', () => {
@@ -154,7 +147,7 @@ describe('neoTodoStatusLine', () => {
     });
     const running = todo({ id: 't', state: 'doing', startedAt: 1 });
     expect(neoTodoStatusLine(running, [], packLine, [card('pause')])).toEqual(
-      coded('Paused', 'todo.paused')
+      coded('On hold', 'todo.held')
     );
     expect(neoTodoStatusLine(todo({ id: 't' }), [], null, [card('hold')])).toEqual(
       coded('On hold', 'todo.held')
