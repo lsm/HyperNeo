@@ -11,10 +11,13 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   "$(command -v copilot)" "$HOME" MODEL
 ```
 
-The daemon, its data and `gh` stub stay isolated. Only the Copilot CLI child
-gets the signed-in `HOME`, which it needs to read its keychain token. Its
-`COPILOT_HOME` is a fresh directory holding a copy of `~/.copilot/config.json`,
-so the CLI writes no session state into the real one. The fixture's catalog
+The daemon, its data and `gh` stub stay isolated. The OXAP hub's environment
+sets the signed-in `HOME`, so the hub process and the Copilot CLI it launches
+both get it; the CLI needs it to read its keychain token. The hub keeps its
+config and session history in the run's data directory, and the CLI's
+`COPILOT_HOME` is a fresh directory holding a copy of
+`~/.copilot/config.json`, so the CLI writes no session state into the real one.
+Anything else either process writes under `$HOME` lands in the real home. The fixture's catalog
 serves exactly MODEL.
 
 Pick MODEL from the account's ACP list, not from the static catalog: they
