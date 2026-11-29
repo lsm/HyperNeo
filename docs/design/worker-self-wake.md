@@ -71,24 +71,43 @@ When the session is closed, the next due time ends the schedule as `target_gone`
 Neo and the user still see and manage these schedules with the existing
 `schedule.session.list`, `runs`, `pause`, `resume` and `delete`.
 
+## Desktop worker surface
+
+A desktop-control worker runs with the `desktop` tool profile. Its operations MCP
+registers only the desktop catalog tools and `report`, and the dispatcher admits
+only `DESKTOP_OPERATIONS` (`desktop.call`, `message.send`) for that profile. Two
+changes put self-wake on that surface:
+
+- Add `schedule.self.create`, `schedule.self.list` and `schedule.self.delete` to
+  `DESKTOP_OPERATIONS`, so the dispatcher admits them for a desktop caller.
+- In the operations MCP's desktop branch, register `schedule_self_create`,
+  `schedule_self_list` and `schedule_self_delete` next to `report`, each invoking
+  its operation with the tool's arguments as input, the way `report` invokes
+  `message.send`.
+
+The admission gates above still decide who may call them.
+
 ## Worker guidance
 
 Add this paragraph to the worker blocker guidance, right after the paragraph that
 forbids polling, in the same change as the operations:
 
 > If the task itself needs a regular look at something no event reports, such as a
-> queue, call `schedule.self.create` with a cadence of at least 60 seconds and a note
-> saying what to check. Each due time wakes you with that note while you are idle;
+> queue, call `schedule.self.create` (the `schedule_self_create` tool on a desktop
+> worker) with a cadence of at least 60 seconds and a note saying what to check. Each due time wakes you with that note while you are idle;
 > do the check, act on what changed, and end the turn. Delete the schedule with
-> `schedule.self.delete` when the task no longer needs it. Use this instead of
+> `schedule.self.delete` (`schedule_self_delete`) when the task no longer needs it. Use this instead of
 > sleep loops, background watchers or the SDK's cron tools, and never to wait for
 > CI, reviews or Neo.
 
 ## Verify
 
-With an isolated daemon, a worker that Neo started with `neo.todo.add` creates a
-60 s `self_wake` schedule through the operations MCP, and a plain session nobody
-started as a worker is refused. It receives the note on consecutive due times with the
+With an isolated daemon, a desktop-control worker that Neo started with
+`neo.todo.add` and `desktopApps` on a non-Anthropic model sees the three
+`schedule_self_*` tools and creates a 60 s `self_wake` schedule with
+`schedule_self_create`. A non-desktop worker does the same through the
+operations MCP, and a plain session nobody started as a worker is refused. Each
+receives the note on consecutive due times with the
 same note, a due time while it is running is recorded as `skipped_busy`, a second
 worker cannot list or delete the first worker's schedule, `everyMs: 30000` and
 cron `*/10 * * * * *` are refused, a second create from the same worker answers
