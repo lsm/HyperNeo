@@ -189,6 +189,27 @@ describe('goal.state.get', () => {
     }
   });
 
+  test('lists questions answered since the oldest listed round, and every open one', async () => {
+    const { db, goal, call, place, ask } = setup();
+    try {
+      await place();
+      db.prepare("UPDATE goal_rounds SET ended_at = 3, outcome = 'ask', started_at = 100").run();
+      ask('before', 'Asked before the listed rounds?');
+      db.prepare(
+        "UPDATE goal_questions SET answered_at = 50, answer = 'old', asked_at = 40 WHERE id = 'before'"
+      ).run();
+      ask('during', 'Which city?');
+      db.prepare(
+        "UPDATE goal_questions SET answered_at = 300, answer = 'Lisbon', asked_at = 200 WHERE id = 'during'"
+      ).run();
+      ask('open', 'Which budget?');
+      const { questions } = await call('goal.state.get', { goalId: goal.id });
+      expect(questions.map((question: { id: string }) => question.id)).toEqual(['open', 'during']);
+    } finally {
+      db.close();
+    }
+  });
+
   test('a missing goal is refused', async () => {
     const { db, call } = setup();
     try {
