@@ -19,7 +19,12 @@ unchanged-content skip and its back-off only apply when there is no limit. A due
 time is still skipped while the session is busy or waiting on the human, so wakes
 never pile up. The source does not set `alwaysFire`.
 
-When a schedule reaches its limit, the existing budget path sends one notice and
+The source id is the caller's session id, not a fresh id per schedule. The daily
+budget counts runs by source kind and source id, so the 1440 limit holds for the
+whole session, and a session holds at most one `self_wake` schedule (see the create
+gate below). Extra schedules cannot raise a worker's wake rate.
+
+When the schedule reaches its limit, the existing budget path sends one notice and
 skips due times until runs from the last 24 hours age out.
 
 ## Operations
@@ -27,10 +32,11 @@ skips due times until runs from the last 24 hours age out.
 Add three operations in `lib/scheduler/operations.ts` and their names in the shared
 schedule operation names:
 
-- `schedule.self.create { cadence, note }` creates a `self_wake` schedule.
-- `schedule.self.list {}` lists the caller's own `self_wake` schedules.
-- `schedule.self.delete { scheduleId }` deletes one of them. Deleting is how a worker
-  stops waking.
+- `schedule.self.create { cadence, note }` creates the session's `self_wake`
+  schedule.
+- `schedule.self.list {}` lists it.
+- `schedule.self.delete { scheduleId }` deletes it. Deleting is how a worker stops
+  waking, or changes its cadence before creating a new one.
 
 Rules, checked in the pipeline gates:
 
@@ -39,6 +45,8 @@ Rules, checked in the pipeline gates:
 - There is no target input. The target is always the caller's session
   (`{ adapter: 'hyperneo', id: caller.sessionId }`) and `createdBySession` is the
   caller's session id.
+- Create refuses with `exists` when `getBySource('self_wake', caller.sessionId)`
+  already returns a schedule, whatever its status.
 - List and delete only see `self_wake` schedules whose target is the caller's
   session. Any other id answers `not_found`.
 - Cadence passes the existing `requireValidCadence` and one more gate: a `cron`
@@ -70,4 +78,5 @@ With an isolated daemon, a worker session creates a 60 s `self_wake` schedule
 through the operations MCP. It receives the note on consecutive due times with the
 same note, a due time while it is running is recorded as `skipped_busy`, a second
 worker cannot list or delete the first worker's schedule, `everyMs: 30000` and
-cron `*/10 * * * * *` are refused, and after delete no further wake arrives.
+cron `*/10 * * * * *` are refused, a second create from the same worker answers
+`exists`, and after delete no further wake arrives.
