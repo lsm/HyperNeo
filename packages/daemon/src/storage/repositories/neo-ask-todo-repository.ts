@@ -1010,6 +1010,7 @@ export class NeoAskTodoRepository {
       patch.hold = undefined;
     const keys = Object.keys(patch) as (keyof NeoTodoPatch)[];
     const written = this.db.transaction(() => {
+      const before = neoGoalStepId(todo) || patch.check ? this.getTodo(todo.id) : null;
       const row = this.db
         .prepare(
           `UPDATE neo_todos SET ${keys.map((key) => `${TODO_COLUMNS[key]} = ?`).join(', ')}${
@@ -1031,7 +1032,7 @@ export class NeoAskTodoRepository {
       if (prune && (patch.state || 'instruction' in patch || 'dependsOn' in patch))
         this.pruneQuestions(todo.askId, now);
       const after = this.getTodo(todo.id)!;
-      this.queueGoalStepReport(todo, after, row.revision);
+      this.queueGoalStepReport(before, after, row.revision);
       return after;
     })();
     if (!written) return null;
