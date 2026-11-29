@@ -184,7 +184,12 @@ export function createAntigravityDesktopControl(
       );
     const cascadeConfig = { plannerConfig: { conversational: {}, requestedModel: { model } } };
     const sent = await exclusive(id, () => deliver(endpoint, id, request.message, cascadeConfig));
-    if (!sent.ok) return { ...sent, notSent: undefined };
+    if (!sent.ok)
+      return {
+        ...sent,
+        notSent: undefined,
+        detail: `Antigravity Desktop created conversation ${id} but did not take the first message: ${sent.detail} Do not start again; send to that conversation instead.`,
+      };
     return {
       ok: true,
       value: {

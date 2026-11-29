@@ -792,6 +792,15 @@ describe('createAntigravityDesktopDiscovery start', () => {
     expect(!result.ok && result.notSent).toBeFalsy();
     expect(calls.some((call) => call.method === 'SendUserCascadeMessage')).toBe(false);
   });
+
+  test('names the created conversation when its first message fails', async () => {
+    const { adapter, home } = await app({ sendStatus: 401 });
+    const result = await adapter.start!(request(folderIn(home)), context);
+    expect(result).toMatchObject({ ok: false, reason: 'unreachable' });
+    expect(!result.ok && result.detail).toContain(STARTED);
+    expect(!result.ok && result.detail).toContain('Do not start again');
+    expect(!result.ok && result.notSent).toBeFalsy();
+  });
 });
 
 describe('createAntigravityDesktopDiscovery rename and archive', () => {
