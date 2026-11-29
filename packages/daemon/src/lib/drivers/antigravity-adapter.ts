@@ -184,17 +184,19 @@ export function createAntigravityAdapter(
     (await readOwnedFolders(ADAPTER)).find(([sessionId]) => sessionId === id)?.[1];
   const readTurns = createAntigravityHistory(executable, readOwnedFolder);
   const control = createAntigravityStart(executable, machine, ADAPTER, readOwnedFolder, readTurns);
-  const turns: WorkAdapter['turns'] = readSteps && (async (ref, cursor, limit = 10) => {
-    const position = readTurnCursor(cursor);
-    if (!position) return reject('not_found', 'Invalid Antigravity CLI turn cursor.');
-    const path = ConversationId.safeParse(ref.id).success
-      ? join(homedir(), '.gemini', 'antigravity-cli', 'conversations', `${ref.id}.db`)
-      : undefined;
-    if (!path || !existsSync(path))
-      return reject('not_found', 'Antigravity CLI has no saved steps for that conversation.');
-    const { steps, idle } = await readSteps({ path, stepOffset: position.seq + 1 });
-    return { ok: true, value: { turns: finishedTurns(steps, position.seq, idle, limit) } };
-  });
+  const turns: WorkAdapter['turns'] =
+    readSteps &&
+    (async (ref, cursor, limit = 10) => {
+      const position = readTurnCursor(cursor);
+      if (!position) return reject('not_found', 'Invalid Antigravity CLI turn cursor.');
+      const path = ConversationId.safeParse(ref.id).success
+        ? join(homedir(), '.gemini', 'antigravity-cli', 'conversations', `${ref.id}.db`)
+        : undefined;
+      if (!path || !existsSync(path))
+        return reject('not_found', 'Antigravity CLI has no saved steps for that conversation.');
+      const { steps, idle } = await readSteps({ path, stepOffset: position.seq + 1 });
+      return { ok: true, value: { turns: finishedTurns(steps, position.seq, idle, limit) } };
+    });
   return {
     ...control,
     readTurns,

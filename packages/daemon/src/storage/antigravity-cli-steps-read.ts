@@ -6,7 +6,12 @@ import { Database } from './sqlite-compat.ts';
 export type AntigravityStepsRead = { path: string; stepOffset: number };
 export type AntigravitySteps = { steps: AntigravityStep[]; idle: boolean };
 type Fields = Map<number, (number | Uint8Array)[]>;
-type Row = { type: number; status: number; metadata: Uint8Array | null; payload: Uint8Array | null };
+type Row = {
+  type: number;
+  status: number;
+  metadata: Uint8Array | null;
+  payload: Uint8Array | null;
+};
 
 const TYPES: Record<number, string> = {
   14: 'CORTEX_STEP_TYPE_USER_INPUT',
