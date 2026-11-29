@@ -10,7 +10,7 @@ export type GoalRoundAction = 'step' | 'ask' | 'wait' | 'complete';
 
 export interface GoalRoundActFacts {
   round: { goalId: string; outcome: string | null; sessionId: string | null } | null;
-  goal: { id: string; revision: number; status: string } | null;
+  goal: { id: string; title: string; revision: number; status: string } | null;
   openSteps: number;
 }
 

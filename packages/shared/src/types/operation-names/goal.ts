@@ -1,4 +1,5 @@
 export const GOAL_OPERATION_NAMES = [
+  'goal.answer',
   'goal.create',
   'goal.event.list',
   'goal.facts',
@@ -19,6 +20,7 @@ export const GOAL_OPERATION_NAMES = [
   'goal.session.get',
   'goal.session.list',
   'goal.session.update',
+  'goal.state.get',
   'goal.step.brief',
   'goal.step.report',
   'goal.task.list',

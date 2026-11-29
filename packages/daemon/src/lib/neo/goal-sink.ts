@@ -1,9 +1,20 @@
-import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type {
+  NeoAsk,
+  NeoQuestion,
+  NeoQuestionAnswer,
+  NeoTodo,
+} from '@hyperneo/shared/types/neo-ask';
+import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import type { GoalRoundRepository } from '../../storage/repositories/goal-round-repository.ts';
+import { type GoalQuestion, GoalRoundRows } from '../../storage/repositories/goal-round-worker.ts';
 import { GoalStepRows } from '../../storage/repositories/goal-step-worker.ts';
+import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
+import { openHumanCard } from './human-card.ts';
 import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
-import { GOAL_STEP_SUBMIT } from '../goals/goal-round-admit.ts';
+import { GOAL_NEEDS_HUMAN, GOAL_STEP_SUBMIT } from '../goals/goal-round-admit.ts';
 import type { GoalSinks } from '../goals/goal-round-actions.ts';
 import type { GoalSink, GoalSinkReceipt, GoalStepSubmit } from '../goals/goal-steps.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
@@ -117,6 +128,180 @@ export async function runNeoGoalStepReport(job: Job, invoke: Invoke) {
     ...(settled ? { outcome: settled, handoff } : {}),
   };
   const outcome = await invoke('goal.step.report', report, caller());
+  if (outcome.kind !== 'completed') throw new Error(outcome.message);
+  return outcome.value as Record<string, unknown>;
+}
+
+export const NEO_GOAL_ANSWER = 'neo.goal.answer';
+
+type CardFacts = {
+  question: GoalQuestion | null;
+  card: NeoQuestion | null;
+  goal: SessionGoal | null;
+  asks: readonly NeoAsk[];
+  neo: string | undefined;
+};
+type CardPlan = {
+  ask: NeoAsk | null;
+  neo: string;
+  question: GoalQuestion;
+  goal: SessionGoal;
+  retired: NeoQuestion | null;
+};
+type CardDeps = {
+  store: NeoAskTodoRepository;
+  rounds: GoalRoundRepository;
+  goals: Pick<SessionGoalRepository, 'get'>;
+  neoSession: () => string | undefined | Promise<string | undefined>;
+};
+
+export function planGoalCard(
+  facts: CardFacts
+): { value: CardPlan } | { reason: { skipped: string } } {
+  const { question, card, goal, asks } = facts;
+  if (!question || !goal) return { reason: { skipped: 'gone' } };
+  if (goal.status === 'completed' || goal.status === 'archived')
+    return { reason: { skipped: 'finished' } };
+  if (question.answeredAt !== null) return { reason: { skipped: 'answered' } };
+  if (card && card.state !== 'retired') return { reason: { skipped: 'carded' } };
+  const neo = facts.neo ?? asks.at(-1)?.sessionId;
+  if (!neo) throw new Error('No Neo session to ask the human');
+  const ask = asks.find((item) => item.status === 'open') ?? null;
+  return { value: { ask, neo, question, goal, retired: card } };
+}
+
+function currentCard(store: NeoAskTodoRepository, id: string): NeoQuestion | null {
+  let card = store.getQuestion(id);
+  while (card?.state === 'retired' && card.replacedBy) card = store.getQuestion(card.replacedBy);
+  return card;
+}
+
+export function queueRetiredGoalCards(
+  jobs: JobQueueRepository,
+  db: Database,
+  cardIds: readonly string[]
+): void {
+  const rows = new GoalRoundRows(db);
+  for (const id of cardIds) {
+    const question = rows.cardQuestion(id);
+    if (question)
+      jobs.enqueue({
+        queue: GOAL_NEEDS_HUMAN,
+        payload: { questionId: question.id },
+        maxRetries: 5,
+      });
+  }
+}
+
+export function syncGoalCards(
+  store: NeoAskTodoRepository,
+  jobs: JobQueueRepository,
+  db: Database,
+  goal: SessionGoal,
+  now: number
+): void {
+  const open = new GoalRoundRows(db)
+    .questionsSince(goal.id, Number.MAX_SAFE_INTEGER)
+    .filter((question) => question.answeredAt === null);
+  if (goal.status === 'completed' || goal.status === 'archived') {
+    for (const question of open) {
+      const card = currentCard(store, question.id);
+      if (card?.state === 'open') store.retireQuestion(card, 'the goal was stopped', null, now);
+    }
+    return;
+  }
+  if (goal.status === 'active')
+    for (const question of open)
+      jobs.enqueue({
+        queue: GOAL_NEEDS_HUMAN,
+        payload: { questionId: question.id },
+        maxRetries: 5,
+      });
+}
+
+function createNeoGoalNeedsHuman(deps: CardDeps) {
+  return (superpipe({})('neo.goal.needs.human') as PipelineAPI)
+    .input(['job'])
+    .pipe(
+      async (job: Job): Promise<CardFacts> => {
+        const question = await deps.rounds.question(
+          (job.payload as { questionId: string }).questionId
+        );
+        const card = question && currentCard(deps.store, question.id);
+        const needed = question?.answeredAt === null && (!card || card.state === 'retired');
+        return {
+          question,
+          card,
+          goal: question && deps.goals.get(question.goalId),
+          asks: question ? deps.store.listGoalAsks(question.goalId) : [],
+          neo: needed ? await deps.neoSession() : undefined,
+        };
+      },
+      'job',
+      'facts'
+    )
+    .pipe(planGoalCard, 'facts', 'result:outcome')
+    .pipe(
+      ({ ask, neo, question, goal, retired }: CardPlan) => {
+        const now = Date.now();
+        const id = retired ? crypto.randomUUID() : question.id;
+        deps.store.inTransaction(() => {
+          const open =
+            ask ??
+            deps.store.openAsk({
+              id: crypto.randomUUID(),
+              goalId: goal.id,
+              sessionId: neo,
+              projectId: null,
+              originMessageId: null,
+              title: goal.title,
+              request: question.text,
+              createdAt: now,
+            });
+          const draft = {
+            text: `${goal.title}: ${question.text}`,
+            kind: 'reply' as const,
+            options: null,
+            multiple: false,
+            noLabel: null,
+            yesLabel: null,
+            todos: [],
+          };
+          if (retired) deps.store.reopenRetiredQuestion(retired, id, open.id, draft, now);
+          else openHumanCard(deps.store, id, open.id, draft, now);
+        });
+        return { carded: id };
+      },
+      'outcome',
+      'outcome'
+    )
+    .endAsync('outcome') as (job: Job) => Promise<Record<string, unknown>>;
+}
+
+export const runNeoGoalNeedsHuman = (job: Job, deps: CardDeps) =>
+  createNeoGoalNeedsHuman(deps)(job);
+
+export function queueNeoGoalAnswer(
+  jobs: JobQueueRepository,
+  db: Database,
+  cardId: string,
+  answer: NeoQuestionAnswer
+): void {
+  const question = new GoalRoundRows(db).cardQuestion(cardId);
+  if (question)
+    jobs.enqueue({
+      queue: NEO_GOAL_ANSWER,
+      payload: {
+        goalId: question.goalId,
+        questionId: question.id,
+        answer: [answer].flat().join('\n'),
+      },
+      maxRetries: 5,
+    });
+}
+
+export async function runNeoGoalAnswer(job: Job, invoke: Invoke) {
+  const outcome = await invoke('goal.answer', job.payload, caller());
   if (outcome.kind !== 'completed') throw new Error(outcome.message);
   return outcome.value as Record<string, unknown>;
 }

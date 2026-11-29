@@ -2,7 +2,7 @@ import { type DbGateway, gatewayFor } from '../db-gateway/db-gateway.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { type GoalRoundRows, goalRoundReads, goalRoundWrites } from './goal-round-worker.ts';
 
-export type { GoalEvent, GoalRound } from './goal-round-worker.ts';
+export type { GoalCardQuestion, GoalEvent, GoalQuestion, GoalRound } from './goal-round-worker.ts';
 
 export class GoalRoundRepository {
   private readonly gateway: DbGateway;
@@ -61,6 +61,22 @@ export class GoalRoundRepository {
 
   place(...args: Parameters<GoalRoundRows['place']>) {
     return this.gateway.call(goalRoundWrites, 'place', ...args);
+  }
+
+  placeFacts(goalId: string) {
+    return this.gateway.call(goalRoundReads, 'placeFacts', goalId);
+  }
+
+  question(id: string) {
+    return this.gateway.call(goalRoundReads, 'question', id);
+  }
+
+  questionsSince(goalId: string, since: number) {
+    return this.gateway.call(goalRoundReads, 'questionsSince', goalId, since);
+  }
+
+  answer(...args: Parameters<GoalRoundRows['answer']>) {
+    return this.gateway.call(goalRoundWrites, 'answer', ...args);
   }
 
   act(...args: Parameters<GoalRoundRows['act']>) {

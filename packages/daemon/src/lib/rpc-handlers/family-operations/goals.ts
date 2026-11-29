@@ -1,5 +1,6 @@
 import { GoalRoundRepository } from '../../../storage/repositories/goal-round-repository.ts';
 import { GoalStepRepository } from '../../../storage/repositories/goal-step-repository.ts';
+import { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
 import { McpAuditLogRepository } from '../../../storage/repositories/mcp-audit-log-repository.ts';
 import { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { SessionGoalRepository } from '../../../storage/repositories/session-goal-repository.ts';
@@ -9,7 +10,8 @@ import {
   runGoalStepSubmit,
   settleDeadGoalStepSubmit,
 } from '../../goals/goal-round-actions.ts';
-import { neoGoalSinks } from '../../neo/goal-sink.ts';
+import { neoGoalSinks, runNeoGoalNeedsHuman, syncGoalCards } from '../../neo/goal-sink.ts';
+import { createGoalAnswerOperation } from '../../goals/goal-answer.ts';
 import { invokeOperation } from '../../operations/invoke.ts';
 import { createGoalRoundOperations } from '../../goals/goal-rounds.ts';
 import { createGoalStepOperations } from '../../goals/goal-steps.ts';
@@ -17,7 +19,7 @@ import { createSessionGoalOperations } from '../../goals/session-goal-operations
 import { SessionGoalSchedules } from '../../goals/session-goal-schedules.ts';
 import { goalParentProblem, startGoalSession } from '../../goals/goal-session-start.ts';
 import { runGoalPlace } from '../../goals/goal-place.ts';
-import { GOAL_PLACE, GOAL_ROUND_START } from '../../goals/goal-round-admit.ts';
+import { GOAL_NEEDS_HUMAN, GOAL_PLACE, GOAL_ROUND_START } from '../../goals/goal-round-admit.ts';
 import {
   endGoalRoundOnFailedPrompt,
   endGoalRoundWhenIdle,
@@ -40,6 +42,14 @@ export function registerSessionGoalOperations(
   const steps = new GoalStepRepository(db);
   const asks = new NeoAskTodoRepository(db);
   context.deps.jobProcessor.register(GOAL_PLACE, (job) => runGoalPlace(job, rounds));
+  context.deps.jobProcessor.register(GOAL_NEEDS_HUMAN, (job) =>
+    runNeoGoalNeedsHuman(job, {
+      store: asks,
+      rounds,
+      goals,
+      neoSession: async () => context.defaultNeoSession?.() ?? context.ensureNeo?.(),
+    })
+  );
   context.deps.jobProcessor.register(
     GOAL_STEP_SUBMIT,
     (job) =>
@@ -166,6 +176,10 @@ export function registerSessionGoalOperations(
   return createSessionGoalOperations({
     goals,
     schedules,
+    statusChanged: (goal) => {
+      syncGoalCards(asks, new JobQueueRepository(db), db, goal, Date.now());
+      context.neoChanged?.();
+    },
     sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
     parentProblem,
     canReturn,
@@ -196,10 +210,12 @@ export function registerSessionGoalOperations(
   }).concat(
     createGoalStepOperations({ goals, rounds, steps }),
     createGoalRoundOperations({ goals, rounds, steps }),
+    createGoalAnswerOperation({ rounds, goals }),
     createGoalRoundActions({
       goals,
       rounds,
       steps,
+      language: () => context.deps.db.getGlobalSettings().language,
       changed: async (goalId, outcome) => {
         context.deps.reactiveDb?.notifyChange('neo_goals');
         const goal = outcome === 'complete' ? goals.get(goalId) : null;

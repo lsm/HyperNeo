@@ -248,6 +248,29 @@ describe('goal.round.ask', () => {
       db.close();
     }
   });
+
+  test('refuses a question that breaks the Neo card rules, and asks nothing', async () => {
+    const { db, round, act, questions } = setup();
+    try {
+      const id = round();
+      expect(await act('goal.round.ask', id, { question: `${'Which city? '.repeat(40)}` })).toEqual(
+        { accepted: false, reason: expect.stringMatching(/^card_too_long/) }
+      );
+      expect(
+        await act('goal.round.ask', id, { question: 'Retry job 3f9a1c2e-7b4d-4e21?' })
+      ).toEqual({ accepted: false, reason: expect.stringMatching(/^card_internal_id/) });
+      expect(await act('goal.round.ask', id, { question: 'The city is open.' })).toEqual({
+        accepted: false,
+        reason: expect.stringMatching(/^card_no_action/),
+      });
+      expect(questions()).toEqual([]);
+      expect((await act('goal.round.ask', id, { question: 'Which city first?' })).accepted).toBe(
+        true
+      );
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe('goal.round.complete', () => {

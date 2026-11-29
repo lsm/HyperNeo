@@ -1,4 +1,5 @@
 import { generateUUID } from '@hyperneo/shared';
+import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { GoalRoundRepository } from '../../storage/repositories/goal-round-repository.ts';
@@ -6,6 +7,7 @@ import type { GoalStepRepository } from '../../storage/repositories/goal-step-re
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import type { GoalRoundActWrite } from '../../storage/repositories/goal-round-worker.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
+import { requireHumanCard } from '../neo/human-card.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { GOAL_ROUND_POLICY, goalActor } from './goal-contract.ts';
 import {
@@ -39,7 +41,7 @@ type Input = z.infer<(typeof Inputs)['step']> &
 
 const DESCRIPTIONS: Record<GoalRoundAction, string> = {
   step: `End the round by handing one or more steps to the goal’s sink; at most ${MAX_OPEN_STEPS} steps may then be open.`,
-  ask: 'End the round by asking the human; the goal waits in the human’s queue until it is answered.',
+  ask: 'End the round by asking the human one short question (it becomes a Neo card titled with the goal, so the title, a colon and the question must stay within 400 characters, in the human’s language, with no internal ids); the goal waits in the human’s queue until it is answered.',
   wait: 'End the round waiting for an open step to settle; refused when no step is open.',
   complete: 'End the round and the goal: the aim is met, with the evidence.',
 };
@@ -74,14 +76,26 @@ export function planRoundAction(
   };
 }
 
+export function admitRoundQuestion(
+  title: string,
+  question: string | undefined,
+  language: LanguageSetting | undefined
+): string | null {
+  if (question === undefined) return null;
+  const card = requireHumanCard({ text: `${title}: ${question}`, kind: 'reply' }, language);
+  return 'reason' in card ? card.reason.reason : null;
+}
+
 export function createGoalRoundActions({
   rounds,
   changed,
+  language = () => undefined,
 }: {
   readonly goals: SessionGoalRepository;
   readonly rounds: GoalRoundRepository;
   readonly steps: GoalStepRepository;
   readonly changed: (goalId: string, outcome: GoalRoundAction) => Promise<void>;
+  readonly language?: () => LanguageSetting | undefined;
 }) {
   const act = (pipeline: PipelineAPI, action: GoalRoundAction) =>
     pipeline
@@ -98,6 +112,14 @@ export function createGoalRoundActions({
           return reason ? refuse(reason) : { value: input };
         },
         ['facts', 'input', 'caller'],
+        'result:outcome'
+      )
+      .pipe(
+        (input: Input, facts: GoalRoundActFacts) => {
+          const reason = admitRoundQuestion(facts.goal!.title, input.question, language());
+          return reason ? refuse(reason) : { value: input };
+        },
+        ['outcome', 'facts'],
         'result:outcome'
       )
       .pipe(

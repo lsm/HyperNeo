@@ -323,6 +323,7 @@ export interface SessionGoalDependencies {
   readonly neoChanged?: () => void;
   readonly ensureNeo?: () => Promise<string>;
   readonly audit: (caller: OperationCaller, toolName: string, summary: object) => void;
+  readonly statusChanged?: (goal: SessionGoal) => void;
 }
 
 export function createSessionGoalOperations({
@@ -336,6 +337,7 @@ export function createSessionGoalOperations({
   neoChanged = () => {},
   ensureNeo,
   audit,
+  statusChanged = () => {},
 }: SessionGoalDependencies) {
   const canOwn = (sessionId: string) =>
     canReturn(sessionId) && goals.list(sessionId, true).length > 0;
@@ -531,23 +533,23 @@ export function createSessionGoalOperations({
             ...(input.noEffectReviewLimit !== undefined ? ['noEffectReviewLimit'] : []),
           ],
         });
-        return done(
-          goals.update(
-            goal,
-            patch,
-            Date.now(),
-            (updated) => {
-              if (patch.status || input.reviewCadence)
-                schedules.sync(updated, undefined, undefined, input.reviewCadence);
-              if (input.noEffectReviewLimit !== undefined)
-                goals.saveWakeSchedule(goal.id, {
-                  ...goals.wakeSchedule(goal.id)!,
-                  noEffectReviewLimit: input.noEffectReviewLimit,
-                });
-            },
-            goalActor(caller)
-          )
+        const updated = goals.update(
+          goal,
+          patch,
+          Date.now(),
+          (changed) => {
+            if (patch.status || input.reviewCadence)
+              schedules.sync(changed, undefined, undefined, input.reviewCadence);
+            if (input.noEffectReviewLimit !== undefined)
+              goals.saveWakeSchedule(goal.id, {
+                ...goals.wakeSchedule(goal.id)!,
+                noEffectReviewLimit: input.noEffectReviewLimit,
+              });
+          },
+          goalActor(caller)
         );
+        if (patch.status && patch.status !== goal.status) statusChanged(updated);
+        return done(updated);
       },
       ['outcome', 'input', 'caller'],
       'outcome'

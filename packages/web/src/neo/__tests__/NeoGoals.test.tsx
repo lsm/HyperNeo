@@ -7,19 +7,47 @@ const request = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: { getHub: async () => ({ request }) },
 }));
-const goal: SessionGoal = {
-  id: 'guide',
+const now = Date.now();
+const card = (id: string, text: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  askId: 'ask-offsite',
+  text,
+  kind: 'reply',
+  options: null,
+  multiple: false,
+  noLabel: null,
+  yesLabel: null,
+  todos: [],
+  state: 'open',
+  answer: null,
+  answeredBy: null,
+  answeredAt: null,
+  retiredReason: null,
+  replacedBy: null,
+  createdAt: now - 60_000,
+  ...extra,
+});
+const cards: Record<string, ReturnType<typeof card>> = {
+  'card-venue-reopened': card('card-venue-reopened', 'Which of the three venues do we take?', {
+    kind: 'choice',
+    options: ['Lisbon Hall', 'Porto Loft'],
+  }),
+  'q-date': card('q-date', 'Which week?'),
+};
+const planner = { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' };
+const base: SessionGoal = {
+  id: 'base',
   ownerSessionId: 'root',
-  title: 'Publish guide',
-  description: 'Public guide',
+  title: 'Base',
+  description: '',
   status: 'active',
-  type: 'measurable',
+  type: 'one_shot',
   priority: 'normal',
-  metrics: { readers: 30 },
+  metrics: {},
   doneTest: null,
   summary: '',
   worksNote: null,
-  progress: 30,
+  progress: 0,
   nextSteps: [],
   mandateRef: null,
   mandateRev: null,
@@ -28,44 +56,148 @@ const goal: SessionGoal = {
   updatedAt: 2,
   completedAt: null,
   revision: 1,
+  planner,
+  sink: { id: 'neo.todo', settings: {} },
 };
-const at = 1792605600000;
+type State = {
+  place: string | null;
+  questions: {
+    id: string;
+    text: string;
+    askedAt: number;
+    answeredAt: number | null;
+    answer: string | null;
+    cardId?: string | null;
+  }[];
+  rounds: {
+    id: string;
+    number: number;
+    startedAt: number;
+    outcome: string | null;
+    note: string;
+  }[];
+  steps: {
+    id: string;
+    roundId: string | null;
+    sinkRef: string | null;
+    title: string;
+    status: 'open' | 'settled';
+    working: boolean;
+    note: string;
+    outcome: string | null;
+    handoff: string | null;
+  }[];
+};
+const round = (id: string, number: number, outcome: string | null, note = '', at = now) => ({
+  id,
+  number,
+  startedAt: at,
+  outcome,
+  note,
+});
+const step = (
+  id: string,
+  roundId: string,
+  title: string,
+  extra: Partial<State['steps'][number]> = {}
+) => ({
+  id,
+  roundId,
+  sinkRef: `todo-${id}`,
+  title,
+  status: 'open' as const,
+  working: true,
+  note: '',
+  outcome: null,
+  handoff: null,
+  ...extra,
+});
 let goals: SessionGoal[];
-let effect: string;
+let states: Record<string, State>;
 const initialLocale = locale.value;
 beforeEach(() => {
   locale.value = 'en';
   goals = [
-    goal,
+    { ...base, id: 'offsite', title: 'Book the June offsite' },
     {
-      ...goal,
-      id: 'launch',
-      title: 'Launch release',
-      type: 'one_shot',
-      status: 'paused',
-      metrics: {},
-      progress: 0,
-      doneTest: 'Release is public',
+      ...base,
+      id: 'users',
+      title: 'Ten paying users',
+      description: 'Ten cafés pay for the ordering app this quarter.',
+      doneTest: 'ten invoices are paid',
+      metrics: { invoices: 3 },
+      progress: 30,
+      summary: 'Lisbon first. Three cafés paid after a demo.',
     },
+    { ...base, id: 'tax', title: 'Clear the tax paperwork' },
+    { ...base, id: 'jlpt', title: 'Pass JLPT N4', status: 'paused' },
+    { ...base, id: 'old', title: 'Ship the beta', status: 'completed' },
+    { ...base, id: 'gone', title: 'Learn the cello', status: 'archived' },
   ];
-  effect = 'Reached thirty readers';
+  states = {
+    offsite: {
+      place: 'human',
+      questions: [
+        {
+          id: 'q-venue',
+          text: 'Which of the three venues do we take?',
+          askedAt: now - 60_000,
+          answeredAt: null,
+          answer: null,
+          cardId: 'card-venue-reopened',
+        },
+      ],
+      rounds: [round('o3', 3, 'ask', '', now - 1_200_000)],
+      steps: [],
+    },
+    users: {
+      place: 'wait',
+      questions: [
+        {
+          id: 'q-city',
+          text: 'Which city first?',
+          askedAt: now - 7_000_000,
+          answeredAt: now - 6_000_000,
+          answer: 'Lisbon',
+        },
+      ],
+      rounds: [
+        round('u4', 4, 'step', 'Pair a demo link with each email.', now - 3_600_000),
+        round('u3', 3, 'ask', 'Need the first city.', now - 7_200_000),
+        round('u2', 2, 'wait', 'Demos are booked.\nWaiting: Book 5 demos', now - 9_000_000),
+        round('u1', 1, 'none', '', now - 10_000_000),
+      ],
+      steps: [
+        step('s-email', 'u4', 'Email 20 cafés in Lisbon', { note: 'Waiting for replies' }),
+        step('s-offer', 'u4', 'Write the offer page', { working: false, note: 'Drafting' }),
+        step('s-demos', 'u2', 'Book 5 demos', {
+          status: 'settled',
+          working: false,
+          outcome: 'done',
+          handoff: 'Five demos booked; three converted.',
+        }),
+      ],
+    },
+    tax: { place: 'thinking', questions: [], rounds: [round('t7', 7, null)], steps: [] },
+    jlpt: {
+      place: null,
+      questions: [],
+      rounds: [round('j12', 12, 'wait', '', now - 1e9)],
+      steps: [],
+    },
+    old: { place: null, questions: [], rounds: [round('b9', 9, 'complete')], steps: [] },
+    gone: { place: null, questions: [], rounds: [], steps: [] },
+  };
   request.mockReset().mockImplementation(async (_method, { name, input }) => {
     if (name === 'goal.session.list') return { accepted: true, goals };
-    if (name === 'goal.session.get')
-      return { accepted: true, goal: { ...goal, worksNote: 'Concrete examples work' } };
-    if (name === 'schedule.session.list')
-      return {
-        ok: true,
-        schedules: [
-          { sourceKind: 'goal', sourceId: 'guide', status: 'active', nextRunAt: at },
-          { sourceKind: 'goal', sourceId: 'launch', status: 'paused', nextRunAt: null },
-        ],
-      };
-    if (name === 'goal.journal.list')
-      return {
-        accepted: true,
-        entries: input.limit === 1 && input.goalId === 'guide' ? [{ effect }] : [],
-      };
+    if (name === 'goal.state.get') return { accepted: true, ...states[input.goalId] };
+    if (name === 'goal.session.update') return { accepted: true };
+    if (name === 'neo.ask.read') {
+      const found = cards[input.questionId];
+      return found
+        ? { ok: true, entry: { ask: { id: 'ask-offsite' }, questions: [found], todos: [] } }
+        : { ok: false, reason: 'not_found' };
+    }
     throw new Error(`Unexpected operation ${name}`);
   });
 });
@@ -73,140 +205,236 @@ afterEach(() => {
   cleanup();
   locale.value = initialLocale;
 });
-describe('NeoGoals', () => {
-  it('lists scoped goals with type, progress, next wake and latest effect', async () => {
-    const { container } = render(<NeoGoals sessionId="root" />);
-    await screen.findByText(effect);
-    for (const [name, input] of [
-      ['goal.session.list', { ownerSessionId: 'root', includeClosed: false }],
-      ['schedule.session.list', { target: { adapter: 'hyperneo', id: 'root' } }],
-      ['goal.journal.list', { ownerSessionId: 'root', goalId: 'guide', limit: 1 }],
-    ])
-      expect(request).toHaveBeenCalledWith('operation.invoke', { name, input });
-    expect(
-      screen.getByRole('progressbar', { name: 'Publish guide' }).getAttribute('aria-valuenow')
-    ).toBe('30');
-    for (const text of [
-      'Measurable',
-      'One-shot',
-      'Paused',
-      'Release is public',
-      'No journal entries yet',
-    ])
-      expect(screen.getByText(text)).toBeTruthy();
-    expect(container.querySelector('time')?.dateTime).toBe(new Date(at).toISOString());
-  });
-  it('shows the next wake of a goal that runs in its own child session', async () => {
-    goals = [{ ...goal, id: 'own', ownerSessionId: 'child', title: 'Parental control' }];
-    request.mockImplementation(async (_method, { name, input }) => {
-      if (name === 'goal.session.list') return { accepted: true, goals };
-      if (name === 'schedule.session.list')
-        return {
-          ok: true,
-          schedules:
-            input.target.id === 'child'
-              ? [{ sourceKind: 'goal', sourceId: 'own', status: 'active', nextRunAt: at }]
-              : [],
-        };
-      if (name === 'goal.journal.list') return { accepted: true, entries: [] };
-      throw new Error(`Unexpected operation ${name}`);
-    });
-    const { container } = render(<NeoGoals sessionId="root" />);
-    await screen.findByText('Parental control');
-    await waitFor(() =>
-      expect(container.querySelector('time')?.dateTime).toBe(new Date(at).toISOString())
-    );
-  });
-  it('opens scoped details with the explicit control and closes them again', async () => {
+const group = (name: RegExp) => screen.getByRole('region', { name });
+describe('NeoGoals list', () => {
+  it('groups goals by what the human should do and reads goals, their state and open cards', async () => {
     render(<NeoGoals sessionId="root" />);
-    await screen.findByText(effect);
-    expect(screen.queryByText('Public guide')).toBeNull();
-    const title = screen.getByRole('button', { name: 'more — Publish guide' });
-    fireEvent.click(title);
-    await screen.findByText('Concrete examples work');
-    expect(screen.getByText('Public guide')).toBeTruthy();
-    expect(title.getAttribute('aria-expanded')).toBe('true');
+    await screen.findByText('Book the June offsite');
     expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'goal.session.get',
-      input: { ownerSessionId: 'root', goalId: 'guide' },
+      name: 'goal.session.list',
+      input: { ownerSessionId: 'root', includeClosed: true },
     });
-    fireEvent.click(title);
-    expect(screen.queryByText('Public guide')).toBeNull();
-    expect(title.getAttribute('aria-expanded')).toBe('false');
+    const names = new Set(request.mock.calls.map(([, data]) => data.name));
+    expect([...names].sort()).toEqual(['goal.session.list', 'goal.state.get', 'neo.ask.read']);
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.ask.read',
+      input: { questionId: 'card-venue-reopened' },
+    });
+    expect(within(group(/^Needs you/)).getByText('Book the June offsite')).toBeTruthy();
+    const progress = group(/^In progress/);
+    expect(
+      within(progress)
+        .getAllByRole('button', { name: /^Open goal/ })
+        .map((row) => row.getAttribute('aria-label'))
+    ).toEqual(['Open goal Clear the tax paperwork', 'Open goal Ten paying users']);
+    expect(within(group(/^Paused/)).getByText('Paused by you')).toBeTruthy();
+    expect(screen.queryByText('Ship the beta')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Finished (2)' }));
+    expect(screen.getByText('Ship the beta')).toBeTruthy();
+    expect(screen.getByText('Completed')).toBeTruthy();
+    expect(screen.getByText('Stopped')).toBeTruthy();
   });
-  it('does not claim an empty list while loading and shows a real empty result', async () => {
-    let finish!: (value: unknown) => void;
-    request.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        })
-    );
+  it('shows one status line and one meta line per row', async () => {
     render(<NeoGoals sessionId="root" />);
-    expect(screen.getByRole('status').textContent).toContain('Loading goals');
-    expect(screen.queryByText('No goals yet')).toBeNull();
-    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
-    await act(async () => finish({ accepted: true, goals: [] }));
+    await screen.findByText('Ten paying users');
+    const users = screen
+      .getByRole('button', { name: 'Open goal Ten paying users' })
+      .closest('article')!;
+    expect(users.textContent).toContain('1 step running · Email 20 cafés in Lisbon');
+    expect(users.textContent).toContain('Round 4 · 1 hour ago · 30%');
+    expect(within(users).getByTestId('goal-dot').getAttribute('data-working')).toBe('true');
+    const tax = screen
+      .getByRole('button', { name: 'Open goal Clear the tax paperwork' })
+      .closest('article')!;
+    expect(tax.textContent).toContain('Deciding the next step');
+    expect(tax.textContent).toContain('Round 7 · just now');
+  });
+  it('a goal that needs the human shows its card inline and answers through it', async () => {
+    states.offsite.questions.push({
+      id: 'q-date',
+      text: 'Which week?',
+      askedAt: now,
+      answeredAt: null,
+      answer: null,
+      cardId: null,
+    });
+    const onAnswer = vi.fn(async () => {});
+    const onReply = vi.fn();
+    render(<NeoGoals sessionId="root" onAnswer={onAnswer} onReply={onReply} />);
+    const row = await waitFor(
+      () =>
+        within(group(/^Needs you/))
+          .getByRole('button', { name: 'Open goal Book the June offsite' })
+          .closest('article')!
+    );
+    await within(row).findByText('Which of the three venues do we take?');
+    expect(row.textContent).toContain('Needs your answer');
+    expect(row.lastElementChild?.textContent).toBe('Round 3 · +1 more');
+    expect(row.textContent).not.toContain('Which week?');
+    expect(within(row).queryByRole('textbox')).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Open the card' })).toBeNull();
+    const reads = request.mock.calls.filter(([, data]) => data.name === 'goal.state.get').length;
+    fireEvent.click(within(row).getByRole('button', { name: /Porto Loft/ }));
+    expect(onAnswer).toHaveBeenCalledWith('card-venue-reopened', ['Porto Loft']);
+    await waitFor(() =>
+      expect(
+        request.mock.calls.filter(([, data]) => data.name === 'goal.state.get').length
+      ).toBeGreaterThan(reads)
+    );
+    fireEvent.click(within(row).getByRole('button', { name: 'Reply in chat' }));
+    expect(onReply).toHaveBeenCalledWith(expect.objectContaining({ id: 'card-venue-reopened' }));
+    expect(screen.queryByRole('button', { name: 'Back to goals' })).toBeNull();
+  });
+  it('a new goal with no round yet is deciding and starting round 1', async () => {
+    goals = [{ ...base, id: 'fresh', title: 'Fresh goal' }];
+    states = { fresh: { place: 'think', questions: [], rounds: [], steps: [] } };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByRole('button', { name: 'Open goal Fresh goal' })).closest(
+      'article'
+    )!;
+    expect(row.textContent).toContain('Deciding the next step');
+    expect(row.textContent).toContain('Starting round 1');
+  });
+  it('a goal without a planner says it still runs on its old schedule, not that a round starts', async () => {
+    goals = [{ ...base, id: 'legacy', title: 'Legacy goal', planner: null }];
+    states = { legacy: { place: null, questions: [], rounds: [], steps: [] } };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByRole('button', { name: 'Open goal Legacy goal' })).closest(
+      'article'
+    )!;
+    expect(row.textContent).toContain('Runs on its old schedule until it moves to rounds');
+    expect(row.textContent).not.toContain('Starting round 1');
+    expect(row.textContent).not.toContain('Deciding the next step');
+  });
+  it('shows the empty view, and Finished under it when only finished goals exist', async () => {
+    goals = [];
+    const { unmount } = render(<NeoGoals sessionId="root" />);
     await screen.findByText('No goals yet');
-    expect(request.mock.calls.filter(([, data]) => data.name === 'goal.journal.list')).toHaveLength(
-      0
-    );
-  });
-  it('reports a failed list and retries', async () => {
-    request.mockRejectedValueOnce(new Error('Goals unavailable'));
+    expect(
+      screen.getByText(
+        'Tell Neo something you want to reach over time. It works on it in steps and asks you when a decision is yours.'
+      )
+    ).toBeTruthy();
+    unmount();
+    goals = [{ ...base, id: 'old', title: 'Ship the beta', status: 'completed' }];
     render(<NeoGoals sessionId="root" />);
-    expect((await screen.findByRole('alert')).textContent).toContain('Goals unavailable');
-    expect(screen.queryByText('No goals yet')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh goals' }));
-    await screen.findByText(effect);
+    await screen.findByText('No goals yet');
+    expect(screen.getByRole('button', { name: 'Finished (1)' })).toBeTruthy();
   });
-  it('reports a journal refusal rather than inventing no latest effect', async () => {
-    request.mockImplementation(async (_method, { name }) => {
-      if (name === 'goal.session.list') return { accepted: true, goals: [goal] };
-      if (name === 'schedule.session.list') return { ok: true, schedules: [] };
-      return { accepted: false, reason: 'Journal unavailable' };
-    });
-    render(<NeoGoals sessionId="root" />);
-    await screen.findByText('Journal unavailable');
-    expect(screen.queryByText('No journal entries yet')).toBeNull();
-  });
-  it('refreshes recorded facts after focus', async () => {
-    render(<NeoGoals sessionId="root" />);
-    await screen.findByText(effect);
-    effect = 'Fifty readers now';
-    fireEvent(window, new Event('focus'));
-    await screen.findByText(effect);
-    expect(screen.queryByText('Reached thirty readers')).toBeNull();
-  });
-  it('discards a stale owner read after switching sessions', async () => {
-    let finish!: (value: unknown) => void;
-    request.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        })
-    );
-    const { rerender } = render(<NeoGoals sessionId="old" />);
-    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
-    rerender(<NeoGoals sessionId="new" />);
-    await screen.findByText(effect);
-    await act(async () =>
-      finish({ accepted: true, goals: [{ ...goal, title: 'Old private goal' }] })
-    );
-    expect(screen.queryByText('Old private goal')).toBeNull();
-  });
-  it('localizes the list and no-wake state', async () => {
+  it('localizes the groups', async () => {
     locale.value = 'zh-Hans';
     render(<NeoGoals sessionId="root" />);
-    const region = await screen.findByRole('region', { name: '目标' });
-    await within(region).findByText('可衡量');
-    for (const text of ['一次性', '已暂停', '暂无唤醒'])
-      expect(within(region).getByText(text)).toBeTruthy();
+    await screen.findByText('Book the June offsite');
+    expect(screen.getByRole('region', { name: /^需要你/ })).toBeTruthy();
+    expect(screen.getByRole('region', { name: /^进行中/ })).toBeTruthy();
   });
   it('does not read for an unopened session', async () => {
     const { container } = render(<NeoGoals sessionId={null} />);
     await act(async () => {});
     expect(container.textContent).toBe('');
     expect(request).not.toHaveBeenCalled();
+  });
+});
+describe('NeoGoals goal page', () => {
+  it('opens a goal with Now, Aim, Summary and History, and goes back to the list', async () => {
+    const onOpenTodo = vi.fn();
+    render(<NeoGoals sessionId="root" onOpenTodo={onOpenTodo} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open goal Ten paying users' }));
+    expect(screen.getByRole('heading', { name: 'Ten paying users' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /^Needs you/ })).toBeNull();
+    const nowSection = screen.getByRole('region', { name: 'Now' });
+    expect(nowSection.textContent).toContain('Email 20 cafés in Lisbon');
+    expect(nowSection.textContent).toContain('Waiting for replies');
+    fireEvent.click(within(nowSection).getAllByRole('button', { name: /^Open the todo/ })[0]!);
+    expect(onOpenTodo).toHaveBeenCalledWith('todo-s-email');
+    const aim = screen.getByRole('region', { name: 'Aim' });
+    expect(aim.textContent).toContain('Ten cafés pay for the ordering app this quarter.');
+    expect(aim.textContent).toContain('Done when: ten invoices are paid');
+    expect(within(aim).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('30');
+    expect(screen.getByRole('region', { name: 'Summary' }).textContent).toContain('Lisbon first.');
+    const history = screen.getByRole('region', { name: 'History' });
+    expect(
+      within(history)
+        .getAllByRole('button', { name: /^Round/ })
+        .map((row) => row.textContent?.replace(/\s+/g, ' '))
+    ).toEqual([
+      expect.stringContaining('Round 4Started 2 steps'),
+      expect.stringContaining('Round 3Asked you: Which city first? → Lisbon'),
+      expect.stringContaining('Round 2Waited on Book 5 demos'),
+      expect.stringContaining('Round 1Ended without a decision'),
+    ]);
+    const lists = request.mock.calls.filter(([, data]) => data.name === 'goal.session.list').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Back to goals' }));
+    await screen.findByRole('region', { name: /^Needs you/ });
+    await waitFor(() =>
+      expect(
+        request.mock.calls.filter(([, data]) => data.name === 'goal.session.list').length
+      ).toBeGreaterThan(lists)
+    );
+  });
+  it('expands one round at a time, and a settled step to its handoff', async () => {
+    render(<NeoGoals sessionId="root" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open goal Ten paying users' }));
+    const history = screen.getByRole('region', { name: 'History' });
+    const [r4, , r2] = within(history).getAllByRole('button', { name: /^Round/ });
+    fireEvent.click(r4!);
+    expect(history.textContent).toContain('Pair a demo link with each email.');
+    fireEvent.click(r2!);
+    expect(history.textContent).not.toContain('Pair a demo link with each email.');
+    expect(history.textContent).toContain('Demos are booked.');
+    expect(history.textContent).not.toContain('Five demos booked; three converted.');
+    fireEvent.click(within(history).getByRole('button', { name: /^Book 5 demos/ }));
+    expect(history.textContent).toContain('Five demos booked; three converted.');
+  });
+  it('pauses, resumes and stops a goal from its menu', async () => {
+    render(<NeoGoals sessionId="root" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open goal Ten paying users' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Goal actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Pause' }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('operation.invoke', {
+        name: 'goal.session.update',
+        input: { ownerSessionId: 'root', goalId: 'users', status: 'paused' },
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Goal actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('operation.invoke', {
+        name: 'goal.session.update',
+        input: { ownerSessionId: 'root', goalId: 'users', status: 'archived' },
+      })
+    );
+  });
+  it('a paused goal offers Resume, and a goal page in Needs you shows every open card', async () => {
+    states.offsite.questions.push({
+      id: 'q-date',
+      text: 'Which week?',
+      askedAt: now,
+      answeredAt: null,
+      answer: null,
+      cardId: null,
+    });
+    const onReply = vi.fn();
+    render(<NeoGoals sessionId="root" onAnswer={async () => {}} onReply={onReply} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open goal Pass JLPT N4' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Goal actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Resume' }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('operation.invoke', {
+        name: 'goal.session.update',
+        input: { ownerSessionId: 'root', goalId: 'jlpt', status: 'active' },
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Back to goals' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open goal Book the June offsite' }));
+    await screen.findByText('Which week?');
+    expect(screen.getByText('Which of the three venues do we take?')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
+    const replies = screen.getAllByRole('button', { name: 'Reply in chat' });
+    expect(replies).toHaveLength(2);
+    fireEvent.click(replies[1]!);
+    expect(onReply).toHaveBeenCalledWith(expect.objectContaining({ id: 'q-date' }));
   });
 });

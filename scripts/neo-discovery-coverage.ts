@@ -35,6 +35,8 @@ const excludedOperations = {
   'goal.task.list': 'Space goal administration; Neo uses session goals and journals.',
   'goal.task.trigger': 'Space goal administration; Neo uses session goals and journals.',
   'goal.update': 'Space goal administration; Neo uses session goals and journals.',
+  'goal.answer': 'Written by the daemon when the human answers a goal question’s Neo card.',
+  'goal.state.get': 'Read by the Goals UI.',
   'goal.round.ask': 'Written by the round session that needs the human.',
   'goal.round.brief': 'Read by the round session planning a goal.',
   'goal.round.complete': 'Written by the round session when the aim is met.',

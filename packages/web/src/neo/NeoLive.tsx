@@ -1342,7 +1342,15 @@ export function NeoLive() {
                 )}
               </>
             )}
-            {showTab('goals') && <NeoGoals sessionId={neo.sessionId} />}
+            {showTab('goals') && (
+              <NeoGoals
+                sessionId={neo.sessionId}
+                disabled={!connected || !!neo.busyWork}
+                onAnswer={(questionId, answer) => neo.answerQuestion(questionId, answer)}
+                onReply={replyToQuestion}
+                onOpenTodo={(todoId) => openWork(`neo-ref-todo-${todoId}`)}
+              />
+            )}
             {showTab('inbox') && (
               <>
                 {!!workQuery.trim() &&
