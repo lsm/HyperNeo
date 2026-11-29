@@ -845,8 +845,8 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       'neo.home.init',
       'neo.home.save',
       'goal.session.create',
-      '900000',
-      'nudgeEvery',
+      'planner:{provider,model,effort}',
+      'sink:{id:"neo.todo"',
       'answeredByHuman',
     ])
       expect(sent[0].system).toContain(instruction);
