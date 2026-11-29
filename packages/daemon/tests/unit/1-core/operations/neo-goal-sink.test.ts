@@ -1,0 +1,292 @@
+import { describe, expect, test } from 'bun:test';
+import { createGoalStepOperations } from '../../../../src/lib/goals/goal-steps.ts';
+import {
+  createNeoTodoSink,
+  NEO_GOAL_STEP_REPORT,
+  runNeoGoalStepReport,
+} from '../../../../src/lib/neo/goal-sink.ts';
+import { proposalQuestionId } from '../../../../src/lib/neo/proposal.ts';
+import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
+import {
+  createNeoTodoOperations,
+  type NeoTodoControls,
+} from '../../../../src/lib/neo/todo-operations.ts';
+import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
+import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
+import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
+import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
+import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { createTodoCheckPacks, existingTodoTarget } from '../../helpers/todo-check-packs.ts';
+
+const target = { verb: 'start' as const, adapter: 'claude-desktop' };
+
+function setup() {
+  const db = new Database(':memory:');
+  runMigrations(db, () => {});
+  createTables(db);
+  createCodingPackTables(db);
+  const packs = createTodoCheckPacks(db);
+  const store = new NeoAskTodoRepository(db);
+  store.openAsk({
+    id: 'ask',
+    projectId: null,
+    sessionId: 'neo-a',
+    originMessageId: 'm1',
+    title: 'Ten paying users',
+    request: 'Ten paying users',
+    createdAt: 1,
+  });
+  const controls = {
+    userFolder: '/users/me/Results',
+    resolveTarget: existingTodoTarget,
+    advance: async () => {},
+  } as unknown as NeoTodoControls;
+  const gateway = gatewayFor(db);
+  const goals = new SessionGoalRepository(db);
+  const steps = new GoalStepRepository(db);
+  const registry = createOperationRegistry([
+    ...wireNeoTodoMutations(
+      (writeHold) =>
+        createNeoTodoOperations(
+          store,
+          new NeoTodoSessionRepository(db),
+          controls,
+          () => packs,
+          () => null,
+          undefined,
+          undefined,
+          writeHold
+        ),
+      {
+        gateway,
+        write: gateway.run.bind(gateway),
+        userFolder: '/users/me/Results',
+        packs: () => packs,
+        artifact: () => null,
+        stop: async () => null,
+        resolveTarget: existingTodoTarget,
+        advance: async () => {},
+        changed: () => {},
+        project: async (todos) => [...todos],
+      }
+    ),
+    ...createGoalStepOperations({ goals, steps }),
+  ]);
+  const invoke = (name: string, input: unknown, caller: Parameters<typeof invokeOperation>[3]) =>
+    invokeOperation(registry, name, input, caller);
+  const goal = goals.create('neo-a', { title: 'Ten paying users', summary: 'Three pay.' }, 1);
+  const sink = createNeoTodoSink(
+    { askId: 'ask', sessionId: 'neo-a', target },
+    { invoke, todos: async (askId) => store.listTodos(askId) }
+  );
+  const jobs = new JobQueueRepository(db);
+  const reports = () =>
+    jobs
+      .listJobs({ queue: NEO_GOAL_STEP_REPORT })
+      .map((job) => job.payload)
+      .sort((a, b) => Number(a.revision) - Number(b.revision));
+  const deliver = async () => {
+    for (const job of jobs.dequeue(NEO_GOAL_STEP_REPORT, 100))
+      await runNeoGoalStepReport(job, invoke);
+  };
+  const step = async (id: string) => {
+    await steps.create({
+      id,
+      goalId: goal.id,
+      title: 'Price the paid plan',
+      doneWhen: 'The pricing page lists the paid plan',
+      instruction: 'Put the paid plan on the pricing page.',
+      createdAt: 2,
+    });
+    return {
+      stepId: id,
+      goalId: goal.id,
+      title: 'Price the paid plan',
+      doneWhen: 'The pricing page lists the paid plan',
+      instruction: 'Put the paid plan on the pricing page.',
+    };
+  };
+  return { db, store, steps, sink, step, reports, deliver, jobs, invoke };
+}
+
+describe('Neo todo sink', () => {
+  test('submit adds one todo on the goal ask and a retry returns the same ref', async () => {
+    const { db, store, sink, step } = setup();
+    try {
+      const submit = await step('s1');
+      const taken = await sink.submit(submit);
+      expect(taken).toEqual({ ref: expect.any(String) });
+      expect(await sink.submit(submit)).toEqual(taken);
+      const todos = store.listTodos('ask');
+      expect(todos).toHaveLength(1);
+      expect(todos[0]).toMatchObject({
+        id: (taken as { ref: string }).ref,
+        title: 'Price the paid plan',
+        doneWhen: 'The pricing page lists the paid plan',
+        check: { pack: 'core', kind: 'goal_step', params: { stepId: 's1' } },
+        state: 'todo',
+      });
+      expect(todos[0]!.instruction).toContain('goal.step.brief {stepId: "s1"}');
+      expect(todos[0]!.instruction).toContain('Put the paid plan on the pricing page.');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('submit holds the step while the ask’s card is unanswered', async () => {
+    const { db, store, sink, step } = setup();
+    try {
+      store.askQuestion(
+        proposalQuestionId('ask'),
+        'ask',
+        {
+          text: 'Start it?',
+          kind: 'yesno',
+          options: null,
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+        },
+        2
+      );
+      const held = await sink.submit(await step('s1'));
+      expect(held).toEqual({ held: expect.stringContaining('ask_not_accepted') });
+      expect(store.listTodos('ask')).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('submit refuses a step whose ask is settled', async () => {
+    const { db, store, sink, step } = setup();
+    try {
+      db.prepare("UPDATE neo_asks SET status = 'done' WHERE id = 'ask'").run();
+      const refused = await sink.submit(await step('s1'));
+      expect(refused).toEqual({ reason: expect.stringContaining('ask_settled') });
+      expect(store.listTodos('ask')).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('Neo goal step report job', () => {
+  test('the step follows its todo from queued to done', async () => {
+    const { db, store, steps, sink, step, deliver } = setup();
+    try {
+      const { ref } = (await sink.submit(await step('s1'))) as { ref: string };
+      await deliver();
+      expect(await steps.get('s1')).toMatchObject({ status: 'open', working: true });
+
+      store.updateTodo(store.getTodo(ref)!, { state: 'doing', startedAt: 3 }, 3);
+      store.updateTodo(store.getTodo(ref)!, { state: 'done', report: 'Pricing page live.' }, 4);
+      await deliver();
+      const settled = await steps.get('s1');
+      expect(settled).toMatchObject({ status: 'settled', outcome: 'done', working: false });
+      expect(settled!.handoff).toContain('Pricing page live.');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a removed todo settles its step dropped with the reason as handoff', async () => {
+    const { db, store, steps, sink, step, deliver } = setup();
+    try {
+      const { ref } = (await sink.submit(await step('s1'))) as { ref: string };
+      store.updateTodo(
+        store.getTodo(ref)!,
+        { state: 'removed', reason: 'The human dropped paid plans.' },
+        3
+      );
+      await deliver();
+      const settled = await steps.get('s1');
+      expect(settled).toMatchObject({ status: 'settled', outcome: 'dropped' });
+      expect(settled!.handoff).toContain('The human dropped paid plans.');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a late report never moves the step back', async () => {
+    const { db, store, steps, sink, step, jobs, invoke } = setup();
+    try {
+      const { ref } = (await sink.submit(await step('s1'))) as { ref: string };
+      store.updateTodo(store.getTodo(ref)!, { state: 'done', report: 'Live.' }, 3);
+      const queued = jobs.dequeue(NEO_GOAL_STEP_REPORT, 100);
+      expect(queued).toHaveLength(2);
+      for (const job of queued.reverse()) await runNeoGoalStepReport(job, invoke);
+      expect(await steps.get('s1')).toMatchObject({ status: 'settled', outcome: 'done' });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a started todo shows its step running', async () => {
+    const { db, store, steps, sink, step, deliver } = setup();
+    try {
+      const { ref } = (await sink.submit(await step('s1'))) as { ref: string };
+      store.updateTodo(store.getTodo(ref)!, { state: 'doing', startedAt: 3 }, 3);
+      await deliver();
+      expect(await steps.get('s1')).toMatchObject({
+        status: 'open',
+        working: true,
+        note: 'running',
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a write from a stale snapshot still reports the status it restores', async () => {
+    const { db, store, steps, sink, step, deliver } = setup();
+    try {
+      const { ref } = (await sink.submit(await step('s1'))) as { ref: string };
+      const stale = store.getTodo(ref)!;
+      store.updateTodo(stale, { state: 'doing', startedAt: 3 }, 3);
+      const write = Reflect.get(store, 'writeTodo') as (
+        todo: typeof stale,
+        change: Record<string, unknown>,
+        now: number
+      ) => unknown;
+      write.call(store, stale, { state: 'todo', startedAt: null }, 4);
+      await deliver();
+      expect(await steps.get('s1')).toMatchObject({ status: 'open', note: 'queued' });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a change that keeps the step’s status queues no report', async () => {
+    const { db, store, sink, step, reports } = setup();
+    try {
+      const { ref } = (await sink.submit(await step('s1'))) as { ref: string };
+      const before = reports().length;
+      store.updateTodo(store.getTodo(ref)!, { title: 'Price the paid plan (v2)' }, 3);
+      expect(reports()).toHaveLength(before);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('todos that are not goal steps queue no report', async () => {
+    const { db, store, reports } = setup();
+    try {
+      store.addTodo(
+        'plain',
+        'ask',
+        { title: 'Plain', doneWhen: 'Seen', check: null, instruction: null, named: null },
+        2
+      );
+      store.updateTodo(store.getTodo('plain')!, { state: 'done' }, 3);
+      expect(reports()).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+});

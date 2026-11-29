@@ -51,6 +51,7 @@ import { readNeoAskTopics, readNeoTopicCounts, rewriteNeoTopicPick } from './neo
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoQuestionAnswerRepository } from './neo-question-answer-repository.ts';
 import { cardAskId } from '../../lib/neo/card-ask.ts';
+import { neoGoalStepId, queueNeoGoalStepReport } from '../../lib/neo/goal-sink.ts';
 import { applyNeoRuleAnswer } from './neo-rule-answer.ts';
 import type { neoTodoAddWrites } from './neo-todo-add-write.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
@@ -889,7 +890,14 @@ export class NeoAskTodoRepository {
       );
     if (draft.dependsOn?.length) this.pruneQuestions(askId, now);
     this.touchAsk(askId, now, notify);
-    return this.getTodo(id)!;
+    const todo = this.getTodo(id)!;
+    this.queueGoalStepReport(null, todo, 1);
+    return todo;
+  }
+
+  private queueGoalStepReport(before: NeoTodo | null, after: NeoTodo, revision: number): void {
+    if (neoGoalStepId(after))
+      queueNeoGoalStepReport(new JobQueueRepository(this.db), before, after, revision);
   }
 
   private stateFacts(
@@ -1001,14 +1009,15 @@ export class NeoAskTodoRepository {
     if (todo.hold && patch.blockedBy !== undefined && patch.blockedBy !== 'held')
       patch.hold = undefined;
     const keys = Object.keys(patch) as (keyof NeoTodoPatch)[];
-    const changed = this.db.transaction(() => {
-      const result = this.db
+    const written = this.db.transaction(() => {
+      const before = neoGoalStepId(todo) || patch.check ? this.getTodo(todo.id) : null;
+      const row = this.db
         .prepare(
           `UPDATE neo_todos SET ${keys.map((key) => `${TODO_COLUMNS[key]} = ?`).join(', ')}${
             keys.length ? ', ' : ''
-          }updated_at = ? WHERE id = ?${claim ? " AND (state = 'todo' OR (state = 'blocked' AND blocked_by = 'question'))" : ''}`
+          }revision = revision + 1, updated_at = ? WHERE id = ?${claim ? " AND (state = 'todo' OR (state = 'blocked' AND blocked_by = 'question'))" : ''} RETURNING revision`
         )
-        .run(
+        .get(
           ...keys.map((key) =>
             key === 'check' || key === 'artifacts' || key === 'dependsOn' || key === 'named'
               ? JSON.stringify(patch[key] ?? null)
@@ -1018,16 +1027,15 @@ export class NeoAskTodoRepository {
           ),
           Math.max(now, patch.hold?.heldAt ?? todo.hold?.heldAt ?? todo.updatedAt),
           todo.id
-        );
-      if (
-        result.changes &&
-        prune &&
-        (patch.state || 'instruction' in patch || 'dependsOn' in patch)
-      )
+        ) as { revision: number } | null;
+      if (!row) return null;
+      if (prune && (patch.state || 'instruction' in patch || 'dependsOn' in patch))
         this.pruneQuestions(todo.askId, now);
-      return result.changes;
+      const after = this.getTodo(todo.id)!;
+      this.queueGoalStepReport(before, after, row.revision);
+      return after;
     })();
-    if (!changed) return null;
+    if (!written) return null;
     this.touchAsk(todo.askId, now);
     return this.getTodo(todo.id)!;
   }
