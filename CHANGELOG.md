@@ -4,6 +4,22 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-11-29
+
+- Goals run in rounds: a planner places goals into rounds, each round runs in its own session and ends when it goes idle, goal steps become Neo todos, and legacy goals migrate into rounds (#12015, #12024, #12009, #12005, #11997, #11984, #12060).
+- Show a goal that waits on the human in Neo's cards and the Goals UI (#12043).
+- Split agent waits from human holds, with a new `neo.todo.wait` and a `waiting` blocker (#12003, #11955, #12054, #12011).
+- Require provider, model and effort on every session start, `work.start` and the new-chat form (#11958, #11972, #11966, #11981, #11988).
+- Antigravity Desktop: start, rename, archive and stop conversations, read their history and report turn facts (#12035, #11982, #11992, #11994, #11977). Antigravity CLI: read history and report turn facts (#12030, #12022).
+- Cursor CLI: steer a running turn and report turn facts (#12033, #12037). Steer a running HyperNeo session (#12027).
+- Copilot: run chats on OXAP with one ACP adapter per model, refuse unloaded models and fail a turn when the model is not available (#12007, #12013, #12021, #12047).
+- Start, stop and archive Claude Code background sessions (#12031). Unarchive sessions by ref on every supporting driver (#11970).
+- Desktop workers: keep Safari and the browser behind the person's work, and send background clicks to controls without pointer events (#12001, #12039, #12050, #12017). Upgrade the guarded Cua driver to 0.67.0 (#11963).
+- Voice: apply the provider preset from the human's choice and refuse stale saves (#11961, #11950).
+- Web: match the question card to the phone's, give each Neo session step its own icon and color, and give each Inbox state one name (#11953, #11951, #11999).
+- Other fixes: coalesce Neo snapshot reads during change bursts, accept Desktop engine 2.1.331 in the mods bridge, and refuse OXAP provider switches before checking the Codex model (#12056, #12040, #11990).
+- API: v0.64.0 -> v0.65.0: phone-used operations: 2 breaking, 3 risky, 0 safe; all changes: 18 breaking, 22 risky, 34 safe. The phone-used breaking flags are `neo.open` and `neo.snapshot`: `humanQueue.counts` keys changed with the Inbox state rename, and the `humanQueue.items` union changed. `neo.todo.hold` drops `until`, `reviewAt` and `standing`; `neo.session.unarchive` takes `ref` instead of `sessionId`.
+
 ## [0.64.0] - 2026-11-28
 
 Changes since v0.63.0 (0.63.1 was bumped but not tagged; its fixes ship here).
