@@ -600,9 +600,13 @@ describe('createDriverSession', () => {
       toolProfile: 'desktop',
       config: {
         sdkToolsPreset: [],
-        allowedTools: ['report', ...desktopCatalog.map(({ name }) => name)].map(
-          (name) => `mcp__desktop__${name}`
-        ),
+        allowedTools: [
+          'report',
+          'schedule_self_create',
+          'schedule_self_list',
+          'schedule_self_delete',
+          ...desktopCatalog.map(({ name }) => name),
+        ].map((name) => `mcp__desktop__${name}`),
         disallowedTools: expect.arrayContaining(['Bash', 'Write']),
       },
     });
