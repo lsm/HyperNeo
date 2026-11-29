@@ -41,8 +41,11 @@ Rules, checked in the pipeline gates:
   caller's session id.
 - List and delete only see `self_wake` schedules whose target is the caller's
   session. Any other id answers `not_found`.
-- Cadence uses the existing `requireValidCadence`: `every` at least 60 s, `cron`, or
-  `once`. 60 s is the minimum; nothing goes lower.
+- Cadence passes the existing `requireValidCadence` and one more gate: a `cron`
+  must have exactly five fields. The scheduler also accepts six-field cron with a
+  seconds field (`*/10 * * * * *` runs every 10 s), so this gate is what holds cron
+  to a one-minute step. `every` must be at least 60 s and `once` a future time, as
+  today. 60 s is the minimum; nothing goes lower.
 
 When the session is closed, the next due time ends the schedule as `target_gone`.
 Neo and the user still see and manage these schedules with the existing
@@ -66,5 +69,5 @@ forbids polling, in the same change as the operations:
 With an isolated daemon, a worker session creates a 60 s `self_wake` schedule
 through the operations MCP. It receives the note on consecutive due times with the
 same note, a due time while it is running is recorded as `skipped_busy`, a second
-worker cannot list or delete the first worker's schedule, `everyMs: 30000` is
-refused, and after delete no further wake arrives.
+worker cannot list or delete the first worker's schedule, `everyMs: 30000` and
+cron `*/10 * * * * *` are refused, and after delete no further wake arrives.
