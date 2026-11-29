@@ -127,6 +127,11 @@ try {
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
   console.log(JSON.stringify(observed, null, 2));
 }
+assert.deepEqual(observed.registration, {
+  entrypoint: 'claude-desktop',
+  version: engine.split('/claude-code/')[1]?.split('/')[0],
+});
 assert.equal(observed.queueReplyInTranscript, true);
 assert.deepEqual(observed.stop, { ok: true, value: { stopped: true } });
+assert.equal((observed.lastTurnComplete as { reason?: string } | undefined)?.reason, 'aborted');
 console.log('PASS');

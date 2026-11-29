@@ -19,7 +19,8 @@ Real Desktop settings, the live daemon and its connection file are untouched.
 
 It passes and prints `PASS` when `evidence/observed.json` shows:
 
-- the registration has `entrypoint: claude-desktop` and the expected version;
+- the registration has `entrypoint: claude-desktop` and the version named by
+  the engine path's `claude-code/<version>/` segment;
 - `queue` returns `ok: true` and the queued reply token appears in the session
   transcript;
 - `stop` on a long busy turn returns `{ ok: true, value: { stopped: true } }`
