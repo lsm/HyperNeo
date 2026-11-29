@@ -93,10 +93,19 @@ fn distance(point: (f64, f64), frame: &Value) -> Option<f64> {
     Some(dx.hypot(dy))
 }
 
-/// The token of the control a click just missed, or none when it hit a control or field,
-/// was not close, or the window moved since the worker's screenshot. In a web window only
-/// page controls count, not the browser's chrome.
-pub(super) fn nearest(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<String> {
+/// How HyperNeo sends a coordinate click without pointer events, which raise a background window.
+#[derive(Debug, PartialEq)]
+pub(super) enum Aim {
+    Press(String),
+    Focus,
+}
+
+/// A click on or just beside a control presses it by token, and a click inside a text field
+/// focuses it; the smallest control or field under the point decides, whatever order the driver
+/// lists them in. A click elsewhere, on a
+/// slider, or after the window moved since the worker's screenshot keeps its pointer events.
+/// In a web window a near miss counts only page controls, not the browser's chrome.
+pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Aim> {
     let now = bounds(&read["structuredContent"])?;
     if now
         .iter()
@@ -110,6 +119,7 @@ pub(super) fn nearest(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<S
     let web = elements
         .iter()
         .any(|element| element["in_web_content"] == true);
+    let mut on: Option<(f64, &str, Option<&str>)> = None;
     let mut best: Option<(f64, &str)> = None;
     for element in elements {
         let role = element["role"].as_str().unwrap_or_default();
@@ -118,7 +128,13 @@ pub(super) fn nearest(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<S
         };
         let clickable = CLICKABLE.contains(&role);
         if away == 0.0 && (clickable || INPUTS.contains(&role)) {
-            return None;
+            let frame = &element["frame"];
+            let area =
+                frame["w"].as_f64().unwrap_or_default() * frame["h"].as_f64().unwrap_or_default();
+            if on.is_none_or(|(smallest, _, _)| area <= smallest) {
+                on = Some((area, role, element["element_token"].as_str()));
+            }
+            continue;
         }
         let Some(token) = element["element_token"].as_str() else {
             continue;
@@ -134,17 +150,38 @@ pub(super) fn nearest(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<S
             best = Some((away, token));
         }
     }
-    best.map(|(_, token)| token.to_owned())
+    match on {
+        Some((_, role, Some(token))) if CLICKABLE.contains(&role) => {
+            Some(Aim::Press(token.to_owned()))
+        }
+        Some((_, role, _)) if role != "AXSlider" && INPUTS.contains(&role) => Some(Aim::Focus),
+        Some(_) => None,
+        None => best.map(|(_, token)| Aim::Press(token.to_owned())),
+    }
 }
 
-/// The click, pressing `token` in HyperNeo's session instead of the pixel point.
-pub(super) fn aimed(arguments: &Value, token: &str) -> Value {
+/// The click, pressing a token in HyperNeo's session or focusing the field at the point.
+/// A click in a field that names its own action or another button keeps its pointer events.
+pub(super) fn aimed(arguments: &Value, aim: Aim) -> Value {
     let mut aimed = arguments.clone();
     if let Some(fields) = aimed.as_object_mut() {
-        fields.remove("x");
-        fields.remove("y");
-        fields.insert("element_token".into(), json!(token));
-        fields.insert("session".into(), json!(SESSION));
+        match aim {
+            Aim::Press(token) => {
+                fields.remove("x");
+                fields.remove("y");
+                fields.insert("element_token".into(), json!(token));
+                fields.insert("session".into(), json!(SESSION));
+            }
+            Aim::Focus
+                if arguments["action"].is_null()
+                    && arguments["button"]
+                        .as_str()
+                        .is_none_or(|button| button == "left") =>
+            {
+                fields.insert("action".into(), json!("focus"));
+            }
+            Aim::Focus => {}
+        }
     }
     aimed
 }
@@ -164,6 +201,39 @@ mod tests {
         json!({"role": role, "element_token": token, "frame": {"x": x, "y": y, "w": w, "h": h}})
     }
 
+    fn press(token: &str) -> Aim {
+        Aim::Press(token.to_owned())
+    }
+
+    #[test]
+    fn a_click_on_safari_controls_or_fields_sends_no_pointer_events() {
+        let mut link = element("AXLink", "s1:3", 100.0, 300.0, 120.0, 20.0);
+        link["in_web_content"] = json!(true);
+        let mut slider = element("AXSlider", "s1:6", 100.0, 500.0, 200.0, 20.0);
+        slider["in_web_content"] = json!(true);
+        let read = read_with(json!([
+            element("AXTextField", "s1:1", 300.0, 10.0, 400.0, 30.0),
+            element("AXButton", "s1:2", 720.0, 10.0, 30.0, 30.0),
+            link,
+            element("AXButton", "s1:5", 770.0, 405.0, 20.0, 20.0),
+            element("AXSearchField", "s1:4", 600.0, 400.0, 200.0, 30.0),
+            slider,
+        ]));
+        assert_eq!(choose(&read, SCREEN, (735.0, 25.0)), Some(press("s1:2")));
+        assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(press("s1:3")));
+        assert_eq!(choose(&read, SCREEN, (500.0, 25.0)), Some(Aim::Focus));
+        assert_eq!(choose(&read, SCREEN, (780.0, 415.0)), Some(press("s1:5")));
+        assert_eq!(choose(&read, SCREEN, (650.0, 415.0)), Some(Aim::Focus));
+        assert_eq!(choose(&read, SCREEN, (150.0, 510.0)), None);
+        let click = json!({"pid": 42, "window_id": 7, "x": 500, "y": 25});
+        assert_eq!(
+            aimed(&click, Aim::Focus),
+            json!({"pid": 42, "window_id": 7, "x": 500, "y": 25, "action": "focus"})
+        );
+        let right = json!({"pid": 42, "window_id": 7, "x": 500, "y": 25, "button": "right"});
+        assert_eq!(aimed(&right, Aim::Focus), right);
+    }
+
     #[test]
     fn a_click_on_text_beside_a_button_presses_the_button() {
         let body = json!({"structuredContent": {"window_id": 7, "screenshot_frame_valid": true,
@@ -178,16 +248,13 @@ mod tests {
         ]));
         read["structuredContent"]["window_bounds"] =
             body["structuredContent"]["window_bounds"].clone();
-        assert_eq!(
-            nearest(&read, frame, (400.0, 230.0)).as_deref(),
-            Some("s1:4")
-        );
-        assert_eq!(nearest(&read, frame, (400.0, 280.0)), None);
-        assert_eq!(nearest(&read, frame, (400.0, 100.0)), None);
+        assert_eq!(choose(&read, frame, (400.0, 230.0)), Some(press("s1:4")));
+        assert_eq!(choose(&read, frame, (400.0, 280.0)), None);
+        assert_eq!(choose(&read, frame, (400.0, 100.0)), None);
         let click = json!({"pid": 42, "window_id": 7, "x": 400, "y": 230});
         assert_eq!(target(&click), Some((7, 400.0, 230.0)));
         assert_eq!(
-            aimed(&click, "s1:4"),
+            aimed(&click, press("s1:4")),
             json!({"pid": 42, "window_id": 7, "element_token": "s1:4", "session": SESSION})
         );
     }
@@ -197,18 +264,15 @@ mod tests {
         let mut read = read_with(json!([element(
             "AXButton", "s1:1", 200.0, 130.0, 200.0, 30.0
         )]));
-        assert_eq!(
-            nearest(&read, SCREEN, (300.0, 165.0)).as_deref(),
-            Some("s1:1")
-        );
+        assert_eq!(choose(&read, SCREEN, (300.0, 165.0)), Some(press("s1:1")));
         read["structuredContent"]["window_bounds"]["x"] = json!(40);
-        assert_eq!(nearest(&read, SCREEN, (300.0, 165.0)), None);
+        assert_eq!(choose(&read, SCREEN, (300.0, 165.0)), None);
         read["structuredContent"]["screenshot_frame_valid"] = json!(false);
-        assert_eq!(nearest(&read, SCREEN, (300.0, 165.0)), None);
+        assert_eq!(choose(&read, SCREEN, (300.0, 165.0)), None);
     }
 
     #[test]
-    fn a_click_in_a_field_or_beside_browser_chrome_is_left_alone() {
+    fn a_click_beside_browser_chrome_is_left_alone() {
         let page = |mut element: Value| {
             element["in_web_content"] = json!(true);
             element
@@ -219,12 +283,9 @@ mod tests {
             page(element("AXTextField", "s1:4", 100.0, 200.0, 300.0, 30.0)),
             page(element("AXButton", "s1:5", 410.0, 200.0, 80.0, 30.0)),
         ]));
-        assert_eq!(nearest(&read, SCREEN, (395.0, 215.0)), None);
-        assert_eq!(nearest(&read, SCREEN, (705.0, 25.0)), None);
-        assert_eq!(
-            nearest(&read, SCREEN, (450.0, 240.0)).as_deref(),
-            Some("s1:5")
-        );
+        assert_eq!(choose(&read, SCREEN, (395.0, 215.0)), Some(Aim::Focus));
+        assert_eq!(choose(&read, SCREEN, (705.0, 25.0)), None);
+        assert_eq!(choose(&read, SCREEN, (450.0, 240.0)), Some(press("s1:5")));
     }
 
     #[test]
@@ -235,24 +296,18 @@ mod tests {
         save["depth"] = json!(1);
         save["label"] = json!("Save");
         let read = read_with(json!([close, save]));
-        assert_eq!(nearest(&read, SCREEN, (30.0, 17.0)), None);
-        assert_eq!(
-            nearest(&read, SCREEN, (80.0, 70.0)).as_deref(),
-            Some("s1:2")
-        );
+        assert_eq!(choose(&read, SCREEN, (30.0, 17.0)), None);
+        assert_eq!(choose(&read, SCREEN, (80.0, 70.0)), Some(press("s1:2")));
     }
 
     #[test]
-    fn a_click_inside_a_control_or_by_token_is_left_alone() {
+    fn a_click_by_token_is_left_alone() {
         let read = read_with(json!([
             element("AXRadioButton", "s1:1", 10.0, 10.0, 16.0, 16.0),
             element("AXRadioButton", "s1:2", 10.0, 40.0, 16.0, 16.0),
         ]));
-        assert_eq!(nearest(&read, SCREEN, (12.0, 12.0)), None);
-        assert_eq!(
-            nearest(&read, SCREEN, (-5.0, 45.0)).as_deref(),
-            Some("s1:2")
-        );
+        assert_eq!(choose(&read, SCREEN, (12.0, 12.0)), Some(press("s1:1")));
+        assert_eq!(choose(&read, SCREEN, (-5.0, 45.0)), Some(press("s1:2")));
         assert_eq!(
             target(&json!({"window_id": 7, "x": 1, "y": 1, "element_token": "s1:2"})),
             None
