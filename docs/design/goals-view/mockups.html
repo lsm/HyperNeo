@@ -8,7 +8,7 @@
   * { box-sizing:border-box; margin:0; padding:0; }
   body { font:14px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif; color:var(--fg); background:#d9dbe0; }
   .frame { display:none; }
-  body[data-f="desktop-list"] #desktop-list, body[data-f="desktop-goal"] #desktop-goal,
+  body[data-f="desktop-list"] #desktop-list, body[data-f="desktop-goal"] #desktop-goal, body[data-f="desktop-question"] #desktop-question,
   body[data-f="phone-web"] #phone-web, body[data-f="ipad"] #ipad, body[data-f="ios"] #ios { display:flex; }
 
   /* shared pieces */
@@ -57,13 +57,26 @@
   .composer { position:absolute; left:28px; right:28px; bottom:18px; background:#fff; border-radius:24px; padding:12px 20px; color:var(--faint); box-shadow:0 2px 10px rgba(0,0,0,.07); }
   .caption { position:absolute; left:0; right:0; bottom:-26px; text-align:center; font-size:12px; color:#555; }
 
-  /* web desktop 1280x800 */
-  .desk { width:1280px; height:800px; background:var(--bg); }
+  /* the Inbox question card, rendered inline */
+  .q { margin-top:8px; background:#efe0cf; border-radius:10px; padding:8px 10px; }
+  .q .qt { font-size:11.5px; color:var(--muted); }
+  .q .qq { font-size:13.5px; margin-top:3px; }
+  .q .ch { display:flex; align-items:center; gap:8px; margin-top:6px; padding:8px 10px; border:1.5px solid rgba(176,96,58,.6); border-radius:11px; background:var(--surface); font-size:13px; }
+  .q .ch .rec { margin-left:auto; font-size:11px; color:var(--accent); font-weight:600; }
+  .q .acts { display:flex; justify-content:flex-end; margin-top:7px; }
+  .ol { display:inline-block; padding:5px 10px; border-radius:8px; border:1px solid #cfc6bd; background:#fbf8f5; font-size:12px; font-weight:600; }
+  .pl { display:inline-block; padding:5px 6px; font-size:12px; font-weight:600; color:var(--muted); }
+  .quote { position:absolute; left:28px; right:28px; bottom:64px; background:#fff; border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:10px; padding:7px 12px; font-size:12.5px; color:var(--muted); }
+  .quote b { color:var(--fg); font-weight:600; }
+  .composer.on { color:var(--fg); box-shadow:0 0 0 2px rgba(176,96,58,.35); }
+
+  /* web desktop 1280x940 */
+  .desk { width:1280px; height:940px; background:var(--bg); }
   .desk .col { width:520px; border-left:1px solid var(--line); padding:12px 22px; overflow:hidden; }
 
   /* phones */
   .pair { gap:36px; padding:24px 30px 44px; }
-  .phone { width:390px; height:844px; background:var(--bg); border-radius:38px; overflow:hidden; position:relative; box-shadow:0 0 0 10px #1c1c1e; }
+  .phone { width:430px; height:932px; background:var(--bg); border-radius:38px; overflow:hidden; position:relative; box-shadow:0 0 0 10px #1c1c1e; }
   .phone .in { padding:54px 18px 18px; }
   .phone .sb { position:absolute; top:14px; left:30px; right:30px; display:flex; font-size:14px; font-weight:600; }
   .phone .sb span:last-child { margin-left:auto; }
@@ -78,8 +91,8 @@
   .ios .row { border-radius:16px; }
   .ios .row .t { font-size:16px; } .ios .row .s { font-size:14px; }
 
-  /* iPad 1180x820 landscape */
-  .ipad { width:1180px; height:820px; background:var(--bg); border-radius:26px; box-shadow:0 0 0 12px #1c1c1e; margin:24px; overflow:hidden; }
+  /* iPad 1180x960 landscape */
+  .ipad { width:1180px; height:960px; background:var(--bg); border-radius:26px; box-shadow:0 0 0 12px #1c1c1e; margin:24px; overflow:hidden; }
   .ipad .col { width:420px; border-left:1px solid var(--line); padding:20px 20px; background:var(--bg); }
 </style>
 </head>
@@ -94,15 +107,21 @@
   </div>
   <div class="col">
     <div class="tabs"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span><span class="x">✕</span></div>
-    <div class="sec">NEEDS YOU · 1</div>
+    <div class="sec">NEEDS YOU · 2</div>
     <div class="row need"><div class="t">Book the June offsite</div><span class="chev">›</span>
-      <div class="s"><b>Your answer:</b> Which of the three venues do we take?</div>
-      <div class="m">Round 3 · asked 20 min ago</div>
-      <span class="btn">Open the card</span></div>
-    <div class="sec">IN PROGRESS · 2</div>
-    <div class="row"><div class="t">Ten paying users</div><span class="chev">›</span>
-      <div class="s"><span class="dot work"></span>2 steps running · Email 20 cafés in Lisbon</div>
-      <div class="m">Round 4 · 1 h ago · 3 of 10</div></div>
+      <div class="s"><b>Needs your answer</b></div>
+      <div class="q"><div class="qt">Waiting · 20 min ago</div><div class="qq">Which of the three venues do we take?</div>
+        <div class="ch">Lisbon, Quinta da Serra · €8,400<span class="rec">Recommended</span></div>
+        <div class="ch">Porto, Casa do Rio · €7,900</div>
+        <div class="ch">Sintra, Vila Mar · €9,200</div>
+        <div class="acts"><span class="pl">Reply in chat</span></div></div>
+      <div class="m">Round 3 · <span style="color:var(--accent)">+1 more</span></div></div>
+    <div class="row need"><div class="t">Ten paying users</div><span class="chev">›</span>
+      <div class="s"><b>Needs your answer</b></div>
+      <div class="q"><div class="qt">Waiting · 5 min ago</div><div class="qq">What monthly price do we ask the first cafés for?</div>
+        <div class="acts"><span class="ol">Reply in chat</span></div></div>
+      <div class="m">Round 5 · 3 of 10</div></div>
+    <div class="sec">IN PROGRESS · 1</div>
     <div class="row"><div class="t">Clear the tax paperwork</div><span class="chev">›</span>
       <div class="s"><span class="dot think"></span>Deciding the next step</div>
       <div class="m">Round 7 started just now</div></div>
@@ -124,30 +143,54 @@
   <div class="col">
     <div class="tabs"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span><span class="x">✕</span></div>
     <div class="back">‹ Goals</div>
-    <div style="position:relative"><div class="gh">Ten paying users</div><span class="menu">···</span></div>
-    <div class="gs"><span class="dot work"></span>2 steps running · Round 4 · 1 h ago</div>
+    <div style="position:relative"><div class="gh">Clear the tax paperwork</div><span class="menu">···</span></div>
+    <div class="gs"><span class="dot think"></span>Deciding the next step · Round 7 · just now</div>
 
     <div class="h">NOW</div>
-    <div class="step"><div class="st"><span class="dot work"></span>Email 20 cafés in Lisbon</div>
-      <div class="sn">Waiting for replies: 3 of 20 answered</div><div class="sl">Open the todo ›</div></div>
-    <div class="step"><div class="st"><span class="dot work"></span>Write the offer page</div>
-      <div class="sn">Drafting the pricing section</div><div class="sl">Open the todo ›</div></div>
+    <div class="aim" style="color:var(--muted)">Deciding the next step</div>
 
     <div class="h">AIM</div>
-    <div class="aim">Ten cafés pay for the ordering app this quarter.</div>
-    <div class="kv"><b>Done when:</b> ten invoices are paid · 3 of 10</div>
-    <div class="bar"><i></i></div>
+    <div class="aim">File the 2025 return with every receipt accounted for.</div>
+    <div class="kv"><b>Done when:</b> the accountant confirms the return is filed · 6 of 9 documents</div>
+    <div class="bar"><i style="width:66%"></i></div>
 
     <div class="h">SUMMARY</div>
-    <div class="sum">Lisbon first (you chose it in round 3). Three cafés paid after a demo; cold email works only with a demo link. Next lever is the offer page…<div class="cl">Show all</div></div>
+    <div class="sum">Bank and payroll statements are in. Two receipts are still missing from the shared folder; the accountant needs them before booking a call…<div class="cl">Show all</div></div>
 
     <div class="h">HISTORY</div>
-    <div class="round"><span class="car">▾</span><span class="n">Round 4</span><span class="w">Started 2 steps</span><span class="a">1 h ago</span></div>
-    <div class="open-r">Three demos converted, none of the cold emails did. Pair a demo link with each email and give them a page to land on.
-      <div class="ss"><div><span class="dot work"></span>Email 20 cafés in Lisbon · open</div><div><span class="dot work"></span>Write the offer page · open</div></div></div>
-    <div class="round"><span class="car">▸</span><span class="n">Round 3</span><span class="w">Asked you: which city first? → Lisbon</span><span class="a">Mon</span></div>
-    <div class="round"><span class="car">▸</span><span class="n">Round 2</span><span class="w">Waited on Book 5 demos</span><span class="a">Sun</span></div>
-    <div class="round"><span class="car">▸</span><span class="n">Round 1</span><span class="w">Started 1 step</span><span class="a">Sat</span></div>
+    <div class="round"><span class="car">▾</span><span class="n">Round 6</span><span class="w">Started 2 steps</span><span class="a">2 h ago</span></div>
+    <div class="open-r">Statements are the slow part. Ask the bank for the export and pull payroll from the portal in parallel.
+      <div class="ss"><div><span class="dot idle"></span>Export the bank statements · done</div><div><span class="dot idle"></span>Download payroll slips · done</div></div></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 5</span><span class="w">Asked you: which accountant? → Ana</span><span class="a">Tue</span></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 4</span><span class="w">Waited on Find last year's return</span><span class="a">Mon</span></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 3</span><span class="w">Started 1 step</span><span class="a">Sun</span></div>
+  </div>
+</div>
+
+<!-- ===== Web desktop: goal page with a reply question, after Reply in chat ===== -->
+<div class="frame desk" id="desktop-question">
+  <div class="chat">
+    <div class="bubble me">Get us to ten paying users this quarter.</div>
+    <div class="bubble">Started a goal for it. I'll keep it moving and ask you when a decision is yours.</div>
+    <div class="quote"><b>Replying to Neo:</b> Ten paying users: What monthly price do we ask the first cafés for?</div>
+    <div class="composer on">€39 a month, first month free|</div>
+  </div>
+  <div class="col">
+    <div class="tabs"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span><span class="x">✕</span></div>
+    <div class="back">‹ Goals</div>
+    <div style="position:relative"><div class="gh">Ten paying users</div><span class="menu">···</span></div>
+    <div class="gs" style="color:var(--accent);font-weight:600">Needs your answer</div>
+    <div class="q"><div class="qt">Waiting · 5 min ago</div><div class="qq">What monthly price do we ask the first cafés for?</div>
+      <div class="acts"><span class="ol">Reply in chat</span></div></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px">Round 5 · 5 min ago</div>
+    <div class="h">AIM</div>
+    <div class="aim">Ten cafés pay for the ordering app this quarter.</div>
+    <div class="kv"><b>Done when:</b> ten invoices are paid · 3 of 10</div><div class="bar"><i></i></div>
+    <div class="h">SUMMARY</div>
+    <div class="sum">Lisbon first (you chose it in round 3). The offer page is live; three cafés asked what it costs…<div class="cl">Show all</div></div>
+    <div class="h">HISTORY</div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 5</span><span class="w">Asked you: what monthly price?</span><span class="a">5 min</span></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 4</span><span class="w">Started 2 steps</span><span class="a">1 h</span></div>
   </div>
 </div>
 
@@ -155,14 +198,21 @@
 <div class="frame pair" id="phone-web">
   <div class="wrap"><div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="in">
     <div class="tabs"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span><span class="x">✕</span></div>
-    <div class="sec">NEEDS YOU · 1</div>
+    <div class="sec">NEEDS YOU · 2</div>
     <div class="row need"><div class="t">Book the June offsite</div><span class="chev">›</span>
-      <div class="s"><b>Your answer:</b> Which of the three venues do we take?</div>
-      <div class="m">Round 3 · 20 min ago</div><span class="btn">Open the card</span></div>
-    <div class="sec">IN PROGRESS · 2</div>
-    <div class="row"><div class="t">Ten paying users</div><span class="chev">›</span>
-      <div class="s"><span class="dot work"></span>2 steps running · Email 20 cafés…</div>
-      <div class="m">Round 4 · 1 h ago · 3 of 10</div></div>
+      <div class="s"><b>Needs your answer</b></div>
+      <div class="q"><div class="qt">Waiting · 20 min ago</div><div class="qq">Which of the three venues do we take?</div>
+        <div class="ch">Lisbon, Quinta da Serra · €8,400<span class="rec">Recommended</span></div>
+        <div class="ch">Porto, Casa do Rio · €7,900</div>
+        <div class="ch">Sintra, Vila Mar · €9,200</div>
+        <div class="acts"><span class="pl">Reply in chat</span></div></div>
+      <div class="m">Round 3 · <span style="color:var(--accent)">+1 more</span></div></div>
+    <div class="row need"><div class="t">Ten paying users</div><span class="chev">›</span>
+      <div class="s"><b>Needs your answer</b></div>
+      <div class="q"><div class="qt">Waiting · 5 min ago</div><div class="qq">What monthly price do we ask the first cafés for?</div>
+        <div class="acts"><span class="ol">Reply in chat</span></div></div>
+      <div class="m">Round 5 · 3 of 10</div></div>
+    <div class="sec">IN PROGRESS · 1</div>
     <div class="row"><div class="t">Clear the tax paperwork</div><span class="chev">›</span>
       <div class="s"><span class="dot think"></span>Deciding the next step</div>
       <div class="m">Round 7 · just now</div></div>
@@ -176,19 +226,25 @@
     <div class="tabs"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span><span class="x">✕</span></div>
     <div class="back">‹ Goals</div>
     <div style="position:relative"><div class="gh">Ten paying users</div><span class="menu">···</span></div>
-    <div class="gs"><span class="dot work"></span>2 steps running · Round 4 · 1 h ago</div>
-    <div class="h">NOW</div>
-    <div class="step"><div class="st"><span class="dot work"></span>Email 20 cafés in Lisbon</div><div class="sn">Waiting for replies: 3 of 20</div><div class="sl">Open the todo ›</div></div>
-    <div class="step"><div class="st"><span class="dot work"></span>Write the offer page</div><div class="sn">Drafting the pricing section</div><div class="sl">Open the todo ›</div></div>
+    <div class="gs" style="color:var(--accent);font-weight:600">Needs your answer</div>
+    <div class="q"><div class="qt">Waiting · 5 min ago</div><div class="qq">What monthly price do we ask the first cafés for?</div>
+      <div class="acts"><span class="ol">Reply in chat</span></div></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px">Round 5 · 5 min ago</div>
     <div class="h">AIM</div>
     <div class="aim">Ten cafés pay for the ordering app this quarter.</div>
     <div class="kv"><b>Done when:</b> ten invoices are paid · 3 of 10</div><div class="bar"><i></i></div>
     <div class="h">SUMMARY</div>
-    <div class="sum">Lisbon first (you chose it in round 3). Three cafés paid after a demo…<div class="cl">Show all</div></div>
+    <div class="sum">Lisbon first (you chose it in round 3). The offer page is live; three cafés asked what it costs…<div class="cl">Show all</div></div>
     <div class="h">HISTORY</div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 5</span><span class="w">Asked you: what monthly price?</span><span class="a">5 min</span></div>
     <div class="round"><span class="car">▸</span><span class="n">Round 4</span><span class="w">Started 2 steps</span><span class="a">1 h</span></div>
-    <div class="round"><span class="car">▸</span><span class="n">Round 3</span><span class="w">Asked you → Lisbon</span><span class="a">Mon</span></div>
-  </div></div><div class="caption">Goal page (replaces the list; ‹ Goals goes back)</div></div>
+  </div></div><div class="caption">Goal page with a reply question</div></div>
+
+  <div class="wrap"><div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="chat" style="height:100%;padding:54px 18px 18px">
+    <div class="bubble">Book the June offsite: Which of the three venues do we take?</div>
+    <div class="quote" style="left:14px;right:14px;bottom:70px"><b>Replying to Neo:</b> Book the June offsite: Which of the three venues do we take?</div>
+    <div class="composer on" style="left:14px;right:14px;bottom:22px">Porto, if they can hold the 12th|</div>
+  </div></div><div class="caption">Reply in chat: the sheet closes, the card is quoted</div></div>
 </div>
 
 <!-- ===== iPad (iOS app, landscape) ===== -->
@@ -200,14 +256,21 @@
   </div>
   <div class="col">
     <div class="nav" style="justify-content:flex-start"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span></div>
-    <div class="sec">NEEDS YOU · 1</div>
+    <div class="sec">NEEDS YOU · 2</div>
     <div class="row need"><div class="t">Book the June offsite</div><span class="chev">›</span>
-      <div class="s"><b>Your answer:</b> Which of the three venues?</div>
-      <div class="m">Round 3 · 20 min ago</div><span class="btn">Open the card</span></div>
-    <div class="sec">IN PROGRESS · 2</div>
-    <div class="row"><div class="t">Ten paying users</div><span class="chev">›</span>
-      <div class="s"><span class="dot work"></span>2 steps running · Email 20 cafés…</div>
-      <div class="m">Round 4 · 1 h ago · 3 of 10</div></div>
+      <div class="s"><b>Needs your answer</b></div>
+      <div class="q"><div class="qt">Waiting · 20 min ago</div><div class="qq">Which of the three venues do we take?</div>
+        <div class="ch">Lisbon, Quinta da Serra · €8,400<span class="rec">Recommended</span></div>
+        <div class="ch">Porto, Casa do Rio · €7,900</div>
+        <div class="ch">Sintra, Vila Mar · €9,200</div>
+        <div class="acts"><span class="pl">Reply in chat</span></div></div>
+      <div class="m">Round 3 · <span style="color:var(--accent)">+1 more</span></div></div>
+    <div class="row need"><div class="t">Ten paying users</div><span class="chev">›</span>
+      <div class="s"><b>Needs your answer</b></div>
+      <div class="q"><div class="qt">Waiting · 5 min ago</div><div class="qq">What monthly price do we ask the first cafés for?</div>
+        <div class="acts"><span class="ol">Reply in chat</span></div></div>
+      <div class="m">Round 5 · 3 of 10</div></div>
+    <div class="sec">IN PROGRESS · 1</div>
     <div class="row"><div class="t">Clear the tax paperwork</div><span class="chev">›</span>
       <div class="s"><span class="dot think"></span>Deciding the next step</div></div>
     <div class="sec">PAUSED · 1</div>
@@ -221,14 +284,21 @@
 <div class="frame pair ios" id="ios">
   <div class="wrap"><div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="in">
     <div class="navb"><span>‹</span><span class="nav" style="flex:1;margin-right:12px"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span></span></div>
-    <div class="sec">NEEDS YOU · 1</div>
+    <div class="sec">NEEDS YOU · 2</div>
     <div class="row need"><div class="t">Book the June offsite</div><span class="chev">›</span>
-      <div class="s"><b>Your answer:</b> Which of the three venues do we take?</div>
-      <div class="m">Round 3 · 20 min ago</div><span class="btn">Open the card</span></div>
-    <div class="sec">IN PROGRESS · 2</div>
-    <div class="row"><div class="t">Ten paying users</div><span class="chev">›</span>
-      <div class="s"><span class="dot work"></span>2 steps running · Email 20 cafés…</div>
-      <div class="m">Round 4 · 1 h ago · 3 of 10</div></div>
+      <div class="s"><b>Needs your answer</b></div>
+      <div class="q"><div class="qt">Waiting · 20 min ago</div><div class="qq">Which of the three venues do we take?</div>
+        <div class="ch">Lisbon, Quinta da Serra · €8,400<span class="rec">Recommended</span></div>
+        <div class="ch">Porto, Casa do Rio · €7,900</div>
+        <div class="ch">Sintra, Vila Mar · €9,200</div>
+        <div class="acts"><span class="pl">Reply in chat</span></div></div>
+      <div class="m">Round 3 · <span style="color:var(--accent)">+1 more</span></div></div>
+    <div class="row need"><div class="t">Ten paying users</div><span class="chev">›</span>
+      <div class="s"><b>Needs your answer</b></div>
+      <div class="q"><div class="qt">Waiting · 5 min ago</div><div class="qq">What monthly price do we ask the first cafés for?</div>
+        <div class="acts"><span class="ol">Reply in chat</span></div></div>
+      <div class="m">Round 5 · 3 of 10</div></div>
+    <div class="sec">IN PROGRESS · 1</div>
     <div class="row"><div class="t">Clear the tax paperwork</div><span class="chev">›</span>
       <div class="s"><span class="dot think"></span>Deciding the next step</div></div>
     <div class="sec">PAUSED · 1</div>
@@ -240,19 +310,19 @@
   <div class="wrap"><div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="in">
     <div class="navb"><span>‹ Goals</span><span class="ttl"></span><span style="color:var(--muted)">···</span></div>
     <div class="gh">Ten paying users</div>
-    <div class="gs"><span class="dot work"></span>2 steps running · Round 4 · 1 h ago</div>
-    <div class="h">NOW</div>
-    <div class="step"><div class="st"><span class="dot work"></span>Email 20 cafés in Lisbon</div><div class="sn">Waiting for replies: 3 of 20</div><div class="sl">Open the todo ›</div></div>
-    <div class="step"><div class="st"><span class="dot work"></span>Write the offer page</div><div class="sn">Drafting the pricing section</div><div class="sl">Open the todo ›</div></div>
+    <div class="gs" style="color:var(--accent);font-weight:600">Needs your answer</div>
+    <div class="q"><div class="qt">Waiting · 5 min ago</div><div class="qq">What monthly price do we ask the first cafés for?</div>
+      <div class="acts"><span class="ol">Reply in chat</span></div></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px">Round 5 · 5 min ago</div>
     <div class="h">AIM</div>
     <div class="aim">Ten cafés pay for the ordering app this quarter.</div>
     <div class="kv"><b>Done when:</b> ten invoices are paid · 3 of 10</div><div class="bar"><i></i></div>
     <div class="h">SUMMARY</div>
-    <div class="sum">Lisbon first (you chose it in round 3). Three cafés paid after a demo…<div class="cl">Show all</div></div>
+    <div class="sum">Lisbon first (you chose it in round 3). The offer page is live; three cafés asked what it costs…<div class="cl">Show all</div></div>
     <div class="h">HISTORY</div>
-    <div class="round"><span class="car">›</span><span class="n">Round 4</span><span class="w">Started 2 steps</span><span class="a">1 h</span></div>
-    <div class="round"><span class="car">›</span><span class="n">Round 3</span><span class="w">Asked you → Lisbon</span><span class="a">Mon</span></div>
-  </div></div><div class="caption">Goal page, pushed on the navigation stack</div></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 5</span><span class="w">Asked you: what monthly price?</span><span class="a">5 min</span></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 4</span><span class="w">Started 2 steps</span><span class="a">1 h</span></div>
+  </div></div><div class="caption">Goal page with a reply question</div></div>
 </div>
 
 <script>document.body.dataset.f = location.hash.slice(1) || 'desktop-list';</script>
