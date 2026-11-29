@@ -84,7 +84,7 @@ async function launch(
     ],
     folder
   );
-  const shortId = ran.code === 0 ? /backgrounded · ([\w-]+)/.exec(ran.stdout)?.[1] : undefined;
+  const shortId = ran.code === 0 ? ran.stdout.match(/backgrounded · ([\w-]+)/)?.[1] : undefined;
   return shortId ? { value: shortId } : { reason: reject('not_delivered', said(ran), true) };
 }
 
