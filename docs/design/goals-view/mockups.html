@@ -1,0 +1,260 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg:#f5f6f8; --surface:#fff; --line:#e4e5e8; --fg:#1f2328; --muted:#6b7078; --faint:#9aa0a6;
+          --accent:#b0603a; --soft:#f3e9df; --ok:#4f8a5b; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font:14px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif; color:var(--fg); background:#d9dbe0; }
+  .frame { display:none; }
+  body[data-f="desktop-list"] #desktop-list, body[data-f="desktop-goal"] #desktop-goal,
+  body[data-f="phone-web"] #phone-web, body[data-f="ipad"] #ipad, body[data-f="ios"] #ios { display:flex; }
+
+  /* shared pieces */
+  .tabs { display:flex; gap:20px; border-bottom:1px solid var(--line); align-items:flex-end; }
+  .tabs span { padding:8px 0; color:var(--muted); font-size:14px; }
+  .tabs span.on { color:var(--fg); border-bottom:2px solid var(--accent); }
+  .tabs .x { margin-left:auto; color:var(--muted); padding:8px 2px; }
+  .sec { font-size:12px; color:var(--muted); font-weight:600; margin:18px 0 6px; letter-spacing:.02em; }
+  .row { display:block; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:8px; position:relative; }
+  .row .t { font-weight:600; font-size:15px; padding-right:18px; }
+  .row .chev { position:absolute; right:12px; top:12px; color:var(--faint); font-size:16px; }
+  .row .s { margin-top:3px; font-size:13px; }
+  .row .m { margin-top:2px; font-size:12px; color:var(--muted); }
+  .row.need { background:var(--soft); border-color:#ead6c4; }
+  .need .s b { color:var(--accent); }
+  .btn { display:inline-block; margin-top:8px; padding:5px 11px; border-radius:9px; background:#9a5232; color:#fff; font-size:12px; font-weight:600; }
+  .btn2 { display:inline-block; padding:5px 11px; border-radius:9px; border:1px solid var(--line); font-size:12px; font-weight:600; background:var(--surface); }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:6px; vertical-align:1px; }
+  .dot.work { background:var(--ok); } .dot.idle { background:var(--faint); } .dot.think { background:var(--accent); }
+  .fold { font-size:13px; color:var(--muted); padding:10px 2px; }
+  .back { color:var(--accent); font-size:13px; margin:12px 0 6px; }
+  .gh { font-size:19px; font-weight:650; margin-top:2px; }
+  .gs { font-size:13px; margin-top:4px; }
+  .h { font-size:12px; color:var(--muted); font-weight:600; margin:20px 0 6px; letter-spacing:.02em; display:flex; }
+  .h .more { margin-left:auto; font-weight:500; color:var(--accent); }
+  .step { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:6px; }
+  .step .st { font-weight:600; font-size:13.5px; }
+  .step .sn { font-size:12.5px; color:var(--muted); margin-top:2px; }
+  .step .sl { font-size:12px; color:var(--accent); margin-top:4px; }
+  .aim { font-size:13.5px; }
+  .kv { font-size:13px; margin-top:6px; } .kv b { font-weight:600; }
+  .bar { height:6px; border-radius:3px; background:#e6e2dc; margin-top:6px; overflow:hidden; } .bar i { display:block; height:100%; width:30%; background:var(--accent); }
+  .sum { font-size:13px; color:#3b3f45; }
+  .sum .cl { color:var(--accent); font-size:12px; margin-top:2px; }
+  .round { border-top:1px solid var(--line); padding:9px 0; font-size:13px; display:flex; gap:8px; }
+  .round .n { color:var(--muted); width:62px; flex:none; }
+  .round .w { flex:1; } .round .a { color:var(--faint); font-size:12px; }
+  .round .car { color:var(--faint); width:10px; }
+  .open-r { padding:2px 0 10px 80px; font-size:12.5px; color:#3b3f45; }
+  .open-r .ss { margin-top:6px; padding-left:10px; border-left:2px solid var(--line); }
+  .open-r .ss div { margin-top:3px; }
+  .menu { position:absolute; right:0; top:4px; color:var(--muted); font-size:18px; letter-spacing:1px; }
+  .chat { flex:1; padding:24px 28px; position:relative; }
+  .bubble { max-width:440px; background:#fff; border:1px solid var(--line); border-radius:14px; padding:10px 14px; font-size:13.5px; margin-bottom:12px; }
+  .bubble.me { margin-left:auto; background:#e8eef8; border-color:#d6e0ef; }
+  .composer { position:absolute; left:28px; right:28px; bottom:18px; background:#fff; border-radius:24px; padding:12px 20px; color:var(--faint); box-shadow:0 2px 10px rgba(0,0,0,.07); }
+  .caption { position:absolute; left:0; right:0; bottom:-26px; text-align:center; font-size:12px; color:#555; }
+
+  /* web desktop 1280x800 */
+  .desk { width:1280px; height:800px; background:var(--bg); }
+  .desk .col { width:520px; border-left:1px solid var(--line); padding:12px 22px; overflow:hidden; }
+
+  /* phones */
+  .pair { gap:36px; padding:24px 30px 44px; }
+  .phone { width:390px; height:844px; background:var(--bg); border-radius:38px; overflow:hidden; position:relative; box-shadow:0 0 0 10px #1c1c1e; }
+  .phone .in { padding:54px 18px 18px; }
+  .phone .sb { position:absolute; top:14px; left:30px; right:30px; display:flex; font-size:14px; font-weight:600; }
+  .phone .sb span:last-child { margin-left:auto; }
+  .wrap { position:relative; }
+
+  /* iOS look */
+  .ios .nav { display:flex; align-items:center; gap:16px; justify-content:center; height:44px; }
+  .ios .nav span { font-size:15px; color:var(--muted); font-weight:500; padding:10px 0; }
+  .ios .nav span.on { color:var(--fg); border-bottom:2px solid var(--accent); }
+  .ios .navb { display:flex; align-items:center; height:44px; font-size:17px; color:var(--accent); }
+  .ios .navb .ttl { flex:1; text-align:center; color:var(--fg); font-weight:600; margin-right:56px; }
+  .ios .row { border-radius:16px; }
+  .ios .row .t { font-size:16px; } .ios .row .s { font-size:14px; }
+
+  /* iPad 1180x820 landscape */
+  .ipad { width:1180px; height:820px; background:var(--bg); border-radius:26px; box-shadow:0 0 0 12px #1c1c1e; margin:24px; overflow:hidden; }
+  .ipad .col { width:420px; border-left:1px solid var(--line); padding:20px 20px; background:var(--bg); }
+</style>
+</head>
+<body>
+
+<!-- ===== Web desktop: Goals list ===== -->
+<div class="frame desk" id="desktop-list">
+  <div class="chat">
+    <div class="bubble me">Get us to ten paying users this quarter.</div>
+    <div class="bubble">Started a goal for it. I'll keep it moving and ask you when a decision is yours.</div>
+    <div class="composer">Message Neo</div>
+  </div>
+  <div class="col">
+    <div class="tabs"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span><span class="x">✕</span></div>
+    <div class="sec">NEEDS YOU · 1</div>
+    <div class="row need"><div class="t">Book the June offsite</div><span class="chev">›</span>
+      <div class="s"><b>Your answer:</b> Which of the three venues do we take?</div>
+      <div class="m">Round 3 · asked 20 min ago</div>
+      <span class="btn">Open the card</span></div>
+    <div class="sec">IN PROGRESS · 2</div>
+    <div class="row"><div class="t">Ten paying users</div><span class="chev">›</span>
+      <div class="s"><span class="dot work"></span>2 steps running · Email 20 cafés in Lisbon</div>
+      <div class="m">Round 4 · 1 h ago · 3 of 10</div></div>
+    <div class="row"><div class="t">Clear the tax paperwork</div><span class="chev">›</span>
+      <div class="s"><span class="dot think"></span>Deciding the next step</div>
+      <div class="m">Round 7 started just now</div></div>
+    <div class="sec">PAUSED · 1</div>
+    <div class="row"><div class="t">Pass JLPT N4</div><span class="chev">›</span>
+      <div class="s" style="color:var(--muted)">Paused by you</div>
+      <div class="m">Round 12 · 9 days ago</div></div>
+    <div class="fold">▸ Finished (2)</div>
+  </div>
+</div>
+
+<!-- ===== Web desktop: one goal opened in the column ===== -->
+<div class="frame desk" id="desktop-goal">
+  <div class="chat">
+    <div class="bubble me">Get us to ten paying users this quarter.</div>
+    <div class="bubble">Started a goal for it. I'll keep it moving and ask you when a decision is yours.</div>
+    <div class="composer">Message Neo</div>
+  </div>
+  <div class="col">
+    <div class="tabs"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span><span class="x">✕</span></div>
+    <div class="back">‹ Goals</div>
+    <div style="position:relative"><div class="gh">Ten paying users</div><span class="menu">···</span></div>
+    <div class="gs"><span class="dot work"></span>2 steps running · Round 4 · 1 h ago</div>
+
+    <div class="h">NOW</div>
+    <div class="step"><div class="st"><span class="dot work"></span>Email 20 cafés in Lisbon</div>
+      <div class="sn">Waiting for replies: 3 of 20 answered</div><div class="sl">Open the todo ›</div></div>
+    <div class="step"><div class="st"><span class="dot work"></span>Write the offer page</div>
+      <div class="sn">Drafting the pricing section</div><div class="sl">Open the todo ›</div></div>
+
+    <div class="h">AIM</div>
+    <div class="aim">Ten cafés pay for the ordering app this quarter.</div>
+    <div class="kv"><b>Done when:</b> ten invoices are paid · 3 of 10</div>
+    <div class="bar"><i></i></div>
+
+    <div class="h">SUMMARY</div>
+    <div class="sum">Lisbon first (you chose it in round 3). Three cafés paid after a demo; cold email works only with a demo link. Next lever is the offer page…<div class="cl">Show all</div></div>
+
+    <div class="h">HISTORY</div>
+    <div class="round"><span class="car">▾</span><span class="n">Round 4</span><span class="w">Started 2 steps</span><span class="a">1 h ago</span></div>
+    <div class="open-r">Three demos converted, none of the cold emails did. Pair a demo link with each email and give them a page to land on.
+      <div class="ss"><div><span class="dot work"></span>Email 20 cafés in Lisbon · open</div><div><span class="dot work"></span>Write the offer page · open</div></div></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 3</span><span class="w">Asked you: which city first? → Lisbon</span><span class="a">Mon</span></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 2</span><span class="w">Waited on Book 5 demos</span><span class="a">Sun</span></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 1</span><span class="w">Started 1 step</span><span class="a">Sat</span></div>
+  </div>
+</div>
+
+<!-- ===== Web on a phone ===== -->
+<div class="frame pair" id="phone-web">
+  <div class="wrap"><div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="in">
+    <div class="tabs"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span><span class="x">✕</span></div>
+    <div class="sec">NEEDS YOU · 1</div>
+    <div class="row need"><div class="t">Book the June offsite</div><span class="chev">›</span>
+      <div class="s"><b>Your answer:</b> Which of the three venues do we take?</div>
+      <div class="m">Round 3 · 20 min ago</div><span class="btn">Open the card</span></div>
+    <div class="sec">IN PROGRESS · 2</div>
+    <div class="row"><div class="t">Ten paying users</div><span class="chev">›</span>
+      <div class="s"><span class="dot work"></span>2 steps running · Email 20 cafés…</div>
+      <div class="m">Round 4 · 1 h ago · 3 of 10</div></div>
+    <div class="row"><div class="t">Clear the tax paperwork</div><span class="chev">›</span>
+      <div class="s"><span class="dot think"></span>Deciding the next step</div>
+      <div class="m">Round 7 · just now</div></div>
+    <div class="sec">PAUSED · 1</div>
+    <div class="row"><div class="t">Pass JLPT N4</div><span class="chev">›</span>
+      <div class="s" style="color:var(--muted)">Paused by you</div></div>
+    <div class="fold">▸ Finished (2)</div>
+  </div></div><div class="caption">List (Work sheet, Goals tab)</div></div>
+
+  <div class="wrap"><div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="in">
+    <div class="tabs"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span><span class="x">✕</span></div>
+    <div class="back">‹ Goals</div>
+    <div style="position:relative"><div class="gh">Ten paying users</div><span class="menu">···</span></div>
+    <div class="gs"><span class="dot work"></span>2 steps running · Round 4 · 1 h ago</div>
+    <div class="h">NOW</div>
+    <div class="step"><div class="st"><span class="dot work"></span>Email 20 cafés in Lisbon</div><div class="sn">Waiting for replies: 3 of 20</div><div class="sl">Open the todo ›</div></div>
+    <div class="step"><div class="st"><span class="dot work"></span>Write the offer page</div><div class="sn">Drafting the pricing section</div><div class="sl">Open the todo ›</div></div>
+    <div class="h">AIM</div>
+    <div class="aim">Ten cafés pay for the ordering app this quarter.</div>
+    <div class="kv"><b>Done when:</b> ten invoices are paid · 3 of 10</div><div class="bar"><i></i></div>
+    <div class="h">SUMMARY</div>
+    <div class="sum">Lisbon first (you chose it in round 3). Three cafés paid after a demo…<div class="cl">Show all</div></div>
+    <div class="h">HISTORY</div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 4</span><span class="w">Started 2 steps</span><span class="a">1 h</span></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 3</span><span class="w">Asked you → Lisbon</span><span class="a">Mon</span></div>
+  </div></div><div class="caption">Goal page (replaces the list; ‹ Goals goes back)</div></div>
+</div>
+
+<!-- ===== iPad (iOS app, landscape) ===== -->
+<div class="frame" id="ipad"><div class="ipad ios" style="display:flex">
+  <div class="chat" style="padding-top:40px">
+    <div class="bubble me">Get us to ten paying users this quarter.</div>
+    <div class="bubble">Started a goal for it. I'll keep it moving and ask you when a decision is yours.</div>
+    <div class="composer">Message Neo</div>
+  </div>
+  <div class="col">
+    <div class="nav" style="justify-content:flex-start"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span></div>
+    <div class="sec">NEEDS YOU · 1</div>
+    <div class="row need"><div class="t">Book the June offsite</div><span class="chev">›</span>
+      <div class="s"><b>Your answer:</b> Which of the three venues?</div>
+      <div class="m">Round 3 · 20 min ago</div><span class="btn">Open the card</span></div>
+    <div class="sec">IN PROGRESS · 2</div>
+    <div class="row"><div class="t">Ten paying users</div><span class="chev">›</span>
+      <div class="s"><span class="dot work"></span>2 steps running · Email 20 cafés…</div>
+      <div class="m">Round 4 · 1 h ago · 3 of 10</div></div>
+    <div class="row"><div class="t">Clear the tax paperwork</div><span class="chev">›</span>
+      <div class="s"><span class="dot think"></span>Deciding the next step</div></div>
+    <div class="sec">PAUSED · 1</div>
+    <div class="row"><div class="t">Pass JLPT N4</div><span class="chev">›</span>
+      <div class="s" style="color:var(--muted)">Paused by you</div></div>
+    <div class="fold">▸ Finished (2)</div>
+  </div>
+</div></div>
+
+<!-- ===== iOS app on iPhone ===== -->
+<div class="frame pair ios" id="ios">
+  <div class="wrap"><div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="in">
+    <div class="navb"><span>‹</span><span class="nav" style="flex:1;margin-right:12px"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span></span></div>
+    <div class="sec">NEEDS YOU · 1</div>
+    <div class="row need"><div class="t">Book the June offsite</div><span class="chev">›</span>
+      <div class="s"><b>Your answer:</b> Which of the three venues do we take?</div>
+      <div class="m">Round 3 · 20 min ago</div><span class="btn">Open the card</span></div>
+    <div class="sec">IN PROGRESS · 2</div>
+    <div class="row"><div class="t">Ten paying users</div><span class="chev">›</span>
+      <div class="s"><span class="dot work"></span>2 steps running · Email 20 cafés…</div>
+      <div class="m">Round 4 · 1 h ago · 3 of 10</div></div>
+    <div class="row"><div class="t">Clear the tax paperwork</div><span class="chev">›</span>
+      <div class="s"><span class="dot think"></span>Deciding the next step</div></div>
+    <div class="sec">PAUSED · 1</div>
+    <div class="row"><div class="t">Pass JLPT N4</div><span class="chev">›</span>
+      <div class="s" style="color:var(--muted)">Paused by you</div></div>
+    <div class="fold">▸ Finished (2)</div>
+  </div></div><div class="caption">Work page, Goals tab</div></div>
+
+  <div class="wrap"><div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="in">
+    <div class="navb"><span>‹ Goals</span><span class="ttl"></span><span style="color:var(--muted)">···</span></div>
+    <div class="gh">Ten paying users</div>
+    <div class="gs"><span class="dot work"></span>2 steps running · Round 4 · 1 h ago</div>
+    <div class="h">NOW</div>
+    <div class="step"><div class="st"><span class="dot work"></span>Email 20 cafés in Lisbon</div><div class="sn">Waiting for replies: 3 of 20</div><div class="sl">Open the todo ›</div></div>
+    <div class="step"><div class="st"><span class="dot work"></span>Write the offer page</div><div class="sn">Drafting the pricing section</div><div class="sl">Open the todo ›</div></div>
+    <div class="h">AIM</div>
+    <div class="aim">Ten cafés pay for the ordering app this quarter.</div>
+    <div class="kv"><b>Done when:</b> ten invoices are paid · 3 of 10</div><div class="bar"><i></i></div>
+    <div class="h">SUMMARY</div>
+    <div class="sum">Lisbon first (you chose it in round 3). Three cafés paid after a demo…<div class="cl">Show all</div></div>
+    <div class="h">HISTORY</div>
+    <div class="round"><span class="car">›</span><span class="n">Round 4</span><span class="w">Started 2 steps</span><span class="a">1 h</span></div>
+    <div class="round"><span class="car">›</span><span class="n">Round 3</span><span class="w">Asked you → Lisbon</span><span class="a">Mon</span></div>
+  </div></div><div class="caption">Goal page, pushed on the navigation stack</div></div>
+</div>
+
+<script>document.body.dataset.f = location.hash.slice(1) || 'desktop-list';</script>
+</body>
+</html>
