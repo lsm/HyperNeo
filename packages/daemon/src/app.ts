@@ -1281,6 +1281,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         externalEventExtensionContext: extensionContext,
         jobQueue,
         jobProcessor,
+        restartCutSessionIds: cutOffSessionIds,
         reactiveDb,
         liveQueries,
         skillsManager,

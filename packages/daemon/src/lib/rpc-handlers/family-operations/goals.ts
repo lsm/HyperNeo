@@ -110,7 +110,7 @@ export function registerSessionGoalOperations(
     'session.updated',
     async ({ sessionId, processingState }) => {
       if (processingState?.status === 'idle')
-        await endGoalRound(sessionId, { rounds, releaseSession });
+        await endGoalRound(sessionId, { rounds, releaseSession }).catch(() => {});
     },
     { subscriberName: 'goal-round-end' }
   );
@@ -119,6 +119,7 @@ export function registerSessionGoalOperations(
       rounds,
       releaseSession,
       isProcessing: (sessionId) =>
+        !!context.deps.restartCutSessionIds?.includes(sessionId) ||
         !['idle', 'interrupted'].includes(
           context.deps.sessionManager.getCachedSession(sessionId)?.getProcessingState().status ??
             'idle'

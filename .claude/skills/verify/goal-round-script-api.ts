@@ -1,3 +1,4 @@
+import { existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const ROUND = 'You are one round of a long-running goal.';
@@ -29,6 +30,11 @@ createServer(async (req, res) => {
   if (req.url?.startsWith('/v1/models')) return res.end(JSON.stringify({ data: [], has_more: false }));
   if (req.url?.startsWith('/v1/messages/count_tokens')) return res.end(JSON.stringify({ input_tokens: 100 }));
   const body = JSON.parse(Buffer.concat(chunks).toString() || '{}') as Body;
+  const stall = `${process.env.HOME}/goal-round-stalled`;
+  if (JSON.stringify(body.messages ?? []).includes('Goal: Restarted goal') && !existsSync(stall)) {
+    writeFileSync(stall, new Date().toISOString());
+    return;
+  }
   const block = nextBlock(body);
   console.log(`${new Date().toISOString()} ${req.url} -> ${block.type} ${'input' in block ? JSON.stringify(block.input).slice(0, 80) : ''}`);
   const message = {
