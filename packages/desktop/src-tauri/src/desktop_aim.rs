@@ -69,6 +69,68 @@ pub(super) fn target(arguments: &Value) -> Option<(u64, f64, f64)> {
     ))
 }
 
+/// The window, when named, and the screenshot pixels a coordinate pointer action lands on.
+pub(super) fn landing(tool: &str, arguments: &Value) -> Option<(Option<u64>, Vec<(f64, f64)>)> {
+    let at = |x: &str, y: &str| Some((arguments[x].as_f64()?, arguments[y].as_f64()?));
+    let pixels = match tool {
+        "drag" => vec![at("from_x", "from_y")?, at("to_x", "to_y")?],
+        "click" | "double_click" | "right_click" if arguments["element_token"].is_null() => {
+            vec![at("x", "y")?]
+        }
+        _ => return None,
+    };
+    Some((arguments["window_id"].as_u64(), pixels))
+}
+
+fn point(frame: Frame, pixel: (f64, f64)) -> (f64, f64) {
+    (frame[0] + pixel.0 * frame[4], frame[1] + pixel.1 * frame[5])
+}
+
+/// Whether the window listing shows no other app's window over any point the action lands on,
+/// which a foreground action would raise the window above. Unknown stacking, bounds or on-screen
+/// state, or a window that moved since the worker's screenshot, counts as covered.
+pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixels: &[(f64, f64)]) -> bool {
+    let Some(windows) = listing["structuredContent"]["windows"].as_array() else {
+        return false;
+    };
+    let Some(target) = windows
+        .iter()
+        .find(|listed| listed["window_id"].as_u64() == Some(window))
+    else {
+        return false;
+    };
+    let moved = ["x", "y", "width", "height"]
+        .iter()
+        .zip(&frame)
+        .any(|(key, then)| {
+            target["bounds"][key]
+                .as_f64()
+                .is_none_or(|now| (now - then).abs() > 0.5)
+        });
+    if moved {
+        return false;
+    }
+    let Some(z) = target["z_index"].as_i64() else {
+        return false;
+    };
+    !windows.iter().any(|other| {
+        let bounds = &other["bounds"];
+        let within = |start: &str, size: &str, at: f64| {
+            bounds[start]
+                .as_f64()
+                .zip(bounds[size].as_f64())
+                .is_none_or(|(start, size)| at >= start && at < start + size)
+        };
+        other["pid"] != target["pid"]
+            && other["is_on_screen"] != false
+            && other["z_index"].as_i64().is_none_or(|above| above > z)
+            && pixels.iter().any(|&pixel| {
+                let (x, y) = point(frame, pixel);
+                within("x", "width", x) && within("y", "height", y)
+            })
+    })
+}
+
 /// The read that lists the window's controls with their frames, and its current bounds.
 pub(super) fn read(arguments: &Value) -> Value {
     json!({
@@ -116,7 +178,7 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
     {
         return None;
     }
-    let point = (frame[0] + pixel.0 * frame[4], frame[1] + pixel.1 * frame[5]);
+    let point = point(frame, pixel);
     let elements = read["structuredContent"]["elements"].as_array()?;
     let web = elements
         .iter()
@@ -335,6 +397,64 @@ mod tests {
         assert_eq!(choose(&read, SCREEN, (115.0, 25.0)), Some(press("s1:1")));
         assert_eq!(choose(&read, SCREEN, (155.0, 25.0)), Some(Aim::Raises));
         assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(press("s1:3")));
+    }
+
+    #[test]
+    fn a_click_under_another_apps_window_is_covered() {
+        let listing = |cover_x: f64, cover_z: Value| {
+            json!({"structuredContent": {"windows": [
+                {"window_id": 9, "pid": 1, "z_index": cover_z, "is_on_screen": true,
+                 "bounds": {"x": cover_x, "y": 0, "width": 300, "height": 200}},
+                {"window_id": 7, "pid": 42, "z_index": 9, "is_on_screen": true,
+                 "bounds": {"x": 0, "y": 0, "width": 1000, "height": 1000}}]}})
+        };
+        let at = [(471.0, 59.0)];
+        assert!(!uncovered(&listing(400.0, json!(12)), 7, SCREEN, &at));
+        assert!(!uncovered(&listing(400.0, Value::Null), 7, SCREEN, &at));
+        assert!(uncovered(&listing(400.0, json!(3)), 7, SCREEN, &at));
+        assert!(uncovered(&listing(500.0, json!(12)), 7, SCREEN, &at));
+        assert!(!uncovered(&listing(500.0, json!(12)), 8, SCREEN, &at));
+        assert!(!uncovered(&json!({}), 7, SCREEN, &at));
+        let mut moved = listing(500.0, json!(12));
+        moved["structuredContent"]["windows"][1]["bounds"]["x"] = json!(40);
+        assert!(!uncovered(&moved, 7, SCREEN, &at));
+        let drag = json!({"window_id": 7, "from_x": 100, "from_y": 500, "to_x": 471, "to_y": 59});
+        let (Some(window), pixels) = landing("drag", &drag).unwrap() else {
+            panic!("a drag names its window");
+        };
+        assert!(!uncovered(
+            &listing(400.0, json!(12)),
+            window,
+            SCREEN,
+            &pixels
+        ));
+        assert!(uncovered(
+            &listing(500.0, json!(12)),
+            window,
+            SCREEN,
+            &pixels
+        ));
+        assert_eq!(landing("scroll", &drag), None);
+        assert_eq!(
+            landing("click", &json!({"x": 471, "y": 59})),
+            Some((None, vec![(471.0, 59.0)]))
+        );
+        assert_eq!(
+            landing(
+                "click",
+                &json!({"x": 471, "y": 59, "element_token": "s1:1"})
+            ),
+            None
+        );
+        let mut partial = listing(500.0, json!(12));
+        partial["structuredContent"]["windows"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("is_on_screen");
+        partial["structuredContent"]["windows"][0]["bounds"] = json!({});
+        assert!(!uncovered(&partial, 7, SCREEN, &at));
+        partial["structuredContent"]["windows"][0]["is_on_screen"] = json!(false);
+        assert!(uncovered(&partial, 7, SCREEN, &at));
     }
 
     #[test]
