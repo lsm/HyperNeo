@@ -32,7 +32,9 @@ export function neoTodoWaitReason(
   questions: readonly NeoQuestion[],
   trackerHold: string | null = null
 ): string | null {
-  if (todo.blockedBy === 'held') return 'todo_held: the human is holding this todo.';
+  if (todo.blockedBy === 'held') return 'todo_held: the human set this todo aside.';
+  if (todo.blockedBy === 'waiting')
+    return `todo_waiting: it waits until ${todo.blockedReason ?? 'its wait ends'}.`;
   if (neoTodoPrerequisitesOpen(todo, family)) return NEO_TODO_NOT_READY;
   return questions.some((question) => question.state === 'open' && question.todos.includes(todo.id))
     ? NEO_TODO_QUESTION_OPEN

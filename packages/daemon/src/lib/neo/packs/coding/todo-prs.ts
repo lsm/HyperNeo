@@ -605,7 +605,7 @@ export function createCodingTodoPolicy(
   };
 }
 
-function codingHoldUrls(condition: NeoTodoCheck): string[] | null {
+function codingWaitUrls(condition: NeoTodoCheck): string[] | null {
   const { urls } = condition.params;
   return condition.kind === 'pr_merged' &&
     Object.keys(condition.params).length === 1 &&
@@ -676,10 +676,10 @@ export function createCodingTodoPack(
         facts.prs.some((pr) => pr.designChanged === true || pr.designChanged === null)
       );
     },
-    hold: {
-      accepts: (condition) => codingHoldUrls(condition) !== null,
+    wait: {
+      accepts: (condition) => codingWaitUrls(condition) !== null,
       read: async (condition) => {
-        const urls = codingHoldUrls(condition);
+        const urls = codingWaitUrls(condition);
         if (!urls) return null;
         const rows = await readPrs(urls);
         const named = urls.map((url) => {

@@ -178,7 +178,7 @@ describe('bind an already running worker without dispatch', () => {
     }
   });
 
-  test('a passive hold through the base operation opens no decision card', async () => {
+  test('a wait through the base operation opens no decision card', async () => {
     const { db, store, invoke } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
@@ -195,14 +195,14 @@ describe('bind an already running worker without dispatch', () => {
       });
       const todo = opened.todos[0];
       expect(
-        await invoke('neo.todo.hold', {
+        await invoke('neo.todo.wait', {
           todoId: todo.id,
           reason: 'Wait.',
           reviewAt: Date.now() + 3_600_000,
         })
       ).toMatchObject({
         ok: true,
-        todo: { state: 'blocked', blockedBy: 'held' },
+        todo: { state: 'blocked', blockedBy: 'waiting' },
       });
       expect(store.todoCards(store.getTodo(todo.id)!)).toEqual([]);
     } finally {
@@ -229,6 +229,10 @@ describe('bind an already running worker without dispatch', () => {
       await expect(
         invoke('neo.todo.edit', { todoId: todo.id, hold: 'The human said wait.' })
       ).rejects.toThrow('hold is its own operation: use neo.todo.hold {todoId, reason}');
+      await expect(
+        invoke('neo.todo.edit', { todoId: todo.id, wait: 'Until the PR merges.' })
+      ).rejects.toThrow('wait is its own operation: use neo.todo.wait');
+      expect(store.getTodo(todo.id)?.blockedBy).not.toBe('waiting');
       expect(store.getTodo(todo.id)?.blockedBy).not.toBe('held');
       const held = await invoke('neo.todo.hold', {
         todoId: todo.id,

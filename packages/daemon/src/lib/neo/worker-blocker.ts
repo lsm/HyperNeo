@@ -51,6 +51,7 @@ export const recordWorkerBlocker = (superpipe({})('neo.worker-final-blocker') as
         todo.updatedAt === expected.updatedAt &&
         ['doing', 'blocked'].includes(todo.state) &&
         todo.blockedBy !== 'held' &&
+        todo.blockedBy !== 'waiting' &&
         current?.adapter === ref.adapter &&
         current.id === ref.id &&
         current.daemon === ref.daemon &&

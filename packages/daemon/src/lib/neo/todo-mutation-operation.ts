@@ -25,10 +25,9 @@ import { neoPackPlanIds } from './todo-follow-up.ts';
 import { readNeoTodoCompletion } from './todo-completion.ts';
 import {
   NeoTodoDoneInput,
-  neoTodoHolder,
   TodoResult,
   type NeoTodoControls,
-  type WriteNeoTodoHold,
+  type WriteNeoTodoPause,
 } from './todo-operations.ts';
 
 type Input = Parameters<InstanceType<typeof neoTodoMutationReads.Repository>['plan']>[0];
@@ -65,13 +64,7 @@ async function presentMutation(deps: Dependencies, result: Result): Promise<Resu
 
 function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFactory>) {
   return (pipeline as PipelineAPI)
-    .input(['raw', 'caller'])
-    .pipe(
-      (raw: Input, caller: OperationCaller): Input =>
-        raw.kind === 'edit' && raw.hold ? { ...raw, heldBy: neoTodoHolder(caller) } : raw,
-      ['raw', 'caller'],
-      'request'
-    )
+    .input(['request', 'caller'])
     .pipe(
       async (request: Input) => {
         if (request.kind !== 'edit' || !request.target) return { value: request };
@@ -150,7 +143,8 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
     .pipe(
       async (plan: Plan, input: Input) => {
         const shouldStop =
-          input.kind !== 'edit' || (input.hold != null && plan.todo.startedAt !== null);
+          input.kind !== 'edit' ||
+          ((input.hold ?? input.wait) != null && plan.todo.startedAt !== null);
         const failure = shouldStop ? await deps.stop(plan.todo) : null;
         return failure
           ? {
@@ -175,7 +169,9 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
           input,
           checked: { check: plan.todo.check, result: completion },
           holdStartedAt:
-            input.kind === 'edit' && input.hold != null ? plan.todo.startedAt : undefined,
+            input.kind === 'edit' && (input.hold ?? input.wait) != null
+              ? plan.todo.startedAt
+              : undefined,
           now: Date.now(),
           registered,
         }),
@@ -221,13 +217,13 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
 }
 
 export function wireNeoTodoMutations(
-  createDefinitions: (writeHold: WriteNeoTodoHold) => readonly OperationDefinition[],
+  createDefinitions: (writePause: WriteNeoTodoPause) => readonly OperationDefinition[],
   deps: Dependencies
 ): OperationDefinition[] {
   const mutate = buildTodoMutation(deps, superpipe({})('neo.todo.mutate-through-writer'));
   const done = buildTodoMutation(deps, superpipe({})('neo.todo.done'));
-  const definitions = createDefinitions(({ todoId, reason, until, reviewAt }, caller) =>
-    mutate({ todoId, hold: reason, until, reviewAt, kind: 'edit' }, caller)
+  const definitions = createDefinitions((request, caller) =>
+    mutate({ ...request, kind: 'edit' }, caller)
   );
   const operations = definitions.map<OperationDefinition>((entry) => {
     const kind = kinds.get(entry.name);

@@ -55,7 +55,7 @@ describe('root Neo system prompt', () => {
       'resolving it is yours, not the human’s',
       'Run a step the human already authorized',
       'Ask with neo.question.ask only when the step needs new authority from the human or you cannot tell',
-      'If the human says a step must wait, use neo.todo.hold',
+      'If the human says a step must wait for something, use neo.todo.wait; if they want to decide later, use neo.todo.hold with decision true',
       'For an overdue check, ask whoever it waits on, mark it done or remove it; if the wait is still right, do nothing',
     ])
       expect(NEO_ROOT_TURN_END).toContain(line);

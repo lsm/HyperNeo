@@ -49,14 +49,14 @@ export type NeoTodoPolicyScope = {
   start?: true;
 };
 
-export type NeoTodoHoldResult =
+export type NeoTodoWaitResult =
   | { url: string; merged: true }
   | { url: string; merged: false; reason: string };
 
 export interface NeoTodoPack {
-  hold?: {
+  wait?: {
     accepts(condition: NeoTodoCheck): boolean;
-    read(condition: NeoTodoCheck): Promise<NeoTodoHoldResult | null>;
+    read(condition: NeoTodoCheck): Promise<NeoTodoWaitResult | null>;
   };
   schema(db: Database): void;
   writerAdd?: true;

@@ -841,7 +841,7 @@ export function createNeoOperations(
       (change) => service.preferenceChanged(change)
     ),
     ...wireNeoTodoMutations(
-      (writeHold) =>
+      (writePause) =>
         createNeoTodoOperations(
           service.todos,
           service.todoSessions,
@@ -850,7 +850,7 @@ export function createNeoOperations(
           createArtifactRefReader(() => service.db.getDatabase()),
           (todos) => service.todoWorkers(todos),
           inputReads,
-          writeHold
+          writePause
         ),
       {
         gateway: mutationGateway,

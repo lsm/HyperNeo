@@ -1,12 +1,12 @@
-# Work that waits: held todos, reserved workers, and what the phone counts
+# Work that waits: todo waits, reserved workers, and what the phone counts
 
 Status: proposal. Design only; no code in this PR.
 
 Three gaps leave approved work sitting without anyone looking at it:
 
-1. A hold records only a sentence. Nothing checks whether the thing it waits for
-   has happened, and `nextStepOwner` gives a held todo to nobody
-   (`attention/owner.ts`), so Neo is never reminded of it.
+1. A wait recorded as a hold has only a sentence. Nothing checks whether the
+   thing it waits for has happened, and `nextStepOwner` gives a held todo to
+   nobody (`attention/owner.ts`), so Neo is never reminded of it.
 2. A todo sent to a named worker queues while another doing todo holds that
    worker, even when that todo only waits for its PR and the worker is idle.
    Neo is told the worker is working, so it leaves the wait alone.
@@ -20,34 +20,38 @@ Each fix reuses what exists: the coding PR reader and ledger, the todo
 mutation writer, the owner function, the runner's worker-wait wake, the
 `todo.neo_step` wake and the human queue. No worker is shared between todos.
 
-## 1. A hold can say what it waits for
+## 1. A wait says what it waits for
 
-`neo.todo.hold` gains two optional fields:
+"On hold" means only that the human set a todo aside: no condition, no timer,
+and Neo is never reminded of it. An agent that waits uses its own operation,
+`neo.todo.wait`, which sets `blockedBy: 'waiting'`. `neo.todo.hold` from an
+agent is refused (`hold_is_human`) unless it opens a decision card.
 
 ```ts
 { todoId, reason, until?: { pack: 'coding'; kind: 'pr_merged'; params: { urls } }, reviewAt?: number }
 ```
 
-- **`until`** is the release condition. The first slice supports one kind:
+- **`until`** is the end condition. The pack decides which conditions it
+  accepts (`NeoTodoPack.wait.accepts`); the coding pack accepts
   `coding.pr_merged` with a non-empty list of valid PR URLs. Anything else,
-  including an empty list, is refused (`unsupported_until`). Another kind is
-  added only with its own read-only reader.
-- **`reviewAt`** is when Neo looks at the hold again if it is still held. The
-  default is 24 hours after the hold without `until`, and 7 days with it. A
-  time in the past or more than 30 days away is refused.
-- The `decision: true` path (a card for the human) refuses both fields. A todo
-  already covered by a card keeps its card first, as today.
+  including an empty list, is refused (`unsupported_until`).
+- **`reviewAt`** is when the wait is looked at again. With `until` the default
+  is 7 days after the wait starts. A time in the past or more than 30 days
+  away is refused.
+- A wait needs at least one of the two (`wait_needs_end`). A todo the human
+  holds refuses a wait (`todo_held`); `reason: null` stops waiting.
 
-Both are stored in one new nullable column, `neo_todos.hold_json`:
-`{ heldAt, until, reviewAt, failed }`, where `failed` is `{ at, url, reason }`.
-Holding again or releasing replaces it. Review times are always finite.
+The wait is stored in its own nullable column, `neo_todos.wait_json`:
+`{ since, until, reviewAt, failed }`, where `failed` is `{ at, url, reason }`.
+Waiting again or stopping replaces it. A human hold keeps only `{ heldAt }` in
+`hold_json`.
 
 **Reading the condition.** The timed refresh sweep already runs the todo's own
 `check` on every open todo (`todo-runner.ts`, `refresh`). Right after it, for a
-todo still held with `until`, the coding pack reads exactly those URLs through
-the same PR reader its checks use (`readPrs`). It does not read the todo's turns
+todo still waiting with `until`, the pack reads exactly those URLs through the
+same PR reader its checks use (`readPrs`). It does not read the todo's turns
 and does not accept replacement PRs; the todo's own completion check keeps its
-current behaviour, including finishing a held todo.
+current behaviour, including finishing a waiting todo.
 
 Results are matched to the named URLs by the coding PR identity
 (`codingPrKey`). The first matching row wins:
@@ -56,45 +60,45 @@ Results are matched to the named URLs by the coding PR identity
 |---|---|
 | the read failed, or any named PR has no result | no change; next sweep reads again |
 | any named PR closed without merging | failed |
-| every named PR merged | release |
+| every named PR merged | end |
 | otherwise (some still open) | no change |
+
+A time-only wait ends once `reviewAt` has passed.
 
 **Writing the result.** The result is applied through the existing todo
 mutation writer, which re-plans against the latest row. The write also checks
-that the row is still held with the same `heldAt`. A re-hold, a manual release,
+that the row still waits with the same `since`. A new wait, a manual stop,
 completion or a closed ask in between makes the write a no-op.
 
-- **Release** applies exactly today's `reason: null` patch. An unstarted todo
-  returns to `todo` and the normal start gates. A started todo becomes
-  `blocked` by `worker` with its binding intact. After the write, Neo gets one
-  digest line through `neo.attention.tell` (`todo.hold_released`, one-shot,
-  identity `todo:<id>:<heldAt>`) naming the PR that merged and, for a started
-  todo, that its worker needs continuing. A restart between the write and the
-  digest can lose that line; the todo's state still shows the release.
-- **Failed** keeps the hold and writes `failed` once, with the closed PR's URL.
+- **End** applies the same patch as `reason: null`. An unstarted todo returns
+  to `todo` and the normal start gates. A started todo becomes `blocked` by
+  `worker` with its binding intact. After the write, Neo gets one digest line
+  through `neo.attention.tell` (`todo.wait_ended`, one-shot) naming the PR that
+  merged, or the review time, and for a started todo that its worker needs
+  continuing. A restart between the write and the digest can lose that line;
+  the todo's state still shows the end.
+- **Failed** keeps the wait and writes `failed` once, with the closed PR's URL.
 
-**Who looks at a hold.** In `nextStepOwner`, the held row becomes:
+**Who looks at a wait.** In `nextStepOwner`:
 
-| Held todo | Owner |
+| Todo | Owner |
 |---|---|
 | covered by a card | human (unchanged, first) |
-| `failed` set | neo, reason `hold_failed`, since `failed.at` |
-| `now >= reviewAt` | neo, reason `hold_review`, since `reviewAt` |
-| otherwise | nobody |
+| held by the human | nobody |
+| waiting, `failed` set | neo, reason `wait_failed`, since `failed.at` |
+| waiting with `until`, `now >= reviewAt` | neo, reason `wait_review`, since `reviewAt` |
+| waiting, time only, `now >= reviewAt` | daemon (the next refresh ends it) |
+| waiting, otherwise | nobody |
 
-`since` is a stored time. The two hold events render only stored hold facts
-(the todo id, the hold reason, and for `hold_failed` the PR URL and reason),
-not the todo's title, so their text and attention identity (todo, `heldAt`,
-reason, rung) stay the same across sweeps and edits. While
-the hold stays in place, reminders repeat on the existing ladder.
-The sweep raises `todo.neo_step` only for approved or started todos, as today;
-a held unapproved todo stays in the approval flow. Neo answers by acting on the
-todo, releasing it, or holding it again with a new `reviewAt`.
+The two wait events render only stored wait facts (the todo id, the wait
+reason, and for `wait_failed` the PR URL and reason), not the todo's title, so
+their text and attention identity (todo, `since`, reason, rung) stay the same
+across sweeps and edits. While the wait stays in place, reminders repeat on the
+existing ladder. The sweep raises `todo.neo_step` only for approved or started
+todos, as today. Neo answers by acting on the todo, stopping the wait, or
+waiting again with a new `reviewAt`.
 
-Holds made before this change get `hold_json` once, in the migration:
-`heldAt` is the row's `updatedAt` and `reviewAt` is the migration time plus
-24 h. A later title or priority edit does not move it. Each existing hold
-reaches Neo within a day of the release; that is the intended clean-up.
+Rows held before this change read as human holds; they are re-set by hand.
 
 Dependencies (`after`) are unchanged.
 
@@ -160,7 +164,7 @@ waitingOn?: 'neo' | 'earlier_step' | 'daemon' | 'pack' | 'condition';
 | owner daemon | waiting | daemon |
 | owner nobody, held by the human | held | — |
 | owner nobody, waiting on a condition | waiting | condition, with `reason` |
-| owner neo (including `hold_review`, `hold_failed`) | waiting | neo |
+| owner neo (including `wait_review`, `wait_failed`) | waiting | neo |
 | owner human | you | — |
 
 `neoStepFacts` keeps the last observed `queued` apart from `running` for this;
@@ -179,17 +183,17 @@ the work aside; anything that waits for a condition is under Waiting.
 
 ## Slices
 
-1. **Daemon: holds.** `hold_json` and its migration, `until` and `reviewAt`
-   validation, the read and fenced write in the refresh sweep, the digest, the
-   held owner rows. Tests through the real hold operation and refresh: an
-   unstarted and a started todo released on merge, and the next sweep after a
-   started release; a merged-plus-missing pair and a closed-plus-missing pair
-   change nothing; a closed PR gives `hold_failed` with its URL; a failed read changes nothing; an
-   unrelated merged PR of the same todo does not release; the todo's own check
-   finishing while held; a re-hold during a pending read; empty or unknown
-   `until` refused; a decision card refuses the fields; a migrated hold reaches
-   Neo after 24 h and a title edit does not move it; repeated sweeps send one
-   digest and one wake per rung, also after a title edit between sweeps.
+1. **Daemon: waits.** `neo.todo.wait`, `wait_json` and its migration, `until`
+   and `reviewAt` validation, the read and fenced write in the refresh sweep,
+   the digest, the waiting owner rows. Tests through the real operations and
+   refresh: an unstarted and a started todo released on merge, and the next
+   sweep after a started end; a merged-plus-missing pair and a closed-plus-missing
+   pair change nothing; a closed PR gives `wait_failed` with its URL; a failed
+   read changes nothing; an unrelated merged PR of the same todo does not end
+   it; the todo's own check finishing while waiting; a new wait during a pending
+   read; empty or unknown `until` refused; a time-only wait ends at its review
+   time; a human hold never wakes Neo; repeated sweeps send one digest and one
+   wake per rung, also after a title edit between sweeps.
 2. **Daemon: queue steps and the reserved-worker reason.** `step` /
    `waitingOn`, `NeoTodoPack.openPr`, and the reason text in `recordWaits`.
    Tests: each row of the step table; a send-target todo behind an idle holder
