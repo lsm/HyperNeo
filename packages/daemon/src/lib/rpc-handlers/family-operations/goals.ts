@@ -10,6 +10,7 @@ import {
   runGoalStepSubmit,
   settleDeadGoalStepSubmit,
 } from '../../goals/goal-round-actions.ts';
+import { NeoGoalAskLink } from '../../neo/goal-ask-link.ts';
 import { neoGoalSinks, runNeoGoalNeedsHuman, syncGoalCards } from '../../neo/goal-sink.ts';
 import { createGoalAnswerOperation } from '../../goals/goal-answer.ts';
 import { invokeOperation } from '../../operations/invoke.ts';
@@ -151,6 +152,8 @@ export function registerSessionGoalOperations(
         !(await roundSessionIdle(sessionId)),
     })
   );
+  const neoSession = (owner: string) =>
+    context.defaultNeoSession?.() ?? (owner.startsWith('neo:') ? owner : undefined);
   const schedules = new SessionGoalSchedules(
     goals,
     asks,
@@ -165,7 +168,7 @@ export function registerSessionGoalOperations(
         ? ' Send Neo the review summary with session.clone.return.'
         : ` Send Neo the review summary with message.send to ${neo}, kind done.`;
     },
-    (owner) => context.defaultNeoSession?.() ?? (owner.startsWith('neo:') ? owner : undefined)
+    neoSession
   );
   context.sessionScheduler.registerSource(schedules);
   context.startupTasks?.push(
@@ -176,6 +179,7 @@ export function registerSessionGoalOperations(
   return createSessionGoalOperations({
     goals,
     schedules,
+    askLink: new NeoGoalAskLink(asks, neoSession),
     statusChanged: (goal) => {
       syncGoalCards(asks, new JobQueueRepository(db), db, goal, Date.now());
       context.neoChanged?.();

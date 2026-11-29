@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { NeoGoalAskLink } from '../../../../src/lib/neo/goal-ask-link.ts';
 import { createSessionGoalOperations } from '../../../../src/lib/goals/session-goal-operations.ts';
 import { SessionGoalSchedules } from '../../../../src/lib/goals/session-goal-schedules.ts';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules.ts';
@@ -39,6 +40,7 @@ describe('goal work wakes', () => {
     const ops = createSessionGoalOperations({
       goals,
       schedules,
+      askLink: new NeoGoalAskLink(new NeoAskTodoRepository(db)),
       sessionExists: (sessionId) => sessionId === 'neo:root',
       parentProblem: async () => null,
       canReturn: () => false,

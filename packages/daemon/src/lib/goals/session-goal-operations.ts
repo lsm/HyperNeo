@@ -315,6 +315,10 @@ function patchOf(input: z.infer<typeof Update>, goal: SessionGoal): SessionGoalP
 export interface SessionGoalDependencies {
   readonly goals: SessionGoalRepository;
   readonly schedules: SessionGoalSchedules;
+  readonly askLink: {
+    goalAskProblem(askId: string, owner: string): string | null;
+    linkAsk(askId: string, goalId: string, owner: string): void;
+  };
   readonly sessionExists: (sessionId: string) => boolean;
   readonly parentProblem: (sessionId: string) => Promise<'child' | 'inactive' | null>;
   readonly canReturn: (sessionId: string) => boolean;
@@ -329,6 +333,7 @@ export interface SessionGoalDependencies {
 export function createSessionGoalOperations({
   goals,
   schedules,
+  askLink,
   sessionExists,
   parentProblem,
   canReturn,
@@ -409,7 +414,7 @@ export function createSessionGoalOperations({
     )
     .pipe(
       (parent: string, input: z.infer<typeof Create>) => {
-        const problem = input.askId ? schedules.goalAskProblem(input.askId, parent) : null;
+        const problem = input.askId ? askLink.goalAskProblem(input.askId, parent) : null;
         return problem ? refuse(problem) : { value: parent };
       },
       ['outcome', 'input'],
@@ -444,7 +449,7 @@ export function createSessionGoalOperations({
             { ...draft, metrics: { ...draft.metrics, ...(metric ? metricFields(metric) : {}) } },
             Date.now(),
             (created) => {
-              if (askId) schedules.linkAsk(askId, created.id, parent);
+              if (askId) askLink.linkAsk(askId, created.id, parent);
               schedules.sync(created, cadence, nudgeEvery, reviewCadence);
               goals.saveWakeSchedule(created.id, {
                 ...goals.wakeSchedule(created.id)!,
@@ -454,7 +459,7 @@ export function createSessionGoalOperations({
           );
         } catch (error) {
           if (ownSession) await releaseSession(owned);
-          const problem = askId ? schedules.goalAskProblem(askId, parent) : null;
+          const problem = askId ? askLink.goalAskProblem(askId, parent) : null;
           if (problem) return refuse(problem).reason;
           throw error;
         }
