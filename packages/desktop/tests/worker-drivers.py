@@ -58,6 +58,8 @@ with channel.makefile('rb') as stream:
                 result = {'isError': True, 'structuredContent': {'code': 'screen_locked', 'effect': 'refused'}}
         arguments = request.get('arguments') or {}
         escalated = arguments.get('fixture_effect') and arguments.get('delivery_mode') != 'foreground'
+        if escalated and isinstance(arguments.get('fixture_away'), str):
+            os.remove(arguments['fixture_away'])
         if escalated:
             result = {'isError': arguments['fixture_effect'] == 'refused', 'content': [{'type': 'text',
                 'text': 'The page did not change. Check the window. Retry with delivery_mode:"foreground" '
@@ -1700,7 +1702,14 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(len(calls) - before, 2, calls)
         self.assertEqual(modes(calls, 2), ['background', 'foreground'], calls)
         self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
-        print('delivery=host_chosen missed_hint=reworded foreground=only_refused_while_away')
+        returned = self.root / 'away'
+        returned.touch()
+        before = len(calls)
+        reply, calls = click(fixture_effect='refused', fixture_away=str(returned))
+        self.assertEqual(len(calls) - before, 1, calls)
+        self.assertIn('stays in the background', json.dumps(reply.get('content')), reply)
+        print('delivery=host_chosen missed_hint=reworded foreground=only_refused_while_away '
+              'returned=stayed_background')
 
     def test_a_click_beside_a_control_presses_it(self):
         pid = finder()

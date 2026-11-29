@@ -29,9 +29,12 @@ python3 packages/desktop/tests/worker-drivers.py \
 ```
 
 Pass prints `delivery=host_chosen missed_hint=reworded
-foreground=only_refused_while_away` and `foreground=serialized`, then `OK`.
-The fixture stands in for idle time with `fixture_away`. The release host reads
-the HID idle time instead.
+foreground=only_refused_while_away returned=stayed_background` and
+`foreground=serialized`, then `OK`. The host checks idle time again just before
+a foreground retry, so a person who came back while the call waited keeps
+background input. The fixture stands in for idle time with `fixture_away`
+(a flag, or a file that the fake driver deletes during the background attempt).
+The release host reads the HID idle time instead.
 
 ## Safari window reads
 
@@ -53,7 +56,9 @@ the toolbar, 1Password and the address field.
 
 A coordinate `click` that lands within 24 points of a button, link, radio
 button, checkbox or popup button, but not on one, presses that control by
-element token. The host remembers each window's screenshot frame from the
+element token. A click inside a text field, slider or control, and a click
+beside a browser's own toolbar or tabs (outside the page's web area), keep their
+coordinates. The host remembers each window's screenshot frame from the
 worker's reads, reads the window's controls in its own driver session
 (`hyperneo-aim`, so the worker's tokens stay valid), and sends the click with
 that session's token. A click on a control, a click far from one and a click

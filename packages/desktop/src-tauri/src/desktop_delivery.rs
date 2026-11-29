@@ -35,6 +35,9 @@ pub(super) fn person_away(_: &Value) -> bool {
 #[cfg(test)]
 pub(super) fn person_away(arguments: &Value) -> bool {
     arguments["fixture_away"] == true
+        || arguments["fixture_away"]
+            .as_str()
+            .is_some_and(|away| std::path::Path::new(away).exists())
 }
 
 fn escalates(structured: &Value) -> bool {

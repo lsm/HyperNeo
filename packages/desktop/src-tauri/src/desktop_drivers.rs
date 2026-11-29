@@ -1114,7 +1114,8 @@ impl Drivers {
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (foreground, &call, arguments.as_mut())
                     {
-                        if delivery::wants_foreground(body) {
+                        // The person may have come back while this call waited.
+                        if delivery::wants_foreground(body) && delivery::person_away(arguments) {
                             arguments["delivery_mode"] = json!("foreground");
                             call = timeout_at(
                                 deadline.min(Instant::now() + limit),

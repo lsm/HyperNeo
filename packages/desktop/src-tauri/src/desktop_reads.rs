@@ -29,8 +29,10 @@ fn row(line: &str) -> &str {
 fn chrome(line: &str, parent: Option<&str>) -> bool {
     let row = row(line);
     row.starts_with("AXOpaqueProviderGroup (Tab bar")
-        || row.starts_with("AXMenuBar ")
-        || row == "AXMenuBar"
+        || ((row.starts_with("AXMenuBar ") || row == "AXMenuBar")
+            && parent.is_none_or(|parent| {
+                parent.starts_with("AXWindow") || parent.starts_with("AXApplication")
+            }))
         || (parent.is_some_and(|parent| parent.starts_with("AXWindow"))
             && row.starts_with("AXButton ["))
         || (parent == Some("AXToolbar") && row.contains(" [id=") && !row.contains(ADDRESS_FIELD))
@@ -96,6 +98,8 @@ element_token for row [N] = s00000004:N
       - [1] AXWebArea (Repository access)
         - [2] AXRadioButton \"Only select repositories\" [actions=[press]]
         - [3] AXPopUpButton \"Select repositories\" [actions=[press]]
+        - [13] AXMenuBar (Editor menu)
+          - [14] AXMenuItem \"File\" [actions=[press]]
   - [4] AXToolbar
     - [5] AXButton (Go back) [id=BackButton help=\"Show the previous page\" actions=[press]]
     - [6] AXButton (1Password) [help=\"1Password\" custom_actions=[\"Remove from toolbar\"]]
@@ -123,6 +127,8 @@ Invalidated snapshots s00000003: their element_tokens are stale.
             "[1] AXWebArea",
             "[2] AXRadioButton",
             "[3] AXPopUpButton",
+            "[13] AXMenuBar (Editor menu)",
+            "[14] AXMenuItem",
             "[4] AXToolbar",
             "[6] AXButton (1Password)",
             "[7] AXTextField",
@@ -136,7 +142,8 @@ Invalidated snapshots s00000003: their element_tokens are stale.
             "Tab bar",
             "Other tab",
             "[10] AXButton",
-            "AXMenuBar",
+            "[11] AXMenuBar",
+            "AXMenuBarItem",
         ] {
             assert!(!text.contains(gone), "{gone} kept:\n{text}");
         }

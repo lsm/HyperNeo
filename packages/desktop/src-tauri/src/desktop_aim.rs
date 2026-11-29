@@ -14,6 +14,14 @@ const CLICKABLE: [&str; 8] = [
     "AXDisclosureTriangle",
     "AXMenuItem",
 ];
+/// Fields a click inside is meant for, even beside a button.
+const INPUTS: [&str; 5] = [
+    "AXTextField",
+    "AXTextArea",
+    "AXComboBox",
+    "AXSearchField",
+    "AXSlider",
+];
 
 /// Screen origin and points per screenshot pixel of the worker's last read of a window.
 pub(super) type Frame = [f64; 4];
@@ -72,24 +80,47 @@ fn distance(point: (f64, f64), frame: &Value) -> Option<f64> {
     Some(dx.hypot(dy))
 }
 
-/// The token of the control a click just missed, or none when it hit one or was not close.
+fn center(frame: &Value) -> Option<(f64, f64)> {
+    Some((
+        frame["x"].as_f64()? + frame["w"].as_f64()? / 2.0,
+        frame["y"].as_f64()? + frame["h"].as_f64()? / 2.0,
+    ))
+}
+
+/// The token of the control a click just missed, or none when it hit a control or field
+/// or was not close. In a web window only page controls count, not the browser's chrome.
 pub(super) fn nearest(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<String> {
     let point = (frame[0] + pixel.0 * frame[2], frame[1] + pixel.1 * frame[3]);
+    let elements = read["structuredContent"]["elements"].as_array()?;
+    let role = |element: &Value| element["role"].as_str().unwrap_or_default().to_owned();
+    let pages: Vec<&Value> = elements
+        .iter()
+        .filter(|element| role(element) == "AXWebArea")
+        .map(|element| &element["frame"])
+        .collect();
+    let on_page = |frame: &Value| {
+        pages.is_empty()
+            || center(frame)
+                .is_some_and(|center| pages.iter().any(|page| distance(center, page) == Some(0.0)))
+    };
     let mut best: Option<(f64, &str)> = None;
-    for element in read["structuredContent"]["elements"].as_array()? {
-        if !CLICKABLE.contains(&element["role"].as_str().unwrap_or_default()) {
-            continue;
-        }
-        let (Some(away), Some(token)) = (
-            distance(point, &element["frame"]),
-            element["element_token"].as_str(),
-        ) else {
+    for element in elements {
+        let role = role(element);
+        let Some(away) = distance(point, &element["frame"]) else {
             continue;
         };
-        if away == 0.0 {
+        let clickable = CLICKABLE.contains(&role.as_str());
+        if away == 0.0 && (clickable || INPUTS.contains(&role.as_str())) {
             return None;
         }
-        if away <= REACH && best.is_none_or(|(closest, _)| away < closest) {
+        let Some(token) = element["element_token"].as_str() else {
+            continue;
+        };
+        if clickable
+            && away <= REACH
+            && on_page(&element["frame"])
+            && best.is_none_or(|(closest, _)| away < closest)
+        {
             best = Some((away, token));
         }
     }
@@ -143,6 +174,24 @@ mod tests {
         assert_eq!(
             aimed(&click, "s1:4"),
             json!({"pid": 42, "window_id": 7, "element_token": "s1:4", "session": SESSION})
+        );
+    }
+
+    #[test]
+    fn a_click_in_a_field_or_beside_browser_chrome_is_left_alone() {
+        let read = read_with(json!([
+            element("AXTextField", "s1:1", 300.0, 10.0, 400.0, 30.0),
+            element("AXButton", "s1:2", 720.0, 10.0, 30.0, 30.0),
+            element("AXWebArea", "s1:3", 0.0, 100.0, 1000.0, 800.0),
+            element("AXTextField", "s1:4", 100.0, 200.0, 300.0, 30.0),
+            element("AXButton", "s1:5", 410.0, 200.0, 80.0, 30.0),
+        ]));
+        let frame = [0.0, 0.0, 1.0, 1.0];
+        assert_eq!(nearest(&read, frame, (395.0, 215.0)), None);
+        assert_eq!(nearest(&read, frame, (705.0, 25.0)), None);
+        assert_eq!(
+            nearest(&read, frame, (450.0, 240.0)).as_deref(),
+            Some("s1:5")
         );
     }
 
