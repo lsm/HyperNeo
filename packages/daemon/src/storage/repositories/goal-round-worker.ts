@@ -1,10 +1,12 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import {
+  GOAL_NEEDS_HUMAN,
   GOAL_PLACE,
   GOAL_ROUND_START,
   GOAL_STEP_SUBMIT,
   admitRoundAction,
   placeOf,
+  roundEndQuestion,
   type GoalPlace,
   type GoalRoundAction,
   type GoalRoundActFacts,
@@ -75,6 +77,18 @@ export function insertGoalQuestion(
     question.text,
     question.askedAt
   );
+  new JobQueueRepository(db).enqueue({
+    queue: GOAL_NEEDS_HUMAN,
+    payload: { questionId: question.id },
+    maxRetries: 5,
+  });
+}
+
+export interface GoalRoundStartFacts {
+  round: GoalRound;
+  planner: { provider: string; model: string; effort: string };
+  ownerSessionId: string | null;
+  title: string;
 }
 
 export interface GoalRoundActWrite {
@@ -183,6 +197,56 @@ export class GoalRoundRows {
     return { place, roundId };
   }
 
+  startFacts(roundId: string): GoalRoundStartFacts | null {
+    const round = this.get(roundId);
+    const goal = round
+      ? (this.db
+          .prepare(
+            'SELECT planner, owner_session_id AS ownerSessionId, title FROM neo_goals WHERE id = ?'
+          )
+          .get(round.goalId) as {
+          planner: string | null;
+          ownerSessionId: string | null;
+          title: string;
+        } | null)
+      : null;
+    if (!round || round.endedAt !== null || !goal?.planner) return null;
+    return {
+      round,
+      planner: JSON.parse(goal.planner),
+      ownerSessionId: goal.ownerSessionId,
+      title: goal.title,
+    };
+  }
+
+  link(roundId: string, sessionId: string): void {
+    this.db
+      .prepare('UPDATE goal_rounds SET session_id = ? WHERE id = ? AND ended_at IS NULL')
+      .run(sessionId, roundId);
+  }
+
+  openBySession(sessionId: string): string | null {
+    const row = this.db
+      .prepare('SELECT id FROM goal_rounds WHERE session_id = ? AND ended_at IS NULL')
+      .get(sessionId) as { id: string } | null;
+    return row?.id ?? null;
+  }
+
+  end(roundId: string, questionId: string, failure: string | null, now: number): boolean {
+    const round = this.get(roundId);
+    if (!round || round.endedAt !== null) return false;
+    this.db
+      .prepare(
+        "UPDATE goal_rounds SET ended_at = ?, outcome = COALESCE(outcome, 'none') WHERE id = ?"
+      )
+      .run(now, roundId);
+    const text = roundEndQuestion(round.number, round.outcome, failure);
+    if (text)
+      insertGoalQuestion(this.db, { id: questionId, goalId: round.goalId, text, askedAt: now });
+    queueGoalPlace(this.db, round.goalId);
+    return true;
+  }
+
   sink(goalId: string): { id: string; settings: unknown } | null {
     const row = this.db.prepare('SELECT sink FROM neo_goals WHERE id = ?').get(goalId) as {
       sink: string | null;
@@ -218,8 +282,12 @@ export const goalRoundReads = defineRepositoryOp('goal_rounds.read', 'read', Goa
   'eventsAfter',
   'actFacts',
   'sink',
+  'startFacts',
+  'openBySession',
 ]);
 export const goalRoundWrites = defineRepositoryOp('goal_rounds.write', 'write', GoalRoundRows, [
   'act',
   'place',
+  'link',
+  'end',
 ]);

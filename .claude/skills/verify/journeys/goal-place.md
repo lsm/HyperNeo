@@ -16,8 +16,8 @@ calls operations over the owner-only local socket. No provider or model is used.
   revision and queues one `goal.round.start` job.
 - An edit while round 1 is open queues a second place job but no second round.
 - A goal without a planner is placed and opens no round.
-- Until round sessions start on their own, the helper sets round 1's session to
-  a real session. That session resolves to `goal_round`; another resolves to
+- The helper points round 1 at a session it creates itself, so the check does
+  not depend on the round's own session (see `goal-round-start.md`). That session resolves to `goal_round`; another resolves to
   `universal_read` and cannot ask on the round. The round session cannot
   change the goal through `goal.session.update`, but its `goal.round.ask` is
   accepted. Once the round ends, its session falls back to `universal_read`.

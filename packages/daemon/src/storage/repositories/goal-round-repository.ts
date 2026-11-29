@@ -31,6 +31,22 @@ export class GoalRoundRepository {
     return this.gateway.call(goalRoundReads, 'sink', goalId);
   }
 
+  startFacts(roundId: string) {
+    return this.gateway.call(goalRoundReads, 'startFacts', roundId);
+  }
+
+  openBySession(sessionId: string) {
+    return this.gateway.call(goalRoundReads, 'openBySession', sessionId);
+  }
+
+  link(roundId: string, sessionId: string) {
+    return this.gateway.call(goalRoundWrites, 'link', roundId, sessionId);
+  }
+
+  end(...args: Parameters<GoalRoundRows['end']>) {
+    return this.gateway.call(goalRoundWrites, 'end', ...args);
+  }
+
   place(...args: Parameters<GoalRoundRows['place']>) {
     return this.gateway.call(goalRoundWrites, 'place', ...args);
   }

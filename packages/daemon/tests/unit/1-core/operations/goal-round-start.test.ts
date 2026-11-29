@@ -30,7 +30,12 @@ async function setup() {
   const jobs = new JobQueueRepository(db);
   const goal = goals.create(
     'neo:root',
-    { title: 'Ten paying users', summary: 'Three pay.', planner, sink: { id: 'neo.todo', settings: {} } },
+    {
+      title: 'Ten paying users',
+      summary: 'Three pay.',
+      planner,
+      sink: { id: 'neo.todo', settings: {} },
+    },
     1
   );
   const place = async () => {
@@ -68,7 +73,20 @@ async function setup() {
       text: string;
     }[];
   const humanJobs = () => jobs.listJobs({ queue: GOAL_NEEDS_HUMAN }).map((job) => job.payload);
-  return { db, goal, rounds, jobs, place, startJob, roundId, deps, handoffs, round, questions, humanJobs };
+  return {
+    db,
+    goal,
+    rounds,
+    jobs,
+    place,
+    startJob,
+    roundId,
+    deps,
+    handoffs,
+    round,
+    questions,
+    humanJobs,
+  };
 }
 
 describe('goal.round.start job', () => {
@@ -79,7 +97,11 @@ describe('goal.round.start job', () => {
       expect(deps.createSession).toHaveBeenCalledTimes(1);
       expect(deps.createSession.mock.calls[0][0]).toMatchObject({
         sessionId: roundId,
-        config: { provider: 'anthropic', model: 'claude-opus-5-5', thinkingLevel: expect.any(String) },
+        config: {
+          provider: 'anthropic',
+          model: 'claude-opus-5-5',
+          thinkingLevel: expect.any(String),
+        },
       });
       expect(round().sessionId).toBe(roundId);
       expect(openGoalRoundSession(db, roundId)).toBe(true);
@@ -127,7 +149,8 @@ describe('goal.round.start job', () => {
 
 describe('goal round end on idle', () => {
   test('a round that ended without an action goes to the human and its session is released', async () => {
-    const { db, startJob, roundId, rounds, deps, place, round, questions, humanJobs } = await setup();
+    const { db, startJob, roundId, rounds, deps, place, round, questions, humanJobs } =
+      await setup();
     try {
       await runGoalRoundStart(startJob, deps);
       const releaseSession = mock(async () => {});
