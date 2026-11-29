@@ -12,7 +12,6 @@ import type {
   NeoConversationAskPageItem,
   NeoConversationImageRef,
 } from '@hyperneo/shared/types/neo-conversation-ask';
-import type { NeoCardReply } from '@hyperneo/shared/types/neo-publication';
 import type { NeoSessionNoticeGroup } from '@hyperneo/shared/types/neo-snapshot';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArtifactCards } from '../components/artifacts/ArtifactCards.tsx';
@@ -539,7 +538,7 @@ function PublicEntry({
   entry: NeoPublicEntry;
   arrive?: boolean;
   status?: NeoMessageStatus;
-  onOpenWork?: (anchor: string, cardReply?: NeoCardReply) => void;
+  onOpenWork?: (anchor: string) => void;
   onOpenSession?: (link: string, label: string) => void;
   onSeek?: (messageId: string) => void;
   replyLabels?: ReadonlyMap<string, { label: string; askId: string }>;
@@ -1044,7 +1043,7 @@ export function NeoPublicConversation({
   onRetryUndelivered?: NeoRetryUndelivered;
   onRetry?: () => void;
   onLoadEarlier?: () => void;
-  onOpenWork?: (anchor: string, cardReply?: NeoCardReply) => void;
+  onOpenWork?: (anchor: string) => void;
   onOpenSession?: (link: string, label: string) => void;
 }) {
   const labels = new Map([...neoMessageReplyLabels(conversation.entries), ...(replyLabels ?? [])]);

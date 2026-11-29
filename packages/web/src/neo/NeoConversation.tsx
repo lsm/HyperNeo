@@ -1,5 +1,4 @@
 import { ChatErrorMessage, type ChatErrorDetails } from '../components/ChatErrorMessage.tsx';
-import type { NeoCardReply } from '@hyperneo/shared/types/neo-publication';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { SessionStore } from '../lib/session-store.ts';
 import { QuestionPrompt } from '../components/QuestionPrompt.tsx';
@@ -45,7 +44,7 @@ export function NeoConversation({
   questions?: NeoChatQuestionActions;
   cardReplyLines?: ReadonlyMap<string, NeoCardReplyLine | null>;
   onQuote?: (quote: NeoQuote) => void;
-  onOpenWork?: (anchor: string, cardReply?: NeoCardReply) => void;
+  onOpenWork?: (anchor: string) => void;
   onOpenSession?: (link: string, label: string) => void;
   mute?: NeoSessionMute;
   onEditUndelivered?: NeoEditUndelivered;

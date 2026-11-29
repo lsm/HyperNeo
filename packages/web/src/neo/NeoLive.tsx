@@ -8,7 +8,6 @@ import {
   type NeoWorkFocus,
   type NeoWorkSelector,
 } from './neo-work-reference.ts';
-import type { NeoCardReply } from '@hyperneo/shared/types/neo-publication';
 import type { NeoAskEntry, NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import {
   type NeoAskHistoryPage,
@@ -864,7 +863,7 @@ export function NeoLive() {
     neo.publications.refresh();
   }
 
-  const openWork = (anchor: string, cardReply?: NeoCardReply) => {
+  const openWork = (anchor: string) => {
     const element = scroll.current ?? mainScroll.current;
     if (element && !returnToChat.current)
       returnToChat.current = {
@@ -883,11 +882,7 @@ export function NeoLive() {
     setCardOpening(true);
     setChat(null);
     setScenesOpen(true);
-    void resolveNeoWorkReference(
-      cardReply ? `neo-ref-question-${cardReply.questionId}` : anchor,
-      workEntries,
-      loadNeoAskDetails
-    ).then(
+    void resolveNeoWorkReference(anchor, workEntries, loadNeoAskDetails).then(
       (result) => {
         if (referenceRequest.current !== ticket) return;
         setCardOpening(false);

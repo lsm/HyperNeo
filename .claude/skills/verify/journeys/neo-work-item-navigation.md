@@ -14,8 +14,10 @@ though the snapshot omits it. Use persistent headed Playwright at 1280x900 light
 and 390x844 touch dark. Import verifyWorkItemNavigation from
 neo-work-item-navigation-web.mjs and pass {phase,evidence:'<run>/evidence',touch}.
 
-Before the fix, the completed-todo quote does nothing and the two settled-card
-notices show unavailable. Preserve those screenshots and commit the failing
+The settled questions are reached through human messages that quote them; the
+chat no longer shows card-reply notices as links. Before the fix, the
+completed-todo quote does nothing and the two settled-question quotes show
+unavailable. Preserve those screenshots and commit the failing
 reproduction first. After rebuilding, repeat with phase after in fresh evidence.
 Each link must open the named All dialog, page through offset 20 for todo 25,
 and focus/highlight the exact todo, answered question or retired question.

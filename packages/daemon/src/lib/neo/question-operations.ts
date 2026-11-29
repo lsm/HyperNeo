@@ -847,7 +847,9 @@ export function createNeoQuestionOperations(
         if ('reason' in replaced) return replaced;
         const replyTo = reply.context
           ? [...new Set(reply.context.sourceMessageIds)]
-          : (plan.draft.replyTo ?? replaced.value?.replyTo);
+          : plan.draft.replyTo?.length
+            ? plan.draft.replyTo
+            : replaced.value?.replyTo;
         return {
           value: {
             ...plan,
