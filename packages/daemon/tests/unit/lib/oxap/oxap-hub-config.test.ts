@@ -14,6 +14,10 @@ describe('copilotModelRefusal', () => {
     expect(copilotModelRefusal('claude-haiku-4.5', loaded)).toBeUndefined();
   });
 
+  test('does not refuse a model while the catalog has not loaded', () => {
+    expect(copilotModelRefusal('claude-haiku-4.5', loaded, [])).toBeUndefined();
+  });
+
   test('refuses a model the catalog does not list by its exact id', () => {
     expect(copilotModelRefusal('copilot-haiku', loaded, ['claude-haiku-4.5'])).toBe(
       'Copilot has no model "copilot-haiku". Choose one from the model list.'
