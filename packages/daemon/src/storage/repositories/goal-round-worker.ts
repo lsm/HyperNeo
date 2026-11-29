@@ -233,6 +233,17 @@ export class GoalRoundRows {
       .all() as { id: string; sessionId: string }[];
   }
 
+  deliveryPending(sessionId: string): boolean {
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM job_queue WHERE status IN ('pending', 'processing')
+           AND ((queue = 'message_delivery' AND json_extract(payload, '$.sessionId') = ?1)
+             OR (queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ?1))
+         LIMIT 1`
+      )
+      .get(sessionId);
+  }
+
   openBySession(sessionId: string): string | null {
     const row = this.db
       .prepare('SELECT id FROM goal_rounds WHERE session_id = ? AND ended_at IS NULL')
@@ -293,6 +304,7 @@ export const goalRoundReads = defineRepositoryOp('goal_rounds.read', 'read', Goa
   'startFacts',
   'openBySession',
   'openLinked',
+  'deliveryPending',
 ]);
 export const goalRoundWrites = defineRepositoryOp('goal_rounds.write', 'write', GoalRoundRows, [
   'act',

@@ -107,8 +107,9 @@ export function registerSessionGoalOperations(
         }).catch(() => {}),
     }
   );
-  const roundSessionIdle = (sessionId: string) =>
-    sessionIdle(context.deps.db.getSession(sessionId)?.processingState);
+  const roundSessionIdle = async (sessionId: string) =>
+    sessionIdle(context.deps.db.getSession(sessionId)?.processingState) &&
+    !(await rounds.deliveryPending(sessionId));
   context.deps.internalEventBus.subscribe(
     'session.updated',
     async ({ sessionId, processingState }) => {
@@ -126,8 +127,9 @@ export function registerSessionGoalOperations(
     endStrandedGoalRounds({
       rounds,
       releaseSession,
-      isProcessing: (sessionId) =>
-        !!context.deps.restartCutSessionIds?.includes(sessionId) || !roundSessionIdle(sessionId),
+      isProcessing: async (sessionId) =>
+        !!context.deps.restartCutSessionIds?.includes(sessionId) ||
+        !(await roundSessionIdle(sessionId)),
     })
   );
   const schedules = new SessionGoalSchedules(

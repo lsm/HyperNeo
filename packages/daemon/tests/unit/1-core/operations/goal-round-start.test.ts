@@ -304,4 +304,28 @@ describe('goal round end on idle', () => {
     for (const status of ['processing', 'rate_limit_cooldown', 'waiting_for_input', 'interrupted'])
       expect(sessionIdle(JSON.stringify({ status }))).toBe(false);
   });
+
+  test('a session with a queued delivery is not done with its round', async () => {
+    const { db, startJob, roundId, rounds, jobs, deps } = await setup();
+    try {
+      await runGoalRoundStart(startJob, deps);
+      expect(await rounds.deliveryPending(roundId)).toBe(false);
+      const mailbox = jobs.enqueue({
+        queue: 'mailbox',
+        payload: { to: { kind: 'session', sessionId: roundId } },
+      });
+      expect(await rounds.deliveryPending(roundId)).toBe(true);
+      jobs.dequeue('mailbox', 1);
+      expect(await rounds.deliveryPending(roundId)).toBe(true);
+      jobs.complete(mailbox.id, {});
+      const delivery = jobs.enqueue({ queue: 'message_delivery', payload: { sessionId: roundId } });
+      expect(await rounds.deliveryPending(roundId)).toBe(true);
+      jobs.dequeue('message_delivery', 1);
+      expect(await rounds.deliveryPending(roundId)).toBe(true);
+      jobs.complete(delivery.id, {});
+      expect(await rounds.deliveryPending(roundId)).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
 });

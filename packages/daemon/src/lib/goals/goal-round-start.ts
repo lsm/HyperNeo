@@ -83,10 +83,10 @@ export async function endGoalRound(
 export async function endStrandedGoalRounds(deps: {
   readonly rounds: GoalRoundRepository;
   readonly releaseSession: (sessionId: string) => Promise<void>;
-  readonly isProcessing: (sessionId: string) => boolean;
+  readonly isProcessing: (sessionId: string) => boolean | Promise<boolean>;
 }) {
   for (const { sessionId } of await deps.rounds.openLinked())
-    if (!deps.isProcessing(sessionId)) await endGoalRound(sessionId, deps);
+    if (!(await deps.isProcessing(sessionId))) await endGoalRound(sessionId, deps);
 }
 
 export function sessionIdle(processingState: string | undefined): boolean {
@@ -103,10 +103,10 @@ export async function endGoalRoundWhenIdle(
   deps: {
     readonly rounds: GoalRoundRepository;
     readonly releaseSession: (sessionId: string) => Promise<void>;
-    readonly isIdle: (sessionId: string) => boolean;
+    readonly isIdle: (sessionId: string) => boolean | Promise<boolean>;
     readonly settleMs: number;
   }
 ) {
   await new Promise((resolve) => setTimeout(resolve, deps.settleMs));
-  if (deps.isIdle(sessionId)) await endGoalRound(sessionId, deps);
+  if (await deps.isIdle(sessionId)) await endGoalRound(sessionId, deps);
 }
