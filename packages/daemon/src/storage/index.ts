@@ -4,6 +4,7 @@ import { readHyperneoTurnEnds } from './hyperneo-turn-ends-read.ts';
 import { readHyperneoTurnFacts } from './hyperneo-turn-facts-read.ts';
 import { bindGateway, bindSpaceTaskLane, DbGateway } from './db-gateway/db-gateway.ts';
 import type { RunDbOp, TableChange } from './db-gateway/db-op.ts';
+import { oxapSessionModelReads } from './repositories/oxap-session-models-read.ts';
 import { countPendingTurns, readPendingTurns } from './turn-vectors.ts';
 import { readMessageFacts, type NeoMessageStatusRef } from '../lib/neo/message-status.ts';
 import { readMessageFeed, type MessageFeedArgs } from './sdk-message-feed-read.ts';
@@ -255,6 +256,10 @@ export class Database {
 
   listSessionsBySpaceAgent(spaceId: string, agentId: string): Session[] {
     return this.sessionRepo.listSessionsBySpaceAgent(spaceId, agentId);
+  }
+
+  listOxapSessionModels(harness: string): Promise<string[]> {
+    return this.gateway.call(oxapSessionModelReads, 'models', harness);
   }
 
   listProcessingSessionIds(): string[] {

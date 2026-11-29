@@ -1004,9 +1004,17 @@ export function ProvidersSettings() {
                 const codexExecutable = executableHarness?.adapter === 'codex';
                 const hasModelProviderField =
                   executableHarness !== undefined && provider.providerId === 'deepseek';
+                const copilotExecutable = executableHarness?.adapter === 'acp';
+                const executableName = codexExecutable
+                  ? 'codex'
+                  : copilotExecutable
+                    ? 'copilot'
+                    : 'dsh';
                 const executableLabel = codexExecutable
                   ? 'Codex CLI path'
-                  : 'DeepSeek harness path';
+                  : copilotExecutable
+                    ? 'Copilot CLI path'
+                    : 'DeepSeek harness path';
                 const installedHub = hubBinary ?? globalSettings.value?.oxapHub;
                 const isExpanded = expandedId === provider.id;
                 const isPending = pendingId === provider.id;
@@ -1190,7 +1198,7 @@ export function ProvidersSettings() {
                                 {executableLabel}
                                 <input
                                   aria-label={executableLabel}
-                                  placeholder={`Absolute path to ${codexExecutable ? 'codex' : 'dsh'}`}
+                                  placeholder={`Absolute path to ${executableName}`}
                                   value={draft.executable}
                                   onInput={(e) =>
                                     setHarnessDrafts((prev) => ({
@@ -1205,7 +1213,7 @@ export function ProvidersSettings() {
                                 />
                                 <span class="block text-xs text-fg-muted">
                                   Use the absolute path returned by{' '}
-                                  <code>which {codexExecutable ? 'codex' : 'dsh'}</code>.
+                                  <code>which {executableName}</code>.
                                 </span>
                               </label>
                             )}

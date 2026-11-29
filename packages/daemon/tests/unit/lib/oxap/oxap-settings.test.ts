@@ -54,6 +54,7 @@ function host(
     engine: { restart },
     stateDirectory: '/synthetic/state',
     environment: { HOME: '/synthetic/home' },
+    copilotModels: async () => [],
   };
   const directory = mkdtempSync(join(tmpdir(), 'oxap-settings-'));
   directories.push(directory);
