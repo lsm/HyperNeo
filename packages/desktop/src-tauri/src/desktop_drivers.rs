@@ -1054,6 +1054,7 @@ impl Drivers {
                     };
                     let active = worker.as_mut().unwrap();
                     let mut arguments = request.arguments.clone();
+                    let mut raises = false;
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
                     }
@@ -1083,6 +1084,7 @@ impl Drivers {
                                 .and_then(|read| read.ok())
                                 .and_then(|read| aim::choose(&read, frame, (x, y)))
                             {
+                                raises = aim == aim::Aim::Raises;
                                 arguments = Some(aim::aimed(&click, aim));
                             }
                         }
@@ -1104,11 +1106,15 @@ impl Drivers {
                             false,
                         )));
                     }
-                    let mut outcome = timeout_at(
-                        deadline.min(Instant::now() + limit),
-                        active.channel.call(tool, arguments.clone()),
-                    )
-                    .await;
+                    let mut outcome = if raises {
+                        Ok(Ok(aim::raises()))
+                    } else {
+                        timeout_at(
+                            deadline.min(Instant::now() + limit),
+                            active.channel.call(tool, arguments.clone()),
+                        )
+                        .await
+                    };
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {

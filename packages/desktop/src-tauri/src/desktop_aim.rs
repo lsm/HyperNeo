@@ -98,13 +98,15 @@ fn distance(point: (f64, f64), frame: &Value) -> Option<f64> {
 pub(super) enum Aim {
     Press(String),
     Focus,
+    Raises,
 }
 
 /// A click on or just beside a control presses it by token, and a click inside a text field
 /// focuses it; the smallest control or field under the point decides, whatever order the driver
 /// lists them in. A click elsewhere, on a
 /// slider, or after the window moved since the worker's screenshot keeps its pointer events.
-/// In a web window a near miss counts only page controls, not the browser's chrome.
+/// In a web window a near miss counts only page controls, not the browser's chrome, and a
+/// click on a chrome button that lists no press raises the window however it is sent.
 pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Aim> {
     let now = bounds(&read["structuredContent"])?;
     if now
@@ -119,7 +121,7 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
     let web = elements
         .iter()
         .any(|element| element["in_web_content"] == true);
-    let mut on: Option<(f64, &str, Option<&str>)> = None;
+    let mut on: Option<(f64, &Value)> = None;
     let mut best: Option<(f64, &str)> = None;
     for element in elements {
         let role = element["role"].as_str().unwrap_or_default();
@@ -131,8 +133,8 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
             let frame = &element["frame"];
             let area =
                 frame["w"].as_f64().unwrap_or_default() * frame["h"].as_f64().unwrap_or_default();
-            if on.is_none_or(|(smallest, _, _)| area <= smallest) {
-                on = Some((area, role, element["element_token"].as_str()));
+            if on.is_none_or(|(smallest, _)| area <= smallest) {
+                on = Some((area, element));
             }
             continue;
         }
@@ -150,13 +152,20 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
             best = Some((away, token));
         }
     }
-    match on {
-        Some((_, role, Some(token))) if CLICKABLE.contains(&role) => {
-            Some(Aim::Press(token.to_owned()))
+    let Some((_, on)) = on else {
+        return best.map(|(_, token)| Aim::Press(token.to_owned()));
+    };
+    let role = on["role"].as_str().unwrap_or_default();
+    let pressable = on["actions"]
+        .as_array()
+        .is_some_and(|actions| actions.iter().any(|action| action == "AXPress"));
+    match on["element_token"].as_str() {
+        _ if CLICKABLE.contains(&role) && web && on["in_web_content"] != true && !pressable => {
+            Some(Aim::Raises)
         }
-        Some((_, role, _)) if role != "AXSlider" && INPUTS.contains(&role) => Some(Aim::Focus),
-        Some(_) => None,
-        None => best.map(|(_, token)| Aim::Press(token.to_owned())),
+        Some(token) if CLICKABLE.contains(&role) => Some(Aim::Press(token.to_owned())),
+        _ if role != "AXSlider" && INPUTS.contains(&role) => Some(Aim::Focus),
+        _ => None,
     }
 }
 
@@ -180,10 +189,20 @@ pub(super) fn aimed(arguments: &Value, aim: Aim) -> Value {
             {
                 fields.insert("action".into(), json!("focus"));
             }
-            Aim::Focus => {}
+            Aim::Focus | Aim::Raises => {}
         }
     }
     aimed
+}
+
+/// A refused background click on a browser button without a press, which the host sends in the
+/// foreground only while nobody is at the Mac.
+pub(super) fn raises() -> Value {
+    json!({"isError": true,
+        "content": [{"type": "text", "text": "This browser button has no accessibility press, \
+            and any click on it brings the browser in front of the person's window."}],
+        "structuredContent": {"effect": "refused",
+            "escalation": {"target": "foreground", "reason": "press_would_raise_window"}}})
 }
 
 #[cfg(test)]
@@ -201,6 +220,11 @@ mod tests {
         json!({"role": role, "element_token": token, "frame": {"x": x, "y": y, "w": w, "h": h}})
     }
 
+    fn pressable(mut element: Value) -> Value {
+        element["actions"] = json!(["AXPress"]);
+        element
+    }
+
     fn press(token: &str) -> Aim {
         Aim::Press(token.to_owned())
     }
@@ -213,9 +237,9 @@ mod tests {
         slider["in_web_content"] = json!(true);
         let read = read_with(json!([
             element("AXTextField", "s1:1", 300.0, 10.0, 400.0, 30.0),
-            element("AXButton", "s1:2", 720.0, 10.0, 30.0, 30.0),
+            pressable(element("AXButton", "s1:2", 720.0, 10.0, 30.0, 30.0)),
             link,
-            element("AXButton", "s1:5", 770.0, 405.0, 20.0, 20.0),
+            pressable(element("AXButton", "s1:5", 770.0, 405.0, 20.0, 20.0)),
             element("AXSearchField", "s1:4", 600.0, 400.0, 200.0, 30.0),
             slider,
         ]));
@@ -298,6 +322,19 @@ mod tests {
         let read = read_with(json!([close, save]));
         assert_eq!(choose(&read, SCREEN, (30.0, 17.0)), None);
         assert_eq!(choose(&read, SCREEN, (80.0, 70.0)), Some(press("s1:2")));
+    }
+
+    #[test]
+    fn a_click_on_a_browser_button_without_a_press_is_not_sent_in_the_background() {
+        let back = pressable(element("AXButton", "s1:1", 100.0, 10.0, 30.0, 30.0));
+        let mut extension = element("AXButton", "s1:2", 140.0, 10.0, 30.0, 30.0);
+        extension["custom_actions"] = json!([{"name": "Remove from toolbar", "raw": "x"}]);
+        let mut link = element("AXLink", "s1:3", 100.0, 300.0, 120.0, 20.0);
+        link["in_web_content"] = json!(true);
+        let read = read_with(json!([back, extension, link]));
+        assert_eq!(choose(&read, SCREEN, (115.0, 25.0)), Some(press("s1:1")));
+        assert_eq!(choose(&read, SCREEN, (155.0, 25.0)), Some(Aim::Raises));
+        assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(press("s1:3")));
     }
 
     #[test]
