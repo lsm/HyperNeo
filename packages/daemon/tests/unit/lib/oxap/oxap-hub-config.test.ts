@@ -52,7 +52,13 @@ describe('OXAP Copilot', () => {
       ...base,
       adapters: { ...base.adapters, 'anthropic-copilot:gpt-5': { type: 'acp' } },
     };
-    expect(hubRestartKey(expanded)).toEqual(base);
+    const more = {
+      ...expanded,
+      adapters: { ...expanded.adapters, 'anthropic-copilot:gpt-5.5': { type: 'acp' } },
+    };
+    expect(hubRestartKey(more)).toEqual(hubRestartKey(expanded));
+    expect(hubRestartKey(expanded)).toEqual({ ...base, copilotModels: true });
+    expect(hubRestartKey(base)).toEqual({ ...base, copilotModels: false });
   });
 
   test('reads the exact ACP session id from a canonical link only', () => {

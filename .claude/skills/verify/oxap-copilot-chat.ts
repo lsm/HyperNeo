@@ -53,12 +53,13 @@ const boot = async () => {
   clearModelsCache();
   return booted;
 };
+let signedIn = false;
 class OfflineCopilot extends AnthropicToCopilotBridgeProvider {
   override async isAvailable() {
-    return true;
+    return signedIn;
   }
   override async getModels() {
-    return COPILOT_ANTHROPIC_MODELS;
+    return signedIn ? COPILOT_ANTHROPIC_MODELS : [];
   }
 }
 let app = await boot();
@@ -159,12 +160,26 @@ try {
     { accepted: true }
   );
   assert.deepEqual(releaseRequests, ['SHA256SUMS.txt', `${version}.tar.gz`]);
+  const unsignedHub = await app.oxapEngine.getHub(() => readHubOptions(app.oxapSettings));
+  const servedAdapters = () =>
+    Object.keys(
+      (JSON.parse(readFileSync(join(run, 'data/oap/oap-serve.json'), 'utf8')) as {
+        adapters: Record<string, unknown>;
+      }).adapters
+    ).filter((name) => name.startsWith('anthropic-copilot:'));
+  assert.deepEqual(servedAdapters(), [], 'The hub started before Copilot had a catalog');
+  signedIn = true;
+  clearModelsCache();
   const { models } = await hub.request<{ models: { id: string; provider: string }[] }>('models.list', {
     useCache: true,
   });
   const catalog = models.filter((model) => model.provider === 'anthropic-copilot').map((model) => model.id);
   evidence.catalog = catalog;
   assert(catalog.length >= 2, 'The Copilot catalog needs two models');
+  const signedHub = await app.oxapEngine.getHub(() => readHubOptions(app.oxapSettings));
+  assert.notEqual(signedHub, unsignedHub, 'The first Copilot models must restart the empty hub');
+  assert.equal(servedAdapters().length, catalog.length);
+  evidence.restartedForFirstModels = true;
   const chosen = catalog.slice(0, 2);
 
   const chats = [];

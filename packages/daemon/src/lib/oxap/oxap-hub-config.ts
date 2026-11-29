@@ -106,11 +106,12 @@ export function buildHubConfig(
   return { value: config };
 }
 
-export function hubRestartKey(config: OxapHubConfig): OxapHubConfig {
+export function hubRestartKey(config: OxapHubConfig) {
+  const names = Object.keys(config.adapters);
+  const kept = names.filter((name) => !name.startsWith(COPILOT_ADAPTER_PREFIX));
   return {
     ...config,
-    adapters: Object.fromEntries(
-      Object.entries(config.adapters).filter(([name]) => !name.startsWith(COPILOT_ADAPTER_PREFIX))
-    ),
+    adapters: Object.fromEntries(kept.map((name) => [name, config.adapters[name]])),
+    copilotModels: kept.length < names.length,
   };
 }

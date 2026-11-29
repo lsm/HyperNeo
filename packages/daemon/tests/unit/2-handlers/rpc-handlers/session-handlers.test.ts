@@ -1737,6 +1737,7 @@ describe('Session RPC Handlers — session.update model curation', () => {
         id: 's1',
         config: { model: existingModel, provider: existingProvider },
       })),
+      getDatabase: () => ({ providers: { getProviderByProviderId: () => null } }),
       updateSession,
     } as unknown as SessionManager;
 

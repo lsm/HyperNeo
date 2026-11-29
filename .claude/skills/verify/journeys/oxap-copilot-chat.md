@@ -16,7 +16,9 @@ ACP session ID containing a slash, a space and non-ASCII text. The Copilot
 provider serves its static catalog offline.
 
 Settings refuses a missing file and an executable that is not the Copilot CLI,
-then saves the peer. Two chats on different catalog models in different
+then saves the peer. The hub first starts while Copilot is signed out and
+serves no Copilot adapters. When the catalog appears, the next hub read
+restarts it once with one adapter per model. Two chats on different catalog models in different
 workspaces each reply with their own model. The served config holds one
 `anthropic-copilot:<model>` ACP entry per catalog model with
 `['--acp', '--model=<id>']`. Each chat's peer started in its own workspace.

@@ -203,23 +203,31 @@ describe('OxapEngine', () => {
     expect(await readFile(calls, 'utf8')).toBe('start\nping\nstart\nping\n');
   });
 
-  test('keeps the running hub and its adapters when only a Copilot model adapter is added', async () => {
+  test('starts the first Copilot models on a hub that had none, then keeps it for later models', async () => {
     const { engine, options, calls, root, read } = await fixture();
-    const first = await engine.getHub(read());
-    await first.request('ping');
-    const added = {
+    const withModels = (...models: string[]) => ({
       ...options,
       hub: {
         ...options.hub,
-        adapters: { ...options.hub.adapters, 'anthropic-copilot:gpt-5': { type: 'acp' } },
+        adapters: {
+          ...options.hub.adapters,
+          ...Object.fromEntries(
+            models.map((model) => [`anthropic-copilot:${model}`, { type: 'acp' }])
+          ),
+        },
       },
-    };
-    expect(await engine.getHub(read(added))).toBe(first);
+    });
+    const empty = await engine.getHub(read());
+    await empty.request('ping');
+    const first = await engine.getHub(read(withModels('gpt-5')));
+    expect(first).not.toBe(empty);
+    await first.request('ping');
+    expect(await engine.getHub(read(withModels('gpt-5', 'gpt-5.5')))).toBe(first);
     expect(engine.isCurrentHub(first)).toBe(true);
     expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toEqual({
-      adapters: options.hub.adapters,
+      adapters: withModels('gpt-5').hub.adapters,
     });
-    expect(await readFile(calls, 'utf8')).toBe('start\nping\n');
+    expect(await readFile(calls, 'utf8')).toBe('start\nping\nstart\nping\n');
   });
 
   test('restart stops the running hub and the next start writes the newly saved settings', async () => {
