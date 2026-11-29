@@ -71,12 +71,12 @@
   .composer.on { color:var(--fg); box-shadow:0 0 0 2px rgba(176,96,58,.35); }
 
   /* web desktop 1280x800 */
-  .desk { width:1280px; height:800px; background:var(--bg); }
+  .desk { width:1280px; height:940px; background:var(--bg); }
   .desk .col { width:520px; border-left:1px solid var(--line); padding:12px 22px; overflow:hidden; }
 
   /* phones */
   .pair { gap:36px; padding:24px 30px 44px; }
-  .phone { width:390px; height:844px; background:var(--bg); border-radius:38px; overflow:hidden; position:relative; box-shadow:0 0 0 10px #1c1c1e; }
+  .phone { width:430px; height:932px; background:var(--bg); border-radius:38px; overflow:hidden; position:relative; box-shadow:0 0 0 10px #1c1c1e; }
   .phone .in { padding:54px 18px 18px; }
   .phone .sb { position:absolute; top:14px; left:30px; right:30px; display:flex; font-size:14px; font-weight:600; }
   .phone .sb span:last-child { margin-left:auto; }
@@ -92,7 +92,7 @@
   .ios .row .t { font-size:16px; } .ios .row .s { font-size:14px; }
 
   /* iPad 1180x820 landscape */
-  .ipad { width:1180px; height:820px; background:var(--bg); border-radius:26px; box-shadow:0 0 0 12px #1c1c1e; margin:24px; overflow:hidden; }
+  .ipad { width:1180px; height:960px; background:var(--bg); border-radius:26px; box-shadow:0 0 0 12px #1c1c1e; margin:24px; overflow:hidden; }
   .ipad .col { width:420px; border-left:1px solid var(--line); padding:20px 20px; background:var(--bg); }
 </style>
 </head>
@@ -143,30 +143,27 @@
   <div class="col">
     <div class="tabs"><span>Inbox</span><span>Scheduled</span><span class="on">Goals</span><span class="x">✕</span></div>
     <div class="back">‹ Goals</div>
-    <div style="position:relative"><div class="gh">Ten paying users</div><span class="menu">···</span></div>
-    <div class="gs"><span class="dot work"></span>2 steps running · Round 4 · 1 h ago</div>
+    <div style="position:relative"><div class="gh">Clear the tax paperwork</div><span class="menu">···</span></div>
+    <div class="gs"><span class="dot think"></span>Deciding the next step · Round 7 · just now</div>
 
     <div class="h">NOW</div>
-    <div class="step"><div class="st"><span class="dot work"></span>Email 20 cafés in Lisbon</div>
-      <div class="sn">Waiting for replies: 3 of 20 answered</div><div class="sl">Open the todo ›</div></div>
-    <div class="step"><div class="st"><span class="dot work"></span>Write the offer page</div>
-      <div class="sn">Drafting the pricing section</div><div class="sl">Open the todo ›</div></div>
+    <div class="aim" style="color:var(--muted)">Deciding the next step</div>
 
     <div class="h">AIM</div>
-    <div class="aim">Ten cafés pay for the ordering app this quarter.</div>
-    <div class="kv"><b>Done when:</b> ten invoices are paid · 3 of 10</div>
-    <div class="bar"><i></i></div>
+    <div class="aim">File the 2025 return with every receipt accounted for.</div>
+    <div class="kv"><b>Done when:</b> the accountant confirms the return is filed · 6 of 9 documents</div>
+    <div class="bar"><i style="width:66%"></i></div>
 
     <div class="h">SUMMARY</div>
-    <div class="sum">Lisbon first (you chose it in round 3). Three cafés paid after a demo; cold email works only with a demo link. Next lever is the offer page…<div class="cl">Show all</div></div>
+    <div class="sum">Bank and payroll statements are in. Two receipts are still missing from the shared folder; the accountant needs them before booking a call…<div class="cl">Show all</div></div>
 
     <div class="h">HISTORY</div>
-    <div class="round"><span class="car">▾</span><span class="n">Round 4</span><span class="w">Started 2 steps</span><span class="a">1 h ago</span></div>
-    <div class="open-r">Three demos converted, none of the cold emails did. Pair a demo link with each email and give them a page to land on.
-      <div class="ss"><div><span class="dot work"></span>Email 20 cafés in Lisbon · open</div><div><span class="dot work"></span>Write the offer page · open</div></div></div>
-    <div class="round"><span class="car">▸</span><span class="n">Round 3</span><span class="w">Asked you: which city first? → Lisbon</span><span class="a">Mon</span></div>
-    <div class="round"><span class="car">▸</span><span class="n">Round 2</span><span class="w">Waited on Book 5 demos</span><span class="a">Sun</span></div>
-    <div class="round"><span class="car">▸</span><span class="n">Round 1</span><span class="w">Started 1 step</span><span class="a">Sat</span></div>
+    <div class="round"><span class="car">▾</span><span class="n">Round 6</span><span class="w">Started 2 steps</span><span class="a">2 h ago</span></div>
+    <div class="open-r">Statements are the slow part. Ask the bank for the export and pull payroll from the portal in parallel.
+      <div class="ss"><div><span class="dot idle"></span>Export the bank statements · done</div><div><span class="dot idle"></span>Download payroll slips · done</div></div></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 5</span><span class="w">Asked you: which accountant? → Ana</span><span class="a">Tue</span></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 4</span><span class="w">Waited on Find last year's return</span><span class="a">Mon</span></div>
+    <div class="round"><span class="car">▸</span><span class="n">Round 3</span><span class="w">Started 1 step</span><span class="a">Sun</span></div>
   </div>
 </div>
 

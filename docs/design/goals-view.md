@@ -56,7 +56,8 @@ Each row has three lines, plus the question card in a Needs-you row:
   - finished: "Completed" for `completed`, "Stopped" for `archived`;
 - a muted meta line: "Round n · time of its start", then progress
   ("3 of 10") when the goal has metrics, then "+1 more" when the goal
-  has another open question.
+  has another open question. A Needs-you row drops the time, since the
+  card's own time line already says when the question was asked.
 
 A Needs-you row shows the goal's open question card inline, between the
 status line and the meta line. A goal with two open questions shows the
@@ -172,7 +173,10 @@ Finished can be filled. Both levels also need one read per goal that
 returns its place, open questions, last ten rounds and steps:
 `goal.state.get`, a new operation that slice 3 of
 [goal-work.md](goal-work.md) adds (#12043). `goal.session.get` returns
-only the goal row and is not enough. Nothing new is stored. The list stops reading schedules and the journal, and the type,
+only the goal row and is not enough. Each open question there carries
+the id of its current Neo card; the row reads that card with
+`neo.ask.read` and `{ questionId }`, the read the Inbox already uses,
+which returns its kind, options and ask. Nothing new is stored. The list stops reading schedules and the journal, and the type,
 done test, next wake, journal and "what works" lines go.
 
 ## Done when
