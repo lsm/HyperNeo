@@ -162,7 +162,12 @@ export function createCursorDiscovery(
     readTurns: createAcpReplayHistory(command, ['acp'], 'cursor', readOwnedFolder),
     id: ADAPTER,
     identity: { fixedProvider: 'cursor', configurable: true },
-    capabilities: ['find', 'start', 'status', 'send', 'stop'],
+    capabilities: ['find', 'start', 'status', 'send', 'steer', 'stop'],
+    steerBehavior: 'best_effort',
+    unsupportedCapabilities: {
+      queue:
+        'Cursor CLI never holds a prompt for later. A prompt sent during a turn cancels that turn and runs at once, so HyperNeo offers it as steer.',
+    },
     find: (query) => find(query, command, home, machine),
   };
 }
