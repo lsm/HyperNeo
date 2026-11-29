@@ -68,7 +68,9 @@ Each `cardReply` publication resolves to its current question (following
   without an answer shows `已收回` in place of the answer. While `neo.ask.read`
   is loading, the line shows only the title stored in the publication text. If
   the read fails or the question is not in the entry, it stays title-only. The
-  line is plain text, not a link.
+  line is plain text, not a link. When several loaded publications resolve to
+  the same question (a replacement that answered another message), only the
+  newest one renders the line; the older ones render nothing.
 
 English strings: `Re: <words>`, `Re: your message`,
 `Asked: <title> · You chose: <answer>`, `Set aside`, `Withdrawn`. The old
