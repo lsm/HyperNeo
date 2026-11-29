@@ -235,6 +235,31 @@ describe('Neo todo sink', () => {
     }
   });
 
+  test('a step with no place starts where the ask’s earlier coding work started', async () => {
+    const { db, step, invoke, store, sink } = setup();
+    try {
+      const place = {
+        machine: 'mini6',
+        name: 'research',
+        folder: '/work/research',
+        remotes: ['https://github.com/lsm/research.git'],
+      };
+      const placed = createNeoTodoSink(
+        { askId: 'ask', sessionId: 'neo-a', target: { ...target, place } },
+        { invoke, todos: async (askId) => store.listTodos(askId) }
+      );
+      expect(await placed.submit(await step('s0'))).toEqual({ ref: expect.any(String) });
+      const taken = await sink.submit(await step('s1'));
+      expect(taken).toEqual({ ref: expect.any(String) });
+      expect(new NeoTodoSessionRepository(db).get((taken as { ref: string }).ref)).toMatchObject({
+        verb: 'start',
+        place,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   test('submit refuses a step whose ask is settled', async () => {
     const { db, store, sink, step } = setup();
     try {
