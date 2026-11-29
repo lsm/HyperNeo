@@ -122,6 +122,17 @@ try {
   const archived = await rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref });
   assert(archived.ok && archived.value.archived, JSON.stringify(archived));
   assert.equal(annotations[created].archived, true);
+  const listed = async (includeClosed: boolean) => {
+    const result = await rpc<{ places: { work: { ref: { id: string }; archived?: boolean }[] }[] }>('work.find', { adapters: [desktop], localOnly: true, includeClosed });
+    return result.places.flatMap((place) => place.work).filter((work) => work.ref.id === created);
+  };
+  const openAfterArchive = await listed(false);
+  const closedAfterArchive = await listed(true);
+  assert.deepEqual(openAfterArchive, []);
+  assert.equal(closedAfterArchive[0]?.archived, true);
+  const sendAfterArchive = await rpc<Result<unknown>>('work.send', { ref, message: 'after archive' });
+  assert(!sendAfterArchive.ok && sendAfterArchive.reason === 'not_open', JSON.stringify(sendAfterArchive));
+  assert.equal(steps.length, 1);
   const unknown = await rpc<Result<unknown>>('work.rename', { ref: { adapter: desktop, id: 'no-such-conversation' }, title: 'x' });
   assert(!unknown.ok && unknown.reason === 'not_found', JSON.stringify(unknown));
   rmSync(advertisement);
@@ -134,6 +145,7 @@ try {
     started: { id: ref.id, title: started.value.title, delivered: started.value.delivery?.delivered },
     renamed: renamed.value.title,
     archived: archived.value.archived,
+    afterArchive: { open: openAfterArchive.length, closed: closedAfterArchive.length, send: sendAfterArchive.ok ? null : sendAfterArchive.reason },
     unknownRename: unknown.ok ? null : unknown.reason,
     rpcOrder: calls.map((call) => call.method),
   };

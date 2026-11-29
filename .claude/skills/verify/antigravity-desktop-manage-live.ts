@@ -81,6 +81,13 @@ try {
   observed.archive = archived;
   assert(archived.ok && archived.value.archived, `archive: ${JSON.stringify(archived)}`);
   assert.equal((await annotationsOf(id))?.archived, true);
+  const listed = async (includeClosed: boolean) =>
+    (await adapter.find({ id, includeClosed, limit: 1 })).flatMap((place) => place.work);
+  observed.afterArchive = { open: (await listed(false)).length, closed: (await listed(true)).map((work) => work.archived) };
+  assert.deepEqual(observed.afterArchive, { open: 0, closed: [true] });
+  const refusedSend = await adapter.send!(started.value.ref, 'This must not arrive.', context);
+  observed.sendAfterArchive = refusedSend;
+  assert(!refusedSend.ok && refusedSend.reason === 'not_open', `send after archive: ${JSON.stringify(refusedSend)}`);
   observed.passed = true;
   console.log('PASS: started, renamed and archived a throwaway App conversation.');
 } finally {

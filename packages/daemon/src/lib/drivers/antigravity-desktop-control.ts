@@ -34,7 +34,7 @@ const Steps = z.object({
     )
     .default([]),
 });
-const Runs = z.object({
+export const AntigravityDesktopRuns = z.object({
   trajectorySummaries: z
     .record(
       z.string(),
@@ -64,6 +64,27 @@ const UNCERTAIN_STOP =
   'Antigravity Desktop took the stop, but the turn has not visibly ended. Check it in the app before stopping again.';
 const OUTSTANDING_MS = 10 * 60_000;
 const POLL_MS = 250;
+
+export async function readAntigravityDesktopArchived(
+  homeDir: string
+): Promise<ReadonlySet<string>> {
+  const endpoint = readAntigravityDesktopEndpoint(homeDir);
+  const runs = endpoint
+    ? await callAntigravityDesktop(
+        endpoint,
+        'GetAllCascadeTrajectories',
+        {},
+        AntigravityDesktopRuns
+      )
+    : undefined;
+  return new Set(
+    runs?.ok
+      ? Object.entries(runs.value.trajectorySummaries)
+          .filter(([, summary]) => summary.annotations.archived === true)
+          .map(([id]) => id)
+      : []
+  );
+}
 
 type Deps = {
   homeDir: string;
@@ -103,13 +124,17 @@ export function createAntigravityDesktopControl(
       if (!found.ok) return found;
       const denied = admit();
       if (denied) return denied;
-      const runs = await callAntigravityDesktop(found.value, 'GetAllCascadeTrajectories', {}, Runs);
+      const runs = await callAntigravityDesktop(
+        found.value,
+        'GetAllCascadeTrajectories',
+        {},
+        AntigravityDesktopRuns
+      );
       if (!runs.ok) return { ...runs, notSent: true };
-      if (runs.value.trajectorySummaries[ref.id]?.annotations.archived !== true) {
-        const archived = await annotate(found.value, ref.id, { archived: true });
-        if (!archived.ok) return archived;
-      }
-      return { ok: true, value: { archived: true } };
+      if (runs.value.trajectorySummaries[ref.id]?.annotations.archived === true)
+        return { ok: true, value: { archived: false } };
+      const archived = await annotate(found.value, ref.id, { archived: true });
+      return archived.ok ? { ok: true, value: { archived: true } } : archived;
     },
   };
 
@@ -127,7 +152,12 @@ export function createAntigravityDesktopControl(
     if (!updated.ok) return updated;
     const deadline = now() + CONFIRM_MS;
     for (;;) {
-      const runs = await callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, Runs);
+      const runs = await callAntigravityDesktop(
+        endpoint,
+        'GetAllCascadeTrajectories',
+        {},
+        AntigravityDesktopRuns
+      );
       const shown = runs.ok ? runs.value.trajectorySummaries[id]?.annotations : undefined;
       if (shown && Object.entries(annotations).every(([key, value]) => shown[key] === value))
         return { ok: true, value: true };
@@ -145,10 +175,14 @@ export function createAntigravityDesktopControl(
   async function start(request: StartRequest): Promise<Result<WorkStarted>> {
     const prepared = workStartPreparation.admit(request.preparation, false);
     if ('reason' in prepared) return { ...prepared.reason, notSent: true };
-    if (request.model !== undefined || request.effort !== undefined)
+    if (
+      request.model !== undefined ||
+      request.effort !== undefined ||
+      request.provider !== undefined
+    )
       return reject(
         'unsupported',
-        'Antigravity Desktop starts with the model chosen in the app. Start without a model or effort.',
+        'Antigravity Desktop starts with the model chosen in the app. Start without a provider, model or effort.',
         true
       );
     const path = selectLocalStartFolder(
@@ -230,7 +264,8 @@ export function createAntigravityDesktopControl(
     const endpoint = found.value;
     const steps = () =>
       callAntigravityDesktop(endpoint, 'GetCascadeTrajectorySteps', { cascadeId: ref.id }, Steps);
-    const status = () => callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, Runs);
+    const status = () =>
+      callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, AntigravityDesktopRuns);
     const before = await steps();
     if (!before.ok) return { ...before, notSent: true };
     const runs = await status();
@@ -303,8 +338,19 @@ export function createAntigravityDesktopControl(
         'An earlier message to this Antigravity Desktop conversation is unconfirmed and may still arrive. Check the conversation in the app before sending again.',
         true
       );
-    const runs = await callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, Runs);
+    const runs = await callAntigravityDesktop(
+      endpoint,
+      'GetAllCascadeTrajectories',
+      {},
+      AntigravityDesktopRuns
+    );
     if (!runs.ok) return { ...runs, notSent: true };
+    if (runs.value.trajectorySummaries[id]?.annotations.archived === true)
+      return reject(
+        'not_open',
+        'This Antigravity Desktop conversation is archived. Unarchive it in the app or start a new one.',
+        true
+      );
     if (
       runs.value.trajectorySummaries[id]?.status !== IDLE ||
       before.value.steps.at(-1)?.type === ERROR_STEP

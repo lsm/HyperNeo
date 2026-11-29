@@ -1,10 +1,13 @@
 import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { ANTIGRAVITY_DESKTOP_UNAVAILABLE } from './antigravity-desktop-channel.ts';
-import { createAntigravityDesktopControl } from './antigravity-desktop-control.ts';
+import {
+  createAntigravityDesktopControl,
+  readAntigravityDesktopArchived,
+} from './antigravity-desktop-control.ts';
 import { createAntigravityDesktopHistory } from './antigravity-desktop-history.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
-import type { FindQuery, PlaceGroup, WorkAdapter, WorkVerb } from './types.ts';
+import type { FindQuery, PlaceGroup, WorkAdapter, WorkSummary, WorkVerb } from './types.ts';
 
 const ADAPTER = 'antigravity-desktop';
 const CONTROL_VERBS = [
@@ -25,62 +28,87 @@ export type AntigravityDesktopSession = {
   updatedAt: number;
 };
 type Read = (query: FindQuery) => Promise<AntigravityDesktopSession[]>;
+type ReadArchived = () => Promise<ReadonlySet<string>>;
 
 export function antigravityDesktopStatePath(home: string): string {
   return join(home, '.gemini', 'antigravity', 'conversation_summaries.db');
 }
 
-function groupSessions(sessions: readonly AntigravityDesktopSession[], machine: string) {
+function summarize(
+  { id, title, folder, updatedAt }: AntigravityDesktopSession,
+  machine: string,
+  archived = false
+): WorkSummary {
+  return {
+    ref: { adapter: ADAPTER, id },
+    place: { machine, folder, name: folder ? basename(folder) || folder : 'Antigravity Desktop' },
+    title,
+    status: 'done',
+    ...(archived ? { archived: true } : {}),
+    lastActivityAt: updatedAt,
+    watchHint:
+      'Open this session in Antigravity Desktop. Discovery does not report live turn state.',
+  };
+}
+
+function groupSessions(
+  sessions: readonly AntigravityDesktopSession[],
+  query: FindQuery,
+  archived: ReadonlySet<string>,
+  machine: string
+) {
   const groups = new Map<string | undefined, PlaceGroup>();
-  for (const { id, title, folder, updatedAt } of sessions) {
-    let group = groups.get(folder);
+  for (const session of sessions) {
+    const work = summarize(session, machine, archived.has(session.id));
+    if (work.archived && !query.includeClosed) continue;
+    let group = groups.get(session.folder);
     if (!group) {
       group = {
-        place: {
-          machine,
-          folder,
-          name: folder ? basename(folder) || folder : 'Antigravity Desktop',
-        },
-        lastActivityAt: updatedAt,
+        place: work.place,
+        lastActivityAt: work.lastActivityAt,
         openCount: 0,
         archivedCount: 0,
         adapters: [ADAPTER],
         work: [],
       };
-      groups.set(folder, group);
+      groups.set(session.folder, group);
     }
-    group.openCount++;
-    group.lastActivityAt = Math.max(group.lastActivityAt, updatedAt);
-    group.work.push({
-      ref: { adapter: ADAPTER, id },
-      place: group.place,
-      title,
-      status: 'done',
-      lastActivityAt: updatedAt,
-      watchHint:
-        'Open this session in Antigravity Desktop. Discovery does not report live turn state.',
-    });
+    if (work.archived) group.archivedCount++;
+    else group.openCount++;
+    group.lastActivityAt = Math.max(group.lastActivityAt, work.lastActivityAt);
+    group.work.push({ ...work, place: group.place });
   }
   return [...groups.values()];
 }
 
 const find = (superpipe({})('antigravity-desktop-find') as PipelineAPI)
-  .input(['query', 'read', 'machine'])
+  .input(['query', 'read', 'readArchived', 'machine'])
   .pipe(skipSpaceQuery, 'query', 'result:groups')
   .pipe((query: FindQuery, read: Read) => read(query), ['query', 'read'], 'sessions')
-  .pipe(groupSessions, ['sessions', 'machine'], 'groups')
-  .endAsync('groups') as (query: FindQuery, read: Read, machine: string) => Promise<PlaceGroup[]>;
+  .pipe((readArchived: ReadArchived) => readArchived(), ['readArchived'], 'archived')
+  .pipe(groupSessions, ['sessions', 'query', 'archived', 'machine'], 'groups')
+  .endAsync('groups') as (
+  query: FindQuery,
+  read: Read,
+  readArchived: ReadArchived,
+  machine: string
+) => Promise<PlaceGroup[]>;
 
 export function createAntigravityDesktopDiscovery(
   read: Read,
   machine: string,
   control?: { homeDir: string; available: () => boolean }
 ): WorkAdapter {
-  const discovery = { id: ADAPTER, find: (query: FindQuery) => find(query, read, machine) };
+  const readArchived: ReadArchived = control
+    ? () => readAntigravityDesktopArchived(control.homeDir)
+    : async () => new Set();
+  const discovery = {
+    id: ADAPTER,
+    find: (query: FindQuery) => find(query, read, readArchived, machine),
+  };
   if (!control) return { ...discovery, capabilities: ['find'] };
   const findSession = async (id: string) => (await read({ id, includeClosed: true, limit: 1 }))[0];
-  const summarize = (session: AntigravityDesktopSession) =>
-    groupSessions([session], machine)[0].work[0];
+  const describe = (session: AntigravityDesktopSession) => summarize(session, machine);
   return {
     ...discovery,
     get capabilities(): WorkAdapter['capabilities'] {
@@ -95,8 +123,8 @@ export function createAntigravityDesktopDiscovery(
       homeDir: control.homeDir,
       machine,
       find: findSession,
-      summarize,
+      summarize: describe,
     }),
-    ...createAntigravityDesktopHistory(control.homeDir, findSession, summarize),
+    ...createAntigravityDesktopHistory(control.homeDir, findSession, describe),
   };
 }

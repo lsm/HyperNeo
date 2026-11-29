@@ -13,6 +13,7 @@ The proof runs a fake App (a local Connect server owned by the proof) and drives
 - With the advertisement present, the adapter offers `find`, `start`, `rename`, `send`, `stop`, `status`, `turns` and `archive`.
 - `work.start` reads the App's default model, calls `StartCascade` with the interactive source and the folder's `file://` URI, sets the title, and sends the message with that model in `cascadeConfig`. It returns the new conversation's ref, title, folder and receipt.
 - `work.rename` and `neo.session.archive` set the `title` and `archived` annotations and confirm them from `GetAllCascadeTrajectories`.
+- After the archive, `work.find` leaves the conversation out of open work, lists it as archived with `includeClosed`, and `work.send` is refused with `not_open`.
 - Renaming an unknown id is `not_found`. Removing the advertisement drops all but `find` again.
 
 ## Attended live check
@@ -28,5 +29,6 @@ It checks:
 - `start` creates the conversation, discovery finds it in the App catalog, and the first turn ends `done` with a reply.
 - A later plain `send` (no model config) also gets a reply.
 - `rename` and `archive` are confirmed from the App's own annotations.
+- After the archive, find shows the conversation only with closed work included, and a send is refused with `not_open`.
 
 The CSRF token is never printed. The evidence holds ids, titles, statuses and the first 80 characters of each reply.

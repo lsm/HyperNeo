@@ -6,7 +6,7 @@ import {
   callAntigravityDesktop,
   readAntigravityDesktopEndpoint,
 } from './antigravity-desktop-channel.ts';
-import { AntigravityDesktopId } from './antigravity-desktop-control.ts';
+import { AntigravityDesktopId, AntigravityDesktopRuns } from './antigravity-desktop-control.ts';
 import type { AntigravityDesktopSession } from './antigravity-desktop-discovery.ts';
 import { replayWindow } from './antigravity-history.ts';
 import type { WorkAdapter, WorkStatus, WorkSummary, WorkTurnFact } from './types.ts';
@@ -46,9 +46,6 @@ const Steps = z.object({
       })
     )
     .default([]),
-});
-const Runs = z.object({
-  trajectorySummaries: z.record(z.string(), z.looseObject({ status: z.string() })).default({}),
 });
 export type AntigravityStep = z.infer<typeof Steps>['steps'][number];
 type Step = AntigravityStep;
@@ -139,10 +136,23 @@ export function createAntigravityDesktopHistory(
       Steps
     );
     if (!steps.ok) return steps;
-    const runs = await callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, Runs);
+    const runs = await callAntigravityDesktop(
+      endpoint,
+      'GetAllCascadeTrajectories',
+      {},
+      AntigravityDesktopRuns
+    );
     if (!runs.ok) return runs;
-    const run = runs.value.trajectorySummaries[id]?.status;
-    return { ok: true as const, value: { session, steps: steps.value.steps, idle: run === IDLE } };
+    const run = runs.value.trajectorySummaries[id];
+    return {
+      ok: true as const,
+      value: {
+        session,
+        steps: steps.value.steps,
+        idle: run?.status === IDLE,
+        archived: run?.annotations.archived === true,
+      },
+    };
   };
 
   return {
@@ -193,7 +203,7 @@ export function createAntigravityDesktopHistory(
         return reject('not_found', 'Receipt belongs to another Antigravity Desktop conversation.');
       const found = await read(ref.id);
       if (!found.ok) return found;
-      const { session, steps, idle } = found.value;
+      const { session, steps, idle, archived } = found.value;
       const turns = groupTurns(steps, 0, idle);
       const last = turns.at(-1);
       const status: WorkStatus = !idle
@@ -209,6 +219,7 @@ export function createAntigravityDesktopHistory(
         ok: true,
         value: {
           ...summarize(session),
+          ...(archived ? { archived: true } : {}),
           status,
           ...(replied ? { lastReply: replied.reply, lastReplyAt: replied.fact.endedAt } : {}),
           ...(since === undefined

@@ -169,7 +169,8 @@ async function app(
         : undefined;
   const adapter = createAntigravityDesktopDiscovery(
     async (query) => {
-      const found = query.id ? await find(query.id) : undefined;
+      if (!query.id) return [session];
+      const found = await find(query.id);
       return found ? [found] : [];
     },
     'mini6',
@@ -772,12 +773,13 @@ describe('createAntigravityDesktopDiscovery start', () => {
     });
   });
 
-  test('refuses a model, an effort or folder preparation without creating anything', async () => {
+  test('refuses a provider, a model, an effort or folder preparation without creating anything', async () => {
     const { adapter, calls, home } = await app();
     const folder = folderIn(home);
     for (const extra of [
       { model: 'gemini-3-pro' },
       { effort: 'high' },
+      { provider: 'google' },
       { preparation: { kind: 'worktree' } },
     ])
       expect(await adapter.start!(request(folder, extra), context)).toMatchObject({
@@ -899,9 +901,25 @@ describe('createAntigravityDesktopDiscovery rename and archive', () => {
     expect(annotations[ID].archived).toBe(true);
     expect(await adapter.archive!(ref, () => null)).toEqual({
       ok: true,
-      value: { archived: true },
+      value: { archived: false },
     });
     expect(annotates(calls)).toHaveLength(1);
+  });
+
+  test('hides an archived conversation from open work and refuses sends to it', async () => {
+    const { adapter, calls } = await app();
+    await adapter.archive!(ref, () => null);
+    expect(await adapter.find({ includeClosed: false, limit: 10 })).toEqual([]);
+    const [closed] = await adapter.find({ includeClosed: true, limit: 10 });
+    expect(closed).toMatchObject({ openCount: 0, archivedCount: 1 });
+    expect(closed.work[0]).toMatchObject({ ref, archived: true });
+    expect(await adapter.status!(ref)).toMatchObject({ ok: true, value: { archived: true } });
+    expect(await adapter.send!(ref, 'go', context)).toMatchObject({
+      ok: false,
+      reason: 'not_open',
+      notSent: true,
+    });
+    expect(calls.some((call) => call.method === 'SendUserCascadeMessage')).toBe(false);
   });
 
   test('archives nothing when admission refuses', async () => {
