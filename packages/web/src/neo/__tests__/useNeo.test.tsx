@@ -6,6 +6,7 @@ const request = vi.hoisted(() => vi.fn());
 const neoEvents = vi.hoisted(() => ({
   changed: null as (() => void) | null,
   working: null as ((event: { working: unknown[] }) => void) | null,
+  connection: null as ((state: string) => void) | null,
 }));
 const selectGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }));
 vi.mock('../../lib/connection-manager.ts', () => ({
@@ -23,7 +24,10 @@ vi.mock('../../lib/connection-manager.ts', () => ({
           neoEvents.changed = null;
         };
       },
-      onConnection: () => () => {},
+      onConnection: (callback: (state: string) => void) => {
+        neoEvents.connection = callback;
+        return () => {};
+      },
     }),
   },
 }));
@@ -39,6 +43,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   neoEvents.changed = null;
+  neoEvents.connection = null;
   selectGate.wait = null;
 });
 
@@ -158,6 +163,28 @@ describe('useNeo root conversation', () => {
     await act(async () => pending.shift()?.());
     await waitFor(() => expect(screen.getByText('Overview projects: v9')).toBeTruthy());
     expect(snapshots()).toBe(2);
+  });
+  it('reads again at once on reconnect and shows no error when the read lost with the old connection fails', async () => {
+    let version = 'opened';
+    const pending: { resolve: () => void; reject: (cause: Error) => void }[] = [];
+    request.mockImplementation(async (_method: string, { name }: { name: string }) => {
+      const reply = { ok: true, sessionId: 'root', projects: [{ id: version, title: 'P' }] };
+      if (name !== 'neo.snapshot') return reply;
+      await new Promise<void>((resolve, reject) => pending.push({ resolve, reject }));
+      return { ...reply, projects: [{ id: version, title: 'P' }] };
+    });
+    render(<ViewProbe />);
+    await waitFor(() => expect(screen.getByText('Overview projects: opened')).toBeTruthy());
+    act(() => neoEvents.changed?.());
+    await waitFor(() => expect(pending).toHaveLength(1));
+    version = 'reconnected';
+    act(() => neoEvents.connection?.('connected'));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    await act(async () => pending[1].resolve());
+    await waitFor(() => expect(screen.getByText('Overview projects: reconnected')).toBeTruthy());
+    await act(async () => pending[0].reject(new Error('Request timeout')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Overview projects: reconnected')).toBeTruthy();
   });
   it('shows the opened snapshot while the conversation is still loading', async () => {
     let release = () => {};
