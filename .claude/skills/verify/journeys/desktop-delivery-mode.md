@@ -50,7 +50,10 @@ A Safari `get_window_state` without `max_elements` asks the driver for 600
 elements instead of 250, so the page is not cut off. The host removes the menu
 bar, window buttons and Safari's own toolbar buttons from the tree text. It
 keeps the tabs, Back, the address field and extension buttons such as
-1Password, and the 1Password popup read. The fixture `safari-repository-access.md` is a real,
+1Password, and the 1Password popup read. A `since` diff read is not trimmed:
+its `+`/`~` rows carry no parent, so the host cannot tell chrome rows from page
+rows there. Window reads keep the driver's own hints; only actions get the
+reworded foreground hint. The fixture `safari-repository-access.md` is a real,
 anonymized read of a page that hit the 250 limit.
 
 ```bash
@@ -64,8 +67,10 @@ the toolbar, Back, 1Password, the address field and the tabs.
 
 A coordinate `click` that lands within 24 points of a button, link, radio
 button, checkbox or popup button, but not on one, presses that control by
-element token. A click inside a text field, slider or control, and a click
-beside a browser's own toolbar or tabs (outside the page's web area), keep their
+element token. A click inside a text field, slider or control, a click beside
+a browser's own toolbar or tabs (elements without `in_web_content` in a web
+window), a click beside a window's close, minimize or zoom button, and a click
+after the window moved or resized since the worker's screenshot keep their
 coordinates. The host remembers each window's screenshot frame from the
 worker's reads, reads the window's controls in its own driver session
 (`hyperneo-aim`, so the worker's tokens stay valid), and sends the click with

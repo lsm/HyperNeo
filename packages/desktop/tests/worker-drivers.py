@@ -81,7 +81,10 @@ with channel.makefile('rb') as stream:
             open(os.path.join(os.path.dirname(home), 'aim-reading'), 'w').close()
             time.sleep(0.5)
         if name == 'get_window_state' and arguments.get('session') == 'hyperneo-aim':
-            result = {'structuredContent': {'elements': [
+            result = {'structuredContent': {
+                'screenshot_frame_valid': True,
+                'window_bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600},
+                'elements': [
                 {'role': 'AXStaticText', 'element_token': 's00000009:3',
                  'frame': {'x': 200, 'y': 100, 'w': 300, 'h': 20}},
                 {'role': 'AXButton', 'element_token': 's00000009:4',

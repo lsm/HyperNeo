@@ -108,9 +108,10 @@ fn without(text: &str, drop: impl Fn(&str) -> bool) -> String {
         .join("\n")
 }
 
-/// Replaces the driver's foreground advice, which the model cannot act on.
-pub(super) fn reword(body: &mut Value) {
-    if !escalates(&body["structuredContent"]) {
+/// Replaces the driver's foreground advice on an action, which the model cannot act on.
+/// Window reads keep their own text.
+pub(super) fn reword(tool: &str, body: &mut Value) {
+    if !chosen(tool) || !escalates(&body["structuredContent"]) {
         return;
     }
     let Some(structured) = body
@@ -204,7 +205,7 @@ mod tests {
             "structuredContent": {"effect": "suspected_noop", "hint": "Retry in foreground.",
                 "escalation": {"recommended": "foreground"}, "next_call": {"tool": "get_window_state"}},
         });
-        reword(&mut body);
+        reword("click", &mut body);
         assert!(!body.to_string().contains("foreground"), "{body}");
         assert_eq!(
             body["content"][0]["text"],
@@ -252,7 +253,7 @@ mod tests {
             "delivery_failed"
         )));
         let mut noop = contract("suspected_noop", "suspected_noop");
-        reword(&mut noop);
+        reword("click", &mut noop);
         assert_eq!(
             noop["structuredContent"],
             json!({"effect": "suspected_noop", "hint": MISSED})
@@ -263,15 +264,19 @@ mod tests {
         let mut pixel = contract("suspected_noop", "suspected_noop");
         pixel["structuredContent"]["escalation"]["target"] = json!("pixel");
         let unchanged = pixel.clone();
-        reword(&mut pixel);
+        reword("click", &mut pixel);
         assert_eq!(pixel, unchanged);
         let mut body = refused("refused");
-        reword(&mut body);
+        reword("click", &mut body);
         assert_eq!(body["content"][0]["text"], KEPT);
         let mut px = json!({"structuredContent": {"effect": "suspected_noop",
             "escalation": {"recommended": "px"}}});
         let before = px.clone();
-        reword(&mut px);
+        reword("click", &mut px);
+        let mut read = contract("refused", "ax_window_unresolved");
+        let unchanged = read.clone();
+        reword("get_window_state", &mut read);
+        assert_eq!(read, unchanged);
         assert_eq!(px, before);
     }
 }

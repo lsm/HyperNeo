@@ -1183,7 +1183,7 @@ impl Drivers {
                         body = scoped_windows(body, request.apps.as_deref().unwrap_or_default());
                     }
                     reads::trim(&bundle, tool, &mut body);
-                    delivery::reword(&mut body);
+                    delivery::reword(tool, &mut body);
                     delivery::drop_hidden_tools(tool, &mut body);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
                     log::info!(

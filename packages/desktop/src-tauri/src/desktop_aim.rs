@@ -23,23 +23,36 @@ const INPUTS: [&str; 5] = [
     "AXSlider",
 ];
 
-/// Screen origin and points per screenshot pixel of the worker's last read of a window.
-pub(super) type Frame = [f64; 4];
+/// Window bounds in screen points and points per screenshot pixel of the worker's last read.
+pub(super) type Frame = [f64; 6];
 
-pub(super) fn frame(body: &Value) -> Option<(u64, Frame)> {
-    let structured = &body["structuredContent"];
+fn bounds(structured: &Value) -> Option<[f64; 4]> {
     if structured["screenshot_frame_valid"] != true {
         return None;
     }
     let bounds = &structured["window_bounds"];
-    let number = |value: &Value| value.as_f64().filter(|value| *value > 0.0);
+    let positive = |value: &Value| value.as_f64().filter(|value| *value > 0.0);
+    Some([
+        bounds["x"].as_f64()?,
+        bounds["y"].as_f64()?,
+        positive(&bounds["width"])?,
+        positive(&bounds["height"])?,
+    ])
+}
+
+pub(super) fn frame(body: &Value) -> Option<(u64, Frame)> {
+    let structured = &body["structuredContent"];
+    let [x, y, width, height] = bounds(structured)?;
+    let pixels = |key: &str| structured[key].as_f64().filter(|value| *value > 0.0);
     Some((
         structured["window_id"].as_u64()?,
         [
-            bounds["x"].as_f64()?,
-            bounds["y"].as_f64()?,
-            number(&bounds["width"])? / number(&structured["screenshot_width"])?,
-            number(&bounds["height"])? / number(&structured["screenshot_height"])?,
+            x,
+            y,
+            width,
+            height,
+            width / pixels("screenshot_width")?,
+            height / pixels("screenshot_height")?,
         ],
     ))
 }
@@ -56,14 +69,14 @@ pub(super) fn target(arguments: &Value) -> Option<(u64, f64, f64)> {
     ))
 }
 
-/// The read that lists the window's controls with their frames.
+/// The read that lists the window's controls with their frames, and its current bounds.
 pub(super) fn read(arguments: &Value) -> Value {
     json!({
         "pid": arguments["pid"],
         "window_id": arguments["window_id"],
         "session": SESSION,
         "tree_format": "elements",
-        "include_screenshot": false,
+        "max_image_dimension": 64,
         "max_elements": 600,
     })
 }
@@ -80,37 +93,31 @@ fn distance(point: (f64, f64), frame: &Value) -> Option<f64> {
     Some(dx.hypot(dy))
 }
 
-fn center(frame: &Value) -> Option<(f64, f64)> {
-    Some((
-        frame["x"].as_f64()? + frame["w"].as_f64()? / 2.0,
-        frame["y"].as_f64()? + frame["h"].as_f64()? / 2.0,
-    ))
-}
-
-/// The token of the control a click just missed, or none when it hit a control or field
-/// or was not close. In a web window only page controls count, not the browser's chrome.
+/// The token of the control a click just missed, or none when it hit a control or field,
+/// was not close, or the window moved since the worker's screenshot. In a web window only
+/// page controls count, not the browser's chrome.
 pub(super) fn nearest(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<String> {
-    let point = (frame[0] + pixel.0 * frame[2], frame[1] + pixel.1 * frame[3]);
-    let elements = read["structuredContent"]["elements"].as_array()?;
-    let role = |element: &Value| element["role"].as_str().unwrap_or_default().to_owned();
-    let pages: Vec<&Value> = elements
+    let now = bounds(&read["structuredContent"])?;
+    if now
         .iter()
-        .filter(|element| role(element) == "AXWebArea")
-        .map(|element| &element["frame"])
-        .collect();
-    let on_page = |frame: &Value| {
-        pages.is_empty()
-            || center(frame)
-                .is_some_and(|center| pages.iter().any(|page| distance(center, page) == Some(0.0)))
-    };
+        .zip(&frame)
+        .any(|(now, then)| (now - then).abs() > 0.5)
+    {
+        return None;
+    }
+    let point = (frame[0] + pixel.0 * frame[4], frame[1] + pixel.1 * frame[5]);
+    let elements = read["structuredContent"]["elements"].as_array()?;
+    let web = elements
+        .iter()
+        .any(|element| element["in_web_content"] == true);
     let mut best: Option<(f64, &str)> = None;
     for element in elements {
-        let role = role(element);
+        let role = element["role"].as_str().unwrap_or_default();
         let Some(away) = distance(point, &element["frame"]) else {
             continue;
         };
-        let clickable = CLICKABLE.contains(&role.as_str());
-        if away == 0.0 && (clickable || INPUTS.contains(&role.as_str())) {
+        let clickable = CLICKABLE.contains(&role);
+        if away == 0.0 && (clickable || INPUTS.contains(&role)) {
             return None;
         }
         let Some(token) = element["element_token"].as_str() else {
@@ -120,8 +127,8 @@ pub(super) fn nearest(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<S
             && element["label"].as_str().is_none_or(str::is_empty);
         if clickable
             && !window_button
+            && (!web || element["in_web_content"] == true)
             && away <= REACH
-            && on_page(&element["frame"])
             && best.is_none_or(|(closest, _)| away < closest)
         {
             best = Some((away, token));
@@ -146,8 +153,11 @@ pub(super) fn aimed(arguments: &Value, token: &str) -> Value {
 mod tests {
     use super::*;
 
+    const SCREEN: Frame = [0.0, 0.0, 1000.0, 1000.0, 1.0, 1.0];
+
     fn read_with(elements: Value) -> Value {
-        json!({"structuredContent": {"elements": elements}})
+        json!({"structuredContent": {"elements": elements, "screenshot_frame_valid": true,
+            "window_bounds": {"x": 0, "y": 0, "width": 1000, "height": 1000}}})
     }
 
     fn element(role: &str, token: &str, x: f64, y: f64, w: f64, h: f64) -> Value {
@@ -160,12 +170,14 @@ mod tests {
             "window_bounds": {"x": 100, "y": 50, "width": 800, "height": 600},
             "screenshot_width": 1600, "screenshot_height": 1200}});
         let (window, frame) = frame(&body).unwrap();
-        assert_eq!((window, frame), (7, [100.0, 50.0, 0.5, 0.5]));
-        let read = read_with(json!([
+        assert_eq!((window, frame), (7, [100.0, 50.0, 800.0, 600.0, 0.5, 0.5]));
+        let mut read = read_with(json!([
             element("AXStaticText", "s1:3", 200.0, 100.0, 300.0, 20.0),
             element("AXButton", "s1:4", 200.0, 130.0, 200.0, 30.0),
             element("AXLink", "s1:5", 200.0, 400.0, 100.0, 20.0),
         ]));
+        read["structuredContent"]["window_bounds"] =
+            body["structuredContent"]["window_bounds"].clone();
         assert_eq!(
             nearest(&read, frame, (400.0, 230.0)).as_deref(),
             Some("s1:4")
@@ -181,19 +193,36 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_moved_since_the_screenshot_is_not_aimed() {
+        let mut read = read_with(json!([element(
+            "AXButton", "s1:1", 200.0, 130.0, 200.0, 30.0
+        )]));
+        assert_eq!(
+            nearest(&read, SCREEN, (300.0, 165.0)).as_deref(),
+            Some("s1:1")
+        );
+        read["structuredContent"]["window_bounds"]["x"] = json!(40);
+        assert_eq!(nearest(&read, SCREEN, (300.0, 165.0)), None);
+        read["structuredContent"]["screenshot_frame_valid"] = json!(false);
+        assert_eq!(nearest(&read, SCREEN, (300.0, 165.0)), None);
+    }
+
+    #[test]
     fn a_click_in_a_field_or_beside_browser_chrome_is_left_alone() {
+        let page = |mut element: Value| {
+            element["in_web_content"] = json!(true);
+            element
+        };
         let read = read_with(json!([
             element("AXTextField", "s1:1", 300.0, 10.0, 400.0, 30.0),
             element("AXButton", "s1:2", 720.0, 10.0, 30.0, 30.0),
-            element("AXWebArea", "s1:3", 0.0, 100.0, 1000.0, 800.0),
-            element("AXTextField", "s1:4", 100.0, 200.0, 300.0, 30.0),
-            element("AXButton", "s1:5", 410.0, 200.0, 80.0, 30.0),
+            page(element("AXTextField", "s1:4", 100.0, 200.0, 300.0, 30.0)),
+            page(element("AXButton", "s1:5", 410.0, 200.0, 80.0, 30.0)),
         ]));
-        let frame = [0.0, 0.0, 1.0, 1.0];
-        assert_eq!(nearest(&read, frame, (395.0, 215.0)), None);
-        assert_eq!(nearest(&read, frame, (705.0, 25.0)), None);
+        assert_eq!(nearest(&read, SCREEN, (395.0, 215.0)), None);
+        assert_eq!(nearest(&read, SCREEN, (705.0, 25.0)), None);
         assert_eq!(
-            nearest(&read, frame, (450.0, 240.0)).as_deref(),
+            nearest(&read, SCREEN, (450.0, 240.0)).as_deref(),
             Some("s1:5")
         );
     }
@@ -206,9 +235,11 @@ mod tests {
         save["depth"] = json!(1);
         save["label"] = json!("Save");
         let read = read_with(json!([close, save]));
-        let frame = [0.0, 0.0, 1.0, 1.0];
-        assert_eq!(nearest(&read, frame, (30.0, 17.0)), None);
-        assert_eq!(nearest(&read, frame, (80.0, 70.0)).as_deref(), Some("s1:2"));
+        assert_eq!(nearest(&read, SCREEN, (30.0, 17.0)), None);
+        assert_eq!(
+            nearest(&read, SCREEN, (80.0, 70.0)).as_deref(),
+            Some("s1:2")
+        );
     }
 
     #[test]
@@ -217,9 +248,11 @@ mod tests {
             element("AXRadioButton", "s1:1", 10.0, 10.0, 16.0, 16.0),
             element("AXRadioButton", "s1:2", 10.0, 40.0, 16.0, 16.0),
         ]));
-        let frame = [0.0, 0.0, 1.0, 1.0];
-        assert_eq!(nearest(&read, frame, (12.0, 12.0)), None);
-        assert_eq!(nearest(&read, frame, (-5.0, 45.0)).as_deref(), Some("s1:2"));
+        assert_eq!(nearest(&read, SCREEN, (12.0, 12.0)), None);
+        assert_eq!(
+            nearest(&read, SCREEN, (-5.0, 45.0)).as_deref(),
+            Some("s1:2")
+        );
         assert_eq!(
             target(&json!({"window_id": 7, "x": 1, "y": 1, "element_token": "s1:2"})),
             None
