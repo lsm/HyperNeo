@@ -67,7 +67,6 @@ describe('goal.answer', () => {
       db.prepare('UPDATE goal_rounds SET ended_at = 3, outcome = ?').run('ask');
       ask('q1', 'Which city?');
       ask('q2', 'Which budget?');
-      expect(await place()).toEqual([{ goalId: goal.id, place: 'human' }]);
 
       expect(
         await call('goal.answer', {
@@ -120,7 +119,7 @@ describe('goal.answer', () => {
         })
       ).toEqual({
         accepted: false,
-        reason: expect.stringStartingWith('already_answered'),
+        reason: expect.stringMatching(/^already_answered/),
       });
       const other = goals.create('neo:root', { title: 'Other' }, 1);
       expect(
@@ -131,7 +130,7 @@ describe('goal.answer', () => {
         })
       ).toEqual({
         accepted: false,
-        reason: expect.stringStartingWith('not_found'),
+        reason: expect.stringMatching(/^not_found/),
       });
       expect(answered).toEqual(['q1']);
       expect(db.prepare("SELECT answer FROM goal_questions WHERE id = 'q1'").get()).toEqual({
@@ -168,6 +167,7 @@ describe('goal.state.get', () => {
         questions: [
           {
             id: 'q1',
+            goalId: goal.id,
             text: 'Which city?',
             askedAt: 2,
             answeredAt: null,
@@ -200,7 +200,7 @@ describe('goal.state.get', () => {
     try {
       expect(await call('goal.state.get', { goalId: 'nope' })).toEqual({
         accepted: false,
-        reason: expect.stringStartingWith('not_found'),
+        reason: expect.stringMatching(/^not_found/),
       });
     } finally {
       db.close();

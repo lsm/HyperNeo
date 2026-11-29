@@ -56,6 +56,7 @@ import { cardAskId } from '../../lib/neo/card-ask.ts';
 import {
   neoGoalStepId,
   queueHeldGoalStepSubmits,
+  queueNeoGoalAnswer,
   queueNeoGoalStepReport,
 } from '../../lib/neo/goal-sink.ts';
 import { applyNeoRuleAnswer } from './neo-rule-answer.ts';
@@ -1305,6 +1306,7 @@ export class NeoAskTodoRepository {
             this.getAsk(question.askId)
           );
         for (const { todo, patch } of effects) this.writeTodo(todo, patch, now, false, false);
+        queueNeoGoalAnswer(new JobQueueRepository(this.db), this.db, question.id, answer);
         this.pruneQuestions(question.askId, now);
         const preferences = applyPackPreferenceAnswer(this.db, question.id);
         if (preferences.ok && preferences.applied) settingsChanged = 'preferences';

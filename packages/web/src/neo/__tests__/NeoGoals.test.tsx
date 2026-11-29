@@ -269,7 +269,9 @@ describe('NeoGoals', () => {
     });
     expect(card).toBeTruthy();
     expect(screen.getByText('Which city?')).toBeTruthy();
-    expect(screen.getByText(/Need a launch city\./)).toBeTruthy();
+    expect(screen.queryByText(/Need a launch city\./)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'more — Publish guide' }));
+    expect(await screen.findByText(/Need a launch city\./)).toBeTruthy();
     expect(screen.getByText(/Draft is public\./)).toBeTruthy();
     expect(screen.getByText(/waiting for replies/)).toBeTruthy();
     fireEvent.input(screen.getByRole('textbox', { name: 'Which city?' }), {

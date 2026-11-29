@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+const [port, run] = process.argv.slice(2);
+assert(port && run && port !== '8399');
+const log = readFileSync(`${run}/daemon.log`, 'utf8');
+assert(log.includes('HyperNeo Test Server') && log.includes(`Database: ${run}/`));
+function rpc(name, input) {
+  const response = JSON.parse(execFileSync('bun', ['.claude/skills/verify/rpc.ts', name, JSON.stringify(input)], {
+    env: { ...process.env, VERIFY_PORT: port }, encoding: 'utf8',
+  }));
+  assert(!response.reply.error, JSON.stringify(response));
+  return response.reply;
+}
+const { chromium } = createRequire(import.meta.url)('playwright');
+const browser = await chromium.launch({ headless: true,
+  ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
+});
+const observed = [];
+const question = 'Which city do we sell in first?';
+try {
+  const base = `http://127.0.0.1:${port}`;
+  const pair = rpc('device.pair.create', { kind: 'human', name: 'Synthetic goals browser' });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, locale: 'en-US' });
+  const paired = await context.request.post(`${base}/pair`, {
+    headers: { origin: base },
+    data: { code: pair.code, name: 'Synthetic goals browser' },
+  });
+  assert.equal(paired.status(), 200);
+  const page = await context.newPage();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(`${base}/neo`);
+    if (width === 390) await page.getByRole('button', { name: /^Your work/ }).click();
+    await page
+      .getByRole('navigation', { name: 'Work views' })
+      .getByRole('button', { name: 'Goals', exact: true })
+      .click();
+    const section = page.getByRole('region', { name: 'Goals', exact: true });
+    const goal = section.locator('[data-neo-goal]').filter({ hasText: 'Ten paying users' });
+    await goal.getByText('Waiting for you', { exact: true }).waitFor();
+    await goal.getByText(question, { exact: true }).waitFor();
+    await goal.getByRole('button', { name: 'more — Ten paying users' }).click();
+    await goal.getByText(/Round 1 · ask: Need the first city\./).waitFor();
+    const box = await section.boundingBox();
+    assert(box && box.x >= 0 && box.x + box.width <= width + 1, JSON.stringify(box));
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await page.screenshot({ path: `${run}/evidence/goal-human-${width}.png`, fullPage: true });
+    observed.push({ width, text: await goal.innerText() });
+  }
+  const section = page.getByRole('region', { name: 'Goals', exact: true });
+  const goal = section.locator('[data-neo-goal]').filter({ hasText: 'Ten paying users' });
+  await goal.getByRole('textbox', { name: question }).fill('Berlin');
+  await goal.getByRole('button', { name: 'Answer', exact: true }).click();
+  await goal.getByRole('textbox', { name: question }).waitFor({ state: 'detached' });
+  await page.screenshot({ path: `${run}/evidence/goal-human-answered.png`, fullPage: true });
+  observed.push({ state: 'answered', text: await goal.innerText() });
+  writeFileSync(`${run}/evidence/goal-human-web.json`, JSON.stringify(observed, null, 2));
+  console.log(`PASS web: the goal shows its place, question, rounds and steps at desktop and phone width, and the UI answer cleared the question. ${run}/evidence/goal-human-web.json`);
+} finally { await browser.close(); }
