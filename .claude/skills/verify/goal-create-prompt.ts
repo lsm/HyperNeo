@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { NEO_ROOT_PROMPT } from '../../../packages/prompts/src/mod.ts';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+
+const run = resolve(process.argv[2]);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert(!existsSync(join(run, 'data/daemon.db')));
+for (const name of ['data', 'bin', 'evidence']) mkdirSync(join(run, name), { recursive: true });
+copyFileSync(new URL('./gh-stub.sh', import.meta.url), join(run, 'bin/gh'));
+process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
+const evidence: Record<string, unknown> = {};
+const until = async <T>(read: () => T | null | undefined | false, what: string): Promise<T> => {
+  for (let i = 0; i < 150; i++) {
+    const value = read();
+    if (value) return value;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+};
+
+const instruction = NEO_ROOT_PROMPT.split(/(?<=\.)\s/).find((sentence) => sentence.includes('goal.session.create'));
+assert(instruction, 'Neo’s root prompt has no goal.session.create instruction');
+for (const part of ['planner:{provider,model,effort}', 'sink:{id:"neo.todo"', 'verb:"start"', 'adapter:"hyperneo"']) assert(instruction.includes(part), `the instruction lacks ${part}`);
+for (const stale of ['cadence', 'nudgeEvery']) assert(!instruction.includes(stale), `the instruction still names ${stale}`);
+evidence.instruction = instruction;
+
+const app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), disableWorktrees: true }, verbose: false });
+const hub = new MessageHub({ defaultSessionId: 'global' });
+const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false, createSocket: (url) => createLocalSocket(url, join(run, 'data/local-rpc.credential')) });
+try {
+  assert.notEqual(app.server.port, 8399);
+  hub.registerTransport(transport);
+  await transport.initialize();
+  const call = (name: string, input: unknown = {}) => hub.request<any>('operation.invoke', { name, input });
+  const ownerSessionId = (await call('neo.open')).sessionId;
+  assert(ownerSessionId);
+  const db = app.db.getDatabase();
+  const config = JSON.parse((db.prepare('SELECT config FROM sessions WHERE id = ?').get(ownerSessionId) as { config: string }).config);
+  const provider = config.provider ?? 'anthropic';
+  const effort = config.thinkingLevel ?? 'off';
+  const askId = crypto.randomUUID();
+  new NeoAskTodoRepository(db).openAsk({ id: askId, goalId: null, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
+  const planner = { provider, model: config.model, effort };
+  const sink = { id: 'neo.todo', settings: { target: { verb: 'start', adapter: 'hyperneo', provider, model: config.model, effort } } };
+  const created = await call('goal.session.create', { ownerSessionId, askId, title: 'Ten paying users', doneTest: 'Ten invoices paid', planner, sink });
+  assert(created.accepted, JSON.stringify(created));
+  const goalId = created.goal.id;
+  assert.deepEqual({ planner: created.goal.planner, sink: created.goal.sink }, { planner, sink });
+  assert.equal((db.prepare('SELECT goal_id AS goalId FROM neo_asks WHERE id = ?').get(askId) as { goalId: string }).goalId, goalId);
+  const rounds = () => db.prepare('SELECT number FROM goal_rounds WHERE goal_id = ?').all(goalId);
+  await until(() => rounds().length === 1, 'round 1 of the goal Neo created as its prompt says');
+  const state = await call('goal.state.get', { goalId });
+  assert(['think', 'thinking'].includes(state.place), JSON.stringify(state));
+  evidence.created = { planner: created.goal.planner, sink: created.goal.sink, askId, place: state.place, rounds: rounds() };
+  console.log(`PASS Neo’s root prompt tells it to create goals with a planner and a neo.todo start sink, and that call with Neo’s own model links the ask and opens round 1 on a real daemon. ${run}/evidence/goal-create-prompt.json`);
+} finally {
+  writeFileSync(join(run, 'evidence/goal-create-prompt.json'), JSON.stringify(evidence, null, 2));
+  await transport.close();
+  await app.cleanup();
+}
