@@ -76,6 +76,10 @@ with channel.makefile('rb') as stream:
                 'window_id': arguments['window_id'], 'screenshot_frame_valid': True,
                 'window_bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600},
                 'screenshot_width': 1600, 'screenshot_height': 1200}}
+        if (name == 'get_window_state' and arguments.get('session') == 'hyperneo-aim'
+                and os.path.exists(os.path.join(os.path.dirname(home), 'hold-aim'))):
+            open(os.path.join(os.path.dirname(home), 'aim-reading'), 'w').close()
+            time.sleep(0.5)
         if name == 'get_window_state' and arguments.get('session') == 'hyperneo-aim':
             result = {'structuredContent': {'elements': [
                 {'role': 'AXStaticText', 'element_token': 's00000009:3',
@@ -1752,6 +1756,26 @@ open(sys.argv[2], 'w').write(reply.decode())
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
         print('near_miss=pressed_by_token far_click=unchanged')
+
+    def test_a_stop_during_the_aim_read_sends_no_click(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'hold-aim').touch()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.dispatch, 'click', {
+                'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
+                'fixture_timeline': str(self.root / 'timeline')}, workDir=str(self.work), callId='stop-aim')
+            wait_until((self.work / 'aim-reading').exists)
+            self.cancel_turn('stop-aim')
+            self.assert_turn_stopped(pending.result(timeout=10)['result'])
+        home = next(self.work.glob('d-*'))
+        log = (home.parent / f'log-{home.name}').read_text()
+        self.assertNotIn('call click ', log)
+        print('stop_during_aim_read=no_click')
 
     def test_a_stopped_turn_never_retries_in_the_foreground(self):
         pid = finder()

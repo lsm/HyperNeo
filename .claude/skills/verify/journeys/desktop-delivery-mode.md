@@ -76,10 +76,14 @@ before any read keep their coordinates.
 cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml aim
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
-  WorkerDrivers.test_a_click_beside_a_control_presses_it
+  WorkerDrivers.test_a_click_beside_a_control_presses_it \
+  WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click
 ```
 
-Pass prints `near_miss=pressed_by_token far_click=unchanged`, then `OK`.
+Pass prints `near_miss=pressed_by_token far_click=unchanged` and
+`stop_during_aim_read=no_click`, then `OK`. A stop or shutdown that arrives
+while the host reads the controls returns `turn_stopped` or
+`desktop_shutting_down`, and the click is never sent.
 
 ## Hints for tools the worker does not have
 

@@ -1087,6 +1087,23 @@ impl Drivers {
                             }
                         }
                     }
+                    // The aim read can end after a stop or shutdown began: check again before input.
+                    if Call::stopped(&call) {
+                        acting.settled = true;
+                        return Ok(Some(stopped()));
+                    }
+                    if self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                        || self.unconfirmed.lock().unwrap().contains(&worker_id)
+                    {
+                        acting.settled = true;
+                        return Ok(Some(finish(
+                            bundle,
+                            class,
+                            "refused",
+                            json!("desktop_shutting_down"),
+                            false,
+                        )));
+                    }
                     let mut outcome = timeout_at(
                         deadline.min(Instant::now() + limit),
                         active.channel.call(tool, arguments.clone()),
