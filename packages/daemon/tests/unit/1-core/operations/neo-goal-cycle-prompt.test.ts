@@ -64,18 +64,20 @@ describe('Neo scheduled goal-cycle guidance', () => {
     expect(NEO_GOAL_CYCLE).toContain('wait for the human to answer yes');
     expect(NEO_GOAL_CYCLE).toContain('resources or limits');
   });
-  test('teaches standing-outcome setup with explicit frequent cadence', () => {
+  test('teaches standing-outcome setup with a planner and a todo sink, not a cadence', () => {
     for (const text of [
       'neo.home.init',
       'neo.home.save',
       'goal.session.create',
       'mandateRev',
-      '900000',
-      'nudgeEvery',
+      'planner:{provider,model,effort}',
+      'sink:{id:"neo.todo"',
+      'verb:"start"',
       'sha256',
       'answeredByHuman',
     ])
       expect(NEO_ROOT_PROMPT).toContain(text);
+    for (const stale of ['900000', 'nudgeEvery']) expect(NEO_ROOT_PROMPT).not.toContain(stale);
   });
   test('keeps the short root and gives only scheduled goal wakes a one-line closing label', () => {
     expect(NEO_ROOT_PROMPT.trim().split(/\s+/).length).toBeLessThan(350);
