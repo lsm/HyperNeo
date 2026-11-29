@@ -189,6 +189,14 @@ keeps its `done` status and watch hint; live state is only on `status`.
    the `stop` capability.
 3. **History.** `status` (including receipt observation), `turns` and
    `readTurns` in `antigravity-desktop-history.ts`.
+4. **Start, rename and archive.** `start` reads the app's default model
+   (`GetCascadeModelConfigData`), calls `StartCascade` with the interactive
+   source, sets the title, sends the first message with that model in
+   `cascadeConfig`, and waits until the conversation list shows it. `rename` and
+   `archive` set the `title` and `archived` annotations
+   (`UpdateConversationAnnotations`) and reread them to confirm. While the app
+   runs, `find` and `status` mark archived conversations, and `send` refuses
+   them. With the app closed, find cannot see the archived flag.
 
 Each slice:
 
@@ -199,7 +207,7 @@ Each slice:
 
 Out of scope:
 
-- Start, rename, archive, steer, queue and compact.
+- Unarchive, steer, queue and compact.
 - Windows and Linux paths.
 - HTTPS (`httpsPort`).
 
