@@ -363,8 +363,14 @@ describe('NeoGoals goal page', () => {
       expect.stringContaining('Round 2Waited on Book 5 demos'),
       expect.stringContaining('Round 1Ended without a decision'),
     ]);
+    const lists = request.mock.calls.filter(([, data]) => data.name === 'goal.session.list').length;
     fireEvent.click(screen.getByRole('button', { name: 'Back to goals' }));
     await screen.findByRole('region', { name: /^Needs you/ });
+    await waitFor(() =>
+      expect(
+        request.mock.calls.filter(([, data]) => data.name === 'goal.session.list').length
+      ).toBeGreaterThan(lists)
+    );
   });
   it('expands one round at a time, and a settled step to its handoff', async () => {
     render(<NeoGoals sessionId="root" />);

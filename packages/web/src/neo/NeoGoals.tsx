@@ -595,7 +595,10 @@ function GoalList({
       {page ? (
         <GoalPage
           row={page}
-          onBack={() => setSelected(null)}
+          onBack={() => {
+            setSelected(null);
+            setVersion((value) => value + 1);
+          }}
           onChanged={() => setVersion((value) => value + 1)}
           answer={answered}
           onOpenTodo={onOpenTodo}
