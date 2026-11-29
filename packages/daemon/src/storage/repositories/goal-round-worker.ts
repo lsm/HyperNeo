@@ -6,6 +6,7 @@ import {
   GOAL_STEP_SUBMIT,
   admitRoundAction,
   placeOf,
+  roundPromptUuid,
   roundEndQuestion,
   type GoalPlace,
   type GoalRoundAction,
@@ -244,6 +245,15 @@ export class GoalRoundRows {
       .get(sessionId);
   }
 
+  promptFailed(sessionId: string, roundId: string): boolean {
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM sdk_messages WHERE session_id = ? AND sdk_uuid = ?
+           AND message_type = 'user' AND send_status = 'failed' LIMIT 1`
+      )
+      .get(sessionId, roundPromptUuid(roundId));
+  }
+
   openBySession(sessionId: string): string | null {
     const row = this.db
       .prepare('SELECT id FROM goal_rounds WHERE session_id = ? AND ended_at IS NULL')
@@ -305,6 +315,7 @@ export const goalRoundReads = defineRepositoryOp('goal_rounds.read', 'read', Goa
   'openBySession',
   'openLinked',
   'deliveryPending',
+  'promptFailed',
 ]);
 export const goalRoundWrites = defineRepositoryOp('goal_rounds.write', 'write', GoalRoundRows, [
   'act',

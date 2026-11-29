@@ -6,6 +6,7 @@ import { renderAddress } from '../mailbox/address.ts';
 import type { MailboxHandoffArgs, MailboxHandoffOutcome } from '../mailbox/handoff.ts';
 import type { CreateSessionParams } from '../session/session-lifecycle.ts';
 import { resolveHyperneoThinking } from '../drivers/start-configuration.ts';
+import { roundPromptUuid } from './goal-round-admit.ts';
 
 export interface GoalRoundStartDeps {
   readonly rounds: GoalRoundRepository;
@@ -46,7 +47,7 @@ export async function runGoalRoundStart(job: Job, deps: GoalRoundStartDeps) {
       parent_tool_use_id: null,
       inputKind: 'system',
     },
-    messageUuid: `goal-round:${roundId}`,
+    messageUuid: roundPromptUuid(roundId),
     once: true,
   });
   if (outcome.kind === 'rejected')
@@ -77,6 +78,19 @@ export async function endGoalRound(
   const roundId = await deps.rounds.openBySession(sessionId);
   if (!roundId) return;
   await deps.rounds.end(roundId, generateUUID(), null, Date.now());
+  void deps.releaseSession(sessionId).catch(() => {});
+}
+
+export async function endGoalRoundOnFailedPrompt(
+  sessionId: string,
+  deps: {
+    readonly rounds: GoalRoundRepository;
+    readonly releaseSession: (sessionId: string) => Promise<void>;
+  }
+) {
+  const roundId = await deps.rounds.openBySession(sessionId);
+  if (!roundId || !(await deps.rounds.promptFailed(sessionId, roundId))) return;
+  await deps.rounds.end(roundId, generateUUID(), 'its prompt was not delivered', Date.now());
   void deps.releaseSession(sessionId).catch(() => {});
 }
 

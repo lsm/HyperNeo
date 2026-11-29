@@ -4,6 +4,8 @@ export const GOAL_ROUND_START = 'goal.round.start';
 export const GOAL_NEEDS_HUMAN = 'goal.needs.human';
 export const MAX_OPEN_STEPS = 3;
 
+export const roundPromptUuid = (roundId: string) => `goal-round:${roundId}`;
+
 export type GoalRoundAction = 'step' | 'ask' | 'wait' | 'complete';
 
 export interface GoalRoundActFacts {

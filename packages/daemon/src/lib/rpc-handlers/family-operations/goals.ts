@@ -19,6 +19,7 @@ import { goalParentProblem, startGoalSession } from '../../goals/goal-session-st
 import { runGoalPlace } from '../../goals/goal-place.ts';
 import { GOAL_PLACE, GOAL_ROUND_START } from '../../goals/goal-round-admit.ts';
 import {
+  endGoalRoundOnFailedPrompt,
   endGoalRoundWhenIdle,
   endStrandedGoalRounds,
   sessionIdle,
@@ -122,6 +123,14 @@ export function registerSessionGoalOperations(
         }).catch(() => {});
     },
     { subscriberName: 'goal-round-end' }
+  );
+  context.deps.internalEventBus.subscribe(
+    'messages.statusChanged',
+    async ({ sessionId, status }) => {
+      if (sessionId && status === 'failed')
+        void endGoalRoundOnFailedPrompt(sessionId, { rounds, releaseSession }).catch(() => {});
+    },
+    { subscriberName: 'goal-round-prompt-failed' }
   );
   context.startupTasks?.push(
     endStrandedGoalRounds({

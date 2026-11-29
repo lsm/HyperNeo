@@ -8,6 +8,7 @@ import {
 } from '../../../../src/lib/goals/goal-round-admit.ts';
 import {
   endGoalRound,
+  endGoalRoundOnFailedPrompt,
   endGoalRoundWhenIdle,
   endStrandedGoalRounds,
   sessionIdle,
@@ -324,6 +325,34 @@ describe('goal round end on idle', () => {
       expect(await rounds.deliveryPending(roundId)).toBe(true);
       jobs.complete(delivery.id, {});
       expect(await rounds.deliveryPending(roundId)).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a round whose prompt was never delivered ends and asks the human', async () => {
+    const { db, startJob, roundId, rounds, deps, place, round, questions } = await setup();
+    try {
+      await runGoalRoundStart(startJob, deps);
+      const releaseSession = mock(async () => {});
+      const saveFailedPrompt = (uuid: string) => {
+        db.exec('PRAGMA foreign_keys = OFF');
+        db.prepare(
+          `INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, send_status, sdk_uuid)
+           VALUES (?, ?, 'user', '{}', ?, 'failed', ?)`
+        ).run(uuid, roundId, new Date().toISOString(), uuid);
+      };
+      saveFailedPrompt('other-message');
+      await endGoalRoundOnFailedPrompt(roundId, { rounds, releaseSession });
+      expect(round().endedAt).toBeNull();
+      saveFailedPrompt(`goal-round:${roundId}`);
+      await endGoalRoundOnFailedPrompt(roundId, { rounds, releaseSession });
+      expect(round()).toMatchObject({ endedAt: expect.any(Number), outcome: 'none' });
+      expect(releaseSession).toHaveBeenCalledWith(roundId);
+      expect(questions().map(({ text }) => text)).toEqual([
+        'Round 1 could not start: its prompt was not delivered',
+      ]);
+      expect(await place()).toEqual([expect.objectContaining({ place: 'human' })]);
     } finally {
       db.close();
     }
