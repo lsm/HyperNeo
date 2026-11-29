@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+
+const run = resolve(process.argv[2]);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert(!existsSync(join(run, 'data/daemon.db')));
+for (const name of ['data', 'bin', 'evidence']) mkdirSync(join(run, name), { recursive: true });
+copyFileSync(new URL('./gh-stub.sh', import.meta.url), join(run, 'bin/gh'));
+process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
+let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
+const hub = new MessageHub({ defaultSessionId: 'global' });
+let transport: WebSocketClientTransport | undefined;
+const evidence: Record<string, unknown> = {};
+const until = async <T>(read: () => T | null | undefined | false, what: string): Promise<T> => {
+  for (let i = 0; i < 100; i++) { const value = read(); if (value) return value; await new Promise((r) => setTimeout(r, 100)); }
+  throw new Error(`timed out waiting for ${what}`);
+};
+try {
+  app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), disableGoalProcessing: true, disableWorktrees: true }, verbose: false });
+  assert.notEqual(app.server.port, 8399);
+  transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false, createSocket: url => createLocalSocket(url, join(run, 'data/local-rpc.credential')) });
+  hub.registerTransport(transport); await transport.initialize();
+  const call = (name: string, input: unknown = {}) => hub.request<any>('operation.invoke', { name, input });
+  for (const name of ['goal.round.step', 'goal.round.ask', 'goal.round.wait', 'goal.round.complete']) assert((await call('operations.describe', { name })).found, `${name} is not registered`);
+  const sessionId = (await call('neo.open')).sessionId; assert(sessionId);
+  const created = await call('goal.session.create', { ownerSessionId: sessionId, title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.' });
+  assert(created.accepted, JSON.stringify(created));
+  const goalId = created.goal.id;
+  const db = app.db.getDatabase();
+  const asks = new NeoAskTodoRepository(db);
+  asks.openAsk({ id: 'goal-ask', projectId: null, sessionId, originMessageId: 'm-goal', title: 'Ten paying users', request: 'Ten paying users', createdAt: Date.now() });
+  asks.askQuestion(proposalQuestionId('goal-ask'), 'goal-ask', { text: 'Start it?', kind: 'yesno', options: null, multiple: false, noLabel: null, yesLabel: null }, Date.now());
+  assert(asks.linkAskGoal('goal-ask', goalId, Date.now()));
+  const target = { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' };
+  db.prepare('UPDATE neo_goals SET sink = ? WHERE id = ?').run(JSON.stringify({ id: 'neo.todo', settings: { target } }), goalId);
+  let number = 0;
+  const round = () => { number += 1; db.prepare('INSERT INTO goal_rounds (id, goal_id, number, started_at, observed_revision, event_cursor) VALUES (?, ?, ?, ?, 1, 0)').run(`r${number}`, goalId, number, Date.now()); return `r${number}`; };
+  const brief = async (roundId: string) => { const read = await call('goal.round.brief', { roundId }); assert(read.accepted, JSON.stringify(read)); return read; };
+  const steps = () => db.prepare('SELECT id, title, status, sink_ref AS sinkRef, note, outcome FROM goal_steps WHERE goal_id = ? ORDER BY created_at, id').all(goalId) as Record<string, any>[];
+  const draft = (title: string) => ({ title, doneWhen: `${title} is done`, instruction: `Do ${title}.` });
+
+  const r1 = round();
+  const { revision } = await brief(r1);
+  const idle = await call('goal.round.wait', { roundId: r1, revision, note: 'Nothing to wait on.', summary: 'Three users pay.', reason: 'none' });
+  assert(!idle.accepted && idle.reason.startsWith('nothing_open'), JSON.stringify(idle));
+  const handed = await call('goal.round.step', { roundId: r1, revision, note: 'Price the plan first.', summary: 'Three users pay; pricing next.', steps: [draft('Price the paid plan')] });
+  assert(handed.accepted, JSON.stringify(handed));
+  const again = await call('goal.round.ask', { roundId: r1, revision, note: 'x', summary: 'x', question: 'x' });
+  assert(!again.accepted && again.reason.startsWith('round_closed'), JSON.stringify(again));
+  const held = await until(() => steps()[0]?.note.startsWith('ask_not_accepted') && steps()[0], 'the held submit');
+  assert.equal(held.sinkRef, null);
+  evidence.held = held;
+
+  const r2 = round();
+  const read2 = await brief(r2);
+  const stale = await call('goal.round.step', { roundId: r2, revision: read2.revision - 1, note: 'x', summary: 'x', steps: [draft('Stale')] });
+  assert(!stale.accepted && stale.reason.startsWith('goal_changed'), JSON.stringify(stale));
+  const cap = await call('goal.round.step', { roundId: r2, revision: read2.revision, note: 'x', summary: 'x', steps: [draft('A'), draft('B'), draft('C')] });
+  assert(!cap.accepted && cap.reason.startsWith('too_many_open_steps'), JSON.stringify(cap));
+  const answered = await call('neo.question.answer', { questionId: proposalQuestionId('goal-ask'), answer: 'yes' });
+  evidence.answered = answered;
+  const taken = await until(() => steps()[0]?.sinkRef && steps()[0], 'the re-run submit after yes');
+  const todo = asks.getTodo(taken.sinkRef);
+  assert.equal(todo?.check?.params.stepId, taken.id);
+  evidence.taken = { step: taken, todo: { id: todo?.id, title: todo?.title, check: todo?.check } };
+
+  const asked = await call('goal.round.ask', { roundId: r2, revision: read2.revision, note: 'Which city?', summary: 'Three users pay; pricing is out.', question: 'Which city do we sell in first?' });
+  assert(asked.accepted, JSON.stringify(asked));
+  evidence.questions = db.prepare('SELECT text, answered_at AS answeredAt FROM goal_questions WHERE goal_id = ?').all(goalId);
+  assert.deepEqual(evidence.questions, [{ text: 'Which city do we sell in first?', answeredAt: null }]);
+
+  const r3 = round();
+  const read3 = await brief(r3);
+  assert(read3.brief.includes('Summary: Three users pay; pricing is out.') && read3.brief.includes('Round 2 (ask): Which city?'), read3.brief);
+  const done = await call('goal.round.complete', { roundId: r3, revision: read3.revision, note: 'Ten invoices paid.', summary: 'Done.', evidence: 'Invoices 1-10.' });
+  assert(done.accepted, JSON.stringify(done));
+  const goal = await call('goal.session.get', { ownerSessionId: sessionId, goalId });
+  assert.equal(goal.goal.status, 'completed');
+  evidence.replies = { idle, handed, again, stale, cap, asked, done, brief: read3.brief };
+  evidence.rounds = db.prepare('SELECT number, outcome, note FROM goal_rounds WHERE goal_id = ? ORDER BY number').all(goalId);
+  console.log(`PASS goal.round.* acted once per round and refused stale, over-cap and idle actions; the daemon's submit job held the step on the unanswered card and handed it to a todo after the human said yes; ask wrote a question and complete closed the goal. ${run}/evidence/goal-round-actions.json`);
+} finally {
+  writeFileSync(join(run, 'evidence/goal-round-actions.json'), JSON.stringify(evidence, null, 2));
+  await transport?.close(); await app?.cleanup();
+}
