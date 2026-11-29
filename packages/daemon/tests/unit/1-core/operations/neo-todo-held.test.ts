@@ -137,7 +137,7 @@ function world(readPrs?: NeoWorkPrReader) {
   const hold = (id: string, urls: string[]) =>
     invokeOperation(
       registry,
-      'neo.todo.hold',
+      'neo.todo.wait',
       {
         todoId: id,
         reason: 'Wait for the named pull requests.',
@@ -145,10 +145,10 @@ function world(readPrs?: NeoWorkPrReader) {
       },
       { source: 'mcp', role: 'neo', sessionId: 'neo' }
     );
-  const holdWith = (input: Record<string, unknown>, human = false) =>
+  const holdWith = (input: Record<string, unknown>, human = false, name = 'neo.todo.hold') =>
     invokeOperation(
       registry,
-      'neo.todo.hold',
+      name,
       input,
       human
         ? { source: 'rpc', principal: 'local' }
@@ -184,55 +184,68 @@ describe('a held todo', () => {
     const id = w.add('conditional');
     expect(await w.hold(id, [merged, second])).toMatchObject({
       kind: 'completed',
-      value: { ok: true, todo: { blockedBy: 'held' } },
+      value: { ok: true, todo: { blockedBy: 'waiting' } },
     });
     const refresh = () =>
       w.runner.refresh((_message, error) => {
         throw error;
       });
     await refresh();
-    expect(w.todo(id).blockedBy).toBe('held');
+    expect(w.todo(id).blockedBy).toBe('waiting');
     expect(w.events).toEqual([]);
     missing = false;
     await refresh();
     await refresh();
     expect(w.started).toEqual([id]);
-    expect(w.events.filter((kind) => kind === 'todo.hold_released')).toHaveLength(1);
+    expect(w.events.filter((kind) => kind === 'todo.wait_ended')).toHaveLength(1);
   });
 
-  test('an agent hold must say what releases it', async () => {
+  test('only the human sets a plain hold, and a wait must say what ends it', async () => {
     const w = (current = world());
     const id = w.add('plain');
     expect(await w.holdWith({ todoId: id, reason: 'Still waiting.' })).toMatchObject({
       kind: 'completed',
-      value: { ok: false, reason: expect.stringContaining('hold_needs_release') },
+      value: { ok: false, reason: expect.stringContaining('hold_is_human') },
     });
-    expect(w.todo(id).blockedBy).not.toBe('held');
+    expect(
+      await w.holdWith({ todoId: id, reason: 'Still waiting.' }, false, 'neo.todo.wait')
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('wait_needs_end') },
+    });
+    expect(w.todo(id).state).toBe('todo');
   });
 
   test("a time hold resumes its todo when the time passes; the human's hold stays", async () => {
     const w = (current = world());
     const timed = w.add('timed');
     const human = w.add('human');
-    await w.holdWith({ todoId: timed, reason: 'Quota resets.', reviewAt: Date.now() + 60_000 });
+    await w.holdWith(
+      { todoId: timed, reason: 'Quota resets.', reviewAt: Date.now() + 60_000 },
+      false,
+      'neo.todo.wait'
+    );
     await w.holdWith({ todoId: human, reason: 'Not now.' }, true);
-    expect(w.todo(human).hold).toMatchObject({ by: 'human' });
-    expect(w.todo(human).hold?.reviewAt).toBeUndefined();
+    expect(w.todo(human)).toMatchObject({
+      blockedBy: 'held',
+      hold: { heldAt: expect.any(Number) },
+    });
+    expect(w.todo(human)).not.toHaveProperty('wait');
     const refresh = () =>
       w.runner.refresh((_message, error) => {
         throw error;
       });
     await refresh();
-    expect(w.todo(timed).blockedBy).toBe('held');
+    expect(w.todo(timed).blockedBy).toBe('waiting');
     w.store.updateTodo(
       w.todo(timed),
-      { hold: { ...w.todo(timed).hold!, reviewAt: 1 } },
+      { wait: { ...w.todo(timed).wait!, reviewAt: 1 } },
       Date.now()
     );
     await refresh();
     expect(w.started).toContain(timed);
     expect(w.todo(human).blockedBy).toBe('held');
-    expect(w.events.filter((kind) => kind === 'todo.hold_released')).toHaveLength(1);
+    expect(w.events.filter((kind) => kind === 'todo.wait_ended')).toHaveLength(1);
   });
 
   test('is never started, by plan advancement or by an explicit start, until it is released', async () => {

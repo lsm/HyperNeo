@@ -131,7 +131,7 @@ class NeoTodoMutationPlanner {
       )
       .pipe(
         (todo: NeoTodo, input: Input) =>
-          input.kind === 'edit' && input.hold != null
+          input.kind === 'edit' && (input.hold ?? input.wait) != null
             ? requireNeoHoldCardClear(todo, input, todos.todoCards(todo))
             : { value: todo },
         ['outcome', 'input'],

@@ -1,6 +1,6 @@
 import type { Database } from '../sqlite-compat.ts';
 
-export function runMigration547(db: Database): void {
+export function runMigration548(db: Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS goal_questions (
     id TEXT PRIMARY KEY,
     goal_id TEXT NOT NULL REFERENCES neo_goals(id) ON DELETE CASCADE,

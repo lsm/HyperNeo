@@ -82,7 +82,10 @@ export type NeoTodoHolder = 'human' | 'agent';
 
 export interface NeoTodoHold {
   heldAt: number;
-  by?: NeoTodoHolder;
+}
+
+export interface NeoTodoWait {
+  since: number;
   until?: NeoTodoCheck;
   reviewAt?: number;
   failed?: { at: number; url: string; reason: string };
@@ -100,7 +103,8 @@ export type NeoTodoBlocker =
   | 'needs-human'
   | 'environment'
   | 'stalled'
-  | 'held';
+  | 'held'
+  | 'waiting';
 
 export type NeoPlanCheck =
   | { legacy: true }
@@ -123,6 +127,7 @@ export interface NeoTodo extends ArtifactProjection {
   nextAction: string | null;
   blockedBy: NeoTodoBlocker | null;
   hold?: NeoTodoHold;
+  wait?: NeoTodoWait;
   priority: NeoTodoPriority;
   dependsOn: string[] | null;
   replacedBy: string | null;

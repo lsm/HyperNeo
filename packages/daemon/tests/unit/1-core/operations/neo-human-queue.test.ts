@@ -69,35 +69,24 @@ describe('neoHumanQueue', () => {
     }
   );
 
-  test('only a hold the human made is held; any other hold waits on its condition with its reason', () => {
-    const held = (by?: 'human' | 'agent') => ({
-      ...todo(`held-${by ?? 'old'}`, 'blocked'),
+  test('a human hold is held; a wait sits under Waiting with its reason', () => {
+    const paused = (id: string, blockedBy: 'held' | 'waiting') => ({
+      ...todo(id, 'blocked'),
+      blockedBy,
       blockedReason: 'Wait for the deploy.',
-      hold: { heldAt: 1, reviewAt: 2, ...(by ? { by } : {}) },
     });
-    const todos = [held('human'), held('agent'), held()];
+    const todos = [paused('aside', 'held'), paused('deploy', 'waiting')];
     const queue = neoHumanQueue({
       questions: [],
       todos,
       owners: new Map(todos.map((row) => [row.id, { owner: 'nobody' as const }])),
     });
     expect(queue.items.map((item) => ('todoId' in item ? item : null))).toMatchObject([
-      { todoId: 'held-human', step: 'held' },
-      {
-        todoId: 'held-agent',
-        step: 'waiting',
-        waitingOn: 'condition',
-        reason: 'Wait for the deploy.',
-      },
-      {
-        todoId: 'held-old',
-        step: 'waiting',
-        waitingOn: 'condition',
-        reason: 'Wait for the deploy.',
-      },
+      { todoId: 'aside', step: 'held' },
+      { todoId: 'deploy', step: 'waiting', waitingOn: 'condition', reason: 'Wait for the deploy.' },
     ]);
     expect(queue.items[0]).not.toHaveProperty('reason');
-    expect(queue.counts).toEqual({ 'ask-a': { you: 0, working: 0, waiting: 2, held: 1 } });
+    expect(queue.counts).toEqual({ 'ask-a': { you: 0, working: 0, waiting: 1, held: 1 } });
   });
 
   test('a finished todo is not listed, with or without an answered card', () => {

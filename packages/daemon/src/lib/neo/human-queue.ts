@@ -12,7 +12,7 @@ const UNFINISHED: readonly NeoTodo['state'][] = ['todo', 'doing', 'blocked'];
 type StepOwner = NeoStepOwner & Partial<Pick<NeoStepFacts, 'worker'>>;
 type QueueTodo = Extract<NeoHumanQueueItem, { todoId: string }>;
 
-type HeldTodo = Pick<NeoTodo, 'hold' | 'blockedReason'>;
+type HeldTodo = Pick<NeoTodo, 'blockedBy' | 'blockedReason'>;
 
 function queueStep(
   row: StepOwner | undefined,
@@ -30,13 +30,13 @@ function queueStep(
     case 'daemon':
       return { step: 'waiting', waitingOn: 'daemon' };
     case 'nobody':
-      return todo.hold?.by === 'human'
-        ? { step: 'held' }
-        : {
+      return todo.blockedBy === 'waiting'
+        ? {
             step: 'waiting',
             waitingOn: 'condition',
             ...(todo.blockedReason ? { reason: todo.blockedReason } : {}),
-          };
+          }
+        : { step: 'held' };
     case 'neo':
       return { step: 'waiting', waitingOn: 'neo' };
     case 'human':

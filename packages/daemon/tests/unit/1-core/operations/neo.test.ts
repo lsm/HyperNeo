@@ -445,6 +445,7 @@ describe('Neo MVP', () => {
       'neo.todo.add',
       'neo.todo.edit',
       'neo.todo.hold',
+      'neo.todo.wait',
       'neo.todo.remove',
       'neo.todo.continue',
       'neo.todo.done',

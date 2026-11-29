@@ -302,7 +302,7 @@ export function planNeoTodoCheck(
   if (!result || todo.state === 'done') return null;
   if (result.done && !result.failed)
     return { state: 'done', evidence: result.evidence, finishedAt: now };
-  if (neoTodoFailed(todo) || todo.blockedBy === 'held') return null;
+  if (neoTodoFailed(todo) || todo.blockedBy === 'held' || todo.blockedBy === 'waiting') return null;
   if (result.failed) return planNeoTodoFailure(todo, result.failed);
   if (result.blocked)
     return todo.state === 'blocked' && todo.blockedBy !== 'check'
@@ -1131,25 +1131,25 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     deps.changed();
   };
 
-  const refreshHold = async (id: string) => {
+  const refreshWait = async (id: string) => {
     const todo = store.getCheckable(id);
-    const hold = todo?.hold;
-    if (todo?.blockedBy !== 'held' || !hold) return;
-    const condition = hold.until;
-    const due = hold.by === 'agent' && hold.reviewAt !== undefined && Date.now() >= hold.reviewAt;
+    const wait = todo?.wait;
+    if (todo?.blockedBy !== 'waiting' || !wait) return;
+    const condition = wait.until;
+    const due = wait.reviewAt !== undefined && Date.now() >= wait.reviewAt;
     const result = condition
       ? await deps
           .packs()
           .find((pack) => pack.id === condition.pack)
-          ?.todos?.hold?.read(condition)
+          ?.todos?.wait?.read(condition)
       : due && { merged: true as const };
-    if (!result || (!result.merged && hold.failed)) return;
+    if (!result || (!result.merged && wait.failed)) return;
     const receipt = await deps.write(neoTodoMutations, {
       input: {
         kind: 'edit',
         todoId: id,
-        hold: result.merged ? null : undefined,
-        holdResult: { heldAt: hold.heldAt, failure: result.merged ? undefined : result },
+        wait: result.merged ? null : undefined,
+        waitResult: { since: wait.since, failure: result.merged ? undefined : result },
       },
       now: Date.now(),
     });
@@ -1157,11 +1157,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     deps.changed();
     if (result.merged)
       await note(
-        'todo.hold_released',
+        'todo.wait_ended',
         todo,
-        hold.heldAt,
-        `Todo (${id}) hold was released ${'url' in result ? `after ${result.url} merged` : 'at its review time'}.${receipt.todo.startedAt === null ? '' : ' Please continue its worker.'}`,
-        { heldAt: hold.heldAt }
+        wait.since,
+        `Todo (${id}) stopped waiting ${'url' in result ? `after ${result.url} merged` : 'at its review time'}.${receipt.todo.startedAt === null ? '' : ' Please continue its worker.'}`,
+        { since: wait.since }
       );
   };
 
@@ -1324,7 +1324,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         const ref = sessions.readRef(todo.id);
         const ask = store.getAsk(todo.askId);
         return ((todo.state === 'doing' && todo.report) ||
-          (todo.state === 'blocked' && todo.blockedBy !== 'held')) &&
+          (todo.state === 'blocked' &&
+            todo.blockedBy !== 'held' &&
+            todo.blockedBy !== 'waiting')) &&
           ref &&
           ask?.status === 'open'
           ? { value: { ref, ask } }
@@ -2018,7 +2020,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         await check(store.getTodo(todo.id) ?? todo, Date.now()).catch((error) =>
           warn('Todo check pending', error)
         );
-        await refreshHold(todo.id).catch((error) => warn('Todo hold refresh pending', error));
+        await refreshWait(todo.id).catch((error) => warn('Todo wait refresh pending', error));
         await queue
           .followThrough(todo.id, Date.now())
           .catch((error) => warn('Todo nudge pending', error));

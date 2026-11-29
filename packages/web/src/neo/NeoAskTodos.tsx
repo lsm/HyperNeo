@@ -248,9 +248,7 @@ function TodoRow({
   number?: number;
   onOpen?: (link: string, title: string) => void;
 }) {
-  const [mark, color] = todo.statusCodes?.some((code) =>
-    ['todo.held', 'todo.paused'].includes(code.code)
-  )
+  const [mark, color] = todo.statusCodes?.some((code) => code.code === 'todo.held')
     ? (['‖', 'text-warning'] as const)
     : todo.state === 'blocked' && todo.blockedBy === 'failure'
       ? (['✕', 'text-danger'] as const)

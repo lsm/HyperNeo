@@ -247,6 +247,7 @@ import mdToolTodoContinue from './neo/tools/neo.todo.continue.md' with { type: '
 import mdToolTodoDone from './neo/tools/neo.todo.done.md' with { type: 'text' };
 import mdToolTodoEdit from './neo/tools/neo.todo.edit.md' with { type: 'text' };
 import mdToolTodoHold from './neo/tools/neo.todo.hold.md' with { type: 'text' };
+import mdToolTodoWait from './neo/tools/neo.todo.wait.md' with { type: 'text' };
 import mdToolTodoRead from './neo/tools/neo.todo.read.md' with { type: 'text' };
 import mdToolTodoRemove from './neo/tools/neo.todo.remove.md' with { type: 'text' };
 import mdToolTodoRetarget from './neo/tools/neo.todo.retarget.md' with { type: 'text' };
@@ -745,6 +746,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.todo.done.md': mdToolTodoDone,
     'neo/tools/neo.todo.edit.md': mdToolTodoEdit,
     'neo/tools/neo.todo.hold.md': mdToolTodoHold,
+    'neo/tools/neo.todo.wait.md': mdToolTodoWait,
     'neo/tools/neo.todo.read.md': mdToolTodoRead,
     'neo/tools/neo.todo.remove.md': mdToolTodoRemove,
     'neo/tools/neo.todo.retarget.md': mdToolTodoRetarget,
