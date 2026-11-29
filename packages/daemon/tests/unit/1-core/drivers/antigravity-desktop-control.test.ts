@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   antigravityDesktopControlAvailable,
   readAntigravityDesktopEndpoint,
@@ -63,6 +63,7 @@ async function app(
     annotateStatus?: number;
     keepAnnotations?: boolean;
     defaultModel?: string | null;
+    uncatalogued?: boolean;
   } = {}
 ) {
   const home = mkdtempSync(join(tmpdir(), 'antigravity-desktop-'));
@@ -70,6 +71,7 @@ async function app(
   const steps = options.steps ?? [user('hi'), reply()];
   let status = options.run ?? 'CASCADE_RUN_STATUS_IDLE';
   const annotations: Record<string, Record<string, unknown>> = { [ID]: {} };
+  let startedFolder: string | undefined;
   const server = createServer(async (request: IncomingMessage, response) => {
     let text = '';
     for await (const chunk of request) text += chunk;
@@ -102,6 +104,7 @@ async function app(
         return;
       }
       annotations[STARTED] = {};
+      startedFolder = fileURLToPath((body.workspaceUris as string[])[0]);
       response.writeHead(200).end(JSON.stringify({ cascadeId: STARTED }));
       return;
     }
@@ -153,12 +156,43 @@ async function app(
     rmSync(home, { recursive: true, force: true });
   });
   const session = { id: ID, title: 'Probe', updatedAt: 1 };
+  const find = async (id: string) =>
+    id === ID
+      ? session
+      : id === STARTED && startedFolder && !options.uncatalogued
+        ? {
+            id,
+            title: String(annotations[STARTED].title ?? ''),
+            folder: startedFolder,
+            updatedAt: 2,
+          }
+        : undefined;
   const adapter = createAntigravityDesktopDiscovery(
-    async (query) => (query.id === ID ? [session] : []),
+    async (query) => {
+      const found = query.id ? await find(query.id) : undefined;
+      return found ? [found] : [];
+    },
     'mini6',
     { homeDir: home, available: () => antigravityDesktopControlAvailable(home) }
   );
-  return { home, port, calls, steps, adapter, directory, annotations };
+  let clock = 0;
+  const control = createAntigravityDesktopControl({
+    homeDir: home,
+    machine: 'mini6',
+    find,
+    summarize: (found) => ({
+      ref: { adapter: 'antigravity-desktop', id: found.id },
+      title: found.title,
+      place: { machine: 'mini6', folder: found.folder, name: 'work' },
+      status: 'done',
+      lastActivityAt: found.updatedAt,
+    }),
+    now: () => clock,
+    wait: async (ms) => {
+      clock += ms;
+    },
+  });
+  return { home, port, calls, steps, adapter, directory, annotations, control, clock: () => clock };
 }
 
 const context = {} as never;
@@ -793,6 +827,15 @@ describe('createAntigravityDesktopDiscovery start', () => {
     expect(calls.some((call) => call.method === 'SendUserCascadeMessage')).toBe(false);
   });
 
+  test('says the conversation is unlisted when the catalog never shows it', async () => {
+    const { control, home, clock } = await app({ uncatalogued: true });
+    const result = await control.start(request(folderIn(home)), context);
+    expect(result).toMatchObject({ ok: false, reason: 'unreachable' });
+    expect(!result.ok && result.detail).toContain(STARTED);
+    expect(!result.ok && result.notSent).toBeFalsy();
+    expect(clock()).toBeGreaterThanOrEqual(20_000);
+  });
+
   test('names the created conversation when its first message fails', async () => {
     const { adapter, home } = await app({ sendStatus: 401 });
     const result = await adapter.start!(request(folderIn(home)), context);
@@ -822,11 +865,23 @@ describe('createAntigravityDesktopDiscovery rename and archive', () => {
     expect(annotations[ID].title).toBe('New name');
   });
 
-  test('reports a rename the app did not show as unconfirmed', async () => {
-    const { adapter } = await app({ keepAnnotations: true });
-    expect(await adapter.rename!(ref, 'New name', context)).toMatchObject({
+  test('rereads for a while, then reports a rename the app did not show as unconfirmed', async () => {
+    const { control, calls, clock } = await app({ keepAnnotations: true });
+    const result = await control.rename(ref, 'New name', context);
+    expect(result).toMatchObject({ ok: false, reason: 'unreachable' });
+    expect(!result.ok && result.detail).toContain('does not show it');
+    expect(clock()).toBeGreaterThanOrEqual(5_000);
+    expect(
+      calls.filter((call) => call.method === 'GetAllCascadeTrajectories').length
+    ).toBeGreaterThan(1);
+  });
+
+  test('passes on a failed confirmation read instead of a generic message', async () => {
+    const { control } = await app({ runsStatus: 500 });
+    expect(await control.rename(ref, 'New name', context)).toMatchObject({
       ok: false,
       reason: 'unreachable',
+      detail: 'Antigravity Desktop failed GetAllCascadeTrajectories (500).',
     });
   });
 

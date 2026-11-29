@@ -59,6 +59,7 @@ const RUNNING = 'CASCADE_RUN_STATUS_RUNNING';
 const PLANNER_STEP = 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
 const ERROR_STEP = 'CORTEX_STEP_TYPE_ERROR_MESSAGE';
 const CONFIRM_MS = 5_000;
+const CATALOG_MS = 20_000;
 const UNCERTAIN_STOP =
   'Antigravity Desktop took the stop, but the turn has not visibly ended. Check it in the app before stopping again.';
 const OUTSTANDING_MS = 10 * 60_000;
@@ -124,14 +125,21 @@ export function createAntigravityDesktopControl(
       Accepted
     );
     if (!updated.ok) return updated;
-    const runs = await callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, Runs);
-    const shown = runs.ok ? runs.value.trajectorySummaries[id]?.annotations : undefined;
-    return shown && Object.entries(annotations).every(([key, value]) => shown[key] === value)
-      ? { ok: true, value: true }
-      : reject(
-          'unreachable',
-          'Antigravity Desktop took the change but does not show it. Check the conversation in the app.'
-        );
+    const deadline = now() + CONFIRM_MS;
+    for (;;) {
+      const runs = await callAntigravityDesktop(endpoint, 'GetAllCascadeTrajectories', {}, Runs);
+      const shown = runs.ok ? runs.value.trajectorySummaries[id]?.annotations : undefined;
+      if (shown && Object.entries(annotations).every(([key, value]) => shown[key] === value))
+        return { ok: true, value: true };
+      if (now() >= deadline)
+        return runs.ok
+          ? reject(
+              'unreachable',
+              'Antigravity Desktop took the change but does not show it. Check the conversation in the app.'
+            )
+          : runs;
+      await wait(POLL_MS);
+    }
   }
 
   async function start(request: StartRequest): Promise<Result<WorkStarted>> {
@@ -190,13 +198,20 @@ export function createAntigravityDesktopControl(
         notSent: undefined,
         detail: `Antigravity Desktop created conversation ${id} but did not take the first message: ${sent.detail} Do not start again; send to that conversation instead.`,
       };
+    const deadline = now() + CATALOG_MS;
+    let listed = await deps.find(id);
+    while (listed?.id !== id && now() < deadline) {
+      await wait(POLL_MS);
+      listed = await deps.find(id);
+    }
+    if (listed?.id !== id)
+      return reject(
+        'unreachable',
+        `Antigravity Desktop created conversation ${id} and took the first message, but its conversation list does not show it yet. Do not start again; check the app.`
+      );
     return {
       ok: true,
-      value: {
-        ...deps.summarize({ id, title, folder, updatedAt: now() }),
-        receipt: sent.value.receipt,
-        delivery: sent.value,
-      },
+      value: { ...deps.summarize(listed), receipt: sent.value.receipt, delivery: sent.value },
     };
   }
 
