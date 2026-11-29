@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository';
 import { NeoConversationReader } from '../../../../src/storage/repositories/neo-conversation-reader';
 import {
+  NEO_WAKE_ADDITIONS,
   NEO_WAKE_SELECT,
   NeoConversationWakeRepository,
 } from '../../../../src/storage/repositories/neo-conversation-wake-repository';
@@ -181,3 +182,63 @@ test.each([false, true])(
     }
   }
 );
+
+test('wake additions skip publications made before the wake fired', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hn-wake-additions-'));
+  const raw = db.getDatabase();
+  const publish = raw.prepare(
+    'INSERT INTO neo_publications(conversation_id, publication_id, payload_json, created_at) VALUES (?, ?, ?, ?)'
+  );
+  try {
+    put('wake');
+    raw.transaction(() => {
+      for (let i = 0; i < 5000; i++)
+        publish.run(
+          conversationId,
+          `old-${i}`,
+          JSON.stringify({
+            shortText: `Old ${i}`,
+            producerInput: { sessionId: `neo:${conversationId}`, messageId: `old-input-${i}` },
+          }),
+          new Date(at - 60_000 + i).toISOString()
+        );
+      publish.run(
+        conversationId,
+        'reply',
+        JSON.stringify({
+          shortText: 'Reply',
+          producerInput: { sessionId: `neo:${conversationId}`, messageId: 'wake' },
+        }),
+        new Date(at + 10).toISOString()
+      );
+    })();
+    expect(wakes.get(conversationId, 'wake')?.additions).toEqual([
+      { kind: 'publication', id: 'reply', label: 'Reply' },
+    ]);
+    const path = join(dir, 'additions.db');
+    raw.prepare('VACUUM INTO ?').run(path);
+    const result = JSON.parse(
+      execFileSync(
+        '/usr/bin/python3',
+        [
+          resolve('tests/helpers/sqlite-query-metrics.py'),
+          path,
+          NEO_WAKE_ADDITIONS,
+          conversationId,
+          JSON.stringify([
+            `neo:${conversationId}`,
+            'wake',
+            conversationId,
+            null,
+            new Date(at).toISOString(),
+          ]),
+        ],
+        { encoding: 'utf8' }
+      )
+    ) as { rows: number; vmSteps: number };
+    expect(result.rows).toBe(1);
+    expect(result.vmSteps).toBeLessThan(1000);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
