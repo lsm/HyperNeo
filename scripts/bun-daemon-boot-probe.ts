@@ -168,7 +168,6 @@ try {
         ownerSessionId: sessionId,
         title: 'Boot probe goal',
         doneTest: 'Listed after create',
-        cadence: { kind: 'every', everyMs: 900000 },
       },
     }
   );

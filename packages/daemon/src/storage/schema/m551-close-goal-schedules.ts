@@ -9,6 +9,6 @@ export function runMigration551(db: Database): void {
     return;
   db.prepare(
     `UPDATE session_schedules SET status = 'done', pending_job_id = NULL, next_run_at = NULL,
-       updated_at = ? WHERE source_kind IN ('goal', 'goal_review') AND status = 'active'`
+       updated_at = ? WHERE source_kind IN ('goal', 'goal_review') AND status != 'done'`
   ).run(Date.now());
 }

@@ -14,7 +14,8 @@ ephemeral port and the refusing GitHub stub. No provider or model is called.
   `goal` and an active `goal_review` schedule for the goal, as an older build
   wrote them. It makes both of their fire jobs due now and clears the
   `migration_551` marker.
-- Upgraded start: both goal schedules are `done` and the reminder stays active.
+- Upgraded start: both goal schedules are `done` (paused ones close too) and
+  the reminder stays active.
   All three rows and both jobs are still stored. Both due jobs complete as
   `superseded`, not failed with an unregistered source. `schedule.session.list`
   still reads every row.
