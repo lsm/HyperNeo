@@ -78,6 +78,11 @@ So the host sends a coordinate click without pointer events when it can:
   address field: sent with `action:focus` at the same point, which sets
   keyboard focus without a mouse event. A click that names its own `action`
   or a right or middle button keeps its pointer events there.
+- On a browser toolbar button that lists no `AXPress`, such as 1Password or
+  Downloads in Safari: any click raises the browser, so the host sends
+  nothing and returns a refusal that says the button has no accessibility
+  press. As with a driver refusal, it is sent in the foreground only while
+  nobody is at the Mac.
 - Within 24 points of a page control, but not on a control or field: pressed
   by element token. A click beside a browser's own toolbar or tabs (elements
   without `in_web_content` in a web window) or beside a window's close,
@@ -96,20 +101,23 @@ python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_a_click_beside_a_control_presses_it \
   WorkerDrivers.test_a_click_on_a_control_or_field_sends_no_pointer_events \
+  WorkerDrivers.test_a_browser_button_without_a_press_is_not_clicked_in_the_background \
   WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click
 ```
 
 Pass prints `near_miss=pressed_by_token far_click=unchanged`,
-`on_control=pressed_by_token in_field=focused` and
+`on_control=pressed_by_token in_field=focused`,
+`pressless_toolbar_button=kept_behind away=foreground` and
 `stop_during_aim_read=no_click`, then `OK`. A stop or shutdown that arrives
 while the host reads the controls returns `turn_stopped` or
 `desktop_shutting_down`, and the click is never sent.
 
 Live check, on a Mac running a signed HyperNeo Desktop with a worker allowed
 to use Safari: put a TextEdit window over Safari and have the worker click a
-page link, the address field and the 1Password toolbar button by coordinates.
-Safari must stay behind TextEdit after each click, and each click must still
-take effect.
+page link, the address field and Back by coordinates. Safari must stay
+behind TextEdit after each click, and each click must still take effect. While
+you use the Mac, a coordinate click on the 1Password toolbar button must leave
+Safari behind TextEdit and return the no-accessibility-press refusal.
 
 ## Hints for tools the worker does not have
 
