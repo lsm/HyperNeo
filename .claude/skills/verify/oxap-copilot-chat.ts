@@ -295,6 +295,14 @@ try {
   assert.equal(second.session, (first as { native?: string }).native);
   assert.equal(second.prompts, 2);
   assert.equal(app.db.getSession(first.sessionId)?.sdkSessionId, second.session);
+  const early = await connection.hub.request<{ sessionId: string }>('session.create', {
+    workspacePath: workspaces[1],
+    title: 'Synthetic Copilot before the catalog reloads',
+    config: { provider: 'anthropic-copilot', model: chosen[1], thinkingLevel: 'off' },
+  });
+  const earlyReply = await send(connection.hub, await watch(connection.hub, early.sessionId), early.sessionId, 1);
+  assert.equal(earlyReply.model, chosen[1]);
+  evidence.createdBeforeCatalogReload = earlyReply;
   const lateRows = await watch(connection.hub, lateChat);
   const late = await send(connection.hub, lateRows, lateChat, 1);
   evidence.lateModelAfterRestart = late;
