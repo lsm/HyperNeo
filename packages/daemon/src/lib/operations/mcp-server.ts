@@ -1,6 +1,6 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
-import { DESKTOP_MCP_SERVER_NAME } from '../desktop/worker-profile.ts';
+import { DESKTOP_MCP_SERVER_NAME, DESKTOP_SELF_WAKE_TOOLS } from '../desktop/worker-profile.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
 import {
   createOperationMcpHandler,
@@ -101,6 +101,17 @@ export function registerOperationMcpTools(
           : { isError: true, content: [{ type: 'text', text: 'Report was not delivered.' }] };
       }
     );
+    const operations = resolveOperationRegistry(registry);
+    for (const [name, operation] of Object.entries(DESKTOP_SELF_WAKE_TOOLS)) {
+      const definition = operations.get(operation);
+      if (!definition) continue;
+      register(
+        name,
+        definition.description,
+        (definition.inputSchema as z.ZodObject).shape,
+        (args) => invoke({ name: operation, input: args })
+      );
+    }
     return;
   }
   const discovery =

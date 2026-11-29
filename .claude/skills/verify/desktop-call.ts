@@ -45,7 +45,7 @@ const ordinaryInstruction = 'Summarize this ordinary task.';
 const bundleId = 'com.apple.calculator';
 const otherApp = 'com.apple.TextEdit';
 const toolPrefix = 'mcp__desktop__';
-const modelTools = ['report', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
+const modelTools = ['report', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
 const reportText = 'Calculator observation recorded.';
 const previousReport = 'Calculator was open. The previous worker stopped before pressing a key.';
 const toolCalls = [
@@ -311,7 +311,7 @@ try {
     }, { completion: true, previousReport: true });
     console.log(`long desktop brief PASS preferences=${Object.keys(preferences).length} delegation_guidance=6 completion=1 previous_report=1`);
   }
-  const expectedDesktopTools = ['report', ...catalog.map(({ name }) => name)]
+  const expectedDesktopTools = ['report', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)]
     .map(name => 'mcp__desktop__' + name).sort();
   assert.deepEqual([...outbound.tools].sort(), expectedDesktopTools);
   assert.doesNotMatch(outbound.brief.replaceAll(run, '<fixture>'), /\bneo\b/i);

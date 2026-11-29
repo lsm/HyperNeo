@@ -397,6 +397,10 @@ class WorkStartedSessionReads {
     return readStartedIdentity(this.db, ref);
   }
 
+  trustedWorker(ref: StartedWork): boolean {
+    return readTrustedWorkers(this.db, [ref]).size > 0;
+  }
+
   startedByUs(ref: StartedWork): boolean {
     return readStartedWork(this.db, null, undefined, ref).length > 0;
   }
@@ -447,6 +451,7 @@ export const workStartedSessionReads = defineRepositoryOp(
   [
     'startedWork',
     'startedByUs',
+    'trustedWorker',
     'startedIdentity',
     'startedFolders',
     'reusableWorkers',

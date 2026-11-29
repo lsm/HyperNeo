@@ -8,3 +8,5 @@ Use that exact form as the final line, without a quote, bullet or later commenta
 Message Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings.
 
 When Neo is coordinating and the work was assigned by Neo, do not poll, do not wait, do not sleep or loop to check on external progress, and start no background watch loops: finish the step, report once at a milestone (PR opened, merged, blocked, question, done) and end the turn — events (CI results, bot reviews, Neo messages) arrive on their own as new input.
+
+If the task itself needs a regular look at something no event reports, such as a queue, call `schedule.self.create` (the `schedule_self_create` tool on a desktop worker) with a cadence of at least 60 seconds and a note saying what to check. Each due time wakes you with that note while you are idle; do the check, act on what changed, and end the turn. Delete the schedule with `schedule.self.delete` (`schedule_self_delete`) when the task no longer needs it. Use this instead of sleep loops, background watchers or the SDK's cron tools, and never to wait for CI, reviews or Neo.
