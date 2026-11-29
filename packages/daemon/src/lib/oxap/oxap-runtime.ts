@@ -23,7 +23,8 @@ import {
 import { decideOxapOpen, savedOxapCodexReasoning } from '../agent/session-engine.ts';
 import { canonicalModelId } from '../model-service.ts';
 import { checkCodexLogin } from './oxap-codex-login.ts';
-import { savedOxapAdapter } from './oxap-hub-config.ts';
+import { copilotModelRefusal, savedOxapAdapter } from './oxap-hub-config.ts';
+import { MessageDeliveryTerminalTurnError } from '../agent/message-delivery.ts';
 import { recordOxapInit } from './oxap-init.ts';
 
 function validateSession(session: Session): { sessionId: string; directory: string } {
@@ -289,6 +290,10 @@ export function createOxapRuntime(
               .getHub(hubOptions.read)
               .then(async (client) => {
                 if (slot.deleted) throw new Error('Codex session was deleted');
+                const unloaded =
+                  session.config.harness === 'oxap-copilot' &&
+                  copilotModelRefusal(session.config.model, (name) => engine.servesAdapter(name));
+                if (unloaded) throw new MessageDeliveryTerminalTurnError(unloaded);
                 slot.client = client;
                 if (session.config.harness === 'oxap-codex') {
                   const executable = record && savedOxapAdapter(record)?.settings.executable;

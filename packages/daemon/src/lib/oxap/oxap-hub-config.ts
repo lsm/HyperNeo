@@ -106,6 +106,17 @@ export function buildHubConfig(
   return { value: config };
 }
 
+export function copilotModelRefusal(
+  model: string,
+  loaded: (adapter: string) => boolean,
+  catalog?: readonly string[]
+): string | undefined {
+  if (catalog?.length && !catalog.includes(model))
+    return `Copilot has no model "${model}". Choose one from the model list.`;
+  if (!loaded(copilotAdapter(model)))
+    return `The running OXAP hub has not loaded Copilot model "${model}". Save Copilot in Settings → Providers or restart HyperNeo to load it.`;
+}
+
 export function hubRestartKey(config: OxapHubConfig) {
   const names = Object.keys(config.adapters);
   const kept = names.filter((name) => !name.startsWith(COPILOT_ADAPTER_PREFIX));

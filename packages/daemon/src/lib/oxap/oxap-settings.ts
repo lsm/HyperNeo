@@ -34,7 +34,7 @@ export interface OxapSettingsDeps {
   readonly writeProvider: (id: string, configJson: string) => Promise<void>;
   readonly key: (providerId: string) => Promise<string | undefined>;
   readonly install: (installed: OxapHubBinary | undefined) => Promise<OxapHubBinary>;
-  readonly engine: Pick<OxapEngine, 'restart'>;
+  readonly engine: Pick<OxapEngine, 'restart' | 'servesAdapter'>;
   readonly stateDirectory: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly copilotModels: () => Promise<readonly string[]>;

@@ -1,6 +1,35 @@
 import { describe, expect, test } from 'bun:test';
 import { OXAP_HARNESSES, type OxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
-import { buildHubConfig, hubRestartKey } from '../../../../src/lib/oxap/oxap-hub-config';
+import {
+  buildHubConfig,
+  copilotModelRefusal,
+  hubRestartKey,
+} from '../../../../src/lib/oxap/oxap-hub-config';
+
+describe('copilotModelRefusal', () => {
+  const loaded = (adapter: string) => adapter === 'anthropic-copilot:claude-haiku-4.5';
+
+  test('accepts an exact catalog model the running hub has loaded', () => {
+    expect(copilotModelRefusal('claude-haiku-4.5', loaded, ['claude-haiku-4.5'])).toBeUndefined();
+    expect(copilotModelRefusal('claude-haiku-4.5', loaded)).toBeUndefined();
+  });
+
+  test('does not refuse a model while the catalog has not loaded', () => {
+    expect(copilotModelRefusal('claude-haiku-4.5', loaded, [])).toBeUndefined();
+  });
+
+  test('refuses a model the catalog does not list by its exact id', () => {
+    expect(copilotModelRefusal('copilot-haiku', loaded, ['claude-haiku-4.5'])).toBe(
+      'Copilot has no model "copilot-haiku". Choose one from the model list.'
+    );
+  });
+
+  test('refuses a model the running hub has not loaded', () => {
+    expect(copilotModelRefusal('gpt-5', loaded, ['gpt-5'])).toBe(
+      'The running OXAP hub has not loaded Copilot model "gpt-5". Save Copilot in Settings → Providers or restart HyperNeo to load it.'
+    );
+  });
+});
 
 describe('OXAP Copilot', () => {
   const copilot = {

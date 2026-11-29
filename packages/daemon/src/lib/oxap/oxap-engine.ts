@@ -1,6 +1,9 @@
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { OPENCODE_DSH_OVERLAY } from '@hyperneo/shared/types/oxap-harnesses';
+import {
+  COPILOT_ADAPTER_PREFIX,
+  OPENCODE_DSH_OVERLAY,
+} from '@hyperneo/shared/types/oxap-harnesses';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { OpencodeProvider } from '../providers/opencode-provider.ts';
 import { type BinaryIdentity, type PreparedOxapBinary, prepareOxapBinary } from './oxap-binary.ts';
@@ -17,6 +20,7 @@ export interface OxapEngineOptions {
 
 type Slot = {
   key: string;
+  adapters: readonly string[];
   failed: boolean;
   client?: OxapHubClient;
   binary?: Extract<PreparedOxapBinary, { ok: true }>;
@@ -161,6 +165,15 @@ export class OxapEngine {
     return createOxapQueryHub(client, model);
   }
 
+  servesAdapter(name: string): boolean {
+    const slot = this.slot;
+    if (!slot || slot.failed) return true;
+    return (
+      slot.adapters.includes(name) ||
+      !slot.adapters.some((adapter) => adapter.startsWith(COPILOT_ADAPTER_PREFIX))
+    );
+  }
+
   isCurrentHub(client: OxapHubClient): boolean {
     const slot = this.slot;
     return !this.closed && !!slot && !slot.failed && slot.client === client;
@@ -175,7 +188,12 @@ export class OxapEngine {
     if (previous && !previous.failed && previous.key === key) return previous.start;
     if (previous) previous.failed = true;
 
-    const slot: Slot = { key, failed: false, start: Promise.resolve(undefined as never) };
+    const slot: Slot = {
+      key,
+      adapters: Object.keys(options.hub.adapters),
+      failed: false,
+      start: Promise.resolve(undefined as never),
+    };
     this.slot = slot;
     slot.start = this.start(slot, options, previous);
     return slot.start;

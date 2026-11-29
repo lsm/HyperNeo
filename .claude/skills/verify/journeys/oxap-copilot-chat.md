@@ -27,5 +27,12 @@ link, and a model switch is refused with the Copilot fixed-model message.
 After a daemon restart, a follow-up reopens the same native session on the
 same model.
 
-This journey does not run the real Copilot CLI or reach GitHub. Live CLI proof
-belongs to the next slice.
+Creation stores a Copilot alias as the exact catalog ID and refuses a model
+the catalog does not list. A model that joins the catalog after the hub has
+loaded its set is refused at creation, and a chat moved onto it is refused at
+open, both without restarting the hub or launching the peer. After a daemon
+restart that model loads and the same chat replies on it. A chat created right after
+that restart, before the model catalog reloads, is accepted and replies.
+
+This journey does not run the real Copilot CLI or reach GitHub; see
+`oxap-copilot-live.md`.
