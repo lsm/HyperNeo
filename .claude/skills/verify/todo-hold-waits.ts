@@ -7,7 +7,6 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { WorkTurnRepository } from '../../../packages/daemon/src/storage/repositories/work-turn-repository.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
-import { runMigrations } from '../../../packages/daemon/src/storage/schema/index.ts';
 import {
   createNeoOperations,
   createNeoService,
@@ -140,15 +139,15 @@ try {
     assert(todo, id);
     return todo;
   };
-  const hold = (id: string, fields: object = {}) =>
-    rpc<{ ok: boolean; reason?: string }>('neo.todo.hold', {
+  const wait = (id: string, fields: object = {}) =>
+    rpc<{ ok: boolean; reason?: string }>('neo.todo.wait', {
       todoId: id,
-      reason: `Hold ${id}`,
+      reason: `Wait ${id}`,
       ...fields,
     });
-  const held = async (id: string, ...urls: string[]) => {
+  const waiting = async (id: string, ...urls: string[]) => {
     add(id);
-    assert.equal((await hold(id, { until: until(...urls) })).ok, true);
+    assert.equal((await wait(id, { until: until(...urls) })).ok, true);
   };
   const refresh = () =>
     service.todoRunner.refresh((message, error) => {
@@ -174,15 +173,15 @@ try {
       true
     );
 
-  await held('unstarted', url(1));
+  await waiting('unstarted', url(1));
   pr(9, 'OPEN');
   const started = add('started', until(url(9)));
   const ref = { adapter: 'hyperneo', id: 'synthetic-worker' };
   todoSessions.create(started.id, { verb: 'send', ref });
   todoSessions.recordRef(started.id, ref, at);
   todos.updateTodo(started, { state: 'doing', startedAt: at }, at);
-  const heldStarted = await hold(started.id, { until: until(url(2)) });
-  assert.equal(heldStarted.ok, true, heldStarted.reason);
+  const waitStarted = await wait(started.id, { until: until(url(2)) });
+  assert.equal(waitStarted.ok, true, waitStarted.reason);
   pr(1, 'MERGED');
   pr(2, 'MERGED');
   clock++;
@@ -201,17 +200,17 @@ try {
     'worker',
     'the released worker still needs continuing'
   );
-  const digests = notices('neo_notes').filter((text) => text.includes('hold was released'));
-  assert.equal(digests.length, 2, 'one digest per release after two refreshes');
+  const digests = notices('neo_notes').filter((text) => text.includes('stopped waiting'));
+  assert.equal(digests.length, 2, 'one digest per wait end after two refreshes');
   assert(digests.some((text) => text.includes(url(1))));
   assert(digests.some((text) => text.includes(url(2)) && text.includes('continue')));
   evidence.release = { calls: [...calls], digests };
 
-  await held('merge-missing', url(1), url(3));
+  await waiting('merge-missing', url(1), url(3));
   pr(4, 'CLOSED');
-  await held('closed-missing', url(4), url(3));
-  await held('closed', url(4));
-  await held('unrelated', url(5));
+  await waiting('closed-missing', url(4), url(3));
+  await waiting('closed', url(4));
+  await waiting('unrelated', url(5));
   const reporter = { adapter: 'hyperneo', id: 'synthetic-reporter' };
   todoSessions.create('unrelated', { verb: 'adopt', ref: reporter, boundAt: at - 1 });
   todoSessions.recordRef('unrelated', reporter, at - 1);
@@ -233,11 +232,11 @@ try {
   ]);
   pr(5, 'OPEN');
   add('completion', until(url(1)));
-  assert.equal((await hold('completion', { until: until(url(5)) })).ok, true);
+  assert.equal((await wait('completion', { until: until(url(5)) })).ok, true);
   calls.length = 0;
   await refresh();
   for (const id of ['merge-missing', 'closed-missing', 'closed', 'unrelated'])
-    assert.equal((await read(id)).blockedBy, 'held', id);
+    assert.equal((await read(id)).blockedBy, 'waiting', id);
   assert.equal((await read('completion')).state, 'done');
   assert(
     calls.some((urls) => urls.length === 1 && urls[0] === foreign),
@@ -245,7 +244,7 @@ try {
   );
   assert(
     calls.some((urls) => urls.length === 1 && urls[0] === url(5)),
-    'only the named PR is read for the hold'
+    'only the named PR is read for the wait'
   );
   assert(!calls.some((urls) => urls.includes(url(5)) && urls.includes(foreign)));
   await wake();
@@ -259,17 +258,17 @@ try {
   clock += HOUR;
   await wake();
   assert.equal(closed().length, 2, 'one wake on the next rung');
-  assert.equal(closed()[0], closed()[1], 'hold wake text is stable');
+  assert.equal(closed()[0], closed()[1], 'wait wake text is stable');
   evidence.failed = closed();
 
-  await held('read-failed', url(6));
+  await waiting('read-failed', url(6));
   const beforeFailure = await read('read-failed');
   pending = async () => null;
   await refresh();
   assert.deepEqual(await read('read-failed'), beforeFailure);
   pending = undefined;
 
-  await held('race', url(7));
+  await waiting('race', url(7));
   pr(7, 'MERGED');
   const began = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<NeoWorkPr[]>();
@@ -285,12 +284,12 @@ try {
       throw new Error('Expected a pending PR read');
     }),
   ]);
-  const rehold = await hold('race', { reason: 'Replacement hold', until: until(url(8)) });
+  const rewait = await wait('race', { reason: 'Replacement wait', until: until(url(8)) });
   finish.resolve([rows.get(url(7))!]);
   await racing;
   pending = undefined;
-  assert.equal(rehold.ok, true);
-  assert.equal((await read('race')).blockedReason, 'Replacement hold');
+  assert.equal(rewait.ok, true);
+  assert.equal((await read('race')).blockedReason, 'Replacement wait');
   evidence.pendingReadFenced = true;
 
   add('invalid');
@@ -299,55 +298,40 @@ try {
     { until: { ...until(url(1)), kind: 'unknown' } },
     { until: until('not a pull request') },
   ])
-    assert.match((await hold('invalid', input)).reason ?? '', /^unsupported_until:/);
-  for (const input of [
-    { decision: true, until: until(url(1)) },
-    { decision: true, reviewAt: clock + HOUR },
-    { reviewAt: clock - 1 },
-    { reviewAt: clock + 31 * 24 * HOUR },
-  ])
-    assert.equal((await hold('invalid', input)).ok, false);
+    assert.match((await wait('invalid', input)).reason ?? '', /^unsupported_until:/);
+  for (const input of [{}, { reviewAt: clock - 1 }, { reviewAt: clock + 31 * 24 * HOUR }])
+    assert.equal((await wait('invalid', input)).ok, false);
   assert.equal((await read('invalid')).state, 'todo');
   assert.equal(todos.listQuestions(askId('invalid')).length, 0);
   const reviewAt = clock + HOUR;
-  assert.equal((await hold('invalid', { reviewAt })).ok, true);
+  assert.equal((await wait('invalid', { until: until(url(5)), reviewAt })).ok, true);
+  add('timed');
+  assert.equal((await wait('timed', { reviewAt })).ok, true);
   const review = () => notices('mailbox').filter((text) => text.includes('(invalid)'));
   clock = reviewAt - 1;
   await wake();
   assert.equal(review().length, 0);
   clock++;
   await wake();
-  assert.equal(review().length, 1, 'the hold wakes Neo at its explicit review time');
+  assert.equal(review().length, 1, 'the wait wakes Neo at its explicit review time');
+  await refresh();
+  assert.equal((await read('timed')).state, 'todo', 'a time-only wait ends at its review time');
+  assert(notices('neo_notes').some((text) => text.includes('(timed) stopped waiting at its review time')));
   evidence.validation = true;
 
-  add('legacy');
-  db.exec(
-    "UPDATE neo_todos SET state = 'blocked', blocked_by = 'held', blocked_reason = 'Legacy hold' WHERE id = 'legacy'"
-  );
-  db.exec(
-    "ALTER TABLE neo_todos DROP COLUMN hold_json; DELETE FROM migration_markers WHERE key = 'migration_538'"
-  );
-  const migrated = clock;
-  runMigrations(db, () => {});
-  clock = migrated + 24 * HOUR - 1;
-  runMigrations(db, () => {
-    throw new Error('Already-applied migrations must not run again');
+  add('human');
+  const humanHold = await rpc<{ ok: boolean; reason?: string }>('neo.todo.hold', {
+    todoId: 'human',
+    reason: 'Human hold',
   });
-  await edit('legacy');
-  const legacy = () => notices('mailbox').filter((text) => text.includes('(legacy)'));
+  assert.equal(humanHold.ok, true, humanHold.reason);
+  assert.match((await wait('human', { reviewAt: clock + HOUR })).reason ?? '', /^todo_held:/);
+  const human = () => notices('mailbox').filter((text) => text.includes('(human)'));
+  clock += 31 * 24 * HOUR;
   await wake();
-  assert.equal(legacy().length, 0);
-  clock++;
-  await wake();
-  assert.equal(legacy().length, 1, 'a migrated hold reaches Neo 24 hours after migration');
-  assert(legacy()[0].includes('Legacy hold'));
-  await edit('legacy');
-  await wake();
-  assert.equal(legacy().length, 1);
-  clock += HOUR;
-  await wake();
-  assert.equal(legacy().length, 2);
-  evidence.legacy = legacy();
+  assert.equal(human().length, 0, 'a human hold never wakes Neo');
+  assert.equal((await read('human')).blockedBy, 'held');
+  evidence.humanHold = true;
   console.log(`PASS: ${Object.keys(evidence).length} scenarios, ${digests.length} release digests`);
 } catch (error) {
   evidence.error = String(error);

@@ -347,13 +347,18 @@ const Edit = z.object({
       error: 'hold is its own operation: use neo.todo.hold {todoId, reason}; reason null releases.',
     })
     .optional(),
+  wait: z
+    .never({
+      error: 'wait is its own operation: use neo.todo.wait {todoId, reason, until?, reviewAt?}.',
+    })
+    .optional(),
   after: z
     .array(Text)
     .max(20)
     .optional()
     .describe('Replace the todo ids this todo waits for; [] lets it run alongside the others.'),
 });
-type EditPlan = Omit<z.infer<typeof Edit>, 'hold'> & {
+type EditPlan = Omit<z.infer<typeof Edit>, 'hold' | 'wait'> & {
   hold?: string | null;
   wait?: string | null;
   until?: NeoTodoCheck;

@@ -45278,6 +45278,9 @@
           "todoId": {
             "minLength": 1,
             "type": "string"
+          },
+          "wait": {
+            "not": {}
           }
         },
         "required": [

@@ -229,6 +229,10 @@ describe('bind an already running worker without dispatch', () => {
       await expect(
         invoke('neo.todo.edit', { todoId: todo.id, hold: 'The human said wait.' })
       ).rejects.toThrow('hold is its own operation: use neo.todo.hold {todoId, reason}');
+      await expect(
+        invoke('neo.todo.edit', { todoId: todo.id, wait: 'Until the PR merges.' })
+      ).rejects.toThrow('wait is its own operation: use neo.todo.wait');
+      expect(store.getTodo(todo.id)?.blockedBy).not.toBe('waiting');
       expect(store.getTodo(todo.id)?.blockedBy).not.toBe('held');
       const held = await invoke('neo.todo.hold', {
         todoId: todo.id,
