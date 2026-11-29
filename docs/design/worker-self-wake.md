@@ -45,10 +45,15 @@ schedule operation names:
 
 Rules, checked in the pipeline gates:
 
-- The caller must be a `direct_task_worker` session with a `sessionId`: the
-  Neo-routed workers that receive the guidance below. Neo already has
-  `schedule.session.*`. Other roles are left out until their own guidance covers
-  self-wake; long-horizon agents, for example, are told to use the SDK's cron tools.
+- The caller must be a started HyperNeo worker: `readTrustedWorkers` finds
+  `{ adapter: 'hyperneo', id: caller.sessionId }` in `work_started_sessions` with
+  kind `worker`. `work.start` records that row for every local start, including a
+  desktop-control worker on a local model, and those are the workers whose brief
+  carries the guidance below. The gate reads this row, not the caller role: such a
+  worker resolves to `universal_read`, because `direct_task_worker` is only for
+  Space direct-task attempts. Neo already has `schedule.session.*`. Other sessions
+  are left out until their own guidance covers self-wake; long-horizon agents, for
+  example, are told to use the SDK's cron tools.
 - There is no target input. The target is always the caller's session
   (`{ adapter: 'hyperneo', id: caller.sessionId }`) and `createdBySession` is the
   caller's session id.
@@ -81,8 +86,9 @@ forbids polling, in the same change as the operations:
 
 ## Verify
 
-With an isolated daemon, a worker session creates a 60 s `self_wake` schedule
-through the operations MCP. It receives the note on consecutive due times with the
+With an isolated daemon, a worker that Neo started with `neo.todo.add` creates a
+60 s `self_wake` schedule through the operations MCP, and a plain session nobody
+started as a worker is refused. It receives the note on consecutive due times with the
 same note, a due time while it is running is recorded as `skipped_busy`, a second
 worker cannot list or delete the first worker's schedule, `everyMs: 30000` and
 cron `*/10 * * * * *` are refused, a second create from the same worker answers
