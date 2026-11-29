@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAntigravityAdapter } from '../../../../src/lib/drivers/antigravity-adapter.ts';
 import type { FindQuery } from '../../../../src/lib/drivers/types.ts';
@@ -6,7 +9,13 @@ const peer = vi.hoisted(() => ({
   opened: vi.fn(),
   request: vi.fn(),
   close: vi.fn(),
+  home: '',
 }));
+
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>();
+  return { ...os, homedir: () => peer.home || os.homedir() };
+});
 
 vi.mock('../../../../src/lib/process-json-rpc.ts', () => ({
   ProcessJsonRpcTransport: class {
@@ -131,5 +140,74 @@ describe('createAntigravityAdapter.find', () => {
     await vi.advanceTimersByTimeAsync(1);
     await result;
     expect(peer.close).toHaveBeenCalledOnce();
+  });
+});
+
+describe('createAntigravityAdapter.readTurns', () => {
+  const id = '6f1c2a5e-8b7d-4c3e-9a10-2b4d6e8f0a12';
+  let home: string;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    home = mkdtempSync(join(tmpdir(), 'agy-home-'));
+    peer.home = home;
+    peer.request.mockImplementation(async (method: string, params: { sessionId?: string }) => {
+      if (method === 'initialize')
+        return {
+          result: {
+            protocolVersion: 1,
+            agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } },
+          },
+        };
+      if (method === 'session/list')
+        return { result: { sessions: [{ sessionId: id, cwd: '/projects/external' }] } };
+      const { onNotification } = peer.opened.mock.calls.at(-1)![0] as {
+        onNotification: (frame: { method: string; params: unknown }) => void;
+      };
+      const update = (sessionUpdate: string, text: string) =>
+        onNotification({
+          method: 'session/update',
+          params: {
+            sessionId: params.sessionId,
+            update: { sessionUpdate, content: { type: 'text', text } },
+          },
+        });
+      update('user_message_chunk', 'Started outside HyperNeo');
+      update('agent_message_chunk', 'Saved reply');
+      return { result: {} };
+    });
+  });
+
+  afterEach(() => {
+    peer.home = '';
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it('reads a CLI conversation HyperNeo did not start from the folder the CLI lists', async () => {
+    const folder = join(home, '.gemini', 'antigravity-cli', 'conversations');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, `${id}.db`), '');
+
+    const page = await createAntigravityAdapter('agy', 'fixture').readTurns!(id, undefined, 5, 0);
+
+    expect(page).toMatchObject({
+      availability: 'complete',
+      turns: [
+        { role: 'user', text: 'Started outside HyperNeo' },
+        { role: 'assistant', text: 'Saved reply' },
+      ],
+    });
+    expect(peer.request).toHaveBeenCalledWith(
+      'session/load',
+      { sessionId: id, cwd: '/projects/external', mcpServers: [] },
+      expect.anything()
+    );
+  });
+
+  it('does not start the CLI for a session it has no saved conversation for', async () => {
+    const page = await createAntigravityAdapter('agy', 'fixture').readTurns!(id, undefined, 5, 0);
+
+    expect(page).toBeNull();
+    expect(peer.opened).not.toHaveBeenCalled();
   });
 });
