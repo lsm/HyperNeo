@@ -74,9 +74,11 @@ function setup(
   const sessions = ['neo:root', 'neo:other', 'plain', 'moved', 'archived'];
   const started: { parentSessionId: string; title: string }[] = [];
   const released: string[] = [];
+  const statusChanges: string[] = [];
   const ops = createSessionGoalOperations({
     goals,
     schedules,
+    statusChanged: (goal) => statusChanges.push(goal.status),
     sessionExists: (sessionId) => sessions.includes(sessionId),
     parentProblem,
     canReturn,
@@ -112,6 +114,7 @@ function setup(
     released,
     ops,
     sessions,
+    statusChanges,
   };
 }
 
@@ -770,6 +773,16 @@ describe('goal-owned schedules', () => {
     expect(scheduler.repo.getBySource('goal', goal.id)?.status).toBe('active');
     await call('goal.session.update', { goalId: goal.id, status: 'archived' });
     expect(scheduler.repo.getBySource('goal', goal.id)).toBeNull();
+    db.close();
+  });
+
+  test('each status change reports the updated goal once, and other edits report nothing', async () => {
+    const { db, call, statusChanges } = setup();
+    const goal = (await call('goal.session.create', { title: 'Ship', doneTest: 'Released' })).goal;
+    await call('goal.session.update', { goalId: goal.id, progress: 20 });
+    await call('goal.session.update', { goalId: goal.id, status: 'archived' });
+    await call('goal.session.update', { goalId: goal.id, status: 'active' });
+    expect(statusChanges).toEqual(['archived', 'active']);
     db.close();
   });
 

@@ -193,6 +193,32 @@ export function queueRetiredGoalCards(
   }
 }
 
+export function syncGoalCards(
+  store: NeoAskTodoRepository,
+  jobs: JobQueueRepository,
+  db: Database,
+  goal: SessionGoal,
+  now: number
+): void {
+  const open = new GoalRoundRows(db)
+    .questionsSince(goal.id, Number.MAX_SAFE_INTEGER)
+    .filter((question) => question.answeredAt === null);
+  if (goal.status === 'completed' || goal.status === 'archived') {
+    for (const question of open) {
+      const card = currentCard(store, question.id);
+      if (card?.state === 'open') store.retireQuestion(card, 'the goal was stopped', null, now);
+    }
+    return;
+  }
+  if (goal.status === 'active')
+    for (const question of open)
+      jobs.enqueue({
+        queue: GOAL_NEEDS_HUMAN,
+        payload: { questionId: question.id },
+        maxRetries: 5,
+      });
+}
+
 function createNeoGoalNeedsHuman(deps: CardDeps) {
   return (superpipe({})('neo.goal.needs.human') as PipelineAPI)
     .input(['job'])

@@ -5,6 +5,7 @@ import {
   NEO_GOAL_ANSWER,
   runNeoGoalAnswer,
   runNeoGoalNeedsHuman,
+  syncGoalCards,
 } from '../../../../src/lib/neo/goal-sink.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -273,6 +274,30 @@ describe('Neo goal card handler', () => {
       store.answerQuestion(reopened[0]!, 'Berlin', 'button', 5);
       await deliverAnswers();
       expect(goalQuestion('q1')).toEqual({ answer: 'Berlin', answeredAt: expect.any(Number) });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('syncGoalCards', () => {
+  test('stopping a goal retires its open card, and resuming it opens the card again', async () => {
+    const { db, store, goal, needsHuman, ask, cards } = setup();
+    try {
+      ask('q1', 'Which city?');
+      await needsHuman();
+      const jobs = new JobQueueRepository(db);
+      syncGoalCards(store, jobs, db, { ...goal, status: 'archived' }, 3);
+      expect(cards()).toEqual([]);
+      expect(store.getQuestion('q1')).toMatchObject({
+        state: 'retired',
+        retiredReason: 'the goal was stopped',
+      });
+      syncGoalCards(store, jobs, db, { ...goal, status: 'active' }, 4);
+      await needsHuman();
+      expect(cards().map(({ text, state }) => ({ text, state }))).toEqual([
+        { text: 'Ten paying users: Which city?', state: 'open' },
+      ]);
     } finally {
       db.close();
     }

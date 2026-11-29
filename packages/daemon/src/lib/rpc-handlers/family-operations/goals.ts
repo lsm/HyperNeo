@@ -1,5 +1,6 @@
 import { GoalRoundRepository } from '../../../storage/repositories/goal-round-repository.ts';
 import { GoalStepRepository } from '../../../storage/repositories/goal-step-repository.ts';
+import { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
 import { McpAuditLogRepository } from '../../../storage/repositories/mcp-audit-log-repository.ts';
 import { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { SessionGoalRepository } from '../../../storage/repositories/session-goal-repository.ts';
@@ -9,7 +10,7 @@ import {
   runGoalStepSubmit,
   settleDeadGoalStepSubmit,
 } from '../../goals/goal-round-actions.ts';
-import { neoGoalSinks, runNeoGoalNeedsHuman } from '../../neo/goal-sink.ts';
+import { neoGoalSinks, runNeoGoalNeedsHuman, syncGoalCards } from '../../neo/goal-sink.ts';
 import { createGoalAnswerOperation } from '../../goals/goal-answer.ts';
 import { invokeOperation } from '../../operations/invoke.ts';
 import { createGoalRoundOperations } from '../../goals/goal-rounds.ts';
@@ -175,6 +176,10 @@ export function registerSessionGoalOperations(
   return createSessionGoalOperations({
     goals,
     schedules,
+    statusChanged: (goal) => {
+      syncGoalCards(asks, new JobQueueRepository(db), db, goal, Date.now());
+      context.neoChanged?.();
+    },
     sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
     parentProblem,
     canReturn,
