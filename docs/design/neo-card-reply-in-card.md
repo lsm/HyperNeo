@@ -7,14 +7,36 @@ shown twice, and the card itself does not say which message it answers.
 
 **Decision:** stop rendering the notice as its own bubble. The question card
 quotes the message it answers. Once the question leaves the chat, one faint
-line stays where the notice was. Only display changes, on web and iOS.
+line stays where the notice was. Web and iOS change how they show it; the
+daemon gains one small write so the card can find its message.
 
 ## What stays
 
 The daemon keeps writing the `cardReply` publication exactly as today
-([card-reply notice](neo-card-reply-chat-notice.md)). It marks the human
-message as replied and links the question to that message. No daemon, schema
-or RPC change.
+([card-reply notice](neo-card-reply-chat-notice.md)). It still marks the human
+message as replied. No schema or RPC change.
+
+## Data paths
+
+**Open card → the message it answers.** The card must not depend on its
+`cardReply` publication being loaded, because chat history is paged and a
+replacement question can be newer than the publication. Instead the question
+itself carries the IDs. Questions already store `replyTo` (`reply_to_json`), and
+open questions reach both clients in full through the snapshot. Today `replyTo`
+holds only the IDs Neo passed explicitly. When `neo.question.ask` resolves a
+card-reply context, it writes that context's `sourceMessageIds` into the
+question's `replyTo` (this also covers the consumed-input fallback). A
+replacement takes the same draft, so it keeps the IDs. Older questions written
+before this change have no IDs and show no quote line; there is no backfill.
+
+**Closed line → what was asked and chosen.** The snapshot keeps only open
+questions in full; closed ones are just `questionRefs` (ID and `replacedBy`).
+For each `cardReply` publication in loaded history whose question is not open
+in the snapshot, the client calls the existing `neo.ask.read {askId}` once per
+ask ID. It returns the full entry, including answered and retired questions.
+The client follows `replacedBy` inside that entry and keeps the result in
+memory while the conversation stays open. iOS calls the same operation
+through its existing hub invoke.
 
 ## Display rule
 
@@ -23,17 +45,21 @@ Each `cardReply` publication resolves to its current question (following
 
 - **Question open and shown in chat:** the publication renders nothing. The
   question card shows one quote line above its title,
-  `回复：<the human's words>`, using the first `sourceMessageIds` entry. It
-  reuses the existing message reply quote, so tapping it jumps to that message.
-  If that message is not loaded, the card shows no quote line.
+  `回复：<the human's words>`, from the first `replyTo` ID. It reuses the
+  existing message reply quote, so tapping it jumps to that message, paging
+  back through history the way message quotes already do. If that message is
+  not loaded yet, the line reads `回复：你的消息` until it is.
 - **Question closed** (answered, retired, held, or no longer found): the
   publication renders as one faint, non-bubble line at its own position:
   `问：<question title> · 你选了：<answer>`. Held shows `已收起` and retired
-  without an answer shows `已收回` in place of the answer. If the question is not
-  found, the line shows only the title. The line is plain text, not a link.
+  without an answer shows `已收回` in place of the answer. While `neo.ask.read`
+  is loading, the line shows only the title stored in the publication text. If
+  the read fails or the question is not in the entry, it stays title-only. The
+  line is plain text, not a link.
 
-English strings: `Re: <words>`, `Asked: <title> · You chose: <answer>`,
-`Set aside`, `Withdrawn`. The old `chat.cardReply` string is removed.
+English strings: `Re: <words>`, `Re: your message`,
+`Asked: <title> · You chose: <answer>`, `Set aside`, `Withdrawn`. The old
+`chat.cardReply` string is removed.
 
 ## Mockups
 
@@ -98,15 +124,20 @@ iPhone, after the answer:
 
 ## Where it changes
 
+- Daemon: `packages/daemon/src/lib/neo/question-operations.ts`, where
+  `neo.question.ask` builds the question draft, sets `replyTo` from the
+  card-reply context.
 - Web, `packages/web/src/neo/`: `NeoPublicConversation.tsx` (the `cardReply`
-  branch and `ChatQuestionRow`), `public-conversation.ts` (question → source
-  message lookup, closed-line text), and the zh-Hans/en i18n strings.
-- iOS app: the chat message view's card-reply link becomes the faint line, and
-  the in-chat question row gains the quote line. Both read the same
-  `cardReply` metadata the app already parses.
+  branch and `ChatQuestionRow`), `public-conversation.ts` (closed-line text),
+  `NeoLive.tsx` (reuse `loadNeoAskDetails` for the closed-line read), and the
+  zh-Hans/en i18n strings.
+- iOS app: the chat message view's card-reply link becomes the faint line, the
+  in-chat question row gains the quote line, and the API layer adds a
+  `neo.ask.read` call.
 
 **Acceptance:** with an open question that answers a human message, the chat
 shows the question once, with the quote line, and no notice bubble. After
 answering, holding or retiring it, the chat shows one faint line with the
-question and the choice. Reload keeps the same result. This PR changes only
-this design; runtime behavior is unverified.
+question and the choice. Reload keeps the same result, including when the
+publication or the source message is outside the first loaded page. This PR
+changes only this design; runtime behavior is unverified.
