@@ -15,7 +15,13 @@ import {
   runGoalRoundStart,
   settleDeadGoalRoundStart,
 } from '../../../../src/lib/goals/goal-round-start.ts';
-import type { MailboxHandoffOutcome } from '../../../../src/lib/mailbox/handoff.ts';
+import { createMailboxDeadHandler } from '../../../../src/lib/mailbox/failure.ts';
+import {
+  handoffPromptToMailbox,
+  type MailboxHandoffArgs,
+  type MailboxHandoffOutcome,
+} from '../../../../src/lib/mailbox/handoff.ts';
+import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository.ts';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { openGoalRoundSession } from '../../../../src/storage/repositories/goal-round-worker.ts';
@@ -331,22 +337,34 @@ describe('goal round end on idle', () => {
   });
 
   test('a round whose prompt was never delivered ends and asks the human', async () => {
-    const { db, startJob, roundId, rounds, deps, place, round, questions } = await setup();
+    const { db, startJob, roundId, rounds, jobs, deps, place, round, questions } = await setup();
     try {
+      db.exec('PRAGMA foreign_keys = OFF');
+      deps.handoff.mockImplementation((args) =>
+        handoffPromptToMailbox({
+          ...(args as Omit<MailboxHandoffArgs, 'jobQueue'>),
+          jobQueue: jobs,
+        })
+      );
       await runGoalRoundStart(startJob, deps);
       const releaseSession = mock(async () => {});
-      const saveFailedPrompt = (uuid: string) => {
-        db.exec('PRAGMA foreign_keys = OFF');
-        db.prepare(
-          `INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, send_status, sdk_uuid)
-           VALUES (?, ?, 'user', '{}', ?, 'failed', ?)`
-        ).run(uuid, roundId, new Date().toISOString(), uuid);
-      };
-      saveFailedPrompt('other-message');
+      const sdkMessageRepo = new SDKMessageRepository(db);
+      const failed: Promise<void>[] = [];
+      const deadLetter = createMailboxDeadHandler(() => {}, {
+        sdkMessageRepo,
+        saveFailed: async (sessionId, message, origin) =>
+          sdkMessageRepo.saveUserMessage(sessionId, message, 'failed', origin),
+        publishFailed: async (sessionId) => {
+          failed.push(endGoalRoundOnFailedPrompt(sessionId, { rounds, releaseSession }));
+        },
+      });
       await endGoalRoundOnFailedPrompt(roundId, { rounds, releaseSession });
       expect(round().endedAt).toBeNull();
-      saveFailedPrompt(`goal-round:${roundId}`);
-      await endGoalRoundOnFailedPrompt(roundId, { rounds, releaseSession });
+      const [prompt] = jobs.dequeue('mailbox', 1) as Job[];
+      deadLetter({ ...prompt, status: 'dead', error: 'delivery failed' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.all(failed);
+      expect(failed).toHaveLength(1);
       expect(round()).toMatchObject({ endedAt: expect.any(Number), outcome: 'none' });
       expect(releaseSession).toHaveBeenCalledWith(roundId);
       expect(questions().map(({ text }) => text)).toEqual([
