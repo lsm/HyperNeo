@@ -69,15 +69,29 @@ pub(super) fn target(arguments: &Value) -> Option<(u64, f64, f64)> {
     ))
 }
 
+/// The window and screenshot pixels a pointer action lands on, when it names them.
+pub(super) fn landing(tool: &str, arguments: &Value) -> Option<(u64, Vec<(f64, f64)>)> {
+    let at = |x: &str, y: &str| Some((arguments[x].as_f64()?, arguments[y].as_f64()?));
+    match tool {
+        "drag" => Some((
+            arguments["window_id"].as_u64()?,
+            vec![at("from_x", "from_y")?, at("to_x", "to_y")?],
+        )),
+        "click" | "double_click" | "right_click" => {
+            target(arguments).map(|(window, x, y)| (window, vec![(x, y)]))
+        }
+        _ => None,
+    }
+}
+
 fn point(frame: Frame, pixel: (f64, f64)) -> (f64, f64) {
     (frame[0] + pixel.0 * frame[4], frame[1] + pixel.1 * frame[5])
 }
 
-/// Whether the window listing shows no other app's window over the click point, which a
-/// foreground click would raise the window above. Unknown stacking, or a window that moved
-/// since the worker's screenshot, counts as covered.
-pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixel: (f64, f64)) -> bool {
-    let (x, y) = point(frame, pixel);
+/// Whether the window listing shows no other app's window over any point the action lands on,
+/// which a foreground action would raise the window above. Unknown stacking, or a window that
+/// moved since the worker's screenshot, counts as covered.
+pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixels: &[(f64, f64)]) -> bool {
     let Some(windows) = listing["structuredContent"]["windows"].as_array() else {
         return false;
     };
@@ -112,8 +126,10 @@ pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixel: (f64,
         other["pid"] != target["pid"]
             && other["is_on_screen"] == true
             && other["z_index"].as_i64().is_none_or(|above| above > z)
-            && within("x", "width", x)
-            && within("y", "height", y)
+            && pixels.iter().any(|&pixel| {
+                let (x, y) = point(frame, pixel);
+                within("x", "width", x) && within("y", "height", y)
+            })
     })
 }
 
@@ -394,16 +410,31 @@ mod tests {
                 {"window_id": 7, "pid": 42, "z_index": 9, "is_on_screen": true,
                  "bounds": {"x": 0, "y": 0, "width": 1000, "height": 1000}}]}})
         };
-        let at = (471.0, 59.0);
-        assert!(!uncovered(&listing(400.0, json!(12)), 7, SCREEN, at));
-        assert!(!uncovered(&listing(400.0, Value::Null), 7, SCREEN, at));
-        assert!(uncovered(&listing(400.0, json!(3)), 7, SCREEN, at));
-        assert!(uncovered(&listing(500.0, json!(12)), 7, SCREEN, at));
-        assert!(!uncovered(&listing(500.0, json!(12)), 8, SCREEN, at));
-        assert!(!uncovered(&json!({}), 7, SCREEN, at));
+        let at = [(471.0, 59.0)];
+        assert!(!uncovered(&listing(400.0, json!(12)), 7, SCREEN, &at));
+        assert!(!uncovered(&listing(400.0, Value::Null), 7, SCREEN, &at));
+        assert!(uncovered(&listing(400.0, json!(3)), 7, SCREEN, &at));
+        assert!(uncovered(&listing(500.0, json!(12)), 7, SCREEN, &at));
+        assert!(!uncovered(&listing(500.0, json!(12)), 8, SCREEN, &at));
+        assert!(!uncovered(&json!({}), 7, SCREEN, &at));
         let mut moved = listing(500.0, json!(12));
         moved["structuredContent"]["windows"][1]["bounds"]["x"] = json!(40);
-        assert!(!uncovered(&moved, 7, SCREEN, at));
+        assert!(!uncovered(&moved, 7, SCREEN, &at));
+        let drag = json!({"window_id": 7, "from_x": 100, "from_y": 500, "to_x": 471, "to_y": 59});
+        let (window, pixels) = landing("drag", &drag).unwrap();
+        assert!(!uncovered(
+            &listing(400.0, json!(12)),
+            window,
+            SCREEN,
+            &pixels
+        ));
+        assert!(uncovered(
+            &listing(500.0, json!(12)),
+            window,
+            SCREEN,
+            &pixels
+        ));
+        assert_eq!(landing("scroll", &drag), None);
     }
 
     #[test]

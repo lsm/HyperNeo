@@ -1117,10 +1117,9 @@ impl Drivers {
                     };
                     let point = arguments
                         .as_ref()
-                        .filter(|_| ["click", "double_click", "right_click"].contains(&tool))
-                        .and_then(aim::target)
-                        .and_then(|(window, x, y)| {
-                            Some((window, *active.frames.get(&window)?, (x, y)))
+                        .and_then(|arguments| aim::landing(tool, arguments))
+                        .and_then(|(window, pixels)| {
+                            Some((window, *active.frames.get(&window)?, pixels))
                         });
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
@@ -1137,7 +1136,7 @@ impl Drivers {
                                 available = self.take_foreground(&worker_id, deadline) => available,
                             }
                             && match point {
-                                Some((window, frame, pixel)) => timeout_at(
+                                Some((window, frame, pixels)) => timeout_at(
                                     deadline.min(Instant::now() + limit),
                                     active.channel.call("list_windows", Some(json!({}))),
                                 )
@@ -1145,7 +1144,7 @@ impl Drivers {
                                 .ok()
                                 .and_then(|listing| listing.ok())
                                 .is_some_and(|listing| {
-                                    aim::uncovered(&listing, window, frame, pixel)
+                                    aim::uncovered(&listing, window, frame, &pixels)
                                 }),
                                 None => true,
                             }

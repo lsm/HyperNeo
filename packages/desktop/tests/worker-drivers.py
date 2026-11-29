@@ -1842,6 +1842,11 @@ open(sys.argv[2], 'w').write(reply.decode())
                    if line.startswith('call double_click ')]
         self.assertEqual([json.loads(line[len('call double_click '):])['delivery_mode'] for line in doubles],
                          ['background'])
+        self.dispatch('drag', {'pid': pid, 'window_id': window, 'from_x': 200, 'from_y': 700, 'to_x': 1230,
+                               'to_y': 50, 'fixture_effect': 'refused', 'fixture_away': True}, workDir=str(self.work))
+        drags = [line for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call drag ')]
+        self.assertEqual([json.loads(line[len('call drag '):])['delivery_mode'] for line in drags], ['background'])
         cover['bounds']['x'] = 750
         (self.work / 'windows.json').write_text(json.dumps([cover, safari]))
         reply, calls = click(1230, 50, fixture_away=True)
