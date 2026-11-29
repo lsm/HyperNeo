@@ -56,11 +56,21 @@ with channel.makefile('rb') as stream:
                 result = {'structuredContent': {'degraded_reason': 'screen_locked: window is hidden'}}
             else:
                 result = {'isError': True, 'structuredContent': {'code': 'screen_locked', 'effect': 'refused'}}
+        arguments = request.get('arguments') or {}
+        escalated = arguments.get('fixture_effect') and arguments.get('delivery_mode') != 'foreground'
+        if escalated:
+            result = {'isError': arguments['fixture_effect'] == 'refused', 'content': [{'type': 'text',
+                'text': 'The page did not change. Check the window. Retry with delivery_mode:"foreground" '
+                        'only if the user allows the window to come forward.\\nThe click was sent.'}],
+                'structuredContent': {'effect': arguments['fixture_effect'],
+                    'suggestion': 'Retry this action with delivery_mode:"foreground".',
+                    'hint': 'Retry with delivery_mode:"foreground" if the user allows it.',
+                    'escalation': {'recommended': 'foreground', 'reason': 'background press ignored'}}}
         if name is not None and request.get('arguments', {}).get('fixture_large'):
             result = {'content': [{'type': 'image', 'data': 'A' * (3 << 20), 'mimeType': 'image/png'}]}
         if name is not None and request.get('arguments', {}).get('fixture_delay'):
             time.sleep(0.3)
-        timeline = name and request.get('arguments', {}).get('fixture_timeline')
+        timeline = name and not escalated and request.get('arguments', {}).get('fixture_timeline')
         if timeline:
             open(timeline, 'a').write('begin\\n')
             time.sleep(0.5)
@@ -547,8 +557,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.pids.append(driver)
         timeline = self.root / 'timeline'
         with ThreadPoolExecutor(max_workers=1) as pool:
-            pending = pool.submit(self.dispatch, 'click', {'pid': pid, 'fixture_timeline': str(timeline),
-                                                           'delivery_mode': 'foreground'},
+            pending = pool.submit(self.dispatch, 'click', {'pid': pid, 'fixture_timeline': str(timeline)},
                                   workDir=str(self.work))
             wait_until(timeline.exists)
             self.process.send_signal(signal.SIGINT)
@@ -1285,7 +1294,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         home = next(self.work.glob('d-*'))
         entry = (home.parent / f'log-{home.name}').read_text().splitlines()[-1]
         self.assertTrue(entry.startswith('call click '), entry)
-        self.assertEqual(json.loads(entry[len('call click '):]), {'pid': pid})
+        self.assertEqual(json.loads(entry[len('call click '):]), {'pid': pid, 'delivery_mode': 'background'})
         again = self.dispatch('click', {'pid': pid}, workDir=str(self.work))
         self.assertTrue(again['result']['dispatched'])
         self.assertTrue(alive(record['pid']))
@@ -1382,7 +1391,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         hold = self.work / 'hold-stop'
         hold.touch()
         self.addCleanup(lambda: hold.unlink(missing_ok=True))
-        front = {'delivery_mode': 'foreground'}
+        front = {'fixture_effect': 'refused', 'fixture_away': True}
         failed = self.dispatch('click', {'pid': pid, 'fixture_delay': True, 'fixture_close_fails': True,
                                          **front}, workDir=str(self.work), todos=['todo-worker-a'])['result']
         self.assertTrue(failed['reason'].startswith('stop_unconfirmed'), failed)
@@ -1606,7 +1615,7 @@ open(sys.argv[2], 'w').write(reply.decode())
                                       todos=['todo-worker-a'])['result']['dispatched'])
         for worker in ('worker-a', 'worker-b'):
             self.pids.append(json.loads((self.lifecycle(worker) / 'driver.json').read_text())['pid'])
-        front = {'delivery_mode': 'foreground'}
+        front = {'fixture_effect': 'refused', 'fixture_away': True}
         lines, replies = self.overlapping(
             lambda timeline: self.dispatch('click', {'pid': pid, 'fixture_timeline': timeline, **front},
                                            workDir=str(self.work)),
@@ -1615,6 +1624,41 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertTrue(all(reply['result']['dispatched'] for reply in replies), replies)
         self.assertEqual(lines, ['begin', 'end', 'begin', 'end'])
         print('foreground=serialized')
+
+    def test_host_chooses_the_delivery_mode(self):
+        pid = finder()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+
+        def click(**arguments):
+            reply = self.dispatch('click', {'pid': pid, **arguments}, workDir=str(self.work))['result']
+            home = next(self.work.glob('d-*'))
+            self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+            calls = [json.loads(line[len('call click '):])
+                     for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                     if line.startswith('call click ')]
+            return reply, calls
+
+        def modes(calls, count):
+            return [call['delivery_mode'] for call in calls[-count:]]
+
+        reply, calls = click(delivery_mode='foreground')
+        self.assertEqual(modes(calls, 1), ['background'], calls)
+        for effect, away in (('suspected_noop', True), ('unverifiable', True), ('refused', False)):
+            before = len(calls)
+            reply, calls = click(fixture_effect=effect, fixture_away=away)
+            self.assertEqual(len(calls) - before, 1, (effect, calls))
+            self.assertEqual(modes(calls, 1), ['background'], (effect, calls))
+            text = json.dumps([reply.get('content'), reply.get('structuredContent')])
+            self.assertNotIn('foreground', text, (effect, reply))
+            self.assertIn('stays in the background' if effect == 'refused' else 'You may have missed',
+                          text, (effect, reply))
+            self.assertIn('element_token', text, (effect, reply))
+        before = len(calls)
+        reply, calls = click(fixture_effect='refused', fixture_away=True)
+        self.assertEqual(len(calls) - before, 2, calls)
+        self.assertEqual(modes(calls, 2), ['background', 'foreground'], calls)
+        self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
+        print('delivery=host_chosen missed_hint=reworded foreground=only_refused_while_away')
 
     def test_busy_worker_returns_busy_instead_of_waiting_for_owner(self):
         pid = finder()

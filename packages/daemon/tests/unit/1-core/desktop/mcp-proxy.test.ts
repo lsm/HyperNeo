@@ -39,10 +39,10 @@ test('tool list under the token budget', async () => {
   const tools = await fixture().proxy.list();
   const serialized = JSON.stringify(tools);
   expect(tools).toHaveLength(12);
-  expect(Buffer.byteLength(serialized)).toBe(7231);
+  expect(Buffer.byteLength(serialized)).toBe(6748);
   expect(Buffer.byteLength(serialized)).toBeLessThan(8000);
   expect(createHash('sha256').update(serialized).digest('hex')).toBe(
-    '7dd4a31569c2dc92ccdcb87ba0922c97960ed54bf37f366849b8507a060f227e'
+    '9a997d1b9763fd4df8e9cbd677a22fbff41851fb6b2374685eb265801fc3a1b8'
   );
 });
 
@@ -112,6 +112,24 @@ test('schemas and session binding refuse before dispatch', async () => {
       isError: true,
       content: [{ type: 'text', text: 'invalid_arguments' }],
     });
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+test('the model cannot choose foreground delivery', async () => {
+  const dispatch = vi.fn();
+  const proxy = createDesktopProxy({
+    binding: async () => binding,
+    dispatch,
+    audit: () => {},
+    authorize: async () => ({
+      value: { app_id: 'com.apple.sleep', class: 'pointer', pid: 42, window_id: 7 },
+    }),
+  });
+  const tools = await proxy.list();
+  expect(JSON.stringify(tools)).not.toContain('delivery_mode');
+  expect(
+    await proxy.call('click', { pid: 42, window_id: 7, x: 1, y: 1, delivery_mode: 'foreground' })
+  ).toMatchObject({ isError: true, content: [{ type: 'text', text: 'invalid_arguments' }] });
   expect(dispatch).not.toHaveBeenCalled();
 });
 

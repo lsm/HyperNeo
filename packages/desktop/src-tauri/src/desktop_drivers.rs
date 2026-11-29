@@ -4,6 +4,8 @@ pub(crate) use peer::wait_unreaped;
 #[path = "desktop_driver_channel.rs"]
 mod channel;
 pub(crate) use channel::spawn_lock;
+#[path = "desktop_delivery.rs"]
+mod delivery;
 #[path = "desktop_desk.rs"]
 mod desk;
 #[path = "desktop_grants.rs"]
@@ -980,10 +982,12 @@ impl Drivers {
                             false,
                         )));
                     }
-                    let foreground = request
-                        .arguments
-                        .as_ref()
-                        .is_some_and(|args| args["delivery_mode"] == "foreground");
+                    let tool = request.tool.as_deref().unwrap_or_default();
+                    let foreground = delivery::chosen(tool)
+                        && request
+                            .arguments
+                            .as_ref()
+                            .is_some_and(delivery::person_away);
                     if foreground
                         && !tokio::select! {
                             available = self.take_foreground(&worker_id, deadline) => available,
@@ -1066,13 +1070,26 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
                     }
-                    let call = timeout_at(
+                    if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
+                        arguments["delivery_mode"] = json!("background");
+                    }
+                    let mut call = timeout_at(
                         deadline.min(Instant::now() + limit),
-                        active
-                            .channel
-                            .call(request.tool.as_deref().unwrap_or_default(), arguments),
+                        active.channel.call(tool, arguments.clone()),
                     )
                     .await;
+                    if let (true, Ok(Ok(body)), Some(arguments)) =
+                        (foreground, &call, arguments.as_mut())
+                    {
+                        if delivery::wants_foreground(body) {
+                            arguments["delivery_mode"] = json!("foreground");
+                            call = timeout_at(
+                                deadline.min(Instant::now() + limit),
+                                active.channel.call(tool, Some(arguments.clone())),
+                            )
+                            .await;
+                        }
+                    }
                     let sent = active.channel.sent;
                     let mut body = Value::Null;
                     let mut reason = match call {
@@ -1114,6 +1131,7 @@ impl Drivers {
                     if unscoped_windows {
                         body = scoped_windows(body, request.apps.as_deref().unwrap_or_default());
                     }
+                    delivery::reword(&mut body);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
                     log::info!(
                         "Desktop dispatch {worker}: {reply}",

@@ -7061,13 +7061,6 @@
                     ],
                     "type": "string"
                   },
-                  "delivery_mode": {
-                    "enum": [
-                      "background",
-                      "foreground"
-                    ],
-                    "type": "string"
-                  },
                   "element_token": {
                     "pattern": "^s[0-9a-f]{8}:[0-9]+$",
                     "type": "string"
@@ -7117,13 +7110,6 @@
               "args": {
                 "additionalProperties": false,
                 "properties": {
-                  "delivery_mode": {
-                    "enum": [
-                      "background",
-                      "foreground"
-                    ],
-                    "type": "string"
-                  },
                   "element_token": {
                     "pattern": "^s[0-9a-f]{8}:[0-9]+$",
                     "type": "string"
@@ -7173,13 +7159,6 @@
               "args": {
                 "additionalProperties": false,
                 "properties": {
-                  "delivery_mode": {
-                    "enum": [
-                      "background",
-                      "foreground"
-                    ],
-                    "type": "string"
-                  },
                   "element_token": {
                     "pattern": "^s[0-9a-f]{8}:[0-9]+$",
                     "type": "string"
@@ -7229,13 +7208,6 @@
               "args": {
                 "additionalProperties": false,
                 "properties": {
-                  "delivery_mode": {
-                    "enum": [
-                      "background",
-                      "foreground"
-                    ],
-                    "type": "string"
-                  },
                   "duration_ms": {
                     "maximum": 10000,
                     "minimum": 0,
@@ -7298,13 +7270,6 @@
               "args": {
                 "additionalProperties": false,
                 "properties": {
-                  "delivery_mode": {
-                    "enum": [
-                      "background",
-                      "foreground"
-                    ],
-                    "type": "string"
-                  },
                   "element_token": {
                     "pattern": "^s[0-9a-f]{8}:[0-9]+$",
                     "type": "string"
@@ -7354,13 +7319,6 @@
               "args": {
                 "additionalProperties": false,
                 "properties": {
-                  "delivery_mode": {
-                    "enum": [
-                      "background",
-                      "foreground"
-                    ],
-                    "type": "string"
-                  },
                   "element_token": {
                     "pattern": "^s[0-9a-f]{8}:[0-9]+$",
                     "type": "string"
@@ -7474,13 +7432,6 @@
                     "enum": [
                       "line",
                       "page"
-                    ],
-                    "type": "string"
-                  },
-                  "delivery_mode": {
-                    "enum": [
-                      "background",
-                      "foreground"
                     ],
                     "type": "string"
                   },
