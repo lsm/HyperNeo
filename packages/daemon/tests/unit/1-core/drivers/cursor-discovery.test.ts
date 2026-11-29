@@ -91,6 +91,16 @@ describe('Cursor CLI discovery', () => {
   });
 });
 
+describe('Cursor CLI steer', () => {
+  it('offers steer as best effort with no queue', () => {
+    expect(adapter.capabilities).toContain('steer');
+    expect(adapter.capabilities).not.toContain('queue');
+    expect(adapter.steerBehavior).toBe('best_effort');
+    expect(adapter.steer).toBeTypeOf('function');
+    expect(adapter.unsupportedCapabilities?.queue).toMatch(/cancels that turn/);
+  });
+});
+
 describe('Cursor CLI history', () => {
   beforeEach(() => {
     vi.resetAllMocks();

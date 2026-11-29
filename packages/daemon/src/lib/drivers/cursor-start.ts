@@ -61,6 +61,10 @@ const Completion = z.object({ stopReason: z.string() });
 type Gate<Value> = { value: Value } | { reason: Rejected };
 type Receipt = NonNullable<WorkDelivery['receipt']>;
 type StopResult = Result<{ stopped: boolean }>;
+type ActivePrompt = {
+  stop: () => Promise<StopResult>;
+  steer: (message: string) => Result<WorkDelivery>;
+};
 
 export function cursorPermissionOutcome(params: unknown, commands: ReadonlyMap<string, string>) {
   const request = Permission.safeParse(params).data;
@@ -125,7 +129,7 @@ export function createCursorStart(
   readOwnedFolder: (id: string) => Promise<string | undefined> = async () => undefined
 ) {
   const running = new Set<ProcessJsonRpcTransport>();
-  const activeStops = new Map<string, () => Promise<StopResult>>();
+  const activePrompts = new Map<string, ActivePrompt>();
   const sessions = new Map<string, WorkDetail>();
   const completed = new Set<string>();
   const reserved = new Set<string>();
@@ -213,6 +217,7 @@ export function createCursorStart(
         close,
         collect: () => {
           collecting = id;
+          reply = '';
         },
         readReply: () => reply,
       },
@@ -224,7 +229,8 @@ export function createCursorStart(
     opened: Opened,
     target: Pick<WorkDetail, 'title' | 'place'>,
     message: string,
-    receipt?: Receipt
+    receipt?: Receipt,
+    steered = false
   ): WorkDetail => {
     const { id, options, cwd, transport, close, collect, readReply } = opened;
     const work: WorkDetail = {
@@ -240,8 +246,10 @@ export function createCursorStart(
     completed.delete(id);
     sessions.set(id, receipt ? { ...work, inputEvidence: { receipt, state: 'pending' } } : work);
     let promptEnded = false;
+    const isCurrent = () => activePrompts.get(id) === activePrompt;
     const finish = async (status: WorkDetail['status'], detail: string) => {
-      activeStops.delete(id);
+      if (!isCurrent()) return;
+      activePrompts.delete(id);
       await close();
       const at = Date.now();
       const reply = status === 'failed' ? '' : readReply();
@@ -284,7 +292,7 @@ export function createCursorStart(
         sessions.delete(oldest);
       }
     };
-    collect();
+    if (!steered) collect();
     const promptResult = transport
       .sendRequest(
         'session/prompt',
@@ -292,6 +300,7 @@ export function createCursorStart(
         {
           onResponseFrame: () => {
             promptEnded = true;
+            if (!isCurrent()) collect();
           },
         }
       )
@@ -315,9 +324,10 @@ export function createCursorStart(
         )
     );
     let stopResult: Promise<StopResult> | undefined;
-    activeStops.set(id, () => {
+    const cancelPrompt = () => {
       if (stopResult) return stopResult;
-      if (!promptEnded) transport.sendNotification('session/cancel', { sessionId: id });
+      if (!promptEnded && isCurrent())
+        transport.sendNotification('session/cancel', { sessionId: id });
       const detail = 'Cursor CLI did not confirm cancellation. Check work.status before retrying.';
       stopResult = within(promptResult, STOP_TIMEOUT_MS, detail).then(
         (result): StopResult => {
@@ -329,7 +339,21 @@ export function createCursorStart(
         () => reject('unreachable', detail)
       );
       return stopResult;
-    });
+    };
+    const activePrompt: ActivePrompt = {
+      stop: cancelPrompt,
+      steer: (nextMessage) => {
+        if (closing) return reject('unreachable', 'The Cursor CLI driver is shutting down.', true);
+        if (promptEnded || stopResult)
+          return reject('not_open', 'There is no active Cursor CLI prompt to steer.', true);
+        if (steered)
+          return reject('busy', 'A Cursor CLI steering request is already active.', true);
+        const nextReceipt = { executionId: id, inputId: crypto.randomUUID() };
+        launchTurn(opened, target, nextMessage, nextReceipt, true);
+        return { ok: true, value: { delivered: false, unconfirmed: true, receipt: nextReceipt } };
+      },
+    };
+    activePrompts.set(id, activePrompt);
     return work;
   };
 
@@ -427,7 +451,7 @@ export function createCursorStart(
 
   const selectStop = (ref: WorkRef): Gate<(() => Promise<StopResult>) | null> =>
     ref.adapter === adapter && sessions.has(ref.id)
-      ? { value: activeStops.get(ref.id) ?? null }
+      ? { value: activePrompts.get(ref.id)?.stop ?? null }
       : {
           reason: reject(
             'not_found',
@@ -472,6 +496,13 @@ export function createCursorStart(
   return {
     start: (request: StartRequest) => launchStart(request),
     send,
+    async steer(ref: WorkRef, message: string): Promise<Result<WorkDelivery>> {
+      const prompt = ref.adapter === adapter ? activePrompts.get(ref.id) : undefined;
+      return (
+        prompt?.steer(message) ??
+        reject('not_open', 'There is no active Cursor CLI prompt to steer.', true)
+      );
+    },
     status,
     stop,
     async close() {

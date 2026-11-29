@@ -380,6 +380,106 @@ describe('createCursorStart.stop', () => {
   });
 });
 
+describe('createCursorStart.steer', () => {
+  const fixture = useDriver();
+  const prompts: ((value: unknown) => void)[] = [];
+  const promptEnded = (call: number) =>
+    (peer.request.mock.calls[call]![2] as { onResponseFrame: () => void }).onResponseFrame();
+
+  beforeEach(async () => {
+    prompts.length = 0;
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce({ result: { sessionId: ref.id } })
+      .mockImplementation(() => new Promise((resolve) => prompts.push(resolve)));
+    await fixture.driver.start({
+      place: { machine: 'fixture', folder: fixture.folder, name: 'Workspace' },
+      title: 'Run',
+      message: 'Count to 600',
+    });
+  });
+
+  it('interrupts the running turn and reports only the new reply', async () => {
+    emit('1\n2\n');
+    const sent = await fixture.driver.steer(ref, 'Reply PINEAPPLE');
+    expect(sent).toMatchObject({ ok: true, value: { delivered: false, unconfirmed: true } });
+    expect(peer.created).toHaveBeenCalledOnce();
+    expect(peer.request).toHaveBeenNthCalledWith(
+      4,
+      'session/prompt',
+      { sessionId: ref.id, prompt: [{ type: 'text', text: 'Reply PINEAPPLE' }] },
+      expect.anything()
+    );
+
+    emit('3\n');
+    promptEnded(2);
+    prompts[0]!({ result: { stopReason: 'cancelled' } });
+    await vi.waitFor(() => expect(prompts).toHaveLength(2));
+    expect(await fixture.driver.status(ref)).toMatchObject({
+      ok: true,
+      value: { status: 'running' },
+    });
+    expect(peer.close).not.toHaveBeenCalled();
+
+    emit('PINEAPPLE');
+    promptEnded(3);
+    prompts[1]!({ result: { stopReason: 'end_turn' } });
+    const receipt = sent.ok ? sent.value.receipt : undefined;
+    await vi.waitFor(async () =>
+      expect(await fixture.driver.status(ref, undefined, receipt)).toMatchObject({
+        ok: true,
+        value: {
+          status: 'done',
+          lastReply: 'PINEAPPLE',
+          inputEvidence: {
+            state: 'observed',
+            exchange: [{ text: 'Reply PINEAPPLE' }, { text: 'PINEAPPLE' }],
+          },
+        },
+      })
+    );
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
+
+  it('stops the steering prompt when the session is stopped', async () => {
+    await fixture.driver.steer(ref, 'Reply PINEAPPLE');
+    promptEnded(2);
+    prompts[0]!({ result: { stopReason: 'cancelled' } });
+
+    const stopping = fixture.driver.stop(ref);
+    expect(peer.notify).toHaveBeenCalledWith('session/cancel', { sessionId: ref.id });
+    await vi.waitFor(() => expect(prompts).toHaveLength(2));
+    prompts[1]!({ result: { stopReason: 'cancelled' } });
+    expect(await stopping).toEqual({ ok: true, value: { stopped: true } });
+  });
+
+  it('refuses a second steer while the first is still running', async () => {
+    await fixture.driver.steer(ref, 'First');
+    expect(await fixture.driver.steer(ref, 'Second')).toMatchObject({
+      ok: false,
+      reason: 'busy',
+    });
+    expect(peer.request).toHaveBeenCalledTimes(4);
+  });
+
+  it('refuses when the turn has already ended', async () => {
+    promptEnded(2);
+    prompts[0]!({ result: { stopReason: 'end_turn' } });
+    await vi.waitFor(async () =>
+      expect(await fixture.driver.status(ref)).toMatchObject({ value: { status: 'done' } })
+    );
+    expect(await fixture.driver.steer(ref, 'Late')).toMatchObject({
+      ok: false,
+      reason: 'not_open',
+    });
+    expect(await fixture.driver.steer({ ...ref, id: 'other' }, 'Hi')).toMatchObject({
+      ok: false,
+      reason: 'not_open',
+    });
+    expect(peer.request).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('cursorPermissionOutcome', () => {
   const ask = (options = [{ optionId: 'allow-once', kind: 'allow_once' }]) => ({
     toolCall: { toolCallId: 'call-1', kind: 'execute' },
