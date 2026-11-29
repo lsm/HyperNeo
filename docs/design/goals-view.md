@@ -42,7 +42,7 @@ are not shown:
 | Paused       | status `paused`                                          | most recent round first |
 | Finished (n) | status `completed` or `archived`, collapsed; tap to show | most recent first       |
 
-Each row has three lines and nothing more:
+Each row has three lines, plus the question card in a Needs-you row:
 
 - the title;
 - one status line, from the place:
@@ -55,7 +55,8 @@ Each row has three lines and nothing more:
   - paused: "Paused by you";
   - finished: "Completed" for `completed`, "Stopped" for `archived`;
 - a muted meta line: "Round n · time of its start", then progress
-  ("3 of 10") when the goal has metrics.
+  ("3 of 10") when the goal has metrics, then "+1 more" when the goal
+  has another open question.
 
 A Needs-you row shows the goal's open question card inline, between the
 status line and the meta line. A goal with two open questions shows the
@@ -160,7 +161,7 @@ Mockups (rendered from `goals-view/mockups.html` by
 - [Web desktop, list](goals-view/desktop-list.png)
 - [Web desktop, goal page](goals-view/desktop-goal.png)
 - [Web desktop, goal page with a reply question, after Reply in chat](goals-view/desktop-question.png)
-- [Web on a phone, list and goal page](goals-view/phone-web.png)
+- [Web on a phone, list, goal page and Reply in chat](goals-view/phone-web.png)
 - [iPad](goals-view/ipad.png)
 - [iPhone, list and goal page](goals-view/ios.png)
 

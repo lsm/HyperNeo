@@ -11,6 +11,6 @@ render() {
 render desktop-list 1280,800
 render desktop-goal 1280,800
 render desktop-question 1280,800
-render phone-web 900,930
+render phone-web 1330,930
 render ipad 1228,868
 render ios 900,930
