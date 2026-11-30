@@ -24,6 +24,7 @@ import {
 } from '../../../../src/lib/drivers/claude-remote-control';
 import type { WorkAdapter, WorkSummary } from '../../../../src/lib/drivers/types';
 import { Logger } from '../../../../src/lib/logger';
+import { CLAUDE_DESKTOP_WAKE_BRIEF } from '@hyperneo/prompts';
 
 function record(id: string, fields: Record<string, unknown> = {}) {
   return {
@@ -456,6 +457,43 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(spawned.some((call) => call.args.includes('--session-id'))).toBe(false);
     const desktopArgs = spawned.find((call) => call.args.includes('--desktop'))!.args;
     expect(desktopArgs[desktopArgs.indexOf('--resume') + 1]).toBe('cli-old');
+  });
+
+  test.each(['desktop-wake', 'neo-helper'])(
+    'a live %s prepared with an outdated brief is replaced by one with the current brief',
+    async (title) => {
+      const old = record('old', { title, cwd: '/Users/test', lastActivityAt: 9 });
+      write(old);
+      const project = join(dir, 'projects/-Users-test');
+      mkdirSync(project, { recursive: true });
+      writeFileSync(
+        join(project, 'cli-old.jsonl'),
+        `${JSON.stringify({ type: 'user', message: { content: `You are ${title}, an older brief.` } })}\n`
+      );
+      live = [{ sessionId: 'cli-old', status: 'idle', name: title, pid: 1, owner: 'desktop' }];
+      const result = await openRcToggle([old], live, deps(), title);
+      expect(result).toMatchObject({ value: { record: { sessionId: 'local_new-rc' } } });
+      const prepare = spawned.find((call) => call.args.includes('--session-id'))!.args;
+      expect(prepare[prepare.indexOf('-n') + 1]).toBe(title);
+      expect(prepare.at(-1)).toContain(`You are ${title}`);
+    }
+  );
+
+  test('a desktop-wake prepared with the current brief is reused', async () => {
+    const current = record('cur', { title: 'desktop-wake', cwd: '/Users/test' });
+    write(current);
+    const project = join(dir, 'projects/-Users-test');
+    mkdirSync(project, { recursive: true });
+    writeFileSync(
+      join(project, 'cli-cur.jsonl'),
+      `${JSON.stringify({ type: 'user', message: { content: CLAUDE_DESKTOP_WAKE_BRIEF } })}\n`
+    );
+    live = [
+      { sessionId: 'cli-cur', status: 'idle', name: 'desktop-wake', pid: 1, owner: 'desktop' },
+    ];
+    const result = await openRcToggle([current], live, deps(), 'desktop-wake');
+    expect(result).toMatchObject({ value: { record: { sessionId: 'local_cur' } } });
+    expect(spawned).toEqual([]);
   });
 
   test.each(['desktop-wake', 'neo-helper'])(
