@@ -1160,7 +1160,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         'todo.wait_ended',
         todo,
         wait.since,
-        `Todo (${id}) stopped waiting ${'url' in result ? `after ${result.url} merged` : 'at its review time'}.${receipt.todo.startedAt === null ? '' : ' Please continue its worker.'}`,
+        `Todo (${id}) stopped waiting ${'url' in result ? `after ${result.url} ${result.event ?? 'merged'}` : 'at its review time'}.${receipt.todo.startedAt === null ? '' : ' Please continue its worker.'}`,
         { since: wait.since }
       );
   };

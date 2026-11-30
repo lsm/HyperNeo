@@ -200,6 +200,36 @@ describe('a held todo', () => {
     expect(w.events.filter((kind) => kind === 'todo.wait_ended')).toHaveLength(1);
   });
 
+  test('a checks_passing wait ends when every named PR reports passing checks', async () => {
+    const url = 'https://github.com/example/demo/pull/3';
+    let checks: 'pending' | 'none' | 'passing' = 'pending';
+    const w = (current = world(async () => [{ url, state: 'OPEN', checks, review: 'none' }]));
+    const id = w.add('ci');
+    expect(
+      await w.holdWith(
+        {
+          todoId: id,
+          reason: 'Wait for CI.',
+          until: { pack: 'coding', kind: 'checks_passing', params: { urls: [url] } },
+        },
+        false,
+        'neo.todo.wait'
+      )
+    ).toMatchObject({ kind: 'completed', value: { ok: true, todo: { blockedBy: 'waiting' } } });
+    const refresh = () =>
+      w.runner.refresh((_message, error) => {
+        throw error;
+      });
+    for (const next of ['none', 'passing'] as const) {
+      await refresh();
+      expect(w.todo(id).blockedBy).toBe('waiting');
+      checks = next;
+    }
+    await refresh();
+    expect(w.started).toEqual([id]);
+    expect(w.events.filter((kind) => kind === 'todo.wait_ended')).toHaveLength(1);
+  });
+
   test('only the human sets a plain hold, and a wait must say what ends it', async () => {
     const w = (current = world());
     const id = w.add('plain');
@@ -277,6 +307,22 @@ describe('a held todo', () => {
     await w.runner.start(id);
     await w.edit(id, 'Wait.');
     expect(w.todo(id)).toMatchObject({ state: 'blocked', blockedBy: 'held' });
+  });
+
+  test('can wait again after its hold is released while its worker is stopped', async () => {
+    const w = (current = world());
+    const id = w.add('first');
+    await w.runner.start(id);
+    await w.edit(id, 'Wait.');
+    await w.edit(id, null);
+    expect(w.todo(id)).toMatchObject({ state: 'blocked', blockedBy: 'worker' });
+    expect(
+      await w.holdWith(
+        { todoId: id, reason: 'Cutover window.', reviewAt: Date.now() + 60_000 },
+        false,
+        'neo.todo.wait'
+      )
+    ).toMatchObject({ kind: 'completed', value: { ok: true, todo: { blockedBy: 'waiting' } } });
   });
 
   test('keeps its hold through a failing or blocking check, and still finishes when the work is done', async () => {

@@ -501,6 +501,7 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     );
   const held = todo.state === 'blocked' && todo.blockedBy === 'held';
   const waiting = todo.state === 'blocked' && todo.blockedBy === 'waiting';
+  const workerBlocked = todo.state === 'blocked' && todo.blockedBy === 'worker';
   const observed = input.waitResult;
   if (observed && (!waiting || todo.wait?.since !== observed.since))
     return fail('wait_changed: the todo no longer waits on that.');
@@ -524,11 +525,12 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     (input.hold || input.wait) &&
     !isNeoTodoStartable(todo) &&
     todo.state !== 'doing' &&
+    !workerBlocked &&
     !held &&
     !waiting
   )
     return fail(
-      `not_holdable: only a todo not yet started or running can be held or wait; this one is ${todo.state}.`
+      `not_holdable: only a todo not yet started, running or blocked on its worker can be held or wait; this one is ${todo.state}.`
     );
   if (input.wait && held) return fail('todo_held: the human set this todo aside.');
   if (input.hold === null && !held) return fail('not_held: this todo is not held.');

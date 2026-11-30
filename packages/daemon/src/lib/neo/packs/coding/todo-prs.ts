@@ -605,9 +605,11 @@ export function createCodingTodoPolicy(
   };
 }
 
+const CODING_WAIT_KINDS = ['pr_merged', 'checks_passing'];
+
 function codingWaitUrls(condition: NeoTodoCheck): string[] | null {
   const { urls } = condition.params;
-  return condition.kind === 'pr_merged' &&
+  return CODING_WAIT_KINDS.includes(condition.kind) &&
     Object.keys(condition.params).length === 1 &&
     Array.isArray(urls) &&
     urls.length > 0 &&
@@ -689,8 +691,15 @@ export function createCodingTodoPack(
         if (named.some((row) => !row)) return null;
         const closed = named.find((row) => row?.state === 'CLOSED');
         if (closed) return { url: closed.url, merged: false, reason: 'closed without merging' };
-        return named.every((row) => row?.state === 'MERGED')
-          ? { url: urls.join(', '), merged: true }
+        const met = (row: NeoWorkPr | undefined) =>
+          row?.state === 'MERGED' ||
+          (condition.kind === 'checks_passing' && row?.checks === 'passing');
+        return named.every(met)
+          ? {
+              url: urls.join(', '),
+              merged: true,
+              ...(condition.kind === 'checks_passing' ? { event: 'checks passed' } : {}),
+            }
           : null;
       },
     },
