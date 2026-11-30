@@ -446,6 +446,10 @@ export interface WorkAdapter {
     receipt?: WorkDelivery['receipt']
   ) => Promise<Result<WorkDetail>>;
   readonly stop?: (ref: WorkRef, context: WorkCallContext) => Promise<Result<{ stopped: boolean }>>;
+  readonly remoteControl?: (
+    ref: WorkRef,
+    context?: WorkCallContext
+  ) => Promise<Result<{ delivered: boolean }>>;
   readonly compact?: (
     ref: WorkRef,
     context: WorkCallContext

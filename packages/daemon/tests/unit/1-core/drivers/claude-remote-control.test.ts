@@ -23,7 +23,6 @@ import {
   withClaudeRemoteControl,
 } from '../../../../src/lib/drivers/claude-remote-control';
 import type { WorkAdapter, WorkSummary } from '../../../../src/lib/drivers/types';
-import { Logger } from '../../../../src/lib/logger';
 import { CLAUDE_DESKTOP_WAKE_BRIEF } from '@hyperneo/prompts';
 
 function record(id: string, fields: Record<string, unknown> = {}) {
@@ -910,68 +909,8 @@ describe('withClaudeRemoteControl', () => {
     }
   );
 
-  test('asks for Remote Control after a start succeeds, and not after one fails', async () => {
+  test('leaves Remote Control off when a worker starts, until it is asked for', async () => {
     const asked: string[] = [];
-    const context = { from: 'session:origin', caller: { source: 'internal' as const } };
-    const contexts: unknown[] = [];
-    let ok = true;
-    const adapter = {
-      id: 'claude-desktop',
-      capabilities: ['start'],
-      find: async () => [],
-      status: async () => ({ ok: true as const, value: summary }),
-      start: async () =>
-        ok
-          ? { ok: true as const, value: summary }
-          : { ok: false as const, reason: 'not_delivered' as const, detail: 'x' },
-    } as unknown as WorkAdapter;
-    const wrapped = withClaudeRemoteControl(
-      adapter,
-      idleDeps,
-      async (t, _deps, _cache, replyContext) => {
-        contexts.push(replyContext);
-        asked.push(`${t.sessionId} ${t.title}`);
-        return { ok: true, value: { delivered: true } };
-      },
-      async () => ({ ok: true, value: { delivered: true } })
-    );
-    expect(await wrapped.start?.({} as never, context)).toMatchObject({ ok: true, value: summary });
-    ok = false;
-    await wrapped.start?.({} as never, {} as never);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(asked).toEqual(['local_t1 Fix the parser']);
-    expect(contexts).toEqual([context]);
-  });
-
-  test('asks for Remote Control only after the first turn outside Desktop ends', async () => {
-    const asked: number[] = [];
-    let reads = 0;
-    const adapter = {
-      id: 'claude-desktop',
-      capabilities: ['start'],
-      find: async () => [],
-      start: async () => ({ ok: true as const, value: summary }),
-    } as unknown as WorkAdapter;
-    const wrapped = withClaudeRemoteControl(
-      adapter,
-      {
-        liveSessions: async () =>
-          ++reads < 3 ? [{ sessionId: 't1', status: 'busy', pid: 7, owner: 'cli' }] : [],
-        sleep: async () => {},
-      } as unknown as ClaudeDesktopAdapterDeps,
-      async () => {
-        asked.push(reads);
-        return { ok: true, value: { delivered: true } };
-      },
-      async () => ({ ok: true, value: { delivered: true } })
-    );
-    await wrapped.start?.({} as never, {} as never);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(asked).toEqual([3]);
-  });
-
-  test('logs a request that fails or throws instead of dropping it', async () => {
-    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
     const adapter = {
       id: 'claude-desktop',
       capabilities: ['start'],
@@ -979,25 +918,22 @@ describe('withClaudeRemoteControl', () => {
       status: async () => ({ ok: true as const, value: summary }),
       start: async () => ({ ok: true as const, value: summary }),
     } as unknown as WorkAdapter;
-    let call = 0;
     const wrapped = withClaudeRemoteControl(
       adapter,
       idleDeps,
-      async () => {
-        call += 1;
-        if (call === 2) throw new Error('desktop gone');
-        return { ok: false, reason: 'not_delivered', detail: 'rc-toggle missing' };
+      async (t) => {
+        asked.push(t.sessionId);
+        return { ok: true, value: { delivered: true } };
       },
       async () => ({ ok: true, value: { delivered: true } })
     );
-    await wrapped.start?.({} as never, {} as never);
-    await wrapped.start?.({} as never, {} as never);
+    const started = await wrapped.start?.({} as never, {} as never);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
-      'Remote Control for local_t1 was not set: not_delivered: rc-toggle missing',
-      'Remote Control for local_t1 threw: desktop gone',
-    ]);
-    warn.mockRestore();
+    expect(asked).toEqual([]);
+    expect(started).toMatchObject({ ok: true, value: summary });
+    expect(started?.ok && started.value.watchHint).toBeFalsy();
+    await wrapped.remoteControl?.(summary.ref);
+    expect(asked).toEqual(['local_t1']);
   });
 });
 
