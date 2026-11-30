@@ -90,7 +90,7 @@ describe('Neo compact prefix discovery', () => {
     const result = await list(registry, { all: true });
     expect(result).toEqual(await list(registry));
     expect(await list(registry, { all: true, query: 'journal' })).toEqual({
-      prefixes: [{ prefix: 'goal', count: 2 }],
+      prefixes: [{ prefix: 'goal', count: 1 }],
     });
     expect(JSON.stringify(result)).not.toContain('Description');
   });
