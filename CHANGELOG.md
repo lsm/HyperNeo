@@ -4,6 +4,16 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-11-30
+
+- Todos: a started todo can wait for another todo (`core.todo_done`), stuck todos can wait instead of holding, a new CI wait (`coding.checks_passing`), and approval honors cross-model review (#12089, #12082).
+- Workers can schedule their own wake with `schedule.self.create`, `schedule.self.list` and `schedule.self.delete` (#12073).
+- Goals: remove goal schedules, the goal journal writers and cycle prompts; tell Neo to create goals that run in rounds; start a goal step where its ask's coding work started (#12071, #12088, #12069, #12075).
+- Desktop control: edit its models in web Settings, and resume Locked Use after ten quiet minutes (#12086, #12081).
+- Claude Desktop: start a worker before turning Remote Control on (#12091).
+- Web: show a card reply inside its card (#12062).
+- API: v0.65.0 -> v0.66.0: phone-used operations: 0 breaking, 0 risky, 0 safe. Removed `goal.facts` and `goal.journal.append`, and the schedule, cadence, limit and next-step fields of `goal.session.create`, `get`, `list` and `update`; added `schedule.self.*`.
+
 ## [0.65.0] - 2026-11-29
 
 - Goals run in rounds: a planner places goals into rounds, each round runs in its own session and ends when it goes idle, goal steps become Neo todos, and legacy goals migrate into rounds (#12015, #12024, #12009, #12005, #11997, #11984, #12060).
