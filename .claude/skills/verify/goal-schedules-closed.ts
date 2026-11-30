@@ -90,9 +90,13 @@ try {
     assert(!refused.accepted, JSON.stringify(refused));
     const facts = await call('goal.facts', { ownerSessionId: seeded.root, goalId: seeded.goalId }).catch((error: Error) => ({ error: error.message }));
     assert(facts.error || !facts.accepted, JSON.stringify(facts));
-    return { after, jobs, listed: listed.schedules.map((row: { sourceKind: string; status: string; sourceLabel: string | null }) => ({ kind: row.sourceKind, status: row.status, label: row.sourceLabel })), refused, facts };
+    const metric = await call('goal.session.create', { ownerSessionId: seeded.root, title: 'Ten adopters', metric: { name: 'adopters', target: 10, direction: 'increase', baseline: 2 } }).catch((error: Error) => ({ error: error.message }));
+    assert(metric.error?.includes('metric') && !metric.accepted, JSON.stringify(metric));
+    const point = await call('goal.journal.append', { ownerSessionId: seeded.root, goalId: seeded.goalId, done: 'Counted', effect: 'Three', worked: 'Guide', metricPoint: { value: 3, evidence: 'synthetic count' } }).catch((error: Error) => ({ error: error.message }));
+    assert(point.error?.includes('metricPoint') && !point.accepted, JSON.stringify(point));
+    return { after, jobs, listed: listed.schedules.map((row: { sourceKind: string; status: string; sourceLabel: string | null }) => ({ kind: row.sourceKind, status: row.status, label: row.sourceLabel })), refused, facts, metric, point };
   });
-  console.log(`PASS the old goal and review schedules closed as done on upgrade with every row and job kept; their due wakes ended as superseded instead of failing; the reminder stayed active; goal.session.create refuses a cadence and goal.facts is gone. ${run}/evidence/goal-schedules-closed.json`);
+  console.log(`PASS the old goal and review schedules closed as done on upgrade with every row and job kept; their due wakes ended as superseded instead of failing; the reminder stayed active; goal.session.create refuses a cadence and a structured metric, goal.journal.append refuses a metricPoint, and goal.facts is gone. ${run}/evidence/goal-schedules-closed.json`);
 } finally {
   writeFileSync(join(run, 'evidence/goal-schedules-closed.json'), JSON.stringify(evidence, null, 2));
 }

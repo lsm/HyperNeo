@@ -8,9 +8,7 @@ import type {
 } from '@hyperneo/shared/types/session-goal';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import { appendGoalEvent } from './goal-round-worker.ts';
-import { sessionGoalReviewReads } from './session-goal-review-read-worker.ts';
 
 const COLUMNS: Record<keyof SessionGoalPatch, string> = {
   title: 'title',
@@ -230,10 +228,6 @@ export class SessionGoalRepository {
       .prepare(`${JOURNAL_SELECT} WHERE goal_id = ? AND ${'id' in key ? 'id' : 'run_id'} = ?`)
       .get(goalId, 'id' in key ? key.id : key.runId) as JournalRow | null;
     return row ? { ...row, evidence: JSON.parse(row.evidence) } : null;
-  }
-
-  async metricSnapshot(goalId: string, runId?: string) {
-    return gatewayFor(this.db).call(sessionGoalReviewReads, 'metric', goalId, runId);
   }
 
   listJournal(

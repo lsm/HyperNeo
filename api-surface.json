@@ -16320,23 +16320,6 @@
             "minLength": 1,
             "type": "string"
           },
-          "metricPoint": {
-            "additionalProperties": false,
-            "properties": {
-              "evidence": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "value": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "value",
-              "evidence"
-            ],
-            "type": "object"
-          },
           "ownerSessionId": {
             "description": "Session that owns the goal. Non-session callers must name it; session callers default to their own session. Agent sessions may name another; plain sessions only themselves.",
             "minLength": 1,
@@ -16484,9 +16467,6 @@
                   "createdAt"
                 ],
                 "type": "object"
-              },
-              "metricReached": {
-                "type": "boolean"
               }
             },
             "required": [
@@ -18507,35 +18487,6 @@
               "string",
               "null"
             ]
-          },
-          "metric": {
-            "additionalProperties": false,
-            "properties": {
-              "baseline": {
-                "type": "number"
-              },
-              "direction": {
-                "enum": [
-                  "increase",
-                  "decrease"
-                ],
-                "type": "string"
-              },
-              "name": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "target": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "name",
-              "target",
-              "direction",
-              "baseline"
-            ],
-            "type": "object"
           },
           "metrics": {
             "additionalProperties": {

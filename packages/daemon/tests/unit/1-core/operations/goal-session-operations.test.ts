@@ -644,7 +644,7 @@ describe('goal journal', () => {
       { title: 'Grow', metric },
       { ownerSessionId: 'plain', title: 'Grow', metric, ownSession: true },
     ])
-      expect(() => call('goal.session.create', input)).toThrow('Unrecognized key: "metric"');
+      expect(() => call('goal.session.create', input)).toThrow(/unrecognized_keys[\s\S]*"metric"/);
     const goal = (await call('goal.session.create', { title: 'Grow', doneTest: 'Ten adopters' }))
       .goal;
     expect(() =>
@@ -655,7 +655,7 @@ describe('goal journal', () => {
         worked: 'Guide',
         metricPoint: { value: 3, evidence: 'https://example.com/count' },
       })
-    ).toThrow('Unrecognized key: "metricPoint"');
+    ).toThrow(/unrecognized_keys[\s\S]*"metricPoint"/);
     db.close();
   });
 
