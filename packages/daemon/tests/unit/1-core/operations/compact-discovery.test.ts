@@ -51,7 +51,7 @@ function fixture() {
   let enabled: string[] = [];
   const registry = registryFor([
     entry('goal.journal.list'),
-    entry('goal.journal.append'),
+    entry('goal.session.get'),
     entry('neo.snapshot'),
     entry(
       'neo.coding.pr.file',
@@ -97,8 +97,8 @@ describe('Neo compact prefix discovery', () => {
   test('a prefix follows segment boundaries and excludes resident and denied names', async () => {
     const { registry } = fixture();
     expect(await list(registry, { prefix: 'goal.journal' })).toEqual({
-      total: 2,
-      names: ['goal.journal.append', 'goal.journal.list'],
+      total: 1,
+      names: ['goal.journal.list'],
       next: null,
     });
     expect(await list(registry, { prefix: 'goal.j' })).toEqual({ total: 0, names: [], next: null });
@@ -116,7 +116,7 @@ describe('Neo compact prefix discovery', () => {
   });
   test('a cursor without a prefix returns the index and documents that fallback', async () => {
     const { registry } = fixture();
-    expect(await list(registry, { cursor: 'goal.journal.append' })).toEqual(await list(registry));
+    expect(await list(registry, { cursor: 'goal.session.get' })).toEqual(await list(registry));
     const description = await invokeOperation(
       registry,
       'operations.describe',

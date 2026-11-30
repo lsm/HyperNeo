@@ -20,7 +20,7 @@ ephemeral port and the refusing GitHub stub. No provider or model is called.
   `superseded`, not failed with an unregistered source. `schedule.session.list`
   still reads every row.
 - `goal.session.create` with a `cadence` or a structured `metric` is refused as
-  an unknown key, `goal.journal.append` with a `metricPoint` likewise, and
+  an unknown key, `goal.journal.append` is gone, and
   `goal.facts` is an unknown operation.
 
 Inspect `goal-schedules-closed.json` for the rows before and after, the jobs and

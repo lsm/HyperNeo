@@ -48,7 +48,6 @@ import mdDriversWorkerProvenanceOpenPrs from './drivers/worker-provenance-open-p
 };
 import mdneoSessionTrack from './neo/session-track.md' with { type: 'text' };
 import mdneoSystemFocusedDiscussion from './neo/system/focused-discussion.md' with { type: 'text' };
-import mdneoSystemGoalCycle from './neo/system/goal-cycle.md' with { type: 'text' };
 import mdneoSystemQuickAck from './neo/system/quick-ack.md' with { type: 'text' };
 import mdneoSystemQuickAckListening from './neo/system/quick-ack-listening.md' with {
   type: 'text',
@@ -172,7 +171,6 @@ import mdagentTaskNotificationContinue from './agent/task-notification-continue.
 import mdagentsInactivityNag from './agents/inactivity-nag.md' with { type: 'text' };
 import mdgoalsOutcomeReady from './goals/outcome-ready.md' with { type: 'text' };
 import mdgoalsRound from './goals/round.md' with { type: 'text' };
-import mdgoalsSessionCycle from './goals/session-cycle.md' with { type: 'text' };
 import mddriversClaudeDesktopRelay from './drivers/claude-desktop-relay.md' with { type: 'text' };
 import mddriversCodexWorker from './drivers/codex-worker.md' with { type: 'text' };
 import mddriversClaudeDesktopPrepare from './drivers/claude-desktop-prepare.md' with {
@@ -412,7 +410,6 @@ const registry: Record<string, string> = {
   'drivers/worker-provenance-team-field.md': mdDriversWorkerProvenanceTeamField,
   'drivers/worker-provenance-open-prs.md': mdDriversWorkerProvenanceOpenPrs,
   'neo/system/focused-discussion.md': mdneoSystemFocusedDiscussion,
-  'neo/system/goal-cycle.md': mdneoSystemGoalCycle,
   'neo/system/quick-ack.md': mdneoSystemQuickAck,
   'neo/system/quick-ack-listening.md': mdneoSystemQuickAckListening,
   'neo/system/root.md': mdneoSystemRoot,
@@ -484,7 +481,6 @@ const registry: Record<string, string> = {
   'agents/inactivity-nag.md': mdagentsInactivityNag,
   'goals/outcome-ready.md': mdgoalsOutcomeReady,
   'goals/round.md': mdgoalsRound,
-  'goals/session-cycle.md': mdgoalsSessionCycle,
   'drivers/claude-desktop-relay.md': mddriversClaudeDesktopRelay,
   'drivers/codex-worker.md': mddriversCodexWorker,
   'drivers/claude-desktop-prepare.md': mddriversClaudeDesktopPrepare,
@@ -564,8 +560,6 @@ export const {
   NEO_PACK_COMPUTER_USE_WORKER,
   NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
   NEO_SESSION_TRACK,
-  NEO_GOAL_CYCLE,
-  GOAL_SESSION_CYCLE,
   GOAL_ROUND,
   NEO_QUICK_ACK,
   NEO_QUICK_ACK_LISTENING,

@@ -47,7 +47,6 @@ export type SessionGoalDraft = Pick<SessionGoal, 'title'> &
       | 'doneTest'
       | 'summary'
       | 'progress'
-      | 'nextSteps'
       | 'mandateRef'
       | 'mandateRev'
       | 'dailyRunLimit'
@@ -56,9 +55,7 @@ export type SessionGoalDraft = Pick<SessionGoal, 'title'> &
     >
   >;
 
-export type SessionGoalPatch = Partial<
-  SessionGoalDraft & Pick<SessionGoal, 'status' | 'worksNote'>
->;
+export type SessionGoalPatch = Partial<SessionGoalDraft & Pick<SessionGoal, 'status'>>;
 
 export interface GoalJournalEvidence {
   kind: 'pr' | 'todo' | 'metric' | 'url' | 'commit' | 'text';
@@ -78,6 +75,3 @@ export interface GoalJournalEntry {
   failed: string | null;
   createdAt: number;
 }
-
-export type GoalJournalDraft = Pick<GoalJournalEntry, 'done' | 'effect' | 'evidence' | 'worked'> &
-  Partial<Pick<GoalJournalEntry, 'runId' | 'failed'>>;

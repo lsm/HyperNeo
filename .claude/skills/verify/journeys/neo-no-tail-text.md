@@ -17,7 +17,7 @@ must contain one short reminder to add no assistant text this turn except a requ
 transcript/record or the required summary on scheduled goal wakes. A discovery
 operation must have no delivery reminder. The explicit transcript scenario must
 still be able to return assistant text. The scheduled-wake scenario sends the actual
-goal-cycle/root-turn-end prompts and requires the SDK's final result to retain the
+root-turn-end prompt and requires the SDK's final result to retain the
 single summary line used to label a wake row; it does not run the full scheduler UI.
 Focused operation tests cover retries, rejected publications, and failed/cancelled
 speech; these must not falsely claim a delivery.

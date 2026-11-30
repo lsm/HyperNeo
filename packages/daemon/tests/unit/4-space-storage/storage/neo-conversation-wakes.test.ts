@@ -11,6 +11,7 @@ import {
   NeoConversationWakeRepository,
 } from '../../../../src/storage/repositories/neo-conversation-wake-repository';
 import { createTestDb, createTestSession } from '../../../helpers/database';
+import { insertGoalJournalRow } from '../../../helpers/goal-journal-row';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const foreignId = '10000000-0000-4000-8000-000000000002';
@@ -115,18 +116,15 @@ test('a standalone goal wake retains its title and journal addition', () => {
   put('goal-wake', 0, {
     trigger: `scheduled_wake:${JSON.stringify({ scheduleId: 'schedule', sourceKind: 'goal', sourceId: goal.id })}`,
   });
-  const entry = goals.appendJournal(
-    goal.id,
-    `neo:${conversationId}`,
-    {
-      runId: 'goal-wake',
-      done: 'Read',
-      effect: 'Reader learned',
-      worked: 'Examples',
-      evidence: [],
-    },
-    at
-  );
+  const entry = insertGoalJournalRow(db.getDatabase(), {
+    goalId: goal.id,
+    sessionId: `neo:${conversationId}`,
+    runId: 'goal-wake',
+    done: 'Read',
+    effect: 'Reader learned',
+    worked: 'Examples',
+    createdAt: at,
+  });
   expect(wakes.get(conversationId, 'goal-wake')).toMatchObject({
     title: 'Independent goal',
     additions: [{ kind: 'journal', id: entry.id, label: 'Reader learned' }],

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
   NEO_FOCUSED_DISCUSSION,
-  NEO_GOAL_CYCLE,
   NEO_PACK_CODING_INSTRUCTIONS,
   NEO_PACK_CODING_WORKER_RULES,
   NEO_ROOT_PROMPT,
@@ -123,7 +122,6 @@ describe('root Neo system prompt', () => {
       true
     );
     expect(neoPrompt([]).endsWith(NEO_ROOT_TURN_END)).toBe(true);
-    expect(neoPrompt([])).not.toContain(NEO_GOAL_CYCLE);
     expect(neoPrompt([])).toContain('Your Bash commands are capped at 2 minutes');
     expect(NEO_ROOT_TURN_END).toContain('On a scheduled goal wake');
     expect(NEO_ROOT_TURN_END).toContain('On other turns');

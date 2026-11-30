@@ -163,7 +163,6 @@ export function registerSessionGoalOperations(
     context.defaultNeoSession?.() ?? (owner.startsWith('neo:') ? owner : undefined);
   return createSessionGoalOperations({
     goals,
-    inTransaction: (work) => asks.inTransaction(work),
     askLink: new NeoGoalAskLink(asks, neoSession),
     statusChanged: (goal) => {
       syncGoalCards(asks, new JobQueueRepository(db), db, goal, Date.now());
@@ -187,8 +186,6 @@ export function registerSessionGoalOperations(
       });
     },
     releaseSession,
-    neoChanged: context.neoChanged,
-    ensureNeo: context.ensureNeo,
     audit: (caller, toolName, summary) =>
       audit.createEntry({
         agentName: caller.agentName,
