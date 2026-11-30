@@ -1,6 +1,5 @@
 import { generateUUID } from '@hyperneo/shared';
 import type {
-  GoalJournalDraft,
   GoalJournalEntry,
   SessionGoal,
   SessionGoalDraft,
@@ -19,16 +18,14 @@ const COLUMNS: Record<keyof SessionGoalPatch, string> = {
   metrics: 'metrics',
   doneTest: 'done_test',
   summary: 'summary',
-  worksNote: 'works_note',
   progress: 'progress',
-  nextSteps: 'next_steps',
   mandateRef: 'mandate_ref',
   mandateRev: 'mandate_rev',
   dailyRunLimit: 'daily_run_limit',
   planner: 'planner',
   sink: 'sink',
 };
-const JSON_FIELDS = new Set<keyof SessionGoalPatch>(['metrics', 'nextSteps', 'planner', 'sink']);
+const JSON_FIELDS = new Set<keyof SessionGoalPatch>(['metrics', 'planner', 'sink']);
 
 const SELECT = `SELECT id, owner_session_id AS ownerSessionId, title, description, status, type,
   priority, metrics, done_test AS doneTest, summary, works_note AS worksNote, progress, next_steps AS nextSteps,
@@ -95,9 +92,9 @@ export class SessionGoalRepository {
       this.db
         .prepare(
           `INSERT INTO neo_goals (id, owner_session_id, title, description, type, priority,
-             metrics, done_test, summary, progress, next_steps, mandate_ref, mandate_rev,
+             metrics, done_test, summary, progress, mandate_ref, mandate_rev,
              daily_run_limit, created_at, updated_at, revision, planner, sink)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
         )
         .run(
           id,
@@ -110,7 +107,6 @@ export class SessionGoalRepository {
           draft.doneTest ?? null,
           draft.summary ?? '',
           draft.progress ?? 0,
-          JSON.stringify(draft.nextSteps ?? []),
           draft.mandateRef ?? null,
           draft.mandateRev ?? null,
           draft.dailyRunLimit ?? 24,
@@ -145,7 +141,6 @@ export class SessionGoalRepository {
         ? []
         : [patch.status === 'completed' ? (goal.completedAt ?? now) : null];
     this.db.transaction(() => {
-      const compaction = patch.worksNote === undefined ? null : this.factState(goal.id);
       this.db
         .prepare(
           `UPDATE neo_goals SET ${keys.map((key) => `${COLUMNS[key]} = ?, `).join('')}updated_at = ?,
@@ -159,68 +154,18 @@ export class SessionGoalRepository {
           ...completedAt,
           goal.id
         );
-      if (compaction) {
-        this.db
-          .prepare('UPDATE neo_goals SET works_note_through = ? WHERE id = ?')
-          .run(compaction.entries, goal.id);
-      }
       if (keys.length)
-        appendGoalEvent(this.db, { goalId: goal.id, at: now, kind: 'edit', by, detail: patch });
+        appendGoalEvent(this.db, {
+          goalId: goal.id,
+          at: now,
+          kind: 'edit',
+          by,
+          detail: patch,
+        });
       changed?.(this.get(goal.id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');
     return this.get(goal.id)!;
-  }
-
-  appendJournal(
-    goalId: string,
-    sessionId: string | null,
-    draft: GoalJournalDraft,
-    now: number
-  ): GoalJournalEntry {
-    const runId = draft.runId ?? null;
-    const id = generateUUID();
-    this.db
-      .prepare(
-        `INSERT INTO goal_journal (id, goal_id, run_id, session_id, done, effect, evidence, worked, failed, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (goal_id, run_id) WHERE run_id IS NOT NULL DO UPDATE SET
-           session_id = excluded.session_id, done = excluded.done, effect = excluded.effect,
-           evidence = excluded.evidence, worked = excluded.worked, failed = excluded.failed`
-      )
-      .run(
-        id,
-        goalId,
-        runId,
-        sessionId,
-        draft.done,
-        draft.effect,
-        JSON.stringify(draft.evidence),
-        draft.worked,
-        draft.failed ?? null,
-        now
-      );
-    this.reactiveDb?.notifyChange('goal_journal');
-    return this.journalEntry(goalId, runId === null ? { id } : { runId })!;
-  }
-
-  factState(id: string): {
-    lines: string[];
-    note: string | null;
-    through: number | null;
-    entries: number;
-  } {
-    const row = this.db
-      .prepare(`SELECT facts_lines AS lines, works_note AS note, works_note_through AS through,
-        (SELECT COUNT(*) FROM goal_journal WHERE goal_id = neo_goals.id) AS entries
-        FROM neo_goals WHERE id = ?`)
-      .get(id) as {
-      lines: string | null;
-      note: string | null;
-      through: number | null;
-      entries: number;
-    };
-    return { ...row, lines: JSON.parse(row.lines ?? '[]') };
   }
 
   journalEntry(goalId: string, key: { id: string } | { runId: string }): GoalJournalEntry | null {

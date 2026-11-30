@@ -56,10 +56,10 @@ try {
     const noAsk = await make('Plan the trip');
     const asks = new NeoAskTodoRepository(app.db.getDatabase());
     asks.openAsk({ id: crypto.randomUUID(), goalId: withAsk, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
-    const noted = await call('goal.session.update', { ownerSessionId, goalId: withAsk, worksNote: 'Demos convert; cold mail does not.' });
-    assert(noted.accepted, JSON.stringify(noted));
-    const appended = await call('goal.journal.append', { ownerSessionId, goalId: withAsk, done: 'Sent five demos', effect: 'Two signed', worked: 'Demos', failed: 'Cold mail', evidence: [{ kind: 'url', ref: 'https://example.test/crm' }] });
-    assert(appended.accepted, JSON.stringify(appended));
+    const db = app.db.getDatabase();
+    db.prepare('UPDATE neo_goals SET works_note = ? WHERE id = ?').run('Demos convert; cold mail does not.', withAsk);
+    db.prepare('INSERT INTO goal_journal (id, goal_id, session_id, done, effect, evidence, worked, failed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(crypto.randomUUID(), withAsk, ownerSessionId, 'Sent five demos', 'Two signed', JSON.stringify([{ kind: 'url', ref: 'https://example.test/crm' }]), 'Demos', 'Cold mail', Date.now());
     const config = JSON.parse((app.db.getDatabase().prepare('SELECT config FROM sessions WHERE id = ?').get(ownerSessionId) as { config: string }).config);
     return { ownerSessionId, withAsk, noAsk, model: config.model as string };
   });

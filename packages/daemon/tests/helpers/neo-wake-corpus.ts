@@ -5,6 +5,7 @@ import { SessionScheduleRepository } from '../../src/storage/repositories/sessio
 import { NeoPublicationRepository } from '../../src/storage/repositories/neo-publication-repository.ts';
 import { SDKMessageRepository } from '../../src/storage/repositories/sdk-message-repository.ts';
 import { SessionGoalRepository } from '../../src/storage/repositories/session-goal-repository.ts';
+import { insertGoalJournalRow } from './goal-journal-row.ts';
 
 export function seedNeoWake(db: Database, conversationId: string, additions = true) {
   const sessionId = `neo:${conversationId}`;
@@ -103,18 +104,15 @@ export function seedNeoWake(db: Database, conversationId: string, additions = tr
       links: [],
     });
     if (!publication.accepted) throw new Error('Publication fixture rejected');
-    const journal = goals.appendJournal(
-      goal.id,
+    const journal = insertGoalJournalRow(db, {
+      goalId: goal.id,
       sessionId,
-      {
-        runId: messageId,
-        done: 'Reviewed',
-        effect: 'Guide ready.',
-        evidence: [],
-        worked: 'Read the guide',
-      },
-      Date.now()
-    );
+      runId: messageId,
+      done: 'Reviewed',
+      effect: 'Guide ready.',
+      worked: 'Read the guide',
+      createdAt: Date.now(),
+    });
     expected.push(
       { kind: 'ask', id: ask.id, label: ask.title },
       { kind: 'todo', id: todo.id, label: todo.title },

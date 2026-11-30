@@ -8,6 +8,7 @@ import { SessionGoalRepository } from '../../../../src/storage/repositories/sess
 import { runMigration550 } from '../../../../src/storage/schema/m550-legacy-goal-rounds.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { insertGoalJournalRow } from '../../../helpers/goal-journal-row.ts';
 
 function setup() {
   const db = new Database(':memory:');
@@ -83,19 +84,20 @@ describe('migration 550: legacy goals run in rounds', () => {
         { title: 'Ten paying users', summary: 'Three pay.' },
         1
       );
-      goals.update(goal, { worksNote: 'Demos convert; cold mail does not.' }, 2);
-      goals.appendJournal(
-        goal.id,
-        'neo:root',
-        {
-          done: 'Sent five demos',
-          effect: 'Two signed',
-          evidence: [{ kind: 'url', ref: 'https://example.test/crm' }],
-          worked: 'Demos',
-          failed: 'Cold mail',
-        },
-        Date.UTC(2026, 0, 2)
+      db.prepare('UPDATE neo_goals SET works_note = ? WHERE id = ?').run(
+        'Demos convert; cold mail does not.',
+        goal.id
       );
+      insertGoalJournalRow(db, {
+        goalId: goal.id,
+        sessionId: 'neo:root',
+        done: 'Sent five demos',
+        effect: 'Two signed',
+        evidence: [{ kind: 'url', ref: 'https://example.test/crm' }],
+        worked: 'Demos',
+        failed: 'Cold mail',
+        createdAt: Date.UTC(2026, 0, 2),
+      });
       ask(goal.id);
       await place();
 

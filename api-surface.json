@@ -16270,236 +16270,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "done": {
-            "description": "What this cycle did",
-            "minLength": 1,
-            "type": "string"
-          },
-          "effect": {
-            "description": "What changed because of it",
-            "minLength": 1,
-            "type": "string"
-          },
-          "evidence": {
-            "default": [],
-            "items": {
-              "properties": {
-                "kind": {
-                  "enum": [
-                    "pr",
-                    "todo",
-                    "metric",
-                    "url",
-                    "commit",
-                    "text"
-                  ],
-                  "type": "string"
-                },
-                "note": {
-                  "type": "string"
-                },
-                "ref": {
-                  "minLength": 1,
-                  "type": "string"
-                }
-              },
-              "required": [
-                "kind",
-                "ref"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "failed": {
-            "description": "What to stop doing",
-            "minLength": 1,
-            "type": "string"
-          },
-          "goalId": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "ownerSessionId": {
-            "description": "Session that owns the goal. Non-session callers must name it; session callers default to their own session. Agent sessions may name another; plain sessions only themselves.",
-            "minLength": 1,
-            "type": "string"
-          },
-          "runId": {
-            "description": "Scheduler run that woke this cycle; a second entry replaces the first except for measured reviews, which cannot be replaced",
-            "minLength": 1,
-            "type": "string"
-          },
-          "worked": {
-            "description": "What to repeat next cycle",
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "goalId",
-          "done",
-          "effect",
-          "worked"
-        ],
-        "type": "object"
-      },
-      "name": "goal.journal.append",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "accepted": {
-                "const": true,
-                "type": "boolean"
-              },
-              "entry": {
-                "additionalProperties": false,
-                "properties": {
-                  "createdAt": {
-                    "type": "number"
-                  },
-                  "done": {
-                    "type": "string"
-                  },
-                  "effect": {
-                    "type": "string"
-                  },
-                  "evidence": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "kind": {
-                          "enum": [
-                            "pr",
-                            "todo",
-                            "metric",
-                            "url",
-                            "commit",
-                            "text"
-                          ],
-                          "type": "string"
-                        },
-                        "note": {
-                          "type": "string"
-                        },
-                        "ref": {
-                          "minLength": 1,
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "ref"
-                      ],
-                      "type": "object"
-                    },
-                    "type": "array"
-                  },
-                  "failed": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "goalId": {
-                    "type": "string"
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "metricPoint": {
-                    "anyOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "evidence": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "time": {
-                            "type": "number"
-                          },
-                          "value": {
-                            "type": "number"
-                          }
-                        },
-                        "required": [
-                          "value",
-                          "evidence",
-                          "time"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "runId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "sessionId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "worked": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "goalId",
-                  "runId",
-                  "sessionId",
-                  "done",
-                  "effect",
-                  "evidence",
-                  "worked",
-                  "failed",
-                  "createdAt"
-                ],
-                "type": "object"
-              }
-            },
-            "required": [
-              "accepted",
-              "entry"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "accepted": {
-                "const": false,
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "accepted",
-              "reason"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
           "before": {
             "description": "Entry id: return the entries older than it, for paging",
             "minLength": 1,
@@ -18503,12 +18273,6 @@
             },
             "type": "object"
           },
-          "nextSteps": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
           "ownSession": {
             "default": false,
             "description": "Start a dedicated session that owns the goal and runs its wakes; it reports reviews to the creating session.",
@@ -19482,12 +19246,6 @@
             },
             "type": "object"
           },
-          "nextSteps": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
           "ownerSessionId": {
             "description": "Session that owns the goal. Non-session callers must name it; session callers default to their own session. Agent sessions may name another; plain sessions only themselves.",
             "minLength": 1,
@@ -19529,10 +19287,6 @@
               "measurable",
               "recurring"
             ],
-            "type": "string"
-          },
-          "worksNote": {
-            "description": "Rewrite what worked from the journal; retains all entries and advances the compaction cursor.",
             "type": "string"
           }
         },

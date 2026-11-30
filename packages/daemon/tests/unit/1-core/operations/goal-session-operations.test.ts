@@ -19,6 +19,7 @@ import { SessionRepository } from '../../../../src/storage/repositories/session-
 import { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { insertGoalJournalRow } from '../../../helpers/goal-journal-row.ts';
 import { runMigration420 } from '../../../../src/storage/schema/m420-neo-ask-goal.ts';
 
 const neo: OperationCaller = { source: 'mcp', sessionId: 'neo:root', role: 'neo' };
@@ -64,7 +65,6 @@ function setup() {
   const statusChanges: string[] = [];
   const ops = createSessionGoalOperations({
     goals,
-    inTransaction: (work) => new NeoAskTodoRepository(db).inTransaction(work),
     askLink: new NeoGoalAskLink(new NeoAskTodoRepository(db)),
     statusChanged: (goal) => statusChanges.push(goal.status),
     sessionExists: (sessionId) => sessions.includes(sessionId),
@@ -231,34 +231,6 @@ describe('goals that run in rounds', () => {
   });
 });
 
-describe('goal what-works compaction', () => {
-  test('cursor write failure rolls the note and cursor back together', async () => {
-    const { db, call } = setup();
-    try {
-      const goal = (await call('goal.session.create', { title: 'Guide', doneTest: 'Published' }))
-        .goal;
-      await call('goal.journal.append', {
-        goalId: goal.id,
-        done: 'Read',
-        effect: 'Learned',
-        worked: 'Examples',
-      });
-      db.exec(
-        "CREATE TRIGGER refuse_compaction BEFORE UPDATE OF works_note_through ON neo_goals BEGIN SELECT RAISE(ABORT,'synthetic cursor failure'); END"
-      );
-      await expect(
-        call('goal.session.update', { goalId: goal.id, worksNote: 'Examples help' })
-      ).rejects.toThrow('synthetic cursor failure');
-      expect(
-        db.prepare('SELECT works_note,works_note_through FROM neo_goals WHERE id=?').get(goal.id)
-      ).toEqual({ works_note: null, works_note_through: null });
-      expect((await call('goal.journal.list', { goalId: goal.id })).entries).toHaveLength(1);
-    } finally {
-      db.close();
-    }
-  });
-});
-
 describe('session-owned goals', () => {
   test('root Neo creates, reads and lists its own goal; a goal needs metrics or a done-test', async () => {
     const { db, call } = setup();
@@ -396,19 +368,12 @@ describe('session-owned goals', () => {
     expect(await call('goal.session.list', { ownerSessionId: 'neo:root' }, worker)).toMatchObject({
       accepted: true,
     });
-    expect(
-      await call(
-        'goal.journal.append',
-        { goalId: created.goal.id, done: 'helped', effect: 'goal progressed', worked: 'more' },
-        worker
-      )
-    ).toMatchObject({ accepted: true });
     db.close();
   });
 });
 
 describe('a goal in its own session', () => {
-  test('creating with ownSession starts a session that owns the goal and its journal', async () => {
+  test('creating with ownSession starts a session that owns the goal', async () => {
     const { db, call, started } = setup();
     try {
       const created = await call('goal.session.create', {
@@ -425,13 +390,6 @@ describe('a goal in its own session', () => {
         role: 'universal_read',
       };
       const goalId = created.goal.id;
-      expect(
-        await call(
-          'goal.journal.append',
-          { goalId, runId: 'run-1', done: 'Posted', effect: 'Two readers', worked: 'Posts' },
-          own
-        )
-      ).toMatchObject({ accepted: true, entry: { sessionId: 'goal-session-1' } });
       expect(await call('goal.session.update', { goalId, progress: 20 }, own)).toMatchObject({
         accepted: true,
         goal: { progress: 20 },
@@ -560,13 +518,9 @@ describe('a goal in its own session', () => {
         role: 'universal_read',
       }).map(({ name }) => name);
       expect(listed).toEqual(
-        expect.arrayContaining([
-          'goal.session.get',
-          'goal.journal.list',
-          'goal.journal.append',
-          'goal.session.update',
-        ])
+        expect.arrayContaining(['goal.session.get', 'goal.journal.list', 'goal.session.update'])
       );
+      expect(listed).not.toContain('goal.journal.append');
     } finally {
       db.close();
     }
@@ -637,63 +591,41 @@ describe('deleting the owner session', () => {
 });
 
 describe('goal journal', () => {
-  test('a new structured metric and metric points are refused, since nothing can measure them', async () => {
-    const { db, call } = setup();
+  test('a new structured metric, a journal entry, a works note and next steps can no longer be written', async () => {
+    const { db, call, ops } = setup();
     const metric = { name: 'adopters', target: 10, direction: 'increase', baseline: 2 };
     for (const input of [
       { title: 'Grow', metric },
       { ownerSessionId: 'plain', title: 'Grow', metric, ownSession: true },
     ])
       expect(() => call('goal.session.create', input)).toThrow(/unrecognized_keys[\s\S]*"metric"/);
-    const goal = (await call('goal.session.create', { title: 'Grow', doneTest: 'Ten adopters' }))
-      .goal;
     expect(() =>
-      call('goal.journal.append', {
-        goalId: goal.id,
-        done: 'Counted',
-        effect: 'Three adopters',
-        worked: 'Guide',
-        metricPoint: { value: 3, evidence: 'https://example.com/count' },
-      })
-    ).toThrow(/unrecognized_keys[\s\S]*"metricPoint"/);
-    db.close();
-  });
-
-  test('a retried run keeps its entry id, so a page cursor on it still works; an unknown cursor is refused', async () => {
-    const { db, call } = setup();
+      call('goal.session.create', { title: 'Grow', doneTest: 'Ten', nextSteps: ['Post'] })
+    ).toThrow(/unrecognized_keys[\s\S]*"nextSteps"/);
     const goal = (await call('goal.session.create', { title: 'Grow', doneTest: 'Ten adopters' }))
       .goal;
-    const append = (runId: string, effect: string) =>
-      call('goal.journal.append', { goalId: goal.id, runId, done: runId, effect, worked: 'w' });
-    await append('a', 'first');
-    const b = (await append('b', 'first')).entry;
-    const retried = (await append('b', 'second')).entry;
-    expect(retried).toMatchObject({ id: b.id, effect: 'second' });
-    expect(
-      (await call('goal.journal.list', { goalId: goal.id, before: b.id })).entries.map(
-        (entry: { runId: string }) => entry.runId
-      )
-    ).toEqual(['a']);
-    expect(await call('goal.journal.list', { goalId: goal.id, before: 'missing' })).toEqual({
-      accepted: false,
-      reason: 'cursor_not_found: before names no entry of this goal; list again without it.',
-    });
+    expect(ops.map((op) => op.name)).not.toContain('goal.journal.append');
+    for (const field of [{ worksNote: 'Examples help' }, { nextSteps: ['Post'] }])
+      expect(() => call('goal.session.update', { goalId: goal.id, ...field })).toThrow(
+        new RegExp(`unrecognized_keys[\\s\\S]*"${Object.keys(field)[0]}"`)
+      );
     db.close();
   });
 
-  test('pages through entries written in the same millisecond without skipping any', async () => {
+  test('stored entries still page newest first, through ties, and an unknown cursor is refused', async () => {
     const { db, call } = setup();
     const goal = (await call('goal.session.create', { title: 'Grow', doneTest: 'Ten adopters' }))
       .goal;
     for (const runId of ['a', 'b', 'c'])
-      await call('goal.journal.append', {
+      insertGoalJournalRow(db, {
         goalId: goal.id,
+        sessionId: 'neo:root',
         runId,
         done: runId,
         effect: 'e',
         worked: 'w',
+        createdAt: 5,
       });
-    db.exec('UPDATE goal_journal SET created_at = 5');
     const seen: string[] = [];
     let before: string | undefined;
     for (let page = 0; page < 4; page++) {
@@ -709,49 +641,10 @@ describe('goal journal', () => {
       before = entries[0].id;
     }
     expect(seen).toEqual(['c', 'b', 'a']);
-    db.close();
-  });
-
-  test('a cycle appends one entry per run, newest first, and other sessions reach it', async () => {
-    const { db, call, audited } = setup();
-    const goal = (await call('goal.session.create', { title: 'Grow', doneTest: 'Ten adopters' }))
-      .goal;
-    const entry = {
-      goalId: goal.id,
-      done: 'Opened the adapter guide PR',
-      effect: 'Two projects asked for the guide',
-      evidence: [{ kind: 'pr', ref: 'https://github.com/lsm/oap/pull/9' }],
-      worked: 'Answering adopters in their issues',
-    };
-    await call('goal.journal.append', { ...entry, runId: 'run-1' });
-    await call('goal.journal.append', { ...entry, runId: 'run-1', effect: 'Three projects asked' });
-    await call('goal.journal.append', { ...entry, runId: 'run-2', done: 'Published the guide' });
-    const listed = await call('goal.journal.list', { goalId: goal.id });
-    expect(
-      listed.entries.map((item: { runId: string; done: string; effect: string }) => [
-        item.runId,
-        item.done,
-        item.effect,
-      ])
-    ).toEqual([
-      ['run-2', 'Published the guide', 'Two projects asked for the guide'],
-      ['run-1', 'Opened the adapter guide PR', 'Three projects asked'],
-    ]);
-    expect(listed.entries[0]).toMatchObject({
-      sessionId: 'neo:root',
-      evidence: [{ kind: 'pr', ref: 'https://github.com/lsm/oap/pull/9' }],
-      failed: null,
+    expect(await call('goal.journal.list', { goalId: goal.id, before: 'missing' })).toEqual({
+      accepted: false,
+      reason: 'cursor_not_found: before names no entry of this goal; list again without it.',
     });
-    const other: OperationCaller = { source: 'mcp', sessionId: 'neo:other', role: 'neo' };
-    expect(
-      await call('goal.journal.append', { ...entry, runId: 'run-other' }, other)
-    ).toMatchObject({ accepted: true });
-    expect(
-      (await call('goal.journal.list', { goalId: goal.id })).entries.map(
-        (item: { runId: string }) => item.runId
-      )
-    ).toEqual(['run-other', 'run-2', 'run-1']);
-    expect(audited.filter((name) => name === 'goal.journal.append')).toHaveLength(4);
     db.close();
   });
 });

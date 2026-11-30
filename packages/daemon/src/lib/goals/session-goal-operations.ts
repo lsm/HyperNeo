@@ -1,8 +1,4 @@
-import type {
-  GoalJournalDraft,
-  SessionGoal,
-  SessionGoalPatch,
-} from '@hyperneo/shared/types/session-goal';
+import type { SessionGoal, SessionGoalPatch } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
@@ -28,7 +24,6 @@ import {
   metricKey,
   readMetric,
   readPoint,
-  reservedMetricEvidence,
 } from './session-goal-metric.ts';
 
 type Rejection = { accepted: false; reason: string };
@@ -74,7 +69,6 @@ const Fields = {
     .describe('Written test that says when the goal is met. Required when metrics are empty.'),
   summary: z.string().optional(),
   progress: z.number().int().min(0).max(100).optional(),
-  nextSteps: z.array(z.string()).optional(),
   mandateRef: z
     .string()
     .nullable()
@@ -123,12 +117,6 @@ const Update = z
     goalId: z.string().min(1),
     title: z.string().min(1).optional(),
     status: GoalStatusSchema.optional(),
-    worksNote: z
-      .string()
-      .optional()
-      .describe(
-        'Rewrite what worked from the journal; retains all entries and advances the compaction cursor.'
-      ),
   })
   .strict();
 
@@ -137,24 +125,6 @@ const Evidence = z.object({
   ref: z.string().min(1),
   note: z.string().optional(),
 });
-const Append = z
-  .object({
-    ...Owner,
-    goalId: z.string().min(1),
-    runId: z
-      .string()
-      .min(1)
-      .optional()
-      .describe(
-        'Scheduler run that woke this cycle; a second entry replaces the first except for measured reviews, which cannot be replaced'
-      ),
-    done: z.string().min(1).describe('What this cycle did'),
-    effect: z.string().min(1).describe('What changed because of it'),
-    evidence: z.array(Evidence).default([]),
-    worked: z.string().min(1).describe('What to repeat next cycle'),
-    failed: z.string().min(1).optional().describe('What to stop doing'),
-  })
-  .strict();
 const Journal = z
   .object({
     ...Owner,
@@ -278,7 +248,6 @@ function patchOf(input: z.infer<typeof Update>, goal: SessionGoal): SessionGoalP
 
 export interface SessionGoalDependencies {
   readonly goals: SessionGoalRepository;
-  readonly inTransaction: <T>(work: () => T) => T;
   readonly askLink: {
     goalAskProblem(askId: string, owner: string): string | null;
     linkAsk(askId: string, goalId: string, owner: string): void;
@@ -288,23 +257,18 @@ export interface SessionGoalDependencies {
   readonly canReturn: (sessionId: string) => boolean;
   readonly startSession: (parentSessionId: string, title: string) => Promise<string>;
   readonly releaseSession: (sessionId: string) => Promise<void>;
-  readonly neoChanged?: () => void;
-  readonly ensureNeo?: () => Promise<string>;
   readonly audit: (caller: OperationCaller, toolName: string, summary: object) => void;
   readonly statusChanged?: (goal: SessionGoal) => void;
 }
 
 export function createSessionGoalOperations({
   goals,
-  inTransaction,
   askLink,
   sessionExists,
   parentProblem,
   canReturn,
   startSession,
   releaseSession,
-  neoChanged = () => {},
-  ensureNeo,
   audit,
   statusChanged = () => {},
 }: SessionGoalDependencies) {
@@ -433,56 +397,6 @@ export function createSessionGoalOperations({
     )
     .endAsync('outcome');
 
-  const append = owned(superpipe({})('goal.journal.append') as PipelineAPI)
-    .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Append>) => {
-        const existing = input.runId ? goals.journalEntry(goal.id, { runId: input.runId }) : null;
-        return input.evidence.some((item) => reservedMetricEvidence(item.ref))
-          ? refuse('reserved_metric_evidence: metric points are no longer recorded.')
-          : existing && readPoint(existing)
-            ? refuse('metric_review_recorded: a measured review cannot be replaced.')
-            : { value: goal };
-      },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Append>) =>
-        input.runId?.startsWith('goal-review:') && !['yes', 'no'].includes(input.effect)
-          ? refuse('review_effect_required: use yes or no for a review effect.')
-          : { value: goal },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      async (goal: SessionGoal, input: z.infer<typeof Append>, caller: OperationCaller) => {
-        const { goalId: _goalId, ownerSessionId: _owner, ...draft } = input;
-        if (input.runId?.startsWith('goal-review:') && !goal.ownerSessionId.startsWith('neo:'))
-          await ensureNeo?.();
-        audit(caller, 'goal.journal.append', { goalId: goal.id, runId: input.runId ?? null });
-        const result = inTransaction(() => {
-          const existing = input.runId ? goals.journalEntry(goal.id, { runId: input.runId }) : null;
-          if (existing && readPoint(existing))
-            return {
-              accepted: false as const,
-              reason: 'metric_review_recorded: a measured review cannot be replaced.',
-            };
-          const entry = goals.appendJournal(
-            goal.id,
-            caller.sessionId ?? null,
-            draft as GoalJournalDraft,
-            Date.now()
-          );
-          return { accepted: true as const, entry: { ...entry, metricPoint: readPoint(entry) } };
-        });
-        if (input.runId?.startsWith('goal-review:')) neoChanged();
-        return result;
-      },
-      ['outcome', 'input', 'caller'],
-      'outcome'
-    )
-    .endAsync('outcome');
-
   const journal = owned(superpipe({})('goal.journal.list') as PipelineAPI)
     .pipe(
       (goal: SessionGoal, input: z.infer<typeof Journal>) =>
@@ -538,23 +452,11 @@ export function createSessionGoalOperations({
     defineOperation({
       name: 'goal.session.update',
       description:
-        'Update a session-owned goal. Structured metrics are set at creation and cannot be changed here. Paused and active pause and resume its rounds; completed or archived close it. worksNote updates the what-works note without deleting journal entries.',
+        'Update a session-owned goal. Structured metrics are set at creation and cannot be changed here. Paused and active pause and resume its rounds; completed or archived close it.',
       policy: OWNER_WRITE_POLICY,
       inputSchema: Update,
       resultSchema: GoalResult,
       execute: async (input, caller) => (update as Run)(input, caller) as never,
-    }),
-    defineOperation({
-      name: 'goal.journal.append',
-      description:
-        'Append one entry to a session goal’s journal at the end of a work cycle: what was done, its effect with evidence, what worked and what to stop. Pass the runId from the wake message. Measured reviews already recorded cannot be replaced.',
-      policy: OWNER_WRITE_POLICY,
-      inputSchema: Append,
-      resultSchema: z.discriminatedUnion('accepted', [
-        z.object({ accepted: z.literal(true), entry: EntrySchema }),
-        RejectionSchema,
-      ]),
-      execute: async (input, caller) => (append as Run)(input, caller) as never,
     }),
     defineOperation({
       name: 'goal.journal.list',

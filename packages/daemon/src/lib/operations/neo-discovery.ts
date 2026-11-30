@@ -21,7 +21,6 @@ export const NEO_RARE_OPERATION_NAMES = [
   'gmail.draft',
   'gmail.read_thread',
   'gmail.search',
-  'goal.journal.append',
   'goal.journal.list',
   'goal.session.create',
   'goal.session.get',

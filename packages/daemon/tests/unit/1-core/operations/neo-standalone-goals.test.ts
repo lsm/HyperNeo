@@ -28,34 +28,6 @@ describe('standalone Neo goals', () => {
       db.close();
     }
   });
-  test('journal retries and compaction retain the session goal', () => {
-    const { db, goals } = setup();
-    try {
-      const goal = goals.create('neo:root', { title: 'Independent', doneTest: 'Measured' }, 1);
-      goals.appendJournal(
-        goal.id,
-        'neo:root',
-        { runId: 'run', done: 'Read', effect: 'Learned', worked: 'Examples', evidence: [] },
-        2
-      );
-      goals.appendJournal(
-        goal.id,
-        'neo:root',
-        { runId: 'run', done: 'Read again', effect: 'Learned', worked: 'Examples', evidence: [] },
-        3
-      );
-      goals.update(goal, { worksNote: 'Examples help' }, 4);
-      expect(goals.factState(goal.id)).toMatchObject({
-        note: 'Examples help',
-        through: 1,
-        entries: 1,
-      });
-      expect(goals.listJournal(goal.id, null, 10)[0].done).toBe('Read again');
-      expect(db.prepare('SELECT COUNT(*) AS n FROM space_goal_events').get()).toEqual({ n: 0 });
-    } finally {
-      db.close();
-    }
-  });
   test('asks and journal reference Neo goals while Space requires its own space', () => {
     const { db } = setup();
     try {

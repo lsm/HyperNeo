@@ -33,7 +33,7 @@ export const readMetric = (goal: SessionGoal) => {
     return null;
   }
 };
-export const reservedMetricEvidence = (ref: string) => ref.startsWith(metricPrefix);
+const reservedMetricEvidence = (ref: string) => ref.startsWith(metricPrefix);
 export const readPoint = (entry: GoalJournalEntry) => {
   const ref = entry.evidence.find(
     (item) => item.kind === 'metric' && reservedMetricEvidence(item.ref)
