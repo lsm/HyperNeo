@@ -43,3 +43,19 @@ bun .claude/skills/verify/claude-desktop-helper-brief.ts [sessionsDir] [projects
 ```
 
 Expect one line per unarchived helper and a final `helpers=N outdated=M` count.
+
+## Desktop process cap
+
+Desktop runs at most `max(6, floor(RAM / 3 GiB))` sessions and pauses only an
+idle one without Remote Control to make room. The Remote Control, archive and
+unarchive pipelines check this before opening a helper and report a blocker
+instead. A read-only check runs that gate against this Mac's real sessions
+without opening or messaging any of them:
+
+```bash
+bun .claude/skills/verify/claude-desktop-capacity.ts [sessionsDir]
+```
+
+Expect `cap=… desktopRunning=… helperSlotsNeeded=…`, then `admitted` when a
+live `neo-helper` exists or a slot is free, else `blocked:` with the reason.
+Pass an empty folder as `sessionsDir` to see the result when no helper exists.

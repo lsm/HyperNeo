@@ -9,6 +9,7 @@ import {
   CLAUDE_RC_TOGGLE_REQUEST,
   fillPrompt,
 } from '@hyperneo/prompts';
+import { totalmem } from 'node:os';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
 import {
@@ -93,6 +94,54 @@ export function findRcToggle(
       (a, b) => Number(b.live) - Number(a.live) || b.record.lastActivityAt - a.record.lastActivityAt
     );
   return candidates[0] ?? null;
+}
+
+export function desktopProcessCap(memory = totalmem()): number {
+  return Math.max(6, Math.floor(memory / (3 * 1024 ** 3)));
+}
+
+const helperSlot = (
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[],
+  title = RC_TOGGLE_TITLE
+) => (findRcToggle(records, liveSessions, title)?.live ? 0 : 1);
+
+export function remoteControlSlots(
+  target: RemoteControlTarget,
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[]
+): number {
+  const cliSessionId = records.find(
+    (record) => record.sessionId === target.sessionId
+  )?.cliSessionId;
+  const live = liveSessions.find((session) => session.sessionId === cliSessionId);
+  const wake =
+    cliSessionId && !live?.pid ? 1 + helperSlot(records, liveSessions, 'desktop-wake') : 0;
+  return wake + helperSlot(records, liveSessions);
+}
+
+export function requireDesktopSlots(
+  starting: number,
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[],
+  cap: number
+): Gate<readonly ClaudeLiveSession[]> {
+  const running = liveSessions.filter((session) => session.owner === 'desktop' && session.pid);
+  const pausable = running.filter(
+    (session) =>
+      session.status === 'idle' &&
+      !records.some(
+        (record) => record.cliSessionId === session.sessionId && claudeRemoteLink(record)
+      )
+  ).length;
+  if (starting === 0 || (running.length <= cap && starting <= cap - running.length + pausable))
+    return { value: liveSessions };
+  return {
+    reason: reject(
+      'not_delivered',
+      `Claude Desktop is at its limit of ${cap} running sessions: ${running.length} run and ${pausable} can be paused, but this request needs ${starting} more. Turn Remote Control off for finished sessions or archive them to free a slot; HyperNeo opens its helper on the next request once one is free.`
+    ),
+  };
 }
 
 const helperBrief = (title: string) =>
@@ -343,6 +392,9 @@ export const runClaudeRemoteControlRequest = (
   .pipe(requireDisconnectedTarget, ['target', 'records'], 'result:outcome')
   .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
+  .pipe(remoteControlSlots, ['target', 'records', 'liveSessions'], 'starting')
+  .pipe(() => desktopProcessCap(), undefined, 'cap')
+  .pipe(requireDesktopSlots, ['starting', 'records', 'liveSessions', 'cap'], 'result:outcome')
   .pipe(runInDesktop, ['target', 'records', 'liveSessions', 'deps', 'context'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'running')
   .pipe(openRcToggle, ['records', 'running', 'deps'], 'result:outcome')
@@ -419,6 +471,9 @@ export const runClaudeHelperArchive = (
   )
   .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
+  .pipe(helperSlot, ['records', 'liveSessions'], 'starting')
+  .pipe(() => desktopProcessCap(), undefined, 'cap')
+  .pipe(requireDesktopSlots, ['starting', 'records', 'liveSessions', 'cap'], 'result:outcome')
   .pipe(openRcToggle, ['records', 'liveSessions', 'deps'], 'result:outcome')
   .pipe(sendHelperArchiveRequest, ['outcome', 'target', 'deps'], 'outcome')
   .pipe(awaitAppArchive, ['outcome', 'target', 'deps'], 'outcome')
@@ -465,6 +520,9 @@ export const runClaudeHelperUnarchive = (
   )
   .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
+  .pipe(helperSlot, ['records', 'liveSessions'], 'starting')
+  .pipe(() => desktopProcessCap(), undefined, 'cap')
+  .pipe(requireDesktopSlots, ['starting', 'records', 'liveSessions', 'cap'], 'result:outcome')
   .pipe(openRcToggle, ['records', 'liveSessions', 'deps'], 'result:outcome')
   .pipe(sendHelperUnarchiveRequest, ['outcome', 'target', 'deps'], 'outcome')
   .pipe(awaitAppUnarchive, ['outcome', 'target', 'deps'], 'outcome')

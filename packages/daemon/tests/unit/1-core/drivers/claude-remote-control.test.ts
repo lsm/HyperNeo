@@ -883,6 +883,13 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(spawned).toEqual([]);
   });
 
+  test('a helper Desktop already runs still takes requests at the cap', async () => {
+    helperTranscript();
+    fillDesktop(() => true);
+    await runClaudeHelperArchive(target, deps());
+    expect(relayed()).toContain('Please archive the Claude Code session local_t1');
+  });
+
   test('opens the helper at the cap when Desktop can pause an idle session without Remote Control', async () => {
     fillDesktop((index) => index > 0);
     await runClaudeHelperArchive(target, deps());
