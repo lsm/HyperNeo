@@ -1,7 +1,13 @@
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { runMigration418 } from '../../../../src/storage/schema/m418-sdk-message-bodies.ts';
 import { afterEach, beforeEach, describe, expect, it, mock, jest } from 'bun:test';
-import type { McpServerConfig, MessageHub, ModelInfo, Session } from '@hyperneo/shared';
+import type {
+  CustomEndpointConfig,
+  McpServerConfig,
+  MessageHub,
+  ModelInfo,
+  Session,
+} from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import {
@@ -189,10 +195,12 @@ describe('Session RPC Handlers — session.messages.byStatus', () => {
 describe('Session RPC Handlers — models.list', () => {
   let messageHubData: ReturnType<typeof createMockMessageHub>;
   let eventBus: ReturnType<typeof createMockInternalEventBus>;
+  let customEndpoints: CustomEndpointConfig[] = [];
 
   beforeEach(async () => {
     messageHubData = createMockMessageHub();
     eventBus = createMockInternalEventBus();
+    customEndpoints = [];
 
     setModelsCache(new Map());
     resetProviderRegistry();
@@ -201,7 +209,87 @@ describe('Session RPC Handlers — models.list', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, {} as SessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(
+      messageHubData.hub,
+      {
+        getDatabase: () => ({
+          getGlobalSettings: () => ({ customEndpoints }),
+          providers: { getProviderByProviderId: () => null },
+        }),
+      } as unknown as SessionManager,
+      eventBus,
+      {} as SpaceManager
+    );
+  });
+
+  it('marks each model with whether a desktop worker could use it', async () => {
+    const node = (
+      id: string,
+      type: CustomEndpointConfig['type'],
+      vision: boolean
+    ): CustomEndpointConfig => ({
+      id,
+      type,
+      name: id,
+      baseUrl: 'http://127.0.0.1:1',
+      models: [{ id: 'bonsai', capabilities: { vision } }],
+    });
+    customEndpoints = [
+      node('desk', 'anthropic-messages', true),
+      node('blind', 'anthropic-messages', false),
+      node('chat', 'openai-chat', true),
+    ];
+    const catalog = [
+      ['seeing', 'sees-model', { vision: true, functionCalling: true }],
+      ['no-eyes', 'blind-model', { vision: false, functionCalling: true }],
+      ['no-tools', 'toolless-model', { vision: true, functionCalling: false }],
+      ['custom:desk', 'bonsai', { vision: true, functionCalling: true }],
+      ['custom:blind', 'bonsai', { vision: true, functionCalling: true }],
+      ['custom:chat', 'bonsai', { vision: true, functionCalling: true }],
+    ] as const;
+    for (const [provider, id, capabilities] of catalog) {
+      const models = [{ id, name: id, provider, contextWindow: 128000 } as ModelInfo];
+      getProviderRegistry().register({
+        id: provider,
+        displayName: provider,
+        capabilities,
+        isAvailable: () => true,
+        getModels: async () => models,
+        listRemoteModels: async () => models,
+        ownsModel: () => false,
+        getModelForTier: () => undefined,
+        buildSdkConfig: () => ({ envVars: {} }),
+      } as unknown as Provider);
+    }
+    setModelsCache(
+      new Map([
+        [
+          'global',
+          catalog.map(
+            ([provider, id]) => ({ id, name: id, provider, contextWindow: 128000 }) as ModelInfo
+          ),
+        ],
+      ])
+    );
+
+    const handler = messageHubData.handlers.get('models.list')!;
+    const result = (await handler({}, {})) as {
+      models: Array<{ id: string; provider: string; desktopControlEligible: boolean }>;
+    };
+
+    expect(
+      result.models.map(({ provider, desktopControlEligible }) => [
+        provider,
+        desktopControlEligible,
+      ])
+    ).toEqual([
+      ['seeing', true],
+      ['no-eyes', false],
+      ['no-tools', false],
+      ['custom:desk', true],
+      ['custom:blind', false],
+      ['custom:chat', false],
+    ]);
   });
 
   it('returns healthy models and identifies a failed provider during forced refresh', async () => {
