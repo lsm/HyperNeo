@@ -38,6 +38,10 @@ function record(id: string, fields: Record<string, unknown> = {}) {
 }
 
 const target = { sessionId: 'local_t1', title: 'Fix the parser' };
+const idleDeps = {
+  liveSessions: async () => [],
+  sleep: async () => {},
+} as unknown as ClaudeDesktopAdapterDeps;
 
 describe('findRcToggle', () => {
   test('prefers a live neo-helper, then the newest, and skips archived or other sessions', () => {
@@ -766,7 +770,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       );
       expect(outcome).toMatchObject({ ok: true });
       expect(sent.map(([id]) => id)).toEqual(['cli-wake', 'cli-rc']);
-      expect(sent[0][1]).toContain('\\"session_id\\":\\"local_t1\\"');
+      expect(sent[0][1]).toContain('"session_id":"local_t1"');
       expect(sent[1][1]).toContain('Please turn on Remote Control for the Claude Code session');
     });
 
@@ -844,7 +848,7 @@ describe('withClaudeRemoteControl', () => {
       } as unknown as WorkAdapter;
       const wrapped = withClaudeRemoteControl(
         adapter,
-        {} as ClaudeDesktopAdapterDeps,
+        idleDeps,
         async () => ({ ok: true, value: { delivered: false } }),
         async () => ({
           ok: true,
@@ -885,7 +889,7 @@ describe('withClaudeRemoteControl', () => {
     } as unknown as WorkAdapter;
     const wrapped = withClaudeRemoteControl(
       adapter,
-      {} as ClaudeDesktopAdapterDeps,
+      idleDeps,
       async (t, _deps, _cache, replyContext) => {
         contexts.push(replyContext);
         asked.push(`${t.sessionId} ${t.title}`);
@@ -901,6 +905,33 @@ describe('withClaudeRemoteControl', () => {
     expect(contexts).toEqual([context]);
   });
 
+  test('asks for Remote Control only after the first turn outside Desktop ends', async () => {
+    const asked: number[] = [];
+    let reads = 0;
+    const adapter = {
+      id: 'claude-desktop',
+      capabilities: ['start'],
+      find: async () => [],
+      start: async () => ({ ok: true as const, value: summary }),
+    } as unknown as WorkAdapter;
+    const wrapped = withClaudeRemoteControl(
+      adapter,
+      {
+        liveSessions: async () =>
+          ++reads < 3 ? [{ sessionId: 't1', status: 'busy', pid: 7, owner: 'cli' }] : [],
+        sleep: async () => {},
+      } as unknown as ClaudeDesktopAdapterDeps,
+      async () => {
+        asked.push(reads);
+        return { ok: true, value: { delivered: true } };
+      },
+      async () => ({ ok: true, value: { delivered: true } })
+    );
+    await wrapped.start?.({} as never, {} as never);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(asked).toEqual([3]);
+  });
+
   test('logs a request that fails or throws instead of dropping it', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
     const adapter = {
@@ -913,7 +944,7 @@ describe('withClaudeRemoteControl', () => {
     let call = 0;
     const wrapped = withClaudeRemoteControl(
       adapter,
-      {} as ClaudeDesktopAdapterDeps,
+      idleDeps,
       async () => {
         call += 1;
         if (call === 2) throw new Error('desktop gone');
@@ -957,7 +988,7 @@ describe('B1 native task delivery', () => {
     } as unknown as WorkAdapter;
     const wrapped = withClaudeRemoteControl(
       adapter,
-      {} as ClaudeDesktopAdapterDeps,
+      idleDeps,
       async () => {
         order.push('rc-requested');
         return { ok: true, value: { delivered: true } };
@@ -1005,7 +1036,7 @@ describe('B1 native task delivery', () => {
     } as unknown as WorkAdapter;
     const wrapped = withClaudeRemoteControl(
       adapter,
-      {} as ClaudeDesktopAdapterDeps,
+      idleDeps,
       async () => {
         rcRequests++;
         return { ok: true, value: { delivered: true } };
