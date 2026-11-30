@@ -14,11 +14,13 @@ The late sequence `Allow → end/input → delayed unlock → relock → exit` i
 
 ## Fix 2: Desktop suppresses after owner input
 
-Desktop owns a Suppressed state across guardians. Any physical owner input while its guardian is running, including the relock and exit path, disarms that guardian, suppresses further automatic unlocks, and keeps new workers refused until Desktop observes a normal manual unlock with no HyperNeo guardian present.
+Desktop owns a Suppressed state across guardians. Any physical owner input while its guardian is running, including the relock and exit path, disarms that guardian, requests the same immediate relock, and suppresses further automatic unlocks. Owner-input suppression clears automatically after at least 10 minutes since suppression began and 10 continuous minutes without keyboard or mouse input; a normal manual unlock with no HyperNeo guardian present still clears it immediately.
 
-Desktop starts Suppressed if it is launched while the Mac is locked. On an unclean guardian exit it requests an immediate lock and transitions to Suppressed instead of its current Idle behavior. A clean session without owner input does not suppress the next session. Desktop's existing single-owner gate refuses overlap.
+For owner-input suppression, Desktop records when that suppression starts. While in that state, its existing lock-state poll also reads `CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGAnyInputEventType)`, the system-wide physical-input idle clock already used by Desktop's person-away check. When the Mac is still locked, at least 600 seconds have elapsed since suppression started, and that clock also reports at least 600 seconds, Desktop returns to Idle, allowing the next eligible worker to request an automatic unlock; it does not start a session on its own. Requiring both intervals prevents an event-tap interruption without physical input from reusing an already-idle clock. Every new physical keyboard, mouse or trackpad input resets the HID clock to zero, restarting the full 10-minute wait. This works after the guardian has exited without another event tap, watcher process, mode or setting.
 
-The guardian stays per-session. Desktop, already long-lived and the only guardian launcher, holds the cross-session state; no watcher process, socket, lock file or plugin protocol is added.
+Desktop starts Suppressed if it is launched while the Mac is locked. On an unclean guardian exit it requests an immediate lock and transitions to Suppressed instead of its current Idle behavior. These startup and crash entries carry no owner-input timestamp and retain manual-unlock suppression; the idle clear does not apply to them. A clean session without owner input does not suppress the next session. Desktop's existing single-owner gate refuses overlap.
+
+The guardian stays per-session. Desktop, already long-lived and the only guardian launcher, holds the cross-session state; no socket, lock file or plugin protocol is added.
 
 ## Unchanged and out of scope
 
@@ -29,11 +31,11 @@ The plugin, authorization rule and installer do not change. OpenAI and `use-logi
 Record lock state, guardian exits, HyperNeo approvals and suppression transitions.
 
 1. **Worker works and relocks.** Starting locked, a worker performs and reads back a real Calculator action behind the cover. Stop relocks, the guardian exits and Desktop returns to Idle.
-2. **Owner input cannot unlock automatically.** During startup, under the cover and immediately after relock while the guardian is still in its exit path, move the mouse and type one or two password characters without Return; repeat with Return. After the first physical input there are zero further HyperNeo approvals until normal manual unlock.
+2. **Owner input relocks, then times out.** During startup, under the cover and immediately after relock while the guardian is still in its exit path, move the mouse and type one or two password characters without Return; repeat with Return. Every case relocks immediately and produces zero further HyperNeo approvals until both 10 minutes have elapsed since suppression and 10 continuous minutes have passed without input. Input shortly before the deadline restarts the wait. After both intervals elapse, a new worker unlocks automatically without a manual password unlock.
 3. **Overlap and back-to-back.** A second worker is refused while the first owns or releases the Mac. Ending with owner input and immediately requesting another session is refused with zero approvals. Two clean sessions without owner input both work and relock.
-4. **Normal and OpenAI unlock.** The full password unlocks normally with Locked Use idle and while suppressed, clearing suppression. OpenAI's own Locked Use works before HyperNeo, during HyperNeo suppression and after a HyperNeo session. During suppression HyperNeo denies promptly so OpenAI and the stock password branches proceed; OpenAI relocks normally and the rule is unchanged.
+4. **Normal and OpenAI unlock.** The full password unlocks normally with Locked Use idle and while suppressed, clearing suppression immediately. OpenAI's own Locked Use works before HyperNeo, during HyperNeo suppression and after a HyperNeo session. During suppression HyperNeo denies promptly so OpenAI and the stock password branches proceed; OpenAI relocks normally and the rule is unchanged.
 
-The implementing PR adds the delayed-Allow native fixture and updates the Locked Use verify journey with these four checks.
+The implementing PR adds the delayed-Allow native fixture and updates the Locked Use verify journey with these four checks. An injected idle clock covers suppression before the deadline, resumption only after both 600-second intervals, the full restart after later input, and a disabled event tap whose HID clock was already idle when suppression started. Startup and crash cases remain suppressed until manual unlock even after 600 seconds locked and physically idle.
 
 ## Rejected alternative
 
