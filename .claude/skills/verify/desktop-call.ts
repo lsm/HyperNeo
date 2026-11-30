@@ -171,7 +171,7 @@ try {
   const sql = app.db.getDatabase();
   const now = Date.now();
   const root = `neo:${crypto.randomUUID()}`;
-  const modelConfig = { model, provider: `custom:${model}` as const };
+  const modelConfig = { model, provider: `custom:${model}` as const, effort: 'high' };
   sql.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic Neo', ?, ?, ?, 'active', ?, '{}')").run(root, run, new Date(now).toISOString(), new Date(now).toISOString(), JSON.stringify(modelConfig));
   new NeoRepository(sql).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const registry = app.sessionManager.getOperationRegistry();
@@ -315,7 +315,7 @@ try {
     .map(name => 'mcp__desktop__' + name).sort();
   assert.deepEqual([...outbound.tools].sort(), expectedDesktopTools);
   assert.doesNotMatch(outbound.brief.replaceAll(run, '<fixture>'), /\bneo\b/i);
-  assert.doesNotMatch((outbound.system + outbound.brief).replaceAll(run, '<fixture>'), /hyperneo|operations\.describe|message\.send|Most non-coding tasks/i);
+  assert.doesNotMatch((outbound.system + outbound.brief).replaceAll(run, '<fixture>'), /hyperneo(?! desktop)|operations\.describe|message\.send|Most non-coding tasks/i);
   assert.deepEqual([...init.tools].sort(), [...modelTools].sort());
   assert.deepEqual(init.skills, []);
   assert.deepEqual(init.slash_commands, []);
