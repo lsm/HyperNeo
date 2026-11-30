@@ -30,3 +30,16 @@ Real Desktop proof, from Neo (needs `work.send`, which workers cannot call):
 A target still running a headless turn must be refused without any helper
 message; never send `desktop-wake` to it, since Desktop would start a second
 process on the same transcript.
+
+## Helpers prepared with an outdated brief
+
+The driver reuses `desktop-wake` and `neo-helper` only when the first message of
+their transcript is the current brief; otherwise it prepares a fresh helper. A
+read-only check lists which of this Mac's helpers the driver would keep or
+replace, without opening or messaging any session:
+
+```bash
+bun .claude/skills/verify/claude-desktop-helper-brief.ts [sessionsDir] [projectsDir]
+```
+
+Expect one line per unarchived helper and a final `helpers=N outdated=M` count.

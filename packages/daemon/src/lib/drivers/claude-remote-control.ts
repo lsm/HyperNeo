@@ -20,6 +20,7 @@ import {
   importClaudeDesktopSession,
   loadClaudeDesktopRecords,
   probeLiveClaudeSessions,
+  readClaudeFirstInput,
   runToExit,
   requireClaudeRecord,
   requireOpenClaudeRecord,
@@ -94,6 +95,25 @@ export function findRcToggle(
   return candidates[0] ?? null;
 }
 
+const helperBrief = (title: string) =>
+  title === 'desktop-wake' ? CLAUDE_DESKTOP_WAKE_BRIEF : CLAUDE_DESKTOP_HELPER_BRIEF;
+
+async function withoutOutdatedHelpers(
+  records: readonly ClaudeDesktopRecord[],
+  deps: ClaudeDesktopAdapterDeps,
+  title: string
+): Promise<readonly ClaudeDesktopRecord[]> {
+  const brief = helperBrief(title).trim();
+  const outdated = await Promise.all(
+    records.map(async (record) => {
+      if (record.title !== title || !record.cliSessionId) return false;
+      const first = await readClaudeFirstInput(record, deps);
+      return first !== null && first.trim() !== brief;
+    })
+  );
+  return records.filter((_, index) => !outdated[index]);
+}
+
 async function createHelper(
   deps: ClaudeDesktopAdapterDeps,
   title: string
@@ -120,7 +140,7 @@ async function createHelper(
       '--mcp-config',
       '{"mcpServers":{}}',
       '--',
-      title === 'desktop-wake' ? CLAUDE_DESKTOP_WAKE_BRIEF : CLAUDE_DESKTOP_HELPER_BRIEF,
+      helperBrief(title),
     ],
     deps.homeDir
   ).catch((error: unknown) => ({ code: -1, stdout: '', stderr: String(error) }));
@@ -150,6 +170,7 @@ export async function openRcToggle(
   deps: ClaudeDesktopAdapterDeps,
   title = RC_TOGGLE_TITLE
 ): Promise<OpenHelper> {
+  records = await withoutOutdatedHelpers(records, deps, title);
   if (findRcToggle(records, liveSessions, title)?.live)
     return openHelper(records, liveSessions, deps, title);
   const opening = openingHelpers.get(deps) ?? new Map<string, Promise<OpenHelper>>();
@@ -167,7 +188,11 @@ export async function openRcToggle(
       ),
     };
   const preparing = (async () => {
-    const current = await loadClaudeDesktopRecords(deps, new Map());
+    const current = await withoutOutdatedHelpers(
+      await loadClaudeDesktopRecords(deps, new Map()),
+      deps,
+      title
+    );
     const live = await probeLiveClaudeSessions(deps);
     if ('reason' in live) return live;
     return openHelper(current, live.value, deps, title);
