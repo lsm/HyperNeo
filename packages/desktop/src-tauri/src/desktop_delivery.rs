@@ -21,15 +21,21 @@ pub(super) fn chosen(tool: &str) -> bool {
     TOOLS.contains(&tool)
 }
 
-/// Whether nobody has touched the keyboard or mouse for a while.
+/// Seconds since the last physical keyboard, mouse or trackpad input on this Mac.
 #[cfg(not(test))]
-pub(super) fn person_away(_: &Value) -> bool {
+pub(super) fn seconds_since_input() -> f64 {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
     }
     // kCGEventSourceStateHIDSystemState, kCGAnyInputEventType
-    unsafe { CGEventSourceSecondsSinceLastEventType(1, u32::MAX) >= AWAY }
+    unsafe { CGEventSourceSecondsSinceLastEventType(1, u32::MAX) }
+}
+
+/// Whether nobody has touched the keyboard or mouse for a while.
+#[cfg(not(test))]
+pub(super) fn person_away(_: &Value) -> bool {
+    seconds_since_input() >= AWAY
 }
 
 #[cfg(test)]

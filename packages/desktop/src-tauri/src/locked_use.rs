@@ -50,6 +50,7 @@ const IDLE_SECONDS: u32 = 120;
 const UNLOCK: Duration = Duration::from_secs(15);
 const RELEASE: Duration = Duration::from_secs(15);
 const LOCK_CHECK: Duration = Duration::from_millis(250);
+const RESUME: Duration = Duration::from_secs(600);
 
 #[derive(Clone)]
 pub(super) struct Call(pub(super) watch::Receiver<bool>);
@@ -111,6 +112,7 @@ enum GuardianEvent {
 
 type Events = mpsc::UnboundedReceiver<GuardianEvent>;
 type LockState = fn() -> Option<bool>;
+type IdleClock = fn() -> f64;
 
 enum State {
     Idle,
@@ -178,13 +180,13 @@ impl Gatekeeper {
     pub(crate) fn new(
         guardian: PathBuf,
         enabled: impl Fn(&str) -> bool + Send + 'static,
-        lock_state: Option<LockState>,
+        probes: Option<(LockState, IdleClock)>,
     ) -> (Self, impl std::future::Future<Output = ()> + Send) {
         let (messages, inbox) = mpsc::unbounded_channel();
         let own = messages.downgrade();
         (
             Self { messages },
-            run(inbox, own, guardian, enabled, lock_state),
+            run(inbox, own, guardian, enabled, probes),
         )
     }
 
@@ -302,8 +304,9 @@ async fn run(
     own: mpsc::WeakUnboundedSender<Message>,
     path: PathBuf,
     enabled: impl Fn(&str) -> bool,
-    lock_state: Option<LockState>,
+    probes: Option<(LockState, IdleClock)>,
 ) {
+    let lock_state = probes.map(|(lock_state, _)| lock_state);
     let mut state = if lock_state.is_some_and(|read| read() != Some(false)) {
         suppressed(false)
     } else {
@@ -588,7 +591,7 @@ fn lock_screen() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
     static RELOCKS: AtomicUsize = AtomicUsize::new(0);
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -673,7 +676,7 @@ mod tests {
         let (gate, task) = Gatekeeper::new(
             guardian,
             |_| true,
-            Some(|| Some(LOCKED.load(Ordering::SeqCst))),
+            Some((|| Some(LOCKED.load(Ordering::SeqCst)), || 0.0)),
         );
         tokio::spawn(task);
         assert!(!gate.gate("first", true, None).await);
@@ -689,6 +692,85 @@ mod tests {
         assert!(!gate.gate("second", true, None).await);
         LOCKED.store(false, Ordering::SeqCst);
         assert!(gate.gate("second", false, None).await);
+    }
+
+    fn guardian_script(dir: &Path, script: &str) -> PathBuf {
+        let guardian = dir.join("guardian");
+        std::fs::write(&guardian, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(
+            &guardian,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        guardian
+    }
+
+    #[tokio::test]
+    async fn owner_input_suppression_resumes_after_ten_quiet_minutes_since_it_began() {
+        static IDLE: AtomicU64 = AtomicU64::new(0);
+        let dir = tempfile::tempdir().unwrap();
+        let interrupted = dir.path().join("interrupted");
+        let guardian = guardian_script(
+            dir.path(),
+            &format!(
+                "echo 'covered 1'\nif [ -e '{0}' ]; then echo unlocked; while read line; do :; done; echo 'ended stopped'; else touch '{0}'; echo owner_input; echo 'ended local_input'; fi",
+                interrupted.display()
+            ),
+        );
+        let (gate, task) = Gatekeeper::new(
+            guardian,
+            |_| true,
+            Some((|| Some(true), || IDLE.load(Ordering::SeqCst) as f64)),
+        );
+        let started = Instant::now();
+        tokio::spawn(task);
+        assert!(!gate.gate("first", true, None).await);
+        assert!(gate.retired("first").await);
+        tokio::time::pause();
+        let elapsed = started.elapsed();
+
+        IDLE.store(10_000, Ordering::SeqCst);
+        assert!(!gate.gate("second", true, None).await);
+        tokio::time::advance(RESUME - elapsed - Duration::from_secs(1)).await;
+        assert!(!gate.gate("second", true, None).await);
+
+        tokio::time::advance(Duration::from_secs(2)).await;
+        IDLE.store(5, Ordering::SeqCst);
+        assert!(!gate.gate("second", true, None).await);
+        IDLE.store(599, Ordering::SeqCst);
+        assert!(!gate.gate("second", true, None).await);
+
+        IDLE.store(600, Ordering::SeqCst);
+        tokio::time::resume();
+        assert!(gate.gate("second", true, None).await);
+        assert!(gate.retired("second").await);
+    }
+
+    #[tokio::test]
+    async fn a_locked_launch_and_a_crash_stay_suppressed_after_ten_quiet_minutes() {
+        static LOCKED: AtomicBool = AtomicBool::new(false);
+        let dir = tempfile::tempdir().unwrap();
+        let guardian = guardian_script(dir.path(), "echo 'covered 1'\nkill -9 $$");
+        let (launched, task) = Gatekeeper::new(
+            guardian.clone(),
+            |_| true,
+            Some((|| Some(true), || 10_000.0)),
+        );
+        tokio::spawn(task);
+        let (crashed, task) = Gatekeeper::new(
+            guardian,
+            |_| true,
+            Some((|| Some(LOCKED.load(Ordering::SeqCst)), || 10_000.0)),
+        );
+        tokio::spawn(task);
+        assert!(!crashed.gate("first", true, None).await);
+        LOCKED.store(true, Ordering::SeqCst);
+        assert!(!crashed.gate("first", true, None).await);
+
+        tokio::time::pause();
+        tokio::time::advance(RESUME + Duration::from_secs(1)).await;
+        assert!(!launched.gate("first", true, None).await);
+        assert!(!crashed.gate("first", true, None).await);
     }
 
     #[test]

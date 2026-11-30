@@ -280,13 +280,16 @@ impl Control {
         let listener = UnixListener::bind(&socket)?;
         let workers = directory.join("workers");
         #[cfg(not(test))]
-        let lock_state = Some(target::screen_lock_state as fn() -> Option<bool>);
+        let probes = Some((
+            target::screen_lock_state as fn() -> Option<bool>,
+            delivery::seconds_since_input as fn() -> f64,
+        ));
         #[cfg(test)]
-        let lock_state = None;
+        let probes = None;
         let (locked, gatekeeper) = locked_use::Gatekeeper::new(
             locked_use_guardian(&binary),
             move |worker| record::ensure_enabled(&workers.join(worker)).is_ok(),
-            lock_state,
+            probes,
         );
         tokio::spawn(gatekeeper);
         let drivers = Arc::new(Drivers {
