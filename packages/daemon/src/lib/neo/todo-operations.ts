@@ -501,7 +501,6 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     );
   const held = todo.state === 'blocked' && todo.blockedBy === 'held';
   const waiting = todo.state === 'blocked' && todo.blockedBy === 'waiting';
-  // A started todo whose worker stopped (or whose hold was released) can still be set aside.
   const workerBlocked = todo.state === 'blocked' && todo.blockedBy === 'worker';
   const observed = input.waitResult;
   if (observed && (!waiting || todo.wait?.since !== observed.since))

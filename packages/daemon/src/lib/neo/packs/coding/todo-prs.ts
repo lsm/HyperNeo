@@ -691,8 +691,6 @@ export function createCodingTodoPack(
         if (named.some((row) => !row)) return null;
         const closed = named.find((row) => row?.state === 'CLOSED');
         if (closed) return { url: closed.url, merged: false, reason: 'closed without merging' };
-        // checks_passing ends once every named PR is merged or reports passing checks;
-        // a PR with no checks never passes, so its reviewAt brings Neo back instead.
         const met = (row: NeoWorkPr | undefined) =>
           row?.state === 'MERGED' ||
           (condition.kind === 'checks_passing' && row?.checks === 'passing');

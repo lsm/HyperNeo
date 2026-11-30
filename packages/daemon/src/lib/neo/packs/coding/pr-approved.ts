@@ -98,7 +98,6 @@ const readDecision = async (
   });
   return latest?.state === 'APPROVED' ? { value: head } : pending();
 };
-// The saved policy's cross-model review is part of approval, as it is for the daemon's merge.
 const readCrossReview = (
   head: Head,
   subject: Subject,
