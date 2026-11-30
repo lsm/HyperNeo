@@ -1311,6 +1311,18 @@ async function readHeadLines(path: string | null): Promise<string[]> {
   }
 }
 
+export async function readClaudeFirstInput(
+  record: ClaudeTranscriptLocation,
+  deps: Pick<ClaudeDesktopAdapterDeps, 'projectsDir'>
+): Promise<string | null> {
+  for (const line of await readHeadLines(await locateClaudeTranscript(deps.projectsDir, record))) {
+    const entry = parseClaudeEntry(line);
+    const text = entry && claudeInputText(entry);
+    if (text) return text;
+  }
+  return null;
+}
+
 export async function resumeIdleClaudeSession(
   record: ClaudeDesktopRecord & { cliSessionId: string },
   liveSessions: readonly ClaudeLiveSession[],
