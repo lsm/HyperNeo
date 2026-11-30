@@ -5,6 +5,12 @@ Desktop runs itself. HyperNeo runs worker turns headless (`entrypoint: sdk-cli`
 in the transcript), so the driver first has `desktop-wake` start an idle worker
 in Desktop with a no-op message, then asks `neo-helper`.
 
+Workers start with Remote Control off, because Desktop never pauses a session
+with Remote Control on and each one would hold a process slot. The driver turns
+it on only through the adapter's `remoteControl` verb. After a worker start,
+`claude agents --json` lists the worker without a Desktop pid once its first
+turn ends, and its Desktop record has no `bridgeSessionIds`.
+
 Unit proof (CI runner):
 
 ```bash
