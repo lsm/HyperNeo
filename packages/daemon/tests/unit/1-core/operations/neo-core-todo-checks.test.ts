@@ -201,3 +201,32 @@ test('new artifact evidence is refused while an unchanged stored check remains e
     pack.todos!.refuse!(legacy, [checked('evidence', { path: '/synthetic/current.md' })])
   ).toContain('invalid_core_check');
 });
+
+test('todo_done waits until the named todo is done and fails once it is removed', async () => {
+  const { db, store, pack } = fixture();
+  const wait = pack.todos!.wait!;
+  const until = (todoId: string) => ({ pack: 'core', kind: 'todo_done', params: { todoId } });
+  store.addTodo(
+    'design',
+    'ask',
+    { title: 'Design', doneWhen: 'Merged', instruction: null, named: null, check: null },
+    1
+  );
+  expect(wait.accepts(until('design'))).toBe(true);
+  expect(wait.accepts(until('missing'))).toBe(false);
+  expect(wait.accepts({ pack: 'core', kind: 'todo_done', params: {} })).toBe(false);
+  expect(await wait.read(until('design'))).toBeNull();
+  db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = 'design'").run();
+  expect(await wait.read(until('design'))).toEqual({
+    url: 'todo design',
+    merged: true,
+    event: 'is done',
+  });
+  db.prepare("UPDATE neo_todos SET state = 'removed' WHERE id = 'design'").run();
+  expect(wait.accepts(until('design'))).toBe(false);
+  expect(await wait.read(until('design'))).toEqual({
+    url: 'todo design',
+    merged: false,
+    reason: 'was removed',
+  });
+});

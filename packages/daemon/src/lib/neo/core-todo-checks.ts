@@ -7,7 +7,12 @@ import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-re
 import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-file-read-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { SESSION_REUSE_PREFERENCE } from './session-reuse.ts';
-import type { NeoPack, NeoTodoCheckResult, NeoTodoJudgement } from './pack-contract.ts';
+import type {
+  NeoPack,
+  NeoTodoCheckResult,
+  NeoTodoJudgement,
+  NeoTodoWaitResult,
+} from './pack-contract.ts';
 
 const Text = z.string().trim().min(1);
 const Check = z.discriminatedUnion('kind', [
@@ -26,6 +31,12 @@ const Check = z.discriminatedUnion('kind', [
   }),
 ]);
 type CoreCheck = z.infer<typeof Check>;
+// A wait-only condition: a running step can wait for another todo, which `after` cannot do once started.
+const TodoDone = z.object({
+  pack: z.literal('core'),
+  kind: z.literal('todo_done'),
+  params: z.strictObject({ todoId: Text }),
+});
 export type NeoLinkExists = (url: string) => Promise<boolean | null>;
 const unmet: NeoTodoCheckResult = { done: false, evidence: null };
 
@@ -182,6 +193,23 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
       return result.done ? { state: 'done', evidence: result.evidence } : { state: 'no_opinion' };
     },
     todos: {
+      wait: {
+        accepts: (condition) => {
+          const parsed = TodoDone.safeParse(condition);
+          const todo = parsed.success ? store.getTodo(parsed.data.params.todoId) : null;
+          return !!todo && todo.state !== 'removed';
+        },
+        read: async (condition): Promise<NeoTodoWaitResult | null> => {
+          const parsed = TodoDone.safeParse(condition);
+          if (!parsed.success) return null;
+          const id = parsed.data.params.todoId;
+          const todo = store.getTodo(id);
+          if (todo?.state === 'done') return { url: `todo ${id}`, merged: true, event: 'is done' };
+          return !todo || todo.state === 'removed'
+            ? { url: `todo ${id}`, merged: false, reason: 'was removed' }
+            : null;
+        },
+      },
       schema: () => {},
       writerAdd: true,
       check,
