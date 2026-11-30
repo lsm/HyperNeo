@@ -497,7 +497,7 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     return fail('evidence_missing: artifacts are evidence; pass them with done.');
   if (input.after && todo.startedAt !== null)
     return fail(
-      'already_started: what a started todo waits for cannot change; its worker is already running.'
+      'already_started: what a started todo waits for cannot change; to pause it until another todo is done, use neo.todo.wait with until {pack: "core", kind: "todo_done", params: {todoId}}.'
     );
   const held = todo.state === 'blocked' && todo.blockedBy === 'held';
   const waiting = todo.state === 'blocked' && todo.blockedBy === 'waiting';
@@ -1003,7 +1003,7 @@ export function createNeoTodoOperations(
             : { value: { todoId: input.todoId, wait: null } };
         if (!hasEnd)
           return fail(
-            'wait_needs_end: pass until for a pack condition or reviewAt for a time. To wait for another todo, use after on neo.todo.edit.'
+            'wait_needs_end: pass until for a condition (another todo: {pack: "core", kind: "todo_done", params: {todoId}}) or reviewAt for a time.'
           );
         const condition =
           input.until === undefined ? undefined : TodoCheck.strict().safeParse(input.until);
@@ -1012,7 +1012,7 @@ export function createNeoTodoOperations(
           (!condition.success ||
             !packs()
               .find((pack) => pack.id === condition.data.pack)
-              ?.todos?.wait?.accepts(condition.data))
+              ?.todos?.wait?.accepts(condition.data, input.todoId))
         )
           return fail('unsupported_until: use a supported wait condition with valid parameters.');
         const now = Date.now();

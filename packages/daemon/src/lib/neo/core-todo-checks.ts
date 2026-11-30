@@ -7,7 +7,13 @@ import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-re
 import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-file-read-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { SESSION_REUSE_PREFERENCE } from './session-reuse.ts';
-import type { NeoPack, NeoTodoCheckResult, NeoTodoJudgement } from './pack-contract.ts';
+import { neoTodoWaitsOn } from './todo-dependencies.ts';
+import type {
+  NeoPack,
+  NeoTodoCheckResult,
+  NeoTodoJudgement,
+  NeoTodoWaitResult,
+} from './pack-contract.ts';
 
 const Text = z.string().trim().min(1);
 const Check = z.discriminatedUnion('kind', [
@@ -26,6 +32,11 @@ const Check = z.discriminatedUnion('kind', [
   }),
 ]);
 type CoreCheck = z.infer<typeof Check>;
+const TodoDone = z.object({
+  pack: z.literal('core'),
+  kind: z.literal('todo_done'),
+  params: z.strictObject({ todoId: Text }),
+});
 export type NeoLinkExists = (url: string) => Promise<boolean | null>;
 const unmet: NeoTodoCheckResult = { done: false, evidence: null };
 
@@ -168,6 +179,19 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
       'observed'
     )
     .endAsync('observed') as (todo: NeoTodo) => Promise<NeoTodoCheckResult>;
+  const reaches = (from: string, target: string) => {
+    const seen = new Set<string>();
+    const next = [from];
+    for (let id = next.pop(); id !== undefined; id = next.pop()) {
+      if (id === target) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const todo = store.getTodo(id);
+      const waited = neoTodoWaitsOn(todo);
+      next.push(...(todo?.dependsOn ?? []), ...(waited ? [waited] : []));
+    }
+    return false;
+  };
   return {
     id: 'core',
     describe: 'Shared completion checks',
@@ -182,6 +206,25 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
       return result.done ? { state: 'done', evidence: result.evidence } : { state: 'no_opinion' };
     },
     todos: {
+      wait: {
+        accepts: (condition, waiter) => {
+          const parsed = TodoDone.safeParse(condition);
+          const todo = parsed.success ? store.getTodo(parsed.data.params.todoId) : null;
+          return !!todo && todo.state !== 'removed' && !reaches(todo.id, waiter);
+        },
+        read: async (condition, waiter): Promise<NeoTodoWaitResult | null> => {
+          const parsed = TodoDone.safeParse(condition);
+          if (!parsed.success) return null;
+          const id = parsed.data.params.todoId;
+          const todo = store.getTodo(id);
+          if (todo?.state === 'done') return { url: `todo ${id}`, merged: true, event: 'is done' };
+          if (!todo || todo.state === 'removed')
+            return { url: `todo ${id}`, merged: false, reason: 'was removed' };
+          return reaches(id, waiter)
+            ? { url: `todo ${id}`, merged: false, reason: 'waits for this todo in turn' }
+            : null;
+        },
+      },
       schema: () => {},
       writerAdd: true,
       check,
