@@ -9,10 +9,12 @@ printf '#!/usr/bin/env bun\nawait import(%s);\n' "\"$FIXTURE\"" > "$RUN/bin/clau
 printf '#!/usr/bin/env bun\nprocess.argv.push("--synthetic-desktop-import");\nawait import(%s);\n' "\"$FIXTURE\"" > "$RUN/bin/script"
 chmod 700 "$RUN/bin/claude" "$RUN/bin/script"
 RC=$(uuidgen | tr 'A-Z' 'a-z')
-for args in "claude -p --session-id $RC -n neo-helper --permission-mode bypassPermissions -- Synthetic-RC-helper" \
-  "script -q /dev/null claude --desktop --resume $RC"; do
-  (cd "$RUN/workspace" && env -i HOME="$RUN/home" PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin" $args)
-done
+BRIEF=$(cd "$HERE/../../.." && bun -e "import { CLAUDE_DESKTOP_HELPER_BRIEF } from './packages/prompts/src/mod.ts'; process.stdout.write(CLAUDE_DESKTOP_HELPER_BRIEF)")
+NATIVE_PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin"
+(cd "$RUN/workspace" && env -i HOME="$RUN/home" PATH="$NATIVE_PATH" \
+  claude -p --session-id "$RC" -n neo-helper --permission-mode bypassPermissions -- "$BRIEF")
+(cd "$RUN/workspace" && env -i HOME="$RUN/home" PATH="$NATIVE_PATH" \
+  script -q /dev/null claude --desktop --resume "$RC")
 trap '"$HERE/stop.sh" "$RUN"' EXIT
 "$HERE/launch.sh" "$PORT" "$RUN"
 NODE_PATH="${PLAYWRIGHT_NODE_PATH:-/opt/homebrew/lib/node_modules/@playwright/cli/node_modules}" \
