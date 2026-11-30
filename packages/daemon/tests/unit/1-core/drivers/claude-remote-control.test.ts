@@ -7,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
 import type { ClaudeDesktopAdapterDeps } from '../../../../src/lib/drivers/claude-desktop-adapter';
@@ -849,6 +849,44 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     const outcome = await runClaudeRemoteControlRequest(target, deps(), new Map());
     expect(outcome).toEqual({ ok: true, value: { delivered: false } });
     expect(spawned).toEqual([]);
+  });
+
+  const desktopCap = Math.max(6, Math.floor(totalmem() / (3 * 1024 ** 3)));
+  function fillDesktop(remoteControl: (index: number) => boolean) {
+    for (let index = 0; index < desktopCap; index++) {
+      write(
+        record(`held${index}`, remoteControl(index) ? { bridgeSessionIds: ['session_01Abc'] } : {})
+      );
+      live.push({
+        sessionId: `cli-held${index}`,
+        status: 'idle',
+        pid: 10 + index,
+        owner: 'desktop',
+      });
+    }
+  }
+
+  test('reports Desktop at its process cap instead of opening a helper it would not run', async () => {
+    fillDesktop(() => true);
+    write(record('t1'));
+    const outcomes = [
+      await runClaudeRemoteControlRequest(target, deps(), new Map()),
+      await runClaudeHelperArchive(target, deps()),
+      await runClaudeHelperUnarchive(target, deps()),
+    ];
+    for (const outcome of outcomes)
+      expect(outcome).toMatchObject({
+        ok: false,
+        reason: 'not_delivered',
+        detail: expect.stringContaining(`limit of ${desktopCap} running sessions`),
+      });
+    expect(spawned).toEqual([]);
+  });
+
+  test('opens the helper at the cap when Desktop can pause an idle session without Remote Control', async () => {
+    fillDesktop((index) => index > 0);
+    await runClaudeHelperArchive(target, deps());
+    expect(spawned.some((call) => call.args.includes('--desktop'))).toBe(true);
   });
 });
 
