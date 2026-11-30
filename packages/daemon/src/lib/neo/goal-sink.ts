@@ -366,7 +366,7 @@ export function createNeoTodoSink(settings: Settings, reads: Reads): GoalSink {
   const startTarget = (): NeoTodoAddTarget => {
     const { target } = settings;
     const place =
-      target.verb === 'start' && !target.place && reads.startPlace(settings.askId, target);
+      target?.verb === 'start' && !target.place && reads.startPlace(settings.askId, target);
     return place ? { ...target, place } : target;
   };
   const submit = (superpipe({})('neo.goal.step.submit') as PipelineAPI)

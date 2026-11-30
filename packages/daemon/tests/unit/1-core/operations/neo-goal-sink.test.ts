@@ -297,7 +297,7 @@ describe('Neo todo sink', () => {
     }
   });
 
-  test('a sink saved without a target still adds the step as a todo', async () => {
+  test('a sink saved without a target refuses the step with neo.todo.add’s reason', async () => {
     const { db, step, invoke, store, startPlace } = setup();
     try {
       const sink = await neoGoalSinks(() => [store.getAsk('ask')!], {
@@ -305,8 +305,10 @@ describe('Neo todo sink', () => {
         todos: async (askId) => store.listTodos(askId),
         startPlace,
       })('neo.todo', {}, 'goal');
-      expect(await sink!.submit(await step('s1'))).toEqual({ ref: expect.any(String) });
-      expect(store.listTodos('ask')).toHaveLength(1);
+      expect(await sink!.submit(await step('s1'))).toEqual({
+        reason: expect.stringContaining('needs a target'),
+      });
+      expect(store.listTodos('ask')).toEqual([]);
     } finally {
       db.close();
     }
