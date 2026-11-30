@@ -707,6 +707,7 @@ mod tests {
 
     #[tokio::test]
     async fn owner_input_suppression_resumes_after_ten_quiet_minutes_since_it_began() {
+        static LOCKED: AtomicBool = AtomicBool::new(false);
         static IDLE: AtomicU64 = AtomicU64::new(0);
         let dir = tempfile::tempdir().unwrap();
         let interrupted = dir.path().join("interrupted");
@@ -720,10 +721,15 @@ mod tests {
         let (gate, task) = Gatekeeper::new(
             guardian,
             |_| true,
-            Some((|| Some(true), || IDLE.load(Ordering::SeqCst) as f64)),
+            Some((
+                || Some(LOCKED.load(Ordering::SeqCst)),
+                || IDLE.load(Ordering::SeqCst) as f64,
+            )),
         );
         let started = Instant::now();
         tokio::spawn(task);
+        assert!(gate.gate("first", false, None).await);
+        LOCKED.store(true, Ordering::SeqCst);
         assert!(!gate.gate("first", true, None).await);
         assert!(gate.retired("first").await);
         tokio::time::pause();
