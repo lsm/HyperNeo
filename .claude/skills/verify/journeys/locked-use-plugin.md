@@ -179,7 +179,12 @@ at the unchanged deadline. The fixture prints
 attended run.
 The Desktop tests cover refusal while a guardian is active or releasing,
 suppression on a locked launch and after owner input or a crash, and admitting
-workers again after an unlock.
+workers again after an unlock. With an injected idle clock and paused time, they
+also check that owner-input suppression refuses before 600 seconds even when the
+input clock was already idle (an event tap disabled without input), refuses after
+later input until a full 600 idle seconds pass, and then admits a worker without
+a manual unlock. Locked-launch and crash suppression stay refused after 600 idle
+seconds.
 
 ## Attended signed Desktop checks
 
@@ -219,14 +224,18 @@ they never reach the guardian. The diagnostics contain no UI values or input.
    relock while the guardian is still exiting. Use the mouse and one or two
    password characters, first without Return and then with Return. Confirm that
    the guardian disarms and the log records zero further HyperNeo Allow replies
-   until a normal manual unlock. With an external display attached, watch both
+   until both 10 minutes have passed since suppression began and 10 continuous
+   minutes have passed without input. Touch the mouse shortly before the
+   deadline and confirm the wait restarts. After both intervals, a new worker
+   unlocks automatically without a manual password unlock and the log records
+   `Locked Use suppression cleared after idle`. With an external display attached, watch both
    displays from owner input until the lock screen takes over. There should be
    no desktop flash on either display. Check the same handoff for idle expiry
    and for an orderly stop or guardian stdin close.
 3. Request a second worker while the first owns the Mac and again while it is
    releasing. Confirm both requests are refused. Interrupt a session with
    owner input and immediately request another session. Confirm refusal and zero
-   approvals. After manual unlock, run two clean sessions without owner input
+   approvals. After a manual unlock or the idle timeout, run two clean sessions without owner input
    and confirm each works and relocks.
 4. Confirm the full password unlocks normally with Locked Use idle and while
    suppressed, clearing suppression. Confirm OpenAI Locked Use works before a

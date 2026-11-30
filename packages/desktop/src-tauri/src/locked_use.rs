@@ -116,8 +116,10 @@ type IdleClock = fn() -> f64;
 
 enum State {
     Idle,
+    /// `since` is set only for owner-input suppression, which clears after ten quiet minutes.
     Suppressed {
         wait_for_lock: bool,
+        since: Option<Instant>,
     },
     Starting {
         worker: String,
@@ -276,19 +278,35 @@ fn release_for(state: State, worker: &str) -> State {
     }
 }
 
-fn suppressed(wait_for_lock: bool) -> State {
+fn suppressed(wait_for_lock: bool, since: Option<Instant>) -> State {
     log::info!("Locked Use suppressed");
-    State::Suppressed { wait_for_lock }
+    State::Suppressed {
+        wait_for_lock,
+        since,
+    }
 }
 
-fn observe_lock(state: State, locked: Option<bool>) -> State {
+fn observe_lock(state: State, locked: Option<bool>, idle: Option<IdleClock>) -> State {
     match (state, locked) {
-        (State::Suppressed { .. }, Some(true)) => State::Suppressed {
+        (
+            State::Suppressed {
+                since: Some(since), ..
+            },
+            Some(true),
+        ) if since.elapsed() >= RESUME
+            && idle.is_some_and(|read| read() >= RESUME.as_secs_f64()) =>
+        {
+            log::info!("Locked Use suppression cleared after idle");
+            State::Idle
+        }
+        (State::Suppressed { since, .. }, Some(true)) => State::Suppressed {
             wait_for_lock: false,
+            since,
         },
         (
             State::Suppressed {
                 wait_for_lock: false,
+                ..
             },
             Some(false),
         ) => {
@@ -307,8 +325,9 @@ async fn run(
     probes: Option<(LockState, IdleClock)>,
 ) {
     let lock_state = probes.map(|(lock_state, _)| lock_state);
+    let idle = probes.map(|(_, idle)| idle);
     let mut state = if lock_state.is_some_and(|read| read() != Some(false)) {
-        suppressed(false)
+        suppressed(false, None)
     } else {
         State::Idle
     };
@@ -323,7 +342,7 @@ async fn run(
             State::Suppressed { .. } => tokio::select! {
                 message = inbox.recv() => (message, None),
                 _ = tokio::time::sleep(LOCK_CHECK), if lock_state.is_some() => {
-                    state = observe_lock(state, lock_state.and_then(|read| read()));
+                    state = observe_lock(state, lock_state.and_then(|read| read()), idle);
                     continue;
                 }
             },
@@ -410,9 +429,13 @@ async fn run(
                     let crashed = !matches!(event, Some(GuardianEvent::Exited { crashed: false }));
                     drop(release(state));
                     let state = if crashed {
-                        observe_lock(suppressed(true), lock_state.and_then(|read| read()))
+                        observe_lock(
+                            suppressed(true, None),
+                            lock_state.and_then(|read| read()),
+                            idle,
+                        )
                     } else if owner_input {
-                        suppressed(false)
+                        suppressed(false, Some(Instant::now()))
                     } else {
                         State::Idle
                     };
@@ -435,7 +458,7 @@ async fn run(
                 call,
                 reply,
             } => match if matches!(state, State::Suppressed { .. }) {
-                observe_lock(state, lock_state.map_or(Some(locked), |read| read()))
+                observe_lock(state, lock_state.map_or(Some(locked), |read| read()), idle)
             } else {
                 state
             } {
