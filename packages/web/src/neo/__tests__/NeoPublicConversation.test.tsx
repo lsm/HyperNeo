@@ -203,7 +203,42 @@ describe('publication session Open', () => {
         input: { session },
       });
       fireEvent.click(button);
-      expect(onOpen).toHaveBeenCalledExactlyOnceWith(link, 'Named worker');
+      await waitFor(() => expect(onOpen).toHaveBeenCalledExactlyOnceWith(link, 'Named worker'));
+      expect(request).toHaveBeenLastCalledWith('operation.invoke', {
+        name: 'neo.session.follow',
+        input: { session },
+      });
+    } finally {
+      read.mockRestore();
+    }
+  });
+  it('keeps the link closed and says why when Remote Control cannot be turned on', async () => {
+    const session = 'claude-desktop:session';
+    const request = vi.fn(async (_method: string, { name }: { name: string }) =>
+      name === 'neo.session.follow'
+        ? { ok: false, reason: 'session_unavailable', detail: 'Desktop has no free slot.' }
+        : {
+            id: session,
+            adapter: 'claude-desktop',
+            name: 'Named worker',
+            label: 'Named worker',
+            provider: 'claude-desktop',
+            link: 'claude://claude.ai/epitaxy/session',
+          }
+    );
+    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+    try {
+      const onOpen = vi.fn();
+      render(
+        <NeoPublicConversation
+          conversation={conversation([], [publication({ session, links: [] })])}
+          onOpenSession={onOpen}
+        />
+      );
+      const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
+      fireEvent.click(button);
+      await waitFor(() => expect(button.getAttribute('title')).toBe('Desktop has no free slot.'));
+      expect(onOpen).not.toHaveBeenCalled();
     } finally {
       read.mockRestore();
     }

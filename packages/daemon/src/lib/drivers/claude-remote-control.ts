@@ -479,6 +479,7 @@ export function withClaudeRemoteControl(
   if (!start) return adapter;
   return {
     ...adapter,
+    capabilities: [...adapter.capabilities, 'remoteControl'],
     start: async (startRequest, context) => {
       const started = await start(startRequest, context);
       if (started.ok) {

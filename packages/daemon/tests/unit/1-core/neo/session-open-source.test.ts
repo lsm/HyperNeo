@@ -43,7 +43,7 @@ describe('readNeoSessionSource', () => {
       true,
       async () => {}
     );
-    expect(calls[0]).toBe('work.remoteControl');
+    expect(calls.slice(0, 2)).toEqual(['work.status', 'work.remoteControl']);
     expect(outcome).toMatchObject({ status: 'found', source: { link: summary.link } });
   });
 
@@ -76,6 +76,20 @@ describe('readNeoSessionSource', () => {
         async () => {}
       )
     ).toMatchObject({ status: 'unavailable', source: null, detail: expect.any(String) });
+  });
+
+  test('following a worker that already has Remote Control on asks for nothing', async () => {
+    const { read, calls } = reader([true]);
+    expect(
+      await readNeoSessionSource(
+        ref,
+        () => null,
+        read,
+        true,
+        async () => {}
+      )
+    ).toMatchObject({ status: 'found' });
+    expect(calls).not.toContain('work.remoteControl');
   });
 
   test('a plain link read leaves Remote Control alone', async () => {

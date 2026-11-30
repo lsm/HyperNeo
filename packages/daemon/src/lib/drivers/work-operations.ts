@@ -69,6 +69,7 @@ type RoutedVerb =
   | 'status'
   | 'turns'
   | 'stop'
+  | 'remoteControl'
   | 'archive'
   | 'unarchive';
 type Route<Verb extends RoutedVerb> =
@@ -317,6 +318,7 @@ export const StartWorkResultSchema = workResultSchema(WorkStartedSchema);
 export const SendWorkResultSchema = workResultSchema(WorkDeliverySchema);
 export const WorkStatusResultSchema = workResultSchema(WorkDetailSchema);
 export const StopWorkResultSchema = workResultSchema(z.object({ stopped: z.boolean() }));
+const RemoteControlWorkResultSchema = workResultSchema(z.object({ delivered: z.boolean() }));
 const RenameWorkInputSchema = z.object({
   ref: WorkRefSchema,
   title: z
@@ -1387,6 +1389,23 @@ export async function readWorkStatus(
   return result.ok ? { ok: true, value: stampWork(result.value, route.daemon) } : result;
 }
 
+async function remoteControlWork(
+  route: Route<'remoteControl'>,
+  input: RefInput,
+  caller: OperationCaller,
+  deps: WorkVerbDeps
+): Promise<z.infer<typeof RemoteControlWorkResultSchema>> {
+  if ('local' in route)
+    return route.local(input.ref, { from: selectMessageOrigin(caller), caller });
+  return forwardWork(
+    route.daemon,
+    'work.remoteControl',
+    { ref: localRef(input.ref) },
+    RemoteControlWorkResultSchema,
+    deps.remote
+  );
+}
+
 export function routeStop(input: RefInput, deps: WorkVerbDeps): Gate<Route<'stop'>> {
   return pickRoute('stop', input.ref, deps.adapters());
 }
@@ -1781,6 +1800,21 @@ const runStopWork = (superpipe({})('work.stop') as PipelineAPI)
   deps: WorkVerbDeps
 ) => Promise<StopResult>;
 
+const runRemoteControlWork = (superpipe({})('work.remoteControl') as PipelineAPI)
+  .input(['input', 'caller', 'deps'])
+  .pipe(
+    (input: RefInput, deps: WorkVerbDeps) => pickRoute('remoteControl', input.ref, deps.adapters()),
+    ['input', 'deps'],
+    'result:outcome'
+  )
+  .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
+  .pipe(remoteControlWork, ['outcome', 'input', 'caller', 'deps'], 'outcome')
+  .endAsync('outcome') as (
+  input: RefInput,
+  caller: OperationCaller,
+  deps: WorkVerbDeps
+) => Promise<z.infer<typeof RemoteControlWorkResultSchema>>;
+
 async function listWorkAdapters(
   daemon: string | undefined,
   deps: WorkVerbDeps
@@ -1899,6 +1933,14 @@ export function createWorkVerbOperations(deps: WorkVerbDeps): OperationDefinitio
       resultSchema: StopWorkResultSchema,
       policy: { safetyClass: 'mutate' },
       execute: (input, caller) => runStopWork(input, caller, deps),
+    }),
+    defineOperation({
+      name: 'work.remoteControl',
+      description: neoToolDescription('work.remoteControl'),
+      inputSchema: WorkRefInputSchema,
+      resultSchema: RemoteControlWorkResultSchema,
+      policy: { safetyClass: 'mutate' },
+      execute: (input, caller) => runRemoteControlWork(input, caller, deps),
     }),
   ];
 }

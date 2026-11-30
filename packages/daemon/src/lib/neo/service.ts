@@ -750,12 +750,13 @@ export class NeoService {
     return workerIdentity(ref, await this.db.gateway.call(neoTodoSessionReads, 'workerName', ref));
   }
 
-  resolveSessionSource(session: string | WorkRef) {
+  resolveSessionSource(session: string | WorkRef, follow = false) {
     return readNeoSessionSource(
       session,
       (id) => this.db.getSession(id),
       (name, input) =>
-        invokeOperation(this.sessions.getOperationRegistry(), name, input, { source: 'internal' })
+        invokeOperation(this.sessions.getOperationRegistry(), name, input, { source: 'internal' }),
+      follow
     );
   }
 
