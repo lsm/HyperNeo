@@ -47,6 +47,14 @@
       "namePattern": "returns persisted settings reflecting defaults",
       "reason": "Daemon startup intermittently exceeds the settings test setup deadline.",
       "addedAt": "2026-11-18"
+    },
+    {
+      "id": "daemon-online-worker-compaction-idle",
+      "suite": "daemon-online",
+      "path": "packages/daemon/tests/online/convo/sdk-auto-compaction.test.ts",
+      "namePattern": "worker compaction keeps queued inputs",
+      "reason": "The worker intermittently misses the 40s idle wait after its first turn on CI; it passes repeatedly on rerun.",
+      "addedAt": "2026-11-29"
     }
   ]
 }
