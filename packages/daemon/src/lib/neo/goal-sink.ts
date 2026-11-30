@@ -22,6 +22,7 @@ import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import type { Place } from '../drivers/types.ts';
 import type { NeoTodoAddTarget } from './driver-work.ts';
+import { type NeoTodoPack, neoTodoRepository } from './pack-contract.ts';
 
 export const NEO_GOAL_STEP_REPORT = 'neo.goal.step.report';
 
@@ -30,7 +31,7 @@ type Settings = { askId: string; sessionId: string; target: NeoTodoAddTarget };
 type Reads = {
   invoke: Invoke;
   todos: (askId: string) => Promise<readonly NeoTodo[]>;
-  startPlace: (askId: string) => Place | null;
+  startPlace: (askId: string, target: NeoTodoAddTarget) => Place | null;
 };
 type Report = {
   stepId: string;
@@ -317,14 +318,28 @@ type Submit = (step: GoalStepSubmit) => Promise<GoalSinkReceipt>;
 export const neoAskStartPlace =
   (
     asks: Pick<NeoAskTodoRepository, 'listTodos'>,
-    sessions: Pick<NeoTodoSessionRepository, 'readMany'>
+    sessions: Pick<NeoTodoSessionRepository, 'readMany'>,
+    packs: readonly { todos?: Pick<NeoTodoPack, 'repository'> }[]
   ) =>
-  (askId: string): Place | null => {
+  (askId: string, target: NeoTodoAddTarget): Place | null => {
+    const repository = (place?: Place) =>
+      neoTodoRepository(
+        {
+          check: null,
+          named: null,
+          target: (place ? { ...target, place } : target) as NeoTodoAddTarget,
+        },
+        packs,
+        { ask: { id: askId } }
+      );
+    const named = repository();
+    if (!named) return null;
     const todos = asks.listTodos(askId);
     const started = sessions.readMany(todos.map((todo) => todo.id));
     for (const todo of todos.toReversed()) {
-      const target = started.get(todo.id)?.target;
-      if (target?.verb === 'start' && target.place) return target.place;
+      const earlier = started.get(todo.id)?.target;
+      if (earlier?.verb === 'start' && earlier.place && repository(earlier.place) === named)
+        return earlier.place;
     }
     return null;
   };
@@ -350,7 +365,8 @@ export function neoGoalSinks(asks: (goalId: string) => readonly NeoAsk[], reads:
 export function createNeoTodoSink(settings: Settings, reads: Reads): GoalSink {
   const startTarget = (): NeoTodoAddTarget => {
     const { target } = settings;
-    const place = target.verb === 'start' && !target.place && reads.startPlace(settings.askId);
+    const place =
+      target.verb === 'start' && !target.place && reads.startPlace(settings.askId, target);
     return place ? { ...target, place } : target;
   };
   const submit = (superpipe({})('neo.goal.step.submit') as PipelineAPI)

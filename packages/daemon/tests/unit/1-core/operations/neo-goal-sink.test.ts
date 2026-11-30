@@ -84,7 +84,7 @@ function setup() {
   ]);
   const invoke = (name: string, input: unknown, caller: Parameters<typeof invokeOperation>[3]) =>
     invokeOperation(registry, name, input, caller);
-  const startPlace = neoAskStartPlace(store, new NeoTodoSessionRepository(db));
+  const startPlace = neoAskStartPlace(store, new NeoTodoSessionRepository(db), packs);
   const goal = goals.create('neo-a', { title: 'Ten paying users', summary: 'Three pay.' }, 1);
   const sink = createNeoTodoSink(
     { askId: 'ask', sessionId: 'neo-a', target },

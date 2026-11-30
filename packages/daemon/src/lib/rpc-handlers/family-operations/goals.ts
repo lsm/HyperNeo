@@ -12,6 +12,7 @@ import {
   settleDeadGoalStepSubmit,
 } from '../../goals/goal-round-actions.ts';
 import { NeoGoalAskLink } from '../../neo/goal-ask-link.ts';
+import { neoTodoPolicies } from '../../neo/packs/todo-policies.ts';
 import {
   neoAskStartPlace,
   neoGoalSinks,
@@ -72,7 +73,7 @@ export function registerSessionGoalOperations(
               caller
             ),
           todos: async (askId) => asks.listTodos(askId),
-          startPlace: neoAskStartPlace(asks, new NeoTodoSessionRepository(db)),
+          startPlace: neoAskStartPlace(asks, new NeoTodoSessionRepository(db), neoTodoPolicies(db)),
         }),
       }),
     { onDead: (job) => void settleDeadGoalStepSubmit(job, steps).catch(() => {}) }

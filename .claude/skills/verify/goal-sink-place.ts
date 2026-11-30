@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { GOAL_STEP_SUBMIT } from '../../../packages/daemon/src/lib/goals/goal-round-admit.ts';
 import { createNeoTodoSink, neoAskStartPlace } from '../../../packages/daemon/src/lib/neo/goal-sink.ts';
+import { neoTodoPolicies } from '../../../packages/daemon/src/lib/neo/packs/todo-policies.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -51,7 +52,7 @@ try {
   };
   const place = { machine: hostname(), name: 'widgets', folder: join(run, 'widgets'), remotes: ['https://github.com/example/widgets.git'] };
   const invoke = (name: string, input: unknown, caller: Parameters<typeof invokeOperation>[3]) => invokeOperation(app!.sessionManager.getOperationRegistry(), name, input, caller);
-  const earlier = await createNeoTodoSink({ askId: 'goal-ask', sessionId, target: { ...target, place } }, { invoke, todos: async (id) => asks.listTodos(id), startPlace: neoAskStartPlace(asks, sessions) }).submit(seed('s0', 'Installer plan'));
+  const earlier = await createNeoTodoSink({ askId: 'goal-ask', sessionId, target: { ...target, place } }, { invoke, todos: async (id) => asks.listTodos(id), startPlace: neoAskStartPlace(asks, sessions, neoTodoPolicies(db)) }).submit(seed('s0', 'Installer plan'));
   assert('ref' in earlier, JSON.stringify(earlier));
   evidence.earlier = { ref: earlier.ref, target: sessions.get(earlier.ref) };
 
