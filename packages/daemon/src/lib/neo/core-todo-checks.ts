@@ -31,7 +31,6 @@ const Check = z.discriminatedUnion('kind', [
   }),
 ]);
 type CoreCheck = z.infer<typeof Check>;
-// A wait-only condition: a running step can wait for another todo, which `after` cannot do once started.
 const TodoDone = z.object({
   pack: z.literal('core'),
   kind: z.literal('todo_done'),
@@ -179,6 +178,19 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
       'observed'
     )
     .endAsync('observed') as (todo: NeoTodo) => Promise<NeoTodoCheckResult>;
+  const reaches = (from: string, target: string) => {
+    const seen = new Set<string>();
+    const next = [from];
+    for (let id = next.pop(); id !== undefined; id = next.pop()) {
+      if (id === target) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const todo = store.getTodo(id);
+      const waited = TodoDone.safeParse(todo?.wait?.until);
+      next.push(...(todo?.dependsOn ?? []), ...(waited.success ? [waited.data.params.todoId] : []));
+    }
+    return false;
+  };
   return {
     id: 'core',
     describe: 'Shared completion checks',
@@ -194,10 +206,10 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
     },
     todos: {
       wait: {
-        accepts: (condition) => {
+        accepts: (condition, waiter) => {
           const parsed = TodoDone.safeParse(condition);
           const todo = parsed.success ? store.getTodo(parsed.data.params.todoId) : null;
-          return !!todo && todo.state !== 'removed';
+          return !!todo && todo.state !== 'removed' && !reaches(todo.id, waiter);
         },
         read: async (condition): Promise<NeoTodoWaitResult | null> => {
           const parsed = TodoDone.safeParse(condition);

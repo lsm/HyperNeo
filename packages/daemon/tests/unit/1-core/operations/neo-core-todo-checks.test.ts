@@ -212,9 +212,13 @@ test('todo_done waits until the named todo is done and fails once it is removed'
     { title: 'Design', doneWhen: 'Merged', instruction: null, named: null, check: null },
     1
   );
-  expect(wait.accepts(until('design'))).toBe(true);
-  expect(wait.accepts(until('missing'))).toBe(false);
-  expect(wait.accepts({ pack: 'core', kind: 'todo_done', params: {} })).toBe(false);
+  expect(wait.accepts(until('design'), 'todo')).toBe(true);
+  expect(wait.accepts(until('missing'), 'todo')).toBe(false);
+  expect(wait.accepts({ pack: 'core', kind: 'todo_done', params: {} }, 'todo')).toBe(false);
+  expect(wait.accepts(until('todo'), 'todo')).toBe(false);
+  db.prepare(`UPDATE neo_todos SET depends_on = '["todo"]' WHERE id = 'design'`).run();
+  expect(wait.accepts(until('design'), 'todo')).toBe(false);
+  db.prepare('UPDATE neo_todos SET depends_on = NULL WHERE id = ?').run('design');
   expect(await wait.read(until('design'))).toBeNull();
   db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = 'design'").run();
   expect(await wait.read(until('design'))).toEqual({
@@ -223,7 +227,7 @@ test('todo_done waits until the named todo is done and fails once it is removed'
     event: 'is done',
   });
   db.prepare("UPDATE neo_todos SET state = 'removed' WHERE id = 'design'").run();
-  expect(wait.accepts(until('design'))).toBe(false);
+  expect(wait.accepts(until('design'), 'todo')).toBe(false);
   expect(await wait.read(until('design'))).toEqual({
     url: 'todo design',
     merged: false,

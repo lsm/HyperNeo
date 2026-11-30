@@ -1012,7 +1012,7 @@ export function createNeoTodoOperations(
           (!condition.success ||
             !packs()
               .find((pack) => pack.id === condition.data.pack)
-              ?.todos?.wait?.accepts(condition.data))
+              ?.todos?.wait?.accepts(condition.data, input.todoId))
         )
           return fail('unsupported_until: use a supported wait condition with valid parameters.');
         const now = Date.now();
