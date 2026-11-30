@@ -56,7 +56,7 @@ export type NeoTodoWaitResult =
 export interface NeoTodoPack {
   wait?: {
     accepts(condition: NeoTodoCheck, todoId: string): boolean;
-    read(condition: NeoTodoCheck): Promise<NeoTodoWaitResult | null>;
+    read(condition: NeoTodoCheck, todoId: string): Promise<NeoTodoWaitResult | null>;
   };
   schema(db: Database): void;
   writerAdd?: true;

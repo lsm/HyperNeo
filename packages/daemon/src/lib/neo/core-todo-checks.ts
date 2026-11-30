@@ -7,6 +7,7 @@ import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-re
 import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-file-read-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { SESSION_REUSE_PREFERENCE } from './session-reuse.ts';
+import { neoTodoWaitsOn } from './todo-dependencies.ts';
 import type {
   NeoPack,
   NeoTodoCheckResult,
@@ -186,8 +187,8 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
       if (seen.has(id)) continue;
       seen.add(id);
       const todo = store.getTodo(id);
-      const waited = TodoDone.safeParse(todo?.wait?.until);
-      next.push(...(todo?.dependsOn ?? []), ...(waited.success ? [waited.data.params.todoId] : []));
+      const waited = neoTodoWaitsOn(todo);
+      next.push(...(todo?.dependsOn ?? []), ...(waited ? [waited] : []));
     }
     return false;
   };
@@ -211,14 +212,16 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
           const todo = parsed.success ? store.getTodo(parsed.data.params.todoId) : null;
           return !!todo && todo.state !== 'removed' && !reaches(todo.id, waiter);
         },
-        read: async (condition): Promise<NeoTodoWaitResult | null> => {
+        read: async (condition, waiter): Promise<NeoTodoWaitResult | null> => {
           const parsed = TodoDone.safeParse(condition);
           if (!parsed.success) return null;
           const id = parsed.data.params.todoId;
           const todo = store.getTodo(id);
           if (todo?.state === 'done') return { url: `todo ${id}`, merged: true, event: 'is done' };
-          return !todo || todo.state === 'removed'
-            ? { url: `todo ${id}`, merged: false, reason: 'was removed' }
+          if (!todo || todo.state === 'removed')
+            return { url: `todo ${id}`, merged: false, reason: 'was removed' };
+          return reaches(id, waiter)
+            ? { url: `todo ${id}`, merged: false, reason: 'waits for this todo in turn' }
             : null;
         },
       },

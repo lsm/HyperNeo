@@ -37,7 +37,7 @@ agent is refused (`hold_is_human`) unless it opens a decision card.
   valid PR URLs. `checks_passing` ends when every named PR is merged or its
   checks pass; a PR with no checks never passes. The core pack accepts
   `core.todo_done {todoId}` for an existing todo: it ends when that todo is
-  done and fails if it is removed. This is how a started step waits for
+  done and fails if it is removed or if it ends up waiting back on the waiter. Wait edges count in the `after` cycle check. This is how a started step waits for
   another step, since `after` cannot change once a todo started. Anything else,
   including an empty list, is refused (`unsupported_until`).
 - **`reviewAt`** is when the wait is looked at again. With `until` the default
