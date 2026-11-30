@@ -2,6 +2,7 @@ import { GoalRoundRepository } from '../../../storage/repositories/goal-round-re
 import { GoalStepRepository } from '../../../storage/repositories/goal-step-repository.ts';
 import { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
 import { McpAuditLogRepository } from '../../../storage/repositories/mcp-audit-log-repository.ts';
+import { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { SessionGoalRepository } from '../../../storage/repositories/session-goal-repository.ts';
 import {
@@ -11,7 +12,13 @@ import {
   settleDeadGoalStepSubmit,
 } from '../../goals/goal-round-actions.ts';
 import { NeoGoalAskLink } from '../../neo/goal-ask-link.ts';
-import { neoGoalSinks, runNeoGoalNeedsHuman, syncGoalCards } from '../../neo/goal-sink.ts';
+import { neoTodoPolicies } from '../../neo/packs/todo-policies.ts';
+import {
+  neoAskStartPlace,
+  neoGoalSinks,
+  runNeoGoalNeedsHuman,
+  syncGoalCards,
+} from '../../neo/goal-sink.ts';
 import { createGoalAnswerOperation } from '../../goals/goal-answer.ts';
 import { invokeOperation } from '../../operations/invoke.ts';
 import { createGoalRoundOperations } from '../../goals/goal-rounds.ts';
@@ -66,6 +73,7 @@ export function registerSessionGoalOperations(
               caller
             ),
           todos: async (askId) => asks.listTodos(askId),
+          startPlace: neoAskStartPlace(asks, new NeoTodoSessionRepository(db), neoTodoPolicies(db)),
         }),
       }),
     { onDead: (job) => void settleDeadGoalStepSubmit(job, steps).catch(() => {}) }
