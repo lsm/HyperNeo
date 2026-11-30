@@ -19,7 +19,7 @@ export const PointSchema = z
 
 const key = '__goal_metric_v1';
 export const metricKey = key;
-export const metricPrefix = 'goal-metric-v1:';
+const metricPrefix = 'goal-metric-v1:';
 export const metricFields = (metric: z.infer<typeof MetricSchema>) => ({
   [key]: JSON.stringify(metric),
 });
@@ -33,10 +33,6 @@ export const readMetric = (goal: SessionGoal) => {
     return null;
   }
 };
-export const metricEvidence = (point: z.infer<typeof PointSchema>) => ({
-  kind: 'metric' as const,
-  ref: metricPrefix + JSON.stringify(point),
-});
 export const reservedMetricEvidence = (ref: string) => ref.startsWith(metricPrefix);
 export const readPoint = (entry: GoalJournalEntry) => {
   const ref = entry.evidence.find(
@@ -50,5 +46,3 @@ export const readPoint = (entry: GoalJournalEntry) => {
     return null;
   }
 };
-export const reachedTarget = (metric: z.infer<typeof MetricSchema>, value: number) =>
-  metric.direction === 'increase' ? value >= metric.target : value <= metric.target;

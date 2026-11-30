@@ -1,9 +1,7 @@
-import { GoalJournal, goalMandateLink } from './SessionGoalJournal.tsx';
 import type {
   SessionScheduleListResult,
   SessionScheduleView,
 } from '@hyperneo/shared/types/session-schedule';
-import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { useEffect, useState } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager.ts';
@@ -35,114 +33,6 @@ function RunTime({ at }: { at: number | null }) {
         minute: '2-digit',
       })}
     </time>
-  );
-}
-export function GoalDefinition({
-  ownerSessionId,
-  goalId,
-  explicit,
-}: {
-  ownerSessionId: string;
-  goalId: string;
-  explicit?: boolean;
-}) {
-  const [goal, setGoal] = useState<SessionGoal | null>(null);
-  const [remote, setRemote] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let alive = true;
-    setGoal(null);
-    setError('');
-    setRemote(null);
-    void call<{ accepted: true; goal: SessionGoal } | { accepted: false; reason: string }>(
-      'goal.session.get',
-      { ownerSessionId, goalId }
-    )
-      .then(async (result) => {
-        if (!alive) return;
-        if (!result.accepted) throw new Error(result.reason);
-        setGoal(result.goal);
-        if (result.goal.mandateRef) {
-          const home = await call<{ ok: boolean; remoteUrl?: string | null; reason?: string }>(
-            'neo.home.read',
-            {
-              path: result.goal.mandateRef.split('#')[0],
-              includeRemote: true,
-            }
-          ).catch(() => null);
-          if (alive && home?.ok) setRemote(home.remoteUrl ?? null);
-        }
-      })
-      .catch((cause) => {
-        if (alive) setError(errorText(cause));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [ownerSessionId, goalId]);
-  const mandate = goal && remote ? goalMandateLink(remote, goal) : undefined;
-  return (
-    <div class="mt-2 space-y-3 break-words border-l-2 border-line pl-3">
-      {error && (
-        <p role="alert" class="text-danger">
-          {error}
-        </p>
-      )}
-      {!goal ? (
-        !error && t('schedules.loading')
-      ) : (
-        <>
-          <p class="whitespace-pre-wrap">{goal.description}</p>
-          {Object.entries(goal.metrics).map(([name, value]) => (
-            <p key={name}>
-              {name}: {String(value ?? '—')}
-            </p>
-          ))}
-          {goal.doneTest && (
-            <p class="mt-1">
-              <span class="font-medium">{t('schedules.doneTest')}: </span>
-              {goal.doneTest}
-            </p>
-          )}
-          {goal.mandateRef && (
-            <p>
-              {mandate ? (
-                <a
-                  href={mandate}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-accent hover:underline"
-                >
-                  {goal.mandateRef}
-                </a>
-              ) : (
-                goal.mandateRef
-              )}
-            </p>
-          )}
-          {!!goal.nextSteps.length && (
-            <section>
-              <h4 class="font-medium">{t('goalDetails.nextSteps')}</h4>
-              <ul>
-                {goal.nextSteps.map((step, index) => (
-                  <li key={index}>{step}</li>
-                ))}
-              </ul>
-            </section>
-          )}
-          <section>
-            <h4 class="font-medium">{t('goalDetails.works')}</h4>
-            <p class="whitespace-pre-wrap">{goal.worksNote ?? t('goalDetails.noNote')}</p>
-          </section>
-          <GoalJournal
-            key={`${ownerSessionId}:${goalId}`}
-            ownerSessionId={ownerSessionId}
-            goalId={goalId}
-            explicit={explicit}
-          />
-        </>
-      )}
-    </div>
   );
 }
 function everyText(ms: number) {
@@ -271,7 +161,6 @@ function ScheduleStrip({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [version, setVersion] = useState(0);
-  const [goal, setGoal] = useState<string | null>(null);
   const [history, setHistory] = useState<string | null>(null);
   useVisibleTick(30_000, true, () => setVersion((value) => value + 1));
   useEffect(() => {
@@ -352,18 +241,7 @@ function ScheduleStrip({
               <div class="flex items-start justify-between gap-2">
                 <NeoIcon name="clock" class="mt-0.5 !h-4 !w-4 text-fg-muted" />
                 <div class="min-w-0 flex-1 break-words font-medium text-fg">
-                  {row.sourceKind === 'goal' && row.sourceLabel ? (
-                    <button
-                      type="button"
-                      class="text-left hover:underline"
-                      aria-expanded={goal === row.id}
-                      onClick={() => setGoal(goal === row.id ? null : row.id)}
-                    >
-                      {row.sourceLabel}
-                    </button>
-                  ) : (
-                    (row.sourceLabel ?? t('schedules.unavailable'))
-                  )}
+                  {row.sourceLabel ?? t('schedules.unavailable')}
                   <p class="mt-1 text-xs font-normal text-fg-muted">
                     {isMessageKey(`schedules.kind.${row.sourceKind}`) && (
                       <>{factLabel('kind', row.sourceKind)} · </>
@@ -420,9 +298,6 @@ function ScheduleStrip({
               {history === row.id && (
                 <ScheduleRunHistory key={row.id} scheduleId={row.id} version={version} />
               )}
-              {goal === row.id && (
-                <GoalDefinition ownerSessionId={sessionId} goalId={row.sourceId} />
-              )}
             </li>
           ))}
         </ul>
@@ -454,18 +329,7 @@ function ScheduleStrip({
           <article key={row.id} data-schedule={row.id} class="border-t border-line py-2">
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0 break-words font-medium text-fg">
-                {row.sourceKind === 'goal' && row.sourceLabel ? (
-                  <button
-                    type="button"
-                    class="text-left text-accent hover:underline"
-                    aria-expanded={goal === row.id}
-                    onClick={() => setGoal(goal === row.id ? null : row.id)}
-                  >
-                    {row.sourceLabel}
-                  </button>
-                ) : (
-                  (row.sourceLabel ?? t('schedules.unavailable'))
-                )}
+                {row.sourceLabel ?? t('schedules.unavailable')}
               </div>
               {row.status !== 'done' && (
                 <Button
@@ -496,7 +360,6 @@ function ScheduleStrip({
                 </>
               )}
             </p>
-            {goal === row.id && <GoalDefinition ownerSessionId={sessionId} goalId={row.sourceId} />}
           </article>
         ))}
       </div>

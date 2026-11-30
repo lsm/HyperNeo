@@ -13,8 +13,7 @@ loopback ephemeral port and refusing GitHub stub never use real credentials.
 The helper closes the daemon and restores its clock in finally. On macOS the
 shared resource check runs first. No provider or model is needed.
 
-The schedule is a reminder created through `schedule.session.create`; goal
-schedules no longer back off (see [goal work wakes](goal-work-wakes.md)).
+The schedule is a reminder created through `schedule.session.create`.
 Ten unchanged wakes preserve skipped_unchanged status and back off from twenty
 minutes to eight hours. They add zero publications, SDK inputs or mailbox jobs.
 New human input in the target immediately resets the cadence and the next wake

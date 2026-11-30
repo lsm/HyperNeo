@@ -295,14 +295,14 @@ describe('NeoGoals list', () => {
     expect(row.textContent).toContain('Deciding the next step');
     expect(row.textContent).toContain('Starting round 1');
   });
-  it('a goal without a planner says it still runs on its old schedule, not that a round starts', async () => {
+  it('a goal without a planner says it is not running, not that a round starts', async () => {
     goals = [{ ...base, id: 'legacy', title: 'Legacy goal', planner: null }];
     states = { legacy: { place: null, questions: [], rounds: [], steps: [] } };
     render(<NeoGoals sessionId="root" />);
     const row = (await screen.findByRole('button', { name: 'Open goal Legacy goal' })).closest(
       'article'
     )!;
-    expect(row.textContent).toContain('Runs on its old schedule until it moves to rounds');
+    expect(row.textContent).toContain('Not running: it has no planner');
     expect(row.textContent).not.toContain('Starting round 1');
     expect(row.textContent).not.toContain('Deciding the next step');
   });

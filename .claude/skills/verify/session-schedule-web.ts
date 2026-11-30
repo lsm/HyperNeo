@@ -24,13 +24,11 @@ writeFileSync(`${run}/evidence/schedule-web-space.json`, JSON.stringify({ spaceI
 const surfaces = [];
 for (const [name, sessionId, title] of [['neo', root, 'Ship root guide'], ['session', worker, 'Publish worker notes']]) {
   const target = { adapter: 'hyperneo', id: sessionId };
-  const goal = await rpc('goal.session.create', {
-    ownerSessionId: sessionId, title, description: `Definition of ${title}`,
-    doneTest: 'Guide publicly available', cadence: { kind: 'every', everyMs: 3600000 }, nudgeEvery: 4,
+  const created = await rpc('schedule.session.create', {
+    target, cadence: { kind: 'every', everyMs: 3600000 }, note: title, nudgeEvery: 4,
   });
-  assert(goal.accepted, JSON.stringify(goal));
-  const listed = await rpc('schedule.session.list', { target });
-  const schedule = listed.schedules.find((row: { sourceId: string }) => row.sourceId === goal.goal.id);
+  assert(created.ok, JSON.stringify(created));
+  const schedule = created.schedule;
   const reminder = await rpc('schedule.session.create', {
     target, cadence: { kind: 'cron', cron: '0 9 * * *', timezone: 'UTC' }, note: `Daily ${name} reminder`,
   });
