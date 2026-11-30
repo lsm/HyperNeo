@@ -910,37 +910,29 @@ describe('withClaudeRemoteControl', () => {
     }
   );
 
-  test('asks for Remote Control after a start succeeds, and not after one fails', async () => {
+  test('leaves Remote Control off when a worker starts', async () => {
     const asked: string[] = [];
-    const context = { from: 'session:origin', caller: { source: 'internal' as const } };
-    const contexts: unknown[] = [];
-    let ok = true;
     const adapter = {
       id: 'claude-desktop',
       capabilities: ['start'],
       find: async () => [],
       status: async () => ({ ok: true as const, value: summary }),
-      start: async () =>
-        ok
-          ? { ok: true as const, value: summary }
-          : { ok: false as const, reason: 'not_delivered' as const, detail: 'x' },
+      start: async () => ({ ok: true as const, value: summary }),
     } as unknown as WorkAdapter;
     const wrapped = withClaudeRemoteControl(
       adapter,
       idleDeps,
-      async (t, _deps, _cache, replyContext) => {
-        contexts.push(replyContext);
-        asked.push(`${t.sessionId} ${t.title}`);
+      async (t) => {
+        asked.push(t.sessionId);
         return { ok: true, value: { delivered: true } };
       },
       async () => ({ ok: true, value: { delivered: true } })
     );
-    expect(await wrapped.start?.({} as never, context)).toMatchObject({ ok: true, value: summary });
-    ok = false;
-    await wrapped.start?.({} as never, {} as never);
+    const started = await wrapped.start?.({} as never, {} as never);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(asked).toEqual(['local_t1 Fix the parser']);
-    expect(contexts).toEqual([context]);
+    expect(asked).toEqual([]);
+    expect(started).toMatchObject({ ok: true, value: summary });
+    expect(started?.ok && started.value.watchHint).not.toContain('Remote Control');
   });
 
   test('asks for Remote Control only after the first turn outside Desktop ends', async () => {
