@@ -38,6 +38,10 @@ function record(id: string, fields: Record<string, unknown> = {}) {
 }
 
 const target = { sessionId: 'local_t1', title: 'Fix the parser' };
+const idleDeps = {
+  liveSessions: async () => [],
+  sleep: async () => {},
+} as unknown as ClaudeDesktopAdapterDeps;
 
 describe('findRcToggle', () => {
   test('prefers a live neo-helper, then the newest, and skips archived or other sessions', () => {
@@ -727,6 +731,81 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(args).not.toContain('--append-system-prompt');
   });
 
+  describe('a target Desktop does not run', () => {
+    const context = { from: 'session:neo', caller: { source: 'internal' as const } };
+    const helpers = () => {
+      write(record('t1', { title: target.title, cwd: '/Users/test' }));
+      write(record('rc', { title: 'neo-helper', cwd: '/Users/test' }));
+      write(record('wake', { title: 'desktop-wake', cwd: '/Users/test' }));
+      live = [
+        { sessionId: 'cli-rc', status: 'idle', name: 'neo-helper', pid: 1, owner: 'desktop' },
+        { sessionId: 'cli-wake', status: 'idle', name: 'desktop-wake', pid: 2, owner: 'desktop' },
+      ];
+    };
+    const inbox = (sent: Array<[string, string]>) => async (sessionId: string, message: string) => {
+      sent.push([sessionId, message]);
+      const inputId = `input-${sent.length}`;
+      const project = join(dir, 'projects/-Users-test');
+      mkdirSync(project, { recursive: true });
+      appendFileSync(
+        join(project, `${sessionId}.jsonl`),
+        `${JSON.stringify({ type: 'user', uuid: inputId })}\n`
+      );
+      if (sessionId === 'cli-wake')
+        live.push({ sessionId: 'cli-t1', status: 'busy', name: 't1', pid: 9, owner: 'desktop' });
+      return {
+        ok: true as const,
+        value: { delivered: false, receipt: { executionId: sessionId, inputId } },
+      };
+    };
+
+    test('is started by desktop-wake before neo-helper is asked', async () => {
+      helpers();
+      const sent: Array<[string, string]> = [];
+      const outcome = await runClaudeRemoteControlRequest(
+        target,
+        { ...deps(), sendInbox: inbox(sent) },
+        new Map(),
+        context
+      );
+      expect(outcome).toMatchObject({ ok: true });
+      expect(sent.map(([id]) => id)).toEqual(['cli-wake', 'cli-rc']);
+      expect(sent[0][1]).toContain('"session_id":"local_t1"');
+      expect(sent[1][1]).toContain('Please turn on Remote Control for the Claude Code session');
+    });
+
+    test('is refused while it runs a turn outside Desktop, and no helper is messaged', async () => {
+      helpers();
+      live.push({ sessionId: 'cli-t1', status: 'busy', name: 't1', pid: 3, owner: 'cli' });
+      const sent: Array<[string, string]> = [];
+      const outcome = await runClaudeRemoteControlRequest(
+        target,
+        { ...deps(), sendInbox: inbox(sent) },
+        new Map(),
+        context
+      );
+      expect(outcome).toMatchObject({
+        ok: false,
+        reason: 'not_delivered',
+        detail: expect.stringContaining('outside Claude Desktop'),
+      });
+      expect(sent).toEqual([]);
+    });
+
+    test('once Desktop runs it, only neo-helper is asked', async () => {
+      helpers();
+      live.push({ sessionId: 'cli-t1', status: 'idle', name: 't1', pid: 3, owner: 'desktop' });
+      const sent: Array<[string, string]> = [];
+      await runClaudeRemoteControlRequest(
+        target,
+        { ...deps(), sendInbox: inbox(sent) },
+        new Map(),
+        context
+      );
+      expect(sent.map(([id]) => id)).toEqual(['cli-rc']);
+    });
+  });
+
   test('leaves a session that already has its Remote Control set alone', async () => {
     write(record('t1', { title: target.title, bridgeSessionIds: ['session_01Abc'] }));
     const outcome = await runClaudeRemoteControlRequest(target, deps(), new Map());
@@ -769,7 +848,7 @@ describe('withClaudeRemoteControl', () => {
       } as unknown as WorkAdapter;
       const wrapped = withClaudeRemoteControl(
         adapter,
-        {} as ClaudeDesktopAdapterDeps,
+        idleDeps,
         async () => ({ ok: true, value: { delivered: false } }),
         async () => ({
           ok: true,
@@ -810,7 +889,7 @@ describe('withClaudeRemoteControl', () => {
     } as unknown as WorkAdapter;
     const wrapped = withClaudeRemoteControl(
       adapter,
-      {} as ClaudeDesktopAdapterDeps,
+      idleDeps,
       async (t, _deps, _cache, replyContext) => {
         contexts.push(replyContext);
         asked.push(`${t.sessionId} ${t.title}`);
@@ -826,6 +905,33 @@ describe('withClaudeRemoteControl', () => {
     expect(contexts).toEqual([context]);
   });
 
+  test('asks for Remote Control only after the first turn outside Desktop ends', async () => {
+    const asked: number[] = [];
+    let reads = 0;
+    const adapter = {
+      id: 'claude-desktop',
+      capabilities: ['start'],
+      find: async () => [],
+      start: async () => ({ ok: true as const, value: summary }),
+    } as unknown as WorkAdapter;
+    const wrapped = withClaudeRemoteControl(
+      adapter,
+      {
+        liveSessions: async () =>
+          ++reads < 3 ? [{ sessionId: 't1', status: 'busy', pid: 7, owner: 'cli' }] : [],
+        sleep: async () => {},
+      } as unknown as ClaudeDesktopAdapterDeps,
+      async () => {
+        asked.push(reads);
+        return { ok: true, value: { delivered: true } };
+      },
+      async () => ({ ok: true, value: { delivered: true } })
+    );
+    await wrapped.start?.({} as never, {} as never);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(asked).toEqual([3]);
+  });
+
   test('logs a request that fails or throws instead of dropping it', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
     const adapter = {
@@ -838,7 +944,7 @@ describe('withClaudeRemoteControl', () => {
     let call = 0;
     const wrapped = withClaudeRemoteControl(
       adapter,
-      {} as ClaudeDesktopAdapterDeps,
+      idleDeps,
       async () => {
         call += 1;
         if (call === 2) throw new Error('desktop gone');
@@ -882,7 +988,7 @@ describe('B1 native task delivery', () => {
     } as unknown as WorkAdapter;
     const wrapped = withClaudeRemoteControl(
       adapter,
-      {} as ClaudeDesktopAdapterDeps,
+      idleDeps,
       async () => {
         order.push('rc-requested');
         return { ok: true, value: { delivered: true } };
@@ -930,7 +1036,7 @@ describe('B1 native task delivery', () => {
     } as unknown as WorkAdapter;
     const wrapped = withClaudeRemoteControl(
       adapter,
-      {} as ClaudeDesktopAdapterDeps,
+      idleDeps,
       async () => {
         rcRequests++;
         return { ok: true, value: { delivered: true } };

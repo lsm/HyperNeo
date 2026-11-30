@@ -4,6 +4,8 @@ import {
   CLAUDE_DESKTOP_HELPER_BRIEF,
   CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
   CLAUDE_DESKTOP_WAKE_BRIEF,
+  CLAUDE_DESKTOP_WAKE_REQUEST,
+  CLAUDE_RC_ACTIVATE,
   CLAUDE_RC_TOGGLE_REQUEST,
   fillPrompt,
 } from '@hyperneo/prompts';
@@ -31,6 +33,7 @@ import { reject } from './work-operations.ts';
 export const RC_TOGGLE_TITLE = 'neo-helper';
 const HELPER_ARCHIVE_RESEND_MS = 10 * 60_000;
 const HELPER_OPEN_RETRY_MS = 10 * 60_000;
+const TURN_END_POLL_MS = 30_000;
 
 export interface RemoteControlTarget {
   sessionId: string;
@@ -264,6 +267,49 @@ export function sendRcToggleRequest(
   return sendClaudeMessage(rcToggle.record, rcToggle.liveSessions, message, deps, context);
 }
 
+export async function runInDesktop(
+  target: RemoteControlTarget,
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[],
+  deps: ClaudeDesktopAdapterDeps,
+  context?: WorkCallContext
+): Promise<Gate<readonly ClaudeLiveSession[]>> {
+  const cliSessionId = records.find(
+    (record) => record.sessionId === target.sessionId
+  )?.cliSessionId;
+  const live = liveSessions.find((session) => session.sessionId === cliSessionId);
+  if (!cliSessionId || live?.owner === 'desktop') return { value: liveSessions };
+  if (live?.pid)
+    return {
+      reason: reject(
+        'not_delivered',
+        `${target.title} is running a turn outside Claude Desktop, and Desktop turns Remote Control on only for sessions it runs. Ask again once this turn ends.`
+      ),
+    };
+  const wake = await openRcToggle(records, liveSessions, deps, 'desktop-wake');
+  if ('reason' in wake) return wake;
+  const request = JSON.stringify({ session_id: target.sessionId, message: CLAUDE_RC_ACTIVATE });
+  const sent = await sendClaudeMessage(
+    wake.value.record,
+    wake.value.liveSessions,
+    fillPrompt(CLAUDE_DESKTOP_WAKE_REQUEST, { request }),
+    deps,
+    context
+  );
+  if (!sent.ok) return { reason: sent };
+  const running = await waitUntilLive(cliSessionId, deps);
+  return running?.some(
+    (session) => session.sessionId === cliSessionId && session.owner === 'desktop'
+  )
+    ? { value: running }
+    : {
+        reason: reject(
+          'not_delivered',
+          `desktop-wake was asked to start ${target.title} in Claude Desktop, but Desktop does not run it yet.`
+        ),
+      };
+}
+
 export const runClaudeRemoteControlRequest = (
   superpipe({})('claude-remote-control-request') as PipelineAPI
 )
@@ -272,7 +318,9 @@ export const runClaudeRemoteControlRequest = (
   .pipe(requireDisconnectedTarget, ['target', 'records'], 'result:outcome')
   .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
-  .pipe(openRcToggle, ['records', 'liveSessions', 'deps'], 'result:outcome')
+  .pipe(runInDesktop, ['target', 'records', 'liveSessions', 'deps', 'context'], 'result:outcome')
+  .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'running')
+  .pipe(openRcToggle, ['records', 'running', 'deps'], 'result:outcome')
   .pipe(sendRcToggleRequest, ['outcome', 'target', 'deps', 'context'], 'outcome')
   .endAsync('outcome') as (
   target: RemoteControlTarget,
@@ -400,6 +448,22 @@ export const runClaudeHelperUnarchive = (
   deps: ClaudeDesktopAdapterDeps
 ) => Promise<Result<{ unarchived: true }>>;
 
+async function untilTurnEnds(sessionId: string, deps: ClaudeDesktopAdapterDeps): Promise<void> {
+  const cliSessionId = sessionId.replace(/^local_/, '');
+  const read = deps.liveSessionsListed ?? deps.liveSessions;
+  while (
+    await read().then(
+      (live) =>
+        live.some(
+          (session) =>
+            session.sessionId === cliSessionId && session.pid && session.owner !== 'desktop'
+        ),
+      () => true
+    )
+  )
+    await deps.sleep(TURN_END_POLL_MS);
+}
+
 export function withClaudeRemoteControl(
   adapter: WorkAdapter,
   deps: ClaudeDesktopAdapterDeps,
@@ -447,21 +511,23 @@ export function withClaudeRemoteControl(
         }
         started.value.receipt = delivery.value.receipt;
         started.value.watchHint =
-          `${started.value.watchHint ?? ''} Remote Control is requested separately through neo-helper; native approval may be required. A request is not a confirmed connection.`.trim();
-        queue = queue
-          .then(() => request(target, deps, new Map(), context))
-          .then(
-            (outcome) => {
-              if (!outcome.ok)
+          `${started.value.watchHint ?? ''} Remote Control is requested through neo-helper once this first turn ends; native approval may be required. A request is not a confirmed connection.`.trim();
+        void untilTurnEnds(target.sessionId, deps).then(() => {
+          queue = queue
+            .then(() => request(target, deps, new Map(), context))
+            .then(
+              (outcome) => {
+                if (!outcome.ok)
+                  log.warn(
+                    `Remote Control for ${target.sessionId} was not set: ${outcome.reason}: ${outcome.detail}`
+                  );
+              },
+              (error: unknown) =>
                 log.warn(
-                  `Remote Control for ${target.sessionId} was not set: ${outcome.reason}: ${outcome.detail}`
-                );
-            },
-            (error: unknown) =>
-              log.warn(
-                `Remote Control for ${target.sessionId} threw: ${error instanceof Error ? error.message : String(error)}`
-              )
-          );
+                  `Remote Control for ${target.sessionId} threw: ${error instanceof Error ? error.message : String(error)}`
+                )
+            );
+        });
       }
       return started;
     },
