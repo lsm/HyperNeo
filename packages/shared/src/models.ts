@@ -15,6 +15,7 @@ export interface ModelInfo {
   description: string;
   releaseDate: string;
   available: boolean;
+  desktopControlEligible?: boolean;
   thinkingModes?: 'off' | 'on' | 'granular';
   codexReasoning?: { levels: string[]; defaultLevel: string };
   effortLevels?: Array<'low' | 'medium' | 'high' | 'xhigh' | 'max'>;

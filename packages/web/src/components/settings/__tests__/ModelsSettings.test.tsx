@@ -962,7 +962,10 @@ describe('ModelsSettings — desktop control models', () => {
   it('sits right after the default fallback chain and says empty keeps current behavior', async () => {
     const card = await open();
 
-    const headings = screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent);
+    const advanced = screen.getByText('Advanced').closest('details') as HTMLElement;
+    const headings = within(advanced)
+      .getAllByRole('heading', { level: 4 })
+      .map((h) => h.textContent);
     expect(headings).toEqual([
       'Default Fallback Chain',
       'Desktop Control Models',
@@ -1004,12 +1007,10 @@ describe('ModelsSettings — desktop control models', () => {
   });
 
   it('says no compatible models when none can be added', async () => {
-    const card = await open([sonnet, opus]);
+    const card = await open([sonnet, opus, { model: 'bonsai', provider: 'custom-ai0' }]);
 
     fireEvent.click(within(card).getByRole('button', { name: /Add Desktop Control Model/ }));
-    fireEvent.input(within(picker()).getByLabelText('Search models'), {
-      target: { value: 'eyes' },
-    });
+    expect(within(picker()).queryByText('Eyes Off')).toBeNull();
     expect(within(picker()).getByText('No compatible models available')).toBeTruthy();
   });
 

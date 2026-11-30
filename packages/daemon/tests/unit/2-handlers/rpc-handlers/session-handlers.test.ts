@@ -312,6 +312,7 @@ describe('Session RPC Handlers — models.list', () => {
       getProviderRegistry().register({
         id,
         displayName: id,
+        capabilities: { vision: false, functionCalling: true },
         isAvailable: () => true,
         getModels: discover,
         listRemoteModels: discover,
@@ -365,6 +366,7 @@ describe('Session RPC Handlers — models.list', () => {
       getProviderRegistry().register({
         id,
         displayName: id,
+        capabilities: { vision: false, functionCalling: true },
         isAvailable: () => true,
         getModels: discover,
         listRemoteModels: discover,
@@ -433,6 +435,7 @@ describe('Session RPC Handlers — models.list', () => {
     const provider = (id: string, getModels: () => Promise<ModelInfo[]>) =>
       ({
         id,
+        capabilities: { vision: false, functionCalling: true },
         displayName: id,
         isAvailable: () => true,
         getModels,
@@ -473,6 +476,7 @@ describe('Session RPC Handlers — models.list', () => {
     let getModelCalls = 0;
     getProviderRegistry().register({
       id: 'curated-empty-provider',
+      capabilities: { vision: false, functionCalling: true },
       displayName: 'Curated Empty',
       isAvailable: () => true,
       getModels: async () => {
@@ -669,6 +673,7 @@ describe('Session RPC Handlers — models.list', () => {
     ]);
     getProviderRegistry().register({
       id: 'test-refresh',
+      capabilities: { vision: false, functionCalling: true },
       displayName: 'Test Refresh',
       isAvailable: () => true,
       getModels,

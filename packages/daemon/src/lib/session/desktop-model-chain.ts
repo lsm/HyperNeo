@@ -55,7 +55,7 @@ export function liveDesktopModelSources(
   };
 }
 
-function seesScreenshots(
+export function seesScreenshots(
   entry: FallbackModelEntry,
   endpoints: readonly CustomEndpointConfig[],
   provider: DesktopProviderFacts | null
