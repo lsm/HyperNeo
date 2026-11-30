@@ -50,7 +50,7 @@ export type NeoTodoPolicyScope = {
 };
 
 export type NeoTodoWaitResult =
-  | { url: string; merged: true }
+  | { url: string; merged: true; event?: string }
   | { url: string; merged: false; reason: string };
 
 export interface NeoTodoPack {

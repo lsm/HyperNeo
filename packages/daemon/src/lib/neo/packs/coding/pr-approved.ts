@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { codingNoChecksNeedsHuman } from './daemon-merge-gates.ts';
 import { readCodingRequiredChecks } from './daemon-merge-facts.ts';
 import { spawnProcess } from '../../../runtime-spawn/index.ts';
@@ -8,8 +9,10 @@ import type { CodingMergePolicy } from './pr-ledger.ts';
 import { runCodingGh, type LedgerQuotaRun } from './ledger-quota.ts';
 import { codingMergeGithubSchemas as schema } from './merge-operation.ts';
 import { codingReviewOnHead } from './review.ts';
+import { codingCrossModelReviewed, type CodingStageFact } from './stage-facts.ts';
 
 type ReadPolicy = (repo: string) => CodingMergePolicy;
+type ReadStageFacts = (url: string) => readonly CodingStageFact[];
 type Subject = {
   url: string;
   repo: string;
@@ -17,7 +20,13 @@ type Subject = {
   reviews: string;
   policy: CodingMergePolicy;
 };
-type Head = { headRefOid: string; state: string };
+type Head = { headRefOid: string; state: string; body: string };
+const HeadWithBody = schema.Head.extend({
+  body: z
+    .string()
+    .nullish()
+    .transform((body) => body ?? ''),
+});
 type Gate<T> = { value: T } | { reason: NeoTodoCheckResult };
 const pending = (): { reason: NeoTodoCheckResult } => ({ reason: { done: false, evidence: null } });
 export const codingApprovalUrl = (url: unknown) => {
@@ -51,10 +60,10 @@ const plan = (url: string, readPolicy: ReadPolicy): Gate<Subject> => {
 };
 const readHead = async (subject: Subject, run: LedgerQuotaRun): Promise<Gate<Head>> => {
   const result = await run(
-    ['gh', 'pr', 'view', subject.url, '--json', 'headRefOid,state'],
+    ['gh', 'pr', 'view', subject.url, '--json', 'headRefOid,state,body'],
     'graphql'
   );
-  const head = schema.Head.safeParse(result.ok ? result.data : null);
+  const head = HeadWithBody.safeParse(result.ok ? result.data : null);
   return head.success ? { value: head.data } : pending();
 };
 const readDecision = async (
@@ -89,6 +98,16 @@ const readDecision = async (
   });
   return latest?.state === 'APPROVED' ? { value: head } : pending();
 };
+// The saved policy's cross-model review is part of approval, as it is for the daemon's merge.
+const readCrossReview = (
+  head: Head,
+  subject: Subject,
+  readStageFacts: ReadStageFacts
+): Gate<Head> =>
+  !subject.policy.crossModelReview ||
+  codingCrossModelReviewed(head.body, head.headRefOid, readStageFacts(subject.url))
+    ? { value: head }
+    : pending();
 const confirm = async (
   head: Head,
   subject: Subject,
@@ -101,16 +120,18 @@ const confirm = async (
     current.value.headRefOid === head.headRefOid &&
     policy.mergePolicy === subject.policy.mergePolicy &&
     policy.reviewBot === subject.policy.reviewBot &&
-    policy.allowNoChecksMerge === subject.policy.allowNoChecksMerge
+    policy.allowNoChecksMerge === subject.policy.allowNoChecksMerge &&
+    policy.crossModelReview === subject.policy.crossModelReview
     ? { value: head }
     : pending();
 };
 const check = (superpipe({})('coding.check-pr-approved') as PipelineAPI)
-  .input(['url', 'readPolicy', 'run', 'checksRead'])
+  .input(['url', 'readPolicy', 'run', 'checksRead', 'readStageFacts'])
   .pipe(plan, ['url', 'readPolicy'], 'result:result')
   .pipe((subject: Subject) => subject, 'result', 'subject')
   .pipe(readHead, ['subject', 'run'], 'result:result')
   .pipe(readDecision, ['result', 'subject', 'run', 'checksRead'], 'result:result')
+  .pipe(readCrossReview, ['result', 'subject', 'readStageFacts'], 'result:result')
   .pipe(confirm, ['result', 'subject', 'readPolicy', 'run'], 'result:result')
   .pipe(
     (head: Head, subject: Subject): NeoTodoCheckResult => ({
@@ -124,10 +145,16 @@ const check = (superpipe({})('coding.check-pr-approved') as PipelineAPI)
   url: string,
   readPolicy: ReadPolicy,
   run: LedgerQuotaRun,
-  checksRead: (url: string) => ReturnType<LedgerQuotaRun>
+  checksRead: (url: string) => ReturnType<LedgerQuotaRun>,
+  readStageFacts: ReadStageFacts
 ) => Promise<NeoTodoCheckResult>;
 
-export const checkCodingPrApproved = (url: string, readPolicy: ReadPolicy, run?: LedgerQuotaRun) =>
+export const checkCodingPrApproved = (
+  url: string,
+  readPolicy: ReadPolicy,
+  run?: LedgerQuotaRun,
+  readStageFacts: ReadStageFacts = () => []
+) =>
   check(
     url,
     readPolicy,
@@ -135,5 +162,6 @@ export const checkCodingPrApproved = (url: string, readPolicy: ReadPolicy, run?:
     run
       ? (url) =>
           run(['gh', 'pr', 'checks', url, '--required', '--json', 'bucket,name,link'], 'graphql')
-      : (url) => readCodingRequiredChecks(url, spawnProcess)
+      : (url) => readCodingRequiredChecks(url, spawnProcess),
+    readStageFacts
   ).catch(() => ({ done: false, evidence: null }));

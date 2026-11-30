@@ -33,7 +33,9 @@ agent is refused (`hold_is_human`) unless it opens a decision card.
 
 - **`until`** is the end condition. The pack decides which conditions it
   accepts (`NeoTodoPack.wait.accepts`); the coding pack accepts
-  `coding.pr_merged` with a non-empty list of valid PR URLs. Anything else,
+  `coding.pr_merged` or `coding.checks_passing` with a non-empty list of
+  valid PR URLs. `checks_passing` ends when every named PR is merged or its
+  checks pass; a PR with no checks never passes. Anything else,
   including an empty list, is refused (`unsupported_until`).
 - **`reviewAt`** is when the wait is looked at again. With `until` the default
   is 7 days after the wait starts. A time in the past or more than 30 days

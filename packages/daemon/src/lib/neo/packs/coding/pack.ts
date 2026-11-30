@@ -118,7 +118,13 @@ export function createCodingPack(deps: {
     deps.readPrs,
     (url) => deps.prLedger.stateOf(url),
     deps.readRefStates ?? createCodingRefReader(() => deps.prLedger.refFacts),
-    (url) => checkCodingPrApproved(url, (repo) => deps.prLedger.policy(repo)),
+    (url) =>
+      checkCodingPrApproved(
+        url,
+        (repo) => deps.prLedger.policy(repo),
+        undefined,
+        (pr) => deps.prLedger.readStageFacts(pr)
+      ),
     (repo, sha) => checkCodingDeployed(repo, sha, deps.prLedger.ancestryFacts)
   );
   const trackerOwners = () => new NeoAskTodoRepository(deps.database());
