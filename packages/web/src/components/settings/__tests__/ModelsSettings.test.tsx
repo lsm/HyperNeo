@@ -3,7 +3,7 @@ import { MessageHub } from '@hyperneo/shared/message-hub/message-hub';
 import { createResponseMessage, MessageType } from '@hyperneo/shared/message-hub/protocol';
 import type { HubMessage, IMessageTransport } from '@hyperneo/shared/message-hub/types';
 import { signal } from '@preact/signals';
-import { render, cleanup, screen, waitFor, fireEvent, act } from '@testing-library/preact';
+import { render, cleanup, screen, waitFor, fireEvent, act, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockConnectionState = signal<'connected' | 'disconnected'>('connected');
@@ -884,5 +884,180 @@ describe('ModelsSettings — override fallback thinking', () => {
     expect([...row(1).options].map((option) => option.value)).toEqual(['', 'off', 'think32k']);
     expect(screen.getByText(/not supported by this model/)).toBeTruthy();
     expect(updateGlobalSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('ModelsSettings — desktop control models', () => {
+  const settingsRef = globalSettings as { value: unknown };
+  const models = [
+    {
+      id: 'claude-sonnet-5',
+      display_name: 'Sonnet',
+      description: '',
+      provider: 'anthropic',
+      thinkingModes: 'granular',
+      desktopControlEligible: true,
+    },
+    {
+      id: 'claude-opus-5',
+      display_name: 'Opus',
+      description: '',
+      provider: 'anthropic',
+      thinkingModes: 'granular',
+      desktopControlEligible: true,
+    },
+    {
+      id: 'bonsai',
+      display_name: 'Bonsai',
+      description: '',
+      provider: 'custom-ai0',
+      desktopControlEligible: true,
+      available: false,
+    },
+    { id: 'eyes-off', display_name: 'Eyes Off', description: '', provider: 'custom-ai0' },
+  ];
+  const sonnet = { model: 'claude-sonnet-5', provider: 'anthropic', thinkingLevel: 'think8k' };
+  const opus = { model: 'claude-opus-5', provider: 'anthropic' };
+
+  async function open(desktopControlModels?: unknown[]) {
+    settingsRef.value = {
+      model: 'claude-sonnet-5',
+      modelProvider: 'anthropic',
+      fallbackModels: [],
+      ...(desktopControlModels ? { desktopControlModels } : {}),
+    };
+    mockGetHubIfConnected.mockReturnValue({ request: mockRequest });
+    mockRequest.mockResolvedValue({ models });
+    render(<ModelsSettings />);
+    fireEvent.click(screen.getByText('Advanced'));
+    const card = await screen.findByRole('group', { name: 'Desktop Control Models' });
+    await waitFor(() => expect(within(card).queryByText('Loading models...')).toBeNull());
+    return card;
+  }
+
+  const picker = () =>
+    screen.getByText('Add Desktop Control Model', { selector: 'h3' }).parentElement
+      ?.parentElement as HTMLElement;
+
+  beforeEach(() => {
+    cleanup();
+    mockConnectionState.value = 'connected';
+    mockRequest.mockReset();
+    mockListProviderAuthStatus.mockReset().mockResolvedValue({
+      providers: [
+        { id: 'anthropic', isAuthenticated: true },
+        { id: 'custom-ai0', isAuthenticated: true },
+      ],
+    });
+    vi.mocked(updateGlobalSettings)
+      .mockReset()
+      .mockResolvedValue(undefined as never);
+  });
+
+  afterEach(() => {
+    cleanup();
+    settingsRef.value = null;
+  });
+
+  it('sits right after the default fallback chain and says empty keeps current behavior', async () => {
+    const card = await open();
+
+    const advanced = screen.getByText('Advanced').closest('details') as HTMLElement;
+    const headings = within(advanced)
+      .getAllByRole('heading', { level: 4 })
+      .map((h) => h.textContent);
+    expect(headings).toEqual([
+      'Default Fallback Chain',
+      'Desktop Control Models',
+      'Model-Specific Overrides',
+    ]);
+    expect(card.textContent).toContain('No desktop control models configured.');
+    expect(card.textContent).toContain('Current default-model and fallback behavior is preserved.');
+    expect(updateGlobalSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows saved rows in order with their thinking level', async () => {
+    const card = await open([sonnet, opus]);
+
+    expect(
+      within(card)
+        .getAllByText(/^(Sonnet|Opus)$/)
+        .map((n) => n.textContent)
+    ).toEqual(['Sonnet', 'Opus']);
+    expect(
+      (within(card).getByLabelText('Desktop model 1 thinking') as HTMLSelectElement).value
+    ).toBe('think8k');
+  });
+
+  it('offers only eligible models not already listed, keeping unavailable ones disabled', async () => {
+    const card = await open([sonnet]);
+
+    fireEvent.click(within(card).getByRole('button', { name: /Add Desktop Control Model/ }));
+    expect(within(picker()).queryByText('Sonnet')).toBeNull();
+    expect(within(picker()).queryByText('Eyes Off')).toBeNull();
+    expect(within(picker()).getByText('Bonsai').closest('button')?.disabled).toBe(true);
+    fireEvent.click(within(picker()).getByText('Opus'));
+
+    await waitFor(() =>
+      expect(updateGlobalSettings).toHaveBeenCalledWith({ desktopControlModels: [sonnet, opus] })
+    );
+    await waitFor(() =>
+      expect(screen.queryByText('Add Desktop Control Model', { selector: 'h3' })).toBeNull()
+    );
+  });
+
+  it('says no compatible models when none can be added', async () => {
+    const card = await open([sonnet, opus, { model: 'bonsai', provider: 'custom-ai0' }]);
+
+    fireEvent.click(within(card).getByRole('button', { name: /Add Desktop Control Model/ }));
+    expect(within(picker()).queryByText('Eyes Off')).toBeNull();
+    expect(within(picker()).getByText('No compatible models available')).toBeTruthy();
+  });
+
+  it('reorders, changes thinking and removes the last row as an empty list', async () => {
+    const card = await open([sonnet, opus]);
+
+    fireEvent.click(within(card).getAllByTitle('Move down')[0] as HTMLElement);
+    await waitFor(() =>
+      expect(updateGlobalSettings).toHaveBeenLastCalledWith({
+        desktopControlModels: [opus, sonnet],
+      })
+    );
+
+    fireEvent.change(within(card).getByLabelText('Desktop model 1 thinking'), {
+      target: { value: 'think16k' },
+    });
+    await waitFor(() =>
+      expect(updateGlobalSettings).toHaveBeenLastCalledWith({
+        desktopControlModels: [{ ...opus, thinkingLevel: 'think16k' }, sonnet],
+      })
+    );
+
+    fireEvent.click(within(card).getAllByTitle('Remove')[1] as HTMLElement);
+    await waitFor(() =>
+      expect(updateGlobalSettings).toHaveBeenLastCalledWith({
+        desktopControlModels: [{ ...opus, thinkingLevel: 'think16k' }],
+      })
+    );
+    fireEvent.click(within(card).getByTitle('Remove'));
+    await waitFor(() =>
+      expect(updateGlobalSettings).toHaveBeenLastCalledWith({ desktopControlModels: [] })
+    );
+    await waitFor(() =>
+      expect(card.textContent).toContain('No desktop control models configured.')
+    );
+  });
+
+  it('keeps the saved list when a save fails', async () => {
+    vi.mocked(updateGlobalSettings).mockRejectedValue(new Error('offline'));
+    const card = await open([sonnet, opus]);
+
+    fireEvent.click(within(card).getAllByTitle('Remove')[0] as HTMLElement);
+
+    await waitFor(() => expect(updateGlobalSettings).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(within(card).getAllByTitle('Remove').length).toBe(2));
+    expect(within(card).getByText('Sonnet')).toBeTruthy();
+    const { toast } = await import('../../../lib/toast.ts');
+    expect(toast.error).toHaveBeenCalledWith('Failed to update desktop control models');
   });
 });

@@ -39,6 +39,7 @@ import {
   type ResolveClones,
 } from '../session/clone-cascade.ts';
 import { setSessionThinkingLevel } from '../session/runtime-settings-operations.ts';
+import { liveDesktopModelSources, seesScreenshots } from '../session/desktop-model-chain.ts';
 import {
   admitCreateSessionIdentity,
   admitUpdateSessionConfig,
@@ -188,6 +189,7 @@ export function setupSessionHandlers(
   _unused?: unknown,
   deps?: SessionHandlerDeps
 ): void {
+  const database = () => sessionManager.getDatabase();
   messageHub.onRequest('session.create', async (data) => {
     const req = data as CreateSessionRequest & { spaceId?: unknown };
     if (req.spaceId !== undefined) {
@@ -385,9 +387,7 @@ export function setupSessionHandlers(
       currentSelection,
       existingConfig,
       (provider) =>
-        engineForProvider(provider, () =>
-          sessionManager.getDatabase().providers.getProviderByProviderId(provider)
-        )
+        engineForProvider(provider, () => database().providers.getProviderByProviderId(provider))
     );
     if (existing) {
       const locked = oxapModelSwitchRefusal(
@@ -929,6 +929,9 @@ export function setupSessionHandlers(
         getProviderRegistry().has(failure.providerId)
       );
       const unavailable = new Set(failures.map((failure) => failure.providerId));
+      const db = database();
+      const endpoints = db.getGlobalSettings().customEndpoints ?? [];
+      const desktop = liveDesktopModelSources((id) => db.providers.getProviderByProviderId(id));
       return {
         unavailableProviders: failures.map(({ providerId, errorKind }) => ({
           providerId,
@@ -948,6 +951,11 @@ export function setupSessionHandlers(
           effortLevels: m.effortLevels,
           codexReasoning: m.codexReasoning,
           available: m.available !== false && !unavailable.has(m.provider ?? ''),
+          desktopControlEligible: seesScreenshots(
+            { provider: m.provider, model: m.id },
+            endpoints,
+            desktop.provider(m.provider)
+          ),
           type: 'model' as const,
         })),
         cached: !didRefresh && availableModels.length > 0,

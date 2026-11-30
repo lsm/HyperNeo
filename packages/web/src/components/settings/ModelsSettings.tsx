@@ -62,6 +62,7 @@ interface ModelPickerModalProps {
   providerAuthStatuses: Map<string, ProviderAuthStatus>;
   excludeModels: FallbackModelEntry[];
   selectionDisabled?: boolean;
+  emptyMessage?: string;
   onSelect: (model: ModelInfo) => void;
   onClose: () => void;
 }
@@ -72,6 +73,7 @@ function ModelPickerModal({
   providerAuthStatuses,
   excludeModels,
   selectionDisabled = false,
+  emptyMessage = 'All available models are already selected',
   onSelect,
   onClose,
 }: ModelPickerModalProps) {
@@ -152,9 +154,7 @@ function ModelPickerModal({
 
           {remaining.length === 0 && (
             <div class="px-4 py-4 text-sm text-fg-faint text-center">
-              {searchQuery.trim() && hasUnselectedModels
-                ? 'No matching models'
-                : 'All available models are already selected'}
+              {searchQuery.trim() && hasUnselectedModels ? 'No matching models' : emptyMessage}
             </div>
           )}
         </div>
@@ -1179,6 +1179,11 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
   const [modelFallbackMap, setModelFallbackMap] = useState<Record<string, FallbackModelEntry[]>>(
     settings?.modelFallbackMap ?? {}
   );
+  const [desktopModels, setDesktopModels] = useState<FallbackModelEntry[]>(
+    settings?.desktopControlModels ?? []
+  );
+  const [desktopUpdating, setDesktopUpdating] = useState(false);
+  const [showDesktopModal, setShowDesktopModal] = useState(false);
   const [availableModels, setAvailableModels] = useState<SettingsModel[]>([]);
   const [providerAuthStatuses, setProviderAuthStatuses] = useState<Map<string, ProviderAuthStatus>>(
     new Map()
@@ -1205,6 +1210,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
     if (settings) {
       setFallbackModels(settings.fallbackModels ?? []);
       setModelFallbackMap(settings.modelFallbackMap ?? {});
+      setDesktopModels(settings.desktopControlModels ?? []);
     }
   }, [settings]);
 
@@ -1328,6 +1334,29 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
     await saveFallbackModels(
       fallbackModels.map((entry, i) => (i === index ? withThinking(entry, level) : entry))
     );
+  };
+
+  const saveDesktopModels = async (models: FallbackModelEntry[]) => {
+    if (desktopUpdating) return;
+    setDesktopUpdating(true);
+    try {
+      await updateGlobalSettings({ desktopControlModels: models });
+      setDesktopModels(models);
+      setShowDesktopModal(false);
+      toast.success('Desktop control models updated');
+    } catch {
+      toast.error('Failed to update desktop control models');
+    } finally {
+      setDesktopUpdating(false);
+    }
+  };
+
+  const moveDesktopModel = (index: number, direction: 'up' | 'down') => {
+    const other = direction === 'up' ? index - 1 : index + 1;
+    if (other < 0 || other >= desktopModels.length) return;
+    const next = [...desktopModels];
+    [next[index], next[other]] = [next[other], next[index]];
+    void saveDesktopModels(next);
   };
 
   const handleDefaultModel = async (model: ModelInfo) => {
@@ -1547,6 +1576,68 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
             </button>
           </div>
 
+          <div
+            role="group"
+            aria-labelledby="desktop-control-models-title"
+            class="space-y-3 rounded-xl border border-line bg-surface p-4"
+          >
+            <div>
+              <h4 id="desktop-control-models-title" class="text-[13px] font-semibold text-fg">
+                Desktop Control Models
+              </h4>
+              <p class="text-xs text-fg-faint mt-0.5">
+                Used in order for desktop workers that don&apos;t request a model. Changes apply to
+                new desktop workers.
+              </p>
+            </div>
+
+            {loading ? (
+              <div class="flex items-center gap-2 text-xs text-fg-faint">
+                <Spinner size="xs" />
+                <span>Loading models...</span>
+              </div>
+            ) : desktopModels.length === 0 ? (
+              <div class="text-xs text-fg-faint italic">
+                <p>No desktop control models configured.</p>
+                <p>Current default-model and fallback behavior is preserved.</p>
+              </div>
+            ) : (
+              <FallbackChainEditor
+                models={desktopModels}
+                availableModels={availableModels}
+                isUpdating={desktopUpdating}
+                onMove={moveDesktopModel}
+                onRemove={(index) =>
+                  void saveDesktopModels(desktopModels.filter((_, i) => i !== index))
+                }
+                controls={(entry, index) => (
+                  <FallbackThinkingSelect
+                    saved={entry.thinkingLevel}
+                    label={`Desktop model ${index + 1} thinking`}
+                    capability={findSameModel(availableModels, entry) ?? entry}
+                    disabled={desktopUpdating}
+                    onChange={(level) =>
+                      saveDesktopModels(
+                        desktopModels.map((item, i) =>
+                          i === index ? withThinking(item, level) : item
+                        )
+                      )
+                    }
+                  />
+                )}
+              />
+            )}
+
+            <button
+              class="flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg-soft disabled:opacity-50"
+              onClick={() => setShowDesktopModal(true)}
+              disabled={loading || desktopUpdating}
+            >
+              <PlusIcon />
+              Add Desktop Control Model
+            </button>
+          </div>
+
           <div class="space-y-3 rounded-xl border border-line bg-surface p-4">
             <div>
               <h4 class="text-[13px] font-semibold text-fg">Model-Specific Overrides</h4>
@@ -1661,6 +1752,23 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
           excludeModels={fallbackModels}
           onSelect={handleAdd}
           onClose={() => setShowAddModal(false)}
+        />
+      )}
+
+      {showDesktopModal && (
+        <ModelPickerModal
+          title="Add Desktop Control Model"
+          groupedModels={groupModelsByProvider(
+            filteredModels.filter((model) => model.desktopControlEligible)
+          )}
+          providerAuthStatuses={providerAuthStatuses}
+          excludeModels={desktopModels}
+          selectionDisabled={desktopUpdating}
+          emptyMessage="No compatible models available"
+          onSelect={(model) =>
+            saveDesktopModels([...desktopModels, { model: model.id, provider: model.provider }])
+          }
+          onClose={() => setShowDesktopModal(false)}
         />
       )}
 

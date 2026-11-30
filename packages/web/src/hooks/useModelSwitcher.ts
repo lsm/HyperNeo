@@ -65,6 +65,7 @@ export interface RawModelEntry {
   effortLevels?: ModelInfo['effortLevels'];
   codexReasoning?: ModelInfo['codexReasoning'];
   available?: boolean;
+  desktopControlEligible?: boolean;
 }
 
 export function mapRawModelsToModelInfos(models: RawModelEntry[]): ModelInfo[] {
@@ -103,6 +104,7 @@ export function mapRawModelsToModelInfos(models: RawModelEntry[]): ModelInfo[] {
       description: m.description || '',
       releaseDate: '',
       available: m.available !== false,
+      ...(m.desktopControlEligible ? { desktopControlEligible: true } : {}),
       thinkingModes: m.thinkingModes,
       effortLevels: m.effortLevels,
       codexReasoning: m.codexReasoning,
