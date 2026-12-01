@@ -865,12 +865,14 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     context.deps.jobProcessor,
     currentAdapters
   );
-  const stopClaudeSync = syncClaudeOnChange(
-    syncSessions,
-    join(homedir(), '.claude', 'sessions'),
-    context.claudeDesktopMods
-  );
-  context.driverCleanup?.push(async () => stopClaudeSync());
+  if (context.driverCleanup) {
+    const stopClaudeSync = syncClaudeOnChange(
+      syncSessions,
+      join(homedir(), '.claude', 'sessions'),
+      context.claudeDesktopMods
+    );
+    context.driverCleanup.push(async () => stopClaudeSync());
+  }
   recordHyperneoSessionChanges(
     context.deps.reactiveDb,
     (sessionId) => {
