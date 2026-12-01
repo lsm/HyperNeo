@@ -1142,6 +1142,7 @@ export function runMigrations(
   run(migrationMarkerKey(551), () => runMigration551(db));
   run(migrationMarkerKey(552), () => runMigration552(db));
   run(migrationMarkerKey(553), () => runMigration553(db));
+  run(migrationMarkerKey(554), () => runMigration554(db));
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
 }
