@@ -60,7 +60,7 @@ today. A new step in that pipeline records `remaining`:
 2. Run the pure `planNeoRemainingRecord(todo, sender, report, now)`. It drops a report
    from a session that is not the todo's doer.
 3. Write `neo_todos.remaining_json`. The report is stored under the latest sent
-   question: `{ asked: { at, key, input }, report: { at, session, items } }`.
+   question: `{ asked: { at, key, input, doer }, report: { at, session, items } }`.
 
 **Binding to the instruction.** `key` is a hash of the todo's current `instruction` and
 `doneWhen`. It is computed by the pure `neoRemainingKey(todo)`. A question and its answer
@@ -68,6 +68,12 @@ count only while `key` equals `neoRemainingKey` of the todo as it is now. So any
 to either makes both stale; once a todo has work, that is in practice a done-when or check
 edit, since `has_work` fixes the instruction. No new invalidation write is needed: the next
 decision sees a key mismatch and asks again.
+
+**Binding to the doer.** `asked.doer` is the session that was asked. The daemon can replace
+a stalled doer (`neo.todo.redispatch`, `neo.todo.rescue-stalled` in `todo-runner.ts`), and
+the new worker's start brief does not carry the question. So a question counts only while
+`doer` is still the todo's `do` session as well; after a replacement the next decision
+asks the new doer.
 
 **The decision.** One pure function decides, `neoDoneByDoer({ todo, remaining, input })`, where `input` is
 the recorded outcome of the queued question, if any. It
@@ -88,7 +94,7 @@ the lanes closed because their checks passed.
 | Facts | Decision |
 |---|---|
 | no doer session (a todo Neo or the human finishes itself, `human_confirmed`, evidence-only), or a legacy row | done, as today |
-| no sent question, or its `key` is stale | `ask` |
+| no sent question, its `key` is stale, or it was asked of an earlier doer | `ask` |
 | question current, no report after it | stay open with `remaining_unreported`; Neo is woken after the usual idle time |
 | question current, a report after it with `items` empty | done |
 | question current, a report after it with `items` not empty | `continue`: a new question, so the doer's next report answers it |
@@ -97,11 +103,14 @@ the lanes closed because their checks passed.
 `neo.todo.recompute-committed`. Each sends the doer one message through the existing
 continue path, the same one `neo.todo.continue` uses.
 
-That path has three outcomes. It sends at once and returns the delivery; or, for a local
-worker, it queues a follow-up in `work_delivery_inputs` and returns its id before delivery
-(`queueFollowUp`); or it returns `ok` with only a record and no send, such as `not_started`
-when the todo has no session to continue (`requireNeoTodoContinuable` in
-`todo-runner.ts`). Only the first two count as accepted. `asked` is written on acceptance,
+That path has three outcomes today, all returned as `{ ok: true, todo, records? }`: it
+sends at once; or, for a local worker, it queues a follow-up in `work_delivery_inputs` and
+returns before delivery (`queueFollowUp`); or it sends nothing and returns only a record,
+such as `not_started` when the todo has no session to continue
+(`requireNeoTodoContinuable` in `todo-runner.ts`). The shape does not tell them apart
+without parsing the record text. So the Decide slice adds a `sent` field to that ok result:
+`{ delivered: true }` for the first, `{ input: <id> }` for the second, and none for the
+third. Only a result with `sent` counts as accepted. `asked` is written on acceptance,
 and `input` names the queued follow-up, or is null for a send that already returned
 delivered. While `input`'s outcome is still empty, the question counts as sent and the todo
 waits for the answer as usual. Two failures are possible:
@@ -301,6 +310,7 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
    Nothing reads the column yet.
 2. **Decide.** `neoDoneByDoer` in `recompute` and on `neo.todo.edit` with `done: 'met'`
    or `'reported'`, with its ask and continue messages and the `message.send` tool text.
+   The continue path's ok result gains `sent`.
    Every new todo with a doer is asked when its check passes, so none is stranded: no
    report needs to exist before the question is sent.
 3. **Required plan.**
@@ -345,6 +355,7 @@ One integration case per row. The first case replays the incident and must fail 
 | a report sent before the check passed | does not count; the doer is asked again |
 | asked, and the doer never answers | `remaining_unreported`; Neo is woken |
 | a `remaining` report from a session that is not the doer | not recorded |
+| asked, then the daemon replaces the stalled doer | the new doer is asked; the old question does not count |
 | one session is the doer of two todos and answers for one of them | only the named todo records it |
 | the ask is queued for a local worker and its delivery later fails | `asked` is dropped; the todo is blocked with `remaining_unsent` and Neo is woken |
 | the continue path returns `not_started` (no session to continue) | no `asked` is recorded; the todo is blocked with `remaining_unsent` and Neo is woken |
