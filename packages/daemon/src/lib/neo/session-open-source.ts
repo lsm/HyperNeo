@@ -11,13 +11,68 @@ import { sessionWorkerRef } from './worker-identity.ts';
 
 type Outcome =
   | { status: 'found'; source: NeoQuestionSource }
-  | { status: 'not_found' | 'unavailable'; source: null };
+  | { status: 'not_found' | 'unavailable'; source: null; detail?: string };
 type Plan = { ref: WorkRef; local: Session | null; bare: boolean };
-type Read = (name: 'work.find' | 'work.status', input: unknown) => Promise<OperationOutcome>;
+type Read = (
+  name: 'work.find' | 'work.status' | 'work.remoteControl',
+  input: unknown
+) => Promise<OperationOutcome>;
+type Sleep = (ms: number) => Promise<void>;
 const failed = (status: 'not_found' | 'unavailable') => ({ reason: { status, source: null } });
+const withheld = (detail: string) => ({ reason: { status: 'unavailable', source: null, detail } });
+const Refused = z.object({ ok: z.literal(false), reason: z.string(), detail: z.string() });
+const RemoteOff = z.object({
+  ok: z.literal(true),
+  value: z.object({ remoteControl: z.literal(false) }),
+});
+const Unchanged = z.object({
+  ok: z.literal(true),
+  value: z.object({ delivered: z.literal(false) }),
+});
+const RemoteOn = z.object({
+  ok: z.literal(true),
+  value: z.object({ remoteControl: z.literal(true) }),
+});
+const FOLLOW_POLLS = 30;
+const FOLLOW_POLL_MS = 2_000;
+const completed = (outcome: OperationOutcome) =>
+  outcome.kind === 'completed' ? outcome.value : null;
+
+async function turnRemoteControlOn(
+  plan: Plan,
+  follow: boolean | undefined,
+  read: Read,
+  sleep: Sleep | undefined
+) {
+  if (follow !== true || plan.local) return { value: plan };
+  const off = RemoteOff.safeParse(completed(await read('work.status', { ref: plan.ref })));
+  if (!off.success) return { value: plan };
+  const asked = await read('work.remoteControl', { ref: plan.ref });
+  const refused = Refused.safeParse(completed(asked));
+  if (refused.success && refused.data.reason === 'unsupported') return { value: plan };
+  if (refused.success) return withheld(refused.data.detail);
+  if (asked.kind !== 'completed') return withheld('Remote Control could not be requested.');
+  if (
+    Unchanged.safeParse(completed(asked)).success &&
+    !RemoteOn.safeParse(completed(await read('work.status', { ref: plan.ref }))).success
+  )
+    return withheld(
+      `Remote Control is turned off for ${plan.ref.id} in Claude Desktop, so HyperNeo leaves it off. Turn it on there to follow this session from the phone.`
+    );
+  for (let poll = 0; poll < FOLLOW_POLLS; poll++) {
+    if (RemoteOn.safeParse(completed(await read('work.status', { ref: plan.ref }))).success)
+      return { value: plan };
+    await (sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(
+      FOLLOW_POLL_MS
+    );
+  }
+  return withheld(
+    `Remote Control was requested for ${plan.ref.id} but is not on yet, so no link was returned. Native approval in Claude Desktop may be pending.`
+  );
+}
 
 export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as PipelineAPI)
-  .input(['session', 'getLocal', 'read'])
+  .input(['session', 'getLocal', 'read', 'follow', 'sleep'])
   .pipe(
     (session: string | WorkRef, getLocal: (id: string) => Session | null): Plan => {
       const ref = typeof session === 'string' ? sessionWorkerRef(session, false) : session;
@@ -56,6 +111,7 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
     ['target', 'read'],
     'result:target'
   )
+  .pipe(turnRemoteControlOn, ['target', 'follow', 'read', 'sleep'], 'result:target')
   .pipe(
     async ({ ref, local }: Plan, read: Read) => {
       if (local)
@@ -100,5 +156,7 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
   .endAsync('target') as (
   session: string | WorkRef,
   getLocal: (id: string) => Session | null,
-  read: Read
+  read: Read,
+  follow?: boolean,
+  sleep?: Sleep
 ) => Promise<Outcome>;

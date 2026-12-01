@@ -68,8 +68,9 @@ export function requireDisconnectedTarget(
 ): Gate<RemoteControlTarget> {
   if (target.title === RC_TOGGLE_TITLE) return alreadySet;
   const record = records.find((candidate) => candidate.sessionId === target.sessionId);
-  if (record && (record.remoteControlUserEnabled === false || claudeRemoteLink(record)))
-    return alreadySet;
+  if (!record || !record.cliSessionId)
+    return { reason: reject('not_found', `${target.sessionId} is not a Claude Desktop session.`) };
+  if (record.remoteControlUserEnabled === false || claudeRemoteLink(record)) return alreadySet;
   return { value: target };
 }
 
@@ -479,6 +480,7 @@ export function withClaudeRemoteControl(
   if (!start) return adapter;
   return {
     ...adapter,
+    capabilities: [...adapter.capabilities, 'remoteControl'],
     start: async (startRequest, context) => {
       const started = await start(startRequest, context);
       if (started.ok) {

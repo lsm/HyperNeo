@@ -66,7 +66,9 @@ describe('findRcToggle', () => {
 describe('requireDisconnectedTarget', () => {
   test('asks only for sessions whose Remote Control was never set', () => {
     expect(requireDisconnectedTarget(target, [record('t1')])).toEqual({ value: target });
-    expect(requireDisconnectedTarget(target, [])).toEqual({ value: target });
+    expect(requireDisconnectedTarget(target, [])).toMatchObject({
+      reason: { ok: false, reason: 'not_found' },
+    });
     const connected = record('t1', { bridgeSessionIds: ['session_01Abc'] });
     expect('reason' in requireDisconnectedTarget(target, [connected])).toBe(true);
     const off = record('t1', { remoteControlUserEnabled: false });
@@ -208,7 +210,11 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
 
   test('refuses a CLI-owned RC helper without sending or changing its permissions', async () => {
     write(record('rc', { title: 'neo-helper', cwd: '/Users/test' }));
-    live = [{ sessionId: 'cli-rc', status: 'idle', pid: 1, owner: 'cli' }];
+    write(record('t1'));
+    live = [
+      { sessionId: 'cli-rc', status: 'idle', pid: 1, owner: 'cli' },
+      { sessionId: 'cli-t1', status: 'idle', pid: 9, owner: 'desktop' as const },
+    ];
     let sends = 0;
     expect(
       await runClaudeRemoteControlRequest(
@@ -229,6 +235,8 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
 
   test('reports a failed auto relay after opening neo-helper in Desktop', async () => {
     write(record('rc', { title: 'neo-helper', cwd: '/Users/test' }));
+    write(record('t1'));
+    live = [{ sessionId: 'cli-t1', status: 'idle', pid: 9, owner: 'desktop' as const }];
     const outcome = await runClaudeRemoteControlRequest(target, deps(), new Map());
     expect(outcome).toMatchObject({ ok: false, reason: 'not_delivered' });
     expect(spawned[0].args[spawned[0].args.indexOf('--resume') + 1]).toBe('cli-rc');
@@ -236,6 +244,8 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
   });
 
   test('creates and opens neo-helper with its brief when none exists', async () => {
+    write(record('t1'));
+    live = [{ sessionId: 'cli-t1', status: 'idle', pid: 9, owner: 'desktop' as const }];
     await runClaudeRemoteControlRequest(target, deps(), new Map());
     const prepare = spawned.find((call) => call.args.includes('--session-id'))!.args;
     expect(prepare[prepare.indexOf('-n') + 1]).toBe('neo-helper');
@@ -841,6 +851,14 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       );
       expect(sent.map(([id]) => id)).toEqual(['cli-rc']);
     });
+  });
+
+  test('refuses a session Desktop does not know without opening any helper', async () => {
+    expect(await runClaudeRemoteControlRequest(target, deps(), new Map())).toMatchObject({
+      ok: false,
+      reason: 'not_found',
+    });
+    expect(spawned).toEqual([]);
   });
 
   test('leaves a session that already has its Remote Control set alone', async () => {
