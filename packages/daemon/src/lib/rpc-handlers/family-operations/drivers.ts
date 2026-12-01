@@ -128,6 +128,7 @@ import {
   type CodexSnapshot,
 } from '../../drivers/codex-desktop-adapter.ts';
 import { createFindWorkOperation } from '../../drivers/find-operation.ts';
+import { createWorkActivityReadOperation } from '../../drivers/work-activity.ts';
 import { createReadWorkOperation } from '../../drivers/read-operation.ts';
 import {
   createHyperneoAdapter,
@@ -1199,6 +1200,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const readBinding = (sessionId: string) => new NeoRepository(db()).getBindingBySession(sessionId);
   return [
     createFindWorkOperation(deps),
+    createWorkActivityReadOperation(db),
     createWorkCleanupRuntime(context),
     health.operation,
     ...createWorkVerbOperations({ ...deps, queueInput: workerInputs.accept }),
