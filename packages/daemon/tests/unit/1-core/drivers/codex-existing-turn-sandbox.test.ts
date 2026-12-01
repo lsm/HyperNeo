@@ -159,6 +159,34 @@ describe('existing Codex queued turn sandbox preference', () => {
     }
   );
 
+  test.each(['off', 'always'] as const)(
+    '%s refuses a server follow-up to a thread whose approvals go to the user',
+    async (preference) => {
+      configureWorkerSandbox(() => preference);
+      const f = fixture(false, false);
+      writeFileSync(
+        f.detail.thread.rolloutPath,
+        `${JSON.stringify({
+          type: 'event_msg',
+          payload: {
+            type: 'thread_settings_applied',
+            thread_settings: {
+              approval_policy: 'on-request',
+              approvals_reviewer: 'user',
+              permission_profile: { type: 'managed', file_system: { entries: [] } },
+            },
+          },
+        })}\n`
+      );
+      expect(await queueCodexMessage(f.detail, 'continue', f.deps)).toMatchObject({
+        ok: false,
+        reason: 'unsupported',
+      });
+      expect(f.calls).toEqual([]);
+      expect(f.cliCalls()).toBe(0);
+    }
+  );
+
   test.each([false, true])(
     'off keeps the read-only profile of a never-approval thread (record behind 4MB: %s)',
     async (buried) => {

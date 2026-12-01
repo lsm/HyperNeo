@@ -600,24 +600,32 @@ export function recordedCodexAccess(lines: readonly string[]): CodexFollowUpAcce
   return null;
 }
 
-async function readCodexFollowUpAccess(
-  detail: CodexThreadDetail,
-  sandboxEnabled: boolean,
-  prepared: boolean
+async function readRecordedCodexAccess(
+  detail: CodexThreadDetail
 ): Promise<CodexFollowUpAccess | null> {
-  if (prepared) return null;
-  if (!sandboxEnabled && detail.thread.folder && workerSandboxMarked(detail.thread.folder))
-    return CODEX_FULL_ACCESS;
   const path = detail.thread.rolloutPath;
   const tail = await readTailLines(path, ROLLOUT_TAIL_BYTES).catch(() => ({
     lines: [] as string[],
     truncated: false,
   }));
-  const recorded =
+  return (
     recordedCodexAccess(tail.lines) ??
     (tail.truncated
       ? recordedCodexAccess((await readFile(path, 'utf8').catch(() => '')).split('\n'))
-      : null);
+      : null)
+  );
+}
+
+async function readCodexFollowUpAccess(
+  detail: CodexThreadDetail,
+  sandboxEnabled: boolean,
+  prepared: boolean,
+  readRecorded = () => readRecordedCodexAccess(detail)
+): Promise<CodexFollowUpAccess | null> {
+  if (prepared) return null;
+  if (!sandboxEnabled && detail.thread.folder && workerSandboxMarked(detail.thread.folder))
+    return CODEX_FULL_ACCESS;
+  const recorded = await readRecorded();
   return (
     recorded ??
     (!sandboxEnabled && detail.thread.approvalMode === 'never' ? CODEX_FULL_ACCESS : null)
@@ -900,6 +908,7 @@ interface CodexQueueSandbox {
   enabled: boolean;
   prepared: Awaited<ReturnType<typeof resumeWorkerSandbox>>;
   access: () => Promise<CodexFollowUpAccess | null>;
+  recorded: () => Promise<CodexFollowUpAccess | null>;
 }
 
 async function resumeCodexQueueSandbox(
@@ -909,11 +918,15 @@ async function resumeCodexQueueSandbox(
   try {
     const prepared = enabled ? await resumeWorkerSandbox(detail.thread.folder) : null;
     let access: Promise<CodexFollowUpAccess | null> | undefined;
+    let recorded: Promise<CodexFollowUpAccess | null> | undefined;
+    const readRecorded = () => (recorded ??= readRecordedCodexAccess(detail));
     return {
       value: {
         enabled,
         prepared,
-        access: () => (access ??= readCodexFollowUpAccess(detail, enabled, !!prepared)),
+        access: () =>
+          (access ??= readCodexFollowUpAccess(detail, enabled, !!prepared, readRecorded)),
+        recorded: readRecorded,
       },
     };
   } catch (error) {
@@ -991,12 +1004,27 @@ function readCodexQueuedSubmission(added: unknown, clientMessageId: string): Gat
       };
 }
 
-function queueOnCodexServer(
+export function admitCodexServerApprovals(
+  recorded: CodexFollowUpAccess | null,
+  threadId: string
+): Rejected | null {
+  return recorded?.turn.approvalsReviewer === 'user' && recorded.turn.approvalPolicy !== 'never'
+    ? reject(
+        'unsupported',
+        `Codex thread ${threadId} leaves approvals to the user, and only Codex Desktop can answer them. Open the thread in Codex Desktop and try again.`,
+        true
+      )
+    : null;
+}
+
+async function queueOnCodexServer(
   detail: CodexThreadDetail,
   message: string,
   deps: CodexDesktopAdapterDeps,
-  { prepared: sandbox, access: readAccess }: CodexQueueSandbox
+  { prepared: sandbox, access: readAccess, recorded }: CodexQueueSandbox
 ): Promise<Result<WorkDelivery>> {
+  const refused = admitCodexServerApprovals(await recorded(), detail.thread.id);
+  if (refused) return refused;
   return withCodexMessageServer<WorkDelivery>(deps, async (server) => {
     let step = 'thread/loaded/list';
     const access = await readAccess();

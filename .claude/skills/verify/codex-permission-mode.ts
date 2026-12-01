@@ -157,8 +157,12 @@ for (const permissionMode of NEO_WORKER_PERMISSION_MODES) {
     (policy !== 'workspaceWrite' ||
       ((recorded as { networkAccess?: boolean }).networkAccess === true &&
         workerWritableRoots(workspace).every((root) => roots.includes(root))));
+  const delivered =
+    reviewer === 'user'
+      ? queued?.ok === false && queued.reason === 'unsupported' && sendCalls.length === from
+      : !!queued?.ok;
   const keeps =
-    !!queued?.ok &&
+    delivered &&
     (!reviewer || recordedTurn?.approvalsReviewer === reviewer) &&
     keepsRoots &&
     detail?.thread.approvalMode === approval &&
@@ -234,6 +238,7 @@ for (const permissionMode of ['auto', 'acceptEdits', 'default'] as const) {
 }
 for (const permissionMode of ['auto', 'acceptEdits', 'default'] as const) {
   const detail = readCodexThread(deps.statePath, startedIds[permissionMode] ?? '');
+  const from = sendCalls.length;
   const queued = detail ? await queueCodexMessage(detail, 'again', deps) : null;
   const recorded = detail
     ? (recordedCodexAccess(readFileSync(detail.thread.rolloutPath, 'utf8').split('\n'))?.turn
@@ -241,7 +246,9 @@ for (const permissionMode of ['auto', 'acceptEdits', 'default'] as const) {
     : undefined;
   const policy = expected[permissionMode][2];
   const pass =
-    !!queued?.ok &&
+    (expected[permissionMode][1] === 'user'
+      ? queued?.ok === false && queued.reason === 'unsupported' && sendCalls.length === from
+      : !!queued?.ok) &&
     recorded?.type === policy &&
     (policy !== 'workspaceWrite' ||
       workerWritableRoots(workspace).every((root) => recorded.writableRoots?.includes(root)));

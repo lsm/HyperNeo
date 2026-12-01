@@ -33,8 +33,10 @@ and `failed=0`:
 - Follow-up: `queueCodexMessage` with the worker sandbox off reads the thread's
   last `thread_settings_applied` record from its rollout and re-sends that approval,
   reviewer and sandbox. Codex's next record must match: `never` stays full access,
-  `auto` and `acceptEdits` stay `workspace-write` with the worker's build, scratch
-  and cache folders writable and network on, and `default` stays `read-only`.
+  `auto` stays `workspace-write` with the worker's build, scratch and cache folders
+  writable and network on. `acceptEdits` and `default` leave approvals to the user,
+  so this app-server follow-up is refused before any call, and their recorded
+  sandbox stays `workspace-write` or `read-only`.
 - No Desktop: with the stand-in reporting Desktop IPC absent, `acceptEdits` and
   `default` are refused, because nothing on the daemon's connection would answer
   their approval requests.
@@ -42,8 +44,9 @@ and `failed=0`:
   folder; Codex confirms the `hyperneo-worker` profile with the level's approval
   and reviewer.
 - Worker sandbox on, thread unprepared: a further follow-up to the earlier
-  `auto`, `acceptEdits` and `default` threads still re-sends their recorded
-  settings, so Codex keeps `workspace-write` with the worker folders or `read-only`.
+  `auto` thread still re-sends its recorded settings, so Codex keeps
+  `workspace-write` with the worker folders; `acceptEdits` and `default` are refused
+  again and keep their recorded sandbox.
 
 Desktop IPC itself and approval prompts in the Codex app are not covered.
 `$RUN/evidence/` keeps the `thread/start` requests and answers, the opening turns
