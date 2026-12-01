@@ -45,12 +45,21 @@ const emit = (text: string) =>
   (peer.created.mock.lastCall![0] as Options).onNotification(chunk(text));
 
 function useDriver() {
-  const fixture = {} as { folder: string; driver: ReturnType<typeof createCursorStart> };
+  const fixture = {} as {
+    folder: string;
+    driver: ReturnType<typeof createCursorStart>;
+    written: unknown[];
+  };
   beforeEach(() => {
     vi.resetAllMocks();
     fixture.folder = mkdtempSync(join(tmpdir(), 'cursor-start-test-'));
-    fixture.driver = createCursorStart('cursor-agent', 'fixture', ref.adapter, async (id) =>
-      id === ref.id ? fixture.folder : undefined
+    fixture.written = [];
+    fixture.driver = createCursorStart(
+      'cursor-agent',
+      'fixture',
+      ref.adapter,
+      async (id) => (id === ref.id ? fixture.folder : undefined),
+      (session) => fixture.written.push(session)
     );
   });
 
@@ -99,6 +108,10 @@ describe('createCursorStart.start', () => {
       })
     );
     expect(peer.close).toHaveBeenCalledOnce();
+    expect(fixture.written).toEqual([
+      { id: ref.id, name: 'Run', status: 'running', lastActivityAt: expect.any(Number) },
+      { id: ref.id, name: 'Run', status: 'done', lastActivityAt: expect.any(Number) },
+    ]);
   });
 
   it('names its own session id in the start reply line', async () => {
@@ -377,6 +390,9 @@ describe('createCursorStart.stop', () => {
     expect(peer.notify).toHaveBeenCalledWith('session/cancel', { sessionId: ref.id });
     finish({ result: { stopReason: 'cancelled' } });
     expect(await stopping).toEqual({ ok: true, value: { stopped: true } });
+    await vi.waitFor(() =>
+      expect(fixture.written.at(-1)).toMatchObject({ id: ref.id, status: 'stopped' })
+    );
   });
 });
 
