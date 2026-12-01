@@ -9,6 +9,9 @@ import { invokeOperation } from '../../../packages/daemon/src/lib/operations/inv
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { WorkDeliveryInputRepository } from '../../../packages/daemon/src/storage/repositories/work-delivery-input-repository.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { createMockApiServer } from '../../../packages/daemon/tests/helpers/mock-api-server.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -17,6 +20,12 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const folder = join(run, 'project');
 mkdirSync(join(run, 'evidence'), { recursive: true });
 mkdirSync(folder);
+for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'])
+  assert(!process.env[key]);
+const mock = await createMockApiServer({ port: 0 });
+await mock.start();
+process.env.HYPERNEO_USE_DEV_PROXY = '1';
+process.env.VERIFY_MOCK_PORT = String(mock.port);
 const app = await createDaemonApp({
   config: {
     ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: folder }),
@@ -24,10 +33,19 @@ const app = await createDaemonApp({
   },
   verbose: false,
 });
+const hub = new MessageHub({ defaultSessionId: 'global' });
+const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws` });
+hub.registerTransport(transport);
 const observed: Record<string, unknown> = {};
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
+  await transport.connect();
+  await hub.request('providers.create', {
+    params: { providerId: 'anthropic', displayName: 'Local mock', kind: 'built_in', authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 },
+    credentials: { apiKey: 'sk-devproxy-test-key' },
+  });
+  await hub.request('models.list', { forceRefresh: true });
   assert.notEqual(app.server.port, 8399);
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
@@ -47,6 +65,9 @@ try {
     message: 'Additional notes',
     todoId: 'plan',
     checkPlan: true,
+    provider: 'anthropic',
+    model: 'claude-haiku-5-5',
+    effort: 'high',
   };
   const unmarked = await invokeOperation(registry, 'work.start', startInput, caller);
   observed.unmarked = unmarked;
@@ -69,6 +90,14 @@ try {
     assert(delivery.message.includes(item), item);
   assert(delivery.outcome && 'ref' in delivery.outcome && delivery.outcome.model, JSON.stringify(delivery.outcome));
   observed.brief = delivery.message;
+  const send = (from: string, stepIds: string[]) => invokeOperation(registry, 'message.send', {
+    to: owner, text: `Synthetic check ${stepIds.join(',')}`, check: { verdict: 'pass', stepIds },
+  }, { source: 'internal', sessionId: from, role: 'direct_task_worker' });
+  observed.noDoerReport = await send(result.value.ref.id, ['step']);
+  const noDoer = store.getTodo('plan')?.planCheck;
+  assert(noDoer && 'stepIds' in noDoer, JSON.stringify(observed.noDoerReport));
+  assert.deepEqual(noDoer.stepIds, ['step']);
+  db.prepare("UPDATE neo_todos SET plan_check_json=NULL WHERE id='plan'").run();
   const deliveryStore = new WorkDeliveryInputRepository(db);
   const author = await deliveryStore.accept('plan', `session:${owner}`, {
     verb: 'start', adapter: 'hyperneo',
@@ -79,9 +108,6 @@ try {
     ref: { adapter: 'hyperneo', id: 'synthetic-author', daemon: 'synthetic-remote' },
     model: 'synthetic-author-model',
   }, 3);
-  const send = (from: string, stepIds: string[]) => invokeOperation(registry, 'message.send', {
-    to: owner, text: `Synthetic check ${stepIds.join(',')}`, check: { verdict: 'pass', stepIds },
-  }, { source: 'internal', sessionId: from, role: 'direct_task_worker' });
   await send(result.value.ref.id, ['wrong']);
   assert.equal(store.getTodo('plan')?.planCheck, undefined);
   const report = await send(result.value.ref.id, ['step']);
@@ -96,11 +122,14 @@ try {
   }, caller);
   observed.card = card;
   assert(card.kind === 'completed' && (card.value as { ok: boolean }).ok, JSON.stringify(card));
-  console.log('PASS: dormant admission, empty plan refusal, checker brief, mismatched report, remote-authored plan pass, sign-off card; count=6');
+  console.log('PASS: dormant admission, empty plan refusal, checker brief, no-doer plan pass, mismatched report, remote-authored plan pass, sign-off card; count=7');
 } catch (error) {
   observed.error = String(error);
   throw error;
 } finally {
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(observed, null, 2));
-  await app.cleanup();
+  transport.disconnect?.();
+  await Promise.race([app.cleanup(), new Promise((done) => setTimeout(done, 10_000))]);
+  await mock.stop();
 }
+process.exit(process.exitCode ?? 0);
