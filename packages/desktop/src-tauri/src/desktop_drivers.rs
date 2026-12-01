@@ -20,6 +20,8 @@ mod locked_use;
 mod reads;
 #[path = "desktop_driver_record.rs"]
 mod record;
+#[path = "desktop_tabs.rs"]
+mod tabs;
 #[path = "desktop_target.rs"]
 mod target;
 use locked_use::Call;
@@ -138,6 +140,9 @@ struct Drivers {
     unconfirmed: StdMutex<std::collections::BTreeSet<String>>,
     /// The one owner of this Mac's Locked Use state.
     locked: locked_use::Gatekeeper,
+    /// Todos that dispatched since the last closeEnded, and the lock that runs one at a time.
+    dispatched: StdMutex<tabs::Dispatched>,
+    sweep: Mutex<()>,
 }
 /// Settles a dispatch's leases and gives back its foreground lock when it ends, unless its
 /// worker is held.
@@ -171,6 +176,7 @@ impl Drop for Settle<'_> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Request {
     action: String,
+    #[serde(default)]
     worker: String,
     call_ids: Option<Vec<String>>,
     work_dir: Option<PathBuf>,
@@ -308,6 +314,8 @@ impl Control {
             closing: Default::default(),
             unconfirmed: StdMutex::default(),
             locked,
+            dispatched: StdMutex::default(),
+            sweep: Mutex::new(()),
         });
         let state = drivers.clone();
         let task = tokio::spawn(async move {
@@ -502,6 +510,18 @@ impl Drivers {
         {
             return Err("Desktop host is shutting down".into());
         }
+        if request.action == "closeEnded" {
+            return self
+                .close_ended(request.todos.as_deref().unwrap_or_default())
+                .await;
+        }
+        if let Some(todo) = request
+            .todo
+            .as_deref()
+            .filter(|_| request.action == "dispatch")
+        {
+            self.dispatched.lock().unwrap().note(todo);
+        }
         if request.worker.is_empty()
             || request.worker.len() > 64
             || !request
@@ -675,6 +695,28 @@ impl Drivers {
                 false,
             )
         };
+        let mut request = request;
+        let mut chrome = None;
+        if request.action == "dispatch" && request.tool.as_deref() == Some("open_tab") {
+            let reason = match tabs::chrome_pids()[..] {
+                [pid] => {
+                    chrome = Some(pid);
+                    request.arguments = Some(json!({"pid": pid}));
+                    None
+                }
+                [] => Some("app_not_running"),
+                _ => Some("target_mismatch"),
+            };
+            if let Some(reason) = reason {
+                return Ok(finish(
+                    Value::Null,
+                    json!("keyboard"),
+                    "refused",
+                    json!(reason),
+                    false,
+                ));
+            }
+        }
         let unscoped_windows = request.action == "dispatch"
             && request.tool.as_deref() == Some("list_windows")
             && request
@@ -1111,6 +1153,10 @@ impl Drivers {
                     }
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
+                    } else if let Some(pid) = chrome {
+                        let todo = request.todo.as_deref().unwrap_or_default();
+                        let by = deadline.min(Instant::now() + limit);
+                        Ok(Ok(self.open_tab(&directory, todo, pid, active, by).await))
                     } else {
                         timeout_at(
                             deadline.min(Instant::now() + limit),
@@ -1208,6 +1254,8 @@ impl Drivers {
                                 .is_some_and(|reason| reason.starts_with("screen_locked:")))
                     {
                         reason = json!("screen_locked");
+                    } else if body["isError"] == true && chrome.is_some() {
+                        reason = structured["code"].clone();
                     } else if body["isError"] == true {
                         reason = json!("driver_error");
                     }
@@ -1283,6 +1331,105 @@ impl Drivers {
             Some(worker) => json!({"state": "running", "pid": worker.channel.pid}),
             None => json!({"state": "stopped", "pid": null}),
         }))
+    }
+
+    /// Opens a named Chrome window by Apple Event and records its tab for closeEnded.
+    async fn open_tab(
+        &self,
+        directory: &Path,
+        todo: &str,
+        pid: i32,
+        active: &mut Worker,
+        deadline: Instant,
+    ) -> Value {
+        let token = tabs::token();
+        let event = tabs::send(tabs::open_script(pid, &token)).await;
+        let Some(record) = tabs::opened(todo, pid, &token, &event) else {
+            let code = if event == tabs::Event::Denied {
+                "automation_not_allowed"
+            } else {
+                "open_tab_failed"
+            };
+            return json!({"isError": true, "structuredContent": {"code": code},
+                "content": [{"type": "text", "text": format!("Chrome did not open a window: {code}.")}]});
+        };
+        if let Err(error) = tabs::append(directory, record) {
+            log::warn!("Desktop open_tab {token} was not recorded: {error}");
+        }
+        let listing = timeout_at(
+            deadline,
+            active
+                .channel
+                .call("list_windows", Some(json!({"pid": pid}))),
+        )
+        .await
+        .ok()
+        .and_then(|listing| listing.ok());
+        let window = listing
+            .as_ref()
+            .and_then(|listing| listing["structuredContent"]["windows"].as_array())
+            .and_then(|windows| {
+                windows.iter().find(|window| {
+                    window["title"]
+                        .as_str()
+                        .is_some_and(|title| title.contains(&token))
+                })
+            })
+            .map_or(Value::Null, |window| window["window_id"].clone());
+        json!({"structuredContent": {"pid": pid, "window_id": window, "name": token},
+            "content": [{"type": "text", "text": format!(
+                "Opened a Chrome window named {token}: pid {pid}, window_id {window}. Read it with get_window_state, then type the address.")}]})
+    }
+
+    /// Closes the recorded tabs of todos that are no longer live, one sweep at a time.
+    async fn close_ended(&self, live: &[String]) -> Result<Value> {
+        let _one = self.sweep.lock().await;
+        let mark = self.dispatched.lock().unwrap().mark();
+        let mut closed = 0;
+        for (worker_id, directory) in tabs::holders(&self.records) {
+            let slot = self
+                .workers
+                .lock()
+                .await
+                .entry(worker_id.clone())
+                .or_default()
+                .clone();
+            let worker = slot.lock().await;
+            let records = tabs::read(&directory);
+            if let Err(error) = &records {
+                log::warn!("Desktop closeEnded skipped {worker_id}: {error}");
+            }
+            let mut kept = Vec::new();
+            for record in records
+                .as_ref()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .cloned()
+            {
+                let skip = tabs::keep_open(&record, live, &self.dispatched.lock().unwrap());
+                if skip {
+                    kept.push(record);
+                    continue;
+                }
+                let event = tabs::send(tabs::close_script(&record)).await;
+                if tabs::settled(&event, tabs::process_exists(record.pid)) {
+                    closed += 1;
+                } else {
+                    kept.push(record);
+                }
+            }
+            if let Err(error) = records.and_then(|_| tabs::write(&directory, &kept)) {
+                log::warn!("Desktop closeEnded left {worker_id} unchanged: {error}");
+            }
+            let idle = worker.is_none();
+            drop(worker);
+            let mut slots = self.workers.lock().await;
+            if idle && Arc::strong_count(&slot) == 2 {
+                slots.remove(&worker_id);
+            }
+        }
+        self.dispatched.lock().unwrap().forget(mark);
+        Ok(json!({"closed": closed}))
     }
 
     /// The only way a driver leaves its slot: its exit is confirmed, or the worker is marked
@@ -1475,6 +1622,8 @@ mod peer_tests {
             closing: Default::default(),
             unconfirmed: StdMutex::default(),
             locked: idle_gatekeeper(),
+            dispatched: StdMutex::default(),
+            sweep: Mutex::new(()),
         };
         assert_eq!(wait_unreaped(pid).unwrap(), (Some(0), None));
         assert!(drivers.authorized(pid));
@@ -1520,6 +1669,8 @@ mod peer_tests {
             closing: Default::default(),
             unconfirmed: StdMutex::default(),
             locked,
+            dispatched: StdMutex::default(),
+            sweep: Mutex::new(()),
         }
     }
 
@@ -1830,6 +1981,8 @@ mod peer_tests {
             closing: Default::default(),
             unconfirmed: StdMutex::default(),
             locked: idle_gatekeeper(),
+            dispatched: StdMutex::default(),
+            sweep: Mutex::new(()),
         });
         let request = |worker: &'static str| {
             let drivers = drivers.clone();

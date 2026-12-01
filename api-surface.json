@@ -7284,6 +7284,26 @@
             "properties": {
               "args": {
                 "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              },
+              "tool": {
+                "const": "open_tab",
+                "description": "Open a new window in running Google Chrome; returns its pid and window_id. Open Chrome pages this way: the window closes when the todo ends, while tabs from Cmd+T, Cmd+N or links stay open. automation_not_allowed: the human declined.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool",
+              "args"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "additionalProperties": false,
                 "properties": {
                   "action": {
                     "type": "string"

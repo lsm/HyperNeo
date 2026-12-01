@@ -1,0 +1,292 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+const FILE: &str = "opened.json";
+const CHROME_EXECUTABLE: &str = "/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Opened {
+    pub(super) todo: String,
+    pub(super) pid: i32,
+    pub(super) token: String,
+    pub(super) tab: Value,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Event {
+    Done(String),
+    Denied,
+    Failed,
+}
+
+/// Todos whose dispatch reached the host, numbered so a sweep forgets only what it saw.
+#[derive(Default)]
+pub(super) struct Dispatched {
+    next: u64,
+    todos: BTreeMap<String, u64>,
+}
+impl Dispatched {
+    pub(super) fn note(&mut self, todo: &str) {
+        self.next += 1;
+        self.todos.insert(todo.to_owned(), self.next);
+    }
+    pub(super) fn mark(&self) -> u64 {
+        self.next
+    }
+    pub(super) fn forget(&mut self, mark: u64) {
+        self.todos.retain(|_, seen| *seen > mark);
+    }
+}
+
+pub(super) fn keep_open(record: &Opened, live: &[String], dispatched: &Dispatched) -> bool {
+    live.contains(&record.todo) || dispatched.todos.contains_key(&record.todo)
+}
+
+pub(super) fn settled(event: &Event, process_exists: bool) -> bool {
+    matches!(event, Event::Done(_)) || !process_exists
+}
+
+pub(super) fn opened(todo: &str, pid: i32, token: &str, event: &Event) -> Option<Opened> {
+    let Event::Done(reply) = event else {
+        return None;
+    };
+    let tab: Value = serde_json::from_str(reply.trim()).ok()?;
+    (tab.is_string() || tab.is_number()).then(|| Opened {
+        todo: todo.to_owned(),
+        pid,
+        token: token.to_owned(),
+        tab,
+    })
+}
+
+pub(super) fn token() -> String {
+    let mut bytes = [0u8; 16];
+    unsafe { libc::arc4random_buf(bytes.as_mut_ptr().cast(), bytes.len()) };
+    format!(
+        "hn-{}",
+        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    )
+}
+
+pub(super) fn open_script(pid: i32, token: &str) -> String {
+    let name = Value::from(token);
+    format!(
+        "const app = Application({pid}); app.windows.push(app.Window({{givenName: {name}}})); \
+         JSON.stringify(app.windows.whose({{givenName: {name}}})[0].tabs[0].id())"
+    )
+}
+
+pub(super) fn close_script(record: &Opened) -> String {
+    let (pid, name, tab) = (record.pid, Value::from(record.token.as_str()), &record.tab);
+    format!(
+        "Application({pid}).windows.whose({{givenName: {name}}}).tabs.whose({{id: {tab}}}).close(); ''"
+    )
+}
+
+pub(super) async fn send(script: String) -> Event {
+    #[cfg(not(test))]
+    let program = "/usr/bin/osascript";
+    #[cfg(test)]
+    let program = "osascript";
+    let child = {
+        // Spawned under the driver spawn lock so it cannot inherit a driver channel.
+        let _launch = super::channel::spawn_lock();
+        tokio::process::Command::new(program)
+            .args(["-l", "JavaScript", "-e", &script])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+    };
+    let Ok(child) = child else {
+        return Event::Failed;
+    };
+    match tokio::time::timeout(Duration::from_secs(15), child.wait_with_output()).await {
+        Ok(Ok(output)) if output.status.success() => {
+            Event::Done(String::from_utf8_lossy(&output.stdout).into_owned())
+        }
+        Ok(Ok(output)) if String::from_utf8_lossy(&output.stderr).contains("(-1743)") => {
+            Event::Denied
+        }
+        _ => Event::Failed,
+    }
+}
+
+pub(super) fn process_exists(pid: i32) -> bool {
+    let signalled = unsafe { libc::kill(pid, 0) } == 0;
+    signalled || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+/// Every running Google Chrome browser process of this user.
+pub(super) fn chrome_pids() -> Vec<i32> {
+    let mut pids = vec![0i32; 8192];
+    let size = (pids.len() * std::mem::size_of::<i32>()) as i32;
+    let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), size) };
+    pids.truncate(count.max(0) as usize);
+    pids.into_iter()
+        .filter(|pid| {
+            let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+            let size = std::mem::size_of_val(&info) as i32;
+            let read = unsafe {
+                libc::proc_pidinfo(
+                    *pid,
+                    libc::PROC_PIDTBSDINFO,
+                    0,
+                    (&mut info as *mut libc::proc_bsdinfo).cast(),
+                    size,
+                )
+            };
+            if read != size || info.pbi_uid != unsafe { libc::geteuid() } {
+                return false;
+            }
+            let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+            let length =
+                unsafe { libc::proc_pidpath(*pid, path.as_mut_ptr().cast(), path.len() as u32) };
+            length > 0 && path[..length as usize].ends_with(CHROME_EXECUTABLE.as_bytes())
+        })
+        .collect()
+}
+
+pub(super) fn read(directory: &Path) -> Result<Vec<Opened>> {
+    match fs::read(directory.join(FILE)) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) fn write(directory: &Path, records: &[Opened]) -> Result<()> {
+    if records.is_empty() {
+        return match fs::remove_file(directory.join(FILE)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        };
+    }
+    let mut file = tempfile::NamedTempFile::new_in(directory)?;
+    file.write_all(&serde_json::to_vec(records)?)?;
+    file.as_file().sync_all()?;
+    file.persist(directory.join(FILE))?;
+    fs::File::open(directory)?.sync_all()?;
+    Ok(())
+}
+
+pub(super) fn append(directory: &Path, record: Opened) -> Result<()> {
+    let mut records = read(directory)?;
+    records.push(record);
+    write(directory, &records)
+}
+
+/// Worker record directories that hold opened tabs.
+pub(super) fn holders(base: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = fs::read_dir(base.join("workers")) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.path().join(FILE).is_file())
+        .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn record(todo: &str) -> Opened {
+        Opened {
+            todo: todo.into(),
+            pid: 4242,
+            token: "hn-00ff".into(),
+            tab: json!(1234),
+        }
+    }
+
+    #[test]
+    fn open_tab_records_exactly_the_tab_chrome_returned() {
+        let made = opened("todo-a", 4242, "hn-00ff", &Event::Done("1234\n".into()));
+        assert_eq!(made, Some(record("todo-a")));
+        let text = opened("todo-a", 4242, "hn-00ff", &Event::Done("\"77\"\n".into())).unwrap();
+        assert_eq!(text.tab, json!("77"));
+        assert_eq!(opened("todo-a", 4242, "hn-00ff", &Event::Denied), None);
+        assert_eq!(opened("todo-a", 4242, "hn-00ff", &Event::Failed), None);
+        assert_eq!(
+            opened("todo-a", 4242, "hn-00ff", &Event::Done("\n".into())),
+            None
+        );
+    }
+
+    #[test]
+    fn open_names_the_window_in_the_process_it_targets() {
+        let script = open_script(4242, "hn-00ff");
+        assert!(script.starts_with("const app = Application(4242);"));
+        assert!(script.contains("app.windows.push(app.Window({givenName: \"hn-00ff\"}))"));
+        assert!(script.contains("whose({givenName: \"hn-00ff\"})[0].tabs[0].id()"));
+    }
+
+    #[test]
+    fn close_needs_the_process_the_window_name_and_the_tab_in_one_event() {
+        assert_eq!(
+            close_script(&record("todo-a")),
+            "Application(4242).windows.whose({givenName: \"hn-00ff\"}).tabs.whose({id: 1234}).close(); ''"
+        );
+        let mut text = record("todo-a");
+        text.tab = json!("77");
+        assert!(close_script(&text).contains("tabs.whose({id: \"77\"})"));
+    }
+
+    #[test]
+    fn a_sweep_skips_live_todos_and_todos_that_dispatched_since_the_last_sweep() {
+        let mut dispatched = Dispatched::default();
+        let live = vec!["todo-live".to_owned()];
+        assert!(keep_open(&record("todo-live"), &live, &dispatched));
+        assert!(!keep_open(&record("todo-done"), &live, &dispatched));
+        dispatched.note("todo-done");
+        let mark = dispatched.mark();
+        assert!(keep_open(&record("todo-done"), &live, &dispatched));
+        dispatched.note("todo-later");
+        dispatched.forget(mark);
+        assert!(!keep_open(&record("todo-done"), &live, &dispatched));
+        assert!(keep_open(&record("todo-later"), &live, &dispatched));
+    }
+
+    #[test]
+    fn a_record_goes_only_when_the_close_succeeded_or_chrome_is_gone() {
+        assert!(settled(&Event::Done(String::new()), true));
+        assert!(!settled(&Event::Denied, true));
+        assert!(!settled(&Event::Failed, true));
+        assert!(settled(&Event::Failed, false));
+        assert!(settled(&Event::Denied, false));
+    }
+
+    #[test]
+    fn records_round_trip_and_an_empty_list_removes_the_file() {
+        let directory = tempfile::tempdir().unwrap();
+        assert_eq!(read(directory.path()).unwrap(), Vec::new());
+        append(directory.path(), record("todo-a")).unwrap();
+        append(directory.path(), record("todo-b")).unwrap();
+        assert_eq!(
+            read(directory.path()).unwrap(),
+            vec![record("todo-a"), record("todo-b")]
+        );
+        write(directory.path(), &[]).unwrap();
+        assert!(!directory.path().join(FILE).exists());
+    }
+
+    #[test]
+    fn tokens_are_random_window_names() {
+        let (one, two) = (token(), token());
+        assert!(one.starts_with("hn-") && one.len() == 35);
+        assert_ne!(one, two);
+    }
+}
