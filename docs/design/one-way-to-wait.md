@@ -18,7 +18,8 @@ order in which the other ways fold into it.
 - hold and pause cards (`NEO_HOLD`, `NEO_PAUSE`, `daemon-cards.ts`);
 - `blockedBy: 'question'`, set and cleared by the runner's
   `neo.todo.wait-on-human` pipeline from card coverage, and
-  `blockedBy: 'needs-human'`, set when a worker reports a question.
+  `blockedBy: 'needs-human'`, set when a worker reports a question;
+- the human's plain hold, `blockedBy: 'held'`.
 
 The loop in #12132 is the coverage path. Neo asked a choice with
 `neo.question.ask {todoId}`. The human replied in chat with a remark;
@@ -55,7 +56,12 @@ be a third patch on one of several paths.
    out: their todo stays `blockedBy: 'needs-human'`, which answer delivery to
    the worker reads, and their answer, picked or not, already goes to the
    worker. A card that sets a wait no longer holds its step just by being
-   open; `nextStepOwner` reads the wait, and the coverage fact skips it.
+   open; `nextStepOwner` reads the wait, and the coverage fact skips it. A
+   step has one wait at a time: `neo.question.ask` with a `todoId` refuses
+   with `already_waiting` when the todo waits on another condition, such as
+   `core.todo_done`, so answering the card cannot release it early. Neo can
+   still ask without a `todoId`. The pause card is already refused on a
+   waiting todo (`planNeoHoldCard`).
 3. **A chat reply that picks nothing closes the card, as today.** The next
    sweep marks the wait failed with the human's words. `nextStepOwner`
    already returns `wait_failed` for a failed wait, so Neo wakes with the
@@ -78,15 +84,20 @@ Each fold is its own small PR, in this order, and deletes what it replaces.
 2. Cards on queued steps: the hold card and plan sign-off steps set the same
    wait; `neoTodoHeldBy` and `neoAskQuestionHolds` go.
 3. Delete coverage: `neoTodoCovered`, the `human` owner it feeds,
-   `blockedBy: 'question'` with the `wait-on-human` pipeline, the
-   `already_waiting` gates, and the unused daemon causes.
+   `blockedBy: 'question'` with the `wait-on-human` pipeline, the coverage
+   checks in the `already_waiting` gates, and the unused daemon causes.
 4. `blockedBy: 'needs-human'`. Worker-question and relay cards set the same
    wait, answer delivery to the worker reads the wait instead of the blocker,
    and the blocker goes after checking every reader of it.
+5. The human's plain hold (`blockedBy: 'held'` with `hold.heldAt`). It
+   becomes a wait with `until: core.human_release {}`, whose `read` is always
+   pending, so `nextStepOwner` gives it to nobody as today. Only the human's
+   release (`neo.todo.hold` with reason null) clears that wait; an agent's
+   wait edit refuses it, as `hold_is_human` does now. The `held` blocker and
+   the `hold` field go.
 
-Two things stay apart. `dependsOn` orders steps that have not started; a
-started step already waits on another through `core.todo_done`. A plain hold
-(`blockedBy: 'held'`) is the human setting a step aside with no condition.
+`dependsOn` stays apart: it orders steps that have not started, and a
+started step already waits on another through `core.todo_done`.
 
 ## Tests for the first PR
 
@@ -103,3 +114,5 @@ started step already waits on another through `core.todo_done`. A plain hold
 - Any answer to a reply card ends its wait.
 - Replacing the card keeps the step waiting on the new card; retiring it
   fails the wait.
+- On a todo that waits on `core.todo_done`, `neo.question.ask` with its
+  `todoId` is refused and the wait is unchanged.
