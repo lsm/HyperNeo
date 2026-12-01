@@ -136,7 +136,10 @@ the ask, and the rule runs when todos are added.
   todos of a non-proposal `neo.ask.propose`, the pure `neoSourcePlanRefusal(ask, family,
   drafts)` refuses with `plan_todo_missing` unless:
   - the ask's first live todo is a plan;
-  - every other new todo lists that plan, or a step of it, in `after`.
+  - every other new todo lists that plan itself in `after`. It may also list other steps,
+    which orders it after them. The plan check and sign-off cover exactly the plan's
+    direct dependents (`livePlanSteps`, `todo-follow-up.ts`), so every lane is reviewed
+    without changing that rule.
 - Each todo's `plan` value shows in the ask's todo list, where the human sees the lanes.
 
 **Accepted limit.** If Neo states `null` for a plan that exists only in prose, and the
@@ -261,7 +264,8 @@ One integration case per row. The first case replays the incident and must fail 
 | a proposal with `sourcePlan` and no todos | accepted; the card shows the source |
 | a proposal card | shows the source plan or "no source plan" |
 | after approval, the first `neo.todo.add` on an ask with a source plan is not a plan | refused with `plan_todo_missing` |
-| a later todo on that ask that is not `after` the plan or one of its steps | refused with `plan_todo_missing` |
+| a later todo on that ask whose `after` lists a step but not the plan itself | refused with `plan_todo_missing` |
+| a later todo `after: [plan, stepA]` | accepted; it is in the plan check and sign-off |
 | `sourcePlan: null` and every draft `plan: false` for a prose-only plan | accepted as stated; each lane still asks its doer under section 1 |
 | an ask carrying out an outside plan, with a plan todo and lane steps | the lanes wait for the plan's check and sign-off |
 | a plan whose step checks the first of several PRs | the checker fails it; no check is recorded |
