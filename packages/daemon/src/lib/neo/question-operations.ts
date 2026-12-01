@@ -636,18 +636,20 @@ export function requireArchiveProposal(
     return fail(
       `source_session_unavailable: cannot read ${unreadable.map((ref) => `${ref.adapter}:${ref.id}`).join(', ')}; leave it off the card.`
     );
-  const shown = `${input.text}\n${('document' in input && input.document) || ''}`;
+  const shown = `${input.text}\n${('document' in input && input.document) || ''}`
+    .split('\n')
+    .map((line) => line.replace(/^\s*(?:[-*+]|\d+[.)])?\s*/, '').trim());
   const wanted = new Map<string, number>();
   input.archive.refs.forEach((ref, index) => {
     const title = sources[index]?.name ?? ref.id;
     wanted.set(title, (wanted.get(title) ?? 0) + 1);
   });
   const hidden = [...wanted].flatMap(([title, count]) =>
-    shown.split(title).length - 1 >= count ? [] : [title]
+    shown.filter((line) => line === title).length >= count ? [] : [title]
   );
   return hidden.length
     ? fail(
-        `archive_body: show each listed session's title in the question text or document, once per session; missing: ${hidden.join(', ')}.`
+        `archive_body: list each session's title on its own line in the question text or document, once per session; missing: ${hidden.join(', ')}.`
       )
     : null;
 }

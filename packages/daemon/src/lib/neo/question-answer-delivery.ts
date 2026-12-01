@@ -247,7 +247,6 @@ export function createNeoQuestionAnswerDelivery(
             : null;
       lines.push(`- ${ref.adapter}:${ref.id}: ${reason ? `refused (${reason})` : 'archived'}`);
     }
-    store.markCardActionsApplied(card.id, Date.now());
     if (lines.length)
       await tell(
         ask.sessionId,
@@ -256,6 +255,7 @@ export function createNeoQuestionAnswerDelivery(
         ask.sessionId,
         'event'
       );
+    store.markCardActionsApplied(card.id, Date.now());
   };
   return async (questionId?: string) => {
     const todos = questionId
