@@ -132,8 +132,10 @@ be a third patch on one of several paths.
    uses the worker's idle time, which may predate the wait; if Neo already
    had that wake, the new one would be deduplicated. So for a todo blocked by
    `worker` with the hold-released reason, `nextStepOwner` takes `since` as
-   the later of the worker's idle time and the todo's `updatedAt`, which the
-   release write sets. Each ended wait then gets its own wake.
+   the later of its usual time and the todo's `updatedAt`, which the release
+   write sets. That applies to both `idle_worker` (the worker's idle time) and
+   `no_worker` (the latest of creation, approval, start and prerequisites).
+   Each ended wait then gets its own wake.
    `todo.wait_ended` stays a digest and nothing relies on it. A pause card's
    pick still runs its action through
    `planNeoDaemonCardActions`; the answer delivery refreshes the waits on the
@@ -201,6 +203,8 @@ started step already waits on another through `core.todo_done`.
   in `wait_failed`, and no further Resume/Remove card is opened.
 - A worker that was already idle, whose `idle_worker` wake Neo already had,
   gets a new wake when a card wait on its step ends.
+- A started step with no worker gets a new `no_worker` wake each time one of
+  its card waits ends, not one wake for the first only.
 - A stop right after `refreshWait` ends a card wait: after restart the next
   sweep wakes Neo with `idle_worker` for that step.
 - A pick by button or in chat ends the wait and wakes Neo; Neo's
