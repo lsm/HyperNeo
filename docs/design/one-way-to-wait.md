@@ -67,14 +67,19 @@ be a third patch on one of several paths.
    `needs-human` todo unpatched, even when it replaces that todo's card. A
    step has one wait at a time: `neo.question.ask` with a `todoId` refuses
    with `already_waiting` when the todo waits on another condition, such as
-   `core.todo_done`, so answering the card cannot release it early. Neo can
-   still ask without a `todoId`. The pause card is already refused on a
+   `core.todo_done`, so answering the card cannot release it early, and with
+   `todo_held` on a todo the human holds (`blockedBy: 'held'`), as
+   `planNeoTodoEdit` refuses a wait there today, until fold 5. Neo can still
+   ask without a `todoId`. The pause card is already refused on a
    waiting todo (`planNeoHoldCard`). The same rule holds the other way: today
    `requireNeoHoldCardClear` refuses a hold or wait edit on a covered todo,
    and once coverage skips the waited card it would not. It instead refuses
    any hold or wait change through `neo.todo.wait` or `neo.todo.hold`,
-   including a release, on a todo that waits on `core.card_answered`; only
-   the card's answer, replacement or retirement changes that wait.
+   including a release, on a todo whose `core.card_answered` wait is still
+   pending; only the card's answer, replacement or retirement changes it.
+   Once that wait has failed, its card is closed, so Neo may release it
+   (`neo.todo.wait` with reason null) or ask again with a new card, which
+   sets a new wait in its place.
 
    A card that sets a wait no longer holds its step just by being open.
    `nextStepOwner` checks coverage before the wait, so the coverage fact must
@@ -151,8 +156,11 @@ started step already waits on another through `core.todo_done`.
   wait's owner, not `human`: `wait_failed` after a non-pick reply.
 - `neo.question.ask` with `replaces` on a worker-question card leaves the
   todo `blockedBy: 'needs-human'`.
-- On a todo that waits on `core.card_answered`, `neo.todo.wait` with a new
-  condition and a release with reason null are both refused with
-  `already_waiting`, and the wait is unchanged.
+- On a todo whose `core.card_answered` wait is pending, `neo.todo.wait` with
+  a new condition and a release with reason null are both refused with
+  `already_waiting`, and the wait is unchanged. After a non-pick reply fails
+  the wait, a release clears it and a new card with the `todoId` replaces it.
+- On a todo the human holds, `neo.question.ask` with its `todoId` is refused
+  with `todo_held` and the hold is unchanged.
 - On a todo that waits on `core.todo_done`, `neo.question.ask` with its
   `todoId` is refused and the wait is unchanged.
