@@ -110,6 +110,8 @@ fn scoped_windows(mut body: Value, apps: &[String]) -> Value {
     body
 }
 const LEASE_POLL: Duration = Duration::from_millis(200);
+/// How long raising a hidden window may take before its read, so the read keeps its budget.
+const RAISE_WAIT: Duration = Duration::from_secs(3);
 /// Call budgets a queued call may wait past its own deadline, so with the call itself it
 /// stays inside the daemon's 105 s timeout.
 const QUEUE_WAITS: u32 = 2;
@@ -1150,6 +1152,43 @@ impl Drivers {
                             json!("desktop_shutting_down"),
                             false,
                         )));
+                    }
+                    // An app that stops painting while hidden, such as Firefox, only shows its
+                    // current frame in front: raise a hidden window before reading it, while
+                    // nobody is at the Mac.
+                    let shown = arguments
+                        .as_ref()
+                        .filter(|read| tool == "get_window_state" && delivery::person_away(read))
+                        .and_then(|read| Some((read["pid"].clone(), read["window_id"].as_u64()?)));
+                    if let Some((pid, window)) = shown {
+                        let by = deadline.min(Instant::now() + RAISE_WAIT);
+                        let listing =
+                            timeout_at(by, active.channel.call("list_windows", Some(json!({}))))
+                                .await;
+                        if listing
+                            .ok()
+                            .and_then(|listing| listing.ok())
+                            .is_some_and(|listing| aim::hidden(&listing, window))
+                            && tokio::select! {
+                                biased;
+                                _ = Call::cancelled(&mut call) => false,
+                                available = self.take_foreground(&worker_id, by) => available,
+                            }
+                            && !Call::stopped(&call)
+                            && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                            && !self.unconfirmed.lock().unwrap().contains(&worker_id)
+                            && arguments.as_ref().is_some_and(delivery::person_away)
+                            && Instant::now() < by
+                        {
+                            let _ = timeout_at(
+                                by,
+                                active.channel.call(
+                                    "bring_to_front",
+                                    Some(json!({"pid": pid, "window_id": window})),
+                                ),
+                            )
+                            .await;
+                        }
                     }
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))

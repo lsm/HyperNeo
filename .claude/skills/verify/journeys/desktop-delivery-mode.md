@@ -128,6 +128,32 @@ foreground and open the 1Password menu. If it is refused instead, the
 `list_windows` fields differ from what the host reads, and every covered-point
 check refuses.
 
+## Reads of a hidden window
+
+Firefox stops painting while other windows cover all of it, so a background
+read keeps returning the same frame and `ui_tree_revision`. Before a
+`get_window_state`, while nobody is at the Mac, the host lists windows and,
+when other apps' layer-0 windows above it cover the whole window, takes the
+foreground lock and calls the driver's `bring_to_front` for that window, then
+reads. A partly visible window, unknown stacking or bounds, or a person at the
+Mac (checked again after the lock) leaves the window behind.
+
+```bash
+cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml aim
+python3 packages/desktop/tests/worker-drivers.py \
+  packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
+  WorkerDrivers.test_a_hidden_window_comes_forward_before_a_read_only_while_away
+```
+
+Pass prints `hidden_and_away=raised_then_read person_present=read_behind
+partly_visible=read_behind`, then `OK`.
+
+Live check, on a Mac running a signed HyperNeo Desktop with a worker allowed
+to use Firefox: cover Firefox completely with another app's window, switch its
+tab from the worker, and leave the Mac for 5 seconds: the next read must bring
+Firefox forward and show the new tab. While you use the Mac, the read must
+leave Firefox behind.
+
 ## Hints for tools the worker does not have
 
 The driver's hints name tools HyperNeo does not expose, such as `run_steps`,
