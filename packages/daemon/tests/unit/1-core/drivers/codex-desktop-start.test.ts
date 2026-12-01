@@ -1011,7 +1011,7 @@ describe('codex-desktop start', () => {
       expect(calls.find(([method]) => method === 'desktop/start-turn')![1]).toMatchObject({
         approvalPolicy: 'on-request',
         approvalsReviewer: reviewer,
-        sandboxPolicy: { type: policy, networkAccess: false },
+        sandboxPolicy: { type: policy, networkAccess: policy === 'workspaceWrite' },
       });
     }
   );

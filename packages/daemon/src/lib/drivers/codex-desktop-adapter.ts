@@ -1385,7 +1385,7 @@ function codexTurnSandboxPolicy(sandbox: keyof typeof CODEX_SANDBOX_POLICY_TYPES
   return {
     type: 'workspaceWrite',
     writableRoots: workerWritableRoots(cwd),
-    networkAccess: false,
+    networkAccess: true,
     excludeTmpdirEnvVar: false,
     excludeSlashTmp: false,
   };

@@ -8,8 +8,8 @@ profile stays the sandbox and only the approval policy follows the level.
 | Level | Approval | Reviewer | Sandbox |
 | --- | --- | --- | --- |
 | `bypassPermissions` (and omitted) | `never` | — | `danger-full-access` |
-| `auto` | `on-request` | `auto_review` | `workspace-write` |
-| `acceptEdits` | `on-request` | `user` | `workspace-write` |
+| `auto` | `on-request` | `auto_review` | `workspace-write`, network on |
+| `acceptEdits` | `on-request` | `user` | `workspace-write`, network on |
 | `default` | `on-request` | `user` | `read-only` |
 
 ```bash
@@ -24,7 +24,7 @@ with an empty, logged-out `CODEX_HOME`; it needs no login or provider key. Deskt
 IPC is reported absent, so the adapter opens each first turn on the app-server
 fallback, and Codex records the thread's approval mode from that turn.
 
-It prints two PASS lines per level and `failed=0`:
+It prints two PASS lines per level, three worker-sandbox lines and `failed=0`:
 
 - Start: Codex reports the mapped approval, reviewer and sandbox, the start
   returns that `permissionMode` and pair, and the opening turn carries the same
@@ -33,7 +33,10 @@ It prints two PASS lines per level and `failed=0`:
   last `thread_settings_applied` record from its rollout and re-sends that approval,
   reviewer and sandbox. Codex's next record must match: `never` stays full access,
   `auto` and `acceptEdits` stay `workspace-write` with the worker's build, scratch
-  and cache folders writable, and `default` stays `read-only`.
+  and cache folders writable and network on, and `default` stays `read-only`.
+- Worker sandbox on: `auto`, `acceptEdits` and `default` start in a prepared
+  folder; Codex confirms the `hyperneo-worker` profile with the level's approval
+  and reviewer.
 
 Desktop IPC itself and approval prompts in the Codex app are not covered.
 `$RUN/evidence/` keeps the `thread/start` requests and answers, the opening turns

@@ -139,7 +139,9 @@ for (const permissionMode of NEO_WORKER_PERMISSION_MODES) {
   const roots = recorded?.writableRoots ?? [];
   const keepsRoots =
     recorded?.type === policy &&
-    (policy !== 'workspaceWrite' || workerWritableRoots(workspace).every((root) => roots.includes(root)));
+    (policy !== 'workspaceWrite' ||
+      ((recorded as { networkAccess?: boolean }).networkAccess === true &&
+        workerWritableRoots(workspace).every((root) => roots.includes(root))));
   const keeps =
     !!queued?.ok &&
     (!reviewer || recordedTurn?.approvalsReviewer === reviewer) &&
@@ -157,6 +159,42 @@ for (const permissionMode of NEO_WORKER_PERMISSION_MODES) {
       writableRoots: roots.length,
     })}`
   );
+}
+configureWorkerSandbox(() => 'always');
+const sandboxed = join(run, 'sandboxed');
+mkdirSync(join(sandboxed, '.' + 'git'), { recursive: true });
+deps.prepareExecution = async () => ({
+  ok: true,
+  value: { directory: sandboxed, release: async () => {} },
+});
+for (const permissionMode of ['auto', 'acceptEdits', 'default'] as const) {
+  const before = threadStarts.length;
+  const started = await adapter.start!(
+    {
+      place: { machine: 'verify', folder: workspace, name: 'verify' },
+      title: `Sandboxed ${permissionMode}`,
+      message: 'settled',
+      inPlace: true,
+      permissionMode,
+      preparation: { pack: 'verify', parameters: {}, sandbox: true },
+    },
+    { from: 'user', caller: { source: 'rpc' } }
+  );
+  const applied = (threadStarts[before] as { result?: Record<string, unknown> } | undefined)?.result;
+  const [approval, reviewer] = expected[permissionMode];
+  const seen = {
+    started: started.ok ? started.value.watchHint : started,
+    approvalPolicy: applied?.approvalPolicy,
+    approvalsReviewer: applied?.approvalsReviewer,
+    profile: (applied?.activePermissionProfile as { id?: string } | undefined)?.id,
+  };
+  const pass =
+    started.ok &&
+    seen.approvalPolicy === approval &&
+    seen.approvalsReviewer === reviewer &&
+    seen.profile === 'hyperneo-worker';
+  if (!pass) failed++;
+  console.log(`${pass ? 'PASS' : 'FAIL'} ${permissionMode} with worker sandbox ${JSON.stringify(seen)}`);
 }
 writeFileSync(join(run, 'evidence/codex-permission-mode.json'), JSON.stringify({ threadStarts, turns, sendCalls }, null, 2));
 console.log(`failed=${failed}`);
