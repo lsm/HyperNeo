@@ -129,12 +129,22 @@ The cursor is an opaque string holding one position per source. Every
 position is a version stamp on the row that already holds the fact, not a
 second copy:
 
-- `work_sessions.change_seq`: a new indexed column set to `MAX(change_seq)+1`
-  by the existing conditional upsert, so a re-saved unchanged row keeps its
-  number.
+- `work_sessions.change_seq`: a new unique indexed column. `saveSessions`
+  writes many rows in one `INSERT … SELECT … FROM json_each … ON CONFLICT`
+  statement (`storage/repositories/work-session-repository.ts:19-32`), so a
+  single `MAX(change_seq)+1` could give every row of a sync the same number.
+  Instead the write reads `MAX(change_seq)` once in its transaction and sets
+  each changed row to that base plus its `json_each.key + 1`. Every row gets
+  its own number; skipped numbers from unchanged rows are harmless. The
+  existing `WHERE` on the upsert leaves an unchanged row's number alone.
 - `neo_session_messages.sequence`: already there.
-- `work_delivery_inputs.change_seq`: a new indexed column set the same way by
-  the outcome write, only for successful outcomes.
+- `work_delivery_inputs.change_seq`: a new unique indexed column set to
+  `MAX(change_seq)+1` by the outcome write, which updates one row
+  (`WHERE id = ?`), only for successful outcomes.
+
+Because each position belongs to exactly one row, "every event after the
+cursor" can never skip a row that shares a position with the last one
+emitted.
 
 Each position is computed inside the statement that writes the row. SQLite
 lets one write transaction run at a time across all of the daemon's
