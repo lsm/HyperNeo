@@ -68,6 +68,13 @@ export interface CodexAppServer {
   ) => ReturnType<typeof selectCodexConfiguration>;
 }
 
+export function syncOnCodexTurns(server: CodexAppServer, sync: () => void): CodexAppServer {
+  server.onNotification?.(({ method }) => {
+    if (method === 'turn/started' || method === 'turn/completed') sync();
+  });
+  return server;
+}
+
 export async function compactCodexThread(
   server: CodexAppServer,
   threadId: string
