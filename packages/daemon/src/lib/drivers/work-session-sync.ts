@@ -120,13 +120,30 @@ export function startWorkSessionSync(
     );
 }
 
+export function hyperneoSessionChange(
+  current: WorkSessionFact | null,
+  saved: WorkSessionFact | null
+): WorkSessionFact | null {
+  if (!current)
+    return saved && !saved.archived ? { ...saved, status: 'stopped', archived: true } : null;
+  const same =
+    saved &&
+    saved.name === current.name &&
+    saved.status === current.status &&
+    !!saved.archived === !!current.archived &&
+    saved.lastActivityAt === current.lastActivityAt;
+  return same ? null : current;
+}
+
 export function recordHyperneoSessionChanges(
   changes: Pick<ReactiveDatabase, 'on'>,
   read: (sessionId: string) => WorkSessionFact | null,
+  saved: (sessionId: string) => WorkSessionFact | null,
   write: (session: WorkSessionFact) => void
 ): void {
   changes.on('change:sessions', ({ scope }) => {
-    const session = scope?.sessionId ? read(scope.sessionId) : null;
+    if (!scope?.sessionId) return;
+    const session = hyperneoSessionChange(read(scope.sessionId), saved(scope.sessionId));
     if (session) write(session);
   });
 }

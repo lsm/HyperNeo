@@ -11,6 +11,22 @@ export interface WorkSessionRow {
   lastActivityAt: number;
 }
 
+export function readWorkSession(
+  db: BunDatabase,
+  adapter: string,
+  id: string
+): Omit<WorkSessionRow, 'adapter'> | null {
+  const row = db
+    .prepare(
+      `SELECT id, name, status, archived, last_activity_at AS lastActivityAt
+       FROM work_sessions WHERE adapter = ? AND id = ?`
+    )
+    .get(adapter, id) as
+    | (Omit<WorkSessionRow, 'adapter' | 'archived'> & { archived: number })
+    | null;
+  return row ? { ...row, archived: row.archived === 1 } : null;
+}
+
 class WorkSessionRepository {
   constructor(
     private readonly db: BunDatabase,

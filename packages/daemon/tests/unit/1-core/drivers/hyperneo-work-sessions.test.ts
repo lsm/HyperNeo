@@ -3,7 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { workSessionWrites } from '../../../../src/storage/repositories/work-session-repository';
+import {
+  readWorkSession,
+  workSessionWrites,
+} from '../../../../src/storage/repositories/work-session-repository';
+import type { WorkSessionFact } from '../../../../src/lib/drivers/types';
 import {
   createHyperneoAdapter,
   hyperneoSessionFact,
@@ -51,8 +55,7 @@ describe('HyperNeo work sessions', () => {
     db.close();
   });
 
-  test('a session state write updates its work_sessions row at once', () => {
-    const db = database();
+  function listen(db: Database) {
     const emitter = new EventEmitter();
     const sessionRepo = new SessionRepository(db, {
       notifyChange: (table, scope) => emitter.emit(`change:${table}`, { table, version: 1, scope }),
@@ -65,26 +68,47 @@ describe('HyperNeo work sessions', () => {
         const row = readHyperneoSession(db, sessionId);
         return row ? hyperneoSessionFact(row) : null;
       },
+      (sessionId) => readWorkSession(db, 'hyperneo', sessionId) as WorkSessionFact | null,
       (session) => {
         saves.push(workSessions.saveSessions([{ adapter: 'hyperneo', ...session }], 1));
       }
     );
-    const row = () =>
-      db
-        .prepare(
-          "SELECT id, status, archived FROM work_sessions WHERE adapter = 'hyperneo' ORDER BY id"
-        )
-        .all();
+    return { sessionRepo, saves };
+  }
+
+  const rows = (db: Database) =>
+    db
+      .prepare(
+        "SELECT id, status, archived FROM work_sessions WHERE adapter = 'hyperneo' ORDER BY id"
+      )
+      .all();
+
+  test('a session state write updates its row at once and skips writes that change nothing', () => {
+    const db = database();
+    const { sessionRepo, saves } = listen(db);
 
     sessionRepo.updateSession('live', { processingState: '{"status":"waiting_for_input"}' });
-    expect(row()).toEqual([{ id: 'live', status: 'needs_you', archived: 0 }]);
+    expect(rows(db)).toEqual([{ id: 'live', status: 'needs_you', archived: 0 }]);
 
+    sessionRepo.updateSession('live', { title: 'Live worker' });
     sessionRepo.updateSession('live', { status: 'archived' });
-    expect(row()).toEqual([{ id: 'live', status: 'stopped', archived: 1 }]);
+    expect(rows(db)).toEqual([{ id: 'live', status: 'stopped', archived: 1 }]);
 
     sessionRepo.updateSession('neo:main', { processingState: '{"status":"processing"}' });
-    expect(row()).toEqual([{ id: 'live', status: 'stopped', archived: 1 }]);
+    expect(rows(db)).toEqual([{ id: 'live', status: 'stopped', archived: 1 }]);
     expect(saves).toEqual([1, 1]);
+    db.close();
+  });
+
+  test('deleting a session stops its row instead of leaving it running', () => {
+    const db = database();
+    const { sessionRepo } = listen(db);
+
+    sessionRepo.updateSession('live', { processingState: '{"status":"processing"}' });
+    expect(rows(db)).toEqual([{ id: 'live', status: 'running', archived: 0 }]);
+
+    sessionRepo.deleteSession('live');
+    expect(rows(db)).toEqual([{ id: 'live', status: 'stopped', archived: 1 }]);
     db.close();
   });
 });

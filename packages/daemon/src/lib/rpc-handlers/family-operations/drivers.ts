@@ -109,6 +109,7 @@ import {
   startWorkSessionSync,
   stopOrphanedSessions,
 } from '../../drivers/work-session-sync.ts';
+import { readWorkSession } from '../../../storage/repositories/work-session-repository.ts';
 import {
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
@@ -134,7 +135,7 @@ import {
   readHyperneoSession,
   type HyperneoSessionControl,
 } from '../../drivers/hyperneo-adapter.ts';
-import type { PlaceGroup, WorkAdapter, WorkRef } from '../../drivers/types.ts';
+import type { PlaceGroup, WorkAdapter, WorkRef, WorkSessionFact } from '../../drivers/types.ts';
 import {
   createWorkVerbOperations,
   type WorkSendUncertainty,
@@ -863,6 +864,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       const row = readHyperneoSession(db(), sessionId);
       return row ? hyperneoSessionFact(row) : null;
     },
+    (sessionId) => readWorkSession(db(), 'hyperneo', sessionId) as WorkSessionFact | null,
     ownedSessionWriter(context.deps.db.gateway, 'hyperneo')
   );
   const pendingReuseQuestions = new Map<string, Promise<void>>();
