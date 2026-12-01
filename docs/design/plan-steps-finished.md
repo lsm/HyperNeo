@@ -169,6 +169,11 @@ the ask, and the rule runs when todos are added.
   (`neo_asks.source_plan`), the one place that fact lives.
 - The proposal card the human approves shows it, or "no source plan". Neo cannot skip the
   question, and a wrong `null` is in front of the human before approval.
+- `neo.todo.add {input}` also opens asks, with no proposal: `claimNeoInputAsk`
+  (`storage/repositories/neo-ask-input-worker.ts`) calls `openAsk` directly. So when that
+  call opens a new ask, it takes the same required, nullable `sourcePlan` and passes it to
+  `openAsk`. When it reuses or binds an existing ask, `sourcePlan` is refused as
+  `source_plan_fixed`: the ask's stored value stands. Every way an ask is opened states it.
 - An ask with a source plan keeps one invariant over its live todos:
   - its first live todo is a plan;
   - every other live todo lists that plan itself in `after`. It may also list other
@@ -250,7 +255,7 @@ A plan is what Neo declared and the checker confirmed.
 | `neo.workerQuestionReport` (existing): reads the doer role, writes `remaining_json` | `planNeoRemainingRecord` |
 | `neo.todo.recompute-committed` and `recompute` (existing): read the todo, commit state, send the ask or continue message, then record `asked` once the send is accepted | `neoRemainingKey`, `neoDoneByDoer`, then `neoPlanRefusal` |
 | `neo.todo.edit` with `done: 'met'` or `'reported'` (existing): run the check, commit, send the ask on refusal, then record `asked` once the send is accepted | `neoDoneByDoer` after the check passes |
-| `neo.ask.propose` (existing): validate input, write the ask | the required `sourcePlan` |
+| `neo.ask.propose` and `neo.todo.add {input}` when it opens an ask (existing): validate input, write the ask | the required `sourcePlan` |
 | `neo.todo.add` and the todos of `neo.ask.propose` (existing): validate drafts against the ask | the required `plan`; `neoSourcePlanRefusal` |
 | plan-check start (`preparePlanCheck`, existing): reads the pack's `planFacts` | `neoPlanCheckBrief` |
 
@@ -290,7 +295,8 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
    report needs to exist before the question is sent.
 3. **Required plan.**
    - `plan` moves to `TodoDraft` as a required boolean.
-   - `sourcePlan` on `neo.ask.propose`, required and nullable, stored on the ask and shown
+   - `sourcePlan` on `neo.ask.propose` and on `neo.todo.add {input}` when it opens an ask,
+     required and nullable, stored on the ask and shown
      on the proposal card.
    - `neoSourcePlanRefusal` on every add, `after` edit and plan removal.
    - The goal sink (`lib/neo/goal-sink.ts`), the one programmatic caller of
@@ -342,6 +348,9 @@ One integration case per row. The first case replays the incident and must fail 
 | the daemon stops after a delivered ask, before `asked` is written | after restart the doer is asked again; its latest report decides |
 | the doer answers `[]` while work remains | done: accepted limit, as with a passing check |
 | `neo.todo.add` without `plan`, or `neo.ask.propose` without `sourcePlan` | refused by the schema |
+| `neo.todo.add {input}` that opens a new ask without `sourcePlan` | refused |
+| `neo.todo.add {input}` with a source plan, then a lane with `after: []` on that ask | refused with `plan_todo_missing` |
+| `neo.todo.add {input}` with `sourcePlan` on an ask that already exists | refused with `source_plan_fixed` |
 | a goal round files a step with `plan: true` or `plan: false` | added with that value |
 | a goal round on an ask with a source plan files a step after its plan todo exists | added with `after: [plan]`; it is in the plan check and sign-off |
 | a goal round on an ask with a source plan and no plan todo files a non-plan step, through the real registry | refused with `plan_todo_missing`; the step settles failed; a "sink refused" question is open; the goal waits on the human |
