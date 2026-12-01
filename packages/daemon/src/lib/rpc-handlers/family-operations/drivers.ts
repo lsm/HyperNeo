@@ -103,10 +103,15 @@ import {
 } from '../../drivers/claude-desktop-adapter.ts';
 import { readHyperneoSdkSessions } from '../../drivers/claude-feed.ts';
 import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
-import { startWorkSessionSync } from '../../drivers/work-session-sync.ts';
+import {
+  ownedSessionWriter,
+  startWorkSessionSync,
+  stopOrphanedSessions,
+} from '../../drivers/work-session-sync.ts';
 import {
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
+  startClaudeRemoteControlIdleSweep,
   withClaudeRemoteControl,
 } from '../../drivers/claude-remote-control.ts';
 import {
@@ -491,7 +496,9 @@ function claudeDesktopAdapters(
   mods: FamilyOperationContext['claudeDesktopMods'],
   permissionMode: () => string,
   readInput: NonNullable<ClaudeDesktopAdapterDeps['readInput']>,
-  readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>
+  readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
+  trustedWorker: NonNullable<ClaudeDesktopAdapterDeps['trustedWorker']>,
+  cleanup: (() => Promise<void>)[] | undefined
 ): WorkAdapter[] {
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
   const deps: ClaudeDesktopAdapterDeps = {
@@ -516,7 +523,9 @@ function claudeDesktopAdapters(
     now: Date.now,
     searchChats: (text) => searchChats(text, ['claude']),
     permissionMode,
+    trustedWorker,
   };
+  cleanup?.push(startClaudeRemoteControlIdleSweep(deps));
   const adapter = createClaudeDesktopAdapter({
     ...deps,
     archiveInApp: (target) => runClaudeHelperArchive(target, deps),
@@ -686,7 +695,13 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         adapter: 'claude-code',
         marker,
       }),
-    (sessionsDir) => context.deps.db.readClaudeRecordsAsync(sessionsDir)
+    (sessionsDir) => context.deps.db.readClaudeRecordsAsync(sessionsDir),
+    (id) =>
+      context.deps.db.gateway.call(workStartedSessionReads, 'trustedWorker', {
+        adapter: 'claude-desktop',
+        id,
+      }),
+    context.driverCleanup
   );
   context.driverCleanup?.push(
     startCuChecker(() => context.deps.db.getGlobalSettings().codexCuAutoReap !== false)
@@ -717,6 +732,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   );
   const copilot = () =>
     copilotCli.length ? copilotCli : existsSync(copilotDesktopPath) ? [copilotDesktop] : [];
+  stopOrphanedSessions(context.deps.db.gateway, ['antigravity-cli', 'cursor-cli'], Date.now());
   const antigravityPath =
     findExecutable('agy') ?? findExecutable('agy', join(homedir(), '.local/bin'));
   const antigravityDesktopState = antigravityDesktopStatePath(homedir());
@@ -743,7 +759,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
             .catch(() => null);
           return catalog?.ids ?? [];
         },
-        (read) => context.deps.db.readAntigravityStepsAsync(read)
+        (read) => context.deps.db.readAntigravityStepsAsync(read),
+        ownedSessionWriter(context.deps.db.gateway, 'antigravity-cli')
       )
     : null;
   if (antigravity) context.driverCleanup?.push(antigravity.close);
@@ -753,7 +770,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         homedir(),
         machine,
         (adapter) => gatewayFor(db()).call(workStartedSessionReads, 'startedFolders', adapter),
-        (read) => context.deps.db.readCursorStoreAsync(read)
+        (read) => context.deps.db.readCursorStoreAsync(read),
+        ownedSessionWriter(context.deps.db.gateway, 'cursor-cli')
       )
     : null;
   if (cursor) context.driverCleanup?.push(cursor.close);
@@ -831,13 +849,18 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   );
   context.workAdapters?.(currentAdapters);
   const health = createDriverHealthRuntime(context, currentAdapters);
-  startWorkSessionSync(context.deps.db.gateway, context.deps.jobProcessor, currentAdapters);
+  const syncSessions = startWorkSessionSync(
+    context.deps.db.gateway,
+    context.deps.jobProcessor,
+    currentAdapters
+  );
   const pendingReuseQuestions = new Map<string, Promise<void>>();
   const deps = {
     adapters: currentAdapters,
     health: health.read,
     remote: remoteDaemons,
     daemonName: machine,
+    syncSessions,
     qualifyReplyOrigin: (from: string) => qualifyRemoteOrigin(from, remoteDaemons.replyDaemonId),
     preparePlanCheck: (async (input, caller) => {
       const store = new NeoAskTodoRepository(db());

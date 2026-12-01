@@ -81,7 +81,7 @@ async function call(
   invoke: Invoke = async () => ({}),
   caller: OperationCaller = { source: 'rpc' },
   adapters: readonly WorkAdapter[] = [hyperneo, desktop],
-  extra?: Pick<WorkVerbDeps, 'preparePlanCheck'>
+  extra?: Pick<WorkVerbDeps, 'preparePlanCheck' | 'syncSessions'>
 ) {
   const registry = createOperationRegistry(
     createWorkVerbOperations({
@@ -601,6 +601,45 @@ describe('work verb operations', () => {
       });
     }
   );
+
+  test('syncs the local adapter right after a verb changes work, never for a failure or a remote ref', async () => {
+    const synced: string[] = [];
+    const extra = { syncSessions: (adapter: string) => void synced.push(adapter) };
+    const local = { adapter: 'hyperneo', id: 's1' };
+    const remote: Invoke = async () => ({ ok: true, value: { stopped: true } });
+    await call(
+      'work.start',
+      { adapter: 'hyperneo', place, title: 't', message: 'go' },
+      undefined,
+      undefined,
+      undefined,
+      extra
+    );
+    await call('work.send', { ref: local, message: 'hi' }, undefined, undefined, undefined, extra);
+    await call('work.stop', { ref: local }, undefined, undefined, undefined, extra);
+    expect(synced).toEqual(['hyperneo', 'hyperneo', 'hyperneo']);
+    expect(
+      await call(
+        'work.send',
+        { ref: { ...local, id: 'gone' }, message: 'hi' },
+        undefined,
+        undefined,
+        undefined,
+        extra
+      )
+    ).toMatchObject({ ok: false });
+    expect(
+      await call(
+        'work.stop',
+        { ref: { ...local, daemon: 'laptop' } },
+        remote,
+        undefined,
+        undefined,
+        extra
+      )
+    ).toEqual({ ok: true, value: { stopped: true } });
+    expect(synced).toHaveLength(3);
+  });
 
   test('runs each verb on the adapter named by the ref', async () => {
     expect(

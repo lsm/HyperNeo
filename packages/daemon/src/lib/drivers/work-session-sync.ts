@@ -12,6 +12,8 @@ import type { WorkAdapter, WorkSessionFact } from './types.ts';
 const logger = new Logger('work-session-sync');
 const WORK_SESSION_SYNC = 'work.sessions.sync';
 const WORK_SESSION_SYNC_INTERVAL_MS = 60_000;
+const WORK_SESSION_SYNC_ADAPTER = 'work.sessions.sync.adapter';
+const WORK_SESSION_SYNC_DEBOUNCE_MS = 1_000;
 
 export function workSessionRows(
   adapter: string,
@@ -51,6 +53,24 @@ export const syncWorkSessions = (superpipe({})('work-session-sync') as PipelineA
   save: (rows: WorkSessionRow[]) => Promise<number>
 ) => Promise<number>;
 
+export function ownedSessionWriter(gateway: DbGateway, adapter: string) {
+  return (session: WorkSessionFact): void => {
+    void gateway
+      .call(workSessionWrites, 'saveSessions', workSessionRows(adapter, [session]), Date.now())
+      .catch((error) => logger.warn(`Work session not saved for ${adapter}`, error));
+  };
+}
+
+export function stopOrphanedSessions(
+  gateway: DbGateway,
+  adapters: readonly string[],
+  startedAt: number
+): void {
+  void gateway
+    .call(workSessionWrites, 'stopOrphans', adapters, startedAt, Date.now())
+    .catch((error) => logger.warn('Orphaned work sessions not stopped', error));
+}
+
 function scheduleWorkSessionSync(gateway: DbGateway, delayMs: number) {
   return gateway.call(nativeFeedEnqueueWrites, 'enqueueUniquePending', {
     queue: WORK_SESSION_SYNC,
@@ -61,22 +81,41 @@ function scheduleWorkSessionSync(gateway: DbGateway, delayMs: number) {
   });
 }
 
+function scheduleAdapterSync(gateway: DbGateway, adapter: string) {
+  return gateway.call(nativeFeedEnqueueWrites, 'enqueueUniquePending', {
+    queue: WORK_SESSION_SYNC_ADAPTER,
+    payload: { adapter },
+    matchPayload: { adapter },
+    activeStatuses: ['pending'],
+    runAt: Date.now() + WORK_SESSION_SYNC_DEBOUNCE_MS,
+  });
+}
+
 export function startWorkSessionSync(
   gateway: DbGateway,
   jobProcessor: Pick<JobQueueProcessor, 'register'>,
   adapters: () => readonly WorkAdapter[]
-): void {
+): (adapter: string) => void {
+  const save = (rows: WorkSessionRow[]) =>
+    gateway.call(workSessionWrites, 'saveSessions', rows, Date.now());
   jobProcessor.register(WORK_SESSION_SYNC, async () => {
     try {
-      const changed = await syncWorkSessions(adapters(), (rows) =>
-        gateway.call(workSessionWrites, 'saveSessions', rows, Date.now())
-      );
-      return { changed };
+      return { changed: await syncWorkSessions(adapters(), save) };
     } finally {
       await scheduleWorkSessionSync(gateway, WORK_SESSION_SYNC_INTERVAL_MS);
     }
   });
+  jobProcessor.register(WORK_SESSION_SYNC_ADAPTER, async (job) => ({
+    changed: await syncWorkSessions(
+      adapters().filter(({ id }) => id === job.payload.adapter),
+      save
+    ),
+  }));
   void scheduleWorkSessionSync(gateway, 0).catch((error) =>
     logger.warn('Work session sync not scheduled', error)
   );
+  return (adapter) =>
+    void scheduleAdapterSync(gateway, adapter).catch((error) =>
+      logger.warn(`Work session sync for ${adapter} not scheduled`, error)
+    );
 }

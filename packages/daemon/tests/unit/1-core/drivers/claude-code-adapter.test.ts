@@ -163,6 +163,30 @@ describe('createClaudeCodeAdapter', () => {
     expect(statusRefs).toHaveLength(1);
   });
 
+  test('the session sync reads the fresh listing, so a just-stopped session reads stopped', async () => {
+    const projectsDir = mkdtempSync(join(tmpdir(), 'claude-code-sessions-'));
+    try {
+      mkdirSync(join(projectsDir, '-tmp-x'));
+      writeFileSync(
+        join(projectsDir, '-tmp-x', 'session.jsonl'),
+        '{"type":"user","sessionId":"session","cwd":"/tmp/x","message":{"role":"user","content":"hi"}}\n'
+      );
+      const adapter = createClaudeCodeAdapter({
+        machine: 'laptop',
+        projectsDir,
+        searchChats: async () => [],
+        desktopSessions: async () => new Set(),
+        liveSessions: async () => [],
+        liveSessionsListed: async () => [
+          { sessionId: 'session', pid: 456, owner: 'cli', status: 'busy' },
+        ],
+      });
+      expect(await adapter.sessions!()).toMatchObject([{ id: 'session', status: 'stopped' }]);
+    } finally {
+      rmSync(projectsDir, { recursive: true, force: true });
+    }
+  });
+
   test('work.status reads the fresh listing, not the stale-while-revalidate one', async () => {
     let freshReads = 0;
     let listedReads = 0;

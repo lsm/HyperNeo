@@ -60305,6 +60305,11 @@
             },
             "type": "array"
           },
+          "cursor": {
+            "description": "The cursor of the previous reply, to read the next page of the same query.",
+            "pattern": "^\\d+\\.\\d+$",
+            "type": "string"
+          },
           "folder": {
             "minLength": 1,
             "type": "string"
@@ -60356,6 +60361,9 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "cursor": {
+            "type": "string"
+          },
           "more": {
             "type": "boolean"
           },
