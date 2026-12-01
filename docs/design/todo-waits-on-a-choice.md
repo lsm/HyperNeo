@@ -51,14 +51,17 @@ those paths changed in #12089.
    Cards that cover no live todo, and `reply` cards, keep taking free text.
    A pick is a reply that names one option by number (`neoChoiceByNumber`), by
    letter (`B`, `选B`, `option b`, letter N meaning option N), or by its exact
-   text after trimming. Some clients still show options as A–F, but
+   text after trimming. On a `multiple` card a list of numbers or letters, such
+   as `1, 2` or `A and C`, picks each named option, as `neoChoiceByNumber`
+   already does for numbers. Some clients still show options as A–F, but
    `neoChoiceByNumber` reads only numbers and ordinals and returns `null` for
-   `Resume` or `B`. When these readings name different options, as `B` does on
-   options `B` and `Other`, the reply is ambiguous and is no pick: the card
-   stays open and Neo asks. The decision is one pure function over the card, the
-   words and the ask's todos, `planNeoChatCardAnswer(question, words, todos)`,
-   returning a pick, no answer, or `invalid`. `recordNeoReplyAnswer` writes the
-   answer only on a pick.
+   `Resume` or `B`. When these readings of one item name different options, as
+   `B` does on options `B` and `Other`, the reply is ambiguous and is no pick:
+   the card stays open and Neo asks. The decision is one pure function over the
+   card, the words and the ask's todos,
+   `planNeoChatCardAnswer(question, words, todos)`, returning a pick, no
+   answer, or `invalid`. `recordNeoReplyAnswer` writes the answer only on a
+   pick.
 2. **Point Neo at the card that carries a choice.** The `hold_is_human`
    refusal, `neo.todo.hold.md` and the `idle_worker` wake text say: to ask the
    human a choice about a step, use `neo.question.ask` with its `todoId` and
@@ -107,6 +110,8 @@ stay as they are.
 - A chat reply `B` or `选B` on a three-option card answers it with the second
   option; `G` on that card is not a pick.
 - On options `B` and `Other`, the reply `B` is no pick: the card stays open.
+- On a `multiple` card, `1, 2` and `A and C` pick those options and close it;
+  on a single-choice card the same replies are not a pick.
 - A non-pick chat reply to a covering card puts the still-open line in the
   message Neo receives, on the direct path and when Neo Front delivers or
   hands off the input; a pick, or a reply to a card covering no live todo,
