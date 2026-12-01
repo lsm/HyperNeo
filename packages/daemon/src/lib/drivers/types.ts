@@ -391,6 +391,7 @@ export interface WorkSessionFact {
   id: string;
   name: string;
   status: WorkStatus;
+  archived?: boolean;
   lastActivityAt: number;
 }
 
