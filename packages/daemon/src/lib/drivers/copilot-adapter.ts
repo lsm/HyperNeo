@@ -8,6 +8,7 @@ import {
   COPILOT_CLI_VERSION,
   CopilotEffortUnavailableError,
   CopilotModelUnavailableError,
+  CopilotPermissionModeError,
   openCopilotWorker,
 } from './copilot-worker.ts';
 import { selectLocalStartFolder, type StartFolderDeps } from './start-folder.ts';
@@ -34,6 +35,8 @@ type Record = {
   archived?: boolean;
 };
 type Gate<T> = { value: T } | { reason: ReturnType<typeof reject> };
+const COPILOT_PERMISSION_MODES = { bypassPermissions: 'allow-all', default: 'manual' } as const;
+type CopilotPermissionMode = keyof typeof COPILOT_PERMISSION_MODES;
 interface Deps extends StartFolderDeps {
   resolveCliPath: () => Promise<string>;
   directory: string;
@@ -79,6 +82,7 @@ export function createCopilotAdapter(
       stateDirectory: join(deps.directory, record.work.ref.id),
       model: record.work.model!,
       effort: record.work.effort,
+      permissionMode: COPILOT_PERMISSION_MODES[record.work.permissionMode as CopilotPermissionMode],
       env: deps.env,
       timeoutMs: deps.timeoutMs,
       resume,
@@ -154,6 +158,7 @@ export function createCopilotAdapter(
         ...(request.effort === undefined
           ? {}
           : { effort: workStartConfiguration.normalize(request.effort) }),
+        ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
         watchHint: 'Watch with work.status; app visibility is unverified.',
       },
       snapshot: { status: 'queued', inputs: {} },
@@ -185,6 +190,8 @@ export function createCopilotAdapter(
         return reject('unsupported_model', error.message);
       if (error instanceof CopilotEffortUnavailableError && error.cause === undefined)
         return reject('unsupported_effort', error.message);
+      if (error instanceof CopilotPermissionModeError && error.cause === undefined)
+        return reject('unsupported', error.message);
       return reject(
         'unreachable',
         `copilot-cli:${location.id}: ${failures.map(String).join('; ')}. Check work.status; do not replay this start automatically.`
@@ -628,6 +635,14 @@ export function createCopilotAdapter(
     }, ref.id);
   const startPreferred: NonNullable<W.WorkAdapter['start']> = async (request, context) => {
     if (request.copilotClient === 'cli') return start(request);
+    if (request.permissionMode)
+      return request.copilotClient === 'desktop'
+        ? reject(
+            'unsupported',
+            'Copilot Desktop cannot start work in a chosen permission mode.',
+            true
+          )
+        : start(request);
     if (deps.desktop?.capabilities.includes('start') && deps.desktop.start) {
       const result = await deps.desktop.start(request, context);
       if (
@@ -648,6 +663,7 @@ export function createCopilotAdapter(
       return deps.desktop?.capabilities.includes('start') ? ['desktop', 'cli'] : ['cli'];
     },
     identity: { fixedProvider: 'github-copilot', configurable: true },
+    permissionModes: Object.keys(COPILOT_PERMISSION_MODES) as CopilotPermissionMode[],
     resolveStartConfiguration: async (request) => {
       if (deps.desktop?.capabilities.includes('start'))
         return { ok: true, value: { model: request.model, effort: request.effort } };

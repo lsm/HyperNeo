@@ -10,6 +10,7 @@ import { isReplyCommand } from './reply-command-permission.ts';
 import type { WorkDelivery } from './types.ts';
 export class CopilotModelUnavailableError extends Error {}
 export class CopilotEffortUnavailableError extends Error {}
+export class CopilotPermissionModeError extends Error {}
 export const COPILOT_CLI_VERSION = '1.0.105';
 type WorkInputReceipt = NonNullable<WorkDelivery['receipt']>;
 
@@ -38,6 +39,7 @@ export interface CopilotWorkerConfig {
   stateDirectory: string;
   model: string;
   effort?: string;
+  permissionMode?: 'manual' | 'allow-all';
   env: NodeJS.ProcessEnv;
   timeoutMs?: number;
   resume?: boolean;
@@ -267,6 +269,14 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
         { model: observed.modelId, effort: observed.reasoningEffort }
       );
       if (!confirmed.ok) throw new Error(`${confirmed.detail} No prompt was sent.`);
+    }
+    if (config.permissionMode) {
+      await bounded(session.rpc.permissions.setMode({ mode: config.permissionMode }), timeoutMs);
+      const { mode } = await bounded(session.rpc.permissions.getMode(), timeoutMs);
+      if (mode !== config.permissionMode)
+        throw new CopilotPermissionModeError(
+          `Copilot applied permission mode ${mode}, not ${config.permissionMode}. No prompt was sent.`
+        );
     }
     const receive = (event: SessionEvent) => {
       if (closed || state.status === 'unreachable' || !event.id || seen.has(event.id)) return;

@@ -7,7 +7,11 @@ FIXTURE="$HERE/../../../packages/daemon/tests/fixtures/claude-b1-cli.ts"
 mkdir -p "$RUN/bin" "$RUN/evidence" "$RUN/workspace" "$RUN/home/.claude"
 printf '#!/usr/bin/env bun\nawait import(%s);\n' "\"$FIXTURE\"" > "$RUN/bin/claude"
 printf '#!/usr/bin/env bun\nprocess.argv.push("--synthetic-desktop-import");\nawait import(%s);\n' "\"$FIXTURE\"" > "$RUN/bin/script"
-chmod 700 "$RUN/bin/claude" "$RUN/bin/script"
+COPILOT_FIXTURE="$HERE/../../../packages/daemon/tests/fixtures/copilot-sdk.ts"
+printf '#!/usr/bin/env bun\nprocess.argv.push("--production-version");\nawait import(%s);\n' "\"$COPILOT_FIXTURE\"" > "$RUN/bin/copilot"
+chmod 700 "$RUN/bin/claude" "$RUN/bin/script" "$RUN/bin/copilot"
+mkdir -p "$RUN/copilot"
+export VERIFY_COPILOT_CLI_PATH="$RUN/bin/copilot"
 RC=$(uuidgen | tr 'A-Z' 'a-z')
 BRIEF=$(cd "$HERE/../../.." && bun -e "import { CLAUDE_DESKTOP_HELPER_BRIEF } from './packages/prompts/src/mod.ts'; process.stdout.write(CLAUDE_DESKTOP_HELPER_BRIEF)")
 NATIVE_PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin"
@@ -29,6 +33,14 @@ start claude-desktop desktop-bypass bypassPermissions
 start claude-code code-accept-edits acceptEdits
 start hyperneo hyperneo-accept-edits acceptEdits
 start hyperneo hyperneo-auto auto
+copilot_start() {
+  bun "$HERE/rpc.ts" work.start "$(printf '{"adapter":"copilot-cli","place":{"machine":"%s","folder":"%s","name":"Synthetic project"},"title":"%s","model":"synthetic-effort-model","effort":"high","permissionMode":"%s",%s"message":"settled"}' \
+    "$(hostname)" "$RUN/copilot" "$1" "$2" "$3")" > "$RUN/evidence/$1.json" || true
+}
+copilot_start copilot-bypass bypassPermissions ''
+copilot_start copilot-auto auto ''
+copilot_start copilot-desktop-default default '"copilotClient":"desktop",'
+cp "$RUN/copilot/calls.jsonl" "$RUN/evidence/copilot-calls.jsonl" 2>/dev/null || echo > "$RUN/evidence/copilot-calls.jsonl"
 SESSION=$(bun -e "const r = await Bun.file('$RUN/evidence/hyperneo-accept-edits.json').json(); process.stdout.write(r.reply?.value?.ref?.id ?? '')")
 echo '{}' > "$RUN/evidence/hyperneo-session.json"
 if [ -n "$SESSION" ]; then
