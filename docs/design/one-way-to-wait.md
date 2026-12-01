@@ -123,10 +123,13 @@ be a third patch on one of several paths.
    reason and the words, and can ask again. No Resume/Remove card is needed.
 4. **An answer continues the step.** Ending a wait leaves a started todo
    `blocked` on its worker with "Continue the worker" (`planNeoTodoEdit`), and
-   `todo.wait_ended` is only a digest (`attention/decide.ts`). For a
-   `card_answered` wait, `refreshWait` adds `human: true` to the note's facts
-   and the kind decides `wake` for it, so Neo is woken to continue the worker
-   with the answer. A pause card's pick still runs its action through
+   its worker was stopped when the wait was set. From that state
+   `nextStepOwner` returns `idle_worker` (or `no_worker` without a session),
+   and the attention sweep turns it into a `todo.neo_step` wake on its next
+   pass. The wake is derived from the stored todo, not written beside the
+   wait, so a stop right after `refreshWait` commits still wakes Neo after
+   restart. `todo.wait_ended` stays a digest and nothing relies on it. A
+   pause card's pick still runs its action through
    `planNeoDaemonCardActions`; the answer delivery refreshes the waits on the
    answered card before it applies the action, so Resume continues a todo that
    no longer waits. Ending the wait leaves that todo blocked by `worker`,
@@ -136,6 +139,20 @@ be a third patch on one of several paths.
    card, not the wait: a refused or failed action is always reported while
    any todo the card links is not `done` or `removed`. This holds whether the
    sweep or the delivery ended the wait, and after a restart between the two.
+
+Every state change above commits on its own and leaves a state the next sweep
+or retry can act on, with no notification written beside it:
+
+- the card and its wait: one transaction; a worker stopped before a failed
+  write leaves a running step with an idle worker, which wakes Neo as today;
+- the answer: one write on the card; the wait reads it on the next sweep;
+- the wait ending or failing: one write by `refreshWait`; `idle_worker` or
+  `wait_failed` is derived from it;
+- a `retireWhen` retirement and its release: one transaction;
+- a pause card's action: `actionsAppliedAt` is set only after the action and
+  any refusal report, so a restart retries both; the report is keyed by card
+  and todo (`neo-card-refused:<card>:<todo>`), so a retry does not repeat it;
+- a worker question on a waiting step: refused inside its own transaction.
 
 ## Folding the other paths
 
@@ -175,6 +192,8 @@ started step already waits on another through `core.todo_done`.
   the same replay returns `idle_worker`.
 - The same replay on a pause card from `neo.todo.hold {decision: true}` ends
   in `wait_failed`, and no further Resume/Remove card is opened.
+- A stop right after `refreshWait` ends a card wait: after restart the next
+  sweep wakes Neo with `idle_worker` for that step.
 - A pick by button or in chat ends the wait and wakes Neo; Neo's
   `neo.todo.continue` then sends the worker on. Resume on a pause card sends
   the worker on through the card action.
