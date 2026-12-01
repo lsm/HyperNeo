@@ -157,13 +157,15 @@ or retry can act on, with no notification written beside it:
 - a `retireWhen` retirement and its release: one transaction;
 - a pause card's action: `actionsAppliedAt` is set only after the action and
   any refusal report, so a restart retries both. The report is keyed by card
-  and todo (`neo-card-refused:<card>:<todo>`). Resume is made idempotent the
-  same way: `planNeoDaemonCardActions` passes a delivery id derived from card
-  and todo, `neo.todo.continue` uses it instead of minting one
-  (`withWorkerDeliveryId`), and skips the send when the worker's recent
-  inputs already carry it, as answer delivery already checks its marker
-  (`question-answer-delivery.ts`). A retry after a successful Resume sends
-  nothing new;
+  and todo (`neo-card-refused:<card>:<todo>`). Resume is made idempotent at
+  the durable boundary: `planNeoDaemonCardActions` passes the key
+  `neo-card-action:<card>:<todo>`, and `neo.todo.continue` hands it to every
+  send path it takes. `queueFollowUp` passes it as the `idempotencyKey` that
+  `WorkerInput` already has, and `accept` (`worker-input-worker.ts`) derives
+  the `work_delivery_inputs` row id from it, returning the existing row if
+  one is there, pending or delivered; the direct `work.send` path passes the
+  same `idempotencyKey`. A retry, whether the first continuation was only
+  queued or already delivered, finds that row and adds nothing;
 - a worker question on a waiting step: refused inside its own transaction.
 
 ## Folding the other paths
@@ -206,8 +208,10 @@ started step already waits on another through `core.todo_done`.
   in `wait_failed`, and no further Resume/Remove card is opened.
 - A worker that was already idle, whose `idle_worker` wake Neo already had,
   gets a new wake when a card wait on its step ends.
-- A crash after a successful Resume and before `actionsAppliedAt`: the retry
-  does not send the worker a second continuation.
+- A restart after Resume queued its continuation and before
+  `actionsAppliedAt`, both before and after the queued input is delivered:
+  the retry finds the same `work_delivery_inputs` row and the worker gets
+  one continuation.
 - A stop right after `refreshWait` ends a card wait: after restart the next
   sweep wakes Neo with `idle_worker` for that step.
 - A pick by button or in chat ends the wait and wakes Neo; Neo's
