@@ -36,46 +36,53 @@ be a third patch on one of several paths.
 ## Design
 
 1. **Waiting on the human is a wait condition.** The core pack adds
-   `core.card_picked {questionId}`, read by the same `refreshWait` sweep as
-   `core.todo_done`. Its `read` is a pure function of the card: met when the
-   card is answered and every answered value is one of its options; failed
-   with "closed without a pick: <the human's words>" when it is answered with
-   other words; failed with "retired" when it is retired; following
-   `replacedBy` when Neo replaced it; pending while it is open.
-2. **Asking about a step sets the wait.** `neo.question.ask` with a `todoId`
-   on a started or queued todo writes the card and the todo's wait
-   (`blockedBy: 'waiting'`, `until: core.card_picked`) in one transaction.
-   The plan is pure; the write stays the effect at the end of the existing
-   pipeline. The card no longer holds the todo just by being open.
+   `core.card_answered {questionId}`, read by the same `refreshWait` sweep as
+   `core.todo_done`. Its `read` is a pure function of the card:
+   - pending while the card is open;
+   - met when it is answered: a reply card (no options) by any words, a
+     choice card only when every answered value is one of its options;
+   - failed with "closed without a pick: <the human's words>" when a choice
+     card is answered with other words, and with "retired" when it is retired;
+   - following `replacedBy` when Neo replaced it.
+2. **A card on a started step sets the wait.** The two paths that open a card
+   to hold a running step set the wait on it: `neo.question.ask` with a
+   `todoId` (choice and reply kinds, opened or replacing), and the pause card
+   from `neo.todo.hold {decision: true}`. A pure function plans the todo patch,
+   `blockedBy: 'waiting'` with `until: core.card_answered`, from the draft and
+   the todo; the card and the patch are written in one transaction at the end
+   of each existing pipeline. The other daemon causes are no longer opened,
+   only pruned (`planNeoDaemonCardPrune`). Worker questions and relays are left
+   out: their todo stays `blockedBy: 'needs-human'`, which answer delivery to
+   the worker reads, and their answer, picked or not, already goes to the
+   worker. A card that sets a wait no longer holds its step just by being
+   open; `nextStepOwner` reads the wait, and the coverage fact skips it.
 3. **A chat reply that picks nothing closes the card, as today.** The next
    sweep marks the wait failed with the human's words. `nextStepOwner`
    already returns `wait_failed` for a failed wait, so Neo wakes with the
-   reason and the words, and can ask again with a new card. No Resume/Remove
-   card is needed. A pick ends the wait; the runner's existing
-   `todo.wait_ended` note tells Neo to continue the worker.
-
-For these cards `nextStepOwner` reads the wait, not coverage: the coverage
-fact skips cards that set a wait.
+   reason and the words, and can ask again. No Resume/Remove card is needed.
+4. **An answer continues the step.** Ending a wait leaves a started todo
+   `blocked` on its worker with "Continue the worker" (`planNeoTodoEdit`), and
+   `todo.wait_ended` is only a digest (`attention/decide.ts`). For a
+   `card_answered` wait, `refreshWait` adds `human: true` to the note's facts
+   and the kind decides `wake` for it, so Neo is woken to continue the worker
+   with the answer. A pause card's pick still runs its action through
+   `planNeoDaemonCardActions`; the answer delivery refreshes the waits on the
+   answered card before it applies the action, so Resume continues a todo that
+   no longer waits.
 
 ## Folding the other paths
 
-Each fold is its own small PR, in this order. Each one moves a path onto
-`core.card_picked` and deletes what it replaces.
+Each fold is its own small PR, in this order, and deletes what it replaces.
 
-1. Neo's own cards on a step: design points 1 to 3. This fixes #12132.
-2. Hold and pause cards. `neo.todo.hold {decision: true}` sets a
-   `card_picked` wait on its Resume/Remove card; the existing
-   `planNeoDaemonCardActions` still applies the pick. `neoTodoHeldBy` and the
-   hold-card coverage go.
-3. The other daemon cards that cover a todo (worker blocker, retries
-   exhausted, check overdue, human step) open with a `card_picked` wait.
-4. Delete coverage: `neoTodoCovered`, the `human` owner it feeds,
-   `blockedBy: 'question'` with the `wait-on-human` pipeline, and the
-   `already_waiting` gates.
-5. `blockedBy: 'needs-human'`. A worker's question waits on Neo, not on a
-   condition. Relaying it already opens a card, which then sets a
-   `card_picked` wait; until then the `unanswered` owner reason covers it.
-   This PR removes the blocker after checking every reader of it.
+1. Design points 1 to 4. This fixes #12132.
+2. Cards on queued steps: the hold card and plan sign-off steps set the same
+   wait; `neoTodoHeldBy` and `neoAskQuestionHolds` go.
+3. Delete coverage: `neoTodoCovered`, the `human` owner it feeds,
+   `blockedBy: 'question'` with the `wait-on-human` pipeline, the
+   `already_waiting` gates, and the unused daemon causes.
+4. `blockedBy: 'needs-human'`. Worker-question and relay cards set the same
+   wait, answer delivery to the worker reads the wait instead of the blocker,
+   and the blocker goes after checking every reader of it.
 
 Two things stay apart. `dependsOn` orders steps that have not started; a
 started step already waits on another through `core.todo_done`. A plain hold
@@ -84,10 +91,15 @@ started step already waits on another through `core.todo_done`. A plain hold
 ## Tests for the first PR
 
 - Replay of #12132: a running todo; Neo asks a choice card with its `todoId`;
-  the todo waits on `core.card_picked`. A chat reply that picks nothing closes
-  the card; after the sweep the wait is failed with those words and
+  the todo waits on `core.card_answered`. A chat reply that picks nothing
+  closes the card; after the sweep the wait is failed with those words and
   `nextStepOwner` returns `wait_failed`, not `idle_worker`. Without the fix
   the same replay returns `idle_worker`.
-- A pick by button or in chat ends the wait and the todo continues.
-- Replacing the card keeps the step waiting on the new card.
-- Retiring the card fails the wait.
+- The same replay on a pause card from `neo.todo.hold {decision: true}` ends
+  in `wait_failed`, and no further Resume/Remove card is opened.
+- A pick by button or in chat ends the wait and wakes Neo; Neo's
+  `neo.todo.continue` then sends the worker on. Resume on a pause card sends
+  the worker on through the card action.
+- Any answer to a reply card ends its wait.
+- Replacing the card keeps the step waiting on the new card; retiring it
+  fails the wait.
