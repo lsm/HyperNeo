@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
+import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
 import { nativeFeedEnqueueWrites } from '../../storage/repositories/native-feed-enqueue-write.ts';
 import {
   type WorkSessionRow,
@@ -79,4 +80,18 @@ export function startWorkSessionSync(
   void scheduleWorkSessionSync(gateway, 0).catch((error) =>
     logger.warn('Work session sync not scheduled', error)
   );
+}
+
+export function recordHyperneoSessionChanges(
+  changes: Pick<ReactiveDatabase, 'on'>,
+  read: (sessionId: string) => WorkSessionFact | null,
+  save: (rows: WorkSessionRow[]) => Promise<number>
+): void {
+  changes.on('change:sessions', ({ scope }) => {
+    const session = scope?.sessionId ? read(scope.sessionId) : null;
+    if (session)
+      void save(workSessionRows('hyperneo', [session])).catch((error) =>
+        logger.warn('HyperNeo work session not recorded', error)
+      );
+  });
 }
