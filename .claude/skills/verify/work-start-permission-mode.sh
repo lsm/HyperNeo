@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+PORT=${1:?usage: work-start-permission-mode.sh <port> [run-dir]}
+RUN=${2:-$(mktemp -d "${TMPDIR:-/tmp}/hyperneo-verify.XXXXXX")}
+HERE=$(cd "$(dirname "$0")" && pwd)
+FIXTURE="$HERE/../../../packages/daemon/tests/fixtures/claude-b1-cli.ts"
+mkdir -p "$RUN/bin" "$RUN/evidence" "$RUN/workspace" "$RUN/home/.claude"
+printf '#!/usr/bin/env bun\nawait import(%s);\n' "\"$FIXTURE\"" > "$RUN/bin/claude"
+printf '#!/usr/bin/env bun\nprocess.argv.push("--synthetic-desktop-import");\nawait import(%s);\n' "\"$FIXTURE\"" > "$RUN/bin/script"
+chmod 700 "$RUN/bin/claude" "$RUN/bin/script"
+RC=$(uuidgen | tr 'A-Z' 'a-z')
+BRIEF=$(cd "$HERE/../../.." && bun -e "import { CLAUDE_DESKTOP_HELPER_BRIEF } from './packages/prompts/src/mod.ts'; process.stdout.write(CLAUDE_DESKTOP_HELPER_BRIEF)")
+NATIVE_PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin"
+(cd "$RUN/workspace" && env -i HOME="$RUN/home" PATH="$NATIVE_PATH" \
+  claude -p --session-id "$RC" -n neo-helper --permission-mode bypassPermissions -- "$BRIEF")
+(cd "$RUN/workspace" && env -i HOME="$RUN/home" PATH="$NATIVE_PATH" \
+  script -q /dev/null claude --desktop --resume "$RC")
+trap '"$HERE/stop.sh" "$RUN"' EXIT
+"$HERE/launch.sh" "$PORT" "$RUN"
+export HYPERNEO_DATA_DIR="$RUN/data" VERIFY_PORT="$PORT"
+bun "$HERE/rpc.ts" rpc:providers.create \
+  '{"params":{"providerId":"anthropic","displayName":"Anthropic (dev proxy)","kind":"built_in","authType":"api_key","isEnabled":true,"isDefault":true,"sortOrder":0},"credentials":{"apiKey":"sk-devproxy-test-key"}}' >/dev/null
+bun "$HERE/rpc.ts" rpc:models.list '{"forceRefresh":true}' >/dev/null
+start() {
+  bun "$HERE/rpc.ts" work.start "$(printf '{"adapter":"%s","place":{"machine":"%s","folder":"%s","name":"Synthetic project"},"title":"%s","provider":"anthropic","model":"claude-haiku-5-5","effort":"low","permissionMode":"%s","message":"Synthetic task"}' \
+    "$1" "$(hostname)" "$RUN/workspace" "$2" "$3")" > "$RUN/evidence/$2.json" || true
+}
+start claude-desktop desktop-bypass bypassPermissions
+start claude-code code-accept-edits acceptEdits
+start hyperneo hyperneo-accept-edits acceptEdits
+start hyperneo hyperneo-auto auto
+SESSION=$(bun -e "const r = await Bun.file('$RUN/evidence/hyperneo-accept-edits.json').json(); process.stdout.write(r.reply?.value?.ref?.id ?? '')")
+echo '{}' > "$RUN/evidence/hyperneo-session.json"
+if [ -n "$SESSION" ]; then
+  bun "$HERE/rpc.ts" rpc:session.get "{\"sessionId\":\"$SESSION\"}" > "$RUN/evidence/hyperneo-session.json"
+fi
+grep '"kind":"\(prepare\|background\)"' "$RUN/evidence/native-events.jsonl" > "$RUN/evidence/launch-args.jsonl"
+bun "$HERE/work-start-permission-mode-check.ts" "$RUN/evidence"

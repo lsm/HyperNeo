@@ -6,7 +6,7 @@ import {
   type WorkerReuseReason,
 } from './worker-compaction.ts';
 import { withWorkerProvenance } from './worker-provenance.ts';
-import type { DriverHealth } from '@hyperneo/shared/types/settings';
+import { NEO_WORKER_PERMISSION_MODES, type DriverHealth } from '@hyperneo/shared/types/settings';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -80,6 +80,7 @@ type Route<Verb extends RoutedVerb> =
   | {
       local: NonNullable<WorkAdapter[Verb]>;
       supportsStartPreparation?: boolean;
+      permissionModes?: WorkAdapter['permissionModes'];
       identity?: AdapterIdentity;
     };
 type Gate<Value> = { value: Value } | { reason: Rejected };
@@ -250,6 +251,12 @@ export const StartWorkInputSchema = z.object({
   model: z.string().trim().min(1).max(200).optional(),
   provider: z.string().trim().min(1).max(200).optional(),
   effort: workStartConfiguration.schema.shape.effort,
+  permissionMode: z
+    .enum(NEO_WORKER_PERMISSION_MODES)
+    .optional()
+    .describe(
+      'How much the new worker may do without asking. Omitted uses the default. An adapter that cannot apply it refuses the start.'
+    ),
   from: ForwardedOriginSchema,
 });
 export const SendWorkInputSchema = z.object({
@@ -622,6 +629,7 @@ export function pickRoute<Verb extends RoutedVerb>(
       local,
       identity: adapter.identity,
       supportsStartPreparation: adapter.supportsStartPreparation,
+      permissionModes: adapter.permissionModes,
     },
   };
 }
@@ -752,6 +760,18 @@ function admitRemoteCopilotStart(route: Route<'start'>, input: StartInput): Gate
       ),
     };
   return { value: route };
+}
+
+function admitPermissionMode(route: Route<'start'>, input: StartInput): Gate<Route<'start'>> {
+  const mode = input.permissionMode;
+  if (!mode || ('local' in route && route.permissionModes?.includes(mode))) return { value: route };
+  return {
+    reason: reject(
+      'unsupported',
+      `The ${input.adapter} adapter${'daemon' in route ? ` on ${route.daemon}` : ''} cannot start work in permission mode ${mode}.`,
+      true
+    ),
+  };
 }
 
 export async function startWork(
@@ -968,6 +988,7 @@ export async function reuseIdleWorker(
     !folder ||
     !requestedAdapter?.send ||
     input.createFolder ||
+    input.permissionMode ||
     (input.copilotClient !== undefined && input.copilotClient !== 'auto')
   )
     return null;
@@ -1469,6 +1490,7 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     ['outcome', 'input'],
     'result:outcome'
   )
+  .pipe(admitPermissionMode, ['outcome', 'input'], 'result:outcome')
   .pipe(selectSendOrigin, ['input', 'caller'], 'from')
   .pipe(acceptWorkInput, ['input', 'from', 'caller', 'deps', 'records'], 'inputId')
   .pipe(workReplyInput, ['input', 'from', 'caller', 'deps'], 'deliveryInput')

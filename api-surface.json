@@ -61973,6 +61973,16 @@
             "minLength": 1,
             "type": "string"
           },
+          "permissionMode": {
+            "description": "How much the new worker may do without asking. Omitted uses the default. An adapter that cannot apply it refuses the start.",
+            "enum": [
+              "bypassPermissions",
+              "auto",
+              "acceptEdits",
+              "default"
+            ],
+            "type": "string"
+          },
           "place": {
             "properties": {
               "codeIdentity": {
