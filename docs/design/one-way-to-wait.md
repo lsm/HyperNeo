@@ -89,8 +89,11 @@ be a third patch on one of several paths.
    `service.ts`) skips a card that the todo waits on through
    `core.card_answered`, and the owner comes from the wait. `neoTodoCovered`
    itself is unchanged, so the human queue still shows the card once, not the
-   step beside it, and `requireNeoHoldCardClear` still refuses a hold or wait
-   change while the card is open. Once the card closes and the wait fails, Neo
+   step beside it, and `requireNeoHoldCardClear` still refuses a new hold or
+   wait while the card is open. That gate skips a release today (it checks
+   only `(input.hold ?? input.wait) != null`), so it also refuses
+   `neo.todo.wait` with reason null while the todo's `core.card_answered` card
+   is open. Once the card closes and the wait fails, Neo
    may release it (`neo.todo.wait` with reason null) or ask again with a new
    card, which sets a new wait in its place.
 
@@ -101,9 +104,12 @@ be a third patch on one of several paths.
    waits on `core.card_answered` for that card's id; the opening check in
    `planNeoHoldCard` is unchanged. A card retired because its `retireWhen`
    check passed means the question no longer matters, not that the human
-   declined: `retireCheckedQuestion` already releases `question` and
-   `needs-human` todos in that transaction, and it releases a todo waiting on
-   that card the same way, so the wait does not fail.
+   declined. `retireCheckedQuestion` releases `question` and `needs-human`
+   todos through `commitState` with an empty patch, which leaves a `waiting`
+   todo as it is (`decideTodoState`). So in the same transaction it clears the
+   wait explicitly for a todo waiting on that card, with the same release
+   patch `planNeoTodoEdit` writes for `wait: null`, and the wait does not
+   fail.
 
 3. **A chat reply that picks nothing closes the card, as today.** The next
    sweep marks the wait failed with the human's words. `nextStepOwner`
