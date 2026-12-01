@@ -112,4 +112,10 @@ describe('work.find paging', () => {
       ...Array.from({ length: 30 }, (_, i) => `b-${29 - i}`),
     ]);
   });
+
+  test('gives no cursor when nothing fits, so a caller never repeats the same page', () => {
+    const places = [place('a', ['x'.repeat(150)])];
+    const fitted = fitFindBudget(places, 10, '0.0');
+    expect([fitted.places.length, fitted.more, fitted.cursor]).toEqual([0, true, undefined]);
+  });
 });

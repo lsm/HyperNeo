@@ -358,7 +358,8 @@ export function fitFindBudget(
     }
     kept.push({ ...shell, work });
   }
-  return { places: kept, more: cursor !== undefined, ...(cursor ? { cursor } : {}) };
+  const advanced = cursor !== undefined && cursor !== from;
+  return { places: kept, more: cursor !== undefined, ...(advanced ? { cursor } : {}) };
 }
 
 export function ownPlacesFirst(
