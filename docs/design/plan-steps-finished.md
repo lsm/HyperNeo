@@ -256,10 +256,17 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
    - `sourcePlan` on `neo.ask.propose`, required and nullable, stored on the ask and shown
      on the proposal card.
    - `neoSourcePlanRefusal` on every add, `after` edit and plan removal.
-   - The one programmatic caller of `neo.todo.add`, the goal sink
-     (`lib/neo/goal-sink.ts`), passes `plan: false`. A goal's steps come from its rounds,
-     not from an outside plan, so the tool text says a goal's ask states
-     `sourcePlan: null`. `neo-goal-card.test.ts` covers the sink through the real registry.
+   - The goal sink (`lib/neo/goal-sink.ts`), the one programmatic caller of
+     `neo.todo.add`, follows the same rules instead of assuming them:
+     - a round's `StepDraft` (`goals/goal-round-actions.ts`) gains the required `plan`
+       boolean with section 2's tool text, and the sink passes it through;
+     - the sink sets `after` with the pure `neoSourcePlanAfter(ask, family)`: the ask's
+       plan todo when the ask has a source plan, else `[]`. The ask may be proposed or
+       linked by `goal.session.create`; either way its `sourcePlan` is what it states;
+     - if the ask has a source plan and no plan todo yet, a non-plan step is refused with
+       `plan_todo_missing`, and the round sees the refusal and files the plan step first.
+
+     `neo-goal-card.test.ts` covers the sink through the real registry.
    - The tool text from section 2.
 4. **Checker.** The step-coverage rule in `neoPlanCheckBrief`, `planFacts` in the pack
    contract, and the coding pack's epic and check facts.
@@ -291,7 +298,9 @@ One integration case per row. The first case replays the incident and must fail 
 | the daemon stops after a delivered ask, before `asked` is written | after restart the doer is asked again; its latest report decides |
 | the doer answers `[]` while work remains | done: accepted limit, as with a passing check |
 | `neo.todo.add` without `plan`, or `neo.ask.propose` without `sourcePlan` | refused by the schema |
-| a goal round files a step through the goal sink | added with `plan: false` |
+| a goal round files a step with `plan: true` or `plan: false` | added with that value |
+| a goal round on an ask with a source plan files a step after its plan todo exists | added with `after: [plan]`; it is in the plan check and sign-off |
+| a goal round on an ask with a source plan and no plan todo files a non-plan step | refused with `plan_todo_missing`; the round sees it |
 | a proposal with `sourcePlan` and no todos | accepted; the card shows the source |
 | a proposal card | shows the source plan or "no source plan" |
 | after approval, the first `neo.todo.add` on an ask with a source plan is not a plan | refused with `plan_todo_missing` |
