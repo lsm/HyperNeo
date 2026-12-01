@@ -7284,6 +7284,26 @@
             "properties": {
               "args": {
                 "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              },
+              "tool": {
+                "const": "open_tab",
+                "description": "Open a new window in running Google Chrome; returns its pid and window_id. Open Chrome pages this way: the window closes when the todo ends, while tabs from Cmd+T, Cmd+N or links stay open. automation_not_allowed: the human declined.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool",
+              "args"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "additionalProperties": false,
                 "properties": {
                   "action": {
                     "type": "string"
@@ -23926,6 +23946,49 @@
                               }
                             ]
                           },
+                          "archive": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "refs": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "adapter": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "daemon": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "adapter",
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 50,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "refs"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "artifacts": {
                             "items": {
                               "anyOf": [
@@ -26663,6 +26726,49 @@
                                 "chat"
                               ],
                               "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "archive": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "refs": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "adapter": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "daemon": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "adapter",
+                                      "id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 50,
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "refs"
+                              ],
+                              "type": "object"
                             },
                             {
                               "type": "null"
@@ -33981,6 +34087,49 @@
                               }
                             ]
                           },
+                          "archive": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "refs": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "adapter": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "daemon": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "adapter",
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 50,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "refs"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "artifacts": {
                             "items": {
                               "anyOf": [
@@ -37658,6 +37807,49 @@
                       }
                     ]
                   },
+                  "archive": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "refs": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "adapter": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "daemon": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "adapter",
+                                "id"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 50,
+                            "minItems": 1,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "refs"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "artifacts": {
                     "items": {
                       "anyOf": [
@@ -38058,6 +38250,41 @@
             "oneOf": [
               {
                 "properties": {
+                  "archive": {
+                    "description": "Sessions this one-option card asks the human to archive. Show every title in text; pressing the option archives them.",
+                    "properties": {
+                      "refs": {
+                        "items": {
+                          "properties": {
+                            "adapter": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "daemon": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "adapter",
+                            "id"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 50,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "refs"
+                    ],
+                    "type": "object"
+                  },
                   "artifacts": {
                     "items": {
                       "anyOf": [
@@ -38323,6 +38550,41 @@
               },
               {
                 "properties": {
+                  "archive": {
+                    "description": "Sessions this one-option card asks the human to archive. Show every title in text; pressing the option archives them.",
+                    "properties": {
+                      "refs": {
+                        "items": {
+                          "properties": {
+                            "adapter": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "daemon": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "adapter",
+                            "id"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 50,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "refs"
+                    ],
+                    "type": "object"
+                  },
                   "artifacts": {
                     "items": {
                       "anyOf": [
@@ -38642,6 +38904,49 @@
                           "chat"
                         ],
                         "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "archive": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "refs": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "adapter": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "daemon": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "adapter",
+                                "id"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 50,
+                            "minItems": 1,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "refs"
+                        ],
+                        "type": "object"
                       },
                       {
                         "type": "null"
@@ -39644,6 +39949,49 @@
                       }
                     ]
                   },
+                  "archive": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "refs": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "adapter": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "daemon": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "adapter",
+                                "id"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 50,
+                            "minItems": 1,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "refs"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "artifacts": {
                     "items": {
                       "anyOf": [
@@ -40111,6 +40459,49 @@
                           "chat"
                         ],
                         "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "archive": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "refs": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "adapter": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "daemon": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "adapter",
+                                "id"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 50,
+                            "minItems": 1,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "refs"
+                        ],
+                        "type": "object"
                       },
                       {
                         "type": "null"
@@ -40722,6 +41113,10 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "questionId": {
+            "minLength": 1,
+            "type": "string"
+          },
           "ref": {
             "properties": {
               "adapter": {
@@ -42550,6 +42945,49 @@
                                   "chat"
                                 ],
                                 "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "archive": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "refs": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "adapter": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "daemon": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "adapter",
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 50,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "refs"
+                                ],
+                                "type": "object"
                               },
                               {
                                 "type": "null"

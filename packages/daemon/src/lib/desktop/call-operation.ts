@@ -14,6 +14,7 @@ import {
   desktopApps,
   desktopConsent,
   readDesktopTodos,
+  liveDesktopTodos,
   type DesktopTodoRow,
 } from './opt-in.ts';
 import catalog from './tool-catalog.json' with { type: 'json' };
@@ -135,13 +136,7 @@ export function createDesktopCallOperation(
           workDir: binding.workDir,
           apps: binding.apps,
           todo: binding.todo,
-          todos: readDesktopTodos(db)
-            .filter(
-              (row) =>
-                desktopAllowedRow(row) &&
-                ['active', 'paused'].includes(options.getSession(row.worker)?.status ?? '')
-            )
-            .map((row) => row.id),
+          todos: liveDesktopTodos(readDesktopTodos(db), options.getSession),
           tool: input.tool,
           arguments: input.args,
           callId: randomUUID(),

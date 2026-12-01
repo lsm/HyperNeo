@@ -1,4 +1,5 @@
 import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
+import { defineDbOp } from '../../storage/db-gateway/db-op.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 
 export type DesktopTodoRow = {
@@ -49,6 +50,24 @@ export function desktopConsent(row: DesktopTodoRow) {
 }
 
 export const desktopAllowedRow = (row: DesktopTodoRow) => desktopConsent(row) === null;
+
+export const desktopTodosRead = defineDbOp<Record<string, never>, DesktopTodoRow[]>({
+  name: 'desktop.todosRead',
+  mode: 'read',
+  run: (db) => readDesktopTodos(db),
+});
+
+export const liveDesktopTodos = (
+  rows: readonly DesktopTodoRow[],
+  getSession: (id: string) => { status?: string } | null
+) =>
+  rows
+    .filter(
+      (row) =>
+        desktopAllowedRow(row) &&
+        ['active', 'paused'].includes(getSession(row.worker)?.status ?? '')
+    )
+    .map((row) => row.id);
 
 export function desktopAllowed(rows: readonly DesktopTodoRow[], worker: string) {
   const own = rows.filter((row) => row.worker === worker && row.active);

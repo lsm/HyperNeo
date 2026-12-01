@@ -194,6 +194,7 @@ export interface NeoQuestion {
   yesLabel: string | null;
   todos: string[];
   confirm?: { path: string; sha256: string } | null;
+  archive?: { refs: Pick<WorkerIdentity, 'adapter' | 'id' | 'daemon'>[] } | null;
   state: NeoQuestionState;
   answer: NeoQuestionAnswer | null;
   answeredBy: 'button' | 'chat' | null;

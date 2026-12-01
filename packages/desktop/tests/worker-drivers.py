@@ -291,7 +291,8 @@ class WorkerDrivers(unittest.TestCase):
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(30)
             client.connect(str(self.root / 'desktop/control.sock'))
-            client.sendall((json.dumps(dict(action=action, worker=worker, **params)) + '\n').encode())
+            request = dict(action=action, **({} if worker is None else {'worker': worker}), **params)
+            client.sendall((json.dumps(request) + '\n').encode())
             with client.makefile('rb') as stream:
                 return json.loads(stream.readline())
 
@@ -1503,6 +1504,50 @@ open(sys.argv[2], 'w').write(reply.decode())
             reply = self.dispatch('click', args, worker='worker-b', workDir=str(other))['result']
             self.assertTrue(reply['dispatched'], reply)
         print('unconfirmed_stop=live_child_kept window_and_foreground=blocked_until_exit')
+
+    OSASCRIPT = '''#!/bin/sh
+printf '%s %s %s\\n' "$1" "$2" "$4" >> "$(dirname "$0")/../osascript.log"
+case "$4" in
+ *hn-denied*) echo 'execution error: Not authorized to send Apple events to Google Chrome. (-1743)' >&2; exit 1 ;;
+ *hn-failed*) echo 'execution error: Error: Invalid index. (-1719)' >&2; exit 1 ;;
+esac
+'''
+
+    def test_close_ended_closes_only_recorded_tabs_of_ended_todos(self):
+        osascript = self.bin / 'osascript'
+        osascript.write_text(self.OSASCRIPT)
+        osascript.chmod(0o700)
+        events = self.root / 'osascript.log'
+        sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-live'])
+        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 0}})
+        self.assertFalse(events.exists())
+        quit_chrome = subprocess.Popen(['/usr/bin/true'])
+        quit_chrome.wait()
+        chrome = os.getpid()
+        opened = [{'todo': todo, 'pid': pid, 'token': token, 'tab': tab} for todo, pid, token, tab in [
+            ('todo-live', chrome, 'hn-live', 1), ('todo-done', chrome, 'hn-done', 2),
+            ('todo-again', chrome, 'hn-again', '3'), ('todo-denied', chrome, 'hn-denied', 4),
+            ('todo-moved', chrome, 'hn-failed', 5), ('todo-quit', quit_chrome.pid, 'hn-failed', 6)]]
+        self.lifecycle().parent.mkdir(mode=0o700, exist_ok=True)
+        self.lifecycle().mkdir(mode=0o700)
+        (self.lifecycle() / 'opened.json').write_text(json.dumps(opened))
+        broken = self.lifecycle('worker-0') / 'opened.json'
+        broken.parent.mkdir(mode=0o700)
+        broken.write_text('[{"todo": "todo-done", "unknown": 1}]')
+        refused = self.dispatch('click', {'pid': finder()}, apps=[], todo='todo-again', todos=['todo-again'])
+        self.assertEqual(refused['result']['dispatched'], False, refused)
+        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 2}})
+        lines = events.read_text().splitlines()
+        self.assertEqual(lines[0], f'-l JavaScript Application({chrome}).windows.whose({{givenName: "hn-done"}})'
+                                   ".tabs.whose({id: 2}).close(); ''")
+        self.assertEqual([line.split('"')[1] for line in lines], ['hn-done', 'hn-denied', 'hn-failed', 'hn-failed'])
+        kept = lambda: [record['todo'] for record in json.loads((self.lifecycle() / 'opened.json').read_text())]
+        self.assertEqual(kept(), ['todo-live', 'todo-again', 'todo-denied', 'todo-moved'])
+        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
+        self.assertIn('tabs.whose({id: "3"})', events.read_text().splitlines()[4])
+        self.assertEqual(kept(), ['todo-live', 'todo-denied', 'todo-moved'])
+        self.assertEqual(broken.read_text(), '[{"todo": "todo-done", "unknown": 1}]')
+        print('closeEnded=ended_todos_only broken_record=skipped redispatched=next_sweep denied=kept chrome_quit=dropped')
 
     def test_workers_take_the_desktop_in_turn_until_the_holders_todo_ends(self):
         dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
