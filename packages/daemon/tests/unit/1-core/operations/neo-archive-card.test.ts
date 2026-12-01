@@ -158,9 +158,23 @@ describe('Neo archive cards', () => {
     expect(summary).toContain('test:ui-session: refused (live_todo');
   });
 
-  test('a chat remark on the card archives nothing', async () => {
+  test.each([
+    ['a chat remark', 'wait, keep the nightly one'],
+    ['a chat reply picking the option', 'Archive them'],
+  ])('%s on the card archives nothing', async (_case, words) => {
     const { question } = await ask();
-    answer(question!.id, 'wait, keep the nightly one', 'chat');
+    answer(question!.id, words, 'chat');
+    const deliver = createNeoQuestionAnswerDelivery(
+      store,
+      new NeoTodoSessionRepository(db.getDatabase()),
+      (caller, name, input) => invokeOperation(registry(), name, input, caller),
+      (async () => {}) as never,
+      (async () => {}) as never,
+      (error) => {
+        throw error;
+      }
+    );
+    await deliver(question!.id);
     expect(
       await call(
         'neo.session.archive',
