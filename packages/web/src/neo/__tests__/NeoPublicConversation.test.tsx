@@ -203,6 +203,13 @@ describe('publication session Open', () => {
         input: { session },
       });
       fireEvent.click(button);
+      if (!link.startsWith('/session/')) {
+        await waitFor(() =>
+          expect(button.getAttribute('title')).toBe('Remote Control is on. Tap Open again.')
+        );
+        expect(onOpen).not.toHaveBeenCalled();
+        fireEvent.click(button);
+      }
       await waitFor(() => expect(onOpen).toHaveBeenCalledExactlyOnceWith(link, 'Named worker'));
       expect(request).toHaveBeenLastCalledWith(
         'operation.invoke',

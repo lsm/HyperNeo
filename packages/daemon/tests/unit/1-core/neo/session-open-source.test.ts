@@ -112,7 +112,20 @@ describe('readNeoSessionSource', () => {
       detail: expect.stringContaining('turned off'),
     });
     expect(slept).toBe(0);
-    expect(calls).toEqual(['work.status', 'work.remoteControl']);
+    expect(calls).toEqual(['work.status', 'work.remoteControl', 'work.status']);
+  });
+
+  test('following returns the link when Remote Control came on before the request', async () => {
+    const { read } = reader([false, true], { ok: true, value: { delivered: false } });
+    expect(
+      await readNeoSessionSource(
+        ref,
+        () => null,
+        read,
+        true,
+        async () => {}
+      )
+    ).toMatchObject({ status: 'found', source: { link: summary.link } });
   });
 
   test('a plain link read leaves Remote Control alone', async () => {

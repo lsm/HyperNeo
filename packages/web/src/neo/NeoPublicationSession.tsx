@@ -18,6 +18,7 @@ export function NeoPublicationSession({
   const [source, setSource] = useState<NeoQuestionSource | null>();
   const [following, setFollowing] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [ready, setReady] = useState<{ link: string; label: string } | null>(null);
   useEffect(() => {
     let current = true;
     void connectionManager
@@ -46,9 +47,18 @@ export function NeoPublicationSession({
       disabled={!source?.link}
       busy={source === undefined || following}
       title={
-        refusal ?? (source !== undefined && !source?.link ? t('session.loadFailed') : undefined)
+        refusal ??
+        (ready
+          ? t('session.followReady')
+          : source !== undefined && !source?.link
+            ? t('session.loadFailed')
+            : undefined)
       }
       onOpen={() => {
+        if (ready) {
+          onOpen(ready.link, ready.label);
+          return;
+        }
         if (!source?.link || following) return;
         setFollowing(true);
         setRefusal(null);
@@ -63,8 +73,10 @@ export function NeoPublicationSession({
             )
           )
           .then((followed) => {
-            if ('link' in followed && followed.link) onOpen(followed.link, followed.label);
-            else setRefusal(('detail' in followed && followed.detail) || t('session.loadFailed'));
+            if ('link' in followed && followed.link) {
+              if (followed.link.startsWith('/session/')) onOpen(followed.link, followed.label);
+              else setReady({ link: followed.link, label: followed.label });
+            } else setRefusal(('detail' in followed && followed.detail) || t('session.loadFailed'));
           })
           .catch(() => setRefusal(t('session.loadFailed')))
           .finally(() => setFollowing(false));
