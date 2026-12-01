@@ -74,13 +74,16 @@ function readyHelper(record: RcToggle['record'], liveSessions: readonly ClaudeLi
 
 export function requireDisconnectedTarget(
   target: RemoteControlTarget,
-  records: readonly ClaudeDesktopRecord[]
+  records: readonly ClaudeDesktopRecord[],
+  turnedOff: ReadonlyMap<string, number> = new Map()
 ): Gate<RemoteControlTarget> {
   if (target.title === RC_TOGGLE_TITLE) return alreadySet;
   const record = records.find((candidate) => candidate.sessionId === target.sessionId);
   if (!record || !record.cliSessionId)
     return { reason: reject('not_found', `${target.sessionId} is not a Claude Desktop session.`) };
-  if (record.remoteControlUserEnabled === false || claudeRemoteLink(record)) return alreadySet;
+  if (record.remoteControlUserEnabled === false && !turnedOff.has(record.sessionId))
+    return alreadySet;
+  if (claudeRemoteLink(record)) return alreadySet;
   return { value: target };
 }
 
@@ -300,6 +303,25 @@ export function sendRcToggleRequest(
   return sendClaudeMessage(rcToggle.record, rcToggle.liveSessions, message, deps, context);
 }
 
+export function requireNoOutsideTurn(
+  target: RemoteControlTarget,
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[]
+): Gate<readonly ClaudeLiveSession[]> {
+  const cliSessionId = records.find(
+    (record) => record.sessionId === target.sessionId
+  )?.cliSessionId;
+  const live = liveSessions.find((session) => session.sessionId === cliSessionId);
+  return live?.pid && live.owner !== 'desktop'
+    ? {
+        reason: reject(
+          'not_delivered',
+          `${target.title} is running a turn outside Claude Desktop, and Desktop turns Remote Control on only for sessions it runs. Ask again once this turn ends.`
+        ),
+      }
+    : { value: liveSessions };
+}
+
 export async function runInDesktop(
   target: RemoteControlTarget,
   records: readonly ClaudeDesktopRecord[],
@@ -312,13 +334,6 @@ export async function runInDesktop(
   )?.cliSessionId;
   const live = liveSessions.find((session) => session.sessionId === cliSessionId);
   if (!cliSessionId || live?.owner === 'desktop') return { value: liveSessions };
-  if (live?.pid)
-    return {
-      reason: reject(
-        'not_delivered',
-        `${target.title} is running a turn outside Claude Desktop, and Desktop turns Remote Control on only for sessions it runs. Ask again once this turn ends.`
-      ),
-    };
   const wake = await openRcToggle(records, liveSessions, deps, 'desktop-wake');
   if ('reason' in wake) return wake;
   const request = JSON.stringify({ session_id: target.sessionId, message: CLAUDE_RC_ACTIVATE });
@@ -438,7 +453,10 @@ export async function freeDesktopSlots(
   if (!free.length) return { value: liveSessions };
   const helper = await openRcToggle(records, liveSessions, deps);
   if ('reason' in helper) return helper;
+  const asked = offAskedAt.get(deps) ?? new Map<string, number>();
+  offAskedAt.set(deps, asked);
   for (const { archive, target } of free) {
+    if (!archive) asked.set(target.sessionId, deps.now());
     const message = archive
       ? fillPrompt(CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST, { ...target })
       : fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, { state: 'off', ...target });
@@ -471,8 +489,14 @@ export const runClaudeRemoteControlRequest = (
 )
   .input(['target', 'deps', 'cache', 'context'])
   .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
-  .pipe(requireDisconnectedTarget, ['target', 'records'], 'result:outcome')
+  .pipe(
+    (deps: ClaudeDesktopAdapterDeps) => offAskedAt.get(deps) ?? new Map<string, number>(),
+    'deps',
+    'turnedOff'
+  )
+  .pipe(requireDisconnectedTarget, ['target', 'records', 'turnedOff'], 'result:outcome')
   .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
+  .pipe(requireNoOutsideTurn, ['target', 'records', 'outcome'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'probed')
   .pipe(
     async (deps: ClaudeDesktopAdapterDeps) => (deps.processCap ? await deps.slotWorkers?.() : []),
