@@ -66,11 +66,19 @@ instruction or done-when makes both stale. No new invalidation write is needed: 
 decision sees a key mismatch and asks again.
 
 **The decision.** One pure function decides, `neoDoneByDoer({ todo, remaining })`. It
-runs only when the check has passed:
+runs wherever a todo with a doer can become done:
+
+- in `recompute`, when the check has passed;
+- on Neo's explicit done paths, `neo.todo.done` and `neo.todo.edit { done: true }`. These
+  skip the check today (`neo-todo-mutation-commit.ts`); they now call `neoDoneByDoer` in
+  `neo-todo-mutation-planning.ts`, beside `neoPlanRefusal`, which already runs there. A
+  todo with a doer is refused with `remaining_unreported` unless the doer's current answer
+  is `[]`, and the refusal sends the ask. Neo stops unwanted work by removing the todo or
+  editing its instruction, not by marking it done.
 
 | Facts | Decision |
 |---|---|
-| no doer session (Neo-done, `human_confirmed`, evidence-only), or a legacy row | done, as today |
+| no doer session (a todo Neo or the human finishes itself, `human_confirmed`, evidence-only), or a legacy row | done, as today |
 | no sent question, or its `key` is stale | `ask` |
 | question current, no report after it | stay open with `remaining_unreported`; Neo is woken after the usual idle time |
 | question current, a report after it with `items` empty | done |
@@ -208,6 +216,7 @@ A plan is what Neo declared and the checker confirmed.
 |---|---|
 | `neo.workerQuestionReport` (existing): reads the doer role, writes `remaining_json` | `planNeoRemainingRecord` |
 | `neo.todo.recompute-committed` and `recompute` (existing): read the todo, commit state, send the ask or continue message, then record `asked` only after a delivered send | `neoRemainingKey`, `neoDoneByDoer`, then `neoPlanRefusal` |
+| `neo.todo.done` and `neo.todo.edit { done: true }` (existing): plan the mutation, commit, send the ask on refusal, then record `asked` only after a delivered send | `neoDoneByDoer` beside `neoPlanRefusal` |
 | `neo.ask.propose` (existing): validate input, write the ask | the required `sourcePlan` |
 | `neo.todo.add` and the todos of `neo.ask.propose` (existing): validate drafts against the ask | the required `plan`; `neoSourcePlanRefusal` |
 | plan-check start (`preparePlanCheck`, existing): reads the pack's `planFacts` | `neoPlanCheckBrief` |
@@ -234,9 +243,12 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
      `remaining_json`, and a non-doer's report does not.
 
    Nothing reads the column yet.
-2. **Decide.** `neoDoneByDoer` in `recompute`, with its ask and continue messages and the
-   `message.send` tool text. Every new todo with a doer is asked when its check passes, so
-   none is stranded: no report needs to exist before the question is sent.
+2. **Decide.** `neoDoneByDoer` in `recompute` and on the explicit done paths
+   (`neo.todo.done`, `neo.todo.edit { done: true }`), with its ask and continue messages
+   and the `message.send` tool text. Every new todo with a doer is asked when its check
+   passes, so none is stranded: no report needs to exist before the question is sent.
+   Tests cover `neo.todo.done` on a todo with a doer and no current `[]` answer: refused
+   with `remaining_unreported`, the ask sent, the todo still open.
 3. **Required plan.**
    - `plan` moves to `TodoDraft` as a required boolean.
    - `sourcePlan` on `neo.ask.propose`, required and nullable, stored on the ask and shown
@@ -261,7 +273,9 @@ One integration case per row. The first case replays the incident and must fail 
 | a report sent before the check passed | does not count; the doer is asked again |
 | asked, and the doer never answers | `remaining_unreported`; Neo is woken |
 | a `remaining` report from a session that is not the doer | not recorded |
-| a Neo-done or `human_confirmed` todo with no doer | done on its check, as today |
+| a todo with no doer (finished by Neo or the human, or `human_confirmed`) | done on its check, as today |
+| `neo.todo.done` or `neo.todo.edit { done: true }` on a todo with a doer and no current `[]` answer | refused with `remaining_unreported`; the doer is asked; the todo stays open |
+| the same explicit done after the doer's current `[]` answer | done |
 | a legacy todo | done on its check, as today |
 | Neo edits the instruction to hand part of the work elsewhere | the doer is asked again against the new text |
 | a `[]` report recorded, then the instruction or done-when is edited before recompute | the stale report does not close the todo; the doer is asked again |
