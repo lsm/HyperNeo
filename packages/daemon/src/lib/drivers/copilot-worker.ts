@@ -44,6 +44,7 @@ export interface CopilotWorkerConfig {
   timeoutMs?: number;
   resume?: boolean;
   onInput?: (id: string, input: InputState) => void;
+  onStatus?: (status: WorkerState['status']) => void;
 }
 
 const sendsReply = (request: unknown) =>
@@ -299,8 +300,10 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
             : undefined;
       seen.set(event.id, inputId);
       seen.set(messageKey, inputId);
+      const before = state.status;
       state = projectCopilotEvent(state, event);
       prune();
+      if (state.status !== before) config.onStatus?.(state.status);
       if (['done', 'failed', 'stopped'].includes(state.status)) terminal.resolve();
     };
     flush = () => {

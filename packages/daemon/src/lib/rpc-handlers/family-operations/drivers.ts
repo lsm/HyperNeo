@@ -103,7 +103,8 @@ import {
 } from '../../drivers/claude-desktop-adapter.ts';
 import { readHyperneoSdkSessions } from '../../drivers/claude-feed.ts';
 import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
-import { startWorkSessionSync } from '../../drivers/work-session-sync.ts';
+import { startWorkSessionSync, workSessionRows } from '../../drivers/work-session-sync.ts';
+import { workSessionWrites } from '../../../storage/repositories/work-session-repository.ts';
 import {
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
@@ -561,6 +562,13 @@ function copilotAdapters(
     folderExists: existsSync,
     makeFolder: (folder) => mkdirSync(folder),
     desktop,
+    saveSessions: (rows) =>
+      context.deps.db.gateway.call(
+        workSessionWrites,
+        'saveSessions',
+        workSessionRows(COPILOT_CLIENT.id, rows),
+        Date.now()
+      ),
   });
   context.driverCleanup?.push(() => adapter.close());
   return [adapter];

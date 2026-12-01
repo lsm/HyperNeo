@@ -87,4 +87,21 @@ describe('createCopilotDesktopAdapter', () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+  test('reports every Desktop session with its local flags for the work session sync', async () => {
+    const read = vi.fn(async () => [
+      session,
+      { ...session, id: 'session-2', running: 0, interrupted: 1 },
+      { ...session, id: 'session-3', running: 0, archived: 1 },
+      { ...session, id: 'session-4', folder: 'relative' },
+    ]);
+    const adapter = createCopilotDesktopAdapter(read, 'host', '/home');
+    const lastActivityAt = Date.parse(session.updatedAt);
+    expect(await adapter.sessions?.()).toEqual([
+      { id: 'session-1', name: 'Desktop work', status: 'running', archived: false, lastActivityAt },
+      { id: 'session-2', name: 'Desktop work', status: 'stopped', archived: false, lastActivityAt },
+      { id: 'session-3', name: 'Desktop work', status: 'done', archived: true, lastActivityAt },
+    ]);
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ includeClosed: true }));
+  });
 });

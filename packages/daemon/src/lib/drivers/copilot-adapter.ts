@@ -21,7 +21,9 @@ import { readCopilotObservations, readCopilotTurnFacts } from './copilot-observa
 import { readCopilotHistory, createCopilotInputReader } from './copilot-history.ts';
 import { COPILOT_DESKTOP_UNAVAILABLE } from './types.ts';
 import type * as W from './types.ts';
+import { Logger } from '../logger.ts';
 
+const logger = new Logger('copilot-adapter');
 type Receipt = W.WorkStarted['receipt'];
 type Worker = Awaited<ReturnType<typeof openCopilotWorker>>;
 type InputMode = NonNullable<Parameters<Worker['submit']>[1]>;
@@ -48,6 +50,7 @@ interface Deps extends StartFolderDeps {
   spawn?: SpawnFn;
   projectFolder?: (folder: string) => string | Promise<string>;
   desktop?: W.WorkAdapter;
+  saveSessions?: (rows: W.WorkSessionFact[]) => Promise<unknown>;
 }
 
 export function createCopilotAdapter(
@@ -66,7 +69,25 @@ export function createCopilotAdapter(
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
     fs.renameSync(`${file}.tmp`, file);
   };
-  const save = (record: Record) => write(path(record.work.ref.id), record);
+  const published = new Map<string, string>();
+  const publish = (record: Record, status = record.snapshot.status) => {
+    const row = {
+      id: record.work.ref.id,
+      name: record.work.title,
+      status: record.archived || status === 'unreachable' ? ('stopped' as const) : status,
+      ...(record.archived ? { archived: true } : {}),
+    };
+    const key = JSON.stringify(row);
+    if (!deps.saveSessions || published.get(row.id) === key) return;
+    published.set(row.id, key);
+    deps
+      .saveSessions([{ ...row, lastActivityAt: Date.now() }])
+      .catch((error) => logger.warn(`Copilot work row not saved for ${row.id}`, error));
+  };
+  const save = (record: Record) => {
+    write(path(record.work.ref.id), record);
+    publish(record);
+  };
   const inputPath = (id: string, input: string) =>
     join(deps.directory, 'receipts', id, `${encodeURIComponent(input)}.json`);
   const open = async (record: Record, resume = false) => {
@@ -87,6 +108,7 @@ export function createCopilotAdapter(
       timeoutMs: deps.timeoutMs,
       resume,
       onInput: (id, input) => write(inputPath(record.work.ref.id, id), input),
+      onStatus: (status) => publish(record, status),
     });
     live.set(record.work.ref.id, worker);
     return worker;
@@ -663,6 +685,7 @@ export function createCopilotAdapter(
       return deps.desktop?.capabilities.includes('start') ? ['desktop', 'cli'] : ['cli'];
     },
     identity: { fixedProvider: 'github-copilot', configurable: true },
+    sessions: deps.desktop?.sessions,
     permissionModes: Object.keys(COPILOT_PERMISSION_MODES) as CopilotPermissionMode[],
     resolveStartConfiguration: async (request) => {
       if (deps.desktop?.capabilities.includes('start'))

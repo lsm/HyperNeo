@@ -175,6 +175,14 @@ export function createCopilotDesktopAdapter(
           )
         : control.start(request, context),
     find: (query) => find(query, read, machine),
+    async sessions() {
+      return (await read({ all: true, includeClosed: true, limit: Number.MAX_SAFE_INTEGER }))
+        .filter((session) => isAbsolute(session.folder))
+        .map((session) => {
+          const { title, status, archived, lastActivityAt } = summarize(session, machine);
+          return { id: session.id, name: title, status, archived, lastActivityAt };
+        });
+    },
     async readTurns(id, around, before, after, cursor) {
       const file = await readableHistory(id);
       return file ? readCopilotHistory(file, id, around, before, after, cursor) : null;

@@ -13,7 +13,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCopilotAdapter } from '../../../../src/lib/drivers/copilot-adapter';
-import type { WorkAdapter, WorkCallContext, WorkStarted } from '../../../../src/lib/drivers/types';
+import type {
+  WorkAdapter,
+  WorkCallContext,
+  WorkSessionFact,
+  WorkStarted,
+} from '../../../../src/lib/drivers/types';
 
 const context = { from: 'chat', caller: { source: 'rpc' } } as WorkCallContext;
 const runs: { run: string; close: () => Promise<void> }[] = [];
@@ -22,6 +27,7 @@ function setup(flag = '', desktop?: WorkAdapter) {
   mkdirSync(join(run, 'home'));
   const source = fileURLToPath(new URL('../../../fixtures/copilot-sdk.ts', import.meta.url));
   const cliPath = join(run, 'copilot');
+  const rows: WorkSessionFact[] = [];
   writeFileSync(
     cliPath,
     `#!/usr/bin/env bun\nprocess.argv.push('--production-version', '--durable-inputs', ${JSON.stringify(flag)}); await import(${JSON.stringify(source)});\n`,
@@ -36,6 +42,7 @@ function setup(flag = '', desktop?: WorkAdapter) {
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
     desktop,
+    saveSessions: async (saved: WorkSessionFact[]) => rows.push(...saved),
   };
   const discovery = { id: 'copilot-cli', capabilities: ['find'] as const, find: () => [] };
   let adapter = createCopilotAdapter(discovery, deps);
@@ -47,6 +54,7 @@ function setup(flag = '', desktop?: WorkAdapter) {
       .map((line) => JSON.parse(line));
   return {
     run,
+    rows,
     calls,
     get adapter() {
       return adapter;
@@ -240,5 +248,20 @@ describe('Copilot owned archive', () => {
       ok: true,
       value: { status: 'stopped' },
     });
+  });
+
+  test('writes the owned work row on each state change, ending archived and stopped', async () => {
+    const f = setup();
+    const work = await f.start('settled');
+    await settled(f, work);
+    await f.archive(work);
+    const mine = f.rows.filter((row) => row.id === work.ref.id);
+    expect(mine.map(({ status, archived }) => [status, archived ?? false])).toEqual([
+      ['queued', false],
+      ['running', false],
+      ['done', false],
+      ['stopped', true],
+    ]);
+    expect(mine.every((row) => row.name === 'Archive' && row.lastActivityAt > 0)).toBe(true);
   });
 });
