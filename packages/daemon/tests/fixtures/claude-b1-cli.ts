@@ -25,6 +25,7 @@ type Session = {
   pid: number;
   status: string;
   waitingFor?: string;
+  background?: boolean;
 };
 const sessions: Session[] = existsSync(statePath)
   ? JSON.parse(readFileSync(statePath, 'utf8'))
@@ -50,7 +51,21 @@ const append = (s: Session, entry: Record<string, unknown>) =>
 const log = (entry: Record<string, unknown>) =>
   appendFileSync(join(evidence, 'native-events.jsonl'), `${JSON.stringify(entry)}\n`);
 
-if (process.argv.includes('agents')) {
+if (process.argv.includes('--bg')) {
+  const id = crypto.randomUUID();
+  sessions.push({
+    id,
+    title: flag('-n'),
+    cwd: process.cwd(),
+    permissionMode: process.argv.includes('--permission-mode') ? flag('--permission-mode') : '',
+    pid: process.pid,
+    status: 'idle',
+    background: true,
+  });
+  save();
+  log({ kind: 'background', args: process.argv.slice(2) });
+  process.stdout.write(`backgrounded · ${id.slice(0, 8)} · ${flag('-n')}\n`);
+} else if (process.argv.includes('agents')) {
   process.stdout.write(
     JSON.stringify(
       sessions
@@ -62,6 +77,7 @@ if (process.argv.includes('agents')) {
           status: s.status,
           name: s.title,
           waitingFor: s.waitingFor,
+          ...(s.background ? { id: s.id.slice(0, 8), kind: 'background' } : {}),
         }))
     )
   );

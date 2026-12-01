@@ -201,7 +201,8 @@ export async function createDriverSession(
   effort?: string,
   inPlace = false,
   prepared?: { sessionId: string; projectPath: string },
-  workerTemplate?: string
+  workerTemplate?: string,
+  permissionMode?: SessionConfig['permissionMode']
 ): Promise<string> {
   const gitRoot = inPlace
     ? null
@@ -238,8 +239,15 @@ export async function createDriverSession(
       worktreeMode: placement.kind === 'worktree' ? 'worktree' : 'direct',
       toolProfile: template?.key === DESKTOP_WORKER_TEMPLATE_KEY ? 'desktop' : 'worker',
       ...(template ? { workerTemplate: template.key } : {}),
-      ...(config || thinkingLevel || templateConfig
-        ? { config: { ...templateConfig, ...config, ...(thinkingLevel ? { thinkingLevel } : {}) } }
+      ...(config || thinkingLevel || templateConfig || permissionMode
+        ? {
+            config: {
+              ...templateConfig,
+              ...config,
+              ...(thinkingLevel ? { thinkingLevel } : {}),
+              ...(permissionMode ? { permissionMode } : {}),
+            },
+          }
         : {}),
     });
   const selected = model
@@ -348,7 +356,17 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
         value: { unarchived, ...(worktreeBaseBranch ? { worktreeBaseBranch } : {}) },
       };
     },
-    create: (workspacePath, title, model, provider, effort, inPlace, prepared, workerTemplate) =>
+    create: (
+      workspacePath,
+      title,
+      model,
+      provider,
+      effort,
+      inPlace,
+      prepared,
+      workerTemplate,
+      permissionMode
+    ) =>
       createDriverSession(
         sessionManager,
         workspacePath,
@@ -359,7 +377,8 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
         effort,
         inPlace,
         prepared,
-        workerTemplate
+        workerTemplate,
+        permissionMode
       ),
     resolveModel: async (model, provider) =>
       resolveDriverModel(await readAvailableModels(), model, provider),

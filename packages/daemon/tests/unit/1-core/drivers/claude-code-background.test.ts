@@ -106,6 +106,42 @@ describe('Claude Code background sessions', () => {
     }
   });
 
+  test('start passes the requested permission mode to claude --bg and reports it', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'claude-bg-'));
+    try {
+      const claude = fakeClaude();
+      const adapter = adapterFor(claude.spawn);
+      expect(adapter.permissionModes).toEqual([
+        'bypassPermissions',
+        'auto',
+        'acceptEdits',
+        'default',
+      ]);
+      const started = await adapter.start!(
+        {
+          place: { machine: 'laptop', name: 'repo', folder },
+          title: 'Fix it',
+          message: 'Fix the bug.',
+          permissionMode: 'acceptEdits',
+        },
+        context
+      );
+      expect(started).toMatchObject({ ok: true, value: { permissionMode: 'acceptEdits' } });
+      expect(claude.calls[0].args).toEqual([
+        'claude',
+        '--bg',
+        '-n',
+        'Fix it',
+        '--permission-mode',
+        'acceptEdits',
+        '--',
+        'Fix the bug.',
+      ]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   test('a refused start reports what the CLI said', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'claude-bg-'));
     try {

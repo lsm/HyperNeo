@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import type { SpawnFn } from '../runtime-spawn/types.ts';
 import { runToExit } from './claude-desktop-adapter.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
@@ -85,6 +86,7 @@ async function launch(
       request.sessionTitle ?? request.title,
       ...(request.model ? ['--model', request.model] : []),
       ...(request.effort ? ['--effort', request.effort] : []),
+      ...(request.permissionMode ? ['--permission-mode', request.permissionMode] : []),
       '--',
       request.message,
     ],
@@ -129,6 +131,7 @@ const startClaudeBackground = (superpipe({})('claude-code-start') as PipelineAPI
         place: { machine: deps.machine, folder, name: basename(folder) },
         status: 'running',
         lastActivityAt: Date.now(),
+        ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
       },
     }),
     ['outcome', 'folder', 'request', 'deps'],
@@ -201,6 +204,7 @@ const archiveClaudeBackground = (superpipe({})('claude-code-archive') as Pipelin
 ) => Promise<Result<WorkArchived>>;
 
 export const claudeBackgroundVerbs = (deps: ClaudeBackgroundDeps) => ({
+  permissionModes: NEO_WORKER_PERMISSION_MODES,
   start: (request: StartRequest) => startClaudeBackground(request, deps),
   stop: (ref: WorkRef) => stopClaudeBackground(ref, deps),
   archive: (ref: WorkRef, admit: ArchiveAdmission) => archiveClaudeBackground(ref, admit, deps),

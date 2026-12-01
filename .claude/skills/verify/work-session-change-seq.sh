@@ -39,7 +39,7 @@ wait_for() {
 }
 
 "$HERE/launch.sh" "$PORT" "$RUN" >/dev/null
-echo "marker: $(sql "SELECT key FROM migration_markers WHERE key = 'migration_552'")"
+echo "marker: $(sql "SELECT key FROM migration_markers WHERE key = 'migration_553'")"
 echo "columns: $(sql "SELECT group_concat(name) FROM pragma_table_info('work_sessions')")"
 wait_for "SELECT count(DISTINCT change_seq) = 2 FROM work_sessions" "first sync did not stamp both rows"
 echo "first start:"; rows

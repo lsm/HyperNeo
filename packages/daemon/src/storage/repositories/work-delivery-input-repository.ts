@@ -61,13 +61,21 @@ export const acceptWorkDeliveryInput = defineDbOp({
 export const recordWorkDeliveryOutcome = defineDbOp({
   name: 'work.deliveryInput.recordOutcome',
   mode: 'write',
-  run: (db: Database, { id, outcome, now }: { id: string; outcome: Outcome; now: number }) => {
+  run: (
+    db: Database,
+    { id, outcome, now }: { id: string; outcome: Outcome; now: number },
+    changes
+  ) => {
+    const delivered = 'ref' in outcome;
     const updated = db
-      .prepare(`UPDATE work_delivery_inputs SET outcome = ?, observed_at = ?
+      .prepare(`UPDATE work_delivery_inputs SET outcome = ?, observed_at = ?,
+        change_seq = CASE WHEN ? THEN
+          (SELECT COALESCE(MAX(change_seq), 0) + 1 FROM work_delivery_inputs) END
       WHERE id = ? AND outcome IS NULL`)
-      .run(JSON.stringify(outcome), now, id);
+      .run(JSON.stringify(outcome), now, delivered ? 1 : 0, id);
     if (updated.changes !== 1)
       throw new Error('Delivery input is missing or already acknowledged.');
+    if (delivered) changes.notifyChange('work_delivery_inputs');
   },
 });
 

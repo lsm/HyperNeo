@@ -151,6 +151,9 @@ export async function compactHyperneoWorker(
   }
 }
 
+const HYPERNEO_PERMISSION_MODES = ['bypassPermissions', 'acceptEdits'] as const;
+type HyperneoPermissionMode = (typeof HYPERNEO_PERMISSION_MODES)[number];
+
 export interface HyperneoSessionControl {
   compact?: WorkAdapter['compact'];
   rename?: WorkAdapter['rename'];
@@ -169,7 +172,8 @@ export interface HyperneoSessionControl {
     effort?: string,
     inPlace?: boolean,
     prepared?: { sessionId: string; projectPath: string },
-    workerTemplate?: string
+    workerTemplate?: string,
+    permissionMode?: HyperneoPermissionMode
   ): Promise<string>;
   resolveModel(model: string, provider?: string): Promise<{ id: string; provider: string } | null>;
   resolveDefaultModel?(): Promise<{ id: string; provider: string } | null>;
@@ -675,7 +679,8 @@ export async function createHyperneoSession(
       request.effort,
       prepared ? true : request.inPlace,
       identity,
-      context?.caller.source === 'internal' ? context.caller.workerTemplate : undefined
+      context?.caller.source === 'internal' ? context.caller.workerTemplate : undefined,
+      request.permissionMode as HyperneoPermissionMode | undefined
     );
   } catch (error) {
     if (
@@ -781,6 +786,7 @@ export async function openHyperneoWork(
       ...(work.status === 'done' ? { status: 'queued' as const } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
+      ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
       receipt: { executionId: sessionId, inputId },
     },
   };
@@ -920,6 +926,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
     id: 'hyperneo',
     identity: { configurable: true },
     supportsStartPreparation: !!deps.prepareExecution,
+    permissionModes: HYPERNEO_PERMISSION_MODES,
     capabilities: [
       'find',
       'start',
