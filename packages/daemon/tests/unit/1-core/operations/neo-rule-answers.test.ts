@@ -346,7 +346,9 @@ describe('human-approved standing rules', () => {
           },
           human
         );
-      expect(service.todos.getQuestion(id)?.state).toBe('answered');
+      expect(service.todos.getQuestion(id)?.state).toBe(
+        ['button keep', '2'].includes(answer) ? 'answered' : 'open'
+      );
       expect(await invoke('neo.rule.applyAnswer', { questionId: id })).toMatchObject({
         value: { ok: false },
       });
@@ -467,7 +469,9 @@ describe('human-approved standing rules', () => {
           },
           human
         );
-      expect(service.todos.getQuestion(questionId)?.state).toBe('answered');
+      expect(service.todos.getQuestion(questionId)?.state).toBe(
+        status === 'open' ? 'open' : 'answered'
+      );
       expect(cardAsk(questionId).status).toBe(status as 'open');
       expect(service.todos.getAsk('ask')?.status).toBe('open');
     });
