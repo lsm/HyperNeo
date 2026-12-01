@@ -1,6 +1,6 @@
 import type { Database } from '../sqlite-compat.ts';
 
-export function runMigration554(db: Database): void {
+export function runMigration555(db: Database): void {
   const columns = db.prepare('PRAGMA table_info(neo_questions)').all() as { name: string }[];
   if (columns.length && !columns.some((column) => column.name === 'archive_json'))
     db.exec(
