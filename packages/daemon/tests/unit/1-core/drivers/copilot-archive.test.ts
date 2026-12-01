@@ -47,6 +47,7 @@ function setup(flag = '', desktop?: WorkAdapter) {
       if (saving.fail) throw new Error('write lane full');
       rows.push(...saved);
     },
+    readSession: (id: string) => rows.filter((row) => row.id === id).at(-1) ?? null,
   };
   const discovery = { id: 'copilot-cli', capabilities: ['find'] as const, find: () => [] };
   let adapter = createCopilotAdapter(discovery, deps);
@@ -358,5 +359,27 @@ describe('Copilot owned archive', () => {
     const after = f.rows.filter((row) => row.id === work.ref.id).at(-1)!;
     expect(after.status).toBe('running');
     expect(after.lastActivityAt).toBeGreaterThan(before.lastActivityAt);
+  });
+
+  test('the work session sync finds a dead owned worker and writes its row stopped', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    await f.adapter.queue!(work.ref, 'crash', context);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('running');
+    await f.adapter.sessions!();
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('stopped');
+  });
+
+  test('a restart writes nothing for owned rows that already match their records', async () => {
+    const f = setup();
+    const work = await f.start('settled');
+    await settled(f, work);
+    await f.archive(work);
+    const written = f.rows.length;
+    const crashed = f.crash();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(f.rows.length).toBe(written);
+    await crashed.close();
   });
 });

@@ -51,6 +51,7 @@ interface Deps extends StartFolderDeps {
   projectFolder?: (folder: string) => string | Promise<string>;
   desktop?: W.WorkAdapter;
   saveSessions?: (rows: W.WorkSessionFact[]) => Promise<unknown>;
+  readSession?: (id: string) => W.WorkSessionFact | null;
 }
 
 export function createCopilotAdapter(
@@ -70,7 +71,7 @@ export function createCopilotAdapter(
     fs.renameSync(`${file}.tmp`, file);
   };
   const published = new Map<string, { row: string; at: number }>();
-  const publish = (record: Record, status = record.snapshot.status, at?: number) => {
+  const publish = (record: Record, status = record.snapshot.status) => {
     const row = {
       id: record.work.ref.id,
       name: record.work.title,
@@ -79,8 +80,10 @@ export function createCopilotAdapter(
     };
     const key = JSON.stringify(row);
     const previous = published.get(row.id);
-    const lastActivityAt =
-      at ?? Math.max(record.work.lastActivityAt, previous?.row === key ? previous.at : Date.now());
+    const lastActivityAt = Math.max(
+      record.work.lastActivityAt,
+      previous?.row === key ? previous.at : Date.now()
+    );
     if (!deps.saveSessions || (previous?.row === key && previous.at === lastActivityAt))
       return Promise.resolve();
     const entry = { row: key, at: lastActivityAt };
@@ -125,8 +128,19 @@ export function createCopilotAdapter(
     live.set(record.work.ref.id, worker);
     return worker;
   };
-  const orphan = (record: Record, status: Record['snapshot']['status'] = 'unreachable') =>
-    publish(record, status, Math.floor(fs.statSync(path(record.work.ref.id)).mtimeMs));
+  const remember = (id: string) => {
+    const saved = deps.readSession?.(id);
+    if (saved)
+      published.set(id, {
+        row: JSON.stringify({
+          id,
+          name: saved.name,
+          status: saved.status,
+          ...(saved.archived ? { archived: true } : {}),
+        }),
+        at: saved.lastActivityAt,
+      });
+  };
   const lookup = (ref: W.WorkRef): Gate<Record> => {
     if (!/^[0-9a-f-]{36}$/.test(ref.id))
       return { reason: reject('not_found', 'Not an owned Copilot session.') };
@@ -699,9 +713,10 @@ export function createCopilotAdapter(
         ? lookup({ adapter: discovery.id, id: file.slice(0, -5) })
         : undefined;
       if (!found || !('value' in found)) continue;
+      remember(found.value.work.ref.id);
       if (['queued', 'running', 'needs_you'].includes(found.value.snapshot.status))
-        void orphan(found.value);
-      else if (found.value.work.receipt) void orphan(found.value, found.value.snapshot.status);
+        void publish(found.value, 'unreachable');
+      else if (found.value.work.receipt) void publish(found.value);
     }
   return {
     ...discovery,
@@ -709,7 +724,12 @@ export function createCopilotAdapter(
       return deps.desktop?.capabilities.includes('start') ? ['desktop', 'cli'] : ['cli'];
     },
     identity: { fixedProvider: 'github-copilot', configurable: true },
-    sessions: deps.desktop?.sessions,
+    sessions: async () => {
+      await Promise.allSettled(
+        [...live.keys()].map((id) => guard(() => status({ adapter: discovery.id, id }), id))
+      );
+      return (await deps.desktop?.sessions?.()) ?? [];
+    },
     permissionModes: Object.keys(COPILOT_PERMISSION_MODES) as CopilotPermissionMode[],
     resolveStartConfiguration: async (request) => {
       if (deps.desktop?.capabilities.includes('start'))
@@ -857,7 +877,7 @@ export function createCopilotAdapter(
           const record = lookup({ adapter: discovery.id, id });
           return 'value' in record &&
             ['queued', 'running', 'needs_you'].includes(owned.peekStatus())
-            ? orphan(record.value)
+            ? publish(record.value, 'unreachable')
             : undefined;
         })
       );
