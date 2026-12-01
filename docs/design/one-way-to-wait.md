@@ -25,6 +25,11 @@ old and new paths run side by side:
   sweep as `core.todo_done`. Opening a card about a step sets that wait; the
   card being open no longer pauses anything by itself.
 - The human's plain hold becomes a wait that only the human ends.
+- A step can hold several waits at once: one per open card, the hold, and
+  any other condition. A new wait never replaces an earlier one, and the
+  step resumes only when every wait has ended. Today a todo stores one
+  `wait`, while coverage pauses it apart from that wait for as long as any
+  covering card is open; the one wait must keep both.
 - `neoTodoCovered` as a pause, the `human` owner it feeds,
   `blockedBy: 'question'` and `'needs-human'`, the hold and pause cards, and
   the `already_waiting` coverage gates are deleted in that same change.
