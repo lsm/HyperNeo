@@ -288,11 +288,13 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         owner: 'desktop',
       });
     }
-    await runClaudeRemoteControlIdleOff({
+    const sweepDeps = {
       ...deps(),
       now: () => now,
       trustedWorker: async (id: string) => id !== 'local_human',
-    } as ClaudeDesktopAdapterDeps);
+    } as ClaudeDesktopAdapterDeps;
+    await runClaudeRemoteControlIdleOff(sweepDeps);
+    await runClaudeRemoteControlIdleOff(sweepDeps);
     const sent = spawned
       .filter((call) => call.args.includes('HyperNeo relay'))
       .map((call) => call.args.at(-1));
@@ -301,6 +303,21 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         'Please turn off Remote Control for the Claude Code session local_idle'
       ),
     ]);
+  });
+
+  test('the idle sweep does not inspect live sessions when nothing has Remote Control on', async () => {
+    write(record('plain'));
+    let probes = 0;
+    expect(
+      await runClaudeRemoteControlIdleOff({
+        ...deps(),
+        liveSessions: async () => {
+          probes++;
+          return [];
+        },
+      })
+    ).toEqual({ ok: true, value: { requested: 0 } });
+    expect(probes).toBe(0);
   });
 
   test('keeps Remote Control on for a worker the human just opened', async () => {

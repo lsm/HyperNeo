@@ -39,6 +39,8 @@ const IDLE_OFF_MS = 30 * 60_000;
 const HELPER_TITLES = [RC_TOGGLE_TITLE, 'desktop-wake'];
 const IDLE_SWEEP_MS = 5 * 60_000;
 const followedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
+const offAskedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
+const nothingToTurnOff = { reason: { ok: true as const, value: { requested: 0 } } };
 
 export interface RemoteControlTarget {
   sessionId: string;
@@ -541,16 +543,26 @@ export function withClaudeRemoteControl(
   };
 }
 
+const holdsRemoteControl = (record: ClaudeDesktopRecord) =>
+  !record.isArchived && !!claudeRemoteLink(record) && !HELPER_TITLES.includes(record.title);
+
+function requireRemoteControlRecords(
+  records: readonly ClaudeDesktopRecord[]
+): typeof nothingToTurnOff | { value: readonly ClaudeDesktopRecord[] } {
+  return records.some(holdsRemoteControl) ? { value: records } : nothingToTurnOff;
+}
+
 export function pickIdleRemoteControl(
   records: readonly ClaudeDesktopRecord[],
   liveSessions: readonly ClaudeLiveSession[],
   followed: ReadonlyMap<string, number>,
-  now: number
+  now: number,
+  asked: ReadonlyMap<string, number> = new Map()
 ): RemoteControlTarget[] {
   return records
     .filter((record) => {
-      if (record.isArchived || !claudeRemoteLink(record) || HELPER_TITLES.includes(record.title))
-        return false;
+      if (!holdsRemoteControl(record)) return false;
+      if (now - (asked.get(record.sessionId) ?? -Infinity) < IDLE_OFF_MS) return false;
       const live = liveSessions.find((session) => session.sessionId === record.cliSessionId);
       if (live?.owner !== 'desktop' || live.status !== 'idle') return false;
       const seen = Math.max(
@@ -569,6 +581,8 @@ async function sendRemoteControlOff(
   deps: ClaudeDesktopAdapterDeps
 ): Promise<Result<{ requested: number }>> {
   let requested = 0;
+  const asked = offAskedAt.get(deps) ?? new Map<string, number>();
+  offAskedAt.set(deps, asked);
   for (const target of targets) {
     const message = fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, {
       state: 'off',
@@ -576,6 +590,7 @@ async function sendRemoteControlOff(
       title: target.title,
     });
     const sent = await sendClaudeMessage(helper.record, helper.liveSessions, message, deps);
+    asked.set(target.sessionId, deps.now());
     if (sent.ok) requested++;
     else log.warn(`Remote Control off for ${target.sessionId} not sent: ${sent.detail}`);
   }
@@ -591,6 +606,7 @@ export const runClaudeRemoteControlIdleOff = (
     'deps',
     'records'
   )
+  .pipe(requireRemoteControlRecords, 'records', 'result:outcome')
   .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
   .pipe(
@@ -603,15 +619,14 @@ export const runClaudeRemoteControlIdleOff = (
         records,
         liveSessions,
         followedAt.get(deps) ?? new Map(),
-        deps.now()
+        deps.now(),
+        offAskedAt.get(deps)
       );
       const owned = await Promise.all(
         idle.map((target) => deps.trustedWorker?.(target.sessionId) ?? false)
       );
       const targets = idle.filter((_, index) => owned[index]);
-      return targets.length
-        ? { value: targets }
-        : { reason: { ok: true as const, value: { requested: 0 } } };
+      return targets.length ? { value: targets } : nothingToTurnOff;
     },
     ['records', 'liveSessions', 'deps'],
     'result:outcome'
