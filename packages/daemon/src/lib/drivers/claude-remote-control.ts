@@ -10,6 +10,7 @@ import {
   fillPrompt,
 } from '@hyperneo/prompts';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { Logger } from '../logger.ts';
 import {
   type ClaudeDesktopAdapterDeps,
   type ClaudeDesktopRecord,
@@ -31,8 +32,13 @@ import type { Result, WorkAdapter, WorkCallContext, WorkDelivery } from './types
 import { reject } from './work-operations.ts';
 
 export const RC_TOGGLE_TITLE = 'neo-helper';
+const log = new Logger('claude-remote-control');
 const HELPER_ARCHIVE_RESEND_MS = 10 * 60_000;
 const HELPER_OPEN_RETRY_MS = 10 * 60_000;
+const IDLE_OFF_MS = 30 * 60_000;
+const HELPER_TITLES = [RC_TOGGLE_TITLE, 'desktop-wake'];
+const IDLE_SWEEP_MS = 5 * 60_000;
+const followedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 
 export interface RemoteControlTarget {
   sessionId: string;
@@ -283,6 +289,7 @@ export function sendRcToggleRequest(
   context?: WorkCallContext
 ): Promise<Result<{ delivered: boolean }>> {
   const message = fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, {
+    state: 'on',
     sessionId: target.sessionId,
     title: target.title,
   });
@@ -519,11 +526,121 @@ export function withClaudeRemoteControl(
       }
       return started;
     },
-    remoteControl: (ref, context) =>
-      request({ sessionId: ref.id, title: ref.id }, deps, new Map(), context),
+    remoteControl: async (ref, context) => {
+      const asked = await request({ sessionId: ref.id, title: ref.id }, deps, new Map(), context);
+      if (asked.ok) {
+        const followed = followedAt.get(deps) ?? new Map<string, number>();
+        followedAt.set(deps, followed.set(ref.id, deps.now()));
+      }
+      return asked;
+    },
     send: (ref, message, context) =>
       wake({ sessionId: ref.id, title: ref.id }, message, deps, context),
     steer: (ref, message, context) =>
       wake({ sessionId: ref.id, title: ref.id }, message, deps, context),
   };
+}
+
+export function pickIdleRemoteControl(
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[],
+  followed: ReadonlyMap<string, number>,
+  now: number
+): RemoteControlTarget[] {
+  return records
+    .filter((record) => {
+      if (record.isArchived || !claudeRemoteLink(record) || HELPER_TITLES.includes(record.title))
+        return false;
+      const live = liveSessions.find((session) => session.sessionId === record.cliSessionId);
+      if (live?.owner !== 'desktop' || live.status !== 'idle') return false;
+      const seen = Math.max(
+        record.lastActivityAt,
+        record.lastFocusedAt ?? 0,
+        followed.get(record.sessionId) ?? 0
+      );
+      return now - seen >= IDLE_OFF_MS;
+    })
+    .map((record) => ({ sessionId: record.sessionId, title: record.title }));
+}
+
+async function sendRemoteControlOff(
+  helper: { record: RcToggle['record']; liveSessions: readonly ClaudeLiveSession[] },
+  targets: readonly RemoteControlTarget[],
+  deps: ClaudeDesktopAdapterDeps
+): Promise<Result<{ requested: number }>> {
+  let requested = 0;
+  for (const target of targets) {
+    const message = fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, {
+      state: 'off',
+      sessionId: target.sessionId,
+      title: target.title,
+    });
+    const sent = await sendClaudeMessage(helper.record, helper.liveSessions, message, deps);
+    if (sent.ok) requested++;
+    else log.warn(`Remote Control off for ${target.sessionId} not sent: ${sent.detail}`);
+  }
+  return { ok: true, value: { requested } };
+}
+
+export const runClaudeRemoteControlIdleOff = (
+  superpipe({})('claude-remote-control-idle-off') as PipelineAPI
+)
+  .input(['deps'])
+  .pipe(
+    (deps: ClaudeDesktopAdapterDeps) => loadClaudeDesktopRecords(deps, new Map()),
+    'deps',
+    'records'
+  )
+  .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
+  .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
+  .pipe(
+    async (
+      records: readonly ClaudeDesktopRecord[],
+      liveSessions: readonly ClaudeLiveSession[],
+      deps: ClaudeDesktopAdapterDeps
+    ) => {
+      const idle = pickIdleRemoteControl(
+        records,
+        liveSessions,
+        followedAt.get(deps) ?? new Map(),
+        deps.now()
+      );
+      const owned = await Promise.all(
+        idle.map((target) => deps.trustedWorker?.(target.sessionId) ?? false)
+      );
+      const targets = idle.filter((_, index) => owned[index]);
+      return targets.length
+        ? { value: targets }
+        : { reason: { ok: true as const, value: { requested: 0 } } };
+    },
+    ['records', 'liveSessions', 'deps'],
+    'result:outcome'
+  )
+  .pipe((targets: readonly RemoteControlTarget[]) => targets, 'outcome', 'targets')
+  .pipe(openRcToggle, ['records', 'liveSessions', 'deps'], 'result:outcome')
+  .pipe(sendRemoteControlOff, ['outcome', 'targets', 'deps'], 'outcome')
+  .endAsync('outcome') as (
+  deps: ClaudeDesktopAdapterDeps
+) => Promise<Result<{ requested: number }>>;
+
+export function startClaudeRemoteControlIdleSweep(
+  deps: ClaudeDesktopAdapterDeps
+): () => Promise<void> {
+  if (process.env.NODE_ENV === 'test') return async () => {};
+  let running = false;
+  const sweep = () => {
+    if (running) return;
+    running = true;
+    void runClaudeRemoteControlIdleOff(deps)
+      .then((outcome) => {
+        if (!outcome.ok) log.warn(`Idle Remote Control sweep skipped: ${outcome.detail}`);
+      })
+      .catch((error: unknown) => log.warn(`Idle Remote Control sweep failed: ${String(error)}`))
+      .finally(() => {
+        running = false;
+      });
+  };
+  const timer = setInterval(sweep, IDLE_SWEEP_MS);
+  timer.unref?.();
+  return async () => clearInterval(timer);
 }
