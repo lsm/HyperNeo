@@ -131,6 +131,61 @@ pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixels: &[(f
     })
 }
 
+/// Whether other apps' ordinary windows above it cover all of the window, so an app that
+/// stops painting while unseen, such as Firefox, shows a stale frame. Unknown values count as
+/// visible, so HyperNeo never raises a window on a guess.
+pub(super) fn hidden(listing: &Value, window: u64) -> bool {
+    let rect = |listed: &Value| {
+        let bounds = &listed["bounds"];
+        let [x, y, w, h] = ["x", "y", "width", "height"].map(|key| bounds[key].as_f64());
+        Some([x?, y?, x? + w?, y? + h?])
+    };
+    let Some(windows) = listing["structuredContent"]["windows"].as_array() else {
+        return false;
+    };
+    let Some(target) = windows
+        .iter()
+        .find(|listed| listed["window_id"].as_u64() == Some(window))
+    else {
+        return false;
+    };
+    let (Some(area), Some(z)) = (rect(target), target["z_index"].as_i64()) else {
+        return false;
+    };
+    let covers: Vec<[f64; 4]> = windows
+        .iter()
+        .filter(|other| {
+            other["pid"] != target["pid"]
+                && other["layer"] == 0
+                && other["is_on_screen"] == true
+                && other["z_index"].as_i64().is_some_and(|above| above > z)
+        })
+        .filter_map(rect)
+        .collect();
+    let edges = |low: usize, high: usize| {
+        let mut edges: Vec<f64> = covers
+            .iter()
+            .flat_map(|cover| [cover[low], cover[high]])
+            .chain([area[low], area[high]])
+            .filter(|edge| *edge >= area[low] && *edge <= area[high])
+            .collect();
+        edges.sort_by(f64::total_cmp);
+        edges.dedup();
+        edges
+    };
+    let (xs, ys) = (edges(0, 2), edges(1, 3));
+    area[0] < area[2]
+        && area[1] < area[3]
+        && xs.windows(2).all(|x| {
+            ys.windows(2).all(|y| {
+                let (mx, my) = ((x[0] + x[1]) / 2.0, (y[0] + y[1]) / 2.0);
+                covers
+                    .iter()
+                    .any(|cover| mx > cover[0] && mx < cover[2] && my > cover[1] && my < cover[3])
+            })
+        })
+}
+
 /// The read that lists the window's controls with their frames, and its current bounds.
 pub(super) fn read(arguments: &Value) -> Value {
     json!({
@@ -455,6 +510,55 @@ mod tests {
         assert!(!uncovered(&partial, 7, SCREEN, &at));
         partial["structuredContent"]["windows"][0]["is_on_screen"] = json!(false);
         assert!(uncovered(&partial, 7, SCREEN, &at));
+    }
+
+    #[test]
+    fn only_a_window_covered_all_over_is_hidden() {
+        let listing = |covers: Value| {
+            let mut windows = vec![json!({"window_id": 7, "pid": 42, "layer": 0, "z_index": 9,
+                "is_on_screen": true, "bounds": {"x": 100, "y": 50, "width": 800, "height": 600}})];
+            windows.extend(covers.as_array().unwrap().iter().cloned());
+            json!({"structuredContent": {"windows": windows}})
+        };
+        let cover = |pid: u64, x: f64, y: f64, w: f64, h: f64| {
+            json!({"window_id": 100 + pid, "pid": pid, "layer": 0, "z_index": 12,
+                "is_on_screen": true, "bounds": {"x": x, "y": y, "width": w, "height": h}})
+        };
+        assert!(hidden(
+            &listing(json!([cover(1, 0.0, 0.0, 1000.0, 700.0)])),
+            7
+        ));
+        assert!(hidden(
+            &listing(json!([
+                cover(1, 0.0, 0.0, 500.0, 700.0),
+                cover(2, 500.0, 0.0, 500.0, 700.0)
+            ])),
+            7
+        ));
+        assert!(!hidden(
+            &listing(json!([cover(1, 0.0, 0.0, 500.0, 700.0)])),
+            7
+        ));
+        assert!(!hidden(
+            &listing(json!([cover(42, 0.0, 0.0, 1000.0, 700.0)])),
+            7
+        ));
+        assert!(!hidden(
+            &listing(json!([cover(1, 0.0, 0.0, 1000.0, 700.0)])),
+            8
+        ));
+        assert!(!hidden(&json!({}), 7));
+        for (key, value) in [
+            ("z_index", json!(3)),
+            ("z_index", Value::Null),
+            ("layer", json!(25)),
+            ("is_on_screen", json!(false)),
+            ("bounds", json!({})),
+        ] {
+            let mut below = cover(1, 0.0, 0.0, 1000.0, 700.0);
+            below[key] = value;
+            assert!(!hidden(&listing(json!([below])), 7), "{key}");
+        }
     }
 
     #[test]

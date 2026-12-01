@@ -1151,6 +1151,41 @@ impl Drivers {
                             false,
                         )));
                     }
+                    // An app that stops painting while hidden, such as Firefox, only shows its
+                    // current frame in front: raise a hidden window before reading it, while
+                    // nobody is at the Mac.
+                    let shown = arguments
+                        .as_ref()
+                        .filter(|read| tool == "get_window_state" && delivery::person_away(read))
+                        .and_then(|read| Some((read["pid"].clone(), read["window_id"].as_u64()?)));
+                    if let Some((pid, window)) = shown {
+                        let listing = timeout_at(
+                            deadline.min(Instant::now() + limit),
+                            active.channel.call("list_windows", Some(json!({}))),
+                        )
+                        .await;
+                        if listing
+                            .ok()
+                            .and_then(|listing| listing.ok())
+                            .is_some_and(|listing| aim::hidden(&listing, window))
+                            && tokio::select! {
+                                biased;
+                                _ = Call::cancelled(&mut call) => false,
+                                available = self.take_foreground(&worker_id, deadline) => available,
+                            }
+                            && !Call::stopped(&call)
+                            && arguments.as_ref().is_some_and(delivery::person_away)
+                        {
+                            let _ = timeout_at(
+                                deadline.min(Instant::now() + limit),
+                                active.channel.call(
+                                    "bring_to_front",
+                                    Some(json!({"pid": pid, "window_id": window})),
+                                ),
+                            )
+                            .await;
+                        }
+                    }
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
