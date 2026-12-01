@@ -112,7 +112,10 @@ export function createCopilotAdapter(
       timeoutMs: deps.timeoutMs,
       resume,
       onInput: (id, input) => write(inputPath(record.work.ref.id, id), input),
-      onStatus: (status) => void publish(record, status),
+      onStatus: (status) => {
+        const saved = lookup(record.work.ref);
+        void publish('value' in saved ? saved.value : record, status);
+      },
     });
     live.set(record.work.ref.id, worker);
     return worker;

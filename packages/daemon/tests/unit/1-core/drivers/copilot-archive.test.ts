@@ -324,4 +324,15 @@ describe('Copilot owned archive', () => {
     expect(refused).toMatchObject({ ok: false, reason: 'unsupported_model' });
     expect(f.rows).toEqual([]);
   });
+
+  test('keeps the renamed title on work rows written after a live rename', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    expect(await f.adapter.rename!(work.ref, 'Renamed', context)).toMatchObject({ ok: true });
+    const renamedAt = f.rows.length;
+    expect(await f.adapter.stop!(work.ref, context)).toMatchObject({ ok: true });
+    const after = f.rows.slice(renamedAt).filter((row) => row.id === work.ref.id);
+    expect(after.map((row) => row.status)).toContain('stopped');
+    expect(after.every((row) => row.name === 'Renamed')).toBe(true);
+  });
 });
