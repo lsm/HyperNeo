@@ -36,7 +36,7 @@ writeFileSync(
 );
 writeFileSync(
   join(run, 'bin/ps'),
-  `#!/bin/sh\nprintf '%s\\n' '${peer.pid} 1 ${peer.pid} 00:20 claude --resume ${peer.sessionId} --permission-mode auto'\n`,
+  `#!/bin/sh\ncase "$2" in *etimes=*) e=20 ;; *) e=00:20 ;; esac\nprintf '%s\\n' "${peer.pid} 1 ${peer.pid} $e claude --resume ${peer.sessionId} --permission-mode auto"\n`,
   { mode: 0o700 }
 );
 writeFileSync(
