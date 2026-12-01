@@ -12,18 +12,19 @@ when an open card covers it) and `neo-asks-the-human.md` (the same rule under
 
 ## Root cause
 
-`nextStepOwner` (`attention/owner.ts`) reads these pause paths one by one:
+`nextStepOwner` (`attention/owner.ts`) reads these pause paths one by one, in
+this order:
 
+- an open card covering the todo (`neoTodoCovered`, `todo-state.ts`), which
+  makes the owner `human`; hold and pause cards (`NEO_HOLD`, `NEO_PAUSE`,
+  `daemon-cards.ts`) cover their todo the same way;
+- the human's plain hold, `blockedBy: 'held'`;
 - a wait condition: `blockedBy: 'waiting'` with `wait.until`, read by the
   runner's `refreshWait` sweep through the pack's `wait.read`;
 - prerequisites in `dependsOn`;
-- an open card covering the todo (`neoTodoCovered`, `todo-state.ts`), which
-  makes the owner `human`;
-- hold and pause cards (`NEO_HOLD`, `NEO_PAUSE`, `daemon-cards.ts`);
 - `blockedBy: 'question'`, set and cleared by the runner's
   `neo.todo.wait-on-human` pipeline from card coverage, and
-  `blockedBy: 'needs-human'`, set when a worker reports a question;
-- the human's plain hold, `blockedBy: 'held'`.
+  `blockedBy: 'needs-human'`, set when a worker reports a question.
 
 The loop in #12132 is the coverage path. Neo asked a choice with
 `neo.question.ask {todoId}`. The human replied in chat with a remark;
@@ -52,26 +53,34 @@ be a third patch on one of several paths.
 2. **A card on a started step sets the wait.** The two paths that open a card
    to hold a running step set the wait on it: `neo.question.ask` with a
    `todoId` (choice and reply kinds, opened or replacing), and the pause card
-   from `neo.todo.hold {decision: true}`. A pure function plans the todo patch,
-   `blockedBy: 'waiting'` with `until: core.card_answered` and no `reviewAt`,
-   from the draft and the todo; the card and the patch are written in one
-   transaction at the end of each existing pipeline. The other daemon causes are no longer opened,
-   only pruned (`planNeoDaemonCardPrune`). Worker questions and relays are left
-   out: their todo stays `blockedBy: 'needs-human'`, which answer delivery to
-   the worker reads, and their answer, picked or not, already goes to the
-   worker. A card that sets a wait no longer holds its step just by being
-   open; `nextStepOwner` reads the wait, and the coverage fact skips it. A
+   from `neo.todo.hold {decision: true}`. A pure function plans the todo
+   patch, `blockedBy: 'waiting'` with `until: core.card_answered` and no
+   `reviewAt`, from the draft and the todo; the card and the patch are written
+   in one transaction at the end of each existing pipeline. Nothing on `dev`
+   opens the other daemon causes; `neoDaemonCardDraft` is called only from
+   `planNeoDaemonCardPrune` and `planNeoHoldCard`, and that stays. Worker
+   questions and relays are left out: their todo stays
+   `blockedBy: 'needs-human'`, which answer delivery to the worker and the
+   runner's moved-on cleanup read, and their answer, picked or not, already
+   goes to the worker. So `neo.question.ask` with a `todoId` leaves a
+   `needs-human` todo unpatched, even when it replaces that todo's card. A
    step has one wait at a time: `neo.question.ask` with a `todoId` refuses
    with `already_waiting` when the todo waits on another condition, such as
    `core.todo_done`, so answering the card cannot release it early. Neo can
    still ask without a `todoId`. The pause card is already refused on a
-   waiting todo (`planNeoHoldCard`). Once its todo waits on it, the pause card
-   must survive pruning: `planNeoDaemonCardPrune` keeps a pause card only for a
-   `doing` todo or one blocked by `question` or `needs-human`, so it would
-   retire the card and fail the wait before the human answers. Its keep
-   predicate also keeps a card while a covered todo waits on
-   `core.card_answered` for that card's id; the opening check in
-   `planNeoHoldCard` is unchanged.
+   waiting todo (`planNeoHoldCard`).
+
+   A card that sets a wait no longer holds its step just by being open.
+   `nextStepOwner` checks coverage before the wait, so the coverage fact must
+   skip it: `neoTodoCovered` ignores a card that a covered todo waits on through
+   `core.card_answered`, and the step's owner comes from the wait. Once its todo
+   waits on it, the pause card must also survive pruning:
+   `planNeoDaemonCardPrune` keeps a pause card only for a `doing` todo or one
+   blocked by `question` or `needs-human`, so it would retire the card and fail
+   the wait before the human answers. Its keep predicate also keeps a card while
+   a covered todo waits on `core.card_answered` for that card's id; the opening
+   check in `planNeoHoldCard` is unchanged.
+
 3. **A chat reply that picks nothing closes the card, as today.** The next
    sweep marks the wait failed with the human's words. `nextStepOwner`
    already returns `wait_failed` for a failed wait, so Neo wakes with the
@@ -132,5 +141,9 @@ started step already waits on another through `core.todo_done`.
   fails the wait.
 - A prune sweep while a pause card's todo waits on it keeps the card open and
   the wait pending.
+- While a card covers a todo that waits on it, `nextStepOwner` returns the
+  wait's owner, not `human`: `wait_failed` after a non-pick reply.
+- `neo.question.ask` with `replaces` on a worker-question card leaves the
+  todo `blockedBy: 'needs-human'`.
 - On a todo that waits on `core.todo_done`, `neo.question.ask` with its
   `todoId` is refused and the wait is unchanged.
