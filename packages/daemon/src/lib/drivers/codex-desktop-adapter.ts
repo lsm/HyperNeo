@@ -1717,6 +1717,7 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
         id: thread.id,
         name: thread.title,
         status: codexStatus(thread, deps.now()),
+        ...(thread.archived ? { archived: true } : {}),
         lastActivityAt: thread.updatedAt,
       })),
     resolveStartConfiguration: (request) =>

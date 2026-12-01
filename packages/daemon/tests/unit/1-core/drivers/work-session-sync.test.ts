@@ -4,6 +4,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { runMigration478 } from '../../../../src/storage/schema/m478-work-sessions';
 import { runMigration479 } from '../../../../src/storage/schema/m479-work-session-activity';
+import { runMigration552 } from '../../../../src/storage/schema/m552-work-session-change-seq';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository';
 import { workSessionWrites } from '../../../../src/storage/repositories/work-session-repository';
 import { syncWorkSessions, workSessionRows } from '../../../../src/lib/drivers/work-session-sync';
@@ -77,6 +78,7 @@ describe('saveSessions', () => {
     const db = new Database(':memory:');
     runMigration478(db);
     runMigration479(db);
+    runMigration552(db);
     const repository = new workSessionWrites.Repository(db);
     const row = { adapter: 'one', id: 'a', name: 'Alpha', status: 'done', lastActivityAt: 1 };
     expect(repository.saveSessions([row], 1)).toBe(1);
@@ -86,6 +88,44 @@ describe('saveSessions', () => {
       name: 'Beta',
       at: 3,
     });
+    db.close();
+  });
+
+  test('gives each changed row its own number and leaves unchanged rows their number', () => {
+    const db = new Database(':memory:');
+    runMigration478(db);
+    runMigration479(db);
+    runMigration552(db);
+    const repository = new workSessionWrites.Repository(db);
+    const seq = () =>
+      Object.fromEntries(
+        (
+          db.prepare('SELECT id, change_seq, archived FROM work_sessions ORDER BY id').all() as {
+            id: string;
+            change_seq: number;
+            archived: number;
+          }[]
+        ).map((row) => [row.id, [row.change_seq, row.archived]])
+      );
+    const a = { adapter: 'one', id: 'a', name: 'A', status: 'running', lastActivityAt: 1 };
+    const b = { adapter: 'one', id: 'b', name: 'B', status: 'running', lastActivityAt: 1 };
+    const c = { adapter: 'two', id: 'c', name: 'C', status: 'done', lastActivityAt: 1 };
+    expect(repository.saveSessions([a, b, c], 1)).toBe(3);
+    expect(seq()).toEqual({ a: [1, 0], b: [2, 0], c: [3, 0] });
+    expect(repository.saveSessions([a, b, c], 2)).toBe(0);
+    expect(seq()).toEqual({ a: [1, 0], b: [2, 0], c: [3, 0] });
+    expect(repository.saveSessions([a, { ...b, status: 'stopped', archived: true }, c], 3)).toBe(1);
+    expect(seq()).toEqual({ a: [1, 0], b: [5, 1], c: [3, 0] });
+    expect(
+      repository.saveSessions(
+        [
+          { ...c, lastActivityAt: 2 },
+          { ...a, name: 'A2' },
+        ],
+        4
+      )
+    ).toBe(2);
+    expect(seq()).toEqual({ a: [7, 0], b: [5, 1], c: [6, 0] });
     db.close();
   });
 });
