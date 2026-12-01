@@ -105,10 +105,12 @@ import { readHyperneoSdkSessions } from '../../drivers/claude-feed.ts';
 import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
 import {
   ownedSessionWriter,
+  recordHyperneoSessionChanges,
   startWorkSessionSync,
   syncClaudeOnChange,
   stopOrphanedSessions,
 } from '../../drivers/work-session-sync.ts';
+import { readWorkSession } from '../../../storage/repositories/work-session-repository.ts';
 import {
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
@@ -119,6 +121,7 @@ import {
   connectCodexAppServer,
   connectRecoveredCodexAppServer,
   startCodexBootstrapServer,
+  syncOnCodexTurns,
 } from '../../drivers/codex-app-server.ts';
 import { startCodexDesktopTurn } from '../../drivers/codex-desktop-handoff.ts';
 import {
@@ -130,9 +133,11 @@ import { createReadWorkOperation } from '../../drivers/read-operation.ts';
 import {
   createHyperneoAdapter,
   compactHyperneoWorker,
+  hyperneoSessionFact,
+  readHyperneoSession,
   type HyperneoSessionControl,
 } from '../../drivers/hyperneo-adapter.ts';
-import type { PlaceGroup, WorkAdapter, WorkRef } from '../../drivers/types.ts';
+import type { PlaceGroup, WorkAdapter, WorkRef, WorkSessionFact } from '../../drivers/types.ts';
 import {
   createWorkVerbOperations,
   type WorkSendUncertainty,
@@ -586,7 +591,8 @@ function codexDesktopAdapters(
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   prepareExecution: WorkExecutionPreparer,
   admitWork: FamilyOperationContext['deps']['admitCodexWork'],
-  recoverAppServer: () => Promise<boolean>
+  recoverAppServer: () => Promise<boolean>,
+  syncSessions: () => void
 ): WorkAdapter[] {
   const codexHome = codexWorkerHome();
   const statePath = codexStatePath(homedir());
@@ -602,10 +608,13 @@ function codexDesktopAdapters(
       machine: hostname(),
       now: Date.now,
       spawn: spawnProcess,
-      appServer: () =>
-        connectRecoveredCodexAppServer(
-          () => connectCodexAppServer(codexAppServerSocketPath(codexHome)),
-          recoverAppServer
+      appServer: async () =>
+        syncOnCodexTurns(
+          await connectRecoveredCodexAppServer(
+            () => connectCodexAppServer(codexAppServerSocketPath(codexHome)),
+            recoverAppServer
+          ),
+          syncSessions
         ),
       bootstrapServer: () => startCodexBootstrapServer(),
       prepareDesktopProject: ensureCodexDesktopProject,
@@ -714,7 +723,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       searchChats,
       prepareExecution,
       context.deps.admitCodexWork,
-      async () => (await context.deps.codexSetup?.recover()) ?? false
+      async () => (await context.deps.codexSetup?.recover()) ?? false,
+      () => syncSessions('codex-desktop')
     );
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
   const copilotDesktop = createCopilotDesktopAdapter(
@@ -861,6 +871,15 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     context.claudeDesktopMods
   );
   context.driverCleanup?.push(async () => stopClaudeSync());
+  recordHyperneoSessionChanges(
+    context.deps.reactiveDb,
+    (sessionId) => {
+      const row = readHyperneoSession(db(), sessionId);
+      return row ? hyperneoSessionFact(row) : null;
+    },
+    (sessionId) => readWorkSession(db(), 'hyperneo', sessionId) as WorkSessionFact | null,
+    ownedSessionWriter(context.deps.db.gateway, 'hyperneo')
+  );
   const pendingReuseQuestions = new Map<string, Promise<void>>();
   const deps = {
     adapters: currentAdapters,

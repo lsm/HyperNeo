@@ -16,6 +16,7 @@ import {
   connectRecoveredCodexAppServer,
   connectCodexAppServer,
   startCodexBootstrapServer,
+  syncOnCodexTurns,
 } from '../../../../src/lib/drivers/codex-app-server';
 
 describe('connectCodexAppServer', () => {
@@ -76,6 +77,24 @@ describe('connectCodexAppServer', () => {
         clientInfo: { name: 'hyperneo', title: 'HyperNeo', version: '1' },
         capabilities: { experimentalApi: true },
       });
+    } finally {
+      client.close();
+    }
+  });
+
+  test('syncOnCodexTurns syncs on turn start and completion while connected', async () => {
+    const { path } = await listen();
+    let syncs = 0;
+    const client = syncOnCodexTurns(await connectCodexAppServer(path), () => syncs++);
+    try {
+      for (const method of ['turn/started', 'item/completed', 'turn/completed'])
+        for (const peer of sockets.clients)
+          peer.send(JSON.stringify({ method, params: { threadId: 'th1', turn: { id: 't1' } } }));
+      const deadline = Date.now() + 1000;
+      while (syncs < 2 && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(syncs).toBe(2);
     } finally {
       client.close();
     }

@@ -2,6 +2,7 @@ import { existsSync, type FSWatcher, watch } from 'node:fs';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
+import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
 import { nativeFeedEnqueueWrites } from '../../storage/repositories/native-feed-enqueue-write.ts';
 import {
   type WorkSessionRow,
@@ -24,32 +25,31 @@ export function workSessionRows(
   return sessions.map((session) => ({ adapter, ...session }));
 }
 
-async function scanAdapters(adapters: readonly WorkAdapter[]): Promise<WorkSessionRow[]> {
-  const scans = await Promise.all(
+async function saveEachAdapter(
+  adapters: readonly WorkAdapter[],
+  save: (rows: WorkSessionRow[]) => Promise<number>
+): Promise<number> {
+  const saved = await Promise.all(
     adapters.flatMap(({ id, sessions }) =>
       sessions
         ? [
-            sessions()
-              .then((found) => workSessionRows(id, found))
-              .catch((error) => {
+            sessions().then(
+              (found) => save(workSessionRows(id, found)),
+              (error) => {
                 logger.warn(`Session scan failed for ${id}`, error);
-                return [];
-              }),
+                return 0;
+              }
+            ),
           ]
         : []
     )
   );
-  return scans.flat();
+  return saved.reduce((total, changed) => total + changed, 0);
 }
 
 export const syncWorkSessions = (superpipe({})('work-session-sync') as PipelineAPI)
   .input(['adapters', 'save'])
-  .pipe(scanAdapters, 'adapters', 'rows')
-  .pipe(
-    (rows: WorkSessionRow[], save: (rows: WorkSessionRow[]) => Promise<number>) => save(rows),
-    ['rows', 'save'],
-    'changed'
-  )
+  .pipe(saveEachAdapter, ['adapters', 'save'], 'changed')
   .endAsync('changed') as (
   adapters: readonly WorkAdapter[],
   save: (rows: WorkSessionRow[]) => Promise<number>
@@ -151,4 +151,32 @@ export function syncClaudeOnChange(
     watcher?.close();
     unsubscribe?.();
   };
+}
+
+export function hyperneoSessionChange(
+  current: WorkSessionFact | null,
+  saved: WorkSessionFact | null
+): WorkSessionFact | null {
+  if (!current)
+    return saved && !saved.archived ? { ...saved, status: 'stopped', archived: true } : null;
+  const same =
+    saved &&
+    saved.name === current.name &&
+    saved.status === current.status &&
+    !!saved.archived === !!current.archived &&
+    saved.lastActivityAt === current.lastActivityAt;
+  return same ? null : current;
+}
+
+export function recordHyperneoSessionChanges(
+  changes: Pick<ReactiveDatabase, 'on'>,
+  read: (sessionId: string) => WorkSessionFact | null,
+  saved: (sessionId: string) => WorkSessionFact | null,
+  write: (session: WorkSessionFact) => void
+): void {
+  changes.on('change:sessions', ({ scope }) => {
+    if (!scope?.sessionId) return;
+    const session = hyperneoSessionChange(read(scope.sessionId), saved(scope.sessionId));
+    if (session) write(session);
+  });
 }
