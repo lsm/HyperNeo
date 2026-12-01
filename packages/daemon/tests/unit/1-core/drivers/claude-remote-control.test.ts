@@ -934,22 +934,35 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         { sessionId: 'cli-wake', status: 'idle', name: 'desktop-wake', pid: 2, owner: 'desktop' },
       ];
     };
-    const inbox = (sent: Array<[string, string]>) => async (sessionId: string, message: string) => {
-      sent.push([sessionId, message]);
-      const inputId = `input-${sent.length}`;
-      const project = join(dir, 'projects/-Users-test');
-      mkdirSync(project, { recursive: true });
-      appendFileSync(
-        join(project, `${sessionId}.jsonl`),
-        `${JSON.stringify({ type: 'user', uuid: inputId })}\n`
-      );
-      if (sessionId === 'cli-wake')
-        live.push({ sessionId: 'cli-t1', status: 'busy', name: 't1', pid: 9, owner: 'desktop' });
-      return {
-        ok: true as const,
-        value: { delivered: false, receipt: { executionId: sessionId, inputId } },
+    const inbox =
+      (sent: Array<[string, string]>, applies = true) =>
+      async (sessionId: string, message: string) => {
+        sent.push([sessionId, message]);
+        const on = /^Please turn on Remote Control for the Claude Code session (local_\w+)/.exec(
+          message
+        );
+        if (on && applies) {
+          const file = join(dir, 'acct/scope', `${on[1]}.json`);
+          write({
+            ...JSON.parse(readFileSync(file, 'utf8')),
+            bridgeSessionIds: ['session_01On'],
+            remoteControlUserEnabled: true,
+          });
+        }
+        const inputId = `input-${sent.length}`;
+        const project = join(dir, 'projects/-Users-test');
+        mkdirSync(project, { recursive: true });
+        appendFileSync(
+          join(project, `${sessionId}.jsonl`),
+          `${JSON.stringify({ type: 'user', uuid: inputId })}\n`
+        );
+        if (sessionId === 'cli-wake')
+          live.push({ sessionId: 'cli-t1', status: 'busy', name: 't1', pid: 9, owner: 'desktop' });
+        return {
+          ok: true as const,
+          value: { delivered: false, receipt: { executionId: sessionId, inputId } },
+        };
       };
-    };
 
     test('is started by desktop-wake before neo-helper is asked', async () => {
       helpers();
@@ -964,6 +977,103 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       expect(sent.map(([id]) => id)).toEqual(['cli-wake', 'cli-rc']);
       expect(sent[0][1]).toContain('"session_id":"local_t1"');
       expect(sent[1][1]).toContain('Please turn on Remote Control for the Claude Code session');
+    });
+
+    test('opens neo-helper before desktop-wake wakes the target', async () => {
+      helpers();
+      live = live.filter((session) => session.sessionId !== 'cli-rc');
+      const sent: Array<[string, string]> = [];
+      const send = inbox(sent);
+      let helperOpenAtWake = false;
+      await runClaudeRemoteControlRequest(
+        target,
+        {
+          ...deps(),
+          sendInbox: async (sessionId: string, message: string) => {
+            if (sessionId === 'cli-wake')
+              helperOpenAtWake = live.some((session) => session.sessionId === 'cli-rc');
+            return send(sessionId, message);
+          },
+        },
+        new Map(),
+        context
+      );
+      expect(helperOpenAtWake).toBe(true);
+    });
+
+    test('asks again when Remote Control is still off, then reports the failure', async () => {
+      helpers();
+      const sent: Array<[string, string]> = [];
+      const outcome = await runClaudeRemoteControlRequest(
+        target,
+        { ...deps(), sendInbox: inbox(sent, false) },
+        new Map(),
+        context
+      );
+      expect(outcome).toMatchObject({
+        ok: false,
+        reason: 'not_delivered',
+        detail: expect.stringContaining('still shows it off'),
+      });
+      expect(
+        sent.filter(([, message]) => message.startsWith('Please turn on Remote Control'))
+      ).toHaveLength(2);
+    });
+
+    test('reopens neo-helper for the second ask when it exited during the wait', async () => {
+      helpers();
+      const sent: Array<[string, string]> = [];
+      const send = inbox(sent, false);
+      await runClaudeRemoteControlRequest(
+        target,
+        {
+          ...deps(),
+          sendInbox: async (sessionId: string, message: string) => {
+            const outcome = await send(sessionId, message);
+            if (message.startsWith('Please turn on Remote Control'))
+              live = live.filter((session) => session.sessionId !== 'cli-rc');
+            return outcome;
+          },
+        },
+        new Map(),
+        context
+      );
+      const reopened = spawned.filter(
+        (call) =>
+          call.args.includes('--desktop') &&
+          call.args[call.args.indexOf('--resume') + 1] === 'cli-rc'
+      );
+      expect(reopened).toHaveLength(1);
+      expect(
+        sent.filter(([id, message]) => id === 'cli-rc' && message.startsWith('Please turn on'))
+      ).toHaveLength(2);
+    });
+
+    test('does not wake the target again once it runs a turn outside Desktop', async () => {
+      helpers();
+      const sent: Array<[string, string]> = [];
+      const send = inbox(sent, false);
+      const outcome = await runClaudeRemoteControlRequest(
+        target,
+        {
+          ...deps(),
+          sendInbox: async (sessionId: string, message: string) => {
+            if (message.startsWith('Please turn on Remote Control'))
+              live = [
+                ...live.filter((session) => session.sessionId !== 'cli-t1'),
+                { sessionId: 'cli-t1', status: 'busy', name: 't1', pid: 3, owner: 'cli' },
+              ];
+            return send(sessionId, message);
+          },
+        },
+        new Map(),
+        context
+      );
+      expect(outcome).toMatchObject({
+        ok: false,
+        detail: expect.stringContaining('outside Claude Desktop'),
+      });
+      expect(sent.map(([id]) => id)).toEqual(['cli-wake', 'cli-rc']);
     });
 
     test('is refused while it runs a turn outside Desktop, and no helper is messaged', async () => {

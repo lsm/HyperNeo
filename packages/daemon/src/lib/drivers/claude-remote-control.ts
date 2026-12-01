@@ -40,6 +40,7 @@ const HELPER_TITLES = [RC_TOGGLE_TITLE, 'desktop-wake'];
 const IDLE_SWEEP_MS = 5 * 60_000;
 const SLOT_RECENT_MS = 10 * 60_000;
 const SLOT_POLLS = 15;
+const RC_ON_ATTEMPTS = 2;
 const followedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 const offAskedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 const nothingToTurnOff = { reason: { ok: true as const, value: { requested: 0 } } };
@@ -544,6 +545,33 @@ export async function freeDesktopSlots(
   return probeLiveClaudeSessions(deps);
 }
 
+export async function turnRemoteControlOn(
+  helper: { record: RcToggle['record']; liveSessions: readonly ClaudeLiveSession[] },
+  target: RemoteControlTarget,
+  deps: ClaudeDesktopAdapterDeps,
+  context?: WorkCallContext
+): Promise<Result<{ delivered: boolean }>> {
+  for (let attempt = 0; attempt < RC_ON_ATTEMPTS; attempt++) {
+    const records = await loadClaudeDesktopRecords(deps, new Map());
+    const live = await probeLiveClaudeSessions(deps);
+    if ('reason' in live) return live.reason;
+    const own = requireNoOutsideTurn(target, records, live.value);
+    if ('reason' in own) return own.reason;
+    const current = attempt ? await openRcToggle(records, own.value, deps) : { value: helper };
+    if ('reason' in current) return current.reason;
+    const running = await runInDesktop(target, records, own.value, deps, context);
+    if ('reason' in running) return running.reason;
+    const sent = await sendRcToggleRequest(current.value, target, deps, context);
+    if (!sent.ok) return sent;
+    const on = await awaitRecord(target.sessionId, (record) => !!claudeRemoteLink(record), deps);
+    if (on) return { ok: true, value: { delivered: true } };
+  }
+  return reject(
+    'not_delivered',
+    `${RC_TOGGLE_TITLE} was asked ${RC_ON_ATTEMPTS} times to turn Remote Control on for ${target.title}, but Claude Desktop still shows it off.`
+  );
+}
+
 export const runClaudeRemoteControlRequest = (
   superpipe({})('claude-remote-control-request') as PipelineAPI
 )
@@ -586,10 +614,8 @@ export const runClaudeRemoteControlRequest = (
   .pipe(freeDesktopSlots, ['outcome', 'records', 'probed', 'deps', 'context'], 'result:outcome')
   .pipe(requireNoOutsideTurn, ['target', 'records', 'outcome'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
-  .pipe(runInDesktop, ['target', 'records', 'liveSessions', 'deps', 'context'], 'result:outcome')
-  .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'running')
-  .pipe(openRcToggle, ['records', 'running', 'deps'], 'result:outcome')
-  .pipe(sendRcToggleRequest, ['outcome', 'target', 'deps', 'context'], 'outcome')
+  .pipe(openRcToggle, ['records', 'liveSessions', 'deps'], 'result:outcome')
+  .pipe(turnRemoteControlOn, ['outcome', 'target', 'deps', 'context'], 'outcome')
   .endAsync('outcome') as (
   target: RemoteControlTarget,
   deps: ClaudeDesktopAdapterDeps,
