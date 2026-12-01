@@ -6,6 +6,7 @@ import { McpAuditLogRepository } from '../../storage/repositories/mcp-audit-log-
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { withBrowserHelpers } from './app-scope.ts';
 import { DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
 import {
   desktopAllowed,
@@ -57,7 +58,7 @@ export function decideDesktopCall(facts: Facts) {
       todo: facts.todo.id,
       worker: facts.worker,
       workDir: facts.workDir,
-      apps: desktopApps(facts.todo),
+      apps: withBrowserHelpers(desktopApps(facts.todo)),
     },
   };
 }

@@ -78,6 +78,13 @@ accepts the existing dispatch shape. Native Stop still succeeds in that case.
 Pass prints `work.stop journey PASS` and writes
 `evidence/desktop-turn-stop.json`.
 
+Last, the todo's only app becomes Firefox. Its next dispatch must carry
+Firefox and 1Password, so the host lists and admits 1Password's fill windows
+for a browser todo; the Calculator and fixture dispatches above still carry
+only their own app. Pass prints
+`browser helper journey PASS apps=org.mozilla.firefox,com.1password.1password`
+and writes `evidence/desktop-browser-helper.json`.
+
 Run the desktop-call operation contracts with Node 24 Vitest for the inactive,
 ambiguous and remote binding cases, host refusals, sent errors, worktree path and
 reply correlation. The real desktop host, Cua driver and owner dialogs remain

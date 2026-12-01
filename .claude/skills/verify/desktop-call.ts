@@ -594,6 +594,15 @@ try {
   assert.equal(requests.length, 17);
   writeFileSync(join(run, 'evidence/desktop-turn-stop.json'), JSON.stringify({ stopped, stoppedWithLegacy, revokedTurnRefused: true, nextTurnDispatched: true, hostRequests: requests.length - 11 }, null, 2));
   console.log('work.stop journey PASS stop_waited_for_host=1 revoked_turn_refused=1 next_turn_dispatched=1 legacy_stop_degraded=1 host_requests=6');
+
+  const browser = { bundleId: 'org.mozilla.firefox', name: 'Firefox' };
+  sql.prepare("UPDATE neo_asks SET desktop_apps=? WHERE id='ask'").run(JSON.stringify([...JSON.parse(disclosedApps), { ...browser, seen: 'all' }]));
+  sql.prepare("UPDATE neo_todos SET desktop_apps=? WHERE id='todo'").run(JSON.stringify([browser]));
+  assert.equal((await dispatch()).dispatched, true);
+  const browserApps = requests.at(-1)!.apps;
+  assert.deepEqual(browserApps, ['org.mozilla.firefox', 'com.1password.1password']);
+  writeFileSync(join(run, 'evidence/desktop-browser-helper.json'), JSON.stringify({ apps: browserApps }, null, 2));
+  console.log(`browser helper journey PASS apps=${browserApps.join(',')}`);
 } finally {
   await transport.close();
   await new Promise<void>(done => host.close(() => done()));

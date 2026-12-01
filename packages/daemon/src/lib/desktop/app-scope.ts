@@ -39,5 +39,24 @@ export async function resolveDesktopApps(
   return { value: apps };
 }
 
+const BROWSERS = new Set([
+  'com.apple.safari',
+  'com.google.chrome',
+  'com.google.chrome.canary',
+  'org.mozilla.firefox',
+  'org.mozilla.firefoxdeveloperedition',
+  'company.thebrowser.browser',
+  'com.microsoft.edgemac',
+  'com.brave.browser',
+  'com.vivaldi.vivaldi',
+  'com.operasoftware.opera',
+]);
+const BROWSER_HELPERS = ['com.1password.1password'];
+
+export const withBrowserHelpers = (apps: readonly string[]): string[] =>
+  apps.some((app) => BROWSERS.has(app.toLowerCase()))
+    ? [...new Set([...apps, ...BROWSER_HELPERS])]
+    : [...apps];
+
 export const desktopAppsLine = (apps: readonly NeoDesktopApp[]) =>
   `🖥 ${apps.map((app) => app.name).join(', ')}. The worker and its model will see everything these apps show, on every page.`;
