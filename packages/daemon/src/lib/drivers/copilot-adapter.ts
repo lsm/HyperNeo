@@ -21,7 +21,9 @@ import { readCopilotObservations, readCopilotTurnFacts } from './copilot-observa
 import { readCopilotHistory, createCopilotInputReader } from './copilot-history.ts';
 import { COPILOT_DESKTOP_UNAVAILABLE } from './types.ts';
 import type * as W from './types.ts';
+import { Logger } from '../logger.ts';
 
+const logger = new Logger('copilot-adapter');
 type Receipt = W.WorkStarted['receipt'];
 type Worker = Awaited<ReturnType<typeof openCopilotWorker>>;
 type InputMode = NonNullable<Parameters<Worker['submit']>[1]>;
@@ -48,6 +50,8 @@ interface Deps extends StartFolderDeps {
   spawn?: SpawnFn;
   projectFolder?: (folder: string) => string | Promise<string>;
   desktop?: W.WorkAdapter;
+  saveSessions?: (rows: W.WorkSessionFact[]) => Promise<unknown>;
+  readSession?: (id: string) => W.WorkSessionFact | null;
 }
 
 export function createCopilotAdapter(
@@ -66,7 +70,36 @@ export function createCopilotAdapter(
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
     fs.renameSync(`${file}.tmp`, file);
   };
-  const save = (record: Record) => write(path(record.work.ref.id), record);
+  const published = new Map<string, { row: string; at: number }>();
+  const publish = (record: Record, status = record.snapshot.status) => {
+    const row = {
+      id: record.work.ref.id,
+      name: record.work.title,
+      status: record.archived || status === 'unreachable' ? ('stopped' as const) : status,
+      ...(record.archived ? { archived: true } : {}),
+    };
+    const key = JSON.stringify(row);
+    const previous = published.get(row.id);
+    const lastActivityAt = Math.max(
+      record.work.lastActivityAt,
+      previous?.row === key ? previous.at : Date.now()
+    );
+    if (!deps.saveSessions || (previous?.row === key && previous.at === lastActivityAt))
+      return Promise.resolve();
+    const entry = { row: key, at: lastActivityAt };
+    published.set(row.id, entry);
+    return deps.saveSessions([{ ...row, lastActivityAt }]).then(
+      () => {},
+      (error) => {
+        if (published.get(row.id) === entry) published.delete(row.id);
+        logger.warn(`Copilot work row not saved for ${row.id}`, error);
+      }
+    );
+  };
+  const save = (record: Record) => {
+    write(path(record.work.ref.id), record);
+    if (live.has(record.work.ref.id) || record.work.receipt) void publish(record);
+  };
   const inputPath = (id: string, input: string) =>
     join(deps.directory, 'receipts', id, `${encodeURIComponent(input)}.json`);
   const open = async (record: Record, resume = false) => {
@@ -87,9 +120,26 @@ export function createCopilotAdapter(
       timeoutMs: deps.timeoutMs,
       resume,
       onInput: (id, input) => write(inputPath(record.work.ref.id, id), input),
+      onStatus: (status) => {
+        const saved = lookup(record.work.ref);
+        void publish('value' in saved ? saved.value : record, status);
+      },
     });
     live.set(record.work.ref.id, worker);
     return worker;
+  };
+  const remember = (id: string) => {
+    const saved = deps.readSession?.(id);
+    if (saved)
+      published.set(id, {
+        row: JSON.stringify({
+          id,
+          name: saved.name,
+          status: saved.status,
+          ...(saved.archived ? { archived: true } : {}),
+        }),
+        at: saved.lastActivityAt,
+      });
   };
   const lookup = (ref: W.WorkRef): Gate<Record> => {
     if (!/^[0-9a-f-]{36}$/.test(ref.id))
@@ -657,12 +707,29 @@ export function createCopilotAdapter(
       return reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true);
     return start(request);
   };
+  if (deps.saveSessions && fs.existsSync(deps.directory))
+    for (const file of fs.readdirSync(deps.directory)) {
+      const found = file.endsWith('.json')
+        ? lookup({ adapter: discovery.id, id: file.slice(0, -5) })
+        : undefined;
+      if (!found || !('value' in found)) continue;
+      remember(found.value.work.ref.id);
+      if (['queued', 'running', 'needs_you'].includes(found.value.snapshot.status))
+        void publish(found.value, 'unreachable');
+      else if (found.value.work.receipt) void publish(found.value);
+    }
   return {
     ...discovery,
     get copilotClients(): NonNullable<W.WorkAdapter['copilotClients']> {
       return deps.desktop?.capabilities.includes('start') ? ['desktop', 'cli'] : ['cli'];
     },
     identity: { fixedProvider: 'github-copilot', configurable: true },
+    sessions: async () => {
+      await Promise.allSettled(
+        [...live.keys()].map((id) => guard(() => status({ adapter: discovery.id, id }), id))
+      );
+      return (await deps.desktop?.sessions?.()) ?? [];
+    },
     permissionModes: Object.keys(COPILOT_PERMISSION_MODES) as CopilotPermissionMode[],
     resolveStartConfiguration: async (request) => {
       if (deps.desktop?.capabilities.includes('start'))
@@ -805,6 +872,15 @@ export function createCopilotAdapter(
       closed = true;
       await Promise.allSettled([...starts, ...transactions.values()]);
       const closing = [...live.values()];
+      await Promise.all(
+        [...live].map(([id, owned]) => {
+          const record = lookup({ adapter: discovery.id, id });
+          return 'value' in record &&
+            ['queued', 'running', 'needs_you'].includes(owned.peekStatus())
+            ? publish(record.value, 'unreachable')
+            : undefined;
+        })
+      );
       live.clear();
       const results = await Promise.allSettled(closing.map((owned) => owned.close()));
       const errors = results

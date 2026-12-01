@@ -109,8 +109,12 @@ import {
   startWorkSessionSync,
   syncClaudeOnChange,
   stopOrphanedSessions,
+  workSessionRows,
 } from '../../drivers/work-session-sync.ts';
-import { readWorkSession } from '../../../storage/repositories/work-session-repository.ts';
+import {
+  readWorkSession,
+  workSessionWrites,
+} from '../../../storage/repositories/work-session-repository.ts';
 import {
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
@@ -551,7 +555,8 @@ function claudeDesktopAdapters(
 function copilotAdapters(
   ownSessions: () => ReadonlySet<string>,
   context: FamilyOperationContext,
-  desktop: WorkAdapter
+  desktop: WorkAdapter,
+  readSession: (id: string) => WorkSessionFact | null
 ): WorkAdapter[] {
   if (!findExecutable(COPILOT_CLIENT.bin)) return [];
   const directory = copilotWorkerDirectory(context.deps.config.dbPath);
@@ -584,6 +589,14 @@ function copilotAdapters(
     folderExists: existsSync,
     makeFolder: (folder) => mkdirSync(folder),
     desktop,
+    saveSessions: (rows) =>
+      context.deps.db.gateway.call(
+        workSessionWrites,
+        'saveSessions',
+        workSessionRows(COPILOT_CLIENT.id, rows),
+        Date.now()
+      ),
+    readSession,
   });
   context.driverCleanup?.push(() => adapter.close());
   return [adapter];
@@ -749,7 +762,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const copilotCli = copilotAdapters(
     () => new Set(context.deps.db.listAcpSessionIds().map((session) => session.acpSessionId)),
     context,
-    copilotDesktop
+    copilotDesktop,
+    (id) => readWorkSession(db(), COPILOT_CLIENT.id, id) as WorkSessionFact | null
   );
   const copilot = () =>
     copilotCli.length ? copilotCli : existsSync(copilotDesktopPath) ? [copilotDesktop] : [];
