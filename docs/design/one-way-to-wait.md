@@ -129,7 +129,13 @@ be a third patch on one of several paths.
    with the answer. A pause card's pick still runs its action through
    `planNeoDaemonCardActions`; the answer delivery refreshes the waits on the
    answered card before it applies the action, so Resume continues a todo that
-   no longer waits.
+   no longer waits. The refresh leaves that todo blocked by `worker`, which
+   `neoDaemonCardCovers` does not match for a pause card, so the delivery's
+   refusal report (it tells Neo only while the cause still covers the todo)
+   would mark the action applied silently. For a card whose wait it just
+   ended, the delivery reports a refused or failed action whenever the todo is
+   still `todo`, `doing` or `blocked`, so Neo is told and the human's choice
+   is not lost.
 
 ## Folding the other paths
 
@@ -175,6 +181,8 @@ started step already waits on another through `core.todo_done`.
 - Any answer to a reply card ends its wait.
 - Replacing the card keeps the step waiting on the new card; retiring it
   fails the wait.
+- Resume on a pause card whose `neo.todo.continue` is refused or fails tells
+  Neo the human's choice and the reason; the todo stays blocked by `worker`.
 - A prune sweep while a pause card's todo waits on it keeps the card open and
   the wait pending.
 - While a card covers a todo that waits on it, `nextStepOwner` returns the
