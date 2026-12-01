@@ -51,12 +51,19 @@ const BROWSERS = new Set([
   'com.vivaldi.vivaldi',
   'com.operasoftware.opera',
 ]);
-const BROWSER_HELPERS = ['com.1password.1password'];
+const BROWSER_HELPERS: NeoDesktopApp[] = [
+  { bundleId: 'com.1password.1password', name: '1Password' },
+];
 
-export const withBrowserHelpers = (apps: readonly string[]): string[] =>
+const browserHelpers = (apps: readonly string[]) =>
   apps.some((app) => BROWSERS.has(app.toLowerCase()))
-    ? [...new Set([...apps, ...BROWSER_HELPERS])]
-    : [...apps];
+    ? BROWSER_HELPERS.filter((helper) => !apps.some((app) => app.toLowerCase() === helper.bundleId))
+    : [];
+
+export const withBrowserHelpers = (apps: readonly string[]): string[] => [
+  ...apps,
+  ...browserHelpers(apps).map((helper) => helper.bundleId),
+];
 
 export const desktopAppsLine = (apps: readonly NeoDesktopApp[]) =>
-  `🖥 ${apps.map((app) => app.name).join(', ')}. The worker and its model will see everything these apps show, on every page.`;
+  `🖥 ${[...apps, ...browserHelpers(apps.map((app) => app.bundleId))].map((app) => app.name).join(', ')}. The worker and its model will see everything these apps show, on every page.`;

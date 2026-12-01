@@ -16,8 +16,10 @@ writes, and other preparation yourself, and pass the prepared inputs in the todo
 Two approvals cover an app. The Mac asks the human once per app in its own
 dialog. Each todo also lists the apps it may drive; it gets no app outside its
 own list, even one the Mac allows. A todo with a browser also gets 1Password,
-so its worker can pick 1Password's fill suggestions; the Mac still asks once
-to allow 1Password.
+so its worker can pick 1Password's fill suggestions, and its card names
+1Password. When the browser step signs in, also run the steps below for
+1Password before you add the todo; otherwise its dialog first appears mid-run
+and the worker reports waiting_for_owner.
 Before you add a todo that needs an app:
 1. Tell the human in one short line that a dialog on their Mac will ask to let
    HyperNeo control that app, and that they should choose Allow.
