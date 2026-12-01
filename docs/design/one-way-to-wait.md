@@ -62,9 +62,9 @@ be a third patch on one of several paths.
    `needs-human`, `already_waiting` and `todo_held` rules below) on what it
    reads, so a worker report committed after the pipeline first read the todo
    wins: the card opens without a wait and the todo keeps `needs-human`, or
-   under the other two rules the ask is refused. The plan stays pure; only its input is read inside the
-   transaction. Nothing on `dev`
-   opens the other daemon causes; `neoDaemonCardDraft` is called only from
+   under the other two rules the ask is refused. The plan stays pure; only
+   its input is read inside the transaction. Nothing on `dev` opens the other
+   daemon causes; `neoDaemonCardDraft` is called only from
    `planNeoDaemonCardPrune` and `planNeoHoldCard`, and that stays. Worker
    questions and relays are left out: their todo stays
    `blockedBy: 'needs-human'`, which answer delivery to the worker and the
