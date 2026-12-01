@@ -1899,6 +1899,34 @@ esac
                                            'fixture_away': True, 'delivery_mode': 'foreground'}])
         print('pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground')
 
+    def test_a_hidden_window_comes_forward_before_a_read_only_while_away(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='get_window_state', arguments={'pid': pid, 'window_id': window})
+        target = {'window_id': window, 'pid': pid, 'layer': 0, 'z_index': 9, 'is_on_screen': True,
+                  'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}
+        cover = {'window_id': window + 1, 'pid': pid + 1, 'layer': 0, 'z_index': 12, 'is_on_screen': True,
+                 'bounds': {'x': 0, 'y': 0, 'width': 1000, 'height': 700}}
+
+        def read(**arguments):
+            reply = self.dispatch('get_window_state', {'pid': pid, 'window_id': window, **arguments},
+                                  workDir=str(self.work))['result']
+            self.assertTrue(reply['dispatched'], reply)
+            home = next(self.work.glob('d-*'))
+            return [line.split(' ', 2)[1] for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                    if line.startswith(('call bring_to_front ', 'call get_window_state '))]
+
+        (self.work / 'windows.json').write_text(json.dumps([cover, target]))
+        calls = read(fixture_away=True)
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(calls, ['bring_to_front', 'get_window_state'])
+        self.assertEqual(read(), calls + ['get_window_state'])
+        cover['bounds']['width'] = 500
+        (self.work / 'windows.json').write_text(json.dumps([cover, target]))
+        before = read()
+        self.assertEqual(read(fixture_away=True), before + ['get_window_state'])
+        print('hidden_and_away=raised_then_read person_present=read_behind partly_visible=read_behind')
+
     def test_a_stop_during_the_aim_read_sends_no_click(self):
         pid = finder()
         window = owned_window(pid)
