@@ -69,6 +69,7 @@ import { runMigration550 } from './m550-legacy-goal-rounds.ts';
 import { runMigration551 } from './m551-close-goal-schedules.ts';
 import { runMigration552 } from './m552-work-delivery-change-seq.ts';
 import { runMigration553 } from './m553-neo-session-message-report-kind.ts';
+import { runMigration554 } from './m554-neo-question-archive.ts';
 import { runMigration483 } from './m483-neo-session-seen-question.ts';
 import { runMigration481 } from './m481-agent-devices.ts';
 import { runMigration476 } from './m476-neo-todo-approved-at.ts';

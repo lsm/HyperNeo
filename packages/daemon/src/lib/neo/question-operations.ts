@@ -283,6 +283,7 @@ const Confirmation = z.object({
     .length(64)
     .regex(/^[a-f0-9]+$/),
 });
+const ArchiveRefs = z.object({ refs: z.array(WorkRefSchema).min(1).max(50) });
 const Artifacts = z
   .array(z.union([ArtifactRefSchema, PublicHandoffReference]))
   .max(16)
@@ -313,6 +314,9 @@ const Asked = {
   replyTo: z.array(z.uuid()).max(100).optional(),
   replaces: Text.optional(),
   confirm: Confirmation.optional(),
+  archive: ArchiveRefs.optional().describe(
+    'Sessions this one-option card asks the human to archive. Show every title in text; pressing the option archives them.'
+  ),
 };
 
 const AskKinds = z.discriminatedUnion('kind', [
@@ -407,6 +411,7 @@ export const NeoQuestionSchema = z.object({
   yesLabel: z.string().nullable(),
   todos: z.array(z.string()),
   confirm: Confirmation.nullable().optional(),
+  archive: ArchiveRefs.nullable().optional(),
   state: z.enum(['open', 'answered', 'retired']),
   answer: z.union([z.string(), z.array(z.string())]).nullable(),
   answerProvenance: z
@@ -609,8 +614,32 @@ export function planNeoQuestion(
     noLabel: null,
     yesLabel: null,
     confirm,
+    ...(input.archive ? { archive: input.archive } : {}),
   };
   return { value: { ask, draft, ...records } };
+}
+
+export function requireArchiveProposal(
+  input: z.infer<typeof Ask>,
+  sources: readonly (NeoQuestionSource | null)[]
+): { reason: Rejection } | null {
+  if (!input.archive) return null;
+  if (input.kind !== 'choice' || input.multiple || input.options.length !== 1 || input.confirm)
+    return fail('archive_kind: only a one-option choice without confirm archives sessions.');
+  const remote = input.archive.refs.filter((ref) => ref.daemon);
+  if (remote.length)
+    return fail(
+      `archive_remote: an approval cannot reach another daemon; ask Neo there for ${remote.map((ref) => `${ref.daemon}:${ref.id}`).join(', ')}.`
+    );
+  const hidden = input.archive.refs.flatMap((ref, index) => {
+    const title = sources[index] ? (sources[index].name ?? ref.id) : null;
+    return title && input.text.includes(title) ? [] : [title ?? ref.id];
+  });
+  return hidden.length
+    ? fail(
+        `archive_body: show each listed session's title in the question text; missing: ${hidden.join(', ')}.`
+      )
+    : null;
 }
 
 export function requireNeoQuestionReplaceable(
@@ -802,6 +831,12 @@ export function createNeoQuestionOperations(
         const source = input.sourceSession ? await readSource(input.sourceSession) : undefined;
         if (input.sourceSession && !source)
           return fail('source_session_unavailable: choose one readable source session.');
+        const archived =
+          input.archive && !input.archive.refs.some((ref) => ref.daemon)
+            ? await Promise.all(input.archive.refs.map(readSource))
+            : [];
+        const archive = requireArchiveProposal(input, archived);
+        if (archive) return archive;
         const current = requireNeoOpenAsk(store.getAsk(owned.id));
         if ('reason' in current) return current;
         const todo = input.todoId ? store.getTodo(input.todoId) : null;

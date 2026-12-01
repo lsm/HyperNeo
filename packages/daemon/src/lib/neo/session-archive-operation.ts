@@ -1,6 +1,8 @@
 import { neoToolDescription } from '@hyperneo/prompts';
 import { Logger } from '../logger.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { z } from 'zod';
+import type { NeoAsk, NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import type { Database } from '../../storage/database.ts';
 import type { Database as RawDatabase } from '../../storage/sqlite-compat.ts';
 import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
@@ -11,6 +13,8 @@ import {
 } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { isNeoConversationSession } from './publication-read-operation.ts';
 import { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
+import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { requireArchiveApproval } from './session-archive-approval.ts';
 import {
   WorkArchivedSchema,
   type WorkArchived,
@@ -30,6 +34,8 @@ import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 
 const ResultSchema = workResultSchema(WorkArchivedSchema);
+const InputSchema = WorkRefInputSchema.extend({ questionId: z.string().min(1).optional() });
+type Card = { question: NeoQuestion | null; ask: NeoAsk | null };
 type Archived = Result<WorkArchived>;
 type Deps = WorkVerbDeps & { db: Database };
 type ArchiveRoute = { daemon: string } | { local: NonNullable<WorkAdapter['archive']> };
@@ -37,12 +43,20 @@ type ArchiveRoute = { daemon: string } | { local: NonNullable<WorkAdapter['archi
 export const NEO_TODO_RELEASE_PRINCIPAL = 'neo.todo.release';
 const log = new Logger('neo-session-archive');
 
-function admitArchiveCaller(ref: WorkRef, caller: OperationCaller, db: RawDatabase) {
-  const release = caller.source === 'internal' && caller.principal === NEO_TODO_RELEASE_PRINCIPAL;
+const isRelease = (caller: OperationCaller) =>
+  caller.source === 'internal' && caller.principal === NEO_TODO_RELEASE_PRINCIPAL;
+
+function admitArchiveCaller(
+  ref: WorkRef,
+  caller: OperationCaller,
+  db: RawDatabase,
+  approved: boolean
+) {
+  const release = isRelease(caller);
   const binding = caller.sessionId
     ? new NeoRepository(db).getBindingBySession(caller.sessionId)
     : null;
-  if (!release && !isLocalUser(caller) && !isNeoConversationSession(caller, binding))
+  if (!release && !approved && !isLocalUser(caller) && !isNeoConversationSession(caller, binding))
     return reject('human_only', 'This action needs the user or a bound Neo session.');
   const todo = new NeoTodoSessionRepository(db).doingTodoOn(
     ref,
@@ -61,11 +75,12 @@ export function admitSessionArchive(
   ref: WorkRef,
   caller: OperationCaller,
   db: Database,
-  startedByUs: boolean
+  startedByUs: boolean,
+  approved = false
 ) {
-  const refused = admitArchiveCaller(ref, caller, db.getDatabase());
+  const refused = admitArchiveCaller(ref, caller, db.getDatabase(), approved);
   if (refused) return refused;
-  if (!isLocalUser(caller) && !startedByUs)
+  if (!isLocalUser(caller) && !startedByUs && !approved)
     return reject('not_started_by_us', 'This session was not started by the daemon.');
   return null;
 }
@@ -86,7 +101,8 @@ async function archiveSession(
   caller: OperationCaller,
   deps: Deps,
   started: boolean,
-  raw: RawDatabase
+  raw: RawDatabase,
+  approved: boolean
 ): Promise<Archived> {
   if ('daemon' in route)
     return forwardWork(
@@ -99,7 +115,9 @@ async function archiveSession(
       deps.remote
     );
   try {
-    const result = await route.local(ref, () => admitSessionArchive(ref, caller, deps.db, started));
+    const result = await route.local(ref, () =>
+      admitSessionArchive(ref, caller, deps.db, started, approved)
+    );
     if (result.ok) {
       try {
         await gatewayFor(raw).call(
@@ -119,14 +137,30 @@ async function archiveSession(
 }
 
 const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
-  .input(['ref', 'caller', 'deps'])
+  .input(['ref', 'caller', 'deps', 'questionId'])
   .pipe((deps: Deps) => deps.db.getDatabase(), ['deps'], 'raw')
   .pipe(
-    (ref: WorkRef, caller: OperationCaller, raw: RawDatabase) => {
-      const refused = admitArchiveCaller(ref, caller, raw);
+    (questionId: string | undefined, caller: OperationCaller, raw: RawDatabase): Card => {
+      if (!questionId || isRelease(caller)) return { question: null, ask: null };
+      const store = new NeoAskTodoRepository(raw);
+      const question = store.getQuestion(questionId);
+      return { question, ask: question ? store.getAsk(question.askId) : null };
+    },
+    ['questionId', 'caller', 'raw'],
+    'card'
+  )
+  .pipe(
+    (ref: WorkRef, card: Card, caller: OperationCaller) =>
+      requireArchiveApproval(ref, card.question, card.ask, caller.sessionId),
+    ['ref', 'card', 'caller'],
+    'approved'
+  )
+  .pipe(
+    (ref: WorkRef, caller: OperationCaller, raw: RawDatabase, approved: boolean) => {
+      const refused = admitArchiveCaller(ref, caller, raw, approved);
       return refused ? { reason: refused } : { value: ref };
     },
-    ['ref', 'caller', 'raw'],
+    ['ref', 'caller', 'raw', 'approved'],
     'result:outcome'
   )
   .pipe(
@@ -136,23 +170,40 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
   )
   .pipe(readStartedByUs, ['outcome', 'ref', 'caller', 'raw'], 'started')
   .pipe(
-    (route: ArchiveRoute, ref: WorkRef, caller: OperationCaller, deps: Deps, started: boolean) => {
-      const refused = 'local' in route ? admitSessionArchive(ref, caller, deps.db, started) : null;
+    (
+      route: ArchiveRoute,
+      ref: WorkRef,
+      caller: OperationCaller,
+      deps: Deps,
+      started: boolean,
+      approved: boolean
+    ) => {
+      const refused =
+        'local' in route ? admitSessionArchive(ref, caller, deps.db, started, approved) : null;
       return refused ? { reason: refused } : { value: route };
     },
-    ['outcome', 'ref', 'caller', 'deps', 'started'],
+    ['outcome', 'ref', 'caller', 'deps', 'started', 'approved'],
     'result:outcome'
   )
-  .pipe(archiveSession, ['outcome', 'ref', 'caller', 'deps', 'started', 'raw'], 'outcome')
-  .endAsync('outcome') as (ref: WorkRef, caller: OperationCaller, deps: Deps) => Promise<Archived>;
+  .pipe(
+    archiveSession,
+    ['outcome', 'ref', 'caller', 'deps', 'started', 'raw', 'approved'],
+    'outcome'
+  )
+  .endAsync('outcome') as (
+  ref: WorkRef,
+  caller: OperationCaller,
+  deps: Deps,
+  questionId: string | undefined
+) => Promise<Archived>;
 
 export function createNeoSessionArchiveOperation(deps: Deps) {
   return defineOperation({
     name: 'neo.session.archive',
     description: neoToolDescription('neo.session.archive'),
-    inputSchema: WorkRefInputSchema,
+    inputSchema: InputSchema,
     resultSchema: ResultSchema,
     policy: { safetyClass: 'mutate', roles: ['neo'] },
-    execute: (input, caller) => runArchive(input.ref, caller, deps),
+    execute: (input, caller) => runArchive(input.ref, caller, deps, input.questionId),
   });
 }

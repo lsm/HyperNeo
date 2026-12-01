@@ -21,6 +21,7 @@ import type { NeoTodoRunner, NeoTodoRunnerDeps } from './todo-runner.ts';
 type Route = ReturnType<NeoAskTodoRepository['questionAnswers']['pending']>[number];
 const Sent = z.object({ ok: z.literal(true), value: WorkDeliverySchema });
 const Refused = z.object({ ok: z.literal(false), reason: z.string() });
+const ArchiveRefused = Refused.extend({ detail: z.string().optional() });
 const NotSent = z.union([
   z.object({ ok: z.literal(false), notSent: z.literal(true) }),
   z.object({
@@ -37,6 +38,15 @@ const NotSent = z.union([
 ]);
 
 const applyingCards = new Set<string>();
+
+export function planNeoArchiveCardActions(card: NeoQuestion) {
+  return card.state === 'answered' &&
+    !card.actionsAppliedAt &&
+    card.options?.length === 1 &&
+    [card.answer].flat().join('\n') === card.options[0]
+    ? (card.archive?.refs ?? [])
+    : [];
+}
 
 export function createNeoQuestionAnswerDelivery(
   store: NeoAskTodoRepository,
@@ -217,18 +227,50 @@ export function createNeoQuestionAnswerDelivery(
     }
     store.markCardActionsApplied(card.id, Date.now());
   };
+  const applyArchive = async (card: NeoQuestion) => {
+    const ask = store.getAsk(card.askId);
+    if (!ask) return;
+    const lines: string[] = [];
+    for (const ref of planNeoArchiveCardActions(card)) {
+      const outcome = await invoke(
+        driverWorkCaller({ originSessionId: ask.sessionId }),
+        'neo.session.archive',
+        { ref, questionId: card.id }
+      ).catch((error: unknown) => ({ kind: 'failed' as const, message: String(error) }));
+      const refused = ArchiveRefused.safeParse(outcome.kind === 'completed' ? outcome.value : null);
+      const reason =
+        outcome.kind === 'failed'
+          ? outcome.message
+          : refused.success
+            ? [refused.data.reason, refused.data.detail].filter(Boolean).join(': ')
+            : null;
+      lines.push(`- ${ref.adapter}:${ref.id}: ${reason ? `refused (${reason})` : 'archived'}`);
+    }
+    store.markCardActionsApplied(card.id, Date.now());
+    if (lines.length)
+      await tell(
+        ask.sessionId,
+        `neo-archive-card:${card.id}`,
+        `The human approved the archive card "${card.text}".\n${lines.join('\n')}`,
+        ask.sessionId,
+        'event'
+      );
+  };
   return async (questionId?: string) => {
     const todos = questionId
       ? store.questionAnswers.list(questionId).map((route) => store.getTodo(route.todoId))
       : store.listCheckable();
     const cards = questionId
       ? [store.getQuestion(questionId)]
-      : todos.flatMap((todo) => (todo ? store.todoCards(todo) : []));
+      : [
+          ...todos.flatMap((todo) => (todo ? store.todoCards(todo) : [])),
+          ...store.unappliedArchiveCards(),
+        ];
     const unapplied = new Map(
       cards.flatMap((card) =>
         card?.state === 'answered' &&
         !card.actionsAppliedAt &&
-        NEO_DAEMON_CAUSES.includes(card.cause ?? '')
+        (NEO_DAEMON_CAUSES.includes(card.cause ?? '') || card.archive)
           ? [[card.id, card] as const]
           : []
       )
@@ -238,7 +280,8 @@ export function createNeoQuestionAnswerDelivery(
       applyingCards.add(id);
       try {
         const card = store.getQuestion(id);
-        if (card && !card.actionsAppliedAt) await apply(card).catch(warn);
+        if (card && !card.actionsAppliedAt)
+          await (card.archive ? applyArchive(card) : apply(card)).catch(warn);
       } finally {
         applyingCards.delete(id);
       }
