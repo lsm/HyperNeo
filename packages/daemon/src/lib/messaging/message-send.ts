@@ -89,6 +89,7 @@ export const SendMessageInputSchema = z
         stepIds: z.array(z.string().min(1)),
       })
       .optional(),
+    remaining: z.strictObject({ todoId: z.string().min(1), items: z.array(z.string()) }).optional(),
     question: z
       .strictObject({
         todoId: z.string().min(1),
@@ -111,6 +112,8 @@ export const SendMessageInputSchema = z
   .superRefine((input, ctx) => {
     if (input.question && !['question', 'blocked'].includes(input.kind ?? ''))
       ctx.addIssue({ code: 'custom', message: 'question requires kind question or blocked' });
+    if (input.remaining && input.kind !== 'done')
+      ctx.addIssue({ code: 'custom', message: 'remaining requires kind done' });
     const simple = input.to !== undefined || input.text !== undefined || input.files !== undefined;
     const valid = simple
       ? input.to !== undefined &&

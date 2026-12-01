@@ -22935,6 +22935,26 @@
             ],
             "type": "object"
           },
+          "remaining": {
+            "additionalProperties": false,
+            "properties": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "todoId": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "todoId",
+              "items"
+            ],
+            "type": "object"
+          },
           "sessionId": {
             "minLength": 1,
             "type": "string"

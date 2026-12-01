@@ -141,6 +141,7 @@ import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
 import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
 import { neoAskPlanGap } from './todo-follow-up.ts';
+import { planNeoRemainingRecord, type NeoRemainingReport } from './todo-remaining.ts';
 import { neoTodoCovered } from './todo-state.ts';
 import { neoPromptTools, planNeoSessionConfig } from './session-config.ts';
 import { changeSessionToolChoice } from '../tools/change-session-tool-choice.ts';
@@ -164,6 +165,12 @@ const MODEL_CHANGE_SOURCES = new Set([
   'model-refusal-fallback',
   'runtime-settings',
 ]);
+
+type RemainingFacts = {
+  todo: Parameters<typeof planNeoRemainingRecord>[0];
+  sender: Parameters<typeof planNeoRemainingRecord>[1];
+  report: Parameters<typeof planNeoRemainingRecord>[2];
+};
 
 export class NeoService {
   readonly repo: NeoRepository;
@@ -908,14 +915,18 @@ export class NeoService {
     now: number
   ) => Promise<unknown>;
 
+  private senderRef(sender: string): WorkRef {
+    const remote = parseRemoteAddress(sender);
+    const local = sessionWorkerRef(remote?.sessionId ?? sender, !!this.db.getSession(sender));
+    return remote ? { ...local, daemon: remote.daemonId } : local;
+  }
+
   private async recordPlanCheck(
     input: Parameters<SessionReportHandler>[0],
     sender: string
   ): Promise<void> {
     if (input.check?.verdict !== 'pass') return;
-    const remote = parseRemoteAddress(sender);
-    const local = sessionWorkerRef(remote?.sessionId ?? sender, !!this.db.getSession(sender));
-    const ref = remote ? { ...local, daemon: remote.daemonId } : local;
+    const ref = this.senderRef(sender);
     const deliveries = await this.db.gateway.call(neoPlanCheckReads, 'deliveries', ref);
     const delivery = deliveries.findLast(
       ({ target, originSessionId }) =>
@@ -965,6 +976,54 @@ export class NeoService {
 
   readonly handleWorkerQuestion = (superpipe({})('neo.workerQuestionReport') as PipelineAPI)
     .input(['input', 'origin', 'retry'])
+    .pipe(
+      async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        const sender = sessionSender(origin);
+        if (!input.remaining || !sender) return { facts: null };
+        const todo = await this.db.gateway.call(
+          neoPlanCheckReads,
+          'remaining',
+          input.remaining.todoId
+        );
+        return {
+          facts: todo && {
+            todo,
+            sender: { session: sender, ref: this.senderRef(sender) },
+            report: input.remaining,
+          },
+        };
+      },
+      ['input', 'origin'],
+      'remainingFacts'
+    )
+    .pipe(
+      ({ facts }: { facts: RemainingFacts | null }) => ({
+        report: facts && planNeoRemainingRecord(facts.todo, facts.sender, facts.report, Date.now()),
+      }),
+      ['remainingFacts'],
+      'remainingRecord'
+    )
+    .pipe(
+      async (
+        { report }: { report: NeoRemainingReport | null },
+        input: Parameters<SessionReportHandler>[0]
+      ) => {
+        if (
+          report &&
+          input.remaining &&
+          (await this.db.gateway.call(
+            neoPlanCheckWrites,
+            'recordRemaining',
+            input.remaining.todoId,
+            report
+          ))
+        )
+          this.notifyChanged();
+        return true;
+      },
+      ['remainingRecord', 'input'],
+      'remainingRecorded'
+    )
     .pipe(
       async (input: Parameters<SessionReportHandler>[0], origin: string) => {
         const sender = sessionSender(origin);
