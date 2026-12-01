@@ -7,8 +7,9 @@ paused in several parallel ways, each judged separately. This note makes
 order in which the other ways fold into it.
 
 Changes `neo-todo-minimal.md` (the rule that a todo waits on the human exactly
-when an open card covers it) and `neo-asks-the-human.md` (the same rule under
-"What stays"). Fold 3 updates both notes when it deletes coverage.
+when an open card covers it), and the same rule in `neo-asks-the-human.md`,
+`neo-attention.md`, `work-waits.md` and `neo-inbox.md`. Fold 3 updates these
+notes when it deletes coverage.
 
 ## Root cause
 
@@ -91,9 +92,11 @@ be a third patch on one of several paths.
 
    A card that sets a wait no longer holds its step just by being open.
    `nextStepOwner` checks coverage before the wait, so the `covered` fact it
-   reads (`neo-todo-session-repository.ts`, and the attention read in
-   `service.ts`) skips a card that the todo waits on through
-   `core.card_answered`, and the owner comes from the wait. `neoTodoCovered`
+   reads (`neoStepFacts` in `neo-todo-session-repository.ts`) skips a card
+   that the todo waits on through `core.card_answered`, and the owner comes
+   from the wait. The attention drop gate in `service.ts` keeps using
+   `neoTodoCovered`, so events about a step stay dropped while its card is
+   open. `neoTodoCovered`
    itself is unchanged, so the human queue still shows the card once, not the
    step beside it, and `requireNeoHoldCardClear` still refuses a new hold or
    wait while the card is open. That gate skips a release today (it checks
@@ -179,9 +182,10 @@ Each fold is its own small PR, in this order, and deletes what it replaces.
 3. Delete coverage: `neoTodoCovered`, the `human` owner it feeds,
    `blockedBy: 'question'` with the `wait-on-human` pipeline, the coverage
    checks in the `already_waiting` gates, and the unused daemon causes. It
-   rewrites the coverage rule in `neo-todo-minimal.md` and
-   `neo-asks-the-human.md` to say a todo waits on the human when it waits on
-   `core.card_answered`.
+   rewrites the coverage rule in `neo-todo-minimal.md`,
+   `neo-asks-the-human.md`, `neo-attention.md` (the owner table and the
+   covered-by-card drops), `work-waits.md` and `neo-inbox.md` to say a todo
+   waits on the human when it waits on `core.card_answered`.
 4. `blockedBy: 'needs-human'`. Worker-question and relay cards set the same
    wait, answer delivery to the worker reads the wait instead of the blocker,
    and the blocker goes after checking every reader of it.
