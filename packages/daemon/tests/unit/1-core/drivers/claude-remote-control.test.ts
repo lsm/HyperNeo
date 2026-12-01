@@ -19,6 +19,7 @@ import {
   runClaudeHelperUnarchive,
   requireDisconnectedTarget,
   runClaudeDesktopWake,
+  runClaudeRemoteControlIdleOff,
   runClaudeRemoteControlRequest,
   withClaudeRemoteControl,
 } from '../../../../src/lib/drivers/claude-remote-control';
@@ -265,6 +266,41 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     writeFileSync(transcript, '');
     return transcript;
   }
+
+  test('turns Remote Control off only for owned workers idle for half an hour', async () => {
+    helperTranscript();
+    const now = 60 * 60_000;
+    const workers = {
+      idle: { lastActivityAt: 0 },
+      human: { lastActivityAt: 0 },
+      active: { lastActivityAt: now - 60_000 },
+      focused: { lastActivityAt: 0, lastFocusedAt: now - 60_000 },
+      busy: { lastActivityAt: 0 },
+      off: { lastActivityAt: 0, remoteControlUserEnabled: false },
+    };
+    for (const [id, fields] of Object.entries(workers)) {
+      write(record(id, { bridgeSessionIds: ['session_01Abc'], ...fields }));
+      live.push({
+        sessionId: `cli-${id}`,
+        status: id === 'busy' ? 'busy' : 'idle',
+        pid: 10,
+        owner: 'desktop',
+      });
+    }
+    await runClaudeRemoteControlIdleOff({
+      ...deps(),
+      now: () => now,
+      trustedWorker: async (id: string) => id !== 'local_human',
+    } as ClaudeDesktopAdapterDeps);
+    const sent = spawned
+      .filter((call) => call.args.includes('HyperNeo relay'))
+      .map((call) => call.args.at(-1));
+    expect(sent).toEqual([
+      expect.stringContaining(
+        'Please turn off Remote Control for the Claude Code session local_idle'
+      ),
+    ]);
+  });
 
   test('asks neo-helper to archive and confirms only from the app record', async () => {
     const transcript = helperTranscript();
