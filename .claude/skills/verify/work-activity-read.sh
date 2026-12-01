@@ -18,7 +18,8 @@ trap '"$HERE/stop.sh" "$RUN" >/dev/null 2>&1 || true' EXIT
 sql() { sqlite3 -readonly "$DB" "$1"; }
 rpc() { VERIFY_PORT=$PORT bun "$HERE/rpc.ts" "$@"; }
 read_page() {
-  rpc work.activity.read "$1" | jq -ec '.reply.value // .reply' | tee -a "$RUN/evidence/pages.jsonl"
+  rpc work.activity.read "$1" | tee -a "$RUN/evidence/pages.jsonl" |
+    jq -ec '.reply | if .error then error("refused: \(.error)") else (.value // .) end'
 }
 fail() {
   echo "FAIL: $1" >&2
