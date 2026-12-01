@@ -571,19 +571,21 @@ export function recordedCodexAccess(lines: readonly string[]): CodexFollowUpAcce
     if (profile === 'disabled' || (!profile && settings?.approval_policy === 'never'))
       return CODEX_FULL_ACCESS;
     if (typeof settings?.approval_policy !== 'string') return null;
-    const writableRoots = (settings.permission_profile?.file_system?.entries ?? []).flatMap(
-      (entry) =>
-        entry.access === 'write' && typeof entry.path?.path === 'string' ? [entry.path.path] : []
+    const writes = (settings.permission_profile?.file_system?.entries ?? []).filter(
+      (entry) => entry.access === 'write'
+    );
+    const writableRoots = writes.flatMap((entry) =>
+      typeof entry.path?.path === 'string' ? [entry.path.path] : []
     );
     const networkAccess = settings.permission_profile?.network === 'enabled';
     return {
-      sandbox: writableRoots.length ? 'workspace-write' : 'read-only',
+      sandbox: writes.length ? 'workspace-write' : 'read-only',
       turn: {
         approvalPolicy: settings.approval_policy,
         ...(typeof settings.approvals_reviewer === 'string'
           ? { approvalsReviewer: settings.approvals_reviewer }
           : {}),
-        sandboxPolicy: writableRoots.length
+        sandboxPolicy: writes.length
           ? {
               type: 'workspaceWrite',
               writableRoots,
@@ -1406,16 +1408,26 @@ function codexTurnSandboxPolicy(sandbox: keyof typeof CODEX_SANDBOX_POLICY_TYPES
   };
 }
 
+function codexApprovalsNeedDesktop(request: StartRequest) {
+  const access = CODEX_PERMISSION_MODES[request.permissionMode ?? 'bypassPermissions'];
+  return 'approvalsReviewer' in access && access.approvalsReviewer === 'user';
+}
+
+function codexDesktopApprovalsDetail(request: StartRequest) {
+  return `Codex Desktop is not running, so nothing could answer approval requests in permission mode ${request.permissionMode}. Open Codex Desktop, or use bypassPermissions or auto.`;
+}
+
 export async function startCodexThread(
   folder: string,
   request: StartRequest,
   deps: CodexDesktopAdapterDeps
 ): Promise<Result<WorkStarted>> {
-  const creator =
-    deps.desktopSocketPath !== undefined &&
-    !(await codexDesktopIpcListening(deps.desktopSocketPath))
-      ? deps.appServer
-      : deps.bootstrapServer;
+  const desktopListening =
+    deps.desktopSocketPath === undefined ||
+    (await codexDesktopIpcListening(deps.desktopSocketPath));
+  if (!desktopListening && codexApprovalsNeedDesktop(request))
+    return reject('unsupported', codexDesktopApprovalsDetail(request), true);
+  const creator = desktopListening ? deps.bootstrapServer : deps.appServer;
   return withCodexAppServer({ appServer: creator }, async (server) => {
     let threadId: string | null = null;
     let releaseTitle: (() => void) | undefined;
@@ -1546,6 +1558,8 @@ export async function startCodexThread(
         .startDesktopTurn(createdThreadId, opening)
         .catch(async (error: unknown) => {
           if (!codexDesktopIpcAbsent(error)) throw error;
+          if (codexApprovalsNeedDesktop(request))
+            throw new Error(codexDesktopApprovalsDetail(request));
           const shared = await withCodexAppServer(deps, async (server) => {
             await server.call('thread/resume', {
               threadId: createdThreadId,

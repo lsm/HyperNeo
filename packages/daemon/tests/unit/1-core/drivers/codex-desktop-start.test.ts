@@ -1119,6 +1119,68 @@ describe('codex-desktop start', () => {
     expect(calls.map(([method]) => method)).not.toContain('thread/start');
   });
 
+  test.each(['acceptEdits', 'default'] as const)(
+    'refuses %s without Codex Desktop, which would answer its approvals',
+    async (permissionMode) => {
+      const shared: string[] = [];
+      const { instance, calls } = adapter({ call: async () => ({}) }, ['/focus/dolmen'], {
+        desktopSocketPath: join(namingDir, 'missing-ipc.sock'),
+        shared: {
+          call: async (method) => {
+            shared.push(method);
+            return {};
+          },
+          close: async () => {},
+        },
+      });
+      expect(await instance.start!({ ...request, permissionMode }, user)).toMatchObject({
+        ok: false,
+        reason: 'unsupported',
+        notSent: true,
+        detail: expect.stringContaining('Codex Desktop is not running'),
+      });
+      expect([...shared, ...calls.map(([method]) => method)]).toEqual([]);
+    }
+  );
+
+  test('does not open an acceptEdits turn on the app-server when Desktop IPC disappears', async () => {
+    const shared: string[] = [];
+    const { instance } = adapter(
+      {
+        call: async (method) => {
+          if (method === 'desktop/start-turn')
+            throw Object.assign(new Error('connect ENOENT ipc.sock'), { code: 'ENOENT' });
+          return method === 'thread/start'
+            ? {
+                thread: { id: 'th1' },
+                approvalPolicy: 'on-request',
+                approvalsReviewer: 'user',
+                sandbox: { type: 'workspaceWrite' },
+              }
+            : {};
+        },
+      },
+      ['/focus/dolmen'],
+      {
+        shared: {
+          call: async (method) => {
+            shared.push(method);
+            return {};
+          },
+          close: async () => {},
+        },
+      }
+    );
+    expect(
+      await instance.start!({ ...request, permissionMode: 'acceptEdits' }, user)
+    ).toMatchObject({
+      ok: false,
+      reason: 'not_delivered',
+      detail: expect.stringContaining('Codex Desktop is not running'),
+    });
+    expect(shared).toEqual([]);
+  });
+
   test('an app-server opening turn without an id is not confirmed', async () => {
     const { instance } = adapter(
       {

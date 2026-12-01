@@ -29,6 +29,7 @@ const workspace = join(run, 'workspace');
 for (const dir of ['home/.codex', 'workspace', 'evidence']) mkdirSync(join(run, dir), { recursive: true });
 configureWorkerSandbox(() => 'off');
 
+let desktopAbsent = false;
 const threadStarts: unknown[] = [];
 const turns: Record<string, unknown>[] = [];
 const sendCalls: { method: string; params: Record<string, unknown>; result?: unknown }[] = [];
@@ -66,9 +67,21 @@ const deps: CodexDesktopAdapterDeps = {
     };
   },
   prepareDesktopProject: ensureCodexDesktopProject,
-  startDesktopTurn: async (_threadId, request) => {
+  startDesktopTurn: async (threadId, request) => {
     turns.push(request);
-    throw Object.assign(new Error('connect ENOENT ipc.sock'), { code: 'ENOENT' });
+    if (desktopAbsent)
+      throw Object.assign(new Error('connect ENOENT ipc.sock'), { code: 'ENOENT' });
+    const desktop = await startCodexBootstrapServer(codex);
+    try {
+      await desktop.call('thread/resume', {
+        threadId,
+        ...(request.permissions ? { permissions: request.permissions } : {}),
+      });
+      const turn = (await desktop.call('turn/start', request)) as { turn?: { id?: string } };
+      return turn.turn?.id ?? '';
+    } finally {
+      await desktop.close();
+    }
   },
   folderExists: existsSync,
   makeFolder: (folder) => mkdirSync(folder),
@@ -162,6 +175,27 @@ for (const permissionMode of NEO_WORKER_PERMISSION_MODES) {
     })}`
   );
 }
+desktopAbsent = true;
+for (const permissionMode of ['acceptEdits', 'default'] as const) {
+  const before = threadStarts.length;
+  const refused = await adapter.start!(
+    {
+      place: { machine: 'verify', folder: workspace, name: 'verify' },
+      title: `No Desktop ${permissionMode}`,
+      message: 'settled',
+      inPlace: true,
+      permissionMode,
+    },
+    { from: 'user', caller: { source: 'rpc' } }
+  );
+  const pass =
+    !refused.ok && String(refused.detail).includes('Codex Desktop is not running');
+  if (!pass) failed++;
+  console.log(
+    `${pass ? 'PASS' : 'FAIL'} ${permissionMode} without Desktop is refused ${JSON.stringify({ reason: refused.ok ? 'started' : refused.reason, threadStarts: threadStarts.length - before })}`
+  );
+}
+desktopAbsent = false;
 configureWorkerSandbox(() => 'always');
 const sandboxed = join(run, 'sandboxed');
 mkdirSync(join(sandboxed, '.' + 'git'), { recursive: true });

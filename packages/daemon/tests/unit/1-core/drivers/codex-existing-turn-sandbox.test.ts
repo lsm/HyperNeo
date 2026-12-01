@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   queueCodexMessage,
+  recordedCodexAccess,
   type CodexDesktopAdapterDeps,
 } from '../../../../src/lib/drivers/codex-desktop-adapter';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
@@ -196,6 +197,41 @@ describe('existing Codex queued turn sandbox preference', () => {
       });
     }
   );
+
+  test('a profile that writes only through special roots stays workspace-write', () => {
+    const record = JSON.stringify({
+      type: 'event_msg',
+      payload: {
+        type: 'thread_settings_applied',
+        thread_settings: {
+          approval_policy: 'on-request',
+          permission_profile: {
+            type: 'managed',
+            network: 'enabled',
+            file_system: {
+              entries: [
+                { path: { type: 'special', value: { kind: 'root' } }, access: 'read' },
+                { path: { type: 'special', value: { kind: 'project_roots' } }, access: 'write' },
+              ],
+            },
+          },
+        },
+      },
+    });
+    expect(recordedCodexAccess([record])).toEqual({
+      sandbox: 'workspace-write',
+      turn: {
+        approvalPolicy: 'on-request',
+        sandboxPolicy: {
+          type: 'workspaceWrite',
+          writableRoots: [],
+          networkAccess: true,
+          excludeTmpdirEnvVar: false,
+          excludeSlashTmp: false,
+        },
+      },
+    });
+  });
 
   test('off does not enqueue when the policy refresh is rejected', async () => {
     configureWorkerSandbox(() => 'off');
