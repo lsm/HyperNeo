@@ -94,3 +94,20 @@ bun .claude/skills/verify/claude-desktop-slot-plan.ts \
 Expect `plan=room`, `plan=free` with its archive or Remote Control actions, or
 `plan=blocked` with the holders. The unit proof is `when Claude Desktop has no
 free slot` in `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
+
+## Replaced helpers are archived
+
+A `neo-helper` or `desktop-wake` whose first message is not the current brief
+is skipped and replaced. Each time a current `neo-helper` is ready, it is asked
+to archive those outdated helpers, at most once per ten minutes each. Helpers
+no longer keep Remote Control on for themselves, so Desktop can pause them when
+idle. Read-only count of open helpers and how many would be archived:
+
+```bash
+bun .claude/skills/verify/claude-desktop-outdated-helpers.ts
+```
+
+Expect `outdatedToArchive=0` for both titles some minutes after a daemon with
+this change has used `neo-helper`. The unit proof is `archives a helper
+replaced for an outdated brief` in
+`tests/unit/1-core/drivers/claude-remote-control.test.ts`.
