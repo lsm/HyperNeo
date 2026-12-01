@@ -224,6 +224,7 @@ The coding `todos.plan` hook and its `docs/design/**` read are deleted. So are
 
 - `lib/neo/todo-follow-up.ts`, where they are defined; `neoAskPlanGap` drops its packs
   argument;
+- `lib/neo/todo-operations.ts`, whose `NeoTodoPolicy` picks `plan` from the pack's todos;
 - `lib/neo/todo-runner.ts`, `lib/neo/todo-mutation-operation.ts`,
   `lib/neo/todo-removal.ts`, `lib/neo/question-operations.ts`, `lib/neo/intake.ts`;
 - `lib/neo/ask-record-operations.ts`, `lib/neo/attention/sweep.ts`, `lib/neo/service.ts`,
@@ -238,7 +239,7 @@ The design-change fact goes with it in the coding pack: `designChanged` and
 `readDesignChanged` in `packs/coding/work-prs.ts`, its carry-over in
 `packs/coding/work-facts.ts`, `requireDesign` in `packs/coding/work-reader.ts`, and the
 hook in `packs/coding/todo-prs.ts`. The delete slice runs `git grep` on these names and
-must find none.
+must find none, and typecheck must pass.
 
 A plan is what Neo declared and the checker confirmed.
 
@@ -262,6 +263,14 @@ The migration adds `remaining_json TEXT`. It fills only that column with
 `{"legacy":true}` on existing rows, in one `UPDATE`, as todo-kinds did for
 `plan_check_json`. A legacy todo closes on its check as today. A required `plan` changes
 inputs only, so stored rows are not touched.
+
+Deleting the path rule does touch open rows. A todo that the coding hook makes a plan
+today has `plan` unset, so after the delete it would close on its check with no steps,
+plan check or sign-off. The hook reads PR files, so no SQL migration can tell these rows
+apart, and migrations add schema only. So the delete slice has a precondition instead:
+before it merges, the live daemon lists the open todos for which `neoPackPlanIds` returns
+an id. Each one is finished, or removed and filed again with `plan: true`. The delete PR
+records that the list was empty.
 
 ## Change plan
 
@@ -302,7 +311,7 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
 4. **Checker.** The step-coverage rule in `neoPlanCheckBrief`, `planFacts` in the pack
    contract, and the coding pack's epic and check facts.
 5. **Delete.** The coding `todos.plan` hook, `neoPackPlan`, `neoPackPlanIds` and the
-   `packPlan` plumbing.
+   `packPlan` plumbing. It merges only after the open-row list in Old todos is empty.
 
 ## Acceptance
 
