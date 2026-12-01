@@ -1505,10 +1505,10 @@ describe('withCodexDesktopIpc', () => {
           undefined,
           undefined,
           undefined,
-          {
+          async () => ({
             approvalPolicy: 'on-request',
             sandboxPolicy: { type: 'readOnly', networkAccess: false },
-          }
+          })
         )
       ).toMatchObject({ reason: { ok: true, value: { startedTurnId: 'next-turn' } } });
       const params = f.seen.at(-1)?.params as {
@@ -1519,6 +1519,38 @@ describe('withCodexDesktopIpc', () => {
         sandboxPolicy: { type: 'readOnly', networkAccess: false },
       });
       expect(params.turnStart.context).toEqual({ inheritThreadSettings: true });
+    });
+
+    test('steering a running turn does not read the thread settings', async () => {
+      const f = await fixture((message, _socket, send) =>
+        send({
+          type: 'response',
+          requestId: message.requestId,
+          ...(message.method === 'thread-owner-discovery'
+            ? { resultType: 'success', handledByClientId: 'desktop-owner' }
+            : { resultType: 'success', result: { result: { turnId: 'desktop-turn' } } }),
+        })
+      );
+      let reads = 0;
+      expect(
+        await steerCodexDesktopTurn(
+          f.path,
+          noDesktopOpen,
+          'running-thread',
+          'continue work',
+          'input-steer',
+          'auto',
+          undefined,
+          undefined,
+          undefined,
+          async () => {
+            reads++;
+            return {};
+          }
+        )
+      ).toMatchObject({ reason: { ok: true, value: { steeredIntoTurnId: 'desktop-turn' } } });
+      expect(f.seen.some((message) => message.method === 'thread-follower-start-turn')).toBe(false);
+      expect(reads).toBe(0);
     });
 
     test.each([false, true])(

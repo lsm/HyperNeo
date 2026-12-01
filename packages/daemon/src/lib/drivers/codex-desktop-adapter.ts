@@ -940,7 +940,7 @@ async function routeCodexQueueOwner(
     deps.desktopRunning,
     undefined,
     undefined,
-    sandbox.access?.turn ?? {}
+    async () => sandbox.access?.turn ?? {}
   );
   if ('reason' in owner) {
     sendLog.warn('work.send queue result', { threadId: detail.thread.id, result: owner.reason });
@@ -1147,7 +1147,8 @@ async function tryDesktopCodexSend(
     deps.desktopRunning,
     undefined,
     undefined,
-    (await readCodexFollowUpAccess(detail, workerSandboxOn(true), !!prepared))?.turn ?? {}
+    async () =>
+      (await readCodexFollowUpAccess(detail, workerSandboxOn(true), !!prepared))?.turn ?? {}
   );
 }
 
