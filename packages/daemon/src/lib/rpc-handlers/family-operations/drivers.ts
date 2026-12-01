@@ -106,6 +106,7 @@ import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
 import {
   ownedSessionWriter,
   startWorkSessionSync,
+  syncClaudeOnChange,
   stopOrphanedSessions,
 } from '../../drivers/work-session-sync.ts';
 import {
@@ -854,6 +855,12 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     context.deps.jobProcessor,
     currentAdapters
   );
+  const stopClaudeSync = syncClaudeOnChange(
+    syncSessions,
+    join(homedir(), '.claude', 'sessions'),
+    context.claudeDesktopMods
+  );
+  context.driverCleanup?.push(async () => stopClaudeSync());
   const pendingReuseQuestions = new Map<string, Promise<void>>();
   const deps = {
     adapters: currentAdapters,

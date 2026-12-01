@@ -1,3 +1,4 @@
+import { existsSync, watch } from 'node:fs';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
@@ -14,6 +15,7 @@ const WORK_SESSION_SYNC = 'work.sessions.sync';
 const WORK_SESSION_SYNC_INTERVAL_MS = 60_000;
 const WORK_SESSION_SYNC_ADAPTER = 'work.sessions.sync.adapter';
 const WORK_SESSION_SYNC_DEBOUNCE_MS = 1_000;
+const CLAUDE_ADAPTERS = ['claude-code', 'claude-desktop'];
 
 export function workSessionRows(
   adapter: string,
@@ -118,4 +120,22 @@ export function startWorkSessionSync(
     void scheduleAdapterSync(gateway, adapter).catch((error) =>
       logger.warn(`Work session sync for ${adapter} not scheduled`, error)
     );
+}
+
+export function syncClaudeOnChange(
+  syncNow: (adapter: string) => void,
+  registrationsDir: string,
+  mods?: { subscribe(listener: () => void): () => void }
+): () => void {
+  const sync = () => CLAUDE_ADAPTERS.forEach(syncNow);
+  const watcher = existsSync(registrationsDir)
+    ? watch(registrationsDir, sync).on('error', (error) =>
+        logger.warn('Claude registrations watch stopped', error)
+      )
+    : undefined;
+  const unsubscribe = mods?.subscribe(sync);
+  return () => {
+    watcher?.close();
+    unsubscribe?.();
+  };
 }
