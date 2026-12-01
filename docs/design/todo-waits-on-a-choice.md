@@ -82,7 +82,10 @@ those paths changed in #12089.
    pick. All three places that build the message to Neo call it:
    `neoIntakeMessage` in the direct path, and the Neo Front delivery
    (`front-job.ts`) and handoff (`front-handoff.ts`), which rebuild the message
-   from the stored input. When the card is wrong, Neo calls `neo.question.ask`
+   from the stored input. Neo Front can answer and settle an input but has no
+   tool to replace or retire a card, so when the line applies `front-job.ts`
+   hands the input to Neo instead of delivering it to Front, the same route it
+   takes when Front is off. When the card is wrong, Neo calls `neo.question.ask`
    with the `todoId`, the real options and `replaces` set to the Resume/Remove
    card. This works today: `requireNeoQuestionReplaceable` refuses only
    proposals and plan sign-offs, and `replaceQuestion` retires the old card and
@@ -116,6 +119,9 @@ stay as they are.
   message Neo receives, on the direct path and when Neo Front delivers or
   hands off the input; a pick, or a reply to a card covering no live todo,
   does not.
+- With Neo Front on, a non-pick chat reply to a covering card is handed to Neo
+  and never delivered to Front, so Front cannot settle it; a pick or an
+  unrelated message still goes to Front.
 - Replay from the reported state: a Resume/Remove card covers a running todo
   whose worker waits on a choice; a chat follow-up question leaves it open and
   `nextStepOwner` returns `human`; `neo.question.ask` with `todoId`, options
