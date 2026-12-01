@@ -12,7 +12,7 @@ import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import { finishedTurns, readTurnCursor } from './antigravity-desktop-history.ts';
 import { createAntigravityHistory } from './antigravity-history.ts';
 import { createAntigravityStart } from './antigravity-start.ts';
-import type { FindQuery, PlaceGroup, WorkAdapter } from './types.ts';
+import type { FindQuery, PlaceGroup, WorkAdapter, WorkSessionFact } from './types.ts';
 import { reject } from './work-operations.ts';
 
 const ADAPTER = 'antigravity-cli';
@@ -178,7 +178,8 @@ export function createAntigravityAdapter(
   machine: string,
   readOwnedFolders: ReadOwnedFolders = async () => [],
   readDesktopIds: () => Promise<readonly string[]> = async () => [],
-  readSteps?: ReadSteps
+  readSteps?: ReadSteps,
+  writeSession?: (session: WorkSessionFact) => void
 ): WorkAdapter & { close: () => Promise<void> } {
   const readOwnedFolder = async (id: string) =>
     (await readOwnedFolders(ADAPTER)).find(([sessionId]) => sessionId === id)?.[1];
@@ -199,7 +200,14 @@ export function createAntigravityAdapter(
     executable,
     async (id) => (await readOwnedFolder(id)) ?? readListedFolder(id)
   );
-  const control = createAntigravityStart(executable, machine, ADAPTER, readOwnedFolder, readTurns);
+  const control = createAntigravityStart(
+    executable,
+    machine,
+    ADAPTER,
+    readOwnedFolder,
+    readTurns,
+    writeSession
+  );
   const turns: WorkAdapter['turns'] =
     readSteps &&
     (async (ref, cursor, limit = 10) => {

@@ -128,6 +128,43 @@ describe('saveSessions', () => {
     expect(seq()).toEqual({ a: [7, 0], b: [5, 1], c: [6, 0] });
     db.close();
   });
+
+  test('stops running rows of owned adapters written before startup, each with its own number', () => {
+    const db = new Database(':memory:');
+    runMigration478(db);
+    runMigration479(db);
+    runMigration554(db);
+    const repository = new workSessionWrites.Repository(db);
+    const row = (adapter: string, id: string, status: string) => ({
+      adapter,
+      id,
+      name: id,
+      status,
+      lastActivityAt: 1,
+    });
+    repository.saveSessions(
+      [
+        row('cursor-cli', 'a', 'running'),
+        row('cursor-cli', 'b', 'done'),
+        row('antigravity-cli', 'c', 'running'),
+        row('claude-code', 'd', 'running'),
+      ],
+      1
+    );
+    repository.saveSessions([row('cursor-cli', 'e', 'running')], 5);
+    expect(repository.stopOrphans(['cursor-cli', 'antigravity-cli'], 5, 6)).toBe(2);
+    expect(
+      db.prepare('SELECT id, status, change_seq AS seq FROM work_sessions ORDER BY id').all()
+    ).toEqual([
+      { id: 'a', status: 'stopped', seq: 7 },
+      { id: 'b', status: 'done', seq: 2 },
+      { id: 'c', status: 'stopped', seq: 6 },
+      { id: 'd', status: 'running', seq: 4 },
+      { id: 'e', status: 'running', seq: 5 },
+    ]);
+    expect(repository.stopOrphans(['cursor-cli', 'antigravity-cli'], 5, 7)).toBe(0);
+    db.close();
+  });
 });
 
 describe('workerName', () => {

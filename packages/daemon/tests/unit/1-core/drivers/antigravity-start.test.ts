@@ -32,12 +32,21 @@ const handshake = {
 describe('createAntigravityStart.start', () => {
   let folder: string;
   let driver: ReturnType<typeof createAntigravityStart>;
+  let written: unknown[];
 
   beforeEach(() => {
     vi.resetAllMocks();
     vi.useFakeTimers();
     folder = mkdtempSync(join(tmpdir(), 'antigravity-start-test-'));
-    driver = createAntigravityStart('agy', 'fixture', ref.adapter);
+    written = [];
+    driver = createAntigravityStart(
+      'agy',
+      'fixture',
+      ref.adapter,
+      undefined,
+      undefined,
+      (session) => written.push(session)
+    );
     peer.request
       .mockResolvedValueOnce(handshake)
       .mockResolvedValueOnce({ result: { sessionId: ref.id } });
@@ -76,11 +85,15 @@ describe('createAntigravityStart.start', () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(await driver.status(ref)).toMatchObject({ ok: true, value: { status: 'running' } });
     expect(peer.close).not.toHaveBeenCalled();
+    expect(written).toEqual([
+      { id: ref.id, name: 'Run', status: 'running', lastActivityAt: expect.any(Number) },
+    ]);
 
     await vi.advanceTimersByTimeAsync(60_000);
     expect(await driver.status(ref)).toMatchObject({ ok: true, value: { status: 'done' } });
     expect(peer.request).toHaveBeenLastCalledWith('session/close', { sessionId: ref.id });
     expect(peer.close).toHaveBeenCalledOnce();
+    expect(written.at(-1)).toMatchObject({ id: ref.id, name: 'Run', status: 'done' });
   });
 
   it('names its own session id in the start reply line', async () => {
@@ -127,6 +140,7 @@ describe('createAntigravityStart.start', () => {
       'exceeded the 60-minute limit'
     );
     expect(peer.close).toHaveBeenCalledOnce();
+    expect(written.at(-1)).toMatchObject({ id: ref.id, status: 'failed' });
   });
 
   it('reports an actual transport disconnection separately', async () => {
