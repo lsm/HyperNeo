@@ -146,27 +146,20 @@ be a third patch on one of several paths.
    any todo the card links is not `done` or `removed`. This holds whether the
    sweep or the delivery ended the wait, and after a restart between the two.
 
-Every state change above commits on its own and leaves a state the next sweep
-or retry can act on, with no notification written beside it:
+## Known limits
 
-- the card and its wait: one transaction; a worker stopped before a failed
-  write leaves a running step with an idle worker, which wakes Neo as today;
-- the answer: one write on the card; the wait reads it on the next sweep;
-- the wait ending or failing: one write by `refreshWait`; `idle_worker` or
-  `wait_failed` is derived from it;
-- a `retireWhen` retirement and its release: one transaction;
-- a pause card's action: `actionsAppliedAt` is set only after the action and
-  any refusal report, so a restart retries both. The report is keyed by card
-  and todo (`neo-card-refused:<card>:<todo>`). Resume is made idempotent at
-  the durable boundary: `planNeoDaemonCardActions` passes the key
-  `neo-card-action:<card>:<todo>`, and `neo.todo.continue` hands it to every
-  send path it takes. `queueFollowUp` passes it as the `idempotencyKey` that
-  `WorkerInput` already has, and `accept` (`worker-input-worker.ts`) derives
-  the `work_delivery_inputs` row id from it, returning the existing row if
-  one is there, pending or delivered; the direct `work.send` path passes the
-  same `idempotencyKey`. A retry, whether the first continuation was only
-  queued or already delivered, finds that row and adds nothing;
-- a worker question on a waiting step: refused inside its own transaction.
+The core state changes commit atomically: the card with its wait, the answer,
+the wait ending or failing, a `retireWhen` retirement with its release, and the
+worker-question refusal. Two restart windows stay open on purpose, because
+closing them would need durable dedupe on every send path:
+
+- A pause card's action runs before `actionsAppliedAt` is set. If the daemon
+  stops after Resume queued or sent the worker's continuation and before that
+  mark, the retry runs Resume again. Worst case: the worker gets a duplicate
+  continuation.
+- The direct `work.send` path has no durable dedupe. If the daemon stops
+  between the send and its record, Neo cannot tell whether the worker got the
+  message. Worst case: Neo has to check the worker and send again.
 
 ## Folding the other paths
 
@@ -208,10 +201,6 @@ started step already waits on another through `core.todo_done`.
   in `wait_failed`, and no further Resume/Remove card is opened.
 - A worker that was already idle, whose `idle_worker` wake Neo already had,
   gets a new wake when a card wait on its step ends.
-- A restart after Resume queued its continuation and before
-  `actionsAppliedAt`, both before and after the queued input is delivered:
-  the retry finds the same `work_delivery_inputs` row and the worker gets
-  one continuation.
 - A stop right after `refreshWait` ends a card wait: after restart the next
   sweep wakes Neo with `idle_worker` for that step.
 - A pick by button or in chat ends the wait and wakes Neo; Neo's
