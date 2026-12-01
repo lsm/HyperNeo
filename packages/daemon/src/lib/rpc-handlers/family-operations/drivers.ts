@@ -111,6 +111,7 @@ import {
 import {
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
+  startClaudeRemoteControlIdleSweep,
   withClaudeRemoteControl,
 } from '../../drivers/claude-remote-control.ts';
 import {
@@ -495,7 +496,9 @@ function claudeDesktopAdapters(
   mods: FamilyOperationContext['claudeDesktopMods'],
   permissionMode: () => string,
   readInput: NonNullable<ClaudeDesktopAdapterDeps['readInput']>,
-  readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>
+  readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
+  trustedWorker: NonNullable<ClaudeDesktopAdapterDeps['trustedWorker']>,
+  cleanup: (() => Promise<void>)[] | undefined
 ): WorkAdapter[] {
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
   const deps: ClaudeDesktopAdapterDeps = {
@@ -520,7 +523,9 @@ function claudeDesktopAdapters(
     now: Date.now,
     searchChats: (text) => searchChats(text, ['claude']),
     permissionMode,
+    trustedWorker,
   };
+  cleanup?.push(startClaudeRemoteControlIdleSweep(deps));
   const adapter = createClaudeDesktopAdapter({
     ...deps,
     archiveInApp: (target) => runClaudeHelperArchive(target, deps),
@@ -690,7 +695,13 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         adapter: 'claude-code',
         marker,
       }),
-    (sessionsDir) => context.deps.db.readClaudeRecordsAsync(sessionsDir)
+    (sessionsDir) => context.deps.db.readClaudeRecordsAsync(sessionsDir),
+    (id) =>
+      context.deps.db.gateway.call(workStartedSessionReads, 'trustedWorker', {
+        adapter: 'claude-desktop',
+        id,
+      }),
+    context.driverCleanup
   );
   context.driverCleanup?.push(
     startCuChecker(() => context.deps.db.getGlobalSettings().codexCuAutoReap !== false)

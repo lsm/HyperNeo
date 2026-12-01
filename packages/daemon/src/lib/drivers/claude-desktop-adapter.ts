@@ -164,6 +164,7 @@ export interface ClaudeDesktopAdapterDeps {
   permissionMode?: () => string;
   archiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
+  trustedWorker?: (sessionId: string) => Promise<boolean>;
 }
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
