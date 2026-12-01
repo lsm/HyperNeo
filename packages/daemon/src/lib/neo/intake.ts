@@ -2,7 +2,13 @@ import type { UUID } from 'node:crypto';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { Session } from '@hyperneo/shared';
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
-import type { NeoAsk, NeoQuestion, NeoReplyTo, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type {
+  NeoAsk,
+  NeoQuestion,
+  NeoQuestionAnswer,
+  NeoReplyTo,
+  NeoTodo,
+} from '@hyperneo/shared/types/neo-ask';
 import { neoChoiceByNumber, neoReplyExcerpt } from '@hyperneo/shared/types/neo-ask';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
@@ -357,6 +363,18 @@ export function neoReplySnapshot(
   };
 }
 
+function planNeoChatCardAnswer(
+  question: Pick<NeoQuestion, 'kind' | 'options' | 'multiple'>,
+  words: string,
+  routed: boolean
+): { value: NeoQuestionAnswer } | { reason: string } {
+  const picked = neoChoiceByNumber(words, question);
+  if (Array.isArray(picked)) return { value: picked };
+  if (question.kind !== 'choice' || question.options?.includes(words) || (routed && !picked))
+    return { value: words };
+  return { reason: 'Pick one of its options on the card, or reply with its number.' };
+}
+
 export function recordNeoReplyAnswer(
   receipt: IntakeResult,
   reply: NeoReply | null,
@@ -373,11 +391,15 @@ export function recordNeoReplyAnswer(
     !isHumanWorkDecision(reply.question) &&
     reply.ask?.sessionId === sessionId
   ) {
-    const picked = neoChoiceByNumber(words, reply.question);
-    if (picked === 'invalid') return receipt;
+    const plan = planNeoChatCardAnswer(
+      reply.question,
+      words,
+      store.questionAnswers.list(reply.question.id).length > 0
+    );
+    if ('reason' in plan) return { ...receipt, answerRefusal: plan.reason };
     const answer = store.answerQuestionWithPlanGuard(
       reply.question,
-      picked ?? words,
+      plan.value,
       'chat',
       Date.now(),
       packPlans,
