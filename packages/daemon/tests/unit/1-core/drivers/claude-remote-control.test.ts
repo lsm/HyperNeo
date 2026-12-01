@@ -24,7 +24,7 @@ import {
   withClaudeRemoteControl,
 } from '../../../../src/lib/drivers/claude-remote-control';
 import type { WorkAdapter, WorkSummary } from '../../../../src/lib/drivers/types';
-import { CLAUDE_DESKTOP_WAKE_BRIEF } from '@hyperneo/prompts';
+import { CLAUDE_DESKTOP_HELPER_BRIEF, CLAUDE_DESKTOP_WAKE_BRIEF } from '@hyperneo/prompts';
 
 function record(id: string, fields: Record<string, unknown> = {}) {
   return {
@@ -588,6 +588,31 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       expect(prepare.at(-1)).toContain(`You are ${title}`);
     }
   );
+
+  test('a current neo-helper archives a helper replaced for an outdated brief, once', async () => {
+    const old = record('old', { title: 'neo-helper', cwd: '/Users/test', lastActivityAt: 9 });
+    const current = record('cur', { title: 'neo-helper', cwd: '/Users/test', lastActivityAt: 1 });
+    write(old);
+    write(current);
+    const project = join(dir, 'projects/-Users-test');
+    mkdirSync(project, { recursive: true });
+    const first = (content: string) =>
+      `${JSON.stringify({ type: 'user', message: { content } })}\n`;
+    writeFileSync(join(project, 'cli-old.jsonl'), first('You are neo-helper, an older brief.'));
+    writeFileSync(join(project, 'cli-cur.jsonl'), first(CLAUDE_DESKTOP_HELPER_BRIEF));
+    live = [{ sessionId: 'cli-cur', status: 'idle', name: 'neo-helper', pid: 1, owner: 'desktop' }];
+    const helperDeps = deps();
+    expect(await openRcToggle([old, current], live, helperDeps)).toMatchObject({
+      value: { record: { sessionId: 'local_cur' } },
+    });
+    await openRcToggle([old, current], live, helperDeps);
+    const asked = spawned
+      .filter((call) => call.args.includes('HyperNeo relay'))
+      .map((call) => call.args.at(-1));
+    expect(asked).toEqual([
+      expect.stringContaining('Please archive the Claude Code session local_old'),
+    ]);
+  });
 
   test('a desktop-wake prepared with the current brief is reused', async () => {
     const current = record('cur', { title: 'desktop-wake', cwd: '/Users/test' });
