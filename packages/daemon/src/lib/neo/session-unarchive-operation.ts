@@ -12,6 +12,7 @@ import {
 import {
   forwardWork,
   pickRoute,
+  syncLocalSessions,
   reject,
   WorkRefInputSchema,
   type WorkVerbDeps,
@@ -61,6 +62,7 @@ const runUnarchive = (superpipe({})('neo.session.unarchive') as PipelineAPI)
     'result:outcome'
   )
   .pipe(unarchiveSession, ['outcome', 'ref', 'deps'], 'outcome')
+  .pipe(syncLocalSessions, ['outcome', 'ref', 'deps'], 'outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
   caller: OperationCaller,

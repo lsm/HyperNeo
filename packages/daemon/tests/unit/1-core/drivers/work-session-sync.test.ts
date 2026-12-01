@@ -7,7 +7,14 @@ import { runMigration479 } from '../../../../src/storage/schema/m479-work-sessio
 import { runMigration554 } from '../../../../src/storage/schema/m554-work-session-change-seq';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository';
 import { workSessionWrites } from '../../../../src/storage/repositories/work-session-repository';
-import { syncWorkSessions, workSessionRows } from '../../../../src/lib/drivers/work-session-sync';
+import {
+  startWorkSessionSync,
+  syncWorkSessions,
+  workSessionRows,
+} from '../../../../src/lib/drivers/work-session-sync';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
+import type { JobHandler } from '../../../../src/storage/job-queue-processor';
+import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 import type { WorkAdapter } from '../../../../src/lib/drivers/types';
 import { claudeCodeSessions } from '../../../../src/lib/drivers/claude-code-adapter';
 
@@ -70,6 +77,45 @@ describe('syncWorkSessions', () => {
     expect(saved).toEqual([
       { adapter: 'one', id: 'a', name: 'Alpha', status: 'done', lastActivityAt: 1 },
     ]);
+  });
+});
+
+describe('startWorkSessionSync', () => {
+  test('runs one sync per adapter a second after a verb, and syncs only that adapter', async () => {
+    const db = new Database(':memory:');
+    createTables(db);
+    runMigrations(db, () => {});
+    const handlers = new Map<string, JobHandler>();
+    const scanned: string[] = [];
+    const scan = (id: string) =>
+      adapter(id, async () => {
+        scanned.push(id);
+        return [{ id: `${id}-1`, name: id, status: 'running', lastActivityAt: 1 }];
+      });
+    const before = Date.now();
+    const syncNow = startWorkSessionSync(
+      gatewayFor(db),
+      { register: (queue, handler) => void handlers.set(queue, handler) },
+      () => [scan('one'), scan('two')]
+    );
+    syncNow('one');
+    syncNow('one');
+    syncNow('two');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const jobs = db
+      .prepare(
+        "SELECT payload, run_at AS runAt FROM job_queue WHERE queue = 'work.sessions.sync.adapter' ORDER BY id"
+      )
+      .all() as { payload: string; runAt: number }[];
+    expect(jobs.map((job) => JSON.parse(job.payload).adapter).sort()).toEqual(['one', 'two']);
+    for (const job of jobs) expect(job.runAt).toBeGreaterThanOrEqual(before + 1_000);
+    const run = handlers.get('work.sessions.sync.adapter')!;
+    expect(await run({ payload: { adapter: 'two' } } as unknown as Job)).toEqual({ changed: 1 });
+    expect(scanned).toEqual(['two']);
+    expect(db.prepare('SELECT adapter, id FROM work_sessions').all()).toEqual([
+      { adapter: 'two', id: 'two-1' },
+    ]);
+    db.close();
   });
 });
 
