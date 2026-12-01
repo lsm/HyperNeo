@@ -46,19 +46,21 @@ that has a doer session closes only when both hold:
 - its check passes;
 - the doer, asked after that, reports that nothing in its instruction remains.
 
-**The report.** `message.send` gains `remaining: string[]`, valid only with
-`kind: 'done'`. An empty list means the doer's whole instruction is done.
+**The report.** `message.send` gains `remaining: { todoId, items: string[] }`, valid only
+with `kind: 'done'`. It names its todo the way the `question` envelope does, because one
+session can be the doer of several todos. An empty `items` means the doer's whole
+instruction is done.
 
 **Wiring.** `message.send` already hands every report to Neo's report handler, the
 `neo.workerQuestionReport` pipeline in `service.ts`, which records a plan check's `check`
 today. A new step in that pipeline records `remaining`:
 
-1. Read the sender's `do` role from `neo_todo_roles`, the same lookup as the plan check's
-   `doer`.
+1. Read the named todo and the sender's `do` role on it from `neo_todo_roles`, the same
+   lookup as the plan check's `doer`.
 2. Run the pure `planNeoRemainingRecord(todo, sender, report, now)`. It drops a report
    from a session that is not the todo's doer.
 3. Write `neo_todos.remaining_json`. The report is stored under the latest sent
-   question: `{ asked: { at, key }, report: { at, session, items } }`.
+   question: `{ asked: { at, key, input }, report: { at, session, items } }`.
 
 **Binding to the instruction.** `key` is a hash of the todo's current `instruction` and
 `doneWhen`. It is computed by the pure `neoRemainingKey(todo)`. A question and its answer
@@ -66,7 +68,8 @@ count only while `key` equals `neoRemainingKey` of the todo as it is now. So edi
 instruction or done-when makes both stale. No new invalidation write is needed: the next
 decision sees a key mismatch and asks again.
 
-**The decision.** One pure function decides, `neoDoneByDoer({ todo, remaining })`. It
+**The decision.** One pure function decides, `neoDoneByDoer({ todo, remaining, input })`, where `input` is
+the recorded outcome of the queued question, if any. It
 runs only after the check has passed, on both paths that finish a todo by its check:
 
 - in `recompute`;
@@ -93,27 +96,32 @@ the lanes closed because their checks passed.
 `neo.todo.recompute-committed`. Each sends the doer one message through the existing
 continue path, the same one `neo.todo.continue` uses.
 
-`asked` is written only after that send returns delivered. Two failures are possible:
+That path either sends at once or, for a local worker, queues a follow-up in
+`work_delivery_inputs` and returns before delivery (`queueFollowUp`). So `asked` is written
+when the send is accepted, and `input` names the queued follow-up, or is null for a send
+that already returned delivered. While `input`'s outcome is still empty, the question
+counts as sent and the todo waits for the answer as usual. Two failures are possible:
 
-- If the send fails, for example because the doer session is gone, no `asked` is
-  recorded. The todo is committed `blocked` with `blockedBy: 'check'` and reason
+- If the send fails, for example because the doer session is gone, the question counts
+  as unsent: the direct send returns a failure, or the queued follow-up's recorded
+  outcome is a failure (`WorkerInputJobs.recordFailure`). Then `asked` is dropped. The todo is committed `blocked` with `blockedBy: 'check'` and reason
   `remaining_unsent`, the way `neoPlanRefusal` blocks a plan
   (`storage/repositories/neo-todo-runner-state.ts`). That state change wakes Neo, as any
   move to `blocked` does today. The todo stays checkable, so the next recompute sends the
-  question again, and a delivered send records `asked`. A todo is never left waiting,
+  question again. A todo is never left waiting,
   unseen, for an answer to a question that was not sent.
 - If the daemon stops after the send but before the write, the doer gets the same
   question twice. A duplicate question is harmless: the latest report wins.
 
-`continue` is recorded like `ask`: after a delivered send it writes `asked` with the same
+`continue` is recorded like `ask`: an accepted send writes `asked` with the same
 `key` and the send time. The earlier report is now before the current question, so it no
 longer counts, and the todo waits for the doer's next `remaining` answer. A later `kind:
 done` report without `remaining` changes nothing.
 
 The two messages:
 
-- **ask:** "Your check passed. Reply with message.send kind done and remaining: what in
-  your instruction is still not done, or [] if all of it is." The doer's instruction is
+- **ask:** "Your check passed. Reply with message.send kind done and remaining {todoId:
+  <id>, items}: what in your instruction is still not done, or [] if all of it is." The doer's instruction is
   quoted in full.
 - **continue:** "Not done yet. Continue with: <items>. When you finish, reply with
   message.send kind done and remaining, as before."
@@ -232,8 +240,8 @@ A plan is what Neo declared and the checker confirmed.
 | Pipeline (effects at its edges) | Pure decision inside |
 |---|---|
 | `neo.workerQuestionReport` (existing): reads the doer role, writes `remaining_json` | `planNeoRemainingRecord` |
-| `neo.todo.recompute-committed` and `recompute` (existing): read the todo, commit state, send the ask or continue message, then record `asked` only after a delivered send | `neoRemainingKey`, `neoDoneByDoer`, then `neoPlanRefusal` |
-| `neo.todo.edit` with `done: 'met'` or `'reported'` (existing): run the check, commit, send the ask on refusal, then record `asked` only after a delivered send | `neoDoneByDoer` after the check passes |
+| `neo.todo.recompute-committed` and `recompute` (existing): read the todo, commit state, send the ask or continue message, then record `asked` once the send is accepted | `neoRemainingKey`, `neoDoneByDoer`, then `neoPlanRefusal` |
+| `neo.todo.edit` with `done: 'met'` or `'reported'` (existing): run the check, commit, send the ask on refusal, then record `asked` once the send is accepted | `neoDoneByDoer` after the check passes |
 | `neo.ask.propose` (existing): validate input, write the ask | the required `sourcePlan` |
 | `neo.todo.add` and the todos of `neo.ask.propose` (existing): validate drafts against the ask | the required `plan`; `neoSourcePlanRefusal` |
 | plan-check start (`preparePlanCheck`, existing): reads the pack's `planFacts` | `neoPlanCheckBrief` |
@@ -296,13 +304,15 @@ One integration case per row. The first case replays the incident and must fail 
 | Case | Expected |
 |---|---|
 | a lane todo whose check is its first PR; the PR merges | the doer is asked; the todo stays open |
-| the doer answers `remaining: ["next PR"]` | the todo stays `doing`; the doer gets "continue with: next PR" |
+| the doer answers with items `["next PR"]` | the todo stays `doing`; the doer gets "continue with: next PR" |
 | after that continue, the doer sends `kind: done` without `remaining` | the todo stays open; no second "continue" is sent |
-| the doer later answers `remaining: []` | done |
+| the doer later answers with items `[]` | done |
 | the todo has another, unrelated dependent | no effect: done still waits for the doer's `[]` |
 | a report sent before the check passed | does not count; the doer is asked again |
 | asked, and the doer never answers | `remaining_unreported`; Neo is woken |
 | a `remaining` report from a session that is not the doer | not recorded |
+| one session is the doer of two todos and answers for one of them | only the named todo records it |
+| the ask is queued for a local worker and its delivery later fails | `asked` is dropped; the todo is blocked with `remaining_unsent` and Neo is woken |
 | a todo with no doer (finished by Neo or the human, or `human_confirmed`) | done on its check, as today |
 | `neo.todo.edit` with `done: 'met'`, and again with `done: 'reported'`, on a todo with a doer whose check has not passed | blocked by the check, as today; no ask is sent |
 | the same edit after the check passes, with no current `[]` answer | refused with `remaining_unreported`; the doer is asked; the todo stays open |
