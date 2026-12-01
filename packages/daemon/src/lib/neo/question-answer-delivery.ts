@@ -41,6 +41,7 @@ const applyingCards = new Set<string>();
 
 export function planNeoArchiveCardActions(card: NeoQuestion) {
   return card.state === 'answered' &&
+    card.answeredBy === 'button' &&
     !card.actionsAppliedAt &&
     card.options?.length === 1 &&
     [card.answer].flat().join('\n') === card.options[0]

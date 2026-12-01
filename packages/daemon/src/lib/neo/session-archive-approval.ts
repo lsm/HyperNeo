@@ -12,6 +12,7 @@ export function requireArchiveApproval(
     !ref.daemon &&
     !!callerSessionId &&
     question.state === 'answered' &&
+    question.answeredBy === 'button' &&
     question.kind === 'choice' &&
     question.options?.length === 1 &&
     [question.answer].flat().join('\n') === question.options[0] &&
