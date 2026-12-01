@@ -37,11 +37,30 @@ class WorkSessionRepository {
     if (changes > 0) this.reactiveDb?.notifyChange('work_sessions');
     return changes;
   }
+
+  stopOrphans(adapters: readonly string[], before: number, now: number): number {
+    const { changes } = this.db
+      .prepare(
+        `WITH base AS (SELECT COALESCE(MAX(change_seq), 0) AS seq FROM work_sessions),
+           orphans AS (
+             SELECT adapter, id, ROW_NUMBER() OVER (ORDER BY adapter, id) AS n FROM work_sessions
+             WHERE status = 'running' AND updated_at < ?2
+               AND adapter IN (SELECT value FROM json_each(?1))
+           )
+         UPDATE work_sessions SET status = 'stopped', updated_at = ?3,
+           change_seq = (SELECT seq FROM base) + orphans.n
+         FROM orphans
+         WHERE work_sessions.adapter = orphans.adapter AND work_sessions.id = orphans.id`
+      )
+      .run(JSON.stringify(adapters), before, now);
+    if (changes > 0) this.reactiveDb?.notifyChange('work_sessions');
+    return changes;
+  }
 }
 
 export const workSessionWrites = defineRepositoryOp(
   'workSessions.write',
   'write',
   WorkSessionRepository,
-  ['saveSessions']
+  ['saveSessions', 'stopOrphans']
 );

@@ -23,6 +23,7 @@ import type {
   WorkDelivery,
   WorkDetail,
   WorkRef,
+  WorkSessionFact,
   WorkStarted,
 } from './types.ts';
 import { reject } from './work-operations.ts';
@@ -126,7 +127,8 @@ export function createCursorStart(
   executable: string,
   machine: string,
   adapter: string,
-  readOwnedFolder: (id: string) => Promise<string | undefined> = async () => undefined
+  readOwnedFolder: (id: string) => Promise<string | undefined> = async () => undefined,
+  writeSession: (session: WorkSessionFact) => void = () => {}
 ) {
   const running = new Set<ProcessJsonRpcTransport>();
   const activePrompts = new Map<string, ActivePrompt>();
@@ -245,6 +247,7 @@ export function createCursorStart(
     };
     completed.delete(id);
     sessions.set(id, receipt ? { ...work, inputEvidence: { receipt, state: 'pending' } } : work);
+    writeSession({ id, name: work.title, status: 'running', lastActivityAt: work.lastActivityAt });
     let promptEnded = false;
     const isCurrent = () => activePrompts.get(id) === activePrompt;
     const finish = async (status: WorkDetail['status'], detail: string) => {
@@ -285,6 +288,7 @@ export function createCursorStart(
             }
           : {}),
       });
+      writeSession({ id, name: work.title, status, lastActivityAt: at });
       completed.add(id);
       if (completed.size > RETAINED_TURNS) {
         const oldest = completed.values().next().value!;

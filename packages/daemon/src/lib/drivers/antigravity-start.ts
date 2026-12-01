@@ -22,6 +22,7 @@ import type {
   WorkRef,
   Rejected,
   Result,
+  WorkSessionFact,
   WorkStarted,
 } from './types.ts';
 import { reject } from './work-operations.ts';
@@ -124,7 +125,8 @@ export function createAntigravityStart(
   machine: string,
   adapter: string,
   readOwnedFolder: (id: string) => Promise<string | undefined> = async () => undefined,
-  readTurns?: NonNullable<WorkAdapter['readTurns']>
+  readTurns?: NonNullable<WorkAdapter['readTurns']>,
+  writeSession: (session: WorkSessionFact) => void = () => {}
 ) {
   const running = new Set<ProcessJsonRpcTransport>();
   const compactions = new Map<AbortController, ReturnType<typeof compactAntigravity>>();
@@ -271,6 +273,7 @@ export function createAntigravityStart(
     };
     completed.delete(id);
     sessions.set(id, receipt ? { ...work, inputEvidence: { receipt, state: 'pending' } } : work);
+    writeSession({ id, name: work.title, status: 'running', lastActivityAt: work.lastActivityAt });
     let promptEnded = false;
     const isCurrent = () => activePrompts.get(id) === activePrompt;
     const endPrompt = () => {
@@ -319,6 +322,7 @@ export function createAntigravityStart(
         ...(inputEvidence ? { inputEvidence } : {}),
       });
       activePrompts.delete(id);
+      writeSession({ id, name: work.title, status, lastActivityAt: at });
       completed.add(id);
       if (completed.size > RETAINED_TURNS) {
         const oldest = completed.values().next().value!;

@@ -49,24 +49,22 @@ describe('HyperNeo work sessions', () => {
     db.close();
   });
 
-  test('a session state write updates its work_sessions row at once', async () => {
+  test('a session state write updates its work_sessions row at once', () => {
     const db = database();
     const emitter = new EventEmitter();
     const sessionRepo = new SessionRepository(db, {
       notifyChange: (table, scope) => emitter.emit(`change:${table}`, { table, version: 1, scope }),
     });
     const workSessions = new workSessionWrites.Repository(db);
-    const saves: Promise<number>[] = [];
+    const saves: number[] = [];
     recordHyperneoSessionChanges(
       emitter,
       (sessionId) => {
         const row = readHyperneoSession(db, sessionId);
         return row ? hyperneoSessionFact(row) : null;
       },
-      (rows) => {
-        const saved = Promise.resolve(workSessions.saveSessions(rows, 1));
-        saves.push(saved);
-        return saved;
+      (session) => {
+        saves.push(workSessions.saveSessions([{ adapter: 'hyperneo', ...session }], 1));
       }
     );
     const row = () =>
@@ -84,7 +82,7 @@ describe('HyperNeo work sessions', () => {
 
     sessionRepo.updateSession('neo:main', { processingState: '{"status":"processing"}' });
     expect(row()).toEqual([{ id: 'live', status: 'stopped', archived: 1 }]);
-    expect(await Promise.all(saves)).toEqual([1, 1]);
+    expect(saves).toEqual([1, 1]);
     db.close();
   });
 });

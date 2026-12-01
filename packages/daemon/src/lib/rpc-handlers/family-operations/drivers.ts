@@ -104,10 +104,11 @@ import {
 import { readHyperneoSdkSessions } from '../../drivers/claude-feed.ts';
 import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
 import {
+  ownedSessionWriter,
   recordHyperneoSessionChanges,
   startWorkSessionSync,
+  stopOrphanedSessions,
 } from '../../drivers/work-session-sync.ts';
-import { workSessionWrites } from '../../../storage/repositories/work-session-repository.ts';
 import {
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
@@ -723,6 +724,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   );
   const copilot = () =>
     copilotCli.length ? copilotCli : existsSync(copilotDesktopPath) ? [copilotDesktop] : [];
+  stopOrphanedSessions(context.deps.db.gateway, ['antigravity-cli', 'cursor-cli'], Date.now());
   const antigravityPath =
     findExecutable('agy') ?? findExecutable('agy', join(homedir(), '.local/bin'));
   const antigravityDesktopState = antigravityDesktopStatePath(homedir());
@@ -749,7 +751,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
             .catch(() => null);
           return catalog?.ids ?? [];
         },
-        (read) => context.deps.db.readAntigravityStepsAsync(read)
+        (read) => context.deps.db.readAntigravityStepsAsync(read),
+        ownedSessionWriter(context.deps.db.gateway, 'antigravity-cli')
       )
     : null;
   if (antigravity) context.driverCleanup?.push(antigravity.close);
@@ -759,7 +762,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         homedir(),
         machine,
         (adapter) => gatewayFor(db()).call(workStartedSessionReads, 'startedFolders', adapter),
-        (read) => context.deps.db.readCursorStoreAsync(read)
+        (read) => context.deps.db.readCursorStoreAsync(read),
+        ownedSessionWriter(context.deps.db.gateway, 'cursor-cli')
       )
     : null;
   if (cursor) context.driverCleanup?.push(cursor.close);
@@ -844,7 +848,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       const row = readHyperneoSession(db(), sessionId);
       return row ? hyperneoSessionFact(row) : null;
     },
-    (rows) => context.deps.db.gateway.call(workSessionWrites, 'saveSessions', rows, Date.now())
+    ownedSessionWriter(context.deps.db.gateway, 'hyperneo')
   );
   const pendingReuseQuestions = new Map<string, Promise<void>>();
   const deps = {

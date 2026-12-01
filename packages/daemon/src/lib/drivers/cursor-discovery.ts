@@ -10,7 +10,7 @@ import { readTurnCursor } from './antigravity-desktop-history.ts';
 import { createAcpReplayHistory } from './antigravity-history.ts';
 import { createCursorStart } from './cursor-start.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
-import type { FindQuery, PlaceGroup, WorkAdapter, WorkSummary } from './types.ts';
+import type { FindQuery, PlaceGroup, WorkAdapter, WorkSessionFact, WorkSummary } from './types.ts';
 import { reject } from './work-operations.ts';
 
 const ADAPTER = 'cursor-cli';
@@ -161,7 +161,8 @@ export function createCursorDiscovery(
   readOwnedFolders: (
     adapter: string
   ) => Promise<readonly [id: string, folder: string][]> = async () => [],
-  readStore?: ReadStore
+  readStore?: ReadStore,
+  writeSession?: (session: WorkSessionFact) => void
 ): WorkAdapter & { close: () => Promise<void> } {
   const readOwnedFolder = async (id: string) =>
     (await readOwnedFolders(ADAPTER)).find(([sessionId]) => sessionId === id)?.[1];
@@ -192,7 +193,7 @@ export function createCursorDiscovery(
       return { ok: true, value: { turns: page } };
     });
   return {
-    ...createCursorStart(command, machine, ADAPTER, readOwnedFolder),
+    ...createCursorStart(command, machine, ADAPTER, readOwnedFolder, writeSession),
     readTurns: createAcpReplayHistory(command, ['acp'], 'cursor', readOwnedFolder),
     ...(turns ? { turns } : {}),
     id: ADAPTER,

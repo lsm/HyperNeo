@@ -36,12 +36,18 @@ export const FindWorkInputSchema = z.object({
   includeClosed: z.boolean().default(false),
   limit: z.number().int().min(1).max(50).default(20),
   localOnly: z.boolean().default(false),
+  cursor: z
+    .string()
+    .regex(/^\d+\.\d+$/)
+    .optional()
+    .describe('The cursor of the previous reply, to read the next page of the same query.'),
 });
 
 export const FindWorkResultSchema = z.object({
   places: z.array(PlaceGroupSchema),
   unreachable: z.array(z.object({ source: z.string(), reason: z.string() })),
   more: z.boolean().optional(),
+  cursor: z.string().optional(),
   session: z
     .object({
       name: z.string(),
@@ -264,7 +270,11 @@ async function findOnDaemon(
   deps: FindWorkDeps
 ): Promise<SourceOutcome> {
   const reply = FindWorkResultSchema.safeParse(
-    await deps.remote.invoke(daemonId, 'work.find', { ...input, localOnly: true })
+    await deps.remote.invoke(daemonId, 'work.find', {
+      ...input,
+      cursor: undefined,
+      localOnly: true,
+    })
   );
   if (!reply.success) throw new Error('unusable work.find reply');
   return {
@@ -319,33 +329,37 @@ function clampTitle(work: PlaceGroup['work'][number]): PlaceGroup['work'][number
 
 export function fitFindBudget(
   places: readonly PlaceGroup[],
-  budget: number
-): { places: PlaceGroup[]; more: boolean } {
+  budget: number,
+  from = '0.0'
+): { places: PlaceGroup[]; more: boolean; cursor?: string } {
+  const [startGroup, startItem] = from.split('.').map(Number);
   const kept: PlaceGroup[] = [];
   let used = 0;
-  let more = false;
-  for (const group of places) {
+  let cursor: string | undefined;
+  for (let index = startGroup; index < places.length && !cursor; index++) {
+    const group = places[index];
+    const first = index === startGroup ? startItem : 0;
     const shell = { ...group, work: [] };
     const shellSize = JSON.stringify(shell).length;
     if (used + shellSize > budget) {
-      more = true;
+      cursor = `${index}.${first}`;
       break;
     }
     used += shellSize;
     const work: PlaceGroup['work'] = [];
-    for (const item of group.work.map(clampTitle)) {
+    for (const [offset, item] of group.work.slice(first).map(clampTitle).entries()) {
       const size = JSON.stringify(item).length + 1;
       if (used + size > budget) {
-        more = true;
+        cursor = `${index}.${first + offset}`;
         break;
       }
       used += size;
       work.push(item);
     }
     kept.push({ ...shell, work });
-    if (more) break;
   }
-  return { places: kept, more };
+  const advanced = cursor !== undefined && cursor !== from;
+  return { places: kept, more: cursor !== undefined, ...(advanced ? { cursor } : {}) };
 }
 
 export function ownPlacesFirst(
@@ -380,11 +394,16 @@ export function combineFindResults(
           ...group,
           work: group.work.filter((work) => work.status !== 'stopped'),
         }));
-  const fitted = fitFindBudget(open.slice(0, input.session ? 51 : input.limit), budget);
+  const fitted = fitFindBudget(
+    open.slice(0, input.session ? 51 : input.limit),
+    budget,
+    input.cursor
+  );
   return {
     places: fitted.places,
     unreachable: [...local.unreachable, ...remote.unreachable],
     more: fitted.more || remote.more === true || merged.length > input.limit,
+    ...(fitted.cursor ? { cursor: fitted.cursor } : {}),
     ...(input.session ? { session: findSessionVerdict(input.session, open, searched) } : {}),
   };
 }
