@@ -1,4 +1,5 @@
 export const WORK_OPERATION_NAMES = [
+  'work.activity.read',
   'work.adapters',
   'work.cleanup.sweep',
   'work.find',
