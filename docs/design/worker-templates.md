@@ -90,7 +90,10 @@ not started with.
 so a content filter cannot be the boundary. The boundary is the app, and it fails closed:
 
 - `desktop.call` refuses any action or capture outside the apps listed on the todo
-  (`desktop/opt-in.ts`); nothing from another app reaches the model.
+  (`desktop/opt-in.ts`); nothing from another app reaches the model. One exception: a todo
+  that lists a browser also gets 1Password (`withBrowserHelpers`, `desktop/app-scope.ts`) so
+  its worker can pick a fill suggestion. The card names 1Password too, and Neo requests its
+  Mac grant before a sign-in todo.
 - Only an app on an approved card counts. The card's app line (`desktopAppsLine`,
   `desktop/app-scope.ts`) changes from the app names alone to the names plus "the worker and
   its model will see everything these apps show, on every page", written by code, so every
