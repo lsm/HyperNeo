@@ -10,7 +10,7 @@ Nothing tracks them today. `desktop.call` (`packages/daemon/src/lib/desktop/call
 
 ## Rule
 
-Close a tab only when the host knows the worker created it. When ownership is uncertain, the tab stays open. A tab that appears during a worker's click could be the human's, so diffing tab lists is not enough.
+Close a tab only when the host knows the worker created it. When ownership is uncertain, the tab stays open. A tab that appears during a worker's click could be the human's, so diffing tab lists is not enough. By the human's decision, a tab the worker created stays the worker's: if the human takes it over and keeps using it, it still closes when the todo ends.
 
 ## Design
 
