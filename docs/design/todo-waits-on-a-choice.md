@@ -1,0 +1,78 @@
+# A todo waiting on the human's choice keeps its card
+
+A running todo that waits on the human's choice can lose its card and then get
+Resume/Remove cards that do not offer the choice (#12132). This note traces how,
+says why the `todo_done` wait (#12089) did not prevent it, and proposes the fix.
+
+## How the loop happens
+
+1. Neo asks a real choice with `neo.question.ask {todoId}`. While the card is
+   open, `neoTodoCovered` (`todo-state.ts`) covers the todo, so
+   `nextStepOwner` (`attention/owner.ts`) returns `human` and no wake fires.
+2. The human replies in chat to the card with a remark, not a pick.
+   `recordNeoReplyAnswer` (`intake.ts`) asks `neoChoiceByNumber` for a pick;
+   it returns `null`, so the words themselves are stored as the answer through
+   `answerQuestion`. The card moves to `answered`.
+3. Nothing replaces it. The card is not a daemon card, and for daemon cards
+   `planNeoDaemonCardActions` (`daemon-cards.ts`) does nothing on an answer that
+   is not one of its options. The todo stays `doing` with no card, hold or wait.
+4. The worker sits idle waiting for the choice. `nextStepOwner` now returns
+   `idle_worker`, and the wake says "Continue it, mark it done, or remove it."
+5. Neo still needs the choice. A plain hold is refused with
+   `hold_is_human: ... to ask the human, pass decision true`
+   (`todo-operations.ts`), so Neo calls `neo.todo.hold {decision: true}`.
+   `planNeoHoldCard` always builds a Resume/Remove card, and Neo puts the
+   options in its text, where no button can pick them.
+6. The human replies in chat to that card too. Step 2 repeats on it, the card
+   closes, the worker is idle again, and step 4 opens the next Resume/Remove
+   card.
+
+Two decisions are wrong. Step 2 closes a card covering live work on words that
+decide nothing, which is what lets the loop restart. Step 5 sends Neo to a card
+that cannot carry the choice.
+
+## Why #12089 did not cover it
+
+#12089 gave a started todo a way to wait on another todo (`core.todo_done`),
+because a hold card was the only way to pause one. That removed Resume/Remove
+cards opened just to pause. Here nothing is paused on another todo: the todo
+waits on the human, the card that held it was closed by a chat reply, and the
+hold refusal told Neo that `decision: true` is how to ask the human. None of
+those paths changed in #12089.
+
+## Fix
+
+1. **A chat reply that picks nothing leaves a covering card open.** In
+   `recordNeoReplyAnswer`, a reply to a `choice` card answers it only with a
+   pick when the card covers a todo that is still `todo`, `doing` or `blocked`.
+   Other words leave the card open; they already reach Neo as an ordinary chat
+   message quoting the card, so Neo can answer the human, replace the card with
+   `neo.question.ask {replaces}`, or retire it when the words settle the step.
+   Cards that cover no live todo, and `reply` cards, keep taking free text.
+   The decision is one pure function over the card, the words and the ask's
+   todos, `planNeoChatCardAnswer(question, words, todos)`, returning a pick, no
+   answer, or `invalid`. It runs in the existing intake pipeline step that
+   already reads the reply and the store; the answer write stays the effect
+   after it.
+2. **Point Neo at the card that carries a choice.** The `hold_is_human`
+   refusal, `neo.todo.hold.md` and the `idle_worker` wake text say: to ask the
+   human a choice about a step, use `neo.question.ask` with its `todoId` and
+   options; `decision: true` only asks to start, resume or remove it.
+
+Why this closes the loop: once a choice card covers the todo, it leaves `open`
+only by a pick, a replacement or a deliberate retire by Neo. While it is open
+the todo is covered, so `idle_worker` cannot fire and no hold card is needed.
+The rule sits on the card, not its cause, so it also holds for chat replies to
+Resume/Remove and other daemon cards that cover a todo.
+
+No new state, table or card kind. Coverage, the owner decision and the wake
+stay as they are.
+
+## Tests
+
+- Replay: a choice card covers a running todo; a chat reply with no pick leaves
+  it open and the todo covered; `nextStepOwner` returns `human`, not
+  `idle_worker`; a later reply by number answers it.
+- The same reply on a Resume/Remove card covering a running todo leaves it open.
+- A `reply` card, and a choice card covering no live todo, still take free text.
+- `neo.todo.hold` refused with `hold_is_human` names `neo.question.ask`.
