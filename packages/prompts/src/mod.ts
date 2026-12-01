@@ -210,12 +210,14 @@ import mdToolWorkWithdraw from './neo/tools/work.withdraw.md' with { type: 'text
 import mdToolWorkStatus from './neo/tools/work.status.md' with { type: 'text' };
 import mdToolWorkTurns from './neo/tools/work.turns.md' with { type: 'text' };
 import mdToolWorkStop from './neo/tools/work.stop.md' with { type: 'text' };
+import mdToolWorkRemoteControl from './neo/tools/work.remoteControl.md' with { type: 'text' };
 import mdToolWorkFind from './neo/tools/work.find.md' with { type: 'text' };
 import mdToolWorkRead from './neo/tools/work.read.md' with { type: 'text' };
 import mdToolOpen from './neo/tools/neo.open.md' with { type: 'text' };
 import mdToolRestart from './neo/tools/neo.restart.md' with { type: 'text' };
 import mdToolRuleSave from './neo/tools/neo.rule.save.md' with { type: 'text' };
 import mdToolSessionLink from './neo/tools/neo.session.link.md' with { type: 'text' };
+import mdToolSessionFollow from './neo/tools/neo.session.follow.md' with { type: 'text' };
 import mdToolSessionMute from './neo/tools/neo.session.mute.md' with { type: 'text' };
 import mdToolSessionTrack from './neo/tools/neo.session.track.md' with { type: 'text' };
 import mdToolPackRead from './neo/tools/neo.pack.read.md' with { type: 'text' };
@@ -713,12 +715,14 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/work.status.md': mdToolWorkStatus,
     'neo/tools/work.turns.md': mdToolWorkTurns,
     'neo/tools/work.stop.md': mdToolWorkStop,
+    'neo/tools/work.remoteControl.md': mdToolWorkRemoteControl,
     'neo/tools/work.find.md': mdToolWorkFind,
     'neo/tools/work.read.md': mdToolWorkRead,
     'neo/tools/neo.open.md': mdToolOpen,
     'neo/tools/neo.restart.md': mdToolRestart,
     'neo/tools/neo.rule.save.md': mdToolRuleSave,
     'neo/tools/neo.session.link.md': mdToolSessionLink,
+    'neo/tools/neo.session.follow.md': mdToolSessionFollow,
     'neo/tools/neo.session.mute.md': mdToolSessionMute,
     'neo/tools/neo.session.track.md': mdToolSessionTrack,
     'neo/tools/neo.pack.read.md': mdToolPackRead,

@@ -49,3 +49,18 @@ bun .claude/skills/verify/claude-desktop-helper-brief.ts [sessionsDir] [projects
 ```
 
 Expect one line per unarchived helper and a final `helpers=N outdated=M` count.
+
+## Opening a worker turns Remote Control on
+
+The publication Open button calls `neo.session.follow`. For work whose status
+shows `remoteControl: false` it calls `work.remoteControl`, waits until status
+shows it on and only then returns the link; otherwise it returns `ok: false`
+with a `detail`, which the button shows as its title. An isolated run checks
+both operations are registered and that missing sessions are refused without
+any helper request:
+
+```bash
+.claude/skills/verify/session-follow.sh [port] [mockPort]
+```
+
+Expect `session_unavailable` for both sessions and both operation names listed.

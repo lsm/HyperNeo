@@ -324,6 +324,7 @@ export type WorkVerb =
   | 'status'
   | 'turns'
   | 'stop'
+  | 'remoteControl'
   | 'compact'
   | 'archive'
   | 'unarchive';
