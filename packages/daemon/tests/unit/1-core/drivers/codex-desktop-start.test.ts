@@ -978,6 +978,68 @@ describe('codex-desktop start', () => {
     expect(closed()).toBe(true);
   });
 
+  test.each([
+    ['acceptEdits', 'user', 'workspace-write', 'workspaceWrite'],
+    ['auto', 'auto_review', 'workspace-write', 'workspaceWrite'],
+    ['default', 'user', 'read-only', 'readOnly'],
+  ] as const)(
+    'starts a %s thread with Codex approval on-request and reports the applied pair',
+    async (permissionMode, reviewer, sandbox, policy) => {
+      const { instance, calls } = adapter({
+        call: async (method) =>
+          method === 'thread/start'
+            ? {
+                thread: { id: 'th1' },
+                approvalPolicy: 'on-request',
+                approvalsReviewer: reviewer,
+                sandbox: { type: policy },
+              }
+            : {},
+      });
+      expect(await instance.start!({ ...request, permissionMode }, user)).toMatchObject({
+        ok: true,
+        value: {
+          permissionMode,
+          watchHint: `Codex approval on-request (reviewer ${reviewer}), sandbox ${sandbox}.`,
+        },
+      });
+      expect(calls.find(([method]) => method === 'thread/start')![1]).toMatchObject({
+        approvalPolicy: 'on-request',
+        approvalsReviewer: reviewer,
+        sandbox,
+      });
+      expect(calls.find(([method]) => method === 'desktop/start-turn')![1]).toMatchObject({
+        approvalPolicy: 'on-request',
+        approvalsReviewer: reviewer,
+        sandboxPolicy: { type: policy, networkAccess: false },
+      });
+    }
+  );
+
+  test('refuses a permission mode Codex did not apply without opening a turn', async () => {
+    const { instance, calls } = adapter({
+      call: async (method) =>
+        method === 'thread/start'
+          ? {
+              thread: { id: 'th1' },
+              approvalPolicy: 'never',
+              approvalsReviewer: 'user',
+              sandbox: { type: 'dangerFullAccess' },
+            }
+          : {},
+    });
+    expect(
+      await instance.start!({ ...request, permissionMode: 'acceptEdits' }, user)
+    ).toMatchObject({
+      ok: false,
+      reason: 'unsupported',
+      detail: expect.stringContaining(
+        'Codex applied approval never and sandbox dangerFullAccess, not on-request and workspace-write'
+      ),
+    });
+    expect(calls.map(([method]) => method)).toEqual(['thread/start']);
+  });
+
   test.each(['ECONNREFUSED', 'ENOENT'])(
     'opens the first turn on the shared app-server when Desktop IPC is absent: %s',
     async (code) => {

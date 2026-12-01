@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { CODEX_WORKER_INSTRUCTIONS } from '@hyperneo/prompts';
+import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import {
@@ -26,6 +27,7 @@ import {
   requireCodexWorkerProfile,
   resumeWorkerSandbox,
   workerSandboxOn,
+  workerWritableRoots,
 } from './worker-sandbox.ts';
 
 export { readCodexSnapshot, withCodexState } from '../../storage/codex-desktop-read.ts';
@@ -1274,6 +1276,38 @@ async function genericCodexSessionTitle(
   return `${prefix}${number}`;
 }
 
+const CODEX_PERMISSION_MODES = {
+  bypassPermissions: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
+  auto: {
+    approvalPolicy: 'on-request',
+    approvalsReviewer: 'auto_review',
+    sandbox: 'workspace-write',
+  },
+  acceptEdits: {
+    approvalPolicy: 'on-request',
+    approvalsReviewer: 'user',
+    sandbox: 'workspace-write',
+  },
+  default: { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'read-only' },
+} as const;
+const CODEX_SANDBOX_POLICY_TYPES = {
+  'danger-full-access': 'dangerFullAccess',
+  'workspace-write': 'workspaceWrite',
+  'read-only': 'readOnly',
+} as const;
+
+function codexTurnSandboxPolicy(sandbox: keyof typeof CODEX_SANDBOX_POLICY_TYPES, cwd: string) {
+  if (sandbox === 'danger-full-access') return { type: 'dangerFullAccess' };
+  if (sandbox === 'read-only') return { type: 'readOnly', networkAccess: false };
+  return {
+    type: 'workspaceWrite',
+    writableRoots: workerWritableRoots(cwd),
+    networkAccess: false,
+    excludeTmpdirEnvVar: false,
+    excludeSlashTmp: false,
+  };
+}
+
 export async function startCodexThread(
   folder: string,
   request: StartRequest,
@@ -1326,6 +1360,8 @@ export async function startCodexThread(
         deps,
         request.sessionTitle
       );
+      const access = CODEX_PERMISSION_MODES[request.permissionMode ?? 'bypassPermissions'];
+      const reviewer = 'approvalsReviewer' in access ? access.approvalsReviewer : undefined;
       const config = {
         shell_environment_policy: { set: workerWorkEnvironment(workFolder.cwd) },
         ...sandbox?.config,
@@ -1337,8 +1373,9 @@ export async function startCodexThread(
         projectId,
         developerInstructions: workerWorkLocationsBrief(workFolder.cwd),
         cwd: workFolder.cwd,
-        approvalPolicy: 'never',
-        ...(sandbox ? { permissions: sandbox.permissions } : { sandbox: 'danger-full-access' }),
+        approvalPolicy: access.approvalPolicy,
+        ...(reviewer ? { approvalsReviewer: reviewer } : {}),
+        ...(sandbox ? { permissions: sandbox.permissions } : { sandbox: access.sandbox }),
         config,
         ...(configuration.value.model ? { model: configuration.value.model } : {}),
       });
@@ -1352,6 +1389,22 @@ export async function startCodexThread(
         return reject(
           'not_delivered',
           'Codex did not confirm the prepared worker permission profile.'
+        );
+      const applied = started as {
+        approvalPolicy?: unknown;
+        approvalsReviewer?: unknown;
+        sandbox?: { type?: unknown };
+      };
+      const appliedSandbox = sandbox ? sandbox.permissions : access.sandbox;
+      if (
+        request.permissionMode &&
+        (applied.approvalPolicy !== access.approvalPolicy ||
+          (reviewer && applied.approvalsReviewer !== reviewer) ||
+          (!sandbox && applied.sandbox?.type !== CODEX_SANDBOX_POLICY_TYPES[access.sandbox]))
+      )
+        return reject(
+          'unsupported',
+          `Codex applied approval ${String(applied.approvalPolicy)} and sandbox ${String(applied.sandbox?.type)}, not ${access.approvalPolicy} and ${appliedSandbox} for permission mode ${request.permissionMode}. Thread ${createdThreadId} was created without its first turn.`
         );
       threadId = createdThreadId;
       const model = startedThreadModel(started);
@@ -1382,10 +1435,11 @@ export async function startCodexThread(
       const message = `${brief}\n${CODEX_WORKER_INSTRUCTIONS}`;
       const opening = {
         threadId: createdThreadId,
-        approvalPolicy: 'never',
+        approvalPolicy: access.approvalPolicy,
+        ...(reviewer ? { approvalsReviewer: reviewer } : {}),
         ...(sandbox
           ? { permissions: sandbox.permissions }
-          : { sandboxPolicy: { type: 'dangerFullAccess' } }),
+          : { sandboxPolicy: codexTurnSandboxPolicy(access.sandbox, workFolder.cwd) }),
         input: [{ type: 'text', text: message, text_elements: [] }],
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
@@ -1397,9 +1451,7 @@ export async function startCodexThread(
           const shared = await withCodexAppServer(deps, async (server) => {
             await server.call('thread/resume', {
               threadId: createdThreadId,
-              ...(sandbox
-                ? { permissions: sandbox.permissions }
-                : { sandbox: 'danger-full-access' }),
+              ...(sandbox ? { permissions: sandbox.permissions } : { sandbox: access.sandbox }),
             });
             const turn = await server.call('turn/start', opening);
             const id = (turn as { turn?: { id?: unknown } } | null)?.turn?.id;
@@ -1427,6 +1479,12 @@ export async function startCodexThread(
           link: `codex://threads/${threadId}`,
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
+          ...(request.permissionMode
+            ? {
+                permissionMode: request.permissionMode,
+                watchHint: `Codex approval ${access.approvalPolicy}${reviewer ? ` (reviewer ${reviewer})` : ''}, sandbox ${appliedSandbox}.`,
+              }
+            : {}),
           ...(receipt ? { receipt } : {}),
           startedTurnId,
         },
@@ -1691,6 +1749,7 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
     id: 'codex-desktop',
     identity: { fixedProvider: 'openai', configurable: true },
     supportsStartPreparation: !!deps.prepareExecution,
+    permissionModes: NEO_WORKER_PERMISSION_MODES,
     capabilities: [
       'find',
       'start',

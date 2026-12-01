@@ -1,0 +1,103 @@
+import { strict as assert } from 'node:assert';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { CodexAppServer } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
+import { startCodexBootstrapServer } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
+import { createCodexDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
+import { ensureCodexDesktopProject } from '../../../packages/daemon/src/lib/drivers/codex-desktop-project.ts';
+import { configureWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
+import { NEO_WORKER_PERMISSION_MODES } from '../../../packages/shared/src/types/settings.ts';
+
+const [runText, codex] = process.argv.slice(2);
+assert(runText && codex && existsSync(codex));
+const run = resolve(runText);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.CODEX_HOME, join(run, 'home/.codex'));
+assert(!Object.keys(process.env).some((key) => /API_KEY|TOKEN/.test(key)));
+const workspace = join(run, 'workspace');
+for (const dir of ['home/.codex', 'workspace', 'evidence']) mkdirSync(join(run, dir), { recursive: true });
+configureWorkerSandbox(() => 'off');
+
+const threadStarts: unknown[] = [];
+const turns: Record<string, unknown>[] = [];
+const adapter = createCodexDesktopAdapter({
+  statePath: join(run, 'home/.codex/state.sqlite'),
+  readSnapshot: async () => ({ roots: [], folders: [], threads: [] }),
+  worktreesDir: join(run, 'worktrees'),
+  machine: 'verify',
+  now: Date.now,
+  spawn: () => {
+    throw new Error('no spawn in this check');
+  },
+  appServer: async () => {
+    throw new Error('no shared app-server in this check');
+  },
+  bootstrapServer: async (): Promise<CodexAppServer> => {
+    const server = await startCodexBootstrapServer(codex);
+    return {
+      ...server,
+      call: async (method, params) => {
+        const result = await server.call(method, params);
+        if (method === 'thread/start') threadStarts.push({ params, result });
+        return result;
+      },
+    };
+  },
+  prepareDesktopProject: ensureCodexDesktopProject,
+  startDesktopTurn: async (_threadId, request) => {
+    turns.push(request);
+    return 'verify-turn';
+  },
+  folderExists: existsSync,
+  makeFolder: (folder) => mkdirSync(folder),
+  homeDir: join(run, 'home'),
+  gitCheckout: async () => null,
+  newId: () => crypto.randomUUID(),
+});
+
+const expected = {
+  bypassPermissions: ['never', undefined, 'dangerFullAccess'],
+  auto: ['on-request', 'auto_review', 'workspaceWrite'],
+  acceptEdits: ['on-request', 'user', 'workspaceWrite'],
+  default: ['on-request', 'user', 'readOnly'],
+} as const;
+let failed = 0;
+for (const permissionMode of NEO_WORKER_PERMISSION_MODES) {
+  const before = threadStarts.length;
+  const started = await adapter.start!(
+    {
+      place: { machine: 'verify', folder: workspace, name: 'verify' },
+      title: `Permission ${permissionMode}`,
+      message: 'settled',
+      inPlace: true,
+      permissionMode,
+    },
+    { from: 'user', caller: { source: 'rpc' } }
+  );
+  const applied = (threadStarts[before] as { result?: Record<string, unknown> } | undefined)?.result;
+  const turn = turns.at(-1);
+  const [approval, reviewer, policy] = expected[permissionMode];
+  const seen = {
+    started: started.ok ? started.value.watchHint : started,
+    codex: {
+      approvalPolicy: applied?.approvalPolicy,
+      approvalsReviewer: applied?.approvalsReviewer,
+      sandbox: (applied?.sandbox as { type?: string } | undefined)?.type,
+    },
+    turn: { approvalPolicy: turn?.approvalPolicy, sandboxPolicy: turn?.sandboxPolicy },
+  };
+  const pass =
+    started.ok &&
+    started.value.permissionMode === permissionMode &&
+    seen.codex.approvalPolicy === approval &&
+    (!reviewer || seen.codex.approvalsReviewer === reviewer) &&
+    seen.codex.sandbox === policy &&
+    turns.length === before + 1 &&
+    (turn?.sandboxPolicy as { type?: string } | undefined)?.type === policy;
+  if (!pass) failed++;
+  console.log(`${pass ? 'PASS' : 'FAIL'} ${permissionMode} ${JSON.stringify(seen)}`);
+}
+writeFileSync(join(run, 'evidence/codex-permission-mode.json'), JSON.stringify({ threadStarts, turns }, null, 2));
+console.log(`failed=${failed}`);
+process.exit(failed ? 1 : 0);
