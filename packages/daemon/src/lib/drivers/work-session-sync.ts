@@ -21,32 +21,31 @@ export function workSessionRows(
   return sessions.map((session) => ({ adapter, ...session }));
 }
 
-async function scanAdapters(adapters: readonly WorkAdapter[]): Promise<WorkSessionRow[]> {
-  const scans = await Promise.all(
+async function saveEachAdapter(
+  adapters: readonly WorkAdapter[],
+  save: (rows: WorkSessionRow[]) => Promise<number>
+): Promise<number> {
+  const saved = await Promise.all(
     adapters.flatMap(({ id, sessions }) =>
       sessions
         ? [
-            sessions()
-              .then((found) => workSessionRows(id, found))
-              .catch((error) => {
+            sessions().then(
+              (found) => save(workSessionRows(id, found)),
+              (error) => {
                 logger.warn(`Session scan failed for ${id}`, error);
-                return [];
-              }),
+                return 0;
+              }
+            ),
           ]
         : []
     )
   );
-  return scans.flat();
+  return saved.reduce((total, changed) => total + changed, 0);
 }
 
 export const syncWorkSessions = (superpipe({})('work-session-sync') as PipelineAPI)
   .input(['adapters', 'save'])
-  .pipe(scanAdapters, 'adapters', 'rows')
-  .pipe(
-    (rows: WorkSessionRow[], save: (rows: WorkSessionRow[]) => Promise<number>) => save(rows),
-    ['rows', 'save'],
-    'changed'
-  )
+  .pipe(saveEachAdapter, ['adapters', 'save'], 'changed')
   .endAsync('changed') as (
   adapters: readonly WorkAdapter[],
   save: (rows: WorkSessionRow[]) => Promise<number>

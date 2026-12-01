@@ -71,6 +71,30 @@ describe('syncWorkSessions', () => {
       { adapter: 'one', id: 'a', name: 'Alpha', status: 'done', lastActivityAt: 1 },
     ]);
   });
+  test('saves a fast adapter before a slow scan returns, so its rows are never stale', async () => {
+    const slow =
+      Promise.withResolvers<
+        { id: string; name: string; status: 'done'; lastActivityAt: number }[]
+      >();
+    const saved: string[] = [];
+    const sync = syncWorkSessions(
+      [
+        adapter('hyperneo', async () => [
+          { id: 'h', name: 'H', status: 'running', lastActivityAt: 1 },
+        ]),
+        adapter('slow', () => slow.promise),
+      ],
+      async (rows) => {
+        saved.push(...rows.map((row) => row.adapter));
+        return rows.length;
+      }
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(saved).toEqual(['hyperneo']);
+    slow.resolve([{ id: 's', name: 'S', status: 'done', lastActivityAt: 1 }]);
+    expect(await sync).toBe(2);
+    expect(saved).toEqual(['hyperneo', 'slow']);
+  });
 });
 
 describe('saveSessions', () => {
