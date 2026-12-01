@@ -557,9 +557,11 @@ export async function turnRemoteControlOn(
     if ('reason' in live) return live.reason;
     const own = requireNoOutsideTurn(target, records, live.value);
     if ('reason' in own) return own.reason;
+    const current = attempt ? await openRcToggle(records, own.value, deps) : { value: helper };
+    if ('reason' in current) return current.reason;
     const running = await runInDesktop(target, records, own.value, deps, context);
     if ('reason' in running) return running.reason;
-    const sent = await sendRcToggleRequest(helper, target, deps, context);
+    const sent = await sendRcToggleRequest(current.value, target, deps, context);
     if (!sent.ok) return sent;
     const on = await awaitRecord(target.sessionId, (record) => !!claudeRemoteLink(record), deps);
     if (on) return { ok: true, value: { delivered: true } };

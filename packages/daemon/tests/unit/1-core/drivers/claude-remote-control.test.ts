@@ -1020,6 +1020,35 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       ).toHaveLength(2);
     });
 
+    test('reopens neo-helper for the second ask when it exited during the wait', async () => {
+      helpers();
+      const sent: Array<[string, string]> = [];
+      const send = inbox(sent, false);
+      await runClaudeRemoteControlRequest(
+        target,
+        {
+          ...deps(),
+          sendInbox: async (sessionId: string, message: string) => {
+            const outcome = await send(sessionId, message);
+            if (message.startsWith('Please turn on Remote Control'))
+              live = live.filter((session) => session.sessionId !== 'cli-rc');
+            return outcome;
+          },
+        },
+        new Map(),
+        context
+      );
+      const reopened = spawned.filter(
+        (call) =>
+          call.args.includes('--desktop') &&
+          call.args[call.args.indexOf('--resume') + 1] === 'cli-rc'
+      );
+      expect(reopened).toHaveLength(1);
+      expect(
+        sent.filter(([id, message]) => id === 'cli-rc' && message.startsWith('Please turn on'))
+      ).toHaveLength(2);
+    });
+
     test('does not wake the target again once it runs a turn outside Desktop', async () => {
       helpers();
       const sent: Array<[string, string]> = [];
