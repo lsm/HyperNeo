@@ -721,6 +721,240 @@
         "isFinal"
       ],
       "type": "object"
+    },
+    "work.activity": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "cursor": {
+          "type": "string"
+        },
+        "events": {
+          "items": {
+            "anyOf": [
+              {
+                "properties": {
+                  "archived": {
+                    "type": "boolean"
+                  },
+                  "at": {
+                    "type": "number"
+                  },
+                  "kind": {
+                    "const": "work.state",
+                    "type": "string"
+                  },
+                  "lastActivityAt": {
+                    "type": "number"
+                  },
+                  "ref": {
+                    "properties": {
+                      "adapter": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "daemon": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "adapter",
+                      "id"
+                    ],
+                    "type": "object"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "worker": {
+                    "properties": {
+                      "adapter": {
+                        "type": "string"
+                      },
+                      "daemon": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "adapter",
+                      "name",
+                      "label"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "at",
+                  "ref",
+                  "status",
+                  "archived",
+                  "title",
+                  "lastActivityAt"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "at": {
+                    "type": "number"
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "properties": {
+                          "adapter": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "daemon": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "adapter",
+                          "id"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "fromName": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "const": "work.message",
+                    "type": "string"
+                  },
+                  "queued": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "ref": {
+                    "properties": {
+                      "adapter": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "daemon": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "adapter",
+                      "id"
+                    ],
+                    "type": "object"
+                  },
+                  "reportKind": {
+                    "enum": [
+                      "done",
+                      "blocked",
+                      "question",
+                      "failed"
+                    ],
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "properties": {
+                          "adapter": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "daemon": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "adapter",
+                          "id"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "toName": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "at",
+                  "ref",
+                  "from",
+                  "to",
+                  "fromName",
+                  "toName",
+                  "text"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "from": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "events",
+        "cursor",
+        "from"
+      ],
+      "type": "object"
     }
   },
   "events": [
@@ -765,7 +999,8 @@
     "state.session",
     "state.settings",
     "state.system",
-    "voice.stream.text"
+    "voice.stream.text",
+    "work.activity"
   ],
   "operations": [
     {

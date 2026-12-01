@@ -2,7 +2,9 @@ import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import type { ReactiveDatabase, TableChangeEvent } from '../../storage/reactive-database.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
+import { Logger } from '../logger.ts';
 import { sessionWorkerRef } from '../neo/worker-identity.ts';
 import { defineOperation } from '../operations/registry.ts';
 import { WorkerIdentitySchema } from './worker-identity-schema.ts';
@@ -19,7 +21,11 @@ import {
   type StateRow,
 } from '../../storage/repositories/work-activity-read.ts';
 
+const logger = new Logger('work-activity');
 export const ACTIVITY_TEXT_CHARS = 280;
+export const WORK_ACTIVITY_CHANNEL = 'work.activity';
+const PUBLISH_LIMIT = 100;
+const ACTIVITY_TABLES = ['work_sessions', 'neo_session_messages', 'work_delivery_inputs'];
 const SOURCES: readonly Source[] = ['deliveries', 'messages', 'sessions'];
 
 const PositionSchema = z.object({
@@ -84,6 +90,13 @@ const ActivityResultSchema = z.object({
   next: z.string().optional(),
 });
 
+export const WorkActivityEventSchema = z.object({
+  events: ActivityResultSchema.shape.events,
+  cursor: z.string(),
+  from: z.string(),
+});
+
+type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>;
 type ActivityInput = z.infer<typeof ActivityInputSchema>;
 type ActivityResult = z.infer<typeof ActivityResultSchema>;
 type ActivityEvent = ActivityResult['events'][number];
@@ -223,4 +236,70 @@ export function createWorkActivityReadOperation(db: () => Database) {
     policy: { safetyClass: 'read' },
     execute: (input) => runWorkActivityRead(input, db()),
   });
+}
+
+const runWorkActivityPublish = (superpipe({})('work.activity.publish') as PipelineAPI)
+  .input(['from', 'db', 'emit'])
+  .pipe((from: string) => decodeActivityCursor(from), 'from', 'position')
+  .pipe(
+    (position: Position, db: Database) =>
+      gatewayFor(db).run(readWorkActivityRows, { position, limit: PUBLISH_LIMIT }),
+    ['position', 'db'],
+    'rows'
+  )
+  .pipe(
+    (position: Position, rows: ActivityRows) => buildActivityPage(position, rows, PUBLISH_LIMIT),
+    ['position', 'rows'],
+    'page'
+  )
+  .pipe(
+    (page: ActivityResult, from: string, emit: (event: WorkActivityEvent) => void) => {
+      if (page.events.length) emit({ events: page.events, cursor: page.cursor, from });
+      return page;
+    },
+    ['page', 'from', 'emit'],
+    'published'
+  )
+  .endAsync('published') as (
+  from: string,
+  db: Database,
+  emit: (event: WorkActivityEvent) => void
+) => Promise<ActivityResult>;
+
+export function startWorkActivityPublish(
+  changes: Pick<ReactiveDatabase, 'on' | 'off'>,
+  db: () => Database,
+  emit: (event: WorkActivityEvent) => void
+): () => Promise<void> {
+  let cursor = runWorkActivityRead({ limit: 1 }, db()).then((page) => page.cursor);
+  let running: Promise<void> | undefined;
+  let pending = false;
+  let closed = false;
+  const publish = () => {
+    pending = true;
+    if (running || closed) return;
+    running = (async () => {
+      while (pending && !closed) {
+        pending = false;
+        const page = await runWorkActivityPublish(await cursor, db(), emit);
+        cursor = Promise.resolve(page.cursor);
+        if (page.events.length === PUBLISH_LIMIT) pending = true;
+      }
+    })()
+      .catch((error) => logger.warn('Work activity publish failed', error))
+      .finally(() => {
+        running = undefined;
+        if (pending && !closed) publish();
+      });
+  };
+  const onChange = (...args: unknown[]) => {
+    if ((args[0] as TableChangeEvent).tables.some((table) => ACTIVITY_TABLES.includes(table)))
+      publish();
+  };
+  changes.on('change', onChange);
+  return async () => {
+    closed = true;
+    changes.off('change', onChange);
+    await running;
+  };
 }

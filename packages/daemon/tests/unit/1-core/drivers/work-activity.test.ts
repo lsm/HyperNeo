@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { createWorkActivityReadOperation } from '../../../../src/lib/drivers/work-activity';
+import { EventEmitter } from 'node:events';
+import {
+  createWorkActivityReadOperation,
+  startWorkActivityPublish,
+} from '../../../../src/lib/drivers/work-activity';
 
 function database() {
   const db = new Database(':memory:');
@@ -150,5 +154,50 @@ describe('createWorkActivityReadOperation', () => {
   test('an unknown cursor is refused as input', () => {
     const operation = createWorkActivityReadOperation(() => database());
     expect(operation.inputSchema.safeParse({ cursor: 'nope' }).success).toBe(false);
+  });
+});
+
+describe('startWorkActivityPublish', () => {
+  test('each change publishes the events after the last published cursor, continuing from it', async () => {
+    const db = database();
+    state(db, 1, 'old', 100);
+    const changes = new EventEmitter();
+    const published: { events: Page['events']; cursor: string; from: string }[] = [];
+    const stop = startWorkActivityPublish(
+      changes,
+      () => db,
+      (event) => published.push(event)
+    );
+    const read = reader(createWorkActivityReadOperation(() => db));
+    const baseline = (await read({ limit: 1 })).cursor;
+    const settle = async (count: number) => {
+      for (let i = 0; i < 50 && published.length < count; i += 1)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+
+    changes.emit('change', { tables: ['sessions'] });
+    state(db, 2, 'a', 200, 'done');
+    changes.emit('change', { tables: ['work_sessions'] });
+    await settle(1);
+    expect(published).toHaveLength(1);
+    expect(published[0].from).toBe(baseline);
+    expect(published[0].events).toEqual([
+      expect.objectContaining({ kind: 'work.state', ref: { adapter: 'codex-desktop', id: 'a' } }),
+    ]);
+
+    message(db, 'worker-1', 'neo:main', 300, 'finished', 'done');
+    changes.emit('change', { tables: ['neo_session_messages'] });
+    await settle(2);
+    expect(published[1].from).toBe(published[0].cursor);
+    expect(published[1].events).toEqual([
+      expect.objectContaining({ kind: 'work.message', text: 'finished', reportKind: 'done' }),
+    ]);
+    expect((await read({ cursor: published[1].cursor })).events).toEqual([]);
+
+    await stop();
+    state(db, 3, 'a', 400, 'failed');
+    changes.emit('change', { tables: ['work_sessions'] });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(published).toHaveLength(2);
   });
 });

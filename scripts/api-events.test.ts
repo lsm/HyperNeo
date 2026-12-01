@@ -18,6 +18,7 @@ const events = [
   'state.session',
   'state.settings',
   'voice.stream.text',
+  'work.activity',
 ];
 const payloads = {
   'liveQuery.delta': {
@@ -50,6 +51,22 @@ const payloads = {
     version: 1,
   },
   'voice.stream.text': { streamId: 'stream', text: 'Hello', isFinal: false },
+  'work.activity': {
+    events: [
+      {
+        kind: 'work.message',
+        at: 1,
+        ref: { adapter: 'hyperneo', id: 'worker' },
+        from: 'neo:fixture',
+        to: { adapter: 'hyperneo', id: 'worker' },
+        fromName: null,
+        toName: 'Worker',
+        text: 'Hello',
+      },
+    ],
+    cursor: 'next',
+    from: 'previous',
+  },
 };
 test('direct event-message constructors and typed parameter objects are discovered', () => {
   const dir = mkdtempSync(join(tmpdir(), 'event-methods-'));

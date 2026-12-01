@@ -129,7 +129,11 @@ import {
   type CodexSnapshot,
 } from '../../drivers/codex-desktop-adapter.ts';
 import { createFindWorkOperation } from '../../drivers/find-operation.ts';
-import { createWorkActivityReadOperation } from '../../drivers/work-activity.ts';
+import {
+  createWorkActivityReadOperation,
+  startWorkActivityPublish,
+  WORK_ACTIVITY_CHANNEL,
+} from '../../drivers/work-activity.ts';
 import { createReadWorkOperation } from '../../drivers/read-operation.ts';
 import {
   createHyperneoAdapter,
@@ -887,6 +891,11 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     },
     (sessionId) => readWorkSession(db(), 'hyperneo', sessionId) as WorkSessionFact | null,
     ownedSessionWriter(context.deps.db.gateway, 'hyperneo')
+  );
+  context.driverCleanup?.push(
+    startWorkActivityPublish(context.deps.reactiveDb, db, (event) =>
+      context.deps.messageHub.event('work.activity', event, { channel: WORK_ACTIVITY_CHANNEL })
+    )
   );
   const pendingReuseQuestions = new Map<string, Promise<void>>();
   const deps = {
