@@ -64,6 +64,11 @@ function setup(flag = '', desktop?: WorkAdapter) {
     get adapter() {
       return adapter;
     },
+    crash() {
+      const old = adapter;
+      adapter = createCopilotAdapter(discovery, deps);
+      return old;
+    },
     async restart() {
       await adapter.close();
       adapter = createCopilotAdapter(discovery, deps);
@@ -262,7 +267,6 @@ describe('Copilot owned archive', () => {
     await f.archive(work);
     const mine = f.rows.filter((row) => row.id === work.ref.id);
     expect(mine.map(({ status, archived }) => [status, archived ?? false])).toEqual([
-      ['queued', false],
       ['running', false],
       ['done', false],
       ['stopped', true],
@@ -289,5 +293,31 @@ describe('Copilot owned archive', () => {
     expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)).toMatchObject({
       status: 'stopped',
     });
+  });
+
+  test('marks owned work left live by a crash stopped when the adapter starts again', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    const crashed = f.crash();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)).toMatchObject({
+      status: 'stopped',
+    });
+    await crashed.close();
+  });
+
+  test('writes no row for a start the Copilot runtime refused before sending', async () => {
+    const f = setup();
+    const refused = await f.adapter.start!(
+      {
+        place: { machine: 'test', folder: f.run, name: 'fixture' },
+        title: 'Refused',
+        model: 'unknown',
+        message: 'settled',
+      },
+      context
+    );
+    expect(refused).toMatchObject({ ok: false, reason: 'unsupported_model' });
+    expect(f.rows).toEqual([]);
   });
 });

@@ -90,7 +90,7 @@ export function createCopilotAdapter(
   };
   const save = (record: Record) => {
     write(path(record.work.ref.id), record);
-    void publish(record);
+    if (live.has(record.work.ref.id) || record.work.receipt) void publish(record);
   };
   const inputPath = (id: string, input: string) =>
     join(deps.directory, 'receipts', id, `${encodeURIComponent(input)}.json`);
@@ -683,6 +683,18 @@ export function createCopilotAdapter(
       return reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true);
     return start(request);
   };
+  if (deps.saveSessions && fs.existsSync(deps.directory))
+    for (const file of fs.readdirSync(deps.directory)) {
+      const found = file.endsWith('.json')
+        ? lookup({ adapter: discovery.id, id: file.slice(0, -5) })
+        : undefined;
+      if (
+        found &&
+        'value' in found &&
+        ['queued', 'running', 'needs_you'].includes(found.value.snapshot.status)
+      )
+        void publish(found.value, 'unreachable');
+    }
   return {
     ...discovery,
     get copilotClients(): NonNullable<W.WorkAdapter['copilotClients']> {
