@@ -410,12 +410,12 @@ describe('withCodexDesktopIpc', () => {
     function driverFor(path: string) {
       const statePath = join(directory, 'overlap-state.sqlite');
       const db = new Database(statePath);
-      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
         CREATE TABLE projects (id TEXT, name TEXT);
         CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
       for (const id of ['one', 'two']) {
         db.prepare(
-          `INSERT INTO threads VALUES (?, 'Worker', '', '', '/synthetic', 'desktop', 0, 1, ?)`
+          `INSERT INTO threads (id, name, title, first_user_message, cwd, source, archived, updated_at_ms, rollout_path) VALUES (?, 'Worker', '', '', '/synthetic', 'desktop', 0, 1, ?)`
         ).run(id, join(directory, 'rollout.jsonl'));
       }
       writeFileSync(
@@ -783,11 +783,11 @@ describe('withCodexDesktopIpc', () => {
         }) + '\n'
       );
       const db = new Database(statePath);
-      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
       CREATE TABLE projects (id TEXT, name TEXT);
       CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
       db.prepare(
-        `INSERT INTO threads VALUES ('thread-1', 'Existing worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
+        `INSERT INTO threads (id, name, title, first_user_message, cwd, source, archived, updated_at_ms, rollout_path) VALUES ('thread-1', 'Existing worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
       ).run(rollout);
       db.close();
       const driver = createCodexDesktopAdapter({
@@ -1007,11 +1007,11 @@ describe('withCodexDesktopIpc', () => {
         });
         const statePath = join(directory, 'owner-state.sqlite');
         const db = new Database(statePath);
-        db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+        db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
         CREATE TABLE projects (id TEXT, name TEXT);
         CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
         db.prepare(
-          `INSERT INTO threads VALUES ('thread-1', 'Held worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
+          `INSERT INTO threads (id, name, title, first_user_message, cwd, source, archived, updated_at_ms, rollout_path) VALUES ('thread-1', 'Held worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
         ).run(join(directory, 'owner-rollout.jsonl'));
         db.close();
         const driver = createCodexDesktopAdapter({
@@ -1107,11 +1107,11 @@ describe('withCodexDesktopIpc', () => {
         });
         const statePath = join(directory, 'queue-state.sqlite');
         const db = new Database(statePath);
-        db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+        db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
         CREATE TABLE projects (id TEXT, name TEXT);
         CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
         db.prepare(
-          `INSERT INTO threads VALUES ('thread-1', 'Queued worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
+          `INSERT INTO threads (id, name, title, first_user_message, cwd, source, archived, updated_at_ms, rollout_path) VALUES ('thread-1', 'Queued worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
         ).run(join(directory, 'queue-rollout.jsonl'));
         db.close();
         const calls: string[] = [];
@@ -1381,10 +1381,10 @@ describe('withCodexDesktopIpc', () => {
       );
       const statePath = join(directory, 'state.sqlite');
       const db = new Database(statePath);
-      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
       CREATE TABLE projects (id TEXT, name TEXT);
       CREATE TABLE project_roots (project_id TEXT, path TEXT);
-      INSERT INTO threads VALUES ('thread-1', 'Verification', '', '', '/tmp/verify', 'desktop', 0, 1, '/missing.jsonl')`);
+      INSERT INTO threads (id, name, title, first_user_message, cwd, source, archived, updated_at_ms, rollout_path) VALUES ('thread-1', 'Verification', '', '', '/tmp/verify', 'desktop', 0, 1, '/missing.jsonl')`);
       db.close();
       const driver = createCodexDesktopAdapter({
         statePath,

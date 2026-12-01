@@ -52,6 +52,7 @@ describe('existing Codex queued turn sandbox preference', () => {
         archived: 0,
         updatedAt: 1,
         rolloutPath: join(root, 'rollout.jsonl'),
+        approvalMode: 'never',
       },
       roots: [],
     };
@@ -85,23 +86,26 @@ describe('existing Codex queued turn sandbox preference', () => {
         expect(f.cliCalls()).toBe(0);
       });
 
-  test('off keeps the sandbox of a thread started with approvals on', async () => {
-    configureWorkerSandbox(() => 'off');
-    const f = fixture(false, false);
-    const detail = { ...f.detail, thread: { ...f.detail.thread, approvalMode: 'on-request' } };
-    expect(await queueCodexMessage(detail, 'continue', f.deps)).toMatchObject({
-      ok: true,
-      value: { queuedSubmissionId: 'queued-next' },
-    });
-    expect(f.calls.map((call) => call.method)).toEqual([
-      'thread/loaded/list',
-      'thread/resume',
-      'thread/queue/add',
-    ]);
-    expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
-      threadId: 'old-thread',
-    });
-  });
+  test.each(['on-request', null])(
+    'off keeps the sandbox of a thread not recorded as approvals off: %s',
+    async (approvalMode) => {
+      configureWorkerSandbox(() => 'off');
+      const f = fixture(false, false);
+      const detail = { ...f.detail, thread: { ...f.detail.thread, approvalMode } };
+      expect(await queueCodexMessage(detail, 'continue', f.deps)).toMatchObject({
+        ok: true,
+        value: { queuedSubmissionId: 'queued-next' },
+      });
+      expect(f.calls.map((call) => call.method)).toEqual([
+        'thread/loaded/list',
+        'thread/resume',
+        'thread/queue/add',
+      ]);
+      expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
+        threadId: 'old-thread',
+      });
+    }
+  );
 
   test('off does not enqueue when the policy refresh is rejected', async () => {
     configureWorkerSandbox(() => 'off');

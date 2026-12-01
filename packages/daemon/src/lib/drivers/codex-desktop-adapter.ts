@@ -544,7 +544,7 @@ export function requireCodexThread(
 }
 
 function codexThreadFullAccess(detail: CodexThreadDetail, sandboxEnabled: boolean) {
-  return !sandboxEnabled && (detail.thread.approvalMode ?? 'never') === 'never';
+  return !sandboxEnabled && detail.thread.approvalMode === 'never';
 }
 
 export function requireOpenCodexThread(detail: CodexThreadDetail): Gate<CodexThreadDetail> {
