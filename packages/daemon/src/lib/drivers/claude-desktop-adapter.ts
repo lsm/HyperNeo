@@ -165,6 +165,8 @@ export interface ClaudeDesktopAdapterDeps {
   archiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   trustedWorker?: (sessionId: string) => Promise<boolean>;
+  processCap?: number;
+  slotWorkers?: () => Promise<readonly { id: string; released: boolean; named: boolean }[]>;
 }
 
 type Gate<Value> = { value: Value } | { reason: Rejected };

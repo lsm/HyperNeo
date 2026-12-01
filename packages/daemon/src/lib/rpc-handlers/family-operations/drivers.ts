@@ -78,7 +78,7 @@ import { retargetDeliveryInput } from '../../../storage/repositories/work-turn-t
 import { readDriverOutcome } from '../../neo/driver-work.ts';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { codexStatePath } from '../../../storage/codex-desktop-read.ts';
-import { homedir, hostname } from 'node:os';
+import { homedir, hostname, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { simpleGit } from 'simple-git';
 import type { WorkChatKind, WorkChatMatch } from '../../../storage/work-chat-search.ts';
@@ -503,6 +503,7 @@ function claudeDesktopAdapters(
   readInput: NonNullable<ClaudeDesktopAdapterDeps['readInput']>,
   readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
   trustedWorker: NonNullable<ClaudeDesktopAdapterDeps['trustedWorker']>,
+  slotWorkers: NonNullable<ClaudeDesktopAdapterDeps['slotWorkers']>,
   cleanup: (() => Promise<void>)[] | undefined
 ): WorkAdapter[] {
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
@@ -529,6 +530,8 @@ function claudeDesktopAdapters(
     searchChats: (text) => searchChats(text, ['claude']),
     permissionMode,
     trustedWorker,
+    processCap: Math.max(6, Math.floor(totalmem() / 3 / 1024 ** 3)),
+    slotWorkers,
   };
   cleanup?.push(startClaudeRemoteControlIdleSweep(deps));
   const adapter = createClaudeDesktopAdapter({
@@ -710,6 +713,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         adapter: 'claude-desktop',
         id,
       }),
+    async () =>
+      context.deps.db.gateway.call(workStartedSessionReads, 'slotWorkers', 'claude-desktop'),
     context.driverCleanup
   );
   context.driverCleanup?.push(

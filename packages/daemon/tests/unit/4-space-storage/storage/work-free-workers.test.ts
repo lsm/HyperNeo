@@ -10,7 +10,9 @@ import {
   readStartedWork,
   recordStartedWork,
   recordWorkerStarted,
+  workStartedSessionReads,
 } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
+import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 
 describe('readFreeWorkers', () => {
   let db: Database;
@@ -59,6 +61,43 @@ describe('readFreeWorkers', () => {
     markWorkUnusable(db, { adapter: 'claude-desktop', id: 'w-bad' });
 
     expect([...readFreeWorkers(db, 'claude-desktop')].sort()).toEqual(['w-done', 'w-new']);
+  });
+
+  describe('slotWorkers', () => {
+    test('slot workers report which Desktop workers were released or named by the human', async () => {
+      bind('finished', 'w-done', 'done');
+      bind('working', 'w-busy', 'doing');
+      store.addTodo(
+        'chosen',
+        'ask',
+        {
+          title: 'chosen',
+          doneWhen: 'Observed',
+          check: null,
+          instruction: 'Go',
+          named: { session: 'w-named' },
+        },
+        1
+      );
+      sessions.create('chosen', {
+        verb: 'send',
+        ref: { adapter: 'claude-desktop', id: 'w-named' },
+      });
+      recordWorkerStarted(db, { adapter: 'claude-desktop', id: 'w-named' });
+      recordWorkerStarted(db, { adapter: 'hyperneo', id: 'w-other' });
+      sessions.fenceWorkerRelease({ adapter: 'claude-desktop', id: 'w-done' }, 3);
+
+      const rows = await new DbGateway(':memory:', db).call(
+        workStartedSessionReads,
+        'slotWorkers',
+        'claude-desktop'
+      );
+      expect(rows.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+        { id: 'w-busy', released: false, named: false },
+        { id: 'w-done', released: true, named: false },
+        { id: 'w-named', released: false, named: true },
+      ]);
+    });
   });
 
   test('does not trust a legacy claim without a worker marker', () => {

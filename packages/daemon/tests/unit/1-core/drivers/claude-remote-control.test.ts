@@ -75,6 +75,9 @@ describe('requireDisconnectedTarget', () => {
     expect('reason' in requireDisconnectedTarget(target, [connected])).toBe(true);
     const off = record('t1', { remoteControlUserEnabled: false });
     expect('reason' in requireDisconnectedTarget(target, [off])).toBe(true);
+    expect(requireDisconnectedTarget(target, [off], new Map([['local_t1', 1]]))).toEqual({
+      value: target,
+    });
     expect('reason' in requireDisconnectedTarget({ ...target, title: 'neo-helper' }, [])).toBe(
       true
     );
@@ -948,6 +951,204 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         context
       );
       expect(sent.map(([id]) => id)).toEqual(['cli-rc']);
+    });
+
+    describe('when Claude Desktop has no free slot', () => {
+      const now = 60 * 60_000;
+      const held = { bridgeSessionIds: ['session_01Abc'], remoteControlUserEnabled: true };
+      const full = (sessions: Record<string, Record<string, unknown>>) => {
+        helpers();
+        write(record('rc', { title: 'neo-helper', cwd: '/Users/test', ...held }));
+        write(record('wake', { title: 'desktop-wake', cwd: '/Users/test', ...held }));
+        for (const [id, fields] of Object.entries(sessions)) {
+          write(record(id, { ...held, ...fields }));
+          live.push({ sessionId: `cli-${id}`, status: 'idle', pid: 10, owner: 'desktop' });
+        }
+      };
+      const freeing = (sent: Array<[string, string]>) => {
+        const send = inbox(sent);
+        return async (sessionId: string, message: string) => {
+          const asked = /session (local_\w+)/.exec(message)?.[1];
+          const current =
+            asked && JSON.parse(readFileSync(join(dir, 'acct/scope', `${asked}.json`), 'utf8'));
+          if (current && message.startsWith('Please archive')) {
+            write({ ...current, isArchived: true, archiveSetAtMs: now });
+            live = live.filter((session) => session.sessionId !== current.cliSessionId);
+          }
+          if (current && message.startsWith('Please turn off'))
+            write({ ...current, remoteControlUserEnabled: false });
+          return send(sessionId, message);
+        };
+      };
+      const run = (
+        sent: Array<[string, string]>,
+        processCap: number,
+        workers: Array<{ id: string; released: boolean; named: boolean }>
+      ) =>
+        runClaudeRemoteControlRequest(
+          target,
+          {
+            ...deps(),
+            now: () => now,
+            processCap,
+            slotWorkers: async () => workers,
+            sendInbox: freeing(sent),
+          },
+          new Map(),
+          context
+        );
+
+      test('archives a released HyperNeo worker before desktop-wake starts the target', async () => {
+        full({ done: { lastActivityAt: 0 }, human: { lastActivityAt: 0 } });
+        const sent: Array<[string, string]> = [];
+        const outcome = await run(sent, 4, [{ id: 'local_done', released: true, named: false }]);
+        expect(outcome).toMatchObject({ ok: true });
+        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-wake', 'cli-rc']);
+        expect(sent[0][1]).toContain('Please archive the Claude Code session local_done');
+      });
+
+      test('turns Remote Control off on the longest-idle worker the human did not name or open', async () => {
+        full({
+          older: { lastActivityAt: 0 },
+          newer: { lastActivityAt: now - 20 * 60_000 },
+          named: { lastActivityAt: 0 },
+          focused: { lastActivityAt: 0, lastFocusedAt: now - 60_000 },
+          human: { lastActivityAt: 0 },
+        });
+        const sent: Array<[string, string]> = [];
+        const workers = ['older', 'newer', 'named', 'focused'].map((id) => ({
+          id: `local_${id}`,
+          released: false,
+          named: id === 'named',
+        }));
+        const outcome = await run(sent, 7, workers);
+        expect(outcome).toMatchObject({ ok: true });
+        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-wake', 'cli-rc']);
+        expect(sent[0][1]).toContain(
+          'Please turn off Remote Control for the Claude Code session local_older'
+        );
+      });
+
+      test('names the sessions holding the slots and touches nothing when none may be freed', async () => {
+        full({ human: { lastActivityAt: 0 }, named: { lastActivityAt: 0 } });
+        const sent: Array<[string, string]> = [];
+        const outcome = await run(sent, 4, [{ id: 'local_named', released: true, named: true }]);
+        expect(outcome).toMatchObject({
+          ok: false,
+          reason: 'not_delivered',
+          detail: expect.stringContaining('human'),
+        });
+        expect(outcome).toMatchObject({ detail: expect.stringContaining('named') });
+        expect(sent).toEqual([]);
+      });
+
+      test('refuses a target running a turn outside Desktop before freeing any slot', async () => {
+        full({ done: { lastActivityAt: 0 } });
+        live.push({ sessionId: 'cli-t1', status: 'busy', name: 't1', pid: 3, owner: 'cli' });
+        const sent: Array<[string, string]> = [];
+        const outcome = await run(sent, 3, [{ id: 'local_done', released: true, named: false }]);
+        expect(outcome).toMatchObject({
+          ok: false,
+          detail: expect.stringContaining('outside Claude Desktop'),
+        });
+        expect(sent).toEqual([]);
+      });
+
+      test('a worker HyperNeo turned off to free a slot can have Remote Control on again', async () => {
+        full({ older: { lastActivityAt: 0 } });
+        const sent: Array<[string, string]> = [];
+        const workers = [{ id: 'local_older', released: false, named: false }];
+        const slotDeps: ClaudeDesktopAdapterDeps = {
+          ...deps(),
+          now: () => now,
+          processCap: 3,
+          slotWorkers: async () => workers,
+          sendInbox: freeing(sent),
+        };
+        await runClaudeRemoteControlRequest(target, slotDeps, new Map(), context);
+        expect(sent[0][1]).toContain(
+          'Please turn off Remote Control for the Claude Code session local_older'
+        );
+        sent.length = 0;
+        slotDeps.processCap = undefined;
+        await runClaudeRemoteControlRequest(
+          { sessionId: 'local_older', title: 'older' },
+          slotDeps,
+          new Map(),
+          context
+        );
+        expect(sent.map(([, message]) => message)).toEqual([
+          expect.stringContaining(
+            'Please turn on Remote Control for the Claude Code session local_older'
+          ),
+        ]);
+      });
+
+      test('skips a planned worker that became busy before it is asked', async () => {
+        full({ older: { lastActivityAt: 0 } });
+        const sent: Array<[string, string]> = [];
+        let probes = 0;
+        await runClaudeRemoteControlRequest(
+          target,
+          {
+            ...deps(),
+            now: () => now,
+            processCap: 3,
+            slotWorkers: async () => [{ id: 'local_older', released: true, named: false }],
+            sendInbox: freeing(sent),
+            liveSessions: async () => {
+              if (probes++ > 0)
+                live = live.map((session) =>
+                  session.sessionId === 'cli-older' ? { ...session, status: 'busy' } : session
+                );
+              return live;
+            },
+          },
+          new Map(),
+          context
+        );
+        expect(sent.map(([, message]) => message).join('\n')).not.toContain('local_older');
+      });
+
+      test('refuses a target that started a turn outside Desktop while a slot was freed', async () => {
+        full({ older: { lastActivityAt: 0 } });
+        const sent: Array<[string, string]> = [];
+        const free = freeing(sent);
+        const raced = await runClaudeRemoteControlRequest(
+          target,
+          {
+            ...deps(),
+            now: () => now,
+            processCap: 3,
+            slotWorkers: async () => [{ id: 'local_older', released: true, named: false }],
+            sendInbox: async (sessionId: string, message: string) => {
+              if (message.startsWith('Please archive'))
+                live.push({
+                  sessionId: 'cli-t1',
+                  status: 'busy',
+                  name: 't1',
+                  pid: 3,
+                  owner: 'cli',
+                });
+              return free(sessionId, message);
+            },
+          },
+          new Map(),
+          context
+        );
+        expect(raced).toMatchObject({
+          ok: false,
+          detail: expect.stringContaining('outside Claude Desktop'),
+        });
+        expect(sent.map(([id]) => id)).toEqual(['cli-rc']);
+      });
+
+      test('leaves every session alone while Desktop can still evict an idle one', async () => {
+        full({ done: { lastActivityAt: 0, remoteControlUserEnabled: false } });
+        const sent: Array<[string, string]> = [];
+        await run(sent, 3, [{ id: 'local_done', released: true, named: false }]);
+        expect(sent.map(([id]) => id)).toEqual(['cli-wake', 'cli-rc']);
+      });
     });
   });
 

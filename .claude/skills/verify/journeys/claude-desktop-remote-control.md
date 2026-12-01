@@ -74,3 +74,23 @@ off, so Desktop can pause it. Sessions HyperNeo did not start and the helpers
 are never touched. The sweep does not run under `NODE_ENV=test`; the unit
 proof is the `idle for half an hour` and `just opened` cases in
 `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
+
+## Remote Control frees a Desktop slot first
+
+`claude-remote-control-request` plans a slot before it wakes a target Desktop
+does not run. Desktop runs at most `max(6, floor(RAM / 3 GiB))` sessions and
+only pauses idle ones without Remote Control. When every slot is held, the
+plan archives a released HyperNeo worker, else turns Remote Control off on the
+longest-idle HyperNeo worker not seen for ten minutes, else refuses and names
+the sessions holding the slots. Sessions the human named, opened or started
+are never picked. Read-only plan against this Mac (DB opened read-only; the
+optional third argument lowers the cap to see the refusal):
+
+```bash
+bun .claude/skills/verify/claude-desktop-slot-plan.ts \
+  "$HOME/Library/Application Support/Claude/claude-code-sessions" <daemon.db> [cap]
+```
+
+Expect `plan=room`, `plan=free` with its archive or Remote Control actions, or
+`plan=blocked` with the holders. The unit proof is `when Claude Desktop has no
+free slot` in `tests/unit/1-core/drivers/claude-remote-control.test.ts`.

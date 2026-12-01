@@ -401,6 +401,24 @@ class WorkStartedSessionReads {
     return readTrustedWorkers(this.db, [ref]).size > 0;
   }
 
+  slotWorkers(adapter: string): { id: string; released: boolean; named: boolean }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT w.id, w.released_at IS NOT NULL AS released,
+          EXISTS (SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
+            WHERE json_extract(t.named, '$.session') IS NOT NULL
+              AND COALESCE(json_extract(s.ref, '$.adapter'), json_extract(s.target, '$.ref.adapter')) = w.adapter
+              AND COALESCE(json_extract(s.ref, '$.id'), json_extract(s.target, '$.ref.id')) = w.id) AS named
+        FROM work_started_sessions w WHERE w.adapter = ? AND w.kind = 'worker'`
+      )
+      .all(adapter) as { id: string; released: number; named: number }[];
+    return rows.map((row) => ({
+      id: row.id,
+      released: row.released === 1,
+      named: row.named === 1,
+    }));
+  }
+
   startedByUs(ref: StartedWork): boolean {
     return readStartedWork(this.db, null, undefined, ref).length > 0;
   }
@@ -452,6 +470,7 @@ export const workStartedSessionReads = defineRepositoryOp(
     'startedWork',
     'startedByUs',
     'trustedWorker',
+    'slotWorkers',
     'startedIdentity',
     'startedFolders',
     'reusableWorkers',
