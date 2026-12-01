@@ -9,7 +9,9 @@ import {
   decideDesktopCall,
 } from '../../../../src/lib/desktop/call-operation.ts';
 import { closeEndedDesktopTabs } from '../../../../src/lib/desktop/close-ended.ts';
-import { readDesktopTodos } from '../../../../src/lib/desktop/opt-in.ts';
+import { desktopTodosRead } from '../../../../src/lib/desktop/opt-in.ts';
+import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
 import catalog from '../../../../src/lib/desktop/tool-catalog.json' with { type: 'json' };
 import {
   createDiscoveryOperations,
@@ -389,7 +391,9 @@ test('the tab sweep sends closeEnded with the live list desktop.call sends', asy
     INSERT INTO neo_todo_sessions VALUES('other','{"adapter":"hyperneo","id":"worker-b"}');
     INSERT INTO neo_todo_sessions VALUES('gone','{"adapter":"hyperneo","id":"worker-a"}')`);
   const getSession = (id: string) => ({ status: id === 'worker-b' ? workerB : 'active' });
-  const readTodos = async () => readDesktopTodos(db);
+  expect(DB_OPS.get(desktopTodosRead.name)).toBe(desktopTodosRead);
+  const gateway = new DbGateway(':memory:', db);
+  const readTodos = () => gateway.run(desktopTodosRead, {});
   for (const status of ['active', 'archived'] as const) {
     workerB = status;
     await call();
