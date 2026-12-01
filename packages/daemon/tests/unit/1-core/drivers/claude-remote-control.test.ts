@@ -1084,6 +1084,65 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         ]);
       });
 
+      test('skips a planned worker that became busy before it is asked', async () => {
+        full({ older: { lastActivityAt: 0 } });
+        const sent: Array<[string, string]> = [];
+        let probes = 0;
+        await runClaudeRemoteControlRequest(
+          target,
+          {
+            ...deps(),
+            now: () => now,
+            processCap: 3,
+            slotWorkers: async () => [{ id: 'local_older', released: true, named: false }],
+            sendInbox: freeing(sent),
+            liveSessions: async () => {
+              if (probes++ > 0)
+                live = live.map((session) =>
+                  session.sessionId === 'cli-older' ? { ...session, status: 'busy' } : session
+                );
+              return live;
+            },
+          },
+          new Map(),
+          context
+        );
+        expect(sent.map(([, message]) => message).join('\n')).not.toContain('local_older');
+      });
+
+      test('refuses a target that started a turn outside Desktop while a slot was freed', async () => {
+        full({ older: { lastActivityAt: 0 } });
+        const sent: Array<[string, string]> = [];
+        const free = freeing(sent);
+        const raced = await runClaudeRemoteControlRequest(
+          target,
+          {
+            ...deps(),
+            now: () => now,
+            processCap: 3,
+            slotWorkers: async () => [{ id: 'local_older', released: true, named: false }],
+            sendInbox: async (sessionId: string, message: string) => {
+              if (message.startsWith('Please archive'))
+                live.push({
+                  sessionId: 'cli-t1',
+                  status: 'busy',
+                  name: 't1',
+                  pid: 3,
+                  owner: 'cli',
+                });
+              return free(sessionId, message);
+            },
+          },
+          new Map(),
+          context
+        );
+        expect(raced).toMatchObject({
+          ok: false,
+          detail: expect.stringContaining('outside Claude Desktop'),
+        });
+        expect(sent.map(([id]) => id)).toEqual(['cli-rc']);
+      });
+
       test('leaves every session alone while Desktop can still evict an idle one', async () => {
         full({ done: { lastActivityAt: 0, remoteControlUserEnabled: false } });
         const sent: Array<[string, string]> = [];

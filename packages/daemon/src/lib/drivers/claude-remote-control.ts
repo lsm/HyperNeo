@@ -364,6 +364,24 @@ type SlotFree = { archive: boolean; target: RemoteControlTarget };
 const lastSeen = (record: ClaudeDesktopRecord, followed: ReadonlyMap<string, number>) =>
   Math.max(record.lastActivityAt, record.lastFocusedAt ?? 0, followed.get(record.sessionId) ?? 0);
 
+function freeable(
+  record: ClaudeDesktopRecord | undefined,
+  session: ClaudeLiveSession | undefined,
+  followed: ReadonlyMap<string, number>,
+  now: number
+): record is ClaudeDesktopRecord {
+  return (
+    !!record &&
+    !record.isArchived &&
+    session?.owner === 'desktop' &&
+    session.status === 'idle' &&
+    record.remoteControlUserEnabled === true &&
+    !!claudeRemoteLink(record) &&
+    !HELPER_TITLES.includes(record.title) &&
+    now - lastSeen(record, followed) >= SLOT_RECENT_MS
+  );
+}
+
 export function planDesktopSlot(
   target: RemoteControlTarget,
   records: readonly ClaudeDesktopRecord[],
@@ -396,12 +414,7 @@ export function planDesktopSlot(
   const free = held
     .flatMap(({ session, record }) => {
       const worker = workers.find((candidate) => candidate.id === record?.sessionId);
-      return record &&
-        worker &&
-        !worker.named &&
-        session.status === 'idle' &&
-        !HELPER_TITLES.includes(record.title) &&
-        now - lastSeen(record, followed) >= SLOT_RECENT_MS
+      return worker && !worker.named && freeable(record, session, followed, now)
         ? [{ record, released: worker.released }]
         : [];
     })
@@ -456,6 +469,12 @@ export async function freeDesktopSlots(
   const asked = offAskedAt.get(deps) ?? new Map<string, number>();
   offAskedAt.set(deps, asked);
   for (const { archive, target } of free) {
+    const fresh = (await loadClaudeDesktopRecords(deps, new Map())).find(
+      (record) => record.sessionId === target.sessionId
+    );
+    const live = await deps.liveSessions().catch((): readonly ClaudeLiveSession[] => []);
+    const session = live.find((candidate) => candidate.sessionId === fresh?.cliSessionId);
+    if (!freeable(fresh, session, followedAt.get(deps) ?? new Map(), deps.now())) continue;
     if (!archive) asked.set(target.sessionId, deps.now());
     const message = archive
       ? fillPrompt(CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST, { ...target })
@@ -524,6 +543,7 @@ export const runClaudeRemoteControlRequest = (
     'result:outcome'
   )
   .pipe(freeDesktopSlots, ['outcome', 'records', 'probed', 'deps', 'context'], 'result:outcome')
+  .pipe(requireNoOutsideTurn, ['target', 'records', 'outcome'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
   .pipe(runInDesktop, ['target', 'records', 'liveSessions', 'deps', 'context'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'running')
