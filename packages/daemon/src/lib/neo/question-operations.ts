@@ -631,9 +631,14 @@ export function requireArchiveProposal(
     return fail(
       `archive_remote: an approval cannot reach another daemon; ask Neo there for ${remote.map((ref) => `${ref.daemon}:${ref.id}`).join(', ')}.`
     );
+  const unreadable = input.archive.refs.filter((_, index) => !sources[index]);
+  if (unreadable.length)
+    return fail(
+      `source_session_unavailable: cannot read ${unreadable.map((ref) => `${ref.adapter}:${ref.id}`).join(', ')}; leave it off the card.`
+    );
   const hidden = input.archive.refs.flatMap((ref, index) => {
-    const title = sources[index] ? (sources[index].name ?? ref.id) : null;
-    return title && input.text.includes(title) ? [] : [title ?? ref.id];
+    const title = sources[index]?.name ?? ref.id;
+    return input.text.includes(title) ? [] : [title];
   });
   return hidden.length
     ? fail(
