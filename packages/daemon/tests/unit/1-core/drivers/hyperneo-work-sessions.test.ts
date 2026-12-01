@@ -17,8 +17,10 @@ function database() {
   createTables(db);
   runMigrations(db, () => {});
   const insert = db.prepare(
-    `INSERT INTO sessions (id, title, workspace_path, status, last_active_at, processing_state, type)
-     VALUES (?, ?, '/focus/repo', ?, '2026-11-30T12:00:00.000Z', ?, 'worker')`
+    `INSERT INTO sessions (id, title, workspace_path, status, created_at, last_active_at,
+       processing_state, type, config, metadata)
+     VALUES (?, ?, '/focus/repo', ?, '2026-11-30T12:00:00.000Z', '2026-11-30T12:00:00.000Z',
+       ?, 'worker', '{}', '{}')`
   );
   insert.run('live', 'Live worker', 'active', '{"status":"processing"}');
   insert.run('gone', 'Archived worker', 'archived', null);
