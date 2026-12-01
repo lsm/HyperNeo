@@ -132,14 +132,22 @@ the ask, and the rule runs when todos are added.
   (`neo_asks.source_plan`), the one place that fact lives.
 - The proposal card the human approves shows it, or "no source plan". Neo cannot skip the
   question, and a wrong `null` is in front of the human before approval.
-- When todos are added to an ask with a source plan, through `neo.todo.add` or the
-  todos of a non-proposal `neo.ask.propose`, the pure `neoSourcePlanRefusal(ask, family,
-  drafts)` refuses with `plan_todo_missing` unless:
-  - the ask's first live todo is a plan;
-  - every other new todo lists that plan itself in `after`. It may also list other steps,
-    which orders it after them. The plan check and sign-off cover exactly the plan's
-    direct dependents (`livePlanSteps`, `todo-follow-up.ts`), so every lane is reviewed
-    without changing that rule.
+- An ask with a source plan keeps one invariant over its live todos:
+  - its first live todo is a plan;
+  - every other live todo lists that plan itself in `after`. It may also list other
+    steps, which orders it after them. The plan check and sign-off cover exactly the
+    plan's direct dependents (`livePlanSteps`, `todo-follow-up.ts`), so every lane is
+    reviewed without changing that rule.
+- The pure `neoSourcePlanRefusal(ask, familyAfter)` checks the invariant on the ask's
+  todos as they would be after a change, and refuses with `plan_todo_missing`. It runs on
+  every change to the ask's todos or their `after`:
+  - `neo.todo.add` and the todos of a non-proposal `neo.ask.propose`;
+  - an `after` edit, beside `neoPlanStepLoss` (`todo-removal.ts`), which already runs
+    there from `neo-todo-mutation-planning.ts` and `neo-ask-todo-repository.ts`;
+  - a removal of the plan itself.
+
+  One check over the result covers every path, so no path can drop a lane from
+  review.
 - Each todo's `plan` value shows in the ask's todo list, where the human sees the lanes.
 
 **Accepted limit.** If Neo states `null` for a plan that exists only in prose, and the
@@ -233,7 +241,7 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
    - `plan` moves to `TodoDraft` as a required boolean.
    - `sourcePlan` on `neo.ask.propose`, required and nullable, stored on the ask and shown
      on the proposal card.
-   - `neoSourcePlanRefusal` on every todo add.
+   - `neoSourcePlanRefusal` on every add, `after` edit and plan removal.
    - The tool text from section 2.
 4. **Checker.** The step-coverage rule in `neoPlanCheckBrief`, `planFacts` in the pack
    contract, and the coding pack's epic and check facts.
@@ -266,6 +274,9 @@ One integration case per row. The first case replays the incident and must fail 
 | after approval, the first `neo.todo.add` on an ask with a source plan is not a plan | refused with `plan_todo_missing` |
 | a later todo on that ask whose `after` lists a step but not the plan itself | refused with `plan_todo_missing` |
 | a later todo `after: [plan, stepA]` | accepted; it is in the plan check and sign-off |
+| steps A and B after the plan; B is edited to `after: [A]` | refused with `plan_todo_missing`; B stays a step |
+| a step edited to `after: []` | refused with `plan_todo_missing` |
+| the plan removed while lanes depend on it | refused with `plan_todo_missing` |
 | `sourcePlan: null` and every draft `plan: false` for a prose-only plan | accepted as stated; each lane still asks its doer under section 1 |
 | an ask carrying out an outside plan, with a plan todo and lane steps | the lanes wait for the plan's check and sign-off |
 | a plan whose step checks the first of several PRs | the checker fails it; no check is recorded |
