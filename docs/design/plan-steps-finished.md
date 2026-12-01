@@ -17,10 +17,10 @@ stopped after its first PR. Traced through the code:
 2. **The pack guessed no.** The coding pack's `todos.plan` hook (`packs/coding/todo-prs.ts`)
    answers true only when a PR changes `docs/design/**`. These lanes had no such PR, because
    the plan lived outside the repository.
-3. **The check closed each lane.** When the PR merged, the runner's
+3. **The check alone closed each lane.** When the PR merged, the runner's
    `neo.todo.recompute-committed` (`todo-runner.ts`) committed done through
    `recompute` (`storage/repositories/neo-todo-runner-state.ts`). That runs
-   `neoPlanRefusal` only for a plan, so nothing was refused.
+   `neoPlanRefusal` only for a plan, so nothing else was asked.
 4. **The worker's "next PR" was free text.** A worker's closing turn becomes `todo.report`
    (`planNeoTodoSettled`, `todo-runner.ts`), and no decision reads it. One worker ended
    with "the next PR is the run loop itself" and then went idle.
@@ -28,64 +28,93 @@ stopped after its first PR. Traced through the code:
    (`attention/sweep.ts`) look only at plan or `producesFollowUp` todos. The ask stayed
    open with no live todo for the remaining lanes.
 
-The todo-kinds rule was sound but never reached. The fix makes the plan decision
-mandatory, gives the doer a structured way to say work remains, and makes a plan step's
-done condition cover the whole step.
+The todo-kinds rule was sound but never reached. Two separate faults need fixing:
+
+- A todo with a worker closes on its check even though the worker has not finished the
+  instruction.
+- Nothing makes Neo decide whether something is a plan.
 
 ## The design
 
-### 1. Every todo says whether it is a plan
+### 1. A todo with a doer is done only when the doer says its instruction is done
+
+A check says the evidence exists. It does not say the whole instruction is done. So a todo
+that has a doer session closes only when both hold:
+
+- its check passes;
+- the doer, asked after that, reports that nothing in its instruction remains.
+
+**The report.** `message.send` gains `remaining: string[]`, valid only with
+`kind: 'done'`. An empty list means the doer's whole instruction is done.
+
+**Wiring.** `message.send` already hands every report to Neo's report handler, the
+`neo.workerQuestionReport` pipeline in `service.ts`, which records a plan check's `check`
+today. A new step in that pipeline records `remaining`:
+
+1. Read the sender's `do` role from `neo_todo_roles`, the same lookup as the plan check's
+   `doer`.
+2. Run the pure `planNeoRemainingRecord(todo, sender, report, now)`. It drops a report
+   from a session that is not the todo's doer.
+3. Write `neo_todos.remaining_json = { askedAt, at, session, items }`.
+
+**The decision.** One pure function decides, `neoDoneByDoer({ todo, remaining, now })`.
+It runs only when the check has passed:
+
+| Facts | Decision |
+|---|---|
+| no doer session (Neo-done, `human_confirmed`, evidence-only), or a legacy row | done, as today |
+| not yet asked since the check passed | `ask`: set `askedAt = now` and stay open |
+| asked, no report since `askedAt` | stay open with `remaining_unreported`; Neo is woken after the usual idle time |
+| report since `askedAt`, `items` empty | done |
+| report since `askedAt`, `items` not empty | `continue`: stay `doing`, and send the doer its items |
+
+The `ask` and `continue` effects run at the edge of `neo.todo.recompute-committed`. Each
+sends the doer one message through the existing continue path, the same one
+`neo.todo.continue` uses:
+
+- **ask:** "Your check passed. Reply with message.send kind done and remaining: what in
+  your instruction is still not done, or [] if all of it is." The doer's instruction is
+  quoted in full.
+- **continue:** "Not done yet. Continue with: <items>."
+
+The doer keeps working in the same todo. A lane is not closed by filing a successor, and
+no count of dependents stands in for the work. If Neo wants part of the remaining work in
+another todo, it edits this todo's instruction and asks again. The doer then answers
+against the new instruction.
+
+This replaces the free-text read in point 4 of Why. In the incident the instruction said
+"continue as further PRs", so the doer, asked after its first PR merged, lists the next
+PRs and keeps going.
+
+**Limit.** A doer that answers `[]` while work remains is not caught. Two things stand
+against it. The question quotes the instruction, so the doer answers with it in view. And
+for plan steps, section 3's checker rejects step checks that end early.
+
+### 2. Every todo says whether it is a plan
 
 `plan` moves from `Add` to `TodoDraft` as a required boolean with no default, so both
 `neo.todo.add` and every `neo.ask.propose` draft must state it. The tool text says:
 
 - A todo that writes a design or a work plan is a plan.
-- An ask that carries out a plan written elsewhere starts with a plan todo. Its evidence
-  is that plan, and the lanes are its steps (`after: [plan]`). The plan still needs its
-  steps, check and sign-off, so the steps are checked against the plan before work starts.
+- An ask that carries out a plan written elsewhere starts with a plan todo. Its evidence is
+  that plan, and the lanes are its steps (`after: [plan]`).
 
-The stored column and every todo-kinds rule are unchanged. Only the input becomes
-required. A wrong `false` is caught by section 2.
+A step cannot start until its plan is done (`neoTodoReady`), and a plan is done only after
+its check and sign-off. So with a plan todo, the lanes are checked against the plan before
+any work starts.
 
-### 2. The doer reports remaining work, and done waits for it
+**Admission for outside plans.** `neo.ask.propose` gains an optional `sourcePlan`: a link
+or artifact for a plan written elsewhere. With it, the ask is refused with
+`plan_todo_missing` unless exactly one draft is a plan, and every other draft must list
+that plan in `after`.
 
-`message.send` gains `remaining: string[]`, valid with `kind: 'done'`. It lists work the
-doer knows is left, and an empty list means nothing is left. The worker's opening brief
-asks for it on every done report.
+The proposal card the human approves shows `sourcePlan` and each draft's `plan` value. A
+missing `sourcePlan` or a wrong `false` is therefore visible on the card before any work
+starts.
 
-A new pipeline, `neo.todo.remainingReport`, records it:
-
-1. Read the sender's `do` role from `neo_todo_roles`, the same lookup as the plan check's
-   `doer`.
-2. Run the pure `planNeoRemainingRecord(todo, sender, report, now)`, which drops a report
-   from a session that is not the todo's doer.
-3. Write `neo_todos.remaining_json = { at, session, items }`.
-
-One pure function decides:
-`neoRemainingRefusal({ todo, remaining, liveDependents })`. It returns the first unmet
-item or null:
-
-| Fact | Refusal |
-|---|---|
-| the todo has a doer session, and no `remaining` recorded at or after `started_at` | `remaining_unreported: ask the doer what is left` |
-| `items.length` is greater than the number of live todos that depend on it | `remaining_unfiled: file each remaining item with after: [this todo]` |
-
-`neoPlanRefusal`'s facts gain `remaining`, and it calls `neoRemainingRefusal` before the
-plan items for every todo, plan or not. So every call site in the todo-kinds table applies
-it without new wiring:
-
-- the runner's automatic done;
-- `neo.todo.done` and edit;
-- `neo.ask.settle`;
-- the settle sweep;
-- the follow-up wake.
-
-On a refusal the runner does what it does today for a plan: it leaves the todo open with
-the reason and wakes Neo. A todo with no doer session is exempt: a Neo-done todo, or one
-closed by `human_confirmed` or an evidence check.
-
-Counting is coarse on purpose. It catches "left work, filed nothing", which is this
-incident. For a plan, the check in section 3 judges content.
+Neo can still leave `sourcePlan` out, and no data reveals a plan named only in prose. That
+case is limited, not closed: section 1 still keeps each lane open until its doer is done,
+so a wrong `false` loses the plan check, not the remaining work.
 
 ### 3. A plan step's done condition covers the whole step
 
@@ -124,10 +153,10 @@ A plan is what Neo declared and the checker confirmed.
 
 | Pipeline (effects at its edges) | Pure decision inside |
 |---|---|
-| `neo.todo.remainingReport` (new): read doer role, write `remaining_json` | `planNeoRemainingRecord` |
-| `neo.todo.recompute-committed` and `recompute` (existing): read family, commit state | `neoPlanRefusal`, now calling `neoRemainingRefusal` |
-| `neo.todo.add` and `neo.ask.propose` (existing): schema only | none new |
-| plan-check start (`preparePlanCheck`, existing): read pack `planFacts` | `neoPlanCheckBrief` |
+| `neo.workerQuestionReport` (existing): reads the doer role, writes `remaining_json` | `planNeoRemainingRecord` |
+| `neo.todo.recompute-committed` and `recompute` (existing): read the todo, commit state, send the ask or continue message | `neoDoneByDoer`, then `neoPlanRefusal` |
+| `neo.ask.propose` and `neo.todo.add` (existing): validate drafts | the required `plan`; `plan_todo_missing` |
+| plan-check start (`preparePlanCheck`, existing): reads the pack's `planFacts` | `neoPlanCheckBrief` |
 
 No decision reads the clock or the database. `now`, the roles, the family and the cards
 come in as inputs.
@@ -136,22 +165,29 @@ come in as inputs.
 
 The migration adds `remaining_json TEXT`. It fills only that column with
 `{"legacy":true}` on existing rows, in one `UPDATE`, as todo-kinds did for
-`plan_check_json`. A legacy todo skips `neoRemainingRefusal`. A required `plan` changes
+`plan_check_json`. A legacy todo closes on its check as today. A required `plan` changes
 inputs only, so stored rows are not touched.
 
 ## Change plan
 
 Five PRs from `dev`, failing tests first, each building and passing alone.
 
-1. **Build.** The column and migration, `remaining` on `message.send`, the
-   `neo.todo.remainingReport` pipeline and `neoRemainingRefusal`. Nothing reads the
-   column yet.
-2. **Wire.**
-   - `neoPlanRefusal` calls `neoRemainingRefusal`.
-   - The opening brief asks for `remaining`.
-   - The `message.send` tool text describes it.
-3. **Required plan.** `plan` moves to `TodoDraft` as a required boolean, with the tool text
-   from section 1.
+1. **Record.**
+   - The column and its migration.
+   - `remaining` on `message.send`.
+   - The recording step in `neo.workerQuestionReport` and `planNeoRemainingRecord`.
+   - An end-to-end test: a worker's `message.send` with `remaining` lands in
+     `remaining_json`, and a non-doer's report does not.
+
+   Nothing reads the column yet.
+2. **Decide.** `neoDoneByDoer` in `recompute`, with its ask and continue messages and the
+   `message.send` tool text. Every new todo with a doer is asked when its check passes, so
+   none is stranded: no report needs to exist before the question is sent.
+3. **Required plan.**
+   - `plan` moves to `TodoDraft` as a required boolean.
+   - `sourcePlan` on `neo.ask.propose`, with the `plan_todo_missing` admission.
+   - The proposal card shows both.
+   - The tool text from section 2.
 4. **Checker.** The step-coverage rule in `neoPlanCheckBrief`, `planFacts` in the pack
    contract, and the coding pack's epic and check facts.
 5. **Delete.** The coding `todos.plan` hook, `neoPackPlan`, `neoPackPlanIds` and the
@@ -163,16 +199,20 @@ One integration case per row. The first case replays the incident and must fail 
 
 | Case | Expected |
 |---|---|
-| an ask whose lane todo checks its first PR; the doer reports `remaining: ["next PR"]`; the PR merges | todo stays open with `remaining_unfiled`; Neo is woken |
-| the same, after Neo files a todo `after` the lane | the lane closes done |
-| check passes, the doer never sent `remaining` since it started | `remaining_unreported`; Neo is woken |
-| the doer reports `remaining: []` | done as today |
+| a lane todo whose check is its first PR; the PR merges | the doer is asked; the todo stays open |
+| the doer answers `remaining: ["next PR"]` | the todo stays `doing`; the doer gets "continue with: next PR" |
+| the doer later answers `remaining: []` | done |
+| the todo has another, unrelated dependent | no effect: done still waits for the doer's `[]` |
+| a report sent before the check passed | does not count; the doer is asked again |
+| asked, and the doer never answers | `remaining_unreported`; Neo is woken |
 | a `remaining` report from a session that is not the doer | not recorded |
-| a report recorded before a restart of the todo | does not count |
-| a Neo-done or `human_confirmed` todo with no doer | not refused |
+| a Neo-done or `human_confirmed` todo with no doer | done on its check, as today |
+| a legacy todo | done on its check, as today |
+| Neo edits the instruction to hand part of the work elsewhere | the doer is asked again against the new text |
 | `neo.ask.propose` or `neo.todo.add` without `plan` | refused by the schema |
-| an ask that carries out an outside plan, filed with a plan todo and lane steps | the lanes wait for the plan's check and sign-off |
-| a plan whose step checks the first of several PRs | checker fails it; no check recorded |
+| `neo.ask.propose` with `sourcePlan` and no plan draft, or a draft not `after` it | refused with `plan_todo_missing` |
+| a proposal card for an ask with `sourcePlan` | shows the source and each draft's `plan` |
+| an ask carrying out an outside plan, with a plan todo and lane steps | the lanes wait for the plan's check and sign-off |
+| a plan whose step checks the first of several PRs | the checker fails it; no check is recorded |
 | a coding plan linked to an epic | the checker's brief lists the epic's child issues |
-| a PR that changes `docs/design/**` on a todo marked `plan: false` | not a plan; section 2 still applies |
-| a legacy todo | old rules only |
+| a PR that changes `docs/design/**` on a todo marked `plan: false` | not a plan; section 1 still applies |
