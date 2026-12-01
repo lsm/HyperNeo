@@ -49,15 +49,29 @@ those paths changed in #12089.
    message quoting the card, so Neo can answer the human, replace the card with
    `neo.question.ask {replaces}`, or retire it when the words settle the step.
    Cards that cover no live todo, and `reply` cards, keep taking free text.
-   The decision is one pure function over the card, the words and the ask's
-   todos, `planNeoChatCardAnswer(question, words, todos)`, returning a pick, no
-   answer, or `invalid`. It runs in the existing intake pipeline step that
-   already reads the reply and the store; the answer write stays the effect
-   after it.
+   A pick is a reply by number (`neoChoiceByNumber`) or a reply that is exactly
+   one option's text after trimming; `neoChoiceByNumber` returns `null` for
+   plain text such as `Resume`, so the exact-text match is checked before the
+   no-answer rule. The decision is one pure function over the card, the words
+   and the ask's todos, `planNeoChatCardAnswer(question, words, todos)`,
+   returning a pick, no answer, or `invalid`. It runs in the existing intake
+   pipeline step that already reads the reply and the store; the answer write
+   stays the effect after it.
 2. **Point Neo at the card that carries a choice.** The `hold_is_human`
    refusal, `neo.todo.hold.md` and the `idle_worker` wake text say: to ask the
    human a choice about a step, use `neo.question.ask` with its `todoId` and
    options; `decision: true` only asks to start, resume or remove it.
+3. **Replace a wrong card that is already open.** A Resume/Remove card opened
+   for a choice stays open under rule 1, and coverage keeps the wake away, so
+   only Neo can repair it. Neo gets the turn: the human's non-pick reply reaches
+   it as chat quoting that card. Neo calls `neo.question.ask` with the `todoId`,
+   the real options and `replaces` set to the Resume/Remove card. This works
+   today: `requireNeoQuestionReplaceable` refuses only proposals and plan
+   sign-offs, and `replaceQuestion` retires the old card and opens the new one
+   in one transaction, so the todo stays covered throughout. `neo.todo.hold.md`
+   and `neo.question.ask.md` say so in one sentence each. After the human picks,
+   the answer goes to Neo, which continues the worker with it; if Neo does not,
+   the idle worker wakes Neo as today.
 
 Why this closes the loop: once a choice card covers the todo, it leaves `open`
 only by a pick, a replacement or a deliberate retire by Neo. While it is open
@@ -73,6 +87,12 @@ stay as they are.
 - Replay: a choice card covers a running todo; a chat reply with no pick leaves
   it open and the todo covered; `nextStepOwner` returns `human`, not
   `idle_worker`; a later reply by number answers it.
-- The same reply on a Resume/Remove card covering a running todo leaves it open.
+- A chat reply that is exactly one option's text, such as `Resume`, answers the
+  card with that option, as a reply by number does.
+- Replay from the reported state: a Resume/Remove card covers a running todo
+  whose worker waits on a choice; a chat follow-up question leaves it open and
+  `nextStepOwner` returns `human`; `neo.question.ask` with `todoId`, options
+  and `replaces` retires it and opens the choice card with the todo still
+  covered; a reply by the option's text answers the new card.
 - A `reply` card, and a choice card covering no live todo, still take free text.
 - `neo.todo.hold` refused with `hold_is_human` names `neo.question.ask`.
