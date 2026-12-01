@@ -173,12 +173,51 @@ type OpenHelper = Gate<{ record: RcToggle['record']; liveSessions: readonly Clau
 const openingHelpers = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, Promise<OpenHelper>>>();
 const createdHelpers = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, RcToggle['record']>>();
 const failedOpens = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
+const retiredAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
+
+async function retireOutdatedHelpers(
+  helper: { record: RcToggle['record']; liveSessions: readonly ClaudeLiveSession[] },
+  deps: ClaudeDesktopAdapterDeps
+): Promise<void> {
+  const records = await loadClaudeDesktopRecords(deps, new Map());
+  const asked = retiredAt.get(deps) ?? new Map<string, number>();
+  retiredAt.set(deps, asked);
+  for (const title of HELPER_TITLES) {
+    const current = new Set(
+      (await withoutOutdatedHelpers(records, deps, title)).map((record) => record.sessionId)
+    );
+    for (const record of records) {
+      if (record.title !== title || record.isArchived || current.has(record.sessionId)) continue;
+      if (deps.now() - (asked.get(record.sessionId) ?? -Infinity) < HELPER_ARCHIVE_RESEND_MS)
+        continue;
+      asked.set(record.sessionId, deps.now());
+      const sent = await sendHelperArchiveRequest(
+        helper,
+        { sessionId: record.sessionId, title },
+        deps
+      );
+      if (!sent.ok) log.warn(`Outdated ${title} ${record.sessionId} not archived: ${sent.detail}`);
+    }
+  }
+}
 
 export async function openRcToggle(
   records: readonly ClaudeDesktopRecord[],
   liveSessions: readonly ClaudeLiveSession[],
   deps: ClaudeDesktopAdapterDeps,
   title = RC_TOGGLE_TITLE
+): Promise<OpenHelper> {
+  const opened = await openCurrentHelper(records, liveSessions, deps, title);
+  if (title === RC_TOGGLE_TITLE && 'value' in opened)
+    await retireOutdatedHelpers(opened.value, deps);
+  return opened;
+}
+
+async function openCurrentHelper(
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[],
+  deps: ClaudeDesktopAdapterDeps,
+  title: string
 ): Promise<OpenHelper> {
   records = await withoutOutdatedHelpers(records, deps, title);
   if (findRcToggle(records, liveSessions, title)?.live)
