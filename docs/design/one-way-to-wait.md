@@ -6,6 +6,10 @@ paused in several parallel ways, each judged separately. This note makes
 `neo.todo.wait` the only way a started or queued step waits, and lists the
 order in which the other ways fold into it.
 
+Changes `neo-todo-minimal.md` (the rule that a todo waits on the human exactly
+when an open card covers it) and `neo-asks-the-human.md` (the same rule under
+"What stays"). Fold 3 updates both notes when it deletes coverage.
+
 ## Root cause
 
 `nextStepOwner` (`attention/owner.ts`) reads these pause paths one by one:
@@ -49,9 +53,9 @@ be a third patch on one of several paths.
    to hold a running step set the wait on it: `neo.question.ask` with a
    `todoId` (choice and reply kinds, opened or replacing), and the pause card
    from `neo.todo.hold {decision: true}`. A pure function plans the todo patch,
-   `blockedBy: 'waiting'` with `until: core.card_answered`, from the draft and
-   the todo; the card and the patch are written in one transaction at the end
-   of each existing pipeline. The other daemon causes are no longer opened,
+   `blockedBy: 'waiting'` with `until: core.card_answered` and no `reviewAt`,
+   from the draft and the todo; the card and the patch are written in one
+   transaction at the end of each existing pipeline. The other daemon causes are no longer opened,
    only pruned (`planNeoDaemonCardPrune`). Worker questions and relays are left
    out: their todo stays `blockedBy: 'needs-human'`, which answer delivery to
    the worker reads, and their answer, picked or not, already goes to the
@@ -91,13 +95,19 @@ Each fold is its own small PR, in this order, and deletes what it replaces.
    wait; `neoTodoHeldBy` and `neoAskQuestionHolds` go.
 3. Delete coverage: `neoTodoCovered`, the `human` owner it feeds,
    `blockedBy: 'question'` with the `wait-on-human` pipeline, the coverage
-   checks in the `already_waiting` gates, and the unused daemon causes.
+   checks in the `already_waiting` gates, and the unused daemon causes. It
+   rewrites the coverage rule in `neo-todo-minimal.md` and
+   `neo-asks-the-human.md` to say a todo waits on the human when it waits on
+   `core.card_answered`.
 4. `blockedBy: 'needs-human'`. Worker-question and relay cards set the same
    wait, answer delivery to the worker reads the wait instead of the blocker,
    and the blocker goes after checking every reader of it.
 5. The human's plain hold (`blockedBy: 'held'` with `hold.heldAt`). It
    becomes a wait with `until: core.human_release {}`, whose `read` is always
-   pending, so `nextStepOwner` gives it to nobody as today. Only the human's
+   pending, and is written with no `reviewAt` (the wait patch in
+   `planNeoTodoEdit` adds a seven-day `reviewAt` to any `until`, which would
+   wake Neo with `wait_review`), so `nextStepOwner` gives it to nobody as
+   today. Only the human's
    release (`neo.todo.hold` with reason null) clears that wait; an agent's
    wait edit refuses it, as `hold_is_human` does now. The `held` blocker and
    the `hold` field go.
