@@ -14,7 +14,7 @@ bash .claude/skills/verify/proof-run.sh /absolute/new-evidence \
 
 The script seeds a synthetic Copilot Desktop database with one interrupted and
 one archived session, uses the framed-protocol SDK fixture as the CLI, starts
-the real daemon and runs `work.start` for a CLI worker.
+the real daemon and runs `work.start` for a CLI worker with a model and effort.
 
 Pass: the owned row reaches `done` before any `work.status` call, with its
 title; the Desktop rows read `stopped` and archived `done`; every row has its
