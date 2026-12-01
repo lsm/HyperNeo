@@ -164,6 +164,7 @@ export interface ClaudeDesktopAdapterDeps {
   permissionMode?: () => string;
   archiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
+  trustedWorker?: (sessionId: string) => Promise<boolean>;
 }
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
@@ -1867,7 +1868,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
           )
         : await loadClaudeDesktopRecords(reused, cache);
       const live = new Map(
-        (await loadLiveClaudeSessions(reused, records)).map((row) => [row.sessionId, row.status])
+        (await loadLiveClaudeSessions(deps, records)).map((row) => [row.sessionId, row.status])
       );
       return records.map((record) => ({
         id: record.sessionId,

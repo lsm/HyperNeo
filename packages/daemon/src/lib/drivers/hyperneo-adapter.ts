@@ -38,6 +38,7 @@ import type {
   WorkDetail,
   WorkInput,
   WorkRef,
+  WorkSessionFact,
   WorkStarted,
   WorkStatus,
   WorkSummary,
@@ -289,15 +290,24 @@ export function withSessionLoad(work: WorkSummary): WorkSummary {
   return busy ? { ...work, busy: true as const } : work;
 }
 
-function toWork(row: HyperneoSessionRow, machine: string): WorkSummary {
+export function hyperneoSessionFact(row: HyperneoSessionRow): WorkSessionFact {
   const status = hyperneoWorkStatus(row.status, row.processing);
   return {
-    ref: { adapter: 'hyperneo', id: row.id },
-    title: row.title,
-    place: { machine, ...(row.folder ? { folder: row.folder } : {}), name: placeName(row.folder) },
+    id: row.id,
+    name: row.title,
     status: row.queryFailureId && status !== 'stopped' ? 'failed' : status,
     ...(row.status === 'archived' || row.status === 'ended' ? { archived: true } : {}),
     lastActivityAt: timestamp(row.lastActiveAt),
+  };
+}
+
+function toWork(row: HyperneoSessionRow, machine: string): WorkSummary {
+  const { id, name, ...fact } = hyperneoSessionFact(row);
+  return {
+    ref: { adapter: 'hyperneo', id },
+    title: name,
+    place: { machine, ...(row.folder ? { folder: row.folder } : {}), name: placeName(row.folder) },
+    ...fact,
     link: `/session/${row.id}`,
   };
 }
@@ -949,6 +959,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
         deps,
         query.text && !query.spaceId ? await deps.searchChats(query.text) : []
       ),
+    sessions: async () => readHyperneoSessions(deps.db(), true).map(hyperneoSessionFact),
     rename: deps.sessions.rename
       ? (ref, title, context) => runHyperneoRename(ref, title, context, deps)
       : undefined,

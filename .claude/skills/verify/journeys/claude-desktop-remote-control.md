@@ -64,3 +64,13 @@ any helper request:
 ```
 
 Expect `session_unavailable` for both sessions and both operation names listed.
+
+## Idle workers lose Remote Control again
+
+Every five minutes the daemon runs `claude-remote-control-idle-off`: a worker
+HyperNeo started, idle in Desktop, with Remote Control on and no activity,
+Desktop focus or Open for 30 minutes gets a `neo-helper` request to turn it
+off, so Desktop can pause it. Sessions HyperNeo did not start and the helpers
+are never touched. The sweep does not run under `NODE_ENV=test`; the unit
+proof is the `idle for half an hour` and `just opened` cases in
+`tests/unit/1-core/drivers/claude-remote-control.test.ts`.
