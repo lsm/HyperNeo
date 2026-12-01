@@ -188,6 +188,8 @@ async function retireOutdatedHelpers(
     );
     for (const record of records) {
       if (record.title !== title || record.isArchived || current.has(record.sessionId)) continue;
+      const live = helper.liveSessions.find((session) => session.sessionId === record.cliSessionId);
+      if (live && live.status !== 'idle') continue;
       if (deps.now() - (asked.get(record.sessionId) ?? -Infinity) < HELPER_ARCHIVE_RESEND_MS)
         continue;
       asked.set(record.sessionId, deps.now());

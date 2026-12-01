@@ -614,6 +614,25 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     ]);
   });
 
+  test('an outdated helper still running a turn is not asked to be archived', async () => {
+    const old = record('old', { title: 'desktop-wake', cwd: '/Users/test', lastActivityAt: 9 });
+    const current = record('cur', { title: 'neo-helper', cwd: '/Users/test', lastActivityAt: 1 });
+    write(old);
+    write(current);
+    const project = join(dir, 'projects/-Users-test');
+    mkdirSync(project, { recursive: true });
+    const first = (content: string) =>
+      `${JSON.stringify({ type: 'user', message: { content } })}\n`;
+    writeFileSync(join(project, 'cli-old.jsonl'), first('You are desktop-wake, an older brief.'));
+    writeFileSync(join(project, 'cli-cur.jsonl'), first(CLAUDE_DESKTOP_HELPER_BRIEF));
+    live = [
+      { sessionId: 'cli-cur', status: 'idle', name: 'neo-helper', pid: 1, owner: 'desktop' },
+      { sessionId: 'cli-old', status: 'busy', name: 'desktop-wake', pid: 2, owner: 'desktop' },
+    ];
+    await openRcToggle([old, current], live, deps());
+    expect(spawned.filter((call) => call.args.includes('HyperNeo relay'))).toEqual([]);
+  });
+
   test('a desktop-wake prepared with the current brief is reused', async () => {
     const current = record('cur', { title: 'desktop-wake', cwd: '/Users/test' });
     write(current);
