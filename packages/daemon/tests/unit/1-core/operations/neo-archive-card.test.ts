@@ -26,6 +26,13 @@ const titles: Record<string, string> = {
   'ui-session': 'Old UI chat',
 };
 const text = 'Archive these finished sessions?\n- Nightly round\n- Old UI chat';
+const titleOf = (id: string) =>
+  titles[id] ??
+  (id.startsWith('untitled-')
+    ? 'Untitled'
+    : id.startsWith('round-')
+      ? `Goal round ${id.slice(6)} of the nightly check`
+      : null);
 
 let db: Awaited<ReturnType<typeof createTestDb>>;
 let store: NeoAskTodoRepository;
@@ -61,8 +68,8 @@ const registry = () =>
           ? null
           : {
               ...ref,
-              name: titles[ref.id] ?? null,
-              label: `Test · ${titles[ref.id] ?? ref.id}`,
+              name: titleOf(ref.id),
+              label: `Test · ${titleOf(ref.id) ?? ref.id}`,
               provider: 'Test',
               link: null,
             }
@@ -129,6 +136,29 @@ describe('Neo archive cards', () => {
   ])('refuses to ask when %s', async (_case, input) => {
     expect(await ask(input)).toMatchObject({ ok: false });
     expect(store.listQuestions('cleanup')).toHaveLength(0);
+  });
+
+  test('needs one shown title for each listed session that shares it', async () => {
+    const copies = [1, 2].map((n) => ({ adapter: 'test', id: `untitled-${n}` }));
+    expect(
+      await ask({ text: 'Archive these?\n- Untitled', archive: { refs: copies } })
+    ).toMatchObject({ ok: false, reason: expect.stringContaining('archive_body') });
+    expect(
+      await ask({ text: 'Archive these?\n- Untitled\n- Untitled', archive: { refs: copies } })
+    ).toMatchObject({ ok: true });
+  });
+
+  test('accepts fifty titles listed in the card document', async () => {
+    const refs = Array.from({ length: 50 }, (_, n) => ({ adapter: 'test', id: `round-${n}` }));
+    expect(
+      await ask({
+        text: 'Archive the 50 finished goal rounds listed below?',
+        document: refs
+          .map((ref) => `- Goal round ${ref.id.slice(6)} of the nightly check`)
+          .join('\n'),
+        archive: { refs },
+      })
+    ).toMatchObject({ ok: true });
   });
 
   test('names a listed session it cannot read instead of asking for its title', async () => {
