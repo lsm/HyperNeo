@@ -335,4 +335,28 @@ describe('Copilot owned archive', () => {
     expect(after.map((row) => row.status)).toContain('stopped');
     expect(after.every((row) => row.name === 'Renamed')).toBe(true);
   });
+
+  test('rewrites a finished work row whose terminal save failed when the adapter starts again', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    f.saving.fail = true;
+    expect(await f.adapter.stop!(work.ref, context)).toMatchObject({ ok: true });
+    f.saving.fail = false;
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('running');
+    const crashed = f.crash();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('stopped');
+    await crashed.close();
+  });
+
+  test('advances the work row activity when input is queued during a running turn', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    const before = f.rows.filter((row) => row.id === work.ref.id).at(-1)!;
+    await new Promise((done) => setTimeout(done, 5));
+    expect(await f.adapter.queue!(work.ref, 'queued', context)).toMatchObject({ ok: true });
+    const after = f.rows.filter((row) => row.id === work.ref.id).at(-1)!;
+    expect(after.status).toBe('running');
+    expect(after.lastActivityAt).toBeGreaterThan(before.lastActivityAt);
+  });
 });

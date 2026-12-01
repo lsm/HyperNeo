@@ -69,8 +69,8 @@ export function createCopilotAdapter(
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
     fs.renameSync(`${file}.tmp`, file);
   };
-  const published = new Map<string, string>();
-  const publish = (record: Record, status = record.snapshot.status, at = Date.now()) => {
+  const published = new Map<string, { row: string; at: number }>();
+  const publish = (record: Record, status = record.snapshot.status, at?: number) => {
     const row = {
       id: record.work.ref.id,
       name: record.work.title,
@@ -78,12 +78,17 @@ export function createCopilotAdapter(
       ...(record.archived ? { archived: true } : {}),
     };
     const key = JSON.stringify(row);
-    if (!deps.saveSessions || published.get(row.id) === key) return Promise.resolve();
-    published.set(row.id, key);
-    return deps.saveSessions([{ ...row, lastActivityAt: at }]).then(
+    const previous = published.get(row.id);
+    const lastActivityAt =
+      at ?? Math.max(record.work.lastActivityAt, previous?.row === key ? previous.at : Date.now());
+    if (!deps.saveSessions || (previous?.row === key && previous.at === lastActivityAt))
+      return Promise.resolve();
+    const entry = { row: key, at: lastActivityAt };
+    published.set(row.id, entry);
+    return deps.saveSessions([{ ...row, lastActivityAt }]).then(
       () => {},
       (error) => {
-        if (published.get(row.id) === key) published.delete(row.id);
+        if (published.get(row.id) === entry) published.delete(row.id);
         logger.warn(`Copilot work row not saved for ${row.id}`, error);
       }
     );
@@ -120,8 +125,8 @@ export function createCopilotAdapter(
     live.set(record.work.ref.id, worker);
     return worker;
   };
-  const orphan = (record: Record) =>
-    publish(record, 'unreachable', Math.floor(fs.statSync(path(record.work.ref.id)).mtimeMs));
+  const orphan = (record: Record, status: Record['snapshot']['status'] = 'unreachable') =>
+    publish(record, status, Math.floor(fs.statSync(path(record.work.ref.id)).mtimeMs));
   const lookup = (ref: W.WorkRef): Gate<Record> => {
     if (!/^[0-9a-f-]{36}$/.test(ref.id))
       return { reason: reject('not_found', 'Not an owned Copilot session.') };
@@ -693,12 +698,10 @@ export function createCopilotAdapter(
       const found = file.endsWith('.json')
         ? lookup({ adapter: discovery.id, id: file.slice(0, -5) })
         : undefined;
-      if (
-        found &&
-        'value' in found &&
-        ['queued', 'running', 'needs_you'].includes(found.value.snapshot.status)
-      )
+      if (!found || !('value' in found)) continue;
+      if (['queued', 'running', 'needs_you'].includes(found.value.snapshot.status))
         void orphan(found.value);
+      else if (found.value.work.receipt) void orphan(found.value, found.value.snapshot.status);
     }
   return {
     ...discovery,
