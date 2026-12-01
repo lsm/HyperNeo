@@ -85,6 +85,7 @@ const expected = {
   default: ['on-request', 'user', 'readOnly'],
 } as const;
 let failed = 0;
+const startedIds: Partial<Record<string, string>> = {};
 for (const permissionMode of NEO_WORKER_PERMISSION_MODES) {
   const before = threadStarts.length;
   const started = await adapter.start!(
@@ -120,6 +121,7 @@ for (const permissionMode of NEO_WORKER_PERMISSION_MODES) {
   if (!pass) failed++;
   console.log(`${pass ? 'PASS' : 'FAIL'} ${permissionMode} ${JSON.stringify(seen)}`);
   if (!started.ok) continue;
+  startedIds[permissionMode] = started.value.ref.id;
   const detail = readCodexThread(deps.statePath, started.value.ref.id);
   const from = sendCalls.length;
   const queued = detail ? await queueCodexMessage(detail, 'continue', deps) : null;
@@ -195,6 +197,24 @@ for (const permissionMode of ['auto', 'acceptEdits', 'default'] as const) {
     seen.profile === 'hyperneo-worker';
   if (!pass) failed++;
   console.log(`${pass ? 'PASS' : 'FAIL'} ${permissionMode} with worker sandbox ${JSON.stringify(seen)}`);
+}
+for (const permissionMode of ['auto', 'acceptEdits', 'default'] as const) {
+  const detail = readCodexThread(deps.statePath, startedIds[permissionMode] ?? '');
+  const queued = detail ? await queueCodexMessage(detail, 'again', deps) : null;
+  const recorded = detail
+    ? (recordedCodexAccess(readFileSync(detail.thread.rolloutPath, 'utf8').split('\n'))?.turn
+        .sandboxPolicy as { type?: string; writableRoots?: string[] } | undefined)
+    : undefined;
+  const policy = expected[permissionMode][2];
+  const pass =
+    !!queued?.ok &&
+    recorded?.type === policy &&
+    (policy !== 'workspaceWrite' ||
+      workerWritableRoots(workspace).every((root) => recorded.writableRoots?.includes(root)));
+  if (!pass) failed++;
+  console.log(
+    `${pass ? 'PASS' : 'FAIL'} ${permissionMode} follow-up with worker sandbox on, thread unprepared ${JSON.stringify({ queued: queued?.ok ?? queued, recordedSandbox: recorded?.type, writableRoots: recorded?.writableRoots?.length ?? 0 })}`
+  );
 }
 writeFileSync(join(run, 'evidence/codex-permission-mode.json'), JSON.stringify({ threadStarts, turns, sendCalls }, null, 2));
 console.log(`failed=${failed}`);

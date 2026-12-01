@@ -107,53 +107,56 @@ describe('existing Codex queued turn sandbox preference', () => {
     }
   );
 
-  test('off re-sends the approval and sandbox the thread last applied', async () => {
-    configureWorkerSandbox(() => 'off');
-    const f = fixture(false, false);
-    const settings = (approvalsReviewer: string, write: string[]) =>
-      JSON.stringify({
-        type: 'event_msg',
-        payload: {
-          type: 'thread_settings_applied',
-          thread_settings: {
-            approval_policy: 'on-request',
-            approvals_reviewer: approvalsReviewer,
-            permission_profile: {
-              type: 'managed',
-              network: 'restricted',
-              file_system: {
-                entries: [
-                  { path: { type: 'special', value: { kind: 'root' } }, access: 'read' },
-                  ...write.map((path) => ({ path: { type: 'path', path }, access: 'write' })),
-                ],
+  test.each(['off', 'always'] as const)(
+    '%s re-sends the approval and sandbox an unprepared thread last applied',
+    async (preference) => {
+      configureWorkerSandbox(() => preference);
+      const f = fixture(false, false);
+      const settings = (approvalsReviewer: string, write: string[]) =>
+        JSON.stringify({
+          type: 'event_msg',
+          payload: {
+            type: 'thread_settings_applied',
+            thread_settings: {
+              approval_policy: 'on-request',
+              approvals_reviewer: approvalsReviewer,
+              permission_profile: {
+                type: 'managed',
+                network: 'restricted',
+                file_system: {
+                  entries: [
+                    { path: { type: 'special', value: { kind: 'root' } }, access: 'read' },
+                    ...write.map((path) => ({ path: { type: 'path', path }, access: 'write' })),
+                  ],
+                },
               },
             },
           },
+        });
+      writeFileSync(
+        f.detail.thread.rolloutPath,
+        `${settings('user', [root])}\n${settings('auto_review', [root, '/builds'])}\n`
+      );
+      const detail = { ...f.detail, thread: { ...f.detail.thread, approvalMode: 'on-request' } };
+      expect(await queueCodexMessage(detail, 'continue', f.deps)).toMatchObject({ ok: true });
+      expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
+        threadId: 'old-thread',
+        sandbox: 'workspace-write',
+      });
+      expect(f.calls.find((call) => call.method === 'thread/settings/update')?.params).toEqual({
+        threadId: 'old-thread',
+        approvalPolicy: 'on-request',
+        approvalsReviewer: 'auto_review',
+        sandboxPolicy: {
+          type: 'workspaceWrite',
+          writableRoots: [root, '/builds'],
+          networkAccess: false,
+          excludeTmpdirEnvVar: false,
+          excludeSlashTmp: false,
         },
       });
-    writeFileSync(
-      f.detail.thread.rolloutPath,
-      `${settings('user', [root])}\n${settings('auto_review', [root, '/builds'])}\n`
-    );
-    const detail = { ...f.detail, thread: { ...f.detail.thread, approvalMode: 'on-request' } };
-    expect(await queueCodexMessage(detail, 'continue', f.deps)).toMatchObject({ ok: true });
-    expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
-      threadId: 'old-thread',
-      sandbox: 'workspace-write',
-    });
-    expect(f.calls.find((call) => call.method === 'thread/settings/update')?.params).toEqual({
-      threadId: 'old-thread',
-      approvalPolicy: 'on-request',
-      approvalsReviewer: 'auto_review',
-      sandboxPolicy: {
-        type: 'workspaceWrite',
-        writableRoots: [root, '/builds'],
-        networkAccess: false,
-        excludeTmpdirEnvVar: false,
-        excludeSlashTmp: false,
-      },
-    });
-  });
+    }
+  );
 
   test('off does not enqueue when the policy refresh is rejected', async () => {
     configureWorkerSandbox(() => 'off');

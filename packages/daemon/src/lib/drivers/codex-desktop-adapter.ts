@@ -598,15 +598,16 @@ export function recordedCodexAccess(lines: readonly string[]): CodexFollowUpAcce
 
 async function readCodexFollowUpAccess(
   detail: CodexThreadDetail,
-  sandboxEnabled: boolean
+  sandboxEnabled: boolean,
+  prepared: boolean
 ): Promise<CodexFollowUpAccess | null> {
-  if (sandboxEnabled) return null;
+  if (prepared) return null;
   const { lines } = await readTailLines(detail.thread.rolloutPath, ROLLOUT_TAIL_BYTES).catch(
     () => ({ lines: [] as string[] })
   );
   return (
     recordedCodexAccess(lines) ??
-    (detail.thread.approvalMode === 'never' ? CODEX_FULL_ACCESS : null)
+    (!sandboxEnabled && detail.thread.approvalMode === 'never' ? CODEX_FULL_ACCESS : null)
   );
 }
 
@@ -893,11 +894,12 @@ async function resumeCodexQueueSandbox(
 ): Promise<Gate<CodexQueueSandbox>> {
   const enabled = workerSandboxOn(true);
   try {
+    const prepared = enabled ? await resumeWorkerSandbox(detail.thread.folder) : null;
     return {
       value: {
         enabled,
-        prepared: enabled ? await resumeWorkerSandbox(detail.thread.folder) : null,
-        access: await readCodexFollowUpAccess(detail, enabled),
+        prepared,
+        access: await readCodexFollowUpAccess(detail, enabled, !!prepared),
       },
     };
   } catch (error) {
@@ -1113,8 +1115,9 @@ async function tryDesktopCodexSend(
   deps: CodexDesktopAdapterDeps,
   mode: 'steer'
 ): Promise<CodexSendGate<'app-server'>> {
+  let prepared = null;
   try {
-    if (workerSandboxOn(true)) await resumeWorkerSandbox(detail.thread.folder);
+    if (workerSandboxOn(true)) prepared = await resumeWorkerSandbox(detail.thread.folder);
   } catch (error) {
     return {
       reason: reject(
@@ -1133,7 +1136,7 @@ async function tryDesktopCodexSend(
     deps.desktopRunning,
     undefined,
     undefined,
-    (await readCodexFollowUpAccess(detail, workerSandboxOn(true)))?.turn ?? {}
+    (await readCodexFollowUpAccess(detail, workerSandboxOn(true), !!prepared))?.turn ?? {}
   );
 }
 

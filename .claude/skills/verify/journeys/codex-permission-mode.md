@@ -24,7 +24,7 @@ with an empty, logged-out `CODEX_HOME`; it needs no login or provider key. Deskt
 IPC is reported absent, so the adapter opens each first turn on the app-server
 fallback, and Codex records the thread's approval mode from that turn.
 
-It prints two PASS lines per level, three worker-sandbox lines and `failed=0`:
+It prints two PASS lines per level, six worker-sandbox lines and `failed=0`:
 
 - Start: Codex reports the mapped approval, reviewer and sandbox, the start
   returns that `permissionMode` and pair, and the opening turn carries the same
@@ -37,6 +37,9 @@ It prints two PASS lines per level, three worker-sandbox lines and `failed=0`:
 - Worker sandbox on: `auto`, `acceptEdits` and `default` start in a prepared
   folder; Codex confirms the `hyperneo-worker` profile with the level's approval
   and reviewer.
+- Worker sandbox on, thread unprepared: a further follow-up to the earlier
+  `auto`, `acceptEdits` and `default` threads still re-sends their recorded
+  settings, so Codex keeps `workspace-write` with the worker folders or `read-only`.
 
 Desktop IPC itself and approval prompts in the Codex app are not covered.
 `$RUN/evidence/` keeps the `thread/start` requests and answers, the opening turns
