@@ -410,12 +410,12 @@ describe('withCodexDesktopIpc', () => {
     function driverFor(path: string) {
       const statePath = join(directory, 'overlap-state.sqlite');
       const db = new Database(statePath);
-      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
         CREATE TABLE projects (id TEXT, name TEXT);
         CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
       for (const id of ['one', 'two']) {
         db.prepare(
-          `INSERT INTO threads VALUES (?, 'Worker', '', '', '/synthetic', 'desktop', 0, 1, ?)`
+          `INSERT INTO threads (id, name, title, first_user_message, cwd, source, archived, updated_at_ms, rollout_path) VALUES (?, 'Worker', '', '', '/synthetic', 'desktop', 0, 1, ?)`
         ).run(id, join(directory, 'rollout.jsonl'));
       }
       writeFileSync(
@@ -614,11 +614,21 @@ describe('withCodexDesktopIpc', () => {
           .map(
             (m) => (m.params?.turnStart as { clientUserMessageId?: string }).clientUserMessageId
           );
-        expect(starts).toEqual(inputs);
+        const order = (ids: unknown[]) => (separate ? [...ids].sort() : ids);
+        expect(order(starts)).toEqual(order(inputs));
         expect(new Set(starts).size).toBe(2);
-        expect(results.map((r) => (r.kind === 'completed' ? r.value : null))).toMatchObject(
-          inputs.map((id) => ({ ok: true, value: { delivered: true, startedTurnId: id } }))
-        );
+        const delivered = results.map((r) => (r.kind === 'completed' ? r.value : null));
+        expect(delivered).toMatchObject([
+          { ok: true, value: { delivered: true } },
+          { ok: true, value: { delivered: true } },
+        ]);
+        expect(
+          order(
+            delivered.map(
+              (r) => (r as { value?: { startedTurnId?: string } } | null)?.value?.startedTurnId
+            )
+          )
+        ).toEqual(order(inputs));
       }
     );
 
@@ -783,11 +793,11 @@ describe('withCodexDesktopIpc', () => {
         }) + '\n'
       );
       const db = new Database(statePath);
-      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
       CREATE TABLE projects (id TEXT, name TEXT);
       CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
       db.prepare(
-        `INSERT INTO threads VALUES ('thread-1', 'Existing worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
+        `INSERT INTO threads (id, name, title, first_user_message, cwd, source, archived, updated_at_ms, rollout_path) VALUES ('thread-1', 'Existing worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
       ).run(rollout);
       db.close();
       const driver = createCodexDesktopAdapter({
@@ -1007,11 +1017,11 @@ describe('withCodexDesktopIpc', () => {
         });
         const statePath = join(directory, 'owner-state.sqlite');
         const db = new Database(statePath);
-        db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+        db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
         CREATE TABLE projects (id TEXT, name TEXT);
         CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
         db.prepare(
-          `INSERT INTO threads VALUES ('thread-1', 'Held worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
+          `INSERT INTO threads (id, name, title, first_user_message, cwd, source, archived, updated_at_ms, rollout_path) VALUES ('thread-1', 'Held worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
         ).run(join(directory, 'owner-rollout.jsonl'));
         db.close();
         const driver = createCodexDesktopAdapter({
@@ -1107,11 +1117,11 @@ describe('withCodexDesktopIpc', () => {
         });
         const statePath = join(directory, 'queue-state.sqlite');
         const db = new Database(statePath);
-        db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+        db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
         CREATE TABLE projects (id TEXT, name TEXT);
         CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
         db.prepare(
-          `INSERT INTO threads VALUES ('thread-1', 'Queued worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
+          `INSERT INTO threads (id, name, title, first_user_message, cwd, source, archived, updated_at_ms, rollout_path) VALUES ('thread-1', 'Queued worker', '', '', '/tmp/verify', 'desktop', 0, 1, ?)`
         ).run(join(directory, 'queue-rollout.jsonl'));
         db.close();
         const calls: string[] = [];
@@ -1381,10 +1391,10 @@ describe('withCodexDesktopIpc', () => {
       );
       const statePath = join(directory, 'state.sqlite');
       const db = new Database(statePath);
-      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+      db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
       CREATE TABLE projects (id TEXT, name TEXT);
       CREATE TABLE project_roots (project_id TEXT, path TEXT);
-      INSERT INTO threads VALUES ('thread-1', 'Verification', '', '', '/tmp/verify', 'desktop', 0, 1, '/missing.jsonl')`);
+      INSERT INTO threads (id, name, title, first_user_message, cwd, source, archived, updated_at_ms, rollout_path) VALUES ('thread-1', 'Verification', '', '', '/tmp/verify', 'desktop', 0, 1, '/missing.jsonl')`);
       db.close();
       const driver = createCodexDesktopAdapter({
         statePath,
@@ -1480,6 +1490,78 @@ describe('withCodexDesktopIpc', () => {
         expect(params.turnStart.context).toEqual({ inheritThreadSettings: true });
       }
     );
+
+    test('an idle turn re-sends the thread settings it is given', async () => {
+      configureWorkerSandbox(() => 'off');
+      const f = await fixture((message, _socket, send) =>
+        send({
+          type: 'response',
+          requestId: message.requestId,
+          ...(message.method === 'thread-owner-discovery'
+            ? { resultType: 'success', handledByClientId: 'desktop-owner' }
+            : message.method === 'thread-follower-start-turn'
+              ? { resultType: 'success', result: { result: { turn: { id: 'next-turn' } } } }
+              : { resultType: 'error', error: 'NoActiveTurn' }),
+        })
+      );
+      expect(
+        await steerCodexDesktopTurn(
+          f.path,
+          noDesktopOpen,
+          'accept-edits-thread',
+          'continue work',
+          'input-next',
+          'auto',
+          undefined,
+          undefined,
+          undefined,
+          async () => ({
+            approvalPolicy: 'on-request',
+            sandboxPolicy: { type: 'readOnly', networkAccess: false },
+          })
+        )
+      ).toMatchObject({ reason: { ok: true, value: { startedTurnId: 'next-turn' } } });
+      const params = f.seen.at(-1)?.params as {
+        turnStart: { request: Record<string, unknown>; context: unknown };
+      };
+      expect(params.turnStart.request).toMatchObject({
+        approvalPolicy: 'on-request',
+        sandboxPolicy: { type: 'readOnly', networkAccess: false },
+      });
+      expect(params.turnStart.context).toEqual({ inheritThreadSettings: true });
+    });
+
+    test('steering a running turn does not read the thread settings', async () => {
+      const f = await fixture((message, _socket, send) =>
+        send({
+          type: 'response',
+          requestId: message.requestId,
+          ...(message.method === 'thread-owner-discovery'
+            ? { resultType: 'success', handledByClientId: 'desktop-owner' }
+            : { resultType: 'success', result: { result: { turnId: 'desktop-turn' } } }),
+        })
+      );
+      let reads = 0;
+      expect(
+        await steerCodexDesktopTurn(
+          f.path,
+          noDesktopOpen,
+          'running-thread',
+          'continue work',
+          'input-steer',
+          'auto',
+          undefined,
+          undefined,
+          undefined,
+          async () => {
+            reads++;
+            return {};
+          }
+        )
+      ).toMatchObject({ reason: { ok: true, value: { steeredIntoTurnId: 'desktop-turn' } } });
+      expect(f.seen.some((message) => message.method === 'thread-follower-start-turn')).toBe(false);
+      expect(reads).toBe(0);
+    });
 
     test.each([false, true])(
       'starts idle Desktop input or reports its refusal: %s',

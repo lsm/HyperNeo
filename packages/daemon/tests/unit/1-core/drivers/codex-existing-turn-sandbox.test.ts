@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   queueCodexMessage,
+  recordedCodexAccess,
   type CodexDesktopAdapterDeps,
 } from '../../../../src/lib/drivers/codex-desktop-adapter';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
@@ -52,6 +53,7 @@ describe('existing Codex queued turn sandbox preference', () => {
         archived: 0,
         updatedAt: 1,
         rolloutPath: join(root, 'rollout.jsonl'),
+        approvalMode: 'never',
       },
       roots: [],
     };
@@ -84,6 +86,180 @@ describe('existing Codex queued turn sandbox preference', () => {
         });
         expect(f.cliCalls()).toBe(0);
       });
+
+  test.each(['on-request', null])(
+    'off keeps the sandbox of a thread not recorded as approvals off: %s',
+    async (approvalMode) => {
+      configureWorkerSandbox(() => 'off');
+      const f = fixture(false, false);
+      const detail = { ...f.detail, thread: { ...f.detail.thread, approvalMode } };
+      expect(await queueCodexMessage(detail, 'continue', f.deps)).toMatchObject({
+        ok: true,
+        value: { queuedSubmissionId: 'queued-next' },
+      });
+      expect(f.calls.map((call) => call.method)).toEqual([
+        'thread/loaded/list',
+        'thread/resume',
+        'thread/queue/add',
+      ]);
+      expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
+        threadId: 'old-thread',
+      });
+    }
+  );
+
+  test.each(['off', 'always'] as const)(
+    '%s re-sends the approval and sandbox an unprepared thread last applied',
+    async (preference) => {
+      configureWorkerSandbox(() => preference);
+      const f = fixture(false, false);
+      const settings = (approvalsReviewer: string, write: string[]) =>
+        JSON.stringify({
+          type: 'event_msg',
+          payload: {
+            type: 'thread_settings_applied',
+            thread_settings: {
+              approval_policy: 'on-request',
+              approvals_reviewer: approvalsReviewer,
+              permission_profile: {
+                type: 'managed',
+                network: 'restricted',
+                file_system: {
+                  entries: [
+                    { path: { type: 'special', value: { kind: 'root' } }, access: 'read' },
+                    ...write.map((path) => ({ path: { type: 'path', path }, access: 'write' })),
+                  ],
+                },
+              },
+            },
+          },
+        });
+      writeFileSync(
+        f.detail.thread.rolloutPath,
+        `${settings('user', [root])}\n${settings('auto_review', [root, '/builds'])}\n`
+      );
+      const detail = { ...f.detail, thread: { ...f.detail.thread, approvalMode: 'on-request' } };
+      expect(await queueCodexMessage(detail, 'continue', f.deps)).toMatchObject({ ok: true });
+      expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
+        threadId: 'old-thread',
+        sandbox: 'workspace-write',
+      });
+      expect(f.calls.find((call) => call.method === 'thread/settings/update')?.params).toEqual({
+        threadId: 'old-thread',
+        approvalPolicy: 'on-request',
+        approvalsReviewer: 'auto_review',
+        sandboxPolicy: {
+          type: 'workspaceWrite',
+          writableRoots: [root, '/builds'],
+          networkAccess: false,
+          excludeTmpdirEnvVar: false,
+          excludeSlashTmp: false,
+        },
+      });
+    }
+  );
+
+  test.each(['off', 'always'] as const)(
+    '%s refuses a server follow-up to a thread whose approvals go to the user',
+    async (preference) => {
+      configureWorkerSandbox(() => preference);
+      const f = fixture(false, false);
+      writeFileSync(
+        f.detail.thread.rolloutPath,
+        `${JSON.stringify({
+          type: 'event_msg',
+          payload: {
+            type: 'thread_settings_applied',
+            thread_settings: {
+              approval_policy: 'on-request',
+              approvals_reviewer: 'user',
+              permission_profile: { type: 'managed', file_system: { entries: [] } },
+            },
+          },
+        })}\n`
+      );
+      expect(await queueCodexMessage(f.detail, 'continue', f.deps)).toMatchObject({
+        ok: false,
+        reason: 'unsupported',
+      });
+      expect(f.calls).toEqual([]);
+      expect(f.cliCalls()).toBe(0);
+    }
+  );
+
+  test.each([false, true])(
+    'off keeps the read-only profile of a never-approval thread (record behind 4MB: %s)',
+    async (buried) => {
+      configureWorkerSandbox(() => 'off');
+      const f = fixture(false, false);
+      const record = JSON.stringify({
+        type: 'event_msg',
+        payload: {
+          type: 'thread_settings_applied',
+          thread_settings: {
+            approval_policy: 'never',
+            permission_profile: {
+              type: 'managed',
+              network: 'restricted',
+              file_system: { entries: [] },
+            },
+          },
+        },
+      });
+      const filler = buried
+        ? `${JSON.stringify({ type: 'response_item', payload: { text: 'x'.repeat(1024) } })}\n`.repeat(
+            5 * 1024
+          )
+        : '';
+      writeFileSync(f.detail.thread.rolloutPath, `${record}\n${filler}`);
+      const detail = { ...f.detail, thread: { ...f.detail.thread, approvalMode: 'never' } };
+      expect(await queueCodexMessage(detail, 'continue', f.deps)).toMatchObject({ ok: true });
+      expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
+        threadId: 'old-thread',
+        sandbox: 'read-only',
+      });
+      expect(f.calls.find((call) => call.method === 'thread/settings/update')?.params).toEqual({
+        threadId: 'old-thread',
+        approvalPolicy: 'never',
+        sandboxPolicy: { type: 'readOnly', networkAccess: false },
+      });
+    }
+  );
+
+  test('a profile that writes only through special roots stays workspace-write', () => {
+    const record = JSON.stringify({
+      type: 'event_msg',
+      payload: {
+        type: 'thread_settings_applied',
+        thread_settings: {
+          approval_policy: 'on-request',
+          permission_profile: {
+            type: 'managed',
+            network: 'enabled',
+            file_system: {
+              entries: [
+                { path: { type: 'special', value: { kind: 'root' } }, access: 'read' },
+                { path: { type: 'special', value: { kind: 'project_roots' } }, access: 'write' },
+              ],
+            },
+          },
+        },
+      },
+    });
+    expect(recordedCodexAccess([record])).toEqual({
+      sandbox: 'workspace-write',
+      turn: {
+        approvalPolicy: 'on-request',
+        sandboxPolicy: {
+          type: 'workspaceWrite',
+          writableRoots: [],
+          networkAccess: true,
+          excludeTmpdirEnvVar: false,
+          excludeSlashTmp: false,
+        },
+      },
+    });
+  });
 
   test('off does not enqueue when the policy refresh is rejected', async () => {
     configureWorkerSandbox(() => 'off');

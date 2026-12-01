@@ -978,6 +978,68 @@ describe('codex-desktop start', () => {
     expect(closed()).toBe(true);
   });
 
+  test.each([
+    ['acceptEdits', 'user', 'workspace-write', 'workspaceWrite'],
+    ['auto', 'auto_review', 'workspace-write', 'workspaceWrite'],
+    ['default', 'user', 'read-only', 'readOnly'],
+  ] as const)(
+    'starts a %s thread with Codex approval on-request and reports the applied pair',
+    async (permissionMode, reviewer, sandbox, policy) => {
+      const { instance, calls } = adapter({
+        call: async (method) =>
+          method === 'thread/start'
+            ? {
+                thread: { id: 'th1' },
+                approvalPolicy: 'on-request',
+                approvalsReviewer: reviewer,
+                sandbox: { type: policy },
+              }
+            : {},
+      });
+      expect(await instance.start!({ ...request, permissionMode }, user)).toMatchObject({
+        ok: true,
+        value: {
+          permissionMode,
+          watchHint: `Codex approval on-request (reviewer ${reviewer}), sandbox ${sandbox}.`,
+        },
+      });
+      expect(calls.find(([method]) => method === 'thread/start')![1]).toMatchObject({
+        approvalPolicy: 'on-request',
+        approvalsReviewer: reviewer,
+        sandbox,
+      });
+      expect(calls.find(([method]) => method === 'desktop/start-turn')![1]).toMatchObject({
+        approvalPolicy: 'on-request',
+        approvalsReviewer: reviewer,
+        sandboxPolicy: { type: policy, networkAccess: policy === 'workspaceWrite' },
+      });
+    }
+  );
+
+  test('refuses a permission mode Codex did not apply without opening a turn', async () => {
+    const { instance, calls } = adapter({
+      call: async (method) =>
+        method === 'thread/start'
+          ? {
+              thread: { id: 'th1' },
+              approvalPolicy: 'never',
+              approvalsReviewer: 'user',
+              sandbox: { type: 'dangerFullAccess' },
+            }
+          : {},
+    });
+    expect(
+      await instance.start!({ ...request, permissionMode: 'acceptEdits' }, user)
+    ).toMatchObject({
+      ok: false,
+      reason: 'unsupported',
+      detail: expect.stringContaining(
+        'Codex applied approval never and sandbox dangerFullAccess, not on-request and workspace-write'
+      ),
+    });
+    expect(calls.map(([method]) => method)).toEqual(['thread/start']);
+  });
+
   test.each(['ECONNREFUSED', 'ENOENT'])(
     'opens the first turn on the shared app-server when Desktop IPC is absent: %s',
     async (code) => {
@@ -1055,6 +1117,68 @@ describe('codex-desktop start', () => {
     });
     expect(shared).toContain('thread/start');
     expect(calls.map(([method]) => method)).not.toContain('thread/start');
+  });
+
+  test.each(['acceptEdits', 'default'] as const)(
+    'refuses %s without Codex Desktop, which would answer its approvals',
+    async (permissionMode) => {
+      const shared: string[] = [];
+      const { instance, calls } = adapter({ call: async () => ({}) }, ['/focus/dolmen'], {
+        desktopSocketPath: join(namingDir, 'missing-ipc.sock'),
+        shared: {
+          call: async (method) => {
+            shared.push(method);
+            return {};
+          },
+          close: async () => {},
+        },
+      });
+      expect(await instance.start!({ ...request, permissionMode }, user)).toMatchObject({
+        ok: false,
+        reason: 'unsupported',
+        notSent: true,
+        detail: expect.stringContaining('Codex Desktop is not running'),
+      });
+      expect([...shared, ...calls.map(([method]) => method)]).toEqual([]);
+    }
+  );
+
+  test('does not open an acceptEdits turn on the app-server when Desktop IPC disappears', async () => {
+    const shared: string[] = [];
+    const { instance } = adapter(
+      {
+        call: async (method) => {
+          if (method === 'desktop/start-turn')
+            throw Object.assign(new Error('connect ENOENT ipc.sock'), { code: 'ENOENT' });
+          return method === 'thread/start'
+            ? {
+                thread: { id: 'th1' },
+                approvalPolicy: 'on-request',
+                approvalsReviewer: 'user',
+                sandbox: { type: 'workspaceWrite' },
+              }
+            : {};
+        },
+      },
+      ['/focus/dolmen'],
+      {
+        shared: {
+          call: async (method) => {
+            shared.push(method);
+            return {};
+          },
+          close: async () => {},
+        },
+      }
+    );
+    expect(
+      await instance.start!({ ...request, permissionMode: 'acceptEdits' }, user)
+    ).toMatchObject({
+      ok: false,
+      reason: 'not_delivered',
+      detail: expect.stringContaining('Codex Desktop is not running'),
+    });
+    expect(shared).toEqual([]);
   });
 
   test('an app-server opening turn without an id is not confirmed', async () => {
