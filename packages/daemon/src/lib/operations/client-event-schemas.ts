@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WorkActivityEventSchema } from '../drivers/work-activity.ts';
 import { SessionEventSchema, SettingsEventSchema } from './client-state-event-schemas.ts';
 
 const SpeechIdentity = { id: z.string(), sessionId: z.string() };
@@ -39,6 +40,7 @@ export const CLIENT_EVENT_SCHEMAS = {
   'state.session': SessionEventSchema,
   'state.settings': SettingsEventSchema,
   'voice.stream.text': z.object({ streamId: z.string(), text: z.string(), isFinal: z.boolean() }),
+  'work.activity': WorkActivityEventSchema,
 } as const;
 export type ClientEventData<Method extends keyof typeof CLIENT_EVENT_SCHEMAS> = z.infer<
   (typeof CLIENT_EVENT_SCHEMAS)[Method]
