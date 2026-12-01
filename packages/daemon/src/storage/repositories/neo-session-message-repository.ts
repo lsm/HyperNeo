@@ -1,4 +1,5 @@
 import type { NeoSessionMessage } from '@hyperneo/shared/types/neo-session-message';
+import type { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -10,7 +11,9 @@ const SELECT = `SELECT message_id AS messageId, conversation_id AS conversationI
 export const WORKER_BATCH_SENDER = 'system:worker-batch';
 export const VISIBLE_IN_NEO = `from_session = '${WORKER_BATCH_SENDER}'`;
 
-export type NeoSessionMessageDraft = Omit<NeoSessionMessage, 'sequence'>;
+export type NeoSessionMessageDraft = Omit<NeoSessionMessage, 'sequence'> & {
+  reportKind?: (typeof WORKER_REPORT_KINDS)[number];
+};
 
 export const recordNeoSessionMessage = defineDbOp({
   name: 'neo.sessionMessage.record',
@@ -18,7 +21,8 @@ export const recordNeoSessionMessage = defineDbOp({
   run: (db: Database, message: NeoSessionMessageDraft, changes): void => {
     db.prepare(
       `INSERT OR IGNORE INTO neo_session_messages (conversation_id, message_id, from_session,
-         from_name, to_session, to_name, text, created_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         from_name, to_session, to_name, text, created_at, kind, report_kind)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       message.conversationId,
       message.messageId,
@@ -28,7 +32,8 @@ export const recordNeoSessionMessage = defineDbOp({
       message.toName,
       message.text,
       message.createdAt,
-      message.kind
+      message.kind,
+      message.reportKind ?? null
     );
     changes.notifyChange('neo_session_messages');
   },

@@ -4,7 +4,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { runMigration478 } from '../../../../src/storage/schema/m478-work-sessions';
 import { runMigration479 } from '../../../../src/storage/schema/m479-work-session-activity';
-import { runMigration553 } from '../../../../src/storage/schema/m553-work-session-change-seq';
+import { runMigration554 } from '../../../../src/storage/schema/m554-work-session-change-seq';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository';
 import { workSessionWrites } from '../../../../src/storage/repositories/work-session-repository';
 import { syncWorkSessions, workSessionRows } from '../../../../src/lib/drivers/work-session-sync';
@@ -78,7 +78,7 @@ describe('saveSessions', () => {
     const db = new Database(':memory:');
     runMigration478(db);
     runMigration479(db);
-    runMigration553(db);
+    runMigration554(db);
     const repository = new workSessionWrites.Repository(db);
     const row = { adapter: 'one', id: 'a', name: 'Alpha', status: 'done', lastActivityAt: 1 };
     expect(repository.saveSessions([row], 1)).toBe(1);
@@ -95,7 +95,7 @@ describe('saveSessions', () => {
     const db = new Database(':memory:');
     runMigration478(db);
     runMigration479(db);
-    runMigration553(db);
+    runMigration554(db);
     const repository = new workSessionWrites.Repository(db);
     const seq = () =>
       Object.fromEntries(

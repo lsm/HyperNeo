@@ -25,5 +25,6 @@ export function planNeoSessionMessage(
     text: sent.text,
     createdAt: new Date(sent.at).toISOString(),
     kind: 'session',
+    ...(sent.reportKind ? { reportKind: sent.reportKind } : {}),
   };
 }

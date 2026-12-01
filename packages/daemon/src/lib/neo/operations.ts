@@ -602,6 +602,31 @@ export function createNeoOperations(
     input: z.infer<typeof SessionMute>,
     caller: OperationCaller
   ) => Promise<z.infer<typeof SessionMuteResult>>;
+  const followSession = (superpipe({})('neo.session.follow') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(
+      (caller: OperationCaller) => admitNeoCaller(service, caller, 'neo.session.follow'),
+      'caller',
+      'result:admission'
+    )
+    .pipe(
+      async (input: { session: string }) => {
+        const found = await service.resolveSessionSource(input.session, true);
+        return (
+          found.source ?? {
+            ok: false as const,
+            reason: 'session_unavailable',
+            ...('detail' in found && found.detail ? { detail: found.detail } : {}),
+          }
+        );
+      },
+      'input',
+      'admission'
+    )
+    .endAsync('admission') as (
+    input: { session: string },
+    caller: OperationCaller
+  ) => Promise<unknown>;
   const trackSession = (superpipe({})('neo.session.track') as PipelineAPI)
     .input(['input', 'caller', 'now'])
     .pipe(
@@ -992,6 +1017,17 @@ export function createNeoOperations(
         const source = (await service.resolveSessionSource(input.session)).source;
         return source ?? { ok: false, reason: 'session_unavailable' };
       }),
+    }),
+    defineOperation({
+      name: 'neo.session.follow',
+      description: neoToolDescription('neo.session.follow'),
+      inputSchema: z.object({ session: z.string().min(1).max(500) }),
+      resultSchema: z.union([
+        Failure.extend({ detail: z.string().optional() }),
+        WorkerIdentitySchema.extend({ provider: z.string(), link: z.string().nullable() }),
+      ]),
+      policy: { safetyClass: 'mutate' },
+      execute: async (input, caller) => followSession(input, caller),
     }),
     defineOperation({
       name: 'neo.front.set',

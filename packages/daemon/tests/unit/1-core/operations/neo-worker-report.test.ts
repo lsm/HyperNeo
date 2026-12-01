@@ -39,6 +39,7 @@ import { tmpdir } from 'node:os';
 import { expireMailboxEntries } from '../../../../src/lib/mailbox/expire.ts';
 import { MAX_IMAGE_BASE64_SIZE } from '../../../../src/lib/session/message-persistence.ts';
 import { vi } from 'vitest';
+import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
 
 async function setup() {
   const db = await createTestDb();
@@ -1299,6 +1300,74 @@ test('a lost answer wakes Neo even under an open ask card, and a replayed job wa
     expect(wakes('did not reach session gone')).toHaveLength(1);
   } finally {
     clock.mockRestore();
+    service.dispose();
+    db.close();
+  }
+});
+
+test('a checker pass records the plan check when the plan has no recorded doer', async () => {
+  const { db, service, send } = await setup();
+  try {
+    const plan = service.todos.addTodo(
+      'plan',
+      'ask',
+      {
+        title: 'Plan',
+        doneWhen: 'Planned',
+        instruction: null,
+        check: null,
+        named: null,
+      },
+      3
+    );
+    db.getDatabase().prepare("UPDATE neo_todos SET plan = 1 WHERE id = 'plan'").run();
+    service.todos.addTodo(
+      'step',
+      'ask',
+      {
+        title: 'Step',
+        doneWhen: 'Built',
+        instruction: null,
+        check: null,
+        named: null,
+        dependsOn: [plan.id],
+      },
+      3
+    );
+    const deliveries = new WorkDeliveryInputRepository(db.getDatabase());
+    const checker = await deliveries.accept(
+      plan.id,
+      'session:neo',
+      {
+        verb: 'start',
+        adapter: 'hyperneo',
+        place: { machine: 'test', name: 'Test' },
+        planStepIds: ['step'],
+      },
+      'Check the plan',
+      4
+    );
+    await deliveries.recordOutcome(
+      checker,
+      { ref: { adapter: 'hyperneo', id: 'checker' }, model: 'checker-model' },
+      5
+    );
+
+    await send(
+      {
+        to: 'neo',
+        text: 'Plan passes',
+        check: { verdict: 'pass', stepIds: ['step'] },
+      },
+      'checker'
+    );
+
+    expect(service.todos.getTodo(plan.id)?.planCheck).toMatchObject({
+      session: 'checker',
+      model: 'checker-model',
+      stepIds: ['step'],
+    });
+  } finally {
     service.dispose();
     db.close();
   }

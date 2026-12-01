@@ -150,6 +150,33 @@ describe('shared message.send operation', () => {
     ]);
   });
 
+  test('an accepted worker report is reported with its kind', async () => {
+    const sent: unknown[] = [];
+    const registry = createOperationRegistry([
+      createSendMessageOperation(
+        mailbox.jobQueue,
+        () => 'active',
+        undefined,
+        undefined,
+        () => null,
+        (item) => {
+          sent.push(item);
+        }
+      ),
+    ]);
+    await invokeOperation(
+      registry,
+      'message.send',
+      {
+        sessionId: 'destination',
+        kind: 'done',
+        message: { ...message, message: { content: 'PR #9 merged' } },
+      },
+      { source: 'mcp', sessionId: 'worker-1' }
+    );
+    expect(sent).toEqual([expect.objectContaining({ text: 'PR #9 merged', reportKind: 'done' })]);
+  });
+
   test('a human chat message is delivered as typed', async () => {
     const registry = createOperationRegistry([
       createSendMessageOperation(mailbox.jobQueue, () => 'active'),
