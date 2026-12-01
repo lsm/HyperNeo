@@ -279,8 +279,12 @@ export async function excludeWorkerConfig(root: string, pattern: string) {
   }
 }
 
+export function workerSandboxMarked(root: string) {
+  return existsSync(join(root, '.git/hyperneo-worker-sandbox'));
+}
+
 export async function resumeWorkerSandbox(root: string) {
-  if (!existsSync(join(root, '.git/hyperneo-worker-sandbox'))) return null;
+  if (!workerSandboxMarked(root)) return null;
   await prepareWorkerSandbox(root);
   await persistCodexWorkerProfile(root);
   return codexWorkerSandbox(root);

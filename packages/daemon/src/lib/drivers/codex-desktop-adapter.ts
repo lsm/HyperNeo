@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { CODEX_WORKER_INSTRUCTIONS } from '@hyperneo/prompts';
 import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
@@ -26,6 +26,7 @@ import {
   releaseWorkerSandbox,
   requireCodexWorkerProfile,
   resumeWorkerSandbox,
+  workerSandboxMarked,
   workerSandboxOn,
   workerWritableRoots,
 } from './worker-sandbox.ts';
@@ -566,7 +567,8 @@ export function recordedCodexAccess(lines: readonly string[]): CodexFollowUpAcce
         file_system?: { entries?: { access?: unknown; path?: { path?: unknown } }[] };
       };
     };
-    if (settings?.approval_policy === 'never' || settings?.permission_profile?.type === 'disabled')
+    const profile = settings?.permission_profile?.type;
+    if (profile === 'disabled' || (!profile && settings?.approval_policy === 'never'))
       return CODEX_FULL_ACCESS;
     if (typeof settings?.approval_policy !== 'string') return null;
     const writableRoots = (settings.permission_profile?.file_system?.entries ?? []).flatMap(
@@ -602,11 +604,20 @@ async function readCodexFollowUpAccess(
   prepared: boolean
 ): Promise<CodexFollowUpAccess | null> {
   if (prepared) return null;
-  const { lines } = await readTailLines(detail.thread.rolloutPath, ROLLOUT_TAIL_BYTES).catch(
-    () => ({ lines: [] as string[] })
-  );
+  if (!sandboxEnabled && detail.thread.folder && workerSandboxMarked(detail.thread.folder))
+    return CODEX_FULL_ACCESS;
+  const path = detail.thread.rolloutPath;
+  const tail = await readTailLines(path, ROLLOUT_TAIL_BYTES).catch(() => ({
+    lines: [] as string[],
+    truncated: false,
+  }));
+  const recorded =
+    recordedCodexAccess(tail.lines) ??
+    (tail.truncated
+      ? recordedCodexAccess((await readFile(path, 'utf8').catch(() => '')).split('\n'))
+      : null);
   return (
-    recordedCodexAccess(lines) ??
+    recorded ??
     (!sandboxEnabled && detail.thread.approvalMode === 'never' ? CODEX_FULL_ACCESS : null)
   );
 }

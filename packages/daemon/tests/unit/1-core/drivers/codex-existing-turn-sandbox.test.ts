@@ -158,6 +158,45 @@ describe('existing Codex queued turn sandbox preference', () => {
     }
   );
 
+  test.each([false, true])(
+    'off keeps the read-only profile of a never-approval thread (record behind 4MB: %s)',
+    async (buried) => {
+      configureWorkerSandbox(() => 'off');
+      const f = fixture(false, false);
+      const record = JSON.stringify({
+        type: 'event_msg',
+        payload: {
+          type: 'thread_settings_applied',
+          thread_settings: {
+            approval_policy: 'never',
+            permission_profile: {
+              type: 'managed',
+              network: 'restricted',
+              file_system: { entries: [] },
+            },
+          },
+        },
+      });
+      const filler = buried
+        ? `${JSON.stringify({ type: 'response_item', payload: { text: 'x'.repeat(1024) } })}\n`.repeat(
+            5 * 1024
+          )
+        : '';
+      writeFileSync(f.detail.thread.rolloutPath, `${record}\n${filler}`);
+      const detail = { ...f.detail, thread: { ...f.detail.thread, approvalMode: 'never' } };
+      expect(await queueCodexMessage(detail, 'continue', f.deps)).toMatchObject({ ok: true });
+      expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
+        threadId: 'old-thread',
+        sandbox: 'read-only',
+      });
+      expect(f.calls.find((call) => call.method === 'thread/settings/update')?.params).toEqual({
+        threadId: 'old-thread',
+        approvalPolicy: 'never',
+        sandboxPolicy: { type: 'readOnly', networkAccess: false },
+      });
+    }
+  );
+
   test('off does not enqueue when the policy refresh is rejected', async () => {
     configureWorkerSandbox(() => 'off');
     const f = fixture(false, true, true);
