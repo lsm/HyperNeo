@@ -18,7 +18,8 @@ cp "$REPO/.claude/skills/verify/${VERIFY_GH_STUB:-gh-stub.sh}" "$RUN/bin/gh"
 clean_env=(env -i HOME="$RUN/home" PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin"
   TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=test HYPERNEO_USE_DEV_PROXY=1 HYPERNEO_SPACE="${HYPERNEO_SPACE:-on}"
   ${VERIFY_LOG_LEVEL:+LOG_LEVEL=$VERIFY_LOG_LEVEL}
-  ${VERIFY_MOCK_PORT:+VERIFY_MOCK_PORT=$VERIFY_MOCK_PORT})
+  ${VERIFY_MOCK_PORT:+VERIFY_MOCK_PORT=$VERIFY_MOCK_PORT}
+  ${VERIFY_COPILOT_CLI_PATH:+COPILOT_CLI_PATH=$VERIFY_COPILOT_CLI_PATH})
 cd "$REPO"
 "${clean_env[@]}" bun ".claude/skills/verify/${VERIFY_MOCK:-mock-api.ts}" < /dev/null > "$RUN/mock-api.log" 2>&1 &
 echo $! > "$RUN/mock-api.pid"

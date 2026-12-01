@@ -52,6 +52,41 @@ check(
   auto.ok === false && auto.reason === 'unsupported' && auto.notSent === true,
   auto
 );
+const copilot = read('copilot-bypass.json');
+check(
+  'Copilot start reports permissionMode bypassPermissions',
+  copilot.ok === true && copilot.value?.permissionMode === 'bypassPermissions',
+  copilot
+);
+const copilotCalls = readFileSync(join(evidence, 'copilot-calls.jsonl'), 'utf8')
+  .trim()
+  .split('\n')
+  .filter(Boolean)
+  .map((line) => JSON.parse(line) as { method: string; params?: { mode?: string } })
+  .filter((call) => call.method === 'session.permissions.setMode' || call.method === 'session.send')
+  .map((call) =>
+    call.method === 'session.send' ? call.method : `${call.method}:${call.params?.mode}`
+  );
+check(
+  'Copilot runtime gets permission mode allow-all before the first prompt',
+  JSON.stringify(copilotCalls) ===
+    JSON.stringify(['session.permissions.setMode:allow-all', 'session.send']),
+  copilotCalls
+);
+for (const [file, label, detail] of [
+  ['copilot-auto.json', 'auto', 'permission mode auto'],
+  ['copilot-desktop-default.json', 'default on Copilot Desktop', 'Copilot Desktop cannot'],
+] as const) {
+  const refused = read(file);
+  check(
+    `Copilot refuses ${label} without starting`,
+    refused.ok === false &&
+      refused.reason === 'unsupported' &&
+      refused.notSent === true &&
+      String(refused.detail).includes(detail),
+    refused
+  );
+}
 let failed = 0;
 for (const [name, pass, seen] of checks) {
   console.log(`${pass ? 'PASS' : 'FAIL'} ${name}`);
