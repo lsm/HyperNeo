@@ -256,6 +256,10 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
    - `sourcePlan` on `neo.ask.propose`, required and nullable, stored on the ask and shown
      on the proposal card.
    - `neoSourcePlanRefusal` on every add, `after` edit and plan removal.
+   - The one programmatic caller of `neo.todo.add`, the goal sink
+     (`lib/neo/goal-sink.ts`), passes `plan: false`. A goal's steps come from its rounds,
+     not from an outside plan, so the tool text says a goal's ask states
+     `sourcePlan: null`. `neo-goal-card.test.ts` covers the sink through the real registry.
    - The tool text from section 2.
 4. **Checker.** The step-coverage rule in `neoPlanCheckBrief`, `planFacts` in the pack
    contract, and the coding pack's epic and check facts.
@@ -287,6 +291,7 @@ One integration case per row. The first case replays the incident and must fail 
 | the daemon stops after a delivered ask, before `asked` is written | after restart the doer is asked again; its latest report decides |
 | the doer answers `[]` while work remains | done: accepted limit, as with a passing check |
 | `neo.todo.add` without `plan`, or `neo.ask.propose` without `sourcePlan` | refused by the schema |
+| a goal round files a step through the goal sink | added with `plan: false` |
 | a proposal with `sourcePlan` and no todos | accepted; the card shows the source |
 | a proposal card | shows the source plan or "no source plan" |
 | after approval, the first `neo.todo.add` on an ask with a source plan is not a plan | refused with `plan_todo_missing` |
