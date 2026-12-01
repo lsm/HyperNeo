@@ -1,4 +1,5 @@
 import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
+import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
@@ -40,4 +41,6 @@ export async function resolveDesktopApps(
 }
 
 export const desktopAppsLine = (apps: readonly NeoDesktopApp[]) =>
-  `🖥 ${apps.map((app) => app.name).join(', ')}. The worker and its model will see everything these apps show, on every page.`;
+  `🖥 ${withBrowserHelpers(apps)
+    .map((app) => app.name)
+    .join(', ')}. The worker and its model will see everything these apps show, on every page.`;

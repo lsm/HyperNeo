@@ -9,6 +9,7 @@ import type {
   NeoTodoEntry,
   NeoTodoPriority,
 } from '@hyperneo/shared/types/neo-ask';
+import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { workerEngine } from '@hyperneo/shared/types/worker-identity';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArtifactCards } from '../components/artifacts/ArtifactCards.tsx';
@@ -289,7 +290,9 @@ function TodoRow({
   const desktopOn = desktopEditable && todo.named?.desktopControl !== false;
   const setDesktop = (on: boolean) => onDesktopControl?.(todo.id, on);
   const desktopTitle = t('todo.desktopOnTitle', {
-    apps: (todo.desktopApps ?? []).map((app) => app.name).join(', '),
+    apps: withBrowserHelpers(todo.desktopApps ?? [])
+      .map((app) => app.name)
+      .join(', '),
   });
   const menu = [
     ...(desktopEditable

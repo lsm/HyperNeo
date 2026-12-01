@@ -290,7 +290,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     });
     expect(store.listQuestions(result.ask.id)).toMatchObject([
       {
-        text: 'Find the March invoice\n\n🖥 Google Chrome. The worker and its model will see everything these apps show, on every page.',
+        text: 'Find the March invoice\n\n🖥 Google Chrome, 1Password. The worker and its model will see everything these apps show, on every page.',
       },
     ]);
     const later = await call(

@@ -761,7 +761,9 @@ describe('NeoAskTodos', () => {
     expect(
       lit.map((icon) => icon.closest('[data-ask-todo]')?.getAttribute('data-ask-todo'))
     ).toEqual(['b']);
-    expect(lit[0].getAttribute('title')).toBe('Can use Chrome on this computer. Click to stop.');
+    expect(lit[0].getAttribute('title')).toBe(
+      'Can use Chrome, 1Password on this computer. Click to stop.'
+    );
     expect(app.queryByRole('checkbox')).toBeNull();
     fireEvent.click(lit[0]);
     expect(onDesktopControl).not.toHaveBeenCalled();
