@@ -1,4 +1,5 @@
 import { WorkerIdentitySchema } from './worker-identity-schema.ts';
+import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import { z } from 'zod';
 import type { WorkTurnPage } from '../../storage/work-turn-page.ts';
 import type { WorkTurn } from '../../storage/work-turns.ts';
@@ -359,6 +360,7 @@ export interface StartRequest {
   model?: string;
   provider?: string;
   effort?: string;
+  permissionMode?: NeoWorkerPermissionMode;
   copilotClient?: z.infer<typeof CopilotStartClientSchema>;
 }
 
@@ -404,6 +406,7 @@ export interface WorkAdapter {
   > | null>;
   readonly identity?: AdapterIdentity;
   readonly supportsStartPreparation?: boolean;
+  readonly permissionModes?: readonly NeoWorkerPermissionMode[];
   find(query: FindQuery): PlaceGroup[] | Promise<PlaceGroup[]>;
   readonly sessions?: () => Promise<readonly WorkSessionFact[]>;
   readonly readInput?: (sessionId: string, marker: string) => Promise<WorkTurn | null>;

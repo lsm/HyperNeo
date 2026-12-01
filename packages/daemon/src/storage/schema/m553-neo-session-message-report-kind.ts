@@ -1,6 +1,6 @@
 import type { Database } from '../sqlite-compat.ts';
 
-export function runMigration552(db: Database): void {
+export function runMigration553(db: Database): void {
   const columns = db.prepare('PRAGMA table_info(neo_session_messages)').all() as {
     name: string;
   }[];

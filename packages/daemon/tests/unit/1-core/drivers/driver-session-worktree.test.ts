@@ -634,6 +634,24 @@ describe('createDriverSession', () => {
     }
   });
 
+  test('starts a session in the requested permission mode', async () => {
+    const { created, manager } = sessionManager(false);
+    await createDriverSession(
+      manager as never,
+      '/notes',
+      'essay',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      undefined,
+      undefined,
+      'acceptEdits'
+    );
+    expect(created[0].config).toEqual({ permissionMode: 'acceptEdits' });
+  });
+
   test('starts work in a plain folder directly', async () => {
     const { created, manager } = sessionManager(false);
     await createDriverSession(manager as never, '/notes', 'essay');

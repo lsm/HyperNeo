@@ -553,6 +553,15 @@ describe('claude-desktop start', () => {
     expect(spawned[1].slice(4, 7)).toEqual(['--desktop', '--resume', 'u1']);
   });
 
+  test('a requested permission mode replaces the configured one and reports what Desktop applied', async () => {
+    const driver = adapter({ permissionMode: 'auto', importedPermissionMode: 'bypassPermissions' });
+    expect(driver.permissionModes).toEqual(['bypassPermissions', 'auto', 'acceptEdits', 'default']);
+    expect(
+      await driver.start!({ ...request, permissionMode: 'bypassPermissions' }, user)
+    ).toMatchObject({ ok: true, value: { permissionMode: 'bypassPermissions' } });
+    expect(spawned[0].slice(6, 8)).toEqual(['--permission-mode', 'bypassPermissions']);
+  });
+
   test('status finds the started session before Desktop registers it', async () => {
     const driver = adapter({ desktop: 'never' });
     const started = await driver.start?.(request, user);
