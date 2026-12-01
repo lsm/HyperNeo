@@ -539,3 +539,64 @@ describe('cursorPermissionOutcome', () => {
     });
   });
 });
+
+describe('createCursorStart with a permission level', () => {
+  const fixture = useDriver();
+  const answer = (id: number, kind: string) => {
+    (peer.created.mock.lastCall![0] as Options).onRequest({
+      id,
+      method: 'session/request_permission',
+      params: {
+        toolCall: { toolCallId: `call-${id}`, kind },
+        options: [{ optionId: 'allow-once', kind: 'allow_once' }],
+      },
+    });
+    return peer.respond.mock.calls.find(([responded]) => responded === id)?.[1];
+  };
+  const allowed = { outcome: { outcome: 'selected', optionId: 'allow-once' } };
+  const cancelled = { outcome: { outcome: 'cancelled' } };
+  const start = (permissionMode: 'bypassPermissions' | 'acceptEdits') => {
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce({ result: { sessionId: ref.id } })
+      .mockResolvedValueOnce({ result: { stopReason: 'end_turn' } });
+    return fixture.driver.start({
+      place: { machine: 'fixture', folder: fixture.folder, name: 'Workspace' },
+      title: 'Run',
+      message: 'Hello',
+      permissionMode,
+    });
+  };
+
+  it('offers only the levels it can answer itself', () => {
+    expect(fixture.driver.permissionModes).toEqual(['bypassPermissions', 'acceptEdits']);
+  });
+
+  it('allows every request in bypassPermissions and keeps the level on the next send', async () => {
+    expect(await start('bypassPermissions')).toMatchObject({
+      ok: true,
+      value: { permissionMode: 'bypassPermissions' },
+    });
+    expect(answer(1, 'execute')).toEqual(allowed);
+    expect(answer(2, 'edit')).toEqual(allowed);
+    await vi.waitFor(async () =>
+      expect(await fixture.driver.status(ref)).toMatchObject({ value: { status: 'done' } })
+    );
+
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce({ result: {} })
+      .mockReturnValueOnce(new Promise(() => {}));
+    expect(await fixture.driver.send(ref, 'Next')).toMatchObject({ ok: true });
+    expect(answer(3, 'execute')).toEqual(allowed);
+  });
+
+  it('allows edits but not commands in acceptEdits', async () => {
+    expect(await start('acceptEdits')).toMatchObject({
+      ok: true,
+      value: { permissionMode: 'acceptEdits' },
+    });
+    expect(answer(1, 'edit')).toEqual(allowed);
+    expect(answer(2, 'execute')).toEqual(cancelled);
+  });
+});

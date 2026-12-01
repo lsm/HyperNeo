@@ -178,3 +178,120 @@ describe('createAntigravityStart.start', () => {
     expect(peer.respond).toHaveBeenCalledWith(8, { outcome: { outcome: 'cancelled' } });
   });
 });
+
+describe('createAntigravityStart with a permission level', () => {
+  let folder: string;
+  let driver: ReturnType<typeof createAntigravityStart>;
+  const modes = (currentValue: string) => ({
+    configOptions: [
+      {
+        id: 'mode',
+        category: 'mode',
+        type: 'select',
+        currentValue,
+        options: [{ value: 'default' }, { value: 'accept-edits' }],
+      },
+    ],
+  });
+  const resumable = {
+    result: {
+      protocolVersion: 1,
+      agentCapabilities: { sessionCapabilities: { close: {}, resume: {} } },
+    },
+  };
+  const start = (permissionMode: 'acceptEdits' | 'auto' | 'bypassPermissions') =>
+    driver.start({
+      place: { machine: 'fixture', folder, name: 'Workspace' },
+      title: 'Run',
+      message: 'Hello',
+      permissionMode,
+    });
+  const methods = () =>
+    peer.request.mock.calls.map(([method, params]) =>
+      method === 'session/set_config_option' ? `${method}:${params.value}` : method
+    );
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    folder = mkdtempSync(join(tmpdir(), 'antigravity-start-test-'));
+    driver = createAntigravityStart('agy', 'fixture', ref.adapter, async (id) =>
+      id === ref.id ? folder : undefined
+    );
+  });
+
+  afterEach(async () => {
+    await driver.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('offers every level', () => {
+    expect(driver.permissionModes).toEqual(['bypassPermissions', 'acceptEdits', 'auto', 'default']);
+  });
+
+  it('sets the native mode before the first prompt and again when resumed', async () => {
+    peer.request
+      .mockResolvedValueOnce(resumable)
+      .mockResolvedValueOnce({ result: { sessionId: ref.id, ...modes('default') } })
+      .mockResolvedValueOnce({ result: modes('accept-edits') })
+      .mockResolvedValueOnce({ result: { stopReason: 'end_turn' } })
+      .mockResolvedValueOnce({ result: {} });
+    expect(await start('acceptEdits')).toMatchObject({
+      ok: true,
+      value: { permissionMode: 'acceptEdits' },
+    });
+    await vi.waitFor(async () =>
+      expect(await driver.status(ref)).toMatchObject({ value: { status: 'done' } })
+    );
+
+    peer.request
+      .mockResolvedValueOnce(resumable)
+      .mockResolvedValueOnce({ result: modes('default') })
+      .mockResolvedValueOnce({ result: modes('accept-edits') })
+      .mockReturnValueOnce(new Promise(() => {}));
+    expect(await driver.send(ref, 'Next')).toMatchObject({ ok: true });
+    expect(methods()).toEqual([
+      'initialize',
+      'session/new',
+      'session/set_config_option:accept-edits',
+      'session/prompt',
+      'session/close',
+      'initialize',
+      'session/resume',
+      'session/set_config_option:accept-edits',
+      'session/prompt',
+    ]);
+  });
+
+  it('refuses a mode the session does not offer without prompting', async () => {
+    peer.request
+      .mockResolvedValueOnce(resumable)
+      .mockResolvedValueOnce({ result: { sessionId: ref.id, ...modes('default') } })
+      .mockResolvedValueOnce({ result: {} });
+    expect(await start('auto')).toMatchObject({
+      ok: false,
+      reason: 'unsupported',
+      notSent: true,
+    });
+    expect(methods()).not.toContain('session/prompt');
+  });
+
+  it('allows every request in bypassPermissions', async () => {
+    peer.request
+      .mockResolvedValueOnce(resumable)
+      .mockResolvedValueOnce({ result: { sessionId: ref.id, ...modes('default') } })
+      .mockReturnValueOnce(new Promise(() => {}));
+    expect(await start('bypassPermissions')).toMatchObject({ ok: true });
+    expect(methods()).not.toContain('session/set_config_option');
+    peer.created.mock.lastCall![0].onRequest({
+      id: 9,
+      method: 'session/request_permission',
+      params: {
+        toolCall: { kind: 'edit' },
+        options: [{ optionId: 'allow', kind: 'allow_once' }],
+      },
+    });
+    expect(peer.respond).toHaveBeenCalledWith(9, {
+      outcome: { outcome: 'selected', optionId: 'allow' },
+    });
+  });
+});

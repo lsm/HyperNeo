@@ -13,10 +13,11 @@ export function isReplyCommand(
 export function replyCommandPermission(
   options: readonly { optionId: string; kind: string }[],
   command: string | undefined,
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  granted = false
 ) {
   const allow = options.find((option) => option.kind === 'allow_once');
-  return allow && isReplyCommand(command, platform)
+  return allow && (granted || isReplyCommand(command, platform))
     ? { outcome: { outcome: 'selected', optionId: allow.optionId } }
     : { outcome: { outcome: 'cancelled' } };
 }

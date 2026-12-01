@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import {
   type CursorChanges,
   configureCursor,
@@ -48,7 +49,7 @@ const Update = Session.extend({
   }),
 });
 const Permission = z.object({
-  toolCall: z.object({ toolCallId: z.string(), kind: z.literal('execute') }),
+  toolCall: z.object({ toolCallId: z.string(), kind: z.string().nullish() }),
   options: z.array(z.object({ optionId: z.string(), kind: z.string() })),
 });
 const ToolCall = z.object({
@@ -67,11 +68,18 @@ type ActivePrompt = {
   steer: (message: string) => Result<WorkDelivery>;
 };
 
-export function cursorPermissionOutcome(params: unknown, commands: ReadonlyMap<string, string>) {
+export function cursorPermissionOutcome(
+  params: unknown,
+  commands: ReadonlyMap<string, string>,
+  permissionMode?: NeoWorkerPermissionMode
+) {
   const request = Permission.safeParse(params).data;
+  const kind = request?.toolCall.kind;
   return replyCommandPermission(
     request?.options ?? [],
-    request ? commands.get(request.toolCall.toolCallId) : undefined
+    request && kind === 'execute' ? commands.get(request.toolCall.toolCallId) : undefined,
+    process.platform,
+    permissionMode === 'bypassPermissions' || (permissionMode === 'acceptEdits' && kind === 'edit')
   );
 }
 
@@ -163,7 +171,11 @@ export function createCursorStart(
           ),
         };
 
-  const connect = async (cwd: string, resumeId?: string) => {
+  const connect = async (
+    cwd: string,
+    resumeId?: string,
+    permissionMode?: NeoWorkerPermissionMode
+  ) => {
     let collecting: string | undefined;
     let reply = '';
     const commands = new Map<string, string>();
@@ -177,7 +189,7 @@ export function createCursorStart(
       onStderr: () => {},
       onRequest: ({ id, method, params }) => {
         if (method === 'session/request_permission')
-          transport.sendResponse(id, cursorPermissionOutcome(params, commands));
+          transport.sendResponse(id, cursorPermissionOutcome(params, commands, permissionMode));
         else transport.sendErrorResponse(id, { code: -32601, message: 'Method not supported' });
       },
       onNotification: ({ method, params }) => {
@@ -229,7 +241,7 @@ export function createCursorStart(
   type Opened = NonNullable<Awaited<ReturnType<typeof connect>>['value']>;
   const launchTurn = (
     opened: Opened,
-    target: Pick<WorkDetail, 'title' | 'place'>,
+    target: Pick<WorkDetail, 'title' | 'place' | 'permissionMode'>,
     message: string,
     receipt?: Receipt,
     steered = false
@@ -241,6 +253,7 @@ export function createCursorStart(
       title: target.title,
       place: { ...target.place, folder: cwd },
       execution: { machine, directory: cwd },
+      ...(target.permissionMode ? { permissionMode: target.permissionMode } : {}),
       status: 'running',
       lastActivityAt: Date.now(),
       watchHint: 'Open this session in Cursor CLI. HyperNeo shows the most recent owned turn.',
@@ -394,7 +407,11 @@ export function createCursorStart(
     }
     const work = launchTurn(
       { ...opened, options: configured.value },
-      { title: request.sessionTitle ?? request.title, place: request.place },
+      {
+        title: request.sessionTitle ?? request.title,
+        place: request.place,
+        permissionMode: request.permissionMode,
+      },
       withOwnReplySender(request.message, `${adapter}:${opened.id}`)
     );
     return { ok: true, value: work };
@@ -405,7 +422,11 @@ export function createCursorStart(
     .pipe(admitStart, 'request', 'result:started')
     .pipe(selectFolder, 'started', 'result:started')
     .pipe(requireDirectory, 'started', 'result:started')
-    .pipe((cwd: string) => connect(cwd), 'started', 'result:started')
+    .pipe(
+      (cwd: string, request: StartRequest) => connect(cwd, undefined, request.permissionMode),
+      ['started', 'request'],
+      'result:started'
+    )
     .pipe(launch, ['started', 'request'], 'started')
     .endAsync('started') as (request: StartRequest) => Promise<Result<WorkStarted>>;
 
@@ -428,7 +449,11 @@ export function createCursorStart(
     if (closing) return reject('unreachable', 'The Cursor CLI driver is shutting down.', true);
     reserved.add(id);
     try {
-      const opened = await connect(cwd, id);
+      const opened = await connect(
+        cwd,
+        id,
+        previous?.permissionMode as NeoWorkerPermissionMode | undefined
+      );
       if (!opened.value) return opened.reason;
       if (closing) {
         await opened.value.close();
@@ -499,6 +524,7 @@ export function createCursorStart(
 
   return {
     start: (request: StartRequest) => launchStart(request),
+    permissionModes: ['bypassPermissions', 'acceptEdits'] as const,
     send,
     async steer(ref: WorkRef, message: string): Promise<Result<WorkDelivery>> {
       const prompt = ref.adapter === adapter ? activePrompts.get(ref.id) : undefined;
