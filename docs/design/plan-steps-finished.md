@@ -6,14 +6,15 @@ Status: proposal, 2026-12-01. Design only. Paths without a prefix are under
 
 ## Why
 
-An ask carried out an approved plan of eight parallel lanes. Neo filed one todo per lane
-through `neo.ask.propose`. Each lane needed several PRs. Each todo's check was "the lane's
+An ask carried out an approved plan of eight parallel lanes. A proposal opens without
+todos (`proposal_todos`, `ask-record-operations.ts`), so after the human approved it Neo
+filed one todo per lane with `neo.todo.add`. Each lane needed several PRs. Each todo's check was "the lane's
 first PR merged", and "continue in later PRs" was prose in the instruction. Every lane
 stopped after its first PR. Traced through the code:
 
-1. **Nobody decided it was a plan.** `plan` exists only on `neo.todo.add` and is optional
-   (`todo-operations.ts`, `Add`). The `TodoDraft` that `neo.ask.propose` uses has no
-   `plan`, so these todos were stored with `plan = 0`.
+1. **Nobody decided it was a plan.** `plan` is optional on `neo.todo.add`
+   (`todo-operations.ts`, `Add`) and absent from the `TodoDraft` that `neo.ask.propose`
+   takes. Neo left it out, so these todos were stored with `plan = 0`.
 2. **The pack guessed no.** The coding pack's `todos.plan` hook (`packs/coding/todo-prs.ts`)
    answers true only when a PR changes `docs/design/**`. These lanes had no such PR, because
    the plan lived outside the repository.
@@ -123,14 +124,20 @@ A step cannot start until its plan is done (`neoTodoReady`), and a plan is done 
 its check and sign-off. So with a plan todo, the lanes are checked against the plan before
 any work starts.
 
-**Admission for outside plans.** `neo.ask.propose` gains `sourcePlan`. It is required but
-nullable: a link or artifact for a plan written elsewhere, or `null` to state that there
-is none. With a value, the ask is refused with `plan_todo_missing` unless exactly one
-draft is a plan, and every other draft lists that plan in `after`.
+**Admission for outside plans.** A proposal has no todos yet, so the source is stated on
+the ask, and the rule runs when todos are added.
 
-The proposal card the human approves shows `sourcePlan` (or "no source plan") and each
-draft's `plan` value. Neo cannot skip the question. A wrong `null` or `false` is Neo's
-explicit statement, and it is in front of the human before any work starts.
+- `neo.ask.propose` gains `sourcePlan`, required but nullable: a link or artifact for a
+  plan written elsewhere, or `null` to state that there is none. It is stored on the ask
+  (`neo_asks.source_plan`), the one place that fact lives.
+- The proposal card the human approves shows it, or "no source plan". Neo cannot skip the
+  question, and a wrong `null` is in front of the human before approval.
+- When todos are added to an ask with a source plan, through `neo.todo.add` or the
+  todos of a non-proposal `neo.ask.propose`, the pure `neoSourcePlanRefusal(ask, family,
+  drafts)` refuses with `plan_todo_missing` unless:
+  - the ask's first live todo is a plan;
+  - every other new todo lists that plan, or a step of it, in `after`.
+- Each todo's `plan` value shows in the ask's todo list, where the human sees the lanes.
 
 **Accepted limit.** If Neo states `null` for a plan that exists only in prose, and the
 human approves, no data can reveal it. That case is accepted, not closed. Section 1 still
@@ -160,13 +167,27 @@ Core still never names a pack or a PR.
 ### 4. Drop the path rule
 
 The coding `todos.plan` hook and its `docs/design/**` read are deleted. So are
-`neoPackPlan`, `neoPackPlanIds` and the `packPlan` argument they feed through:
+`NeoTodoPack.plan` (`pack-contract.ts`), `neoPackPlan`, `neoPackPlanIds`, `PlanPacks`,
+`neoPlanFacts` and the `packPlan`/`packPlans` values they feed. Every consumer, from
+`git grep` on `dev` (paths under `packages/daemon/src/`):
 
-- `todo-runner.ts`;
-- `neo-todo-runner-state.ts`;
-- `todo-mutation-operation.ts`;
-- `question-operations.ts`;
-- `intake.ts`.
+- `lib/neo/todo-follow-up.ts`, where they are defined; `neoAskPlanGap` drops its packs
+  argument;
+- `lib/neo/todo-runner.ts`, `lib/neo/todo-mutation-operation.ts`,
+  `lib/neo/todo-removal.ts`, `lib/neo/question-operations.ts`, `lib/neo/intake.ts`;
+- `lib/neo/ask-record-operations.ts`, `lib/neo/attention/sweep.ts`, `lib/neo/service.ts`,
+  the callers of `neoAskPlanGap`;
+- `lib/rpc-handlers/family-operations/drivers.ts`, which reads `neoPlanFacts` for
+  `preparePlanCheck`;
+- `storage/repositories/neo-todo-runner-state.ts`,
+  `storage/repositories/neo-todo-mutation-planning.ts`,
+  `storage/repositories/neo-ask-todo-repository.ts`.
+
+The design-change fact goes with it in the coding pack: `designChanged` and
+`readDesignChanged` in `packs/coding/work-prs.ts`, its carry-over in
+`packs/coding/work-facts.ts`, `requireDesign` in `packs/coding/work-reader.ts`, and the
+hook in `packs/coding/todo-prs.ts`. The delete slice runs `git grep` on these names and
+must find none.
 
 A plan is what Neo declared and the checker confirmed.
 
@@ -176,7 +197,8 @@ A plan is what Neo declared and the checker confirmed.
 |---|---|
 | `neo.workerQuestionReport` (existing): reads the doer role, writes `remaining_json` | `planNeoRemainingRecord` |
 | `neo.todo.recompute-committed` and `recompute` (existing): read the todo, commit state, send the ask or continue message, then record `asked` only after a delivered send | `neoRemainingKey`, `neoDoneByDoer`, then `neoPlanRefusal` |
-| `neo.ask.propose` and `neo.todo.add` (existing): validate drafts | the required `plan` and `sourcePlan`; `plan_todo_missing` |
+| `neo.ask.propose` (existing): validate input, write the ask | the required `sourcePlan` |
+| `neo.todo.add` and the todos of `neo.ask.propose` (existing): validate drafts against the ask | the required `plan`; `neoSourcePlanRefusal` |
 | plan-check start (`preparePlanCheck`, existing): reads the pack's `planFacts` | `neoPlanCheckBrief` |
 
 No decision reads the clock or the database. `now`, the roles, the family and the cards
@@ -206,8 +228,9 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
    none is stranded: no report needs to exist before the question is sent.
 3. **Required plan.**
    - `plan` moves to `TodoDraft` as a required boolean.
-   - `sourcePlan` on `neo.ask.propose`, required and nullable, with the `plan_todo_missing` admission.
-   - The proposal card shows both.
+   - `sourcePlan` on `neo.ask.propose`, required and nullable, stored on the ask and shown
+     on the proposal card.
+   - `neoSourcePlanRefusal` on every todo add.
    - The tool text from section 2.
 4. **Checker.** The step-coverage rule in `neoPlanCheckBrief`, `planFacts` in the pack
    contract, and the coding pack's epic and check facts.
@@ -234,9 +257,11 @@ One integration case per row. The first case replays the incident and must fail 
 | the ask send fails | no `asked` is recorded; the next recompute sends it again and the todo is not stranded |
 | the daemon stops after a delivered ask, before `asked` is written | after restart the doer is asked again; its latest report decides |
 | the doer answers `[]` while work remains | done: accepted limit, as with a passing check |
-| `neo.ask.propose` or `neo.todo.add` without `plan`, or `neo.ask.propose` without `sourcePlan` | refused by the schema |
-| `neo.ask.propose` with `sourcePlan` and no plan draft, or a draft not `after` it | refused with `plan_todo_missing` |
-| a proposal card | shows the source plan or "no source plan", and each draft's `plan` |
+| `neo.todo.add` without `plan`, or `neo.ask.propose` without `sourcePlan` | refused by the schema |
+| a proposal with `sourcePlan` and no todos | accepted; the card shows the source |
+| a proposal card | shows the source plan or "no source plan" |
+| after approval, the first `neo.todo.add` on an ask with a source plan is not a plan | refused with `plan_todo_missing` |
+| a later todo on that ask that is not `after` the plan or one of its steps | refused with `plan_todo_missing` |
 | `sourcePlan: null` and every draft `plan: false` for a prose-only plan | accepted as stated; each lane still asks its doer under section 1 |
 | an ask carrying out an outside plan, with a plan todo and lane steps | the lanes wait for the plan's check and sign-off |
 | a plan whose step checks the first of several PRs | the checker fails it; no check is recorded |
