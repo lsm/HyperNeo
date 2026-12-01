@@ -18,6 +18,7 @@ let buffer = Buffer.alloc(0);
 let sessionId = '';
 let sessionModel: unknown;
 let sessionEffort: unknown;
+let permissionMode = 'manual';
 let input = 0;
 let eventId = 0;
 let pendingAck: (() => void) | undefined;
@@ -154,6 +155,14 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
           ? 'medium'
           : sessionEffort,
       });
+      break;
+    case 'session.permissions.setMode':
+      if (!existsSync(join(process.cwd(), 'copilot-mode-ignored')))
+        permissionMode = String(msg.params?.mode);
+      reply({ success: true, mode: permissionMode });
+      break;
+    case 'session.permissions.getMode':
+      reply({ mode: permissionMode });
       break;
     case 'session.resume':
       sessionId = String(msg.params?.sessionId);

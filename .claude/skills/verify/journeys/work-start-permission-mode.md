@@ -17,6 +17,9 @@ synthetic desk helper so `claude-desktop` exists, and starts an isolated daemon 
 - `claude-code` with `acceptEdits`; the fixture answers `claude --bg` and `claude agents`.
 - `hyperneo` with `acceptEdits`, then `session.get` on the new session.
 - `hyperneo` with `auto`.
+- `copilot-cli` with `bypassPermissions`, then `auto`, then `default` with `copilotClient: desktop`.
+  The synthetic Copilot runtime (`packages/daemon/tests/fixtures/copilot-sdk.ts`) reaches
+  the daemon through `VERIFY_COPILOT_CLI_PATH`, which `launch.sh` passes as `COPILOT_CLI_PATH`.
 
 `work-start-permission-mode-check.ts` prints one PASS or FAIL line per check and exits
 non-zero on any failure:
@@ -26,6 +29,9 @@ non-zero on any failure:
   `permissionMode: acceptEdits`.
 - The HyperNeo start reports `permissionMode: acceptEdits` and its session config holds it.
 - HyperNeo refuses `auto` as `unsupported` with `notSent: true`.
+- The Copilot start reports `permissionMode: bypassPermissions`, and the runtime gets
+  `session.permissions.setMode` with `allow-all` before the first `session.send`.
+- Copilot refuses `auto`, and `default` on Copilot Desktop, as `unsupported` with `notSent: true`.
 
 Evidence is in `$RUN/evidence/`: one reply file per start, `hyperneo-session.json` and
 `launch-args.jsonl`. The Desktop start may end `not_delivered`: the fixture stops after

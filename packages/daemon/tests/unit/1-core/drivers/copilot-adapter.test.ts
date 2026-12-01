@@ -949,6 +949,77 @@ describe('owned Copilot lifecycle', () => {
     ).not.toContain('session.send');
   });
 
+  test('applies a chosen permission mode before the first prompt and again on resume', async () => {
+    const f = setup('--durable-inputs');
+    const started = await f.adapter.start!(
+      { ...f.request, message: 'settled', permissionMode: 'bypassPermissions' },
+      context
+    );
+    expect(started).toMatchObject({ ok: true, value: { permissionMode: 'bypassPermissions' } });
+    if (!started.ok) return;
+    expect(await f.adapter.compact!(started.value.ref, context)).toMatchObject({ ok: true });
+    const methods = readFileSync(join(f.run, 'calls.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+      .filter((call) =>
+        ['session.permissions.setMode', 'session.send', 'session.resume'].includes(call.method)
+      )
+      .map((call) =>
+        call.method === 'session.permissions.setMode'
+          ? `${call.method}:${call.params.mode}`
+          : call.method
+      );
+    expect(methods).toEqual([
+      'session.permissions.setMode:allow-all',
+      'session.send',
+      'session.resume',
+      'session.permissions.setMode:allow-all',
+    ]);
+  });
+
+  test('refuses a permission mode Copilot does not keep, without sending', async () => {
+    const f = setup();
+    writeFileSync(join(f.run, 'copilot-mode-ignored'), '');
+    expect(
+      await f.adapter.start!({ ...f.request, permissionMode: 'bypassPermissions' }, context)
+    ).toMatchObject({
+      ok: false,
+      reason: 'unsupported',
+      detail: expect.stringContaining('manual'),
+    });
+    expect(readFileSync(join(f.run, 'calls.jsonl'), 'utf8')).not.toContain('session.send');
+  });
+
+  test('starts a chosen permission mode on the CLI, never on Copilot Desktop', async () => {
+    const f = setup();
+    let desktopStarts = 0;
+    const adapter = createCopilotAdapter(f.discovery, {
+      ...f.deps,
+      desktop: {
+        ...f.discovery,
+        capabilities: ['find', 'start'],
+        start: async () => {
+          desktopStarts++;
+          return { ok: false, reason: 'unreachable', detail: 'unused' };
+        },
+      },
+    });
+    owners.push(adapter);
+    expect(adapter.permissionModes).toEqual(['bypassPermissions', 'default']);
+    expect(
+      await adapter.start!(
+        { ...f.request, permissionMode: 'default', copilotClient: 'desktop' },
+        context
+      )
+    ).toMatchObject({ ok: false, reason: 'unsupported', notSent: true });
+    expect(
+      await adapter.start!({ ...f.request, permissionMode: 'default' }, context)
+    ).toMatchObject({ ok: true, value: { copilotClient: 'cli', permissionMode: 'default' } });
+    expect(desktopStarts).toBe(0);
+    expect(readFileSync(join(f.run, 'calls.jsonl'), 'utf8')).toContain('"mode":"manual"');
+  });
+
   test('a lost first ACK preserves identity and refuses automatic replay', async () => {
     const fixture = setup('', { timeoutMs: STALL_TIMEOUT_MS });
     const failure = await fixture.adapter.start!(
