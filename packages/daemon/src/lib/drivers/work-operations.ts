@@ -195,6 +195,7 @@ export interface WorkVerbDeps {
   reportUncertain?: (report: WorkSendUncertainty) => Promise<void>;
   preparePlanCheck?: (input: StartInput, caller: OperationCaller) => Promise<Gate<StartInput>>;
   startPlace?: (input: StartDraft, caller: OperationCaller) => Gate<StartInput>;
+  syncSessions?: (adapter: string) => void;
 }
 
 export const WORK_MESSAGE_MAX = 20_000;
@@ -564,6 +565,15 @@ async function recordWorkOutcome<T extends StartResult | QueuedResult>(
       workTarget(input as StartInput | SendInput),
       outcome as StartResult | SendResult
     );
+  return outcome;
+}
+
+export function syncLocalSessions<T extends { ok: boolean }>(
+  outcome: T,
+  ref: WorkRef | undefined,
+  deps: WorkVerbDeps
+): T {
+  if (outcome.ok && ref && !ref.daemon) deps.syncSessions?.(ref.adapter);
   return outcome;
 }
 
@@ -1536,6 +1546,12 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     'outcome'
   )
   .pipe(recordWorkOutcome, ['inputId', 'input', 'outcome', 'deps'], 'outcome')
+  .pipe(
+    (outcome: StartResult, deps: WorkVerbDeps) =>
+      syncLocalSessions(outcome, outcome.ok ? outcome.value.ref : undefined, deps),
+    ['outcome', 'deps'],
+    'outcome'
+  )
   .pipe(presentWorkIdentity, 'outcome', 'outcome')
   .pipe(withTodoRecords, ['outcome', 'records'], 'outcome')
   .endAsync('outcome') as (
@@ -1596,6 +1612,12 @@ const runSendWork = (superpipe({})('work.send') as PipelineAPI)
     'outcome'
   )
   .pipe(recordWorkOutcome, ['inputId', 'input', 'outcome', 'deps'], 'outcome')
+  .pipe(
+    (outcome: SendResult, input: SendInput, deps: WorkVerbDeps) =>
+      syncLocalSessions(outcome, input.ref, deps),
+    ['outcome', 'input', 'deps'],
+    'outcome'
+  )
   .pipe(reportUncertainWorkSend, ['outcome', 'input', 'from', 'deps'], 'outcome')
   .endAsync('outcome') as (
   input: SendInput,
@@ -1817,6 +1839,12 @@ const runStopWork = (superpipe({})('work.stop') as PipelineAPI)
   .pipe(routeStop, ['input', 'deps'], 'result:outcome')
   .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
   .pipe(stopWork, ['outcome', 'input', 'caller', 'deps'], 'outcome')
+  .pipe(
+    (outcome: StopResult, input: RefInput, deps: WorkVerbDeps) =>
+      syncLocalSessions(outcome, input.ref, deps),
+    ['outcome', 'input', 'deps'],
+    'outcome'
+  )
   .endAsync('outcome') as (
   input: RefInput,
   caller: OperationCaller,

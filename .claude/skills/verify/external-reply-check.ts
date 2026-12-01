@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
 const [port, run] = process.argv.slice(2);
@@ -25,12 +26,17 @@ for (const path of [
 ])
   mkdirSync(path, { recursive: true });
 chmodSync(sockets, 0o700);
-const peer = { sessionId: crypto.randomUUID(), pid: process.pid, status: 'busy' };
+const peer = { sessionId: crypto.randomUUID(), pid: process.pid, status: 'idle' };
 const socketPath = join(sockets, `${peer.pid}.sock`);
 writeFileSync(join(run, 'peer.json'), JSON.stringify([peer]));
 writeFileSync(
   join(run, 'bin/claude'),
   `#!/bin/sh\n[ "$1 $2" = 'agents --json' ] || exit 1\ncat '${join(run, 'peer.json')}'\n`,
+  { mode: 0o700 }
+);
+writeFileSync(
+  join(run, 'bin/ps'),
+  `#!/bin/sh\ncase "$2" in *etimes=*) e=20 ;; *) e=00:20 ;; esac\nprintf '%s\\n' "${peer.pid} 1 ${peer.pid} $e claude --resume ${peer.sessionId} --permission-mode auto"\n`,
   { mode: 0o700 }
 );
 writeFileSync(
@@ -76,7 +82,7 @@ const daemon = spawn(
 );
 const pause = () => new Promise((done) => setTimeout(done, 250));
 async function rpc(name: string, input: unknown, sessionId = 'global') {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  const ws = createLocalSocket(`ws://127.0.0.1:${port}/ws`, join(data, 'local-rpc.credential'));
   const id = crypto.randomUUID();
   try {
     return await new Promise<Record<string, unknown>>((done, fail) => {
@@ -166,7 +172,10 @@ try {
     received[0]?.includes(line),
     'external worker did not receive the sending Neo CLI reply line'
   );
+  const finished = await rpc('neo.todo.done', { todoId: 'first', reason: 'The peer received it.' });
+  assert.equal(finished.ok, true, JSON.stringify(finished));
   await rpc('neo.question.answer', { questionId: 'start-second', answer: ['Start'] });
+  for (let i = 0; received.length < 2 && i < 40; i++) await pause();
   await rpc('work.send', {
     ref,
     message: 'Human instruction.',
