@@ -56,8 +56,14 @@ be a third patch on one of several paths.
    `todoId` (choice and reply kinds, opened or replacing), and the pause card
    from `neo.todo.hold {decision: true}`. A pure function plans the todo
    patch, `blockedBy: 'waiting'` with `until: core.card_answered` and no
-   `reviewAt`, from the draft and the todo; the card and the patch are written
-   in one transaction at the end of each existing pipeline. Nothing on `dev`
+   `reviewAt`, from the draft and the todo. The card and the patch are written
+   in one transaction at the end of each existing pipeline, and that
+   transaction re-reads the todo and runs the plan and its gates (the
+   `needs-human`, `already_waiting` and `todo_held` rules below) on what it
+   reads, so a worker report committed after the pipeline first read the todo
+   wins: the card opens without a wait and the todo keeps `needs-human`, or
+   under the other two rules the ask is refused. The plan stays pure; only its input is read inside the
+   transaction. Nothing on `dev`
    opens the other daemon causes; `neoDaemonCardDraft` is called only from
    `planNeoDaemonCardPrune` and `planNeoHoldCard`, and that stays. Worker
    questions and relays are left out: their todo stays
@@ -179,6 +185,8 @@ started step already waits on another through `core.todo_done`.
   a new condition and a release with reason null are both refused with
   `already_waiting`, and the wait is unchanged. After a non-pick reply fails
   the wait, a release clears it and a new card with the `todoId` replaces it.
+- A worker report that commits between the ask's first read and its card
+  transaction keeps `blockedBy: 'needs-human'`; the card opens with no wait.
 - Asking with a `todoId` stops the step's worker. A worker report committed
   after the wait, as from a report in flight when the worker stopped, is
   refused and leaves the wait and `blockedBy: 'waiting'` unchanged.
