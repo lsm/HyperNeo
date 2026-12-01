@@ -1,4 +1,4 @@
-import { existsSync, watch } from 'node:fs';
+import { existsSync, type FSWatcher, watch } from 'node:fs';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
@@ -125,16 +125,29 @@ export function startWorkSessionSync(
 export function syncClaudeOnChange(
   syncNow: (adapter: string) => void,
   registrationsDir: string,
-  mods?: { subscribe(listener: () => void): () => void }
+  mods?: { subscribe(listener: () => void): () => void },
+  rearmMs = WORK_SESSION_SYNC_INTERVAL_MS
 ): () => void {
   const sync = () => CLAUDE_ADAPTERS.forEach(syncNow);
-  const watcher = existsSync(registrationsDir)
-    ? watch(registrationsDir, sync).on('error', (error) =>
-        logger.warn('Claude registrations watch stopped', error)
-      )
-    : undefined;
+  let watcher: FSWatcher | undefined;
+  const arm = () => {
+    if (watcher || !existsSync(registrationsDir)) return;
+    try {
+      watcher = watch(registrationsDir, sync).on('error', (error) => {
+        logger.warn('Claude registrations watch stopped', error);
+        watcher?.close();
+        watcher = undefined;
+      });
+    } catch (error) {
+      logger.warn('Claude registrations watch not started', error);
+    }
+  };
+  arm();
+  const rearm = setInterval(arm, rearmMs);
+  rearm.unref?.();
   const unsubscribe = mods?.subscribe(sync);
   return () => {
+    clearInterval(rearm);
     watcher?.close();
     unsubscribe?.();
   };

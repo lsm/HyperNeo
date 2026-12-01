@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -301,16 +301,29 @@ describe('syncClaudeOnChange', () => {
     expect(synced).toEqual([]);
   });
 
-  test('a missing registrations folder still follows Desktop exchanges', () => {
+  test('a registrations folder created after start is watched once it appears', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'claude-home-')), 'sessions');
     const synced: string[] = [];
     let exchange = () => {};
-    syncClaudeOnChange((adapter) => synced.push(adapter), join(tmpdir(), 'no-such-registrations'), {
-      subscribe: (listener) => {
-        exchange = listener;
-        return () => {};
+    const stop = syncClaudeOnChange(
+      (adapter) => synced.push(adapter),
+      dir,
+      {
+        subscribe: (listener) => {
+          exchange = listener;
+          return () => {};
+        },
       },
-    });
+      20
+    );
     exchange();
     expect(synced).toEqual(['claude-code', 'claude-desktop']);
+    synced.length = 0;
+    mkdirSync(dir);
+    await sleep(100);
+    writeFileSync(join(dir, '789.json'), '{}');
+    for (let i = 0; i < 50 && !synced.length; i++) await sleep(20);
+    stop();
+    expect(new Set(synced)).toEqual(new Set(['claude-code', 'claude-desktop']));
   });
 });
