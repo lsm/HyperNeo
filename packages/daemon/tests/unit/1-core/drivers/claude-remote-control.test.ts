@@ -278,9 +278,16 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       focused: { lastActivityAt: 0, lastFocusedAt: now - 60_000 },
       busy: { lastActivityAt: 0 },
       off: { lastActivityAt: 0, remoteControlUserEnabled: false },
+      stale: { lastActivityAt: 0, remoteControlUserEnabled: undefined },
     };
     for (const [id, fields] of Object.entries(workers)) {
-      write(record(id, { bridgeSessionIds: ['session_01Abc'], ...fields }));
+      write(
+        record(id, {
+          bridgeSessionIds: ['session_01Abc'],
+          remoteControlUserEnabled: true,
+          ...fields,
+        })
+      );
       live.push({
         sessionId: `cli-${id}`,
         status: id === 'busy' ? 'busy' : 'idle',
@@ -320,15 +327,27 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(probes).toBe(0);
   });
 
-  test('keeps Remote Control on for a worker the human just opened', async () => {
+  test('keeps Remote Control on for a worker the human opens while the sweep runs', async () => {
     helperTranscript();
     const now = 60 * 60_000;
-    write(record('opened', { bridgeSessionIds: ['session_01Abc'], lastActivityAt: 0 }));
+    write(
+      record('opened', {
+        bridgeSessionIds: ['session_01Abc'],
+        remoteControlUserEnabled: true,
+        lastActivityAt: 0,
+      })
+    );
     live.push({ sessionId: 'cli-opened', status: 'idle', pid: 10, owner: 'desktop' });
+    let probes = 0;
     const shared = {
       ...deps(),
       now: () => now,
       trustedWorker: async () => true,
+      liveSessions: async () => {
+        if (++probes === 2)
+          await wrapped.remoteControl?.({ adapter: 'claude-desktop', id: 'local_opened' });
+        return live;
+      },
     } as ClaudeDesktopAdapterDeps;
     const wrapped = withClaudeRemoteControl(
       {
@@ -340,8 +359,8 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       shared,
       async () => ({ ok: true, value: { delivered: true } })
     );
-    await wrapped.remoteControl?.({ adapter: 'claude-desktop', id: 'local_opened' });
     await runClaudeRemoteControlIdleOff(shared);
+    expect(probes).toBeGreaterThanOrEqual(2);
     expect(relayed()).toBeUndefined();
   });
 

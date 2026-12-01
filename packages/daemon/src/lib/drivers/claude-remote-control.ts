@@ -544,7 +544,10 @@ export function withClaudeRemoteControl(
 }
 
 const holdsRemoteControl = (record: ClaudeDesktopRecord) =>
-  !record.isArchived && !!claudeRemoteLink(record) && !HELPER_TITLES.includes(record.title);
+  !record.isArchived &&
+  record.remoteControlUserEnabled === true &&
+  !!claudeRemoteLink(record) &&
+  !HELPER_TITLES.includes(record.title);
 
 function requireRemoteControlRecords(
   records: readonly ClaudeDesktopRecord[]
@@ -583,7 +586,17 @@ async function sendRemoteControlOff(
   let requested = 0;
   const asked = offAskedAt.get(deps) ?? new Map<string, number>();
   offAskedAt.set(deps, asked);
+  const records = await loadClaudeDesktopRecords(deps, new Map());
+  const live = await deps.liveSessions().catch((): readonly ClaudeLiveSession[] => []);
   for (const target of targets) {
+    const still = pickIdleRemoteControl(
+      records.filter((record) => record.sessionId === target.sessionId),
+      live,
+      followedAt.get(deps) ?? new Map(),
+      deps.now(),
+      asked
+    );
+    if (!still.length) continue;
     const message = fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, {
       state: 'off',
       sessionId: target.sessionId,
