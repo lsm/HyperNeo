@@ -935,18 +935,21 @@ export class NeoService {
       return;
     const doer = await this.db.gateway.call(neoPlanCheckReads, 'doer', todo.id);
     if (
-      !doer?.model ||
-      (doer.ref.adapter === ref.adapter && doer.ref.id === ref.id && doer.ref.daemon === ref.daemon)
+      doer &&
+      (!doer.model ||
+        (doer.ref.adapter === ref.adapter &&
+          doer.ref.id === ref.id &&
+          doer.ref.daemon === ref.daemon))
     )
       return;
     const alternatives = getAvailableModels('global')
-      .filter((line) => line.available && line.id !== doer.model)
+      .filter((line) => line.available && line.id !== doer?.model)
       .map(({ id, provider }) => ({ model: id, provider }));
     const ranking = await chooseLine(this.packs(), 'plan-check', alternatives, {
       projectId: this.todos.getAsk(todo.askId)?.projectId ?? undefined,
     });
     const anotherModelUsable = ranking.ranked.length > 0;
-    if (anotherModelUsable && model === doer.model) return;
+    if (anotherModelUsable && model === doer?.model) return;
     const recorded = await this.db.gateway.call(neoPlanCheckWrites, 'record', todo.id, {
       session: sender,
       model,
