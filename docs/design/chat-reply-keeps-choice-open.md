@@ -20,9 +20,7 @@ decision in that loop.
    way, and the loop repeats.
 
 The first wrong decision is step 2: words that choose nothing are recorded as
-the answer to a card that asks for a choice. A `yesno` card has the same gap:
-`neoChoiceByNumber` returns `null` for any kind but `choice`, so any words
-close it today.
+the answer to a card that asks for a choice.
 
 #12089 did not cover this. It gave a started todo a way to wait for another
 todo (`core.todo_done`), so Neo no longer needs a Resume/Remove card for that.
@@ -31,22 +29,19 @@ a remark.
 
 ## Fix
 
-A chat reply to an open card with options (`choice` or `yesno`) answers it
-only when it picks. Any other words leave the card open.
+A chat reply to an open `choice` card answers it only when it picks. Any
+other words leave the card open.
 
-- **A pick on a `choice` card** is what `neoChoiceByNumber` returns, or a
-  reply that is exactly one option's text after trimming. Today the
-  exact-text case only works because the words are stored whole; it stays a
-  pick.
-- **A pick on a `yesno` card** is a reply equal, after trimming and ignoring
-  case, to `yes`, `no`, or the card's stored `yesLabel` or `noLabel`. The
-  recorded answer is always lowercase `yes` or `no`, as a button press
-  records it: `planNeoQuestionAnswer` (`question-operations.ts`) accepts only
-  those two values, and proposals check for `yes` (`proposal.ts`).
-- **An invalid number** (`neoChoiceByNumber` returns `invalid`, an option
+- **A pick** is what `neoChoiceByNumber` returns, or a reply that is exactly
+  one option's text after trimming. Today the exact-text case only works
+  because the words are stored whole; it stays a pick.
+- **An invalid number** (`neoChoiceByNumber` returns `invalid`: an option
   number that does not exist, or several on a single-pick card) is not a
-  pick either. Today intake
-  returns silently; it now refuses like any other non-pick.
+  pick either. Today intake returns silently; it now refuses like any other
+  non-pick.
+- **`yesno` cards are out of scope.** The only one is the proposal card
+  (`ask-record-operations.ts`), and intake already skips it
+  (`isHumanWorkDecision`), so a chat reply leaves it open for its buttons.
 - **Worker questions keep free text.** A card bound to a worker's question
   (`questionAnswers.bind`, `question-operations.ts`) sends its answer to the
   worker, and free words are a real answer there. Its todo is `needs-human`,
@@ -71,7 +66,7 @@ words"; it changes to say the card stays open.
 
 ## Why this closes the loop
 
-A card with options now closes only when the human picks or Neo replaces or
+A choice card now closes only when the human picks or Neo replaces or
 retires it. While it is open the todo stays covered, the owner stays `human`,
 and the idle-worker wake that started the loop cannot fire. So a running todo
 that waits on the human's choice keeps a card that offers the choice, which is
@@ -88,8 +83,5 @@ open under the same rule.
 - A reply by number, and a reply equal to one option's text, answer a choice
   card.
 - An invalid number leaves a choice card open and publishes the notice.
-- A `yesno` card: `yes`, `no`, each stored label and mixed case answer it and
-  record lowercase `yes` or `no`; a reply equal to `noLabel` takes the `no`
-  path of a proposal card. A remark leaves it open.
 - The same remark on a Resume/Remove card leaves it open.
 - A worker-question card and a `reply` card still record the words.
