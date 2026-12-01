@@ -59,6 +59,7 @@ import { runMigration538 } from '../../../../src/storage/schema/m538-neo-todo-ho
 import { runMigration545 } from '../../../../src/storage/schema/m545-neo-todo-revision.ts';
 import { runMigration547 } from '../../../../src/storage/schema/m547-neo-todo-wait.ts';
 import { runMigration555 } from '../../../../src/storage/schema/m555-neo-question-archive.ts';
+import { runMigration457 } from '../../../../src/storage/schema/m457-neo-question-answers.ts';
 import { createNeoGoalsTable } from '../../../../src/storage/schema/m444-neo-goals.ts';
 import { runMigration548 } from '../../../../src/storage/schema/m548-goal-questions.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
@@ -96,6 +97,7 @@ describe('neo.message.send replyTo', () => {
     runMigration450(mailbox.db);
     runMigration452(mailbox.db);
     runMigration453(mailbox.db);
+    runMigration457(mailbox.db);
     runMigration466(mailbox.db);
     runMigration495(mailbox.db);
     runMigration502(mailbox.db);
