@@ -6,7 +6,7 @@ import { invokeOperation } from '../lib/operations.ts';
 import { NeoSessionOpen } from './NeoCardParts.tsx';
 import { neoSessionKind } from './work-driver.ts';
 
-const FOLLOW_TIMEOUT_MS = 180_000;
+const FOLLOW_TIMEOUT_MS = 300_000;
 
 export function NeoPublicationSession({
   session,

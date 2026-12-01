@@ -1402,7 +1402,8 @@ async function remoteControlWork(
     'work.remoteControl',
     { ref: localRef(input.ref) },
     RemoteControlWorkResultSchema,
-    deps.remote
+    deps.remote,
+    REMOTE_SEND_TIMEOUT_MS
   );
 }
 

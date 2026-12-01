@@ -214,7 +214,7 @@ describe('publication session Open', () => {
       expect(request).toHaveBeenLastCalledWith(
         'operation.invoke',
         { name: 'neo.session.follow', input: { session } },
-        { timeout: 180_000 }
+        { timeout: 300_000 }
       );
     } finally {
       read.mockRestore();
