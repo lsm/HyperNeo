@@ -831,13 +831,18 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   );
   context.workAdapters?.(currentAdapters);
   const health = createDriverHealthRuntime(context, currentAdapters);
-  startWorkSessionSync(context.deps.db.gateway, context.deps.jobProcessor, currentAdapters);
+  const syncSessions = startWorkSessionSync(
+    context.deps.db.gateway,
+    context.deps.jobProcessor,
+    currentAdapters
+  );
   const pendingReuseQuestions = new Map<string, Promise<void>>();
   const deps = {
     adapters: currentAdapters,
     health: health.read,
     remote: remoteDaemons,
     daemonName: machine,
+    syncSessions,
     qualifyReplyOrigin: (from: string) => qualifyRemoteOrigin(from, remoteDaemons.replyDaemonId),
     preparePlanCheck: (async (input, caller) => {
       const store = new NeoAskTodoRepository(db());

@@ -1867,7 +1867,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
           )
         : await loadClaudeDesktopRecords(reused, cache);
       const live = new Map(
-        (await loadLiveClaudeSessions(reused, records)).map((row) => [row.sessionId, row.status])
+        (await loadLiveClaudeSessions(deps, records)).map((row) => [row.sessionId, row.status])
       );
       return records.map((record) => ({
         id: record.sessionId,

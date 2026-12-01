@@ -22,6 +22,7 @@ import {
 import {
   forwardWork,
   pickRoute,
+  syncLocalSessions,
   reject,
   WorkRefInputSchema,
   type WorkVerbDeps,
@@ -144,6 +145,7 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
     'result:outcome'
   )
   .pipe(archiveSession, ['outcome', 'ref', 'caller', 'deps', 'started', 'raw'], 'outcome')
+  .pipe(syncLocalSessions, ['outcome', 'ref', 'deps'], 'outcome')
   .endAsync('outcome') as (ref: WorkRef, caller: OperationCaller, deps: Deps) => Promise<Archived>;
 
 export function createNeoSessionArchiveOperation(deps: Deps) {

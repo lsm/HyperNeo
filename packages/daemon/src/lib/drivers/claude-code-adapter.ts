@@ -496,7 +496,8 @@ export function createClaudeCodeAdapter(deps: ClaudeCodeAdapterDeps): WorkAdapte
     find: (query) => runClaudeCodeFind(query, deps, scan),
     ...(liveSessionsListed
       ? {
-          sessions: async () => claudeCodeSessions(await scan(), await liveSessionsListed()),
+          sessions: async () =>
+            claudeCodeSessions(await scan(), await (liveSessions ?? liveSessionsListed)()),
         }
       : {}),
   };
