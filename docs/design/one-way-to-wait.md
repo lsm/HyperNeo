@@ -135,7 +135,13 @@ be a third patch on one of several paths.
    the later of its usual time and the todo's `updatedAt`, which the release
    write sets. That applies to both `idle_worker` (the worker's idle time) and
    `no_worker` (the latest of creation, approval, start and prerequisites).
-   Each ended wait then gets its own wake.
+   Each ended wait then gets its own wake. A pause card's wait can end in the
+   sweep before the delivery applies the card's action, and an `idle_worker`
+   wake then would ask Neo to continue a step the human chose to remove. So
+   the step facts the session repository builds carry `cardActionPending`
+   when an answered pause card links the todo and its `actionsAppliedAt` is
+   still null, and `nextStepOwner` returns `daemon` for it until the action
+   is applied.
    `todo.wait_ended` stays a digest and nothing relies on it. A pause card's
    pick still runs its action through
    `planNeoDaemonCardActions`; the answer delivery refreshes the waits on the
@@ -203,6 +209,10 @@ started step already waits on another through `core.todo_done`.
   in `wait_failed`, and no further Resume/Remove card is opened.
 - A worker that was already idle, whose `idle_worker` wake Neo already had,
   gets a new wake when a card wait on its step ends.
+- The sweep ends a pause card's wait before the delivery applies Resume, and
+  again for Remove: until the action is applied the step's owner is
+  `daemon` and Neo gets no wake; after Remove the step is removed, and after
+  Resume the worker runs.
 - A started step with no worker gets a new `no_worker` wake each time one of
   its card waits ends, not one wake for the first only.
 - A stop right after `refreshWait` ends a card wait: after restart the next
