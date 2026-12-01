@@ -70,7 +70,7 @@ export function createCopilotAdapter(
     fs.renameSync(`${file}.tmp`, file);
   };
   const published = new Map<string, string>();
-  const publish = (record: Record, status = record.snapshot.status) => {
+  const publish = (record: Record, status = record.snapshot.status, at = Date.now()) => {
     const row = {
       id: record.work.ref.id,
       name: record.work.title,
@@ -80,7 +80,7 @@ export function createCopilotAdapter(
     const key = JSON.stringify(row);
     if (!deps.saveSessions || published.get(row.id) === key) return Promise.resolve();
     published.set(row.id, key);
-    return deps.saveSessions([{ ...row, lastActivityAt: Date.now() }]).then(
+    return deps.saveSessions([{ ...row, lastActivityAt: at }]).then(
       () => {},
       (error) => {
         if (published.get(row.id) === key) published.delete(row.id);
@@ -117,6 +117,8 @@ export function createCopilotAdapter(
     live.set(record.work.ref.id, worker);
     return worker;
   };
+  const orphan = (record: Record) =>
+    publish(record, 'unreachable', Math.floor(fs.statSync(path(record.work.ref.id)).mtimeMs));
   const lookup = (ref: W.WorkRef): Gate<Record> => {
     if (!/^[0-9a-f-]{36}$/.test(ref.id))
       return { reason: reject('not_found', 'Not an owned Copilot session.') };
@@ -693,7 +695,7 @@ export function createCopilotAdapter(
         'value' in found &&
         ['queued', 'running', 'needs_you'].includes(found.value.snapshot.status)
       )
-        void publish(found.value, 'unreachable');
+        void orphan(found.value);
     }
   return {
     ...discovery,
@@ -849,7 +851,7 @@ export function createCopilotAdapter(
           const record = lookup({ adapter: discovery.id, id });
           return 'value' in record &&
             ['queued', 'running', 'needs_you'].includes(owned.peekStatus())
-            ? publish(record.value, 'unreachable')
+            ? orphan(record.value)
             : undefined;
         })
       );

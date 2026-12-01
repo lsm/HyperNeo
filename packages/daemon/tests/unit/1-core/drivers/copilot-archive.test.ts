@@ -300,10 +300,14 @@ describe('Copilot owned archive', () => {
     const work = await f.start('hold');
     const crashed = f.crash();
     await new Promise((done) => setTimeout(done, 0));
-    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)).toMatchObject({
-      status: 'stopped',
-    });
+    const stopped = f.rows.filter((row) => row.id === work.ref.id).at(-1);
+    expect(stopped).toMatchObject({ status: 'stopped' });
+    await new Promise((done) => setTimeout(done, 5));
+    const again = f.crash();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)).toEqual(stopped);
     await crashed.close();
+    await again.close();
   });
 
   test('writes no row for a start the Copilot runtime refused before sending', async () => {
