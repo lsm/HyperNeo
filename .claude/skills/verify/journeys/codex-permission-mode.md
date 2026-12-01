@@ -20,11 +20,19 @@ env -i HOME="$RUN/home" CODEX_HOME="$RUN/home/.codex" NODE_ENV=test \
 ```
 
 The script runs the real Codex Desktop adapter against the real `codex app-server`
-with an empty, logged-out `CODEX_HOME`; `thread/start` needs no login or provider.
-It prints one PASS line per level and `failed=0`: Codex reports the mapped approval,
-reviewer and sandbox, the start returns that `permissionMode` and pair, and the
-opening turn carries the same approval and sandbox policy.
+with an empty, logged-out `CODEX_HOME`; it needs no login or provider key. Desktop
+IPC is reported absent, so the adapter opens each first turn on the app-server
+fallback, and Codex records the thread's approval mode from that turn.
 
-The opening turn goes to a recorder instead of Codex Desktop IPC, so Desktop's own
-handling of the turn and of approval prompts is not covered. `$RUN/evidence/`
-keeps the `thread/start` requests and answers and the recorded turns.
+It prints two PASS lines per level and `failed=0`:
+
+- Start: Codex reports the mapped approval, reviewer and sandbox, the start
+  returns that `permissionMode` and pair, and the opening turn carries the same
+  approval and sandbox policy.
+- Follow-up: `queueCodexMessage` with the worker sandbox off reads the thread's
+  recorded approval mode. Only the `never` (full access) thread is resumed with
+  `danger-full-access`; the narrower threads keep their own sandbox.
+
+Desktop IPC itself and approval prompts in the Codex app are not covered.
+`$RUN/evidence/` keeps the `thread/start` requests and answers, the opening turns
+and the follow-up app-server calls.

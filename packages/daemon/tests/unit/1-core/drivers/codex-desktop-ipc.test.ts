@@ -1481,6 +1481,40 @@ describe('withCodexDesktopIpc', () => {
       }
     );
 
+    test('an idle turn keeps the thread sandbox when it was started with approvals on', async () => {
+      configureWorkerSandbox(() => 'off');
+      const f = await fixture((message, _socket, send) =>
+        send({
+          type: 'response',
+          requestId: message.requestId,
+          ...(message.method === 'thread-owner-discovery'
+            ? { resultType: 'success', handledByClientId: 'desktop-owner' }
+            : message.method === 'thread-follower-start-turn'
+              ? { resultType: 'success', result: { result: { turn: { id: 'next-turn' } } } }
+              : { resultType: 'error', error: 'NoActiveTurn' }),
+        })
+      );
+      expect(
+        await steerCodexDesktopTurn(
+          f.path,
+          noDesktopOpen,
+          'accept-edits-thread',
+          'continue work',
+          'input-next',
+          'auto',
+          undefined,
+          undefined,
+          undefined,
+          false
+        )
+      ).toMatchObject({ reason: { ok: true, value: { startedTurnId: 'next-turn' } } });
+      const params = f.seen.at(-1)?.params as {
+        turnStart: { request: { sandboxPolicy?: unknown }; context: unknown };
+      };
+      expect(params.turnStart.request.sandboxPolicy).toBeUndefined();
+      expect(params.turnStart.context).toEqual({ inheritThreadSettings: true });
+    });
+
     test.each([false, true])(
       'starts idle Desktop input or reports its refusal: %s',
       async (refused) => {

@@ -158,7 +158,11 @@ export interface CodexDesktopAdapterDeps {
 }
 
 export interface CodexThreadDetail {
-  thread: CodexThreadRow & { rolloutPath: string; branch?: string | null };
+  thread: CodexThreadRow & {
+    rolloutPath: string;
+    branch?: string | null;
+    approvalMode?: string | null;
+  };
   roots: CodexRootRow[];
   linkedPrs?: string[];
 }
@@ -350,7 +354,13 @@ export function readCodexThread(statePath: string, id: string): CodexThreadDetai
           db.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'git_branch'").get()
             ? 'git_branch'
             : 'NULL'
-        } AS branch FROM threads
+        } AS branch, ${
+          db
+            .prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'approval_mode'")
+            .get()
+            ? 'approval_mode'
+            : 'NULL'
+        } AS approvalMode FROM threads
           WHERE id = ? AND ${OWN_THREADS}`
       )
       .get(id) as CodexThreadDetail['thread'] | null | undefined;
@@ -531,6 +541,10 @@ export function requireCodexThread(
 ): Gate<CodexThreadDetail> {
   const detail = readCodexThread(deps.statePath, ref.id);
   return detail ? { value: detail } : { reason: reject('not_found', `No Codex thread ${ref.id}.`) };
+}
+
+function codexThreadFullAccess(detail: CodexThreadDetail, sandboxEnabled: boolean) {
+  return !sandboxEnabled && (detail.thread.approvalMode ?? 'never') === 'never';
 }
 
 export function requireOpenCodexThread(detail: CodexThreadDetail): Gate<CodexThreadDetail> {
@@ -845,7 +859,10 @@ async function routeCodexQueueOwner(
     message,
     deps.newId(),
     mode,
-    deps.desktopRunning
+    deps.desktopRunning,
+    undefined,
+    undefined,
+    codexThreadFullAccess(detail, workerSandboxOn(true))
   );
   if ('reason' in owner) {
     sendLog.warn('work.send queue result', { threadId: detail.thread.id, result: owner.reason });
@@ -922,12 +939,12 @@ function queueOnCodexServer(
           threadId: detail.thread.id,
           ...(sandbox
             ? { permissions: sandbox.permissions }
-            : !sandboxEnabled
+            : codexThreadFullAccess(detail, sandboxEnabled)
               ? { sandbox: 'danger-full-access' }
               : {}),
         });
       }
-      if (sandbox || !sandboxEnabled) {
+      if (sandbox || codexThreadFullAccess(detail, sandboxEnabled)) {
         step = 'thread/settings/update';
         await server.call(step, {
           threadId: detail.thread.id,
@@ -1050,7 +1067,10 @@ async function tryDesktopCodexSend(
     message,
     deps.newId(),
     mode,
-    deps.desktopRunning
+    deps.desktopRunning,
+    undefined,
+    undefined,
+    codexThreadFullAccess(detail, workerSandboxOn(true))
   );
 }
 

@@ -3,7 +3,13 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CodexAppServer } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
 import { startCodexBootstrapServer } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
-import { createCodexDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
+import {
+  type CodexDesktopAdapterDeps,
+  createCodexDesktopAdapter,
+  queueCodexMessage,
+  readCodexThread,
+} from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
+import { codexStatePath } from '../../../packages/daemon/src/storage/codex-desktop-read.ts';
 import { ensureCodexDesktopProject } from '../../../packages/daemon/src/lib/drivers/codex-desktop-project.ts';
 import { configureWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
 import { NEO_WORKER_PERMISSION_MODES } from '../../../packages/shared/src/types/settings.ts';
@@ -21,17 +27,26 @@ configureWorkerSandbox(() => 'off');
 
 const threadStarts: unknown[] = [];
 const turns: Record<string, unknown>[] = [];
-const adapter = createCodexDesktopAdapter({
-  statePath: join(run, 'home/.codex/state.sqlite'),
+const sendCalls: { method: string; params: Record<string, unknown> }[] = [];
+const deps: CodexDesktopAdapterDeps = {
+  statePath: codexStatePath(join(run, 'home')),
   readSnapshot: async () => ({ roots: [], folders: [], threads: [] }),
+  desktopRunning: async () => false,
   worktreesDir: join(run, 'worktrees'),
   machine: 'verify',
   now: Date.now,
   spawn: () => {
     throw new Error('no spawn in this check');
   },
-  appServer: async () => {
-    throw new Error('no shared app-server in this check');
+  appServer: async (): Promise<CodexAppServer> => {
+    const server = await startCodexBootstrapServer(codex);
+    return {
+      ...server,
+      call: (method, params) => {
+        sendCalls.push({ method, params });
+        return server.call(method, params);
+      },
+    };
   },
   bootstrapServer: async (): Promise<CodexAppServer> => {
     const server = await startCodexBootstrapServer(codex);
@@ -47,14 +62,15 @@ const adapter = createCodexDesktopAdapter({
   prepareDesktopProject: ensureCodexDesktopProject,
   startDesktopTurn: async (_threadId, request) => {
     turns.push(request);
-    return 'verify-turn';
+    throw Object.assign(new Error('connect ENOENT ipc.sock'), { code: 'ENOENT' });
   },
   folderExists: existsSync,
   makeFolder: (folder) => mkdirSync(folder),
   homeDir: join(run, 'home'),
   gitCheckout: async () => null,
   newId: () => crypto.randomUUID(),
-});
+};
+const adapter = createCodexDesktopAdapter(deps);
 
 const expected = {
   bypassPermissions: ['never', undefined, 'dangerFullAccess'],
@@ -97,7 +113,30 @@ for (const permissionMode of NEO_WORKER_PERMISSION_MODES) {
     (turn?.sandboxPolicy as { type?: string } | undefined)?.type === policy;
   if (!pass) failed++;
   console.log(`${pass ? 'PASS' : 'FAIL'} ${permissionMode} ${JSON.stringify(seen)}`);
+  if (!started.ok) continue;
+  const detail = readCodexThread(deps.statePath, started.value.ref.id);
+  const from = sendCalls.length;
+  const queued = detail ? await queueCodexMessage(detail, 'continue', deps) : null;
+  const widened = sendCalls
+    .slice(from)
+    .some(
+      ({ params }) =>
+        params.sandbox === 'danger-full-access' ||
+        (params.sandboxPolicy as { type?: string } | undefined)?.type === 'dangerFullAccess'
+    );
+  const keeps =
+    !!queued?.ok &&
+    detail?.thread.approvalMode === approval &&
+    widened === (permissionMode === 'bypassPermissions');
+  if (!keeps) failed++;
+  console.log(
+    `${keeps ? 'PASS' : 'FAIL'} ${permissionMode} follow-up ${JSON.stringify({
+      approvalMode: detail?.thread.approvalMode,
+      queued: queued?.ok ?? queued,
+      fullAccess: widened,
+    })}`
+  );
 }
-writeFileSync(join(run, 'evidence/codex-permission-mode.json'), JSON.stringify({ threadStarts, turns }, null, 2));
+writeFileSync(join(run, 'evidence/codex-permission-mode.json'), JSON.stringify({ threadStarts, turns, sendCalls }, null, 2));
 console.log(`failed=${failed}`);
 process.exit(failed ? 1 : 0);
