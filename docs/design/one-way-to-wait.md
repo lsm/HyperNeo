@@ -97,9 +97,9 @@ be a third patch on one of several paths.
    itself is unchanged, so the human queue still shows the card once, not the
    step beside it, and `requireNeoHoldCardClear` still refuses a new hold or
    wait while the card is open. That gate skips a release today (it checks
-   only `(input.hold ?? input.wait) != null`), so it also refuses
-   `neo.todo.wait` with reason null while the todo's `core.card_answered` card
-   is open. Once the card closes and the wait fails, Neo
+   only `(input.hold ?? input.wait) != null`), so this design extends it to
+   also refuse `neo.todo.wait` with reason null while the todo's
+   `core.card_answered` card is open. Once the card closes and the wait fails, Neo
    may release it (`neo.todo.wait` with reason null) or ask again with a new
    card, which sets a new wait in its place.
 
