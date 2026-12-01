@@ -1481,7 +1481,7 @@ describe('withCodexDesktopIpc', () => {
       }
     );
 
-    test('an idle turn keeps the thread sandbox when it was started with approvals on', async () => {
+    test('an idle turn re-sends the thread settings it is given', async () => {
       configureWorkerSandbox(() => 'off');
       const f = await fixture((message, _socket, send) =>
         send({
@@ -1505,13 +1505,19 @@ describe('withCodexDesktopIpc', () => {
           undefined,
           undefined,
           undefined,
-          false
+          {
+            approvalPolicy: 'on-request',
+            sandboxPolicy: { type: 'readOnly', networkAccess: false },
+          }
         )
       ).toMatchObject({ reason: { ok: true, value: { startedTurnId: 'next-turn' } } });
       const params = f.seen.at(-1)?.params as {
-        turnStart: { request: { sandboxPolicy?: unknown }; context: unknown };
+        turnStart: { request: Record<string, unknown>; context: unknown };
       };
-      expect(params.turnStart.request.sandboxPolicy).toBeUndefined();
+      expect(params.turnStart.request).toMatchObject({
+        approvalPolicy: 'on-request',
+        sandboxPolicy: { type: 'readOnly', networkAccess: false },
+      });
       expect(params.turnStart.context).toEqual({ inheritThreadSettings: true });
     });
 

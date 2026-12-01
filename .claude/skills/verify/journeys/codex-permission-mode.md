@@ -30,8 +30,10 @@ It prints two PASS lines per level and `failed=0`:
   returns that `permissionMode` and pair, and the opening turn carries the same
   approval and sandbox policy.
 - Follow-up: `queueCodexMessage` with the worker sandbox off reads the thread's
-  recorded approval mode. Only the `never` (full access) thread is resumed with
-  `danger-full-access`; the narrower threads keep their own sandbox.
+  last `thread_settings_applied` record from its rollout and re-sends that approval,
+  reviewer and sandbox. Codex's next record must match: `never` stays full access,
+  `auto` and `acceptEdits` stay `workspace-write` with the worker's build, scratch
+  and cache folders writable, and `default` stays `read-only`.
 
 Desktop IPC itself and approval prompts in the Codex app are not covered.
 `$RUN/evidence/` keeps the `thread/start` requests and answers, the opening turns

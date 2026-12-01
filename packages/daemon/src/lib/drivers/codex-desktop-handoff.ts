@@ -225,7 +225,9 @@ async function sendDesktopTurn(
   desktopRunning = () => codexDesktopRunning(spawn, probePlatform),
   probePlatform = process.platform,
   deadline = Date.now() + TIMEOUT_MS,
-  fullAccess = !workerSandboxOn(true)
+  access: Record<string, unknown> = workerSandboxOn(true)
+    ? {}
+    : { sandboxPolicy: { type: 'dangerFullAccess' } }
 ): Promise<CodexSendGate<'app-server'>> {
   try {
     if (!(await desktopRunning())) {
@@ -371,7 +373,7 @@ async function sendDesktopTurn(
               request: {
                 threadId,
                 input: [{ type: 'text', text, text_elements: [] }],
-                ...(fullAccess ? { sandboxPolicy: { type: 'dangerFullAccess' } } : {}),
+                ...access,
               },
               context: { inheritThreadSettings: true },
             },

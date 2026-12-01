@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CodexAppServer } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
 import { startCodexBootstrapServer } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
@@ -8,10 +8,14 @@ import {
   createCodexDesktopAdapter,
   queueCodexMessage,
   readCodexThread,
+  recordedCodexAccess,
 } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import { codexStatePath } from '../../../packages/daemon/src/storage/codex-desktop-read.ts';
 import { ensureCodexDesktopProject } from '../../../packages/daemon/src/lib/drivers/codex-desktop-project.ts';
-import { configureWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
+import {
+  configureWorkerSandbox,
+  workerWritableRoots,
+} from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
 import { NEO_WORKER_PERMISSION_MODES } from '../../../packages/shared/src/types/settings.ts';
 
 const [runText, codex] = process.argv.slice(2);
@@ -27,7 +31,7 @@ configureWorkerSandbox(() => 'off');
 
 const threadStarts: unknown[] = [];
 const turns: Record<string, unknown>[] = [];
-const sendCalls: { method: string; params: Record<string, unknown> }[] = [];
+const sendCalls: { method: string; params: Record<string, unknown>; result?: unknown }[] = [];
 const deps: CodexDesktopAdapterDeps = {
   statePath: codexStatePath(join(run, 'home')),
   readSnapshot: async () => ({ roots: [], folders: [], threads: [] }),
@@ -42,9 +46,11 @@ const deps: CodexDesktopAdapterDeps = {
     const server = await startCodexBootstrapServer(codex);
     return {
       ...server,
-      call: (method, params) => {
-        sendCalls.push({ method, params });
-        return server.call(method, params);
+      call: async (method, params) => {
+        const call: (typeof sendCalls)[number] = { method, params };
+        sendCalls.push(call);
+        call.result = await server.call(method, params);
+        return call.result;
       },
     };
   },
@@ -124,8 +130,20 @@ for (const permissionMode of NEO_WORKER_PERMISSION_MODES) {
         params.sandbox === 'danger-full-access' ||
         (params.sandboxPolicy as { type?: string } | undefined)?.type === 'dangerFullAccess'
     );
+  const recordedTurn = detail
+    ? recordedCodexAccess(readFileSync(detail.thread.rolloutPath, 'utf8').split('\n'))?.turn
+    : undefined;
+  const recorded = recordedTurn?.sandboxPolicy as
+    | { type?: string; writableRoots?: string[] }
+    | undefined;
+  const roots = recorded?.writableRoots ?? [];
+  const keepsRoots =
+    recorded?.type === policy &&
+    (policy !== 'workspaceWrite' || workerWritableRoots(workspace).every((root) => roots.includes(root)));
   const keeps =
     !!queued?.ok &&
+    (!reviewer || recordedTurn?.approvalsReviewer === reviewer) &&
+    keepsRoots &&
     detail?.thread.approvalMode === approval &&
     widened === (permissionMode === 'bypassPermissions');
   if (!keeps) failed++;
@@ -134,6 +152,9 @@ for (const permissionMode of NEO_WORKER_PERMISSION_MODES) {
       approvalMode: detail?.thread.approvalMode,
       queued: queued?.ok ?? queued,
       fullAccess: widened,
+      recordedSandbox: recorded?.type,
+      recordedReviewer: recordedTurn?.approvalsReviewer,
+      writableRoots: roots.length,
     })}`
   );
 }

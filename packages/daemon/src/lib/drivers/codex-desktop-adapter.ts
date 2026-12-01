@@ -543,8 +543,71 @@ export function requireCodexThread(
   return detail ? { value: detail } : { reason: reject('not_found', `No Codex thread ${ref.id}.`) };
 }
 
-function codexThreadFullAccess(detail: CodexThreadDetail, sandboxEnabled: boolean) {
-  return !sandboxEnabled && detail.thread.approvalMode === 'never';
+export interface CodexFollowUpAccess {
+  sandbox: 'danger-full-access' | 'workspace-write' | 'read-only';
+  turn: Record<string, unknown>;
+}
+
+const CODEX_FULL_ACCESS: CodexFollowUpAccess = {
+  sandbox: 'danger-full-access',
+  turn: { sandboxPolicy: { type: 'dangerFullAccess' } },
+};
+
+export function recordedCodexAccess(lines: readonly string[]): CodexFollowUpAccess | null {
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const payload = parseLine(lines[index])?.payload;
+    if (payload?.type !== 'thread_settings_applied') continue;
+    const settings = payload.thread_settings as {
+      approval_policy?: unknown;
+      approvals_reviewer?: unknown;
+      permission_profile?: {
+        type?: unknown;
+        network?: unknown;
+        file_system?: { entries?: { access?: unknown; path?: { path?: unknown } }[] };
+      };
+    };
+    if (settings?.approval_policy === 'never' || settings?.permission_profile?.type === 'disabled')
+      return CODEX_FULL_ACCESS;
+    if (typeof settings?.approval_policy !== 'string') return null;
+    const writableRoots = (settings.permission_profile?.file_system?.entries ?? []).flatMap(
+      (entry) =>
+        entry.access === 'write' && typeof entry.path?.path === 'string' ? [entry.path.path] : []
+    );
+    const networkAccess = settings.permission_profile?.network === 'enabled';
+    return {
+      sandbox: writableRoots.length ? 'workspace-write' : 'read-only',
+      turn: {
+        approvalPolicy: settings.approval_policy,
+        ...(typeof settings.approvals_reviewer === 'string'
+          ? { approvalsReviewer: settings.approvals_reviewer }
+          : {}),
+        sandboxPolicy: writableRoots.length
+          ? {
+              type: 'workspaceWrite',
+              writableRoots,
+              networkAccess,
+              excludeTmpdirEnvVar: false,
+              excludeSlashTmp: false,
+            }
+          : { type: 'readOnly', networkAccess },
+      },
+    };
+  }
+  return null;
+}
+
+async function readCodexFollowUpAccess(
+  detail: CodexThreadDetail,
+  sandboxEnabled: boolean
+): Promise<CodexFollowUpAccess | null> {
+  if (sandboxEnabled) return null;
+  const { lines } = await readTailLines(detail.thread.rolloutPath, ROLLOUT_TAIL_BYTES).catch(
+    () => ({ lines: [] as string[] })
+  );
+  return (
+    recordedCodexAccess(lines) ??
+    (detail.thread.approvalMode === 'never' ? CODEX_FULL_ACCESS : null)
+  );
 }
 
 export function requireOpenCodexThread(detail: CodexThreadDetail): Gate<CodexThreadDetail> {
@@ -822,6 +885,7 @@ function codexAppHoldsThread(error: unknown, threadId: string): boolean {
 interface CodexQueueSandbox {
   enabled: boolean;
   prepared: Awaited<ReturnType<typeof resumeWorkerSandbox>>;
+  access: CodexFollowUpAccess | null;
 }
 
 async function resumeCodexQueueSandbox(
@@ -833,6 +897,7 @@ async function resumeCodexQueueSandbox(
       value: {
         enabled,
         prepared: enabled ? await resumeWorkerSandbox(detail.thread.folder) : null,
+        access: await readCodexFollowUpAccess(detail, enabled),
       },
     };
   } catch (error) {
@@ -862,7 +927,7 @@ async function routeCodexQueueOwner(
     deps.desktopRunning,
     undefined,
     undefined,
-    codexThreadFullAccess(detail, workerSandboxOn(true))
+    sandbox.access?.turn ?? {}
   );
   if ('reason' in owner) {
     sendLog.warn('work.send queue result', { threadId: detail.thread.id, result: owner.reason });
@@ -914,7 +979,7 @@ function queueOnCodexServer(
   detail: CodexThreadDetail,
   message: string,
   deps: CodexDesktopAdapterDeps,
-  { enabled: sandboxEnabled, prepared: sandbox }: CodexQueueSandbox
+  { prepared: sandbox, access }: CodexQueueSandbox
 ): Promise<Result<WorkDelivery>> {
   return withCodexMessageServer<WorkDelivery>(deps, async (server) => {
     let step = 'thread/loaded/list';
@@ -939,18 +1004,16 @@ function queueOnCodexServer(
           threadId: detail.thread.id,
           ...(sandbox
             ? { permissions: sandbox.permissions }
-            : codexThreadFullAccess(detail, sandboxEnabled)
-              ? { sandbox: 'danger-full-access' }
+            : access
+              ? { sandbox: access.sandbox }
               : {}),
         });
       }
-      if (sandbox || codexThreadFullAccess(detail, sandboxEnabled)) {
+      if (sandbox || access) {
         step = 'thread/settings/update';
         await server.call(step, {
           threadId: detail.thread.id,
-          ...(sandbox
-            ? { permissions: sandbox.permissions }
-            : { sandboxPolicy: { type: 'dangerFullAccess' } }),
+          ...(sandbox ? { permissions: sandbox.permissions } : access!.turn),
         });
       }
     } catch (error) {
@@ -1070,7 +1133,7 @@ async function tryDesktopCodexSend(
     deps.desktopRunning,
     undefined,
     undefined,
-    codexThreadFullAccess(detail, workerSandboxOn(true))
+    (await readCodexFollowUpAccess(detail, workerSandboxOn(true)))?.turn ?? {}
   );
 }
 
