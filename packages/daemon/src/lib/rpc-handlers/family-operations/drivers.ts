@@ -118,6 +118,7 @@ import {
   connectCodexAppServer,
   connectRecoveredCodexAppServer,
   startCodexBootstrapServer,
+  syncOnCodexTurns,
 } from '../../drivers/codex-app-server.ts';
 import { startCodexDesktopTurn } from '../../drivers/codex-desktop-handoff.ts';
 import {
@@ -585,7 +586,8 @@ function codexDesktopAdapters(
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   prepareExecution: WorkExecutionPreparer,
   admitWork: FamilyOperationContext['deps']['admitCodexWork'],
-  recoverAppServer: () => Promise<boolean>
+  recoverAppServer: () => Promise<boolean>,
+  syncSessions: () => void
 ): WorkAdapter[] {
   const codexHome = codexWorkerHome();
   const statePath = codexStatePath(homedir());
@@ -601,10 +603,13 @@ function codexDesktopAdapters(
       machine: hostname(),
       now: Date.now,
       spawn: spawnProcess,
-      appServer: () =>
-        connectRecoveredCodexAppServer(
-          () => connectCodexAppServer(codexAppServerSocketPath(codexHome)),
-          recoverAppServer
+      appServer: async () =>
+        syncOnCodexTurns(
+          await connectRecoveredCodexAppServer(
+            () => connectCodexAppServer(codexAppServerSocketPath(codexHome)),
+            recoverAppServer
+          ),
+          syncSessions
         ),
       bootstrapServer: () => startCodexBootstrapServer(),
       prepareDesktopProject: ensureCodexDesktopProject,
@@ -713,7 +718,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       searchChats,
       prepareExecution,
       context.deps.admitCodexWork,
-      async () => (await context.deps.codexSetup?.recover()) ?? false
+      async () => (await context.deps.codexSetup?.recover()) ?? false,
+      () => syncSessions('codex-desktop')
     );
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
   const copilotDesktop = createCopilotDesktopAdapter(
