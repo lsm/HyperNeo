@@ -105,9 +105,11 @@ import { readHyperneoSdkSessions } from '../../drivers/claude-feed.ts';
 import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
 import {
   ownedSessionWriter,
+  recordHyperneoSessionChanges,
   startWorkSessionSync,
   stopOrphanedSessions,
 } from '../../drivers/work-session-sync.ts';
+import { readWorkSession } from '../../../storage/repositories/work-session-repository.ts';
 import {
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
@@ -130,9 +132,11 @@ import { createReadWorkOperation } from '../../drivers/read-operation.ts';
 import {
   createHyperneoAdapter,
   compactHyperneoWorker,
+  hyperneoSessionFact,
+  readHyperneoSession,
   type HyperneoSessionControl,
 } from '../../drivers/hyperneo-adapter.ts';
-import type { PlaceGroup, WorkAdapter, WorkRef } from '../../drivers/types.ts';
+import type { PlaceGroup, WorkAdapter, WorkRef, WorkSessionFact } from '../../drivers/types.ts';
 import {
   createWorkVerbOperations,
   type WorkSendUncertainty,
@@ -859,6 +863,15 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     context.deps.db.gateway,
     context.deps.jobProcessor,
     currentAdapters
+  );
+  recordHyperneoSessionChanges(
+    context.deps.reactiveDb,
+    (sessionId) => {
+      const row = readHyperneoSession(db(), sessionId);
+      return row ? hyperneoSessionFact(row) : null;
+    },
+    (sessionId) => readWorkSession(db(), 'hyperneo', sessionId) as WorkSessionFact | null,
+    ownedSessionWriter(context.deps.db.gateway, 'hyperneo')
   );
   const pendingReuseQuestions = new Map<string, Promise<void>>();
   const deps = {
