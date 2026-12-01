@@ -1404,6 +1404,15 @@ test("a done report's remaining lands on the named todo only from that todo's do
     expect(stranger.kind).toBe('completed');
     expect(remaining('todo')).toBeNull();
 
+    const elsewhere = await send({
+      to: 'peer',
+      kind: 'done',
+      text: 'Done',
+      remaining: { todoId: 'todo', items: [] },
+    });
+    expect(elsewhere.kind).toBe('completed');
+    expect(remaining('todo')).toBeNull();
+
     await send({
       to: 'neo',
       kind: 'done',

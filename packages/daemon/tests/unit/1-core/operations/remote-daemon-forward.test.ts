@@ -504,7 +504,7 @@ test("forwards a doer's remaining report with its done kind", async () => {
     'a'
   );
   await forward(
-    { daemonId: 'b', sessionId: 'neo' },
+    { kind: 'remote-session', daemonId: 'b', sessionId: 'neo' },
     { message, kind: 'done', remaining: { todoId: 'todo', items: ['next PR'] } } as never,
     'session:worker'
   );

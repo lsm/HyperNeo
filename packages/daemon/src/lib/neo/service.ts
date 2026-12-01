@@ -979,7 +979,12 @@ export class NeoService {
     .pipe(
       async (input: Parameters<SessionReportHandler>[0], origin: string) => {
         const sender = sessionSender(origin);
-        if (!input.remaining || !sender) return { facts: null };
+        if (
+          !input.remaining ||
+          !sender ||
+          this.repo.getBindingBySession(input.sessionId)?.kind !== 'neo'
+        )
+          return { facts: null };
         const todo = await this.db.gateway.call(
           neoPlanCheckReads,
           'remaining',
