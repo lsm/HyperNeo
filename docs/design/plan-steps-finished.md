@@ -1,7 +1,8 @@
 # A plan's steps are marked early and finished whole
 
 Status: proposal, 2026-12-01. Design only. Paths without a prefix are under
-`packages/daemon/src/lib/neo/`. Builds on [todo-kinds](todo-kinds.md), whose plan rule
+`packages/daemon/src/lib/neo/`; `lib/…` and `storage/…` are under `packages/daemon/src/`,
+and `tests/…` under `packages/daemon/`. Builds on [todo-kinds](todo-kinds.md), whose plan rule
 (steps, check, sign-off) stays.
 
 ## Why
@@ -70,7 +71,7 @@ runs only after the check has passed, on both paths that finish a todo by its ch
 
 - in `recompute`;
 - on `neo.todo.edit` with `done: 'met'` or `done: 'reported'`. That path already runs the
-  check through `requireNeoTodoMayFinish` (`neo-todo-mutation-commit.ts`). When the check
+  check through `requireNeoTodoMayFinish` (`storage/repositories/neo-todo-mutation-commit.ts`). When the check
   passes, it calls `neoDoneByDoer`; a todo with a doer and no current `[]` answer is
   refused with `remaining_unreported`, and the ask is sent.
 
@@ -86,7 +87,7 @@ the lanes closed because their checks passed.
 | no sent question, or its `key` is stale | `ask` |
 | question current, no report after it | stay open with `remaining_unreported`; Neo is woken after the usual idle time |
 | question current, a report after it with `items` empty | done |
-| question current, a report after it with `items` not empty | `continue`, then `ask` again once the doer reports done |
+| question current, a report after it with `items` not empty | `continue`: a new question, so the doer's next report answers it |
 
 **Delivery.** The `ask` and `continue` effects run at the edge of
 `neo.todo.recompute-committed`. Each sends the doer one message through the existing
@@ -99,14 +100,18 @@ continue path, the same one `neo.todo.continue` uses.
 - If the daemon stops after the send but before the write, the doer gets the same
   question twice. A duplicate question is harmless: the latest report wins.
 
-`continue` records nothing. The doer's next done report leads to a fresh `ask`.
+`continue` is recorded like `ask`: after a delivered send it writes `asked` with the same
+`key` and the send time. The earlier report is now before the current question, so it no
+longer counts, and the todo waits for the doer's next `remaining` answer. A later `kind:
+done` report without `remaining` changes nothing.
 
 The two messages:
 
 - **ask:** "Your check passed. Reply with message.send kind done and remaining: what in
   your instruction is still not done, or [] if all of it is." The doer's instruction is
   quoted in full.
-- **continue:** "Not done yet. Continue with: <items>."
+- **continue:** "Not done yet. Continue with: <items>. When you finish, reply with
+  message.send kind done and remaining, as before."
 
 The doer keeps working in the same todo. A lane is not closed by filing a successor, and
 no count of dependents stands in for the work. If Neo wants part of the remaining work in
@@ -155,7 +160,8 @@ the ask, and the rule runs when todos are added.
   every change to the ask's todos or their `after`:
   - `neo.todo.add` and the todos of a non-proposal `neo.ask.propose`;
   - an `after` edit, beside `neoPlanStepLoss` (`todo-removal.ts`), which already runs
-    there from `neo-todo-mutation-planning.ts` and `neo-ask-todo-repository.ts`;
+    there from `storage/repositories/neo-todo-mutation-planning.ts` and
+    `storage/repositories/neo-ask-todo-repository.ts`;
   - a removal of the plan itself.
 
   One check over the result covers every path, so no path can drop a lane from
@@ -258,18 +264,18 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
    - `neoSourcePlanRefusal` on every add, `after` edit and plan removal.
    - The goal sink (`lib/neo/goal-sink.ts`), the one programmatic caller of
      `neo.todo.add`, follows the same rules instead of assuming them:
-     - a round's `StepDraft` (`goals/goal-round-actions.ts`) gains the required `plan`
+     - a round's `StepDraft` (`lib/goals/goal-round-actions.ts`) gains the required `plan`
        boolean with section 2's tool text, and the sink passes it through;
      - the sink sets `after` with the pure `neoSourcePlanAfter(ask, family)`: the ask's
        plan todo when the ask has a source plan, else `[]`. The ask may be proposed or
        linked by `goal.session.create`; either way its `sourcePlan` is what it states;
      - if the ask has a source plan and no plan todo yet, a non-plan step is refused with
        `plan_todo_missing`. That takes the sink's existing refusal path, unchanged:
-       `applyReceipt` (`goal-step-worker.ts`) settles the step failed and asks the human
+       `applyReceipt` (`storage/repositories/goal-step-worker.ts`) settles the step failed and asks the human
        "The sink refused step …", so the goal waits in the human's queue. After the
        human answers, the next round files the plan step first.
 
-     `neo-goal-card.test.ts` covers the sink through the real registry.
+     `tests/unit/1-core/operations/neo-goal-card.test.ts` covers the sink through the real registry.
    - The tool text from section 2.
 4. **Checker.** The step-coverage rule in `neoPlanCheckBrief`, `planFacts` in the pack
    contract, and the coding pack's epic and check facts.
@@ -284,13 +290,14 @@ One integration case per row. The first case replays the incident and must fail 
 |---|---|
 | a lane todo whose check is its first PR; the PR merges | the doer is asked; the todo stays open |
 | the doer answers `remaining: ["next PR"]` | the todo stays `doing`; the doer gets "continue with: next PR" |
+| after that continue, the doer sends `kind: done` without `remaining` | the todo stays open; no second "continue" is sent |
 | the doer later answers `remaining: []` | done |
 | the todo has another, unrelated dependent | no effect: done still waits for the doer's `[]` |
 | a report sent before the check passed | does not count; the doer is asked again |
 | asked, and the doer never answers | `remaining_unreported`; Neo is woken |
 | a `remaining` report from a session that is not the doer | not recorded |
 | a todo with no doer (finished by Neo or the human, or `human_confirmed`) | done on its check, as today |
-| `neo.todo.edit` with `done: 'met'`, and again with `done: 'reported'`, on a todo with a doer whose check has not passed | refused by the check, as today; no ask is sent |
+| `neo.todo.edit` with `done: 'met'`, and again with `done: 'reported'`, on a todo with a doer whose check has not passed | blocked by the check, as today; no ask is sent |
 | the same edit after the check passes, with no current `[]` answer | refused with `remaining_unreported`; the doer is asked; the todo stays open |
 | the same edit after the check passes and the doer's current `[]` answer | done |
 | `neo.todo.done` on a todo with a doer, check unmet and no answer | done: the stated override, as today |
