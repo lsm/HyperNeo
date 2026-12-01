@@ -49,7 +49,7 @@ be a third patch on one of several paths.
    - met when it is answered: a reply card (no options) by any words, a
      choice card only when every answered value is one of its options;
    - failed with "closed without a pick: <the human's words>" when a choice
-     card is answered with other words, and with "retired" when it is retired;
+     card is answered with other words, and with "retired" when Neo retires it;
    - following `replacedBy` when Neo replaced it.
 2. **A card on a started step sets the wait.** The two paths that open a card
    to hold a running step set the wait on it: `neo.question.ask` with a
@@ -70,27 +70,36 @@ be a third patch on one of several paths.
    `core.todo_done`, so answering the card cannot release it early, and with
    `todo_held` on a todo the human holds (`blockedBy: 'held'`), as
    `planNeoTodoEdit` refuses a wait there today, until fold 5. Neo can still
-   ask without a `todoId`. The pause card is already refused on a
-   waiting todo (`planNeoHoldCard`). The same rule holds the other way: today
-   `requireNeoHoldCardClear` refuses a hold or wait edit on a covered todo,
-   and once coverage skips the waited card it would not. It instead refuses
-   any hold or wait change through `neo.todo.wait` or `neo.todo.hold`,
-   including a release, on a todo whose `core.card_answered` wait is still
-   pending; only the card's answer, replacement or retirement changes it.
-   Once that wait has failed, its card is closed, so Neo may release it
-   (`neo.todo.wait` with reason null) or ask again with a new card, which
-   sets a new wait in its place.
+   ask without a `todoId`. The pause card is already refused on a waiting
+   todo (`planNeoHoldCard`).
+
+   The step stops its worker when the wait is set, as `neo.todo.wait` and the
+   pause card already do (`controls.stop`); if the stop fails the card is not
+   opened. Otherwise a live worker could report its own question, and the
+   worker-question writers in `question-operations.ts` would rewrite
+   `blockedBy` to `needs-human` and orphan the wait.
 
    A card that sets a wait no longer holds its step just by being open.
-   `nextStepOwner` checks coverage before the wait, so the coverage fact must
-   skip it: `neoTodoCovered` ignores a card that a covered todo waits on through
-   `core.card_answered`, and the step's owner comes from the wait. Once its todo
-   waits on it, the pause card must also survive pruning:
-   `planNeoDaemonCardPrune` keeps a pause card only for a `doing` todo or one
-   blocked by `question` or `needs-human`, so it would retire the card and fail
-   the wait before the human answers. Its keep predicate also keeps a card while
-   a covered todo waits on `core.card_answered` for that card's id; the opening
-   check in `planNeoHoldCard` is unchanged.
+   `nextStepOwner` checks coverage before the wait, so the `covered` fact it
+   reads (`neo-todo-session-repository.ts`, and the attention read in
+   `service.ts`) skips a card that the todo waits on through
+   `core.card_answered`, and the owner comes from the wait. `neoTodoCovered`
+   itself is unchanged, so the human queue still shows the card once, not the
+   step beside it, and `requireNeoHoldCardClear` still refuses a hold or wait
+   change while the card is open. Once the card closes and the wait fails, Neo
+   may release it (`neo.todo.wait` with reason null) or ask again with a new
+   card, which sets a new wait in its place.
+
+   The pause card must also survive pruning: `planNeoDaemonCardPrune` keeps a
+   pause card only for a `doing` todo or one blocked by `question` or
+   `needs-human`, so it would retire the card and fail the wait before the
+   human answers. Its keep predicate also keeps a card while a covered todo
+   waits on `core.card_answered` for that card's id; the opening check in
+   `planNeoHoldCard` is unchanged. A card retired because its `retireWhen`
+   check passed means the question no longer matters, not that the human
+   declined: `retireCheckedQuestion` already releases `question` and
+   `needs-human` todos in that transaction, and it releases a todo waiting on
+   that card the same way, so the wait does not fail.
 
 3. **A chat reply that picks nothing closes the card, as today.** The next
    sweep marks the wait failed with the human's words. `nextStepOwner`
@@ -160,6 +169,11 @@ started step already waits on another through `core.todo_done`.
   a new condition and a release with reason null are both refused with
   `already_waiting`, and the wait is unchanged. After a non-pick reply fails
   the wait, a release clears it and a new card with the `todoId` replaces it.
+- Asking with a `todoId` stops the step's worker; a worker report after that
+  cannot replace the wait.
+- While the card is open the human queue shows the card and not the step.
+- A `retireWhen` pass on the card releases the waiting step instead of
+  failing its wait.
 - On a todo the human holds, `neo.question.ask` with its `todoId` is refused
   with `todo_held` and the hold is unchanged.
 - On a todo that waits on `core.todo_done`, `neo.question.ask` with its
