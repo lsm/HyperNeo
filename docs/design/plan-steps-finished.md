@@ -96,20 +96,24 @@ the lanes closed because their checks passed.
 `neo.todo.recompute-committed`. Each sends the doer one message through the existing
 continue path, the same one `neo.todo.continue` uses.
 
-That path either sends at once or, for a local worker, queues a follow-up in
-`work_delivery_inputs` and returns before delivery (`queueFollowUp`). So `asked` is written
-when the send is accepted, and `input` names the queued follow-up, or is null for a send
-that already returned delivered. While `input`'s outcome is still empty, the question
-counts as sent and the todo waits for the answer as usual. Two failures are possible:
+That path has three outcomes. It sends at once and returns the delivery; or, for a local
+worker, it queues a follow-up in `work_delivery_inputs` and returns its id before delivery
+(`queueFollowUp`); or it returns `ok` with only a record and no send, such as `not_started`
+when the todo has no session to continue (`requireNeoTodoContinuable` in
+`todo-runner.ts`). Only the first two count as accepted. `asked` is written on acceptance,
+and `input` names the queued follow-up, or is null for a send that already returned
+delivered. While `input`'s outcome is still empty, the question counts as sent and the todo
+waits for the answer as usual. Two failures are possible:
 
-- If the send fails, for example because the doer session is gone, the question counts
-  as unsent: the direct send returns a failure, or the queued follow-up's recorded
-  outcome is a failure (`WorkerInputJobs.recordFailure`). Then `asked` is dropped. The todo is committed `blocked` with `blockedBy: 'check'` and reason
-  `remaining_unsent`, the way `neoPlanRefusal` blocks a plan
-  (`storage/repositories/neo-todo-runner-state.ts`). That state change wakes Neo, as any
-  move to `blocked` does today. The todo stays checkable, so the next recompute sends the
-  question again. A todo is never left waiting,
-  unseen, for an answer to a question that was not sent.
+- The question is unsent when the continue path returns a failure or any result without a
+  delivery or an input id, or when the queued follow-up's recorded outcome is a failure
+  (`WorkerInputJobs.recordFailure`), for example because the doer session is gone. Then
+  `asked` is not written, or is dropped. The todo is committed `blocked` with
+  `blockedBy: 'check'` and reason `remaining_unsent`, the way `neoPlanRefusal` blocks a
+  plan (`storage/repositories/neo-todo-runner-state.ts`). That state change wakes Neo, as
+  any move to `blocked` does today. The todo stays checkable, so the next recompute sends
+  the question again. A todo is never left waiting, unseen, for an answer to a question
+  that was not sent.
 - If the daemon stops after the send but before the write, the doer gets the same
   question twice. A duplicate question is harmless: the latest report wins.
 
@@ -313,6 +317,7 @@ One integration case per row. The first case replays the incident and must fail 
 | a `remaining` report from a session that is not the doer | not recorded |
 | one session is the doer of two todos and answers for one of them | only the named todo records it |
 | the ask is queued for a local worker and its delivery later fails | `asked` is dropped; the todo is blocked with `remaining_unsent` and Neo is woken |
+| the continue path returns `not_started` (no session to continue) | no `asked` is recorded; the todo is blocked with `remaining_unsent` and Neo is woken |
 | a todo with no doer (finished by Neo or the human, or `human_confirmed`) | done on its check, as today |
 | `neo.todo.edit` with `done: 'met'`, and again with `done: 'reported'`, on a todo with a doer whose check has not passed | blocked by the check, as today; no ask is sent |
 | the same edit after the check passes, with no current `[]` answer | refused with `remaining_unreported`; the doer is asked; the todo stays open |
