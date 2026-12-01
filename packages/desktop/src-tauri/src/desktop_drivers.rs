@@ -1395,8 +1395,17 @@ impl Drivers {
                 .or_default()
                 .clone();
             let worker = slot.lock().await;
+            let records = tabs::read(&directory);
+            if let Err(error) = &records {
+                log::warn!("Desktop closeEnded skipped {worker_id}: {error}");
+            }
             let mut kept = Vec::new();
-            for record in tabs::read(&directory)? {
+            for record in records
+                .as_ref()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .cloned()
+            {
                 let skip = tabs::keep_open(&record, live, &self.dispatched.lock().unwrap());
                 if skip {
                     kept.push(record);
@@ -1409,7 +1418,9 @@ impl Drivers {
                     kept.push(record);
                 }
             }
-            tabs::write(&directory, &kept)?;
+            if let Err(error) = records.and_then(|_| tabs::write(&directory, &kept)) {
+                log::warn!("Desktop closeEnded left {worker_id} unchanged: {error}");
+            }
             let idle = worker.is_none();
             drop(worker);
             let mut slots = self.workers.lock().await;

@@ -135,6 +135,20 @@ pub(super) fn chrome_pids() -> Vec<i32> {
     pids.truncate(count.max(0) as usize);
     pids.into_iter()
         .filter(|pid| {
+            let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+            let size = std::mem::size_of_val(&info) as i32;
+            let read = unsafe {
+                libc::proc_pidinfo(
+                    *pid,
+                    libc::PROC_PIDTBSDINFO,
+                    0,
+                    (&mut info as *mut libc::proc_bsdinfo).cast(),
+                    size,
+                )
+            };
+            if read != size || info.pbi_uid != unsafe { libc::geteuid() } {
+                return false;
+            }
             let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
             let length =
                 unsafe { libc::proc_pidpath(*pid, path.as_mut_ptr().cast(), path.len() as u32) };

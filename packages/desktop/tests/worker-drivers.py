@@ -1531,6 +1531,9 @@ esac
         self.lifecycle().parent.mkdir(mode=0o700, exist_ok=True)
         self.lifecycle().mkdir(mode=0o700)
         (self.lifecycle() / 'opened.json').write_text(json.dumps(opened))
+        broken = self.lifecycle('worker-0') / 'opened.json'
+        broken.parent.mkdir(mode=0o700)
+        broken.write_text('[{"todo": "todo-done", "unknown": 1}]')
         refused = self.dispatch('click', {'pid': finder()}, apps=[], todo='todo-again', todos=['todo-again'])
         self.assertEqual(refused['result']['dispatched'], False, refused)
         self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 2}})
@@ -1543,7 +1546,8 @@ esac
         self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
         self.assertIn('tabs.whose({id: "3"})', events.read_text().splitlines()[4])
         self.assertEqual(kept(), ['todo-live', 'todo-denied', 'todo-moved'])
-        print('closeEnded=ended_todos_only redispatched=next_sweep denied=kept chrome_quit=dropped')
+        self.assertEqual(broken.read_text(), '[{"todo": "todo-done", "unknown": 1}]')
+        print('closeEnded=ended_todos_only broken_record=skipped redispatched=next_sweep denied=kept chrome_quit=dropped')
 
     def test_workers_take_the_desktop_in_turn_until_the_holders_todo_ends(self):
         dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])

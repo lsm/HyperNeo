@@ -19,11 +19,11 @@ python3 packages/desktop/tests/worker-drivers.py \
 ```
 
 Pass prints 7 passed tests, then
-`closeEnded=ended_todos_only redispatched=next_sweep denied=kept chrome_quit=dropped`
+`closeEnded=ended_todos_only broken_record=skipped redispatched=next_sweep denied=kept chrome_quit=dropped`
 and `OK`. The fixture puts a fake `osascript` first on PATH and sends no Apple
 Event. It checks that a sweep with no records sends nothing, that each close
 names the process, the window name and the tab id in one script, and that
-denied automation keeps the record while a quit Chrome drops it.
+denied automation keeps the record while a quit Chrome drops it, and an unreadable `opened.json` in another worker directory is left alone without stopping the sweep.
 
 The daemon side runs in Vitest:
 `cd packages/daemon && bunx vitest run tests/unit/1-core/operations/desktop-call.test.ts -t "tab sweep"`.
