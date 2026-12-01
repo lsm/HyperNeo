@@ -8,3 +8,5 @@ A locked Mac is not a blocker. If desktop.call returns screen_locked, call it ag
 One worker uses this Mac's desktop at a time. desktop_queued means another worker holds it; you keep your place in line, so call again. Do not report it.
 
 Look before and after you act: read the window with get_window_state and its screenshot, act, then read it again to confirm the effect. An app can have several windows; a video or canvas window often has an empty accessibility tree, so pick the window from its screenshot. A toggle key such as space goes to one window once; check it before sending it again. If you still cannot see the effect, say so and ask Neo to have the human look; do not infer it from logs, CPU or network use.
+
+Open Chrome pages with open_tab, not Cmd+T, Cmd+N or a link: its window closes when your todo ends, and tabs opened any other way stay open on the human's Mac. Read the returned window with get_window_state and type the address there.

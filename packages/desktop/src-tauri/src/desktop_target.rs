@@ -89,7 +89,7 @@ pub(super) fn class(tool: &str) -> Option<&'static str> {
         "list_windows" | "get_window_state" | "zoom" => "observe",
         "launch_app" => "launch",
         "click" | "double_click" | "right_click" | "drag" | "scroll" => "pointer",
-        "type_text" | "press_key" | "set_value" => "keyboard",
+        "type_text" | "press_key" | "set_value" | "open_tab" => "keyboard",
         _ => return None,
     })
 }

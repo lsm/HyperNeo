@@ -68,6 +68,8 @@ import {
 } from '../../storage/repositories/work-cleanup-worker.ts';
 import { statfs } from 'node:fs/promises';
 import { getDataDir } from '../data-dir.ts';
+import { closeEndedDesktopTabs } from '../desktop/close-ended.ts';
+import { desktopTodosRead } from '../desktop/opt-in.ts';
 import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.ts';
 import { receivedNeoHumanInput } from './human-input.ts';
 import { parseProcessingState } from '../session/space-session-reads.ts';
@@ -199,6 +201,7 @@ export class NeoService {
 
   readonly sessionWatcher: NeoSessionWatcher;
   private watching: Promise<unknown> | null = null;
+  private closingTabs: Promise<unknown> | null = null;
   private disposed = false;
   private diskHold: string | null = null;
   private catchingUpTurns = false;
@@ -1518,6 +1521,15 @@ export class NeoService {
     await runLagPhase('neo:driver:todo_refresh', () =>
       this.todoRunner.refresh((message, error) => this.log.warn(message, error))
     );
+    this.closingTabs ??= closeEndedDesktopTabs(
+      () => this.runDbOp(desktopTodosRead, {}),
+      (id) => this.db.getSession(id),
+      getDataDir()
+    )
+      .catch((error) => this.log.warn('Desktop tab cleanup pending', error))
+      .finally(() => {
+        this.closingTabs = null;
+      });
     if (this.watching || this.disposed) return;
     this.watching = runLagPhase('neo:driver:session_watch', async () => {
       await this.runDbOp(neoStallReminderWrite, { now: Date.now() }).catch((error) =>

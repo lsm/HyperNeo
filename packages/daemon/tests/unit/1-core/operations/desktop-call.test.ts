@@ -8,6 +8,8 @@ import {
   createDesktopCallOperation,
   decideDesktopCall,
 } from '../../../../src/lib/desktop/call-operation.ts';
+import { closeEndedDesktopTabs } from '../../../../src/lib/desktop/close-ended.ts';
+import { readDesktopTodos } from '../../../../src/lib/desktop/opt-in.ts';
 import catalog from '../../../../src/lib/desktop/tool-catalog.json' with { type: 'json' };
 import {
   createDiscoveryOperations,
@@ -379,6 +381,34 @@ test('an archived, ended or deleted worker’s todo is no longer live for the de
     ['todo'],
     ['todo'],
   ]);
+});
+
+test('the tab sweep sends closeEnded with the live list desktop.call sends', async () => {
+  db.exec(`INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('other','ask','Other','blocked',1,'{"desktopControl":true}');
+    INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('gone','ask','Gone','done',1,'{"desktopControl":true}');
+    INSERT INTO neo_todo_sessions VALUES('other','{"adapter":"hyperneo","id":"worker-b"}');
+    INSERT INTO neo_todo_sessions VALUES('gone','{"adapter":"hyperneo","id":"worker-a"}')`);
+  const getSession = (id: string) => ({ status: id === 'worker-b' ? workerB : 'active' });
+  const readTodos = async () => readDesktopTodos(db);
+  for (const status of ['active', 'archived'] as const) {
+    workerB = status;
+    await call();
+    await closeEndedDesktopTabs(readTodos, getSession, root);
+  }
+  expect(requests.map(({ action, todos }) => ({ action, todos }))).toEqual([
+    { action: 'dispatch', todos: ['todo', 'other'] },
+    { action: 'closeEnded', todos: ['todo', 'other'] },
+    { action: 'dispatch', todos: ['todo'] },
+    { action: 'closeEnded', todos: ['todo'] },
+  ]);
+  await new Promise<void>((done) => server.close(() => done()));
+  await expect(closeEndedDesktopTabs(readTodos, getSession, root)).resolves.toEqual({
+    ok: false,
+    error: 'desktop_app_not_connected',
+  });
+  server = createServer();
+  server.listen(join(root, 'desktop/control.sock'));
+  await once(server, 'listening');
 });
 
 test('dispatches only the apps approved for the todo', async () => {

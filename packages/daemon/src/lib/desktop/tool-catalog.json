@@ -43,6 +43,11 @@
     }
   },
   {
+    "name": "open_tab",
+    "description": "Open a new window in running Google Chrome; returns its pid and window_id. Open Chrome pages this way: the window closes when the todo ends, while tabs from Cmd+T, Cmd+N or links stay open. automation_not_allowed: the human declined.",
+    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+  },
+  {
     "name": "click",
     "description": "Click or focus an element or point inside the authorized target window. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points). Secure and credential surfaces are refused.",
     "inputSchema": {

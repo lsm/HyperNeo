@@ -49,3 +49,8 @@ unlocks the Mac behind a cover while a worker acts and locks it again after.
 A worker reports screen_locked only when Locked Use is not supported or was
 interrupted; then ask the human to unlock the Mac, or to choose Install Locked
 Use… in the HyperNeo Desktop menu.
+
+Chrome windows a worker opens with open_tab close when its todo ends or its
+session is archived, even if the human used them meanwhile; tabs opened any
+other way stay open. The first open_tab makes the Mac ask the human once to let
+HyperNeo control Google Chrome; automation_not_allowed means they declined.
