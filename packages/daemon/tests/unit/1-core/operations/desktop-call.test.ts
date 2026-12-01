@@ -387,6 +387,18 @@ test('dispatches only the apps approved for the todo', async () => {
   expect(requests).toEqual([expect.objectContaining({ apps: ['org.example.app'] })]);
 });
 
+test.each([
+  ['org.mozilla.firefox', ['org.mozilla.firefox', 'com.1password.1password']],
+  ['com.google.Chrome', ['com.google.Chrome', 'com.1password.1password']],
+  ['com.apple.calculator', ['com.apple.calculator']],
+])('a %s todo may also use the 1Password helper only for a browser', async (bundleId, apps) => {
+  const approved = JSON.stringify([{ bundleId, name: 'app', seen: 'all' }]);
+  db.prepare('UPDATE neo_asks SET desktop_apps = ?').run(approved);
+  db.prepare("UPDATE neo_todos SET desktop_apps = ?, named='{}'").run(approved);
+  expect(await call()).toMatchObject({ kind: 'completed', value: { dispatched: true } });
+  expect(requests).toEqual([expect.objectContaining({ apps })]);
+});
+
 test.each(['todo', 'blocked'])('dispatches for an approved opted-in %s todo', async (state) => {
   db.prepare('UPDATE neo_todos SET state=?').run(state);
   expect(await call()).toMatchObject({
