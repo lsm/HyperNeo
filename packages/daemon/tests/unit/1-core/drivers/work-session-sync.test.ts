@@ -101,7 +101,7 @@ describe('startWorkSessionSync', () => {
     syncNow('one');
     syncNow('one');
     syncNow('two');
-    await Bun.sleep(20);
+    await new Promise((resolve) => setTimeout(resolve, 20));
     const jobs = db
       .prepare(
         "SELECT payload, run_at AS runAt FROM job_queue WHERE queue = 'work.sessions.sync.adapter' ORDER BY id"
