@@ -64,8 +64,9 @@ today. A new step in that pipeline records `remaining`:
 
 **Binding to the instruction.** `key` is a hash of the todo's current `instruction` and
 `doneWhen`. It is computed by the pure `neoRemainingKey(todo)`. A question and its answer
-count only while `key` equals `neoRemainingKey` of the todo as it is now. So editing the
-instruction or done-when makes both stale. No new invalidation write is needed: the next
+count only while `key` equals `neoRemainingKey` of the todo as it is now. So any accepted edit
+to either makes both stale; once a todo has work, that is in practice a done-when or check
+edit, since `has_work` fixes the instruction. No new invalidation write is needed: the next
 decision sees a key mismatch and asks again.
 
 **The decision.** One pure function decides, `neoDoneByDoer({ todo, remaining, input })`, where `input` is
@@ -132,8 +133,10 @@ The two messages:
 
 The doer keeps working in the same todo. A lane is not closed by filing a successor, and
 no count of dependents stands in for the work. If Neo wants part of the remaining work in
-another todo, it edits this todo's instruction. That changes `key`, so the doer is asked
-again against the new text.
+another todo, it files that todo and tells the doer with `neo.todo.continue` to leave that
+part. The doer's next `remaining` answer leaves it out. Neo cannot rewrite the instruction
+instead: `neo.todo.edit` refuses new work on a todo that already has an instruction
+(`has_work` in `planNeoTodoEdit`).
 
 This replaces the free-text read in point 4 of Why. In the incident the instruction said
 "continue as further PRs", so the doer, asked after its first PR merged, lists the next
@@ -324,8 +327,8 @@ One integration case per row. The first case replays the incident and must fail 
 | the same edit after the check passes and the doer's current `[]` answer | done |
 | `neo.todo.done` on a todo with a doer, check unmet and no answer | done: the stated override, as today |
 | a legacy todo | done on its check, as today |
-| Neo edits the instruction to hand part of the work elsewhere | the doer is asked again against the new text |
-| a `[]` report recorded, then the instruction or done-when is edited before recompute | the stale report does not close the todo; the doer is asked again |
+| Neo files a todo for part of the work and tells the doer with `neo.todo.continue` | the doer's next `[]` answer closes this todo; the new todo carries that part |
+| a `[]` report recorded, then the check and done-when are edited before recompute | the stale report does not close the todo; the doer is asked again |
 | the ask send fails (the doer session is gone) | no `asked` is recorded; the todo is blocked with `remaining_unsent` and Neo is woken; the next recompute sends it again |
 | the daemon stops after a delivered ask, before `asked` is written | after restart the doer is asked again; its latest report decides |
 | the doer answers `[]` while work remains | done: accepted limit, as with a passing check |
