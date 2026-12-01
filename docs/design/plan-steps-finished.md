@@ -95,8 +95,13 @@ continue path, the same one `neo.todo.continue` uses.
 
 `asked` is written only after that send returns delivered. Two failures are possible:
 
-- If the send fails, nothing is recorded, so the next recompute asks again. A todo is
-  never left waiting for an answer to a question that was not sent.
+- If the send fails, for example because the doer session is gone, no `asked` is
+  recorded. The todo is committed `blocked` with `blockedBy: 'check'` and reason
+  `remaining_unsent`, the way `neoPlanRefusal` blocks a plan
+  (`storage/repositories/neo-todo-runner-state.ts`). That state change wakes Neo, as any
+  move to `blocked` does today. The todo stays checkable, so the next recompute sends the
+  question again, and a delivered send records `asked`. A todo is never left waiting,
+  unseen, for an answer to a question that was not sent.
 - If the daemon stops after the send but before the write, the doer gets the same
   question twice. A duplicate question is harmless: the latest report wins.
 
@@ -179,13 +184,15 @@ the lane relies on the doer's answer under section 1's accepted limit.
 pass before that step's work is done. The example is a check on the first of several PRs.
 
 The pack hook changes from guessing to giving facts. `NeoTodoPack.plan?(todo)` is replaced
-by `planFacts?(todo): Promise<string | null>`. Its text is appended to the checker's
-brief, so the daemon still writes the brief.
+by `planFacts?(todo, steps): Promise<string | null>`. `steps` are the plan's step todos,
+which the daemon already holds for `neoPlanCheckBrief(todo, steps, notes)`, the same way
+`refuse` and `record` receive `peers`. Its text is appended to the checker's brief, so the
+daemon still writes the brief.
 
 The coding pack supplies:
 
 - the plan's linked GitHub epic, if its artifacts name one, with its child issues;
-- each step's check.
+- each step's check, read from `steps`.
 
 The tool text for coding plan steps says: a step that spans PRs uses
 `check: issue_closed` on its issue, and its PRs reference the issue until the last one
@@ -304,7 +311,7 @@ One integration case per row. The first case replays the incident and must fail 
 | a legacy todo | done on its check, as today |
 | Neo edits the instruction to hand part of the work elsewhere | the doer is asked again against the new text |
 | a `[]` report recorded, then the instruction or done-when is edited before recompute | the stale report does not close the todo; the doer is asked again |
-| the ask send fails | no `asked` is recorded; the next recompute sends it again and the todo is not stranded |
+| the ask send fails (the doer session is gone) | no `asked` is recorded; the todo is blocked with `remaining_unsent` and Neo is woken; the next recompute sends it again |
 | the daemon stops after a delivered ask, before `asked` is written | after restart the doer is asked again; its latest report decides |
 | the doer answers `[]` while work remains | done: accepted limit, as with a passing check |
 | `neo.todo.add` without `plan`, or `neo.ask.propose` without `sourcePlan` | refused by the schema |
