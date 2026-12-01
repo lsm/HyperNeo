@@ -1,4 +1,5 @@
 import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
+import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
@@ -39,31 +40,7 @@ export async function resolveDesktopApps(
   return { value: apps };
 }
 
-const BROWSERS = new Set([
-  'com.apple.safari',
-  'com.google.chrome',
-  'com.google.chrome.canary',
-  'org.mozilla.firefox',
-  'org.mozilla.firefoxdeveloperedition',
-  'company.thebrowser.browser',
-  'com.microsoft.edgemac',
-  'com.brave.browser',
-  'com.vivaldi.vivaldi',
-  'com.operasoftware.opera',
-]);
-const BROWSER_HELPERS: NeoDesktopApp[] = [
-  { bundleId: 'com.1password.1password', name: '1Password' },
-];
-
-const browserHelpers = (apps: readonly string[]) =>
-  apps.some((app) => BROWSERS.has(app.toLowerCase()))
-    ? BROWSER_HELPERS.filter((helper) => !apps.some((app) => app.toLowerCase() === helper.bundleId))
-    : [];
-
-export const withBrowserHelpers = (apps: readonly string[]): string[] => [
-  ...apps,
-  ...browserHelpers(apps).map((helper) => helper.bundleId),
-];
-
 export const desktopAppsLine = (apps: readonly NeoDesktopApp[]) =>
-  `🖥 ${[...apps, ...browserHelpers(apps.map((app) => app.bundleId))].map((app) => app.name).join(', ')}. The worker and its model will see everything these apps show, on every page.`;
+  `🖥 ${withBrowserHelpers(apps)
+    .map((app) => app.name)
+    .join(', ')}. The worker and its model will see everything these apps show, on every page.`;
