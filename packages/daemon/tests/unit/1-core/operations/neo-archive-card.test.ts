@@ -56,13 +56,16 @@ const registry = () =>
       async () => {},
       () => false,
       () => null,
-      async (ref) => ({
-        ...ref,
-        name: titles[ref.id] ?? null,
-        label: `Test · ${titles[ref.id] ?? ref.id}`,
-        provider: 'Test',
-        link: null,
-      })
+      async (ref) =>
+        ref.id === 'deleted'
+          ? null
+          : {
+              ...ref,
+              name: titles[ref.id] ?? null,
+              label: `Test · ${titles[ref.id] ?? ref.id}`,
+              provider: 'Test',
+              link: null,
+            }
     ),
   ]);
 const call = async (name: string, input: unknown, caller: OperationCaller = neo) => {
@@ -128,6 +131,13 @@ describe('Neo archive cards', () => {
     expect(store.listQuestions('cleanup')).toHaveLength(0);
   });
 
+  test('names a listed session it cannot read instead of asking for its title', async () => {
+    expect(
+      await ask({ archive: { refs: [first, { adapter: 'test', id: 'deleted' }] } })
+    ).toMatchObject({ ok: false, reason: expect.stringContaining('source_session_unavailable') });
+    expect(store.listQuestions('cleanup')).toHaveLength(0);
+  });
+
   test('one button press archives sessions the daemon never started', async () => {
     const { question } = await ask();
     expect(
@@ -156,6 +166,14 @@ describe('Neo archive cards', () => {
     const summary = String(tell.mock.calls[0][2]);
     expect(summary).toContain('test:goal-round: archived');
     expect(summary).toContain('test:ui-session: refused (live_todo');
+    expect(
+      await call(
+        'neo.session.archive',
+        { ref: first, questionId: question!.id },
+        driverWorkCaller({ originSessionId: 'root' })
+      )
+    ).toMatchObject({ ok: false });
+    expect(archive).toHaveBeenCalledTimes(1);
   });
 
   test.each([
