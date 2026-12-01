@@ -75,9 +75,13 @@ be a third patch on one of several paths.
 
    The step stops its worker when the wait is set, as `neo.todo.wait` and the
    pause card already do (`controls.stop`); if the stop fails the card is not
-   opened. Otherwise a live worker could report its own question, and the
-   worker-question writers in `question-operations.ts` would rewrite
-   `blockedBy` to `needs-human` and orphan the wait.
+   opened. A report already in flight can still land after the wait is
+   committed, so the worker-question writers in `question-operations.ts`
+   (`stageNeoWorkerQuestion` and `neo.question.storeWorkerReport`) also refuse
+   a todo with `blockedBy: 'waiting'`. They read the todo inside their own
+   transaction, so the check and the write are serialized against the wait,
+   as `recordWorkerBlocker` already does (`worker-blocker.ts`). Without this a
+   late report would rewrite `blockedBy` to `needs-human` and orphan the wait.
 
    A card that sets a wait no longer holds its step just by being open.
    `nextStepOwner` checks coverage before the wait, so the `covered` fact it
@@ -169,8 +173,9 @@ started step already waits on another through `core.todo_done`.
   a new condition and a release with reason null are both refused with
   `already_waiting`, and the wait is unchanged. After a non-pick reply fails
   the wait, a release clears it and a new card with the `todoId` replaces it.
-- Asking with a `todoId` stops the step's worker; a worker report after that
-  cannot replace the wait.
+- Asking with a `todoId` stops the step's worker. A worker report committed
+  after the wait, as from a report in flight when the worker stopped, is
+  refused and leaves the wait and `blockedBy: 'waiting'` unchanged.
 - While the card is open the human queue shows the card and not the step.
 - A `retireWhen` pass on the card releases the waiting step instead of
   failing its wait.
