@@ -28,6 +28,7 @@ function setup(flag = '', desktop?: WorkAdapter) {
   const source = fileURLToPath(new URL('../../../fixtures/copilot-sdk.ts', import.meta.url));
   const cliPath = join(run, 'copilot');
   const rows: WorkSessionFact[] = [];
+  const saving = { fail: false };
   writeFileSync(
     cliPath,
     `#!/usr/bin/env bun\nprocess.argv.push('--production-version', '--durable-inputs', ${JSON.stringify(flag)}); await import(${JSON.stringify(source)});\n`,
@@ -42,7 +43,10 @@ function setup(flag = '', desktop?: WorkAdapter) {
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
     desktop,
-    saveSessions: async (saved: WorkSessionFact[]) => rows.push(...saved),
+    saveSessions: async (saved: WorkSessionFact[]) => {
+      if (saving.fail) throw new Error('write lane full');
+      rows.push(...saved);
+    },
   };
   const discovery = { id: 'copilot-cli', capabilities: ['find'] as const, find: () => [] };
   let adapter = createCopilotAdapter(discovery, deps);
@@ -55,6 +59,7 @@ function setup(flag = '', desktop?: WorkAdapter) {
   return {
     run,
     rows,
+    saving,
     calls,
     get adapter() {
       return adapter;
@@ -263,5 +268,26 @@ describe('Copilot owned archive', () => {
       ['stopped', true],
     ]);
     expect(mine.every((row) => row.name === 'Archive' && row.lastActivityAt > 0)).toBe(true);
+  });
+
+  test('resends a work row whose save failed on the next save of the same state', async () => {
+    const f = setup();
+    f.saving.fail = true;
+    const work = await f.start('hold');
+    expect(f.rows).toEqual([]);
+    f.saving.fail = false;
+    await f.adapter.status!(work.ref);
+    expect(f.rows.filter((row) => row.id === work.ref.id).map((row) => row.status)).toEqual([
+      'running',
+    ]);
+  });
+
+  test('marks live owned work stopped when the adapter closes', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    await f.adapter.close();
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)).toMatchObject({
+      status: 'stopped',
+    });
   });
 });

@@ -78,15 +78,19 @@ export function createCopilotAdapter(
       ...(record.archived ? { archived: true } : {}),
     };
     const key = JSON.stringify(row);
-    if (!deps.saveSessions || published.get(row.id) === key) return;
+    if (!deps.saveSessions || published.get(row.id) === key) return Promise.resolve();
     published.set(row.id, key);
-    deps
-      .saveSessions([{ ...row, lastActivityAt: Date.now() }])
-      .catch((error) => logger.warn(`Copilot work row not saved for ${row.id}`, error));
+    return deps.saveSessions([{ ...row, lastActivityAt: Date.now() }]).then(
+      () => {},
+      (error) => {
+        if (published.get(row.id) === key) published.delete(row.id);
+        logger.warn(`Copilot work row not saved for ${row.id}`, error);
+      }
+    );
   };
   const save = (record: Record) => {
     write(path(record.work.ref.id), record);
-    publish(record);
+    void publish(record);
   };
   const inputPath = (id: string, input: string) =>
     join(deps.directory, 'receipts', id, `${encodeURIComponent(input)}.json`);
@@ -108,7 +112,7 @@ export function createCopilotAdapter(
       timeoutMs: deps.timeoutMs,
       resume,
       onInput: (id, input) => write(inputPath(record.work.ref.id, id), input),
-      onStatus: (status) => publish(record, status),
+      onStatus: (status) => void publish(record, status),
     });
     live.set(record.work.ref.id, worker);
     return worker;
@@ -828,6 +832,15 @@ export function createCopilotAdapter(
       closed = true;
       await Promise.allSettled([...starts, ...transactions.values()]);
       const closing = [...live.values()];
+      await Promise.all(
+        [...live].map(([id, owned]) => {
+          const record = lookup({ adapter: discovery.id, id });
+          return 'value' in record &&
+            ['queued', 'running', 'needs_you'].includes(owned.peekStatus())
+            ? publish(record.value, 'unreachable')
+            : undefined;
+        })
+      );
       live.clear();
       const results = await Promise.allSettled(closing.map((owned) => owned.close()));
       const errors = results
