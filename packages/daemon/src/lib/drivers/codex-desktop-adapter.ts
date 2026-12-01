@@ -899,7 +899,7 @@ function codexAppHoldsThread(error: unknown, threadId: string): boolean {
 interface CodexQueueSandbox {
   enabled: boolean;
   prepared: Awaited<ReturnType<typeof resumeWorkerSandbox>>;
-  access: CodexFollowUpAccess | null;
+  access: () => Promise<CodexFollowUpAccess | null>;
 }
 
 async function resumeCodexQueueSandbox(
@@ -908,11 +908,12 @@ async function resumeCodexQueueSandbox(
   const enabled = workerSandboxOn(true);
   try {
     const prepared = enabled ? await resumeWorkerSandbox(detail.thread.folder) : null;
+    let access: Promise<CodexFollowUpAccess | null> | undefined;
     return {
       value: {
         enabled,
         prepared,
-        access: await readCodexFollowUpAccess(detail, enabled, !!prepared),
+        access: () => (access ??= readCodexFollowUpAccess(detail, enabled, !!prepared)),
       },
     };
   } catch (error) {
@@ -942,7 +943,7 @@ async function routeCodexQueueOwner(
     deps.desktopRunning,
     undefined,
     undefined,
-    async () => sandbox.access?.turn ?? {}
+    async () => (await sandbox.access())?.turn ?? {}
   );
   if ('reason' in owner) {
     sendLog.warn('work.send queue result', { threadId: detail.thread.id, result: owner.reason });
@@ -994,10 +995,11 @@ function queueOnCodexServer(
   detail: CodexThreadDetail,
   message: string,
   deps: CodexDesktopAdapterDeps,
-  { prepared: sandbox, access }: CodexQueueSandbox
+  { prepared: sandbox, access: readAccess }: CodexQueueSandbox
 ): Promise<Result<WorkDelivery>> {
   return withCodexMessageServer<WorkDelivery>(deps, async (server) => {
     let step = 'thread/loaded/list';
+    const access = await readAccess();
     try {
       if (sandbox) {
         step = 'permissionProfile/list';

@@ -614,11 +614,21 @@ describe('withCodexDesktopIpc', () => {
           .map(
             (m) => (m.params?.turnStart as { clientUserMessageId?: string }).clientUserMessageId
           );
-        expect(starts).toEqual(inputs);
+        const order = (ids: unknown[]) => (separate ? [...ids].sort() : ids);
+        expect(order(starts)).toEqual(order(inputs));
         expect(new Set(starts).size).toBe(2);
-        expect(results.map((r) => (r.kind === 'completed' ? r.value : null))).toMatchObject(
-          inputs.map((id) => ({ ok: true, value: { delivered: true, startedTurnId: id } }))
-        );
+        const delivered = results.map((r) => (r.kind === 'completed' ? r.value : null));
+        expect(delivered).toMatchObject([
+          { ok: true, value: { delivered: true } },
+          { ok: true, value: { delivered: true } },
+        ]);
+        expect(
+          order(
+            delivered.map(
+              (r) => (r as { value?: { startedTurnId?: string } } | null)?.value?.startedTurnId
+            )
+          )
+        ).toEqual(order(inputs));
       }
     );
 
