@@ -54,6 +54,36 @@ describe('planNeoSessionMessage', () => {
   });
 });
 
+describe('recorded worker report kind', () => {
+  test('stores the report kind of a worker report and none for a plain message', async () => {
+    const db = new Database(':memory:');
+    runMigrations(db, () => {});
+    createTables(db);
+    const messages = new NeoSessionMessageRepository(db);
+    await messages.record(
+      planNeoSessionMessage(
+        { ...sent('worker-1', 'neo:root', 'PR is up', 1000), reportKind: 'done' },
+        root,
+        title
+      )!
+    );
+    await messages.record(
+      planNeoSessionMessage(sent('worker-1', 'neo:root', 'note', 2000), root, title)!
+    );
+    expect(
+      db
+        .prepare(
+          'SELECT text, report_kind AS reportKind FROM neo_session_messages ORDER BY sequence'
+        )
+        .all()
+    ).toEqual([
+      { text: 'PR is up', reportKind: 'done' },
+      { text: 'note', reportKind: null },
+    ]);
+    db.close();
+  });
+});
+
 describe('NeoConversationReader session rows', () => {
   test('the human sees Neo publications, never session-to-session traffic; Neo still reads all of it', async () => {
     const db = new Database(':memory:');

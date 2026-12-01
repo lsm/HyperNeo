@@ -223,6 +223,7 @@ export type SessionSent = {
   toSession: string;
   text: string;
   at: number;
+  reportKind?: (typeof WORKER_REPORT_KINDS)[number];
 };
 export type SessionSentObserver = (sent: SessionSent) => void | Promise<void>;
 
@@ -246,6 +247,7 @@ export async function reportSessionSend(
       toSession: admitted.sessionId,
       text: admitted.handoff?.text ?? plainText(admitted.message.message.content),
       at: Date.now(),
+      ...(admitted.kind ? { reportKind: admitted.kind } : {}),
     });
 }
 
