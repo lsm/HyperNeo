@@ -77,3 +77,39 @@ describe('combineFindResults', () => {
     expect(combineFindResults(local, remote, input).more).toBe(true);
   });
 });
+
+describe('work.find paging', () => {
+  test('pages through more work than one budget holds, nothing skipped or repeated', () => {
+    const titles = (prefix: string) => Array.from({ length: 30 }, (_, i) => `${prefix} ${i}`);
+    const local = {
+      groups: [place('a', titles('alpha')), place('b', titles('beta')), place('c', [])],
+      unreachable: [],
+    };
+    const none = { groups: [], unreachable: [] };
+    const ids: string[] = [];
+    const names: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 50; page++) {
+      const result = combineFindResults(
+        local,
+        none,
+        { includeClosed: false, limit: 20, localOnly: false, cursor },
+        2_000
+      );
+      expect(JSON.stringify(result.places).length).toBeLessThanOrEqual(2_000);
+      for (const group of result.places) {
+        if (!names.includes(group.place.name)) names.push(group.place.name);
+        ids.push(...group.work.map((work) => work.ref.id));
+      }
+      cursor = result.cursor;
+      expect(result.more).toBe(cursor !== undefined);
+      if (!cursor) break;
+    }
+    expect(cursor).toBeUndefined();
+    expect(names).toEqual(['a', 'b', 'c']);
+    expect(ids).toEqual([
+      ...Array.from({ length: 30 }, (_, i) => `a-${29 - i}`),
+      ...Array.from({ length: 30 }, (_, i) => `b-${29 - i}`),
+    ]);
+  });
+});
