@@ -25,6 +25,17 @@ export function createClaudeDesktopModsDriver(deps: Deps) {
       });
   return {
     ready,
+    subscribe(listener: () => void) {
+      let stop = () => {};
+      let stopped = false;
+      void ready.then(() => {
+        if (!stopped && runtime) stop = runtime.subscribe(listener);
+      });
+      return () => {
+        stopped = true;
+        stop();
+      };
+    },
     async close() {
       await ready;
       await runtime?.close();

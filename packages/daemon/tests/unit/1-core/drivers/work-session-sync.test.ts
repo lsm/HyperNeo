@@ -1,4 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
@@ -9,6 +13,7 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { workSessionWrites } from '../../../../src/storage/repositories/work-session-repository';
 import {
   startWorkSessionSync,
+  syncClaudeOnChange,
   syncWorkSessions,
   workSessionRows,
 } from '../../../../src/lib/drivers/work-session-sync';
@@ -290,5 +295,59 @@ describe('workerName', () => {
     expect(repository.workerName(ref)).toBe('Newer todo');
     expect(repository.workerName({ ...ref, daemon: 'other' })).toBeNull();
     db.close();
+  });
+});
+
+describe('syncClaudeOnChange', () => {
+  test('a registration change or a Desktop exchange syncs both Claude adapters until closed', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'claude-registrations-'));
+    const synced: string[] = [];
+    let exchange = () => {};
+    const stop = syncClaudeOnChange((adapter) => synced.push(adapter), dir, {
+      subscribe: (listener) => {
+        exchange = listener;
+        return () => {
+          exchange = () => {};
+        };
+      },
+    });
+    writeFileSync(join(dir, '123.json'), '{}');
+    for (let i = 0; i < 50 && !synced.length; i++) await sleep(20);
+    expect(new Set(synced)).toEqual(new Set(['claude-code', 'claude-desktop']));
+    synced.length = 0;
+    exchange();
+    expect(synced).toEqual(['claude-code', 'claude-desktop']);
+    stop();
+    synced.length = 0;
+    exchange();
+    writeFileSync(join(dir, '456.json'), '{}');
+    await sleep(200);
+    expect(synced).toEqual([]);
+  });
+
+  test('a registrations folder created after start is watched once it appears', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'claude-home-')), 'sessions');
+    const synced: string[] = [];
+    let exchange = () => {};
+    const stop = syncClaudeOnChange(
+      (adapter) => synced.push(adapter),
+      dir,
+      {
+        subscribe: (listener) => {
+          exchange = listener;
+          return () => {};
+        },
+      },
+      20
+    );
+    exchange();
+    expect(synced).toEqual(['claude-code', 'claude-desktop']);
+    synced.length = 0;
+    mkdirSync(dir);
+    await sleep(100);
+    writeFileSync(join(dir, '789.json'), '{}');
+    for (let i = 0; i < 50 && !synced.length; i++) await sleep(20);
+    stop();
+    expect(new Set(synced)).toEqual(new Set(['claude-code', 'claude-desktop']));
   });
 });

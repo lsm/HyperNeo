@@ -1,3 +1,4 @@
+import { existsSync, type FSWatcher, watch } from 'node:fs';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
@@ -15,6 +16,7 @@ const WORK_SESSION_SYNC = 'work.sessions.sync';
 const WORK_SESSION_SYNC_INTERVAL_MS = 60_000;
 const WORK_SESSION_SYNC_ADAPTER = 'work.sessions.sync.adapter';
 const WORK_SESSION_SYNC_DEBOUNCE_MS = 1_000;
+const CLAUDE_ADAPTERS = ['claude-code', 'claude-desktop'];
 
 export function workSessionRows(
   adapter: string,
@@ -118,6 +120,37 @@ export function startWorkSessionSync(
     void scheduleAdapterSync(gateway, adapter).catch((error) =>
       logger.warn(`Work session sync for ${adapter} not scheduled`, error)
     );
+}
+
+export function syncClaudeOnChange(
+  syncNow: (adapter: string) => void,
+  registrationsDir: string,
+  mods?: { subscribe(listener: () => void): () => void },
+  rearmMs = WORK_SESSION_SYNC_INTERVAL_MS
+): () => void {
+  const sync = () => CLAUDE_ADAPTERS.forEach(syncNow);
+  let watcher: FSWatcher | undefined;
+  const arm = () => {
+    if (watcher || !existsSync(registrationsDir)) return;
+    try {
+      watcher = watch(registrationsDir, sync).on('error', (error) => {
+        logger.warn('Claude registrations watch stopped', error);
+        watcher?.close();
+        watcher = undefined;
+      });
+    } catch (error) {
+      logger.warn('Claude registrations watch not started', error);
+    }
+  };
+  arm();
+  const rearm = setInterval(arm, rearmMs);
+  rearm.unref?.();
+  const unsubscribe = mods?.subscribe(sync);
+  return () => {
+    clearInterval(rearm);
+    watcher?.close();
+    unsubscribe?.();
+  };
 }
 
 export function hyperneoSessionChange(

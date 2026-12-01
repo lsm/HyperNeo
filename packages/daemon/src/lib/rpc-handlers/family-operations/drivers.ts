@@ -107,6 +107,7 @@ import {
   ownedSessionWriter,
   recordHyperneoSessionChanges,
   startWorkSessionSync,
+  syncClaudeOnChange,
   stopOrphanedSessions,
 } from '../../drivers/work-session-sync.ts';
 import { readWorkSession } from '../../../storage/repositories/work-session-repository.ts';
@@ -870,6 +871,14 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     context.deps.jobProcessor,
     currentAdapters
   );
+  if (context.driverCleanup) {
+    const stopClaudeSync = syncClaudeOnChange(
+      syncSessions,
+      join(homedir(), '.claude', 'sessions'),
+      context.claudeDesktopMods
+    );
+    context.driverCleanup.push(async () => stopClaudeSync());
+  }
   recordHyperneoSessionChanges(
     context.deps.reactiveDb,
     (sessionId) => {
