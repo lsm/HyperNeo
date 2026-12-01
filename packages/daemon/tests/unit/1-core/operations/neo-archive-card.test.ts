@@ -24,6 +24,8 @@ const second = { adapter: 'test', id: 'ui-session' };
 const titles: Record<string, string> = {
   'goal-round': 'Nightly round',
   'ui-session': 'Old UI chat',
+  fix: 'Fix',
+  'fix-loader': 'Fix the loader',
 };
 const text = 'Archive these finished sessions?\n- Nightly round\n- Old UI chat';
 const titleOf = (id: string) =>
@@ -138,6 +140,21 @@ describe('Neo archive cards', () => {
     expect(store.listQuestions('cleanup')).toHaveLength(0);
   });
 
+  test('needs each title on its own line, not inside another title', async () => {
+    expect(
+      await ask({
+        text: 'Archive these?\n- Fix the loader',
+        archive: {
+          refs: [
+            { adapter: 'test', id: 'fix' },
+            { adapter: 'test', id: 'fix-loader' },
+          ],
+        },
+      })
+    ).toMatchObject({ ok: false, reason: expect.stringContaining('archive_body') });
+    expect(store.listQuestions('cleanup')).toHaveLength(0);
+  });
+
   test('needs one shown title for each listed session that shares it', async () => {
     const copies = [1, 2].map((n) => ({ adapter: 'test', id: `untitled-${n}` }));
     expect(
@@ -206,6 +223,29 @@ describe('Neo archive cards', () => {
     expect(archive).toHaveBeenCalledTimes(1);
   });
 
+  test('tells Neo again when the first summary could not be delivered', async () => {
+    const { question } = await ask();
+    answer(question!.id, 'Archive them');
+    const tell = mock(async (..._args: unknown[]) => {});
+    tell.mockImplementationOnce(async () => {
+      throw new Error('mailbox offline');
+    });
+    const deliver = createNeoQuestionAnswerDelivery(
+      store,
+      new NeoTodoSessionRepository(db.getDatabase()),
+      (caller, name, input) => invokeOperation(registry(), name, input, caller),
+      tell as never,
+      (async () => {}) as never,
+      () => {}
+    );
+    await deliver(question!.id);
+    expect(store.getQuestion(question!.id)?.actionsAppliedAt).toBeFalsy();
+    await deliver();
+    expect(tell).toHaveBeenCalledTimes(2);
+    expect(String(tell.mock.calls[1][2])).toContain('test:goal-round: archived');
+    expect(store.getQuestion(question!.id)?.actionsAppliedAt).toBeTruthy();
+  });
+
   test.each([
     ['a chat remark', 'wait, keep the nightly one'],
     ['a chat reply picking the option', 'Archive them'],
@@ -236,7 +276,7 @@ describe('Neo archive cards', () => {
   test('an approval reaches only its own refs and never the todo release', async () => {
     const { question } = await ask({
       archive: { refs: [first] },
-      text: 'Archive Nightly round?',
+      text: 'Archive this?\n- Nightly round',
     });
     answer(question!.id, 'Archive them');
     expect(
