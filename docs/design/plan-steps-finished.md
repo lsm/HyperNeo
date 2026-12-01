@@ -173,7 +173,17 @@ the ask, and the rule runs when todos are added.
   (`storage/repositories/neo-ask-input-worker.ts`) calls `openAsk` directly. So when that
   call opens a new ask, it takes the same required, nullable `sourcePlan` and passes it to
   `openAsk`. When it reuses or binds an existing ask, `sourcePlan` is refused as
-  `source_plan_fixed`: the ask's stored value stands. Every way an ask is opened states it.
+  `source_plan_fixed`: the ask's stored value stands.
+- `neo_asks.source_plan` is nullable, and NULL means no source plan. Only the two callers
+  above take a stated value. The other callers of `openAsk` open asks for the daemon's own
+  events and store NULL: `lib/neo/card-ask.ts`, `lib/neo/request-todo.ts`,
+  `lib/neo/home/conflicts.ts`, `lib/drivers/codex-setup-question.ts`,
+  `storage/repositories/neo-session-track-write.ts`, and the goal card path
+  (`lib/neo/goal-sink.ts`), which opens the goal's ask when it has none.
+- A goal's ask opened that way has no source plan. A goal that carries out an outside plan
+  has its round file a `plan: true` step first, which the round's `StepDraft` allows.
+  `neoSourcePlanAfter` orders every later step after that plan todo. Nothing forces the
+  round to file it; that limit is accepted.
 - An ask with a source plan keeps one invariant over its live todos:
   - its first live todo is a plan;
   - every other live todo lists that plan itself in `after`. It may also list other
@@ -304,15 +314,17 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
      - a round's `StepDraft` (`lib/goals/goal-round-actions.ts`) gains the required `plan`
        boolean with section 2's tool text, and the sink passes it through;
      - the sink sets `after` with the pure `neoSourcePlanAfter(ask, family)`: the ask's
-       plan todo when the ask has a source plan, else `[]`. The ask may be proposed or
-       linked by `goal.session.create`; either way its `sourcePlan` is what it states;
+       live plan todo when it has one, else `[]`. The ask may be proposed, linked by
+       `goal.session.create`, or opened by the goal card path with no source plan;
+       either way its `sourcePlan` is what it states;
      - if the ask has a source plan and no plan todo yet, a non-plan step is refused with
        `plan_todo_missing`. That takes the sink's existing refusal path, unchanged:
        `applyReceipt` (`storage/repositories/goal-step-worker.ts`) settles the step failed and asks the human
        "The sink refused step …", so the goal waits in the human's queue. After the
        human answers, the next round files the plan step first.
 
-     `tests/unit/1-core/operations/neo-goal-card.test.ts` covers the sink through the real registry.
+     `tests/unit/1-core/operations/neo-goal-sink.test.ts` covers the sink through the real
+     registry.
    - The tool text from section 2.
 4. **Checker.** The step-coverage rule in `neoPlanCheckBrief`, `planFacts` in the pack
    contract, and the coding pack's epic and check facts.
@@ -354,6 +366,7 @@ One integration case per row. The first case replays the incident and must fail 
 | a goal round files a step with `plan: true` or `plan: false` | added with that value |
 | a goal round on an ask with a source plan files a step after its plan todo exists | added with `after: [plan]`; it is in the plan check and sign-off |
 | a goal round on an ask with a source plan and no plan todo files a non-plan step, through the real registry | refused with `plan_todo_missing`; the step settles failed; a "sink refused" question is open; the goal waits on the human |
+| the goal card path opens the goal's ask; a round files a `plan: true` step, then a non-plan step | the ask's `source_plan` is NULL; the second step is added with `after: [plan]` |
 | a proposal with `sourcePlan` and no todos | accepted; the card shows the source |
 | a proposal card | shows the source plan or "no source plan" |
 | after approval, the first `neo.todo.add` on an ask with a source plan is not a plan | refused with `plan_todo_missing` |
