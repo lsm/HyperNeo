@@ -18,6 +18,7 @@ import {
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
 import type { Database } from '../../../../src/storage/database.ts';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoConversationAskRepository } from '../../../../src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
@@ -132,6 +133,7 @@ describe('neo.message.send replyTo', () => {
       getSDKMessageRepo: () => mailbox.sdkMessageRepo,
       getJobQueueRepo: () => mailbox.jobQueue,
       getSession: (id: string) => sessions.get(id) as Session | undefined,
+      gateway: gatewayFor(mailbox.db),
     } as unknown as Database;
     store = new NeoAskTodoRepository(mailbox.db);
     store.openAsk({

@@ -507,7 +507,9 @@ describe('immutable human settings proposals', () => {
       if (answer === 'button keep')
         await invoke('neo.question.answer', { questionId, answer: option(questionId, 1) }, human);
       else await chat(questionId, answer);
-      expect(service.todos.getQuestion(questionId)?.state).toBe('answered');
+      expect(service.todos.getQuestion(questionId)?.state).toBe(
+        answer === 'button keep' ? 'answered' : 'open'
+      );
       expect(await invoke('pack.preferences.applyAnswer', { questionId })).toMatchObject({
         value: { ok: false },
       });
