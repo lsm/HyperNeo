@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
@@ -287,7 +288,7 @@ describe('syncClaudeOnChange', () => {
       },
     });
     writeFileSync(join(dir, '123.json'), '{}');
-    for (let i = 0; i < 50 && !synced.length; i++) await Bun.sleep(20);
+    for (let i = 0; i < 50 && !synced.length; i++) await sleep(20);
     expect(new Set(synced)).toEqual(new Set(['claude-code', 'claude-desktop']));
     synced.length = 0;
     exchange();
@@ -296,7 +297,7 @@ describe('syncClaudeOnChange', () => {
     synced.length = 0;
     exchange();
     writeFileSync(join(dir, '456.json'), '{}');
-    await Bun.sleep(200);
+    await sleep(200);
     expect(synced).toEqual([]);
   });
 
