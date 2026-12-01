@@ -204,10 +204,11 @@ describe('publication session Open', () => {
       });
       fireEvent.click(button);
       await waitFor(() => expect(onOpen).toHaveBeenCalledExactlyOnceWith(link, 'Named worker'));
-      expect(request).toHaveBeenLastCalledWith('operation.invoke', {
-        name: 'neo.session.follow',
-        input: { session },
-      });
+      expect(request).toHaveBeenLastCalledWith(
+        'operation.invoke',
+        { name: 'neo.session.follow', input: { session } },
+        { timeout: 180_000 }
+      );
     } finally {
       read.mockRestore();
     }

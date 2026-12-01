@@ -6,6 +6,8 @@ import { invokeOperation } from '../lib/operations.ts';
 import { NeoSessionOpen } from './NeoCardParts.tsx';
 import { neoSessionKind } from './work-driver.ts';
 
+const FOLLOW_TIMEOUT_MS = 180_000;
+
 export function NeoPublicationSession({
   session,
   onOpen,
@@ -56,7 +58,8 @@ export function NeoPublicationSession({
             invokeOperation<NeoQuestionSource | { ok: false; reason: string; detail?: string }>(
               hub,
               'neo.session.follow',
-              { session }
+              { session },
+              { timeout: FOLLOW_TIMEOUT_MS }
             )
           )
           .then((followed) => {

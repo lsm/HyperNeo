@@ -25,6 +25,10 @@ const RemoteOff = z.object({
   ok: z.literal(true),
   value: z.object({ remoteControl: z.literal(false) }),
 });
+const Unchanged = z.object({
+  ok: z.literal(true),
+  value: z.object({ delivered: z.literal(false) }),
+});
 const RemoteOn = z.object({
   ok: z.literal(true),
   value: z.object({ remoteControl: z.literal(true) }),
@@ -48,6 +52,10 @@ async function turnRemoteControlOn(
   if (refused.success && refused.data.reason === 'unsupported') return { value: plan };
   if (refused.success) return withheld(refused.data.detail);
   if (asked.kind !== 'completed') return withheld('Remote Control could not be requested.');
+  if (Unchanged.safeParse(completed(asked)).success)
+    return withheld(
+      `Remote Control is turned off for ${plan.ref.id} in Claude Desktop, so HyperNeo leaves it off. Turn it on there to follow this session from the phone.`
+    );
   for (let poll = 0; poll < FOLLOW_POLLS; poll++) {
     if (RemoteOn.safeParse(completed(await read('work.status', { ref: plan.ref }))).success)
       return { value: plan };

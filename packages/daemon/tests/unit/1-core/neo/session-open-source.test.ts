@@ -11,7 +11,10 @@ const summary = {
   link: 'claude://claude.ai/epitaxy/local_worker',
 };
 
-function reader(remoteControl: Array<boolean>, request: unknown = { ok: true, value: {} }) {
+function reader(
+  remoteControl: Array<boolean>,
+  request: unknown = { ok: true, value: { delivered: true } }
+) {
   const calls: string[] = [];
   let reads = 0;
   const read = async (name: string) => {
@@ -90,6 +93,26 @@ describe('readNeoSessionSource', () => {
       )
     ).toMatchObject({ status: 'found' });
     expect(calls).not.toContain('work.remoteControl');
+  });
+
+  test('following a worker whose Remote Control the human turned off says so without waiting', async () => {
+    const { read, calls } = reader([false], { ok: true, value: { delivered: false } });
+    let slept = 0;
+    const outcome = await readNeoSessionSource(
+      ref,
+      () => null,
+      read,
+      true,
+      async () => {
+        slept++;
+      }
+    );
+    expect(outcome).toMatchObject({
+      status: 'unavailable',
+      detail: expect.stringContaining('turned off'),
+    });
+    expect(slept).toBe(0);
+    expect(calls).toEqual(['work.status', 'work.remoteControl']);
   });
 
   test('a plain link read leaves Remote Control alone', async () => {
