@@ -61,7 +61,13 @@ be a third patch on one of several paths.
    with `already_waiting` when the todo waits on another condition, such as
    `core.todo_done`, so answering the card cannot release it early. Neo can
    still ask without a `todoId`. The pause card is already refused on a
-   waiting todo (`planNeoHoldCard`).
+   waiting todo (`planNeoHoldCard`). Once its todo waits on it, the pause card
+   must survive pruning: `planNeoDaemonCardPrune` keeps a pause card only for a
+   `doing` todo or one blocked by `question` or `needs-human`, so it would
+   retire the card and fail the wait before the human answers. Its keep
+   predicate also keeps a card while a covered todo waits on
+   `core.card_answered` for that card's id; the opening check in
+   `planNeoHoldCard` is unchanged.
 3. **A chat reply that picks nothing closes the card, as today.** The next
    sweep marks the wait failed with the human's words. `nextStepOwner`
    already returns `wait_failed` for a failed wait, so Neo wakes with the
@@ -114,5 +120,7 @@ started step already waits on another through `core.todo_done`.
 - Any answer to a reply card ends its wait.
 - Replacing the card keeps the step waiting on the new card; retiring it
   fails the wait.
+- A prune sweep while a pause card's todo waits on it keeps the card open and
+  the wait pending.
 - On a todo that waits on `core.todo_done`, `neo.question.ask` with its
   `todoId` is refused and the wait is unchanged.
