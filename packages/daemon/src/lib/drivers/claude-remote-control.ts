@@ -555,7 +555,9 @@ export async function turnRemoteControlOn(
     const records = await loadClaudeDesktopRecords(deps, new Map());
     const live = await probeLiveClaudeSessions(deps);
     if ('reason' in live) return live.reason;
-    const running = await runInDesktop(target, records, live.value, deps, context);
+    const own = requireNoOutsideTurn(target, records, live.value);
+    if ('reason' in own) return own.reason;
+    const running = await runInDesktop(target, records, own.value, deps, context);
     if ('reason' in running) return running.reason;
     const sent = await sendRcToggleRequest(helper, target, deps, context);
     if (!sent.ok) return sent;

@@ -1020,6 +1020,33 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       ).toHaveLength(2);
     });
 
+    test('does not wake the target again once it runs a turn outside Desktop', async () => {
+      helpers();
+      const sent: Array<[string, string]> = [];
+      const send = inbox(sent, false);
+      const outcome = await runClaudeRemoteControlRequest(
+        target,
+        {
+          ...deps(),
+          sendInbox: async (sessionId: string, message: string) => {
+            if (message.startsWith('Please turn on Remote Control'))
+              live = [
+                ...live.filter((session) => session.sessionId !== 'cli-t1'),
+                { sessionId: 'cli-t1', status: 'busy', name: 't1', pid: 3, owner: 'cli' },
+              ];
+            return send(sessionId, message);
+          },
+        },
+        new Map(),
+        context
+      );
+      expect(outcome).toMatchObject({
+        ok: false,
+        detail: expect.stringContaining('outside Claude Desktop'),
+      });
+      expect(sent.map(([id]) => id)).toEqual(['cli-wake', 'cli-rc']);
+    });
+
     test('is refused while it runs a turn outside Desktop, and no helper is messaged', async () => {
       helpers();
       live.push({ sessionId: 'cli-t1', status: 'busy', name: 't1', pid: 3, owner: 'cli' });
