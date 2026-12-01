@@ -491,3 +491,22 @@ describe('remembering a failed connection', () => {
     expect(((await call()) as Error).message).not.toContain('not retried');
   });
 });
+
+test("forwards a doer's remaining report with its done kind", async () => {
+  const sent: unknown[] = [];
+  const forward = createRemoteSendForwarder(
+    {
+      invoke: async (_daemon: string, _name: string, input: unknown) => {
+        sent.push(input);
+        return { kind: 'accepted', mailboxId: 'm', messageId: 'id' };
+      },
+    } as unknown as RemoteDaemonRegistry,
+    'a'
+  );
+  await forward(
+    { daemonId: 'b', sessionId: 'neo' },
+    { message, kind: 'done', remaining: { todoId: 'todo', items: ['next PR'] } } as never,
+    'session:worker'
+  );
+  expect(sent).toMatchObject([{ kind: 'done', remaining: { todoId: 'todo', items: ['next PR'] } }]);
+});
