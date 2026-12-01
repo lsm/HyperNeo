@@ -264,7 +264,10 @@ Five PRs from `dev`, failing tests first, each building and passing alone.
        plan todo when the ask has a source plan, else `[]`. The ask may be proposed or
        linked by `goal.session.create`; either way its `sourcePlan` is what it states;
      - if the ask has a source plan and no plan todo yet, a non-plan step is refused with
-       `plan_todo_missing`, and the round sees the refusal and files the plan step first.
+       `plan_todo_missing`. That takes the sink's existing refusal path, unchanged:
+       `applyReceipt` (`goal-step-worker.ts`) settles the step failed and asks the human
+       "The sink refused step …", so the goal waits in the human's queue. After the
+       human answers, the next round files the plan step first.
 
      `neo-goal-card.test.ts` covers the sink through the real registry.
    - The tool text from section 2.
@@ -300,7 +303,7 @@ One integration case per row. The first case replays the incident and must fail 
 | `neo.todo.add` without `plan`, or `neo.ask.propose` without `sourcePlan` | refused by the schema |
 | a goal round files a step with `plan: true` or `plan: false` | added with that value |
 | a goal round on an ask with a source plan files a step after its plan todo exists | added with `after: [plan]`; it is in the plan check and sign-off |
-| a goal round on an ask with a source plan and no plan todo files a non-plan step | refused with `plan_todo_missing`; the round sees it |
+| a goal round on an ask with a source plan and no plan todo files a non-plan step, through the real registry | refused with `plan_todo_missing`; the step settles failed; a "sink refused" question is open; the goal waits on the human |
 | a proposal with `sourcePlan` and no todos | accepted; the card shows the source |
 | a proposal card | shows the source plan or "no source plan" |
 | after approval, the first `neo.todo.add` on an ask with a source plan is not a plan | refused with `plan_todo_missing` |
