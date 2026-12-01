@@ -56,8 +56,8 @@ except for agent reads. Once connected, every RPC still runs as the local human
 ### One read operation, one event
 
 - **`work.activity.read {cursor?, limit}`** returns `{events, cursor}`: every
-  event after `cursor`, oldest first. With no cursor it returns the current
-  state of every open work item and no messages, plus a cursor for "now".
+  event after `cursor`, in the merge order below. With no cursor it returns a
+  snapshot of every work item's current state (see **Snapshot**).
 - **`work.activity`** client event, sent on a `work.activity` hub channel that
   a client joins with the existing `joinChannel` (`packages/shared/src/message-hub/router.ts:304`).
   Its payload is the same `{events, cursor}` plus `from`, the cursor it
@@ -73,41 +73,96 @@ table change notifications; reads since the last published cursor and emits).
 Each event is `{kind, at, ref: WorkRef, …}`. Nothing is copied into a new table:
 each event is read from the row that already holds its fact.
 
-| Kind           | Payload beyond `kind, at, ref`                                                                                                                 | Source row                                                                                                                             |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `work.state`   | `status`, `title`, `lastActivityAt`, `worker?: WorkerIdentity`                                                                                 | `work_sessions` (external adapters); `sessions` for HyperNeo, mapped with `hyperneoWorkStatus` (`lib/drivers/hyperneo-adapter.ts:226`) |
-| `work.message` | `from`, `to` (session ids or `WorkRef`), `fromName`, `toName`, `kind?` (`done`, `blocked`, `question`, `failed`), `text` cut to 280 characters | `neo_session_messages` (worker → Neo); `work_delivery_inputs` (Neo → worker)                                                           |
+| Kind           | Payload beyond `kind, at, ref`                                                                                                                 | Source row                                                                                             |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `work.state`   | `status`, `archived`, `title`, `lastActivityAt`, `worker?: WorkerIdentity`                                                                     | `work_sessions`, for every adapter including HyperNeo                                                  |
+| `work.message` | `from`, `to` (session ids or `WorkRef`), `fromName`, `toName`, `kind?` (`done`, `blocked`, `question`, `failed`), `text` cut to 280 characters | `neo_session_messages` (worker → Neo); `work_delivery_inputs` with a successful outcome (Neo → worker) |
 
 There are no separate `created`, `waiting` or `ended` kinds. They are
 `work.state` transitions: the first event for a ref is its creation, `needs_you`
-is waiting, `done`/`failed`/`stopped` or `archived` is the end. A client that
-wants the waiting text or the full message calls `work.status` / `work.read`
-for that ref. `Place` is left out of events; it is stable per ref and comes
-with the first `work.find` or `work.status`.
+is waiting, `done`/`failed`/`stopped` or `archived: true` is the end. A client
+that wants the waiting text or the full message calls `work.status` /
+`work.read` for that ref. `Place` is left out of events; it is stable per ref
+and comes with the first `work.find` or `work.status`.
+
+### One state source: `work_sessions`
+
+`work_sessions` is already the one cross-backend record of work state. Two
+changes make it complete enough to resume from:
+
+- **HyperNeo joins it.** The HyperNeo adapter gets a `sessions()` that maps
+  each session with `hyperneoWorkStatus` (`lib/drivers/hyperneo-adapter.ts:226`),
+  which already turns `archived` and `ended` into `stopped`. HyperNeo writes
+  its row from the same session state write that sends `state.session` today,
+  and the 60 s sync covers it too. A time cursor on `sessions` would not work:
+  `processing_state` changes do not bump `last_active_at`
+  (`storage/repositories/session-repository.ts:298`, `:480`).
+- **Terminal state is stored.** `WorkSessionFact` (`lib/drivers/types.ts:387`)
+  and the table gain `archived`, so archiving or ending a work item is a row
+  change like any other and gets a position.
+
+### Messages only after the send succeeded
+
+Neo → worker messages come from `work_delivery_inputs`, but that row is
+written before the send (`acceptWorkInput`, `lib/drivers/work-operations.ts:517-531`)
+and its outcome after it, failures included (`recordWorkOutcome`, `:546-559`).
+The outcome is written once (`WHERE outcome IS NULL`,
+`storage/repositories/work-delivery-input-repository.ts:61-72`) and holds the
+resolved `ref` for a start (`readDriverOutcome`, `lib/neo/driver-work.ts:203-228`).
+So:
+
+- the row gets its position when the outcome is written, not when it is
+  inserted;
+- only an outcome with a `ref` is a `work.message`, carrying that `ref` and
+  `queued: true` when the worker queued it;
+- a failed or never-answered send is never published. Its row keeps a null
+  position.
+
+Worker → Neo messages are recorded only after the mailbox accepted them
+(`reportSessionSend` runs on `receipt.kind === 'accepted'`,
+`lib/messaging/message-send.ts:234`), so their `sequence` is already safe.
 
 ### Ordering and the resume cursor
 
-The cursor is an opaque string holding one position per source:
+The cursor is an opaque string holding one position per source. Every
+position is a version stamp on the row that already holds the fact, not a
+second copy:
 
-- `work_sessions`: a new `change_seq INTEGER` column, set to `MAX(change_seq)+1`
+- `work_sessions.change_seq`: a new indexed column set to `MAX(change_seq)+1`
   by the existing conditional upsert, so a re-saved unchanged row keeps its
-  number. This is a version stamp on the row that already holds the fact, not
-  a second copy.
-- `sessions` (HyperNeo): no position. `processing_state` changes do not bump
-  `last_active_at` (`storage/repositories/session-repository.ts:298`, `:480`),
-  so a time cursor would miss them. Every resume returns the current state of
-  each open HyperNeo work item instead; that is tens of rows, not a log. Live
-  changes are published from the same session state write that sends
-  `state.session` today.
-- `neo_session_messages`: its existing `sequence`.
-- `work_delivery_inputs`: its implicit `rowid` (the table has no `WITHOUT ROWID`).
+  number.
+- `neo_session_messages.sequence`: already there.
+- `work_delivery_inputs.change_seq`: a new indexed column set the same way by
+  the outcome write, only for successful outcomes.
 
-Within a source events are ordered by that position; across sources the read
-merges by `at`. State is resumed as the latest state, not every transition: a
-client offline for an hour gets one `work.state` per changed ref. Messages are
-resumed in full. The report kind becomes a nullable `report_kind` column on
-`neo_session_messages`, written by the same insert, because today it is stored
-nowhere.
+Each position is computed inside the statement that writes the row. SQLite
+lets one write transaction run at a time across all of the daemon's
+connections, and it commits before the next one starts, so a position becomes
+visible only after every lower one. No code deletes rows from these three
+tables, so a saved position stays valid.
+
+**Merge.** The read pulls up to `limit` rows from each source, each in position
+order, and merges them as a k-way merge: at each step it takes the head with
+the smallest `at`, breaking ties by source name. Only heads are compared, so
+the events taken from each source are always a prefix of that source in
+position order, whatever the timestamps say. It stops after `limit` events.
+The returned cursor advances each source to the last event emitted from it,
+and leaves sources with nothing emitted where they were. The same rows always
+give the same page. `at` only interleaves sources for display; nothing relies
+on clocks being monotonic.
+
+**Snapshot.** A read with no cursor returns every `work_sessions` row as
+`work.state`, paged by `(adapter, id)`, with `snapshot: true` on each page and
+the cursor (the current maximum of every source) on the last page. A client
+replaces its whole list with a snapshot. It needs one only on first connect or
+when it lost its cursor; positions never expire, so any saved cursor resumes.
+
+State is resumed as the latest state, not every transition: a client offline
+for an hour gets one `work.state` per changed ref, including the ones that
+ended. Messages are resumed in full. The report kind becomes a nullable
+`report_kind` column on `neo_session_messages`, written by the same insert,
+because today it rides only on the transient mailbox job
+(`lib/mailbox/entry.ts:33`).
 
 ### Detecting changes for backends that cannot push
 
@@ -118,7 +173,7 @@ trigger, debounced to one run per adapter per second:
 
 | Adapter                                  | Trigger                                                                                                                      | Expected latency                                                                                                 | Added cost                                                               |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| HyperNeo                                 | Its own state write                                                                                                          | under 1 s                                                                                                        | none                                                                     |
+| HyperNeo                                 | Its own state write (slice 2)                                                                                                | under 1 s                                                                                                        | none                                                                     |
 | Claude Desktop, mods on                  | `onExchange` already fires per exchange                                                                                      | about 1 s                                                                                                        | one Desktop `sessions()` scan per exchange burst                         |
 | Claude Desktop and Claude Code, mods off | `fs.watch` (FSEvents) on `~/.claude/sessions` registrations, plus each `work.start`/`send`/`stop`/`archive` this daemon runs | 1–2 s for registration changes and own verbs; up to 60 s for a turn that ends with no file change in that folder | one watcher; one scan per burst (a process list plus registration reads) |
 | Codex Desktop                            | Codex app-server `turn/started` and `turn/completed` notifications while the bridge is connected, plus own verbs             | about 1 s; 60 s when no app-server is connected                                                                  | a notification listener on the existing connection                       |
@@ -153,10 +208,13 @@ below reports one outside importer each for `work-session-repository.ts` and
 `work-session-sync.ts`, the Neo todo reads of `work_sessions`, and the other
 readers and writers of `work_delivery_inputs` (`neo-todo-move-worker.ts`,
 `worker-input-worker.ts`, `work-turn-todo-worker.ts`).
-None of those reads change shape.
+None of those reads change shape. `lib/drivers/types.ts` has 140 importers
+and `hyperneo-adapter.ts` 15; an optional `archived` field and an added
+`sessions()` leave them as they are.
 
-- `storage/repositories/work-session-repository.ts`, a migration for `change_seq`
-- `storage/repositories/work-delivery-input-repository.ts` and the two other writers: `notifyChange`
+- `storage/repositories/work-session-repository.ts`, a migration for `change_seq` and `archived`
+- `lib/drivers/types.ts` (`WorkSessionFact.archived`) and `lib/drivers/hyperneo-adapter.ts` (`sessions()`)
+- `storage/repositories/work-delivery-input-repository.ts`, a migration for `change_seq` on the outcome write
 - `storage/repositories/neo-session-message-repository.ts`, a migration for `report_kind`
 - new `lib/drivers/work-activity.ts`: the two pipelines and the operation
 - `lib/drivers/work-session-sync.ts`: the per-adapter trigger
@@ -166,12 +224,13 @@ None of those reads change shape.
 
 Each is about 100–200 production lines, from `dev`, tests riding along.
 
-1. **Version `work_sessions` rows.** Migration adds `change_seq`; `saveSessions` stamps it on changed rows only. Pin test: unchanged rows keep their number.
-2. **Store the report kind.** Migration adds `report_kind`; `planNeoSessionMessage` and the insert carry it from `message.send`.
-3. **Announce delivery inputs.** `notifyChange('work_delivery_inputs')` from all three writers.
-4. **`work.activity.read`.** The pure read pipeline over the four sources (HyperNeo as current state), the cursor codec and the 280-character cut. Registered, not yet published.
-5. **`work.activity` event.** The publish pipeline on table changes, the event schema and the channel. Proof: an isolated daemon, a paired test client, a `message.send` and a synthetic `work_sessions` change arrive as events; a reconnect with an old cursor gets the gap.
-6. **Run the sync now for one adapter.** The debounced trigger in `work-session-sync`, called from this daemon's own work verbs.
-7. **Claude registrations watcher.** `fs.watch` on the registrations folder drives slice 6 for `claude-code` and `claude-desktop`; mods `onExchange` drives it too.
-8. **Codex turn notifications.** The app-server listener drives slice 6 for `codex-desktop`.
-9. **`sessions()` for Copilot**, then one slice each for **Antigravity** and **Cursor**, so they join the 60 s backstop.
+1. **Version `work_sessions` rows.** Migration adds `change_seq` and `archived`; `saveSessions` stamps changed rows only; adapters report `archived`. Pin test: unchanged rows keep their number.
+2. **HyperNeo in `work_sessions`.** `sessions()` on the HyperNeo adapter, written from its own state write and the 60 s sync.
+3. **Version delivered inputs.** Migration adds `change_seq` to `work_delivery_inputs`; the outcome write stamps it for successful outcomes and calls `notifyChange`.
+4. **Store the report kind.** Migration adds `report_kind`; `planNeoSessionMessage` and the insert carry it from `message.send`.
+5. **`work.activity.read`.** The pure read pipeline: the snapshot, the k-way merge, the cursor codec and the 280-character cut. Tests cover a source whose `at` runs backwards, ties, and a page that ends mid-source. Registered, not yet published.
+6. **`work.activity` event.** The publish pipeline on table changes, the event schema and the channel. Proof: an isolated daemon, a paired test client, a `message.send`, a failed and a successful `work.send`, and an archive arrive as the right events; a reconnect with an old cursor gets the gap, including the archive.
+7. **Run the sync now for one adapter.** The debounced trigger in `work-session-sync`, called from this daemon's own work verbs.
+8. **Claude registrations watcher.** `fs.watch` on the registrations folder drives slice 7 for `claude-code` and `claude-desktop`; mods `onExchange` drives it too.
+9. **Codex turn notifications.** The app-server listener drives slice 7 for `codex-desktop`.
+10. **`sessions()` for Copilot**, then one slice each for **Antigravity** and **Cursor**, so they join the 60 s backstop.
