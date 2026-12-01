@@ -7,6 +7,7 @@ export interface WorkSessionRow {
   id: string;
   name: string;
   status: string;
+  archived?: boolean;
   lastActivityAt: number;
 }
 
@@ -19,15 +20,18 @@ class WorkSessionRepository {
   saveSessions(rows: readonly WorkSessionRow[], now: number): number {
     const { changes } = this.db
       .prepare(
-        `INSERT INTO work_sessions (adapter, id, name, status, last_activity_at, updated_at)
+        `WITH base AS (SELECT COALESCE(MAX(change_seq), 0) AS seq FROM work_sessions)
+         INSERT INTO work_sessions
+           (adapter, id, name, status, archived, last_activity_at, updated_at, change_seq)
          SELECT value ->> 'adapter', value ->> 'id', value ->> 'name', value ->> 'status',
-           value ->> 'lastActivityAt', ?2
-         FROM json_each(?1) WHERE true
+           COALESCE(value ->> 'archived', 0), value ->> 'lastActivityAt', ?2, base.seq + key + 1
+         FROM json_each(?1), base WHERE true
          ON CONFLICT (adapter, id) DO UPDATE SET
-           name = excluded.name, status = excluded.status,
-           last_activity_at = excluded.last_activity_at, updated_at = excluded.updated_at
+           name = excluded.name, status = excluded.status, archived = excluded.archived,
+           last_activity_at = excluded.last_activity_at, updated_at = excluded.updated_at,
+           change_seq = excluded.change_seq
          WHERE name != excluded.name OR status != excluded.status
-           OR last_activity_at != excluded.last_activity_at`
+           OR archived != excluded.archived OR last_activity_at != excluded.last_activity_at`
       )
       .run(JSON.stringify(rows), now);
     if (changes > 0) this.reactiveDb?.notifyChange('work_sessions');

@@ -1873,6 +1873,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         id: record.sessionId,
         name: record.title,
         status: claudeDesktopWorkStatus(record, live),
+        ...(record.isArchived ? { archived: true } : {}),
         lastActivityAt: record.lastActivityAt,
       }));
     },
