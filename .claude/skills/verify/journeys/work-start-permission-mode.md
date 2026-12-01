@@ -1,0 +1,32 @@
+## work.start applies a requested permission mode or refuses the start
+
+Build the web bundle first (`cd packages/web && bun run build`), then run on a free
+port (never 8399). Set `VERIFY_MOCK_PORT` when port 8000 is taken.
+
+```bash
+TMPDIR=/tmp .claude/skills/verify/work-start-permission-mode.sh 9341
+```
+
+The script puts the synthetic `claude`/`script` fixture
+(`packages/daemon/tests/fixtures/claude-b1-cli.ts`) first on the daemon's PATH, imports one
+synthetic desk helper so `claude-desktop` exists, and starts an isolated daemon with
+`launch.sh` (no provider key; the dev-proxy key goes in over RPC). It then calls
+`work.start` four times with an explicit `permissionMode`:
+
+- `claude-desktop` with `bypassPermissions` while the global worker setting is unset (`auto`).
+- `claude-code` with `acceptEdits`; the fixture answers `claude --bg` and `claude agents`.
+- `hyperneo` with `acceptEdits`, then `session.get` on the new session.
+- `hyperneo` with `auto`.
+
+`work-start-permission-mode-check.ts` prints one PASS or FAIL line per check and exits
+non-zero on any failure:
+
+- The Desktop preparation launch carries `--permission-mode bypassPermissions`.
+- `claude --bg` carries `--permission-mode acceptEdits`, and the start reports
+  `permissionMode: acceptEdits`.
+- The HyperNeo start reports `permissionMode: acceptEdits` and its session config holds it.
+- HyperNeo refuses `auto` as `unsupported` with `notSent: true`.
+
+Evidence is in `$RUN/evidence/`: one reply file per start, `hyperneo-session.json` and
+`launch-args.jsonl`. The Desktop start may end `not_delivered`: the fixture stops after
+the launch, and this journey checks only the mode the launcher receives.

@@ -1044,6 +1044,21 @@ describe('hyperneo adapter start and stop', () => {
     expect(handed).toHaveLength(1);
   });
 
+  test('starts HyperNeo work in a requested permission mode it can apply', async () => {
+    const driver = adapter();
+    expect(driver.permissionModes).toEqual(['bypassPermissions', 'acceptEdits']);
+    const result = await driver.start!(
+      {
+        place: place('/focus/notes'),
+        title: 'task',
+        message: 'write it',
+        permissionMode: 'acceptEdits',
+      },
+      from
+    );
+    expect(result).toMatchObject({ ok: true, value: { permissionMode: 'acceptEdits' } });
+  });
+
   test.each([
     [' high ', 'high'],
     ['extra  high', 'extra high'],

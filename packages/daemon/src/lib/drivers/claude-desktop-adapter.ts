@@ -33,6 +33,7 @@ import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
@@ -1689,7 +1690,7 @@ export async function startClaudeSession(
     prepared || request.inPlace ? null : await deps.gitCheckout(folder).catch(() => null)
   );
   const worktree = placement.kind === 'worktree' ? `neo-${cliSessionId.slice(0, 8)}` : null;
-  const permissionMode = deps.permissionMode?.() ?? 'auto';
+  const permissionMode = request.permissionMode ?? deps.permissionMode?.() ?? 'auto';
   const cwd =
     placement.kind === 'worktree' && worktree
       ? join(placement.repo, '.claude', 'worktrees', worktree)
@@ -1814,6 +1815,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         : null;
     },
     supportsStartPreparation: !!deps.prepareExecution,
+    permissionModes: NEO_WORKER_PERMISSION_MODES,
     capabilities: [
       'find',
       'start',
