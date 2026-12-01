@@ -38,6 +38,8 @@ const HELPER_OPEN_RETRY_MS = 10 * 60_000;
 const IDLE_OFF_MS = 30 * 60_000;
 const HELPER_TITLES = [RC_TOGGLE_TITLE, 'desktop-wake'];
 const IDLE_SWEEP_MS = 5 * 60_000;
+const SLOT_RECENT_MS = 10 * 60_000;
+const SLOT_POLLS = 15;
 const followedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 const offAskedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 const nothingToTurnOff = { reason: { ok: true as const, value: { requested: 0 } } };
@@ -341,6 +343,129 @@ export async function runInDesktop(
       };
 }
 
+type SlotWorker = Awaited<ReturnType<NonNullable<ClaudeDesktopAdapterDeps['slotWorkers']>>>[number];
+type SlotFree = { archive: boolean; target: RemoteControlTarget };
+
+const lastSeen = (record: ClaudeDesktopRecord, followed: ReadonlyMap<string, number>) =>
+  Math.max(record.lastActivityAt, record.lastFocusedAt ?? 0, followed.get(record.sessionId) ?? 0);
+
+export function planDesktopSlot(
+  target: RemoteControlTarget,
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[],
+  workers: readonly SlotWorker[],
+  followed: ReadonlyMap<string, number>,
+  now: number,
+  cap: number | undefined
+): Gate<SlotFree[]> {
+  const running = liveSessions
+    .filter((session) => session.owner === 'desktop')
+    .map((session) => ({
+      session,
+      record: records.find((record) => record.cliSessionId === session.sessionId),
+    }));
+  const held = running.filter(
+    ({ session, record }) =>
+      session.status !== 'idle' ||
+      !record ||
+      (record.remoteControlUserEnabled === true && !!claudeRemoteLink(record))
+  );
+  const runs = (record?: ClaudeDesktopRecord) =>
+    running.some((process) => process.record && process.record === record);
+  const helper = findRcToggle(records, liveSessions)?.record;
+  const wake = findRcToggle(records, liveSessions, 'desktop-wake')?.record;
+  const targetRuns = runs(records.find((record) => record.sessionId === target.sessionId));
+  const needed = Number(!runs(helper)) + (targetRuns ? 0 : 1 + Number(!runs(wake)));
+  const short = cap === undefined ? 0 : needed - (cap - held.length);
+  if (short <= 0) return { value: [] };
+  const free = held
+    .flatMap(({ session, record }) => {
+      const worker = workers.find((candidate) => candidate.id === record?.sessionId);
+      return record &&
+        worker &&
+        !worker.named &&
+        session.status === 'idle' &&
+        !HELPER_TITLES.includes(record.title) &&
+        now - lastSeen(record, followed) >= SLOT_RECENT_MS
+        ? [{ record, released: worker.released }]
+        : [];
+    })
+    .sort(
+      (a, b) =>
+        Number(b.released) - Number(a.released) ||
+        lastSeen(a.record, followed) - lastSeen(b.record, followed)
+    )
+    .slice(0, short);
+  if (runs(helper) && free.length === short)
+    return {
+      value: free.map(({ record, released }) => ({
+        archive: released,
+        target: { sessionId: record.sessionId, title: record.title },
+      })),
+    };
+  const names = held.map(
+    ({ session, record }) => record?.title ?? session.name ?? session.sessionId
+  );
+  return {
+    reason: reject(
+      'not_delivered',
+      `Claude Desktop runs at most ${cap} sessions and has no free slot for ${target.title}. ${runs(helper) ? 'HyperNeo may not free one: the human named or recently opened them, or they are not HyperNeo workers.' : `${RC_TOGGLE_TITLE} is not running to free one.`} Sessions holding slots: ${names.join(', ')}. Close one or turn its Remote Control off, then ask again.`
+    ),
+  };
+}
+
+async function awaitRecord(
+  sessionId: string,
+  done: (record: ClaudeDesktopRecord) => boolean,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<boolean> {
+  for (let poll = 0; poll < SLOT_POLLS; poll++) {
+    const records = await loadClaudeDesktopRecords(deps, new Map());
+    const record = records.find((candidate) => candidate.sessionId === sessionId);
+    if (record && done(record)) return true;
+    await deps.sleep(2_000);
+  }
+  return false;
+}
+
+export async function freeDesktopSlots(
+  free: readonly SlotFree[],
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[],
+  deps: ClaudeDesktopAdapterDeps,
+  context?: WorkCallContext
+): Promise<Gate<readonly ClaudeLiveSession[]>> {
+  if (!free.length) return { value: liveSessions };
+  const helper = await openRcToggle(records, liveSessions, deps);
+  if ('reason' in helper) return helper;
+  for (const { archive, target } of free) {
+    const message = archive
+      ? fillPrompt(CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST, { ...target })
+      : fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, { state: 'off', ...target });
+    const sent = await sendClaudeMessage(
+      helper.value.record,
+      helper.value.liveSessions,
+      message,
+      deps,
+      context
+    );
+    if (!sent.ok) return { reason: sent };
+    const freed = await awaitRecord(
+      target.sessionId,
+      (record) => (archive ? !!record.isArchived : record.remoteControlUserEnabled === false),
+      deps
+    );
+    if (!freed)
+      return {
+        reason: reject(
+          'not_delivered',
+          `${RC_TOGGLE_TITLE} was asked to ${archive ? 'archive' : 'turn Remote Control off for'} ${target.title} to free a Claude Desktop slot, but Desktop has not done it yet.`
+        ),
+      };
+  }
+  return probeLiveClaudeSessions(deps);
+}
+
 export const runClaudeRemoteControlRequest = (
   superpipe({})('claude-remote-control-request') as PipelineAPI
 )
@@ -348,6 +473,33 @@ export const runClaudeRemoteControlRequest = (
   .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
   .pipe(requireDisconnectedTarget, ['target', 'records'], 'result:outcome')
   .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
+  .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'probed')
+  .pipe(
+    async (deps: ClaudeDesktopAdapterDeps) => (deps.processCap ? await deps.slotWorkers?.() : []),
+    'deps',
+    'workers'
+  )
+  .pipe(
+    (
+      target: RemoteControlTarget,
+      records: readonly ClaudeDesktopRecord[],
+      probed: readonly ClaudeLiveSession[],
+      workers: readonly SlotWorker[] | undefined,
+      deps: ClaudeDesktopAdapterDeps
+    ) =>
+      planDesktopSlot(
+        target,
+        records,
+        probed,
+        workers ?? [],
+        followedAt.get(deps) ?? new Map(),
+        deps.now(),
+        deps.processCap
+      ),
+    ['target', 'records', 'probed', 'workers', 'deps'],
+    'result:outcome'
+  )
+  .pipe(freeDesktopSlots, ['outcome', 'records', 'probed', 'deps', 'context'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
   .pipe(runInDesktop, ['target', 'records', 'liveSessions', 'deps', 'context'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'running')
