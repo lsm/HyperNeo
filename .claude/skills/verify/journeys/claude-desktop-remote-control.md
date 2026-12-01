@@ -111,3 +111,15 @@ Expect `outdatedToArchive=0` for both titles some minutes after a daemon with
 this change has used `neo-helper`. The unit proof is `archives a helper
 replaced for an outdated brief` in
 `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
+
+## Remote Control on is confirmed, not assumed
+
+`claude-remote-control-request` opens `neo-helper` before `desktop-wake` wakes
+the target, so the toggle follows the wake at once. It then waits until the
+target's Desktop record shows a Remote Control link. If the link does not
+appear within about 30 seconds it wakes and asks once more, then returns
+`not_delivered` naming the session, which reaches the caller (Neo's
+`work.remoteControl` or the human's Open button). A real request needs the
+human's Desktop, so the proof is the `opens neo-helper before desktop-wake` and
+`asks again when Remote Control is still off` cases in
+`tests/unit/1-core/drivers/claude-remote-control.test.ts`.
