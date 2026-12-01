@@ -51,6 +51,24 @@ export const syncWorkSessions = (superpipe({})('work-session-sync') as PipelineA
   save: (rows: WorkSessionRow[]) => Promise<number>
 ) => Promise<number>;
 
+export function ownedSessionWriter(gateway: DbGateway, adapter: string) {
+  return (session: WorkSessionFact): void => {
+    void gateway
+      .call(workSessionWrites, 'saveSessions', workSessionRows(adapter, [session]), Date.now())
+      .catch((error) => logger.warn(`Work session not saved for ${adapter}`, error));
+  };
+}
+
+export function stopOrphanedSessions(
+  gateway: DbGateway,
+  adapters: readonly string[],
+  startedAt: number
+): void {
+  void gateway
+    .call(workSessionWrites, 'stopOrphans', adapters, startedAt, Date.now())
+    .catch((error) => logger.warn('Orphaned work sessions not stopped', error));
+}
+
 function scheduleWorkSessionSync(gateway: DbGateway, delayMs: number) {
   return gateway.call(nativeFeedEnqueueWrites, 'enqueueUniquePending', {
     queue: WORK_SESSION_SYNC,
