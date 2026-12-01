@@ -151,11 +151,16 @@ and leaves sources with nothing emitted where they were. The same rows always
 give the same page. `at` only interleaves sources for display; nothing relies
 on clocks being monotonic.
 
-**Snapshot.** A read with no cursor returns every `work_sessions` row as
-`work.state`, paged by `(adapter, id)`, with `snapshot: true` on each page and
-the cursor (the current maximum of every source) on the last page. A client
-replaces its whole list with a snapshot. It needs one only on first connect or
-when it lost its cursor; positions never expire, so any saved cursor resumes.
+**Snapshot.** A read with no cursor first takes a baseline cursor: the current
+maximum position of every source. It then returns every `work_sessions` row as
+`work.state`, paged by `(adapter, id)`, with `snapshot: true` and that same
+baseline on every page. After the last page the client resumes from the
+baseline, not from anything later. A row that changed or appeared while the
+pages were read has a position above the baseline, so the resume replays it;
+`work.state` carries the whole latest state, so a row seen twice just
+overwrites itself. A client replaces its whole list with a snapshot. It needs
+one only on first connect or when it lost its cursor; positions never expire,
+so any saved cursor resumes.
 
 State is resumed as the latest state, not every transition: a client offline
 for an hour gets one `work.state` per changed ref, including the ones that
@@ -228,8 +233,8 @@ Each is about 100–200 production lines, from `dev`, tests riding along.
 2. **HyperNeo in `work_sessions`.** `sessions()` on the HyperNeo adapter, written from its own state write and the 60 s sync.
 3. **Version delivered inputs.** Migration adds `change_seq` to `work_delivery_inputs`; the outcome write stamps it for successful outcomes and calls `notifyChange`.
 4. **Store the report kind.** Migration adds `report_kind`; `planNeoSessionMessage` and the insert carry it from `message.send`.
-5. **`work.activity.read`.** The pure read pipeline: the snapshot, the k-way merge, the cursor codec and the 280-character cut. Tests cover a source whose `at` runs backwards, ties, and a page that ends mid-source. Registered, not yet published.
-6. **`work.activity` event.** The publish pipeline on table changes, the event schema and the channel. Proof: an isolated daemon, a paired test client, a `message.send`, a failed and a successful `work.send`, and an archive arrive as the right events; a reconnect with an old cursor gets the gap, including the archive.
+5. **`work.activity.read`.** The pure read pipeline: the snapshot with its baseline cursor, the k-way merge, the cursor codec and the 280-character cut. Tests cover a source whose `at` runs backwards, ties, and a page that ends mid-source. Registered, not yet published.
+6. **`work.activity` event.** The publish pipeline on table changes, the event schema and the channel. Proof: an isolated daemon, a paired test client, a `message.send`, a failed and a successful `work.send`, and an archive arrive as the right events; a row changed between snapshot pages is replayed after the last page; a reconnect with an old cursor gets the gap, including the archive.
 7. **Run the sync now for one adapter.** The debounced trigger in `work-session-sync`, called from this daemon's own work verbs.
 8. **Claude registrations watcher.** `fs.watch` on the registrations folder drives slice 7 for `claude-code` and `claude-desktop`; mods `onExchange` drives it too.
 9. **Codex turn notifications.** The app-server listener drives slice 7 for `codex-desktop`.
