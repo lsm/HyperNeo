@@ -1,5 +1,5 @@
 import { proposalCardRecord, proposalQuestionId } from './proposal.ts';
-import { openHumanCard, requireHumanCard } from './human-card.ts';
+import { humanCardTooLong, openHumanCard, requireHumanCard } from './human-card.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { neoTodoAfterRefusal } from './todo-dependencies.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -388,8 +388,18 @@ export function createNeoAskRecordOperations(
           ...(desktop ? [desktopAppsLine(desktop.value)] : []),
         ].join('\n\n');
         if (!current) {
-          const card = requireHumanCard({ text: cardText, kind: 'yesno' }, settlement.language?.());
+          const card = requireHumanCard(
+            {
+              text: [input.request, ...(desktop ? [desktopAppsLine(desktop.value)] : [])].join(
+                '\n\n'
+              ),
+              kind: 'yesno',
+            },
+            settlement.language?.()
+          );
           if ('reason' in card) return card.reason;
+          const long = humanCardTooLong(cardText);
+          if (long) return { ok: false, reason: long };
         }
         const ask =
           current ??

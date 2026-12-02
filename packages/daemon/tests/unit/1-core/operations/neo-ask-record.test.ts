@@ -289,6 +289,23 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       'Carry out the plan\n\nSource plan: https://example.test/plan'
     );
     expect(store.listQuestions(none.ask.id)[0]?.text).toBe('Tidy the folder\n\nNo source plan.');
+    const permalink = `https://github.com/example/project/blob/${'a1'.repeat(20)}/plan.md`;
+    const pinned = await call(
+      'neo.ask.propose',
+      { title: 'Pinned plan', request: 'Carry out the pinned plan', sourcePlan: permalink },
+      turn('pinned')
+    );
+    if (!pinned.ok) throw new Error(pinned.reason);
+    expect(store.listQuestions(pinned.ask.id)[0]?.text).toBe(
+      `Carry out the pinned plan\n\nSource plan: ${permalink}`
+    );
+    expect(
+      await call(
+        'neo.ask.propose',
+        { title: 'Id', request: 'Carry out a1b2c3d4e5', sourcePlan: permalink },
+        turn('id')
+      )
+    ).toMatchObject({ ok: false, reason: expect.stringContaining('card_internal_id') });
     const again = { title: 'Ship the plan', request: 'Carry out the plan' };
     expect(
       await call('neo.ask.propose', { ...again, sourcePlan: null }, turn('linked'))
