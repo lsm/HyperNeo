@@ -22,7 +22,8 @@ Real Desktop proof, from Neo (needs `work.send`, which workers cannot call):
 
 1. Make a throwaway worker that Desktop does not run: `claude -p --session-id <uuid>
    -n rc-probe --model haiku --max-turns 1 --tools '' -- "Reply only: ok"` in a
-   scratch folder, then `claude --desktop --resume <uuid>` there. Its record appears
+   folder under the worker's Scratch path, so its todo release archives it
+   (see `probe-sessions-archive-with-their-worker.md`), then `claude --desktop --resume <uuid>` there. Its record appears
    under Desktop's `claude-code-sessions`; `claude agents --json` shows no pid for it.
 2. work.send `neo-helper`: turn on Remote Control for `local_<uuid>`. Expect
    "Remote Control requires an active session" in its reply. This is the bug.

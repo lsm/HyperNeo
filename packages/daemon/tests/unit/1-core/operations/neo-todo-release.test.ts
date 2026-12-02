@@ -278,13 +278,16 @@ describe('neo todo runner refresh releases finished workers', () => {
       });
       const db = { getDatabase: () => h.db } as never;
       const ours = (ref: WorkRef) => readStartedWork(h.db, null, undefined, ref).length > 0;
-      h.setArchive(
-        (caller, ref) =>
-          admitSessionArchive(ref, caller, db, ours(ref)) ?? { ok: true, value: { archived: true } }
-      );
+      const refused: unknown[] = [];
+      h.setArchive((caller, ref) => {
+        const refusal = admitSessionArchive(ref, caller, db, ours(ref));
+        if (refusal) refused.push(refusal);
+        return refusal ?? { ok: true, value: { archived: true } };
+      });
       await h.finishTodo(h.add(started));
       await h.refresh();
       expect(h.archived).toEqual([probe, worker]);
+      expect(refused).toEqual([]);
       expect(h.released()).toHaveLength(1);
     } finally {
       h.db.close();
