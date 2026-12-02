@@ -25566,7 +25566,7 @@
           "sourcePlan": {
             "anyOf": [
               {
-                "maxLength": 2000,
+                "maxLength": 300,
                 "minLength": 1,
                 "type": "string"
               },
@@ -25574,7 +25574,7 @@
                 "type": "null"
               }
             ],
-            "description": "Required. A link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. The card shows it. With a source plan, the first todo is a plan todo whose evidence is that plan, and every other todo lists it in after."
+            "description": "Required. A link (at most 300 characters) for a plan written elsewhere that this ask carries out, or null when there is none. The card shows it and counts it toward its 400 characters. With a source plan, the first todo is a plan todo whose evidence is that plan, and every other todo lists it in after."
           },
           "title": {
             "maxLength": 200,
@@ -44493,7 +44493,7 @@
           "sourcePlan": {
             "anyOf": [
               {
-                "maxLength": 2000,
+                "maxLength": 300,
                 "minLength": 1,
                 "type": "string"
               },

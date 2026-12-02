@@ -159,7 +159,7 @@ const Add = TodoDraft.extend({
   topic: NeoTopicPick.optional().describe(
     'The topic of a new ask, up to 12 display cells. Joining an existing ask keeps its topic.'
   ),
-  sourcePlan: Text.max(2000)
+  sourcePlan: Text.max(300)
     .nullable()
     .optional()
     .describe(

@@ -54,10 +54,10 @@ const Open = z.object({
   noLabel: Text.max(24).optional(),
   projectId: Text.nullable().optional(),
   goalId: Text.nullable().optional(),
-  sourcePlan: Text.max(2000)
+  sourcePlan: Text.max(300)
     .nullable()
     .describe(
-      'Required. A link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. The card shows it. With a source plan, the first todo is a plan todo whose evidence is that plan, and every other todo lists it in after.'
+      'Required. A link (at most 300 characters) for a plan written elsewhere that this ask carries out, or null when there is none. The card shows it and counts it toward its 400 characters. With a source plan, the first todo is a plan todo whose evidence is that plan, and every other todo lists it in after.'
     ),
   todos: z.array(NeoTodoDraftSchema).max(20).default([]),
   desktopApps: DesktopAppsSchema.optional().describe(
@@ -377,21 +377,15 @@ export function createNeoAskRecordOperations(
             ok: false,
             reason: `app_not_found: no installed app has bundle id ${desktop.missing}. Use the bundleId desktop.access.request returned.`,
           };
-        const requested = desktop
-          ? `${input.request}\n\n${desktopAppsLine(desktop.value)}`
-          : input.request;
-        if (!current) {
-          const card = requireHumanCard(
-            { text: requested, kind: 'yesno' },
-            settlement.language?.()
-          );
-          if ('reason' in card) return card.reason;
-        }
         const cardText = [
           input.request,
           input.sourcePlan ? `Source plan: ${input.sourcePlan}` : 'No source plan.',
           ...(desktop ? [desktopAppsLine(desktop.value)] : []),
         ].join('\n\n');
+        if (!current) {
+          const card = requireHumanCard({ text: cardText, kind: 'yesno' }, settlement.language?.());
+          if ('reason' in card) return card.reason;
+        }
         const ask =
           current ??
           store.inTransaction(() => {
