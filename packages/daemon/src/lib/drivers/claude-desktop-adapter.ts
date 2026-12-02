@@ -86,6 +86,7 @@ import { readTailLines } from './transcript-tail.ts';
 import { claudeTurnQuestion } from './claude-turn-question.ts';
 import { claudeInboxText, type ClaudeInboxSubmission } from './claude-inbox.ts';
 import { planWorkPlacement, type GitCheckout } from './work-placement.ts';
+import { usageLimitReset, type DriverLimitRecorder, type DriverLimitText } from './driver-limit.ts';
 import {
   readClaudeSessionOwner,
   requireClaudePeerOwner,
@@ -167,6 +168,8 @@ export interface ClaudeDesktopAdapterDeps {
   trustedWorker?: (sessionId: string) => Promise<boolean>;
   processCap?: number;
   slotWorkers?: () => Promise<readonly { id: string; released: boolean; named: boolean }[]>;
+  /** Records a usage limit on every driver that shares this Claude login. */
+  usageLimited?: DriverLimitRecorder;
 }
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
@@ -516,6 +519,8 @@ export interface ClaudeTranscriptState extends ClaudeRuntimeIdentity {
   lastAt: number;
   exchange?: WorkExchange;
   question?: WorkTurnQuestion;
+  /** The provider error text the last turn ended on, when Claude reported a rate limit. */
+  limit?: DriverLimitText;
 }
 
 export interface ClaudeTranscriptEntry {
@@ -533,6 +538,8 @@ export interface ClaudeTranscriptEntry {
   effort?: unknown;
   perTurnEffort?: unknown;
   message?: { content?: unknown; model?: unknown };
+  isApiErrorMessage?: unknown;
+  error?: unknown;
 }
 
 function queuedPeerText(entry: ClaudeTranscriptEntry): string | null {
@@ -577,6 +584,7 @@ export function claudeTranscriptState(
   let earliest: number | undefined;
   let startedAt: number | undefined;
   let identity: ClaudeRuntimeIdentity = {};
+  let limit: DriverLimitText | undefined;
   for (const line of lines) {
     let entry: ClaudeTranscriptEntry | null;
     try {
@@ -619,6 +627,11 @@ export function claudeTranscriptState(
       startedAt = undefined;
     }
     if (entry.type === 'assistant' && entry.isSidechain !== true) ended = claudeTurnEnded(entry);
+    if (entry.type === 'assistant' && entry.isSidechain !== true && ended)
+      limit =
+        entry.isApiErrorMessage === true && entry.error === 'rate_limit' && said && at !== undefined
+          ? { text: said, at }
+          : undefined;
     const text = claudeInputText(entry);
     if (text !== null && ended) fresh = true;
     const input =
@@ -650,6 +663,7 @@ export function claudeTranscriptState(
     ...identity,
     ...(turnEnds.length ? { turnEnds } : {}),
     ...(question ? { question } : {}),
+    ...(limit ? { limit } : {}),
     reply,
     ...(reply !== null && replyAt !== undefined ? { replyAt } : {}),
     inputs: recentWorkInputs(inputs, since),
@@ -760,6 +774,15 @@ export function claudeSessionLinks(
   };
 }
 
+export async function recordTranscriptLimit(
+  transcript: ClaudeTranscriptState | null,
+  deps: { usageLimited?: DriverLimitRecorder }
+): Promise<boolean> {
+  if (!transcript?.limit || !deps.usageLimited) return false;
+  await deps.usageLimited(transcript.limit);
+  return true;
+}
+
 const runClaudeDesktopStatus = (superpipe({})('claude-desktop-work-status') as PipelineAPI)
   .input(['ref', 'deps', 'cache', 'since', 'receipt'])
   .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
@@ -767,6 +790,7 @@ const runClaudeDesktopStatus = (superpipe({})('claude-desktop-work-status') as P
   .pipe((record: ClaudeDesktopRecord) => record, 'outcome', 'record')
   .pipe(loadLiveClaudeSessions, ['deps', 'records'], 'liveSessions')
   .pipe(readClaudeTranscript, ['record', 'deps', 'since'], 'transcript')
+  .pipe(recordTranscriptLimit, ['transcript', 'deps'], 'limitRecorded')
   .pipe(readClaudeInputEvidence, ['record', 'deps', 'receipt'], 'evidence')
   .pipe(describeClaudeSession, ['record', 'liveSessions', 'transcript', 'deps'], 'outcome')
   .pipe(withClaudeInputEvidence, ['outcome', 'evidence'], 'outcome')
@@ -955,7 +979,11 @@ export function withClaudeInputEvidence(
 const CLAUDE_LOGIN_FAILURE =
   /OAuth session expired|Failed to authenticate|not logged in|Please run \/login|Invalid API key/i;
 
-export function claudeCliFailure(output: { stdout?: string; stderr?: string }, fallback: string) {
+export function claudeCliFailure(
+  output: { stdout?: string; stderr?: string },
+  fallback: string,
+  now = Date.now()
+): Rejected {
   const text = [output.stderr, output.stdout]
     .map((part) => part?.trim())
     .filter(Boolean)
@@ -967,6 +995,8 @@ export function claudeCliFailure(output: { stdout?: string; stderr?: string }, f
       `The claude CLI on this Mac is not logged in (${said.trim()}). Run \`claude auth login\`, then try again.`
     );
   }
+  const retryAt = usageLimitReset(text, now);
+  if (retryAt !== null) return { ...reject('usage_limited', text), retryAt };
   return reject('not_delivered', text || fallback);
 }
 
@@ -1061,7 +1091,8 @@ async function relayClaudeMessage(
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    if (code !== 0) return claudeCliFailure({ stdout, stderr }, `The relay exited with ${code}.`);
+    if (code !== 0)
+      return claudeCliFailure({ stdout, stderr }, `The relay exited with ${code}.`, deps.now());
     const confirmed = await awaitClaudeInput(
       () => readLinesAfter(path, before),
       (lines) => claudeRelayedInput(lines, message),
@@ -1276,6 +1307,7 @@ async function sendOwnedClaudeMessage(
         confirmedAt: relayed.value.at ?? deps.now(),
       },
     };
+  if (relayed.reason === 'usage_limited') return relayed;
   return reject(
     relayed.reason === 'claude_cli_login_expired' ? relayed.reason : 'not_delivered',
     `${record.title} did not receive the message${desktop ? ` (receiver mode: ${receiverMode})` : ''}: the direct inbox message failed (${direct.ok ? (receipt ? 'not confirmed in receiver transcript' : 'no receipt') : direct.detail}); the relay failed: ${relayed.detail}`
@@ -1401,7 +1433,7 @@ export async function resumeIdleClaudeSession(
   };
 }
 
-export const sendClaudeMessage = (superpipe({})('claude-owner-send') as PipelineAPI)
+const runClaudeOwnerSend = (superpipe({})('claude-owner-send') as PipelineAPI)
   .input(['record', 'liveSessions', 'message', 'deps', 'context'])
   .pipe(
     (record: ClaudeDesktopRecord & { cliSessionId: string }) => record.cliSessionId,
@@ -1412,13 +1444,17 @@ export const sendClaudeMessage = (superpipe({})('claude-owner-send') as Pipeline
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'running')
   .pipe(requireClaudePeerOwner, ['cliSessionId', 'running'], 'result:outcome')
   .pipe(sendOwnedClaudeMessage, ['record', 'running', 'message', 'deps', 'context'], 'outcome')
-  .endAsync('outcome') as (
+  .endAsync('outcome') as typeof sendClaudeMessage;
+
+export function sendClaudeMessage(
   record: ClaudeDesktopRecord & { cliSessionId: string },
   liveSessions: readonly ClaudeLiveSession[],
   message: string,
   deps: ClaudeDesktopAdapterDeps,
   context?: WorkCallContext
-) => Promise<Result<WorkDelivery>>;
+): Promise<Result<WorkDelivery>> {
+  return recordRefusalLimit(runClaudeOwnerSend(record, liveSessions, message, deps, context), deps);
+}
 
 export async function withRemoteControl(
   sent: Result<WorkDelivery>,
@@ -1639,7 +1675,11 @@ async function runClaudeTurn(
       return { ok: true, value: found };
     }
     if (exit !== undefined && exit !== 0)
-      return claudeCliFailure({ stderr: await stderr }, `claude -p exited with ${exit}.`);
+      return claudeCliFailure(
+        { stderr: await stderr },
+        `claude -p exited with ${exit}.`,
+        deps.now()
+      );
     if (poll >= polls) {
       proc.kill('SIGKILL');
       return reject('not_delivered', 'the message did not appear in the session transcript');
@@ -1729,7 +1769,7 @@ export async function startClaudeSession(
   const location = { cliSessionId, cwd, originCwd: folder };
   const started =
     opened.code !== 0
-      ? claudeCliFailure(opened, `Claude preparation exited with ${opened.code}.`)
+      ? claudeCliFailure(opened, `Claude preparation exited with ${opened.code}.`, deps.now())
       : claudeTurnInput(
             await readLinesAfter(await locateClaudeTranscript(deps.projectsDir, location), 0).catch(
               () => []
@@ -1787,6 +1827,16 @@ const runClaudeDesktopStart = (superpipe({})('claude-desktop-start-work') as Pip
   cache: ClaudeRecordCache,
   context: WorkCallContext
 ) => Promise<Result<WorkStarted>>;
+
+async function recordRefusalLimit<T>(
+  outcome: Promise<Result<T>>,
+  deps: Pick<ClaudeDesktopAdapterDeps, 'usageLimited' | 'now'>
+): Promise<Result<T>> {
+  const result = await outcome;
+  if (!result.ok && result.reason === 'usage_limited')
+    await deps.usageLimited?.({ text: result.detail, at: deps.now() });
+  return result;
+}
 
 export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): WorkAdapter {
   const cache: ClaudeRecordCache = new Map();
@@ -1868,7 +1918,8 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         lastActivityAt: record.lastActivityAt,
       }));
     },
-    start: (request, context) => runClaudeDesktopStart(request, deps, cache, context),
+    start: (request, context) =>
+      recordRefusalLimit(runClaudeDesktopStart(request, deps, cache, context), deps),
     send: (ref, message, context) => runClaudeDesktopSend(ref, message, deps, cache, context),
     steer: (ref, message, context) => runClaudeDesktopSend(ref, message, deps, cache, context),
     status: (ref, since, receipt) => runClaudeDesktopStatus(ref, deps, cache, since, receipt),

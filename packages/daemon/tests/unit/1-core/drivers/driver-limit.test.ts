@@ -86,7 +86,13 @@ test('recording a limit marks every driver that shares the Claude login', async 
 test('a health check keeps a driver unavailable until its limit resets, then clears it', async () => {
   let now = NOW;
   const stored: Record<string, DriverHealth> = {
-    'claude-code': { ...healthy, status: 'unavailable', reason: TEXT, limitedUntil: RESET },
+    'claude-code': {
+      ...healthy,
+      checkedAt: NOW,
+      status: 'unavailable',
+      reason: TEXT,
+      limitedUntil: RESET,
+    },
   };
   const monitor = createDriverHealthMonitor({
     ids: ['claude-code'],

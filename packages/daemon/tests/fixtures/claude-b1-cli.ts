@@ -207,6 +207,10 @@ if (process.argv.includes('--bg')) {
     const current = JSON.parse(readFileSync(recordPath(helper), 'utf8'));
     if (existsSync(join(evidence, 'live-mode')))
       current.permissionMode = readFileSync(join(evidence, 'live-mode'), 'utf8');
+    if (fault() === 'usage-limit') {
+      process.stdout.write("You've hit your weekly limit · resets 8am (America/New_York)");
+      process.exit(1);
+    }
     if (
       fault() === 'refused' ||
       (flag('--permission-mode') === 'bypassPermissions') !==

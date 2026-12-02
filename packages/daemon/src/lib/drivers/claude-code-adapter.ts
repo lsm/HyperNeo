@@ -13,6 +13,7 @@ import { locateClaudeTranscript } from './claude-desktop-adapter.ts';
 import { claudeTranscriptCwd, isTempCwd } from './claude-feed.ts';
 import { readClaudeTurnFacts } from './claude-turn-facts.ts';
 import { claudeBackgroundVerbs } from './claude-code-background.ts';
+import type { DriverLimitRecorder } from './driver-limit.ts';
 import type { SpawnFn } from '../runtime-spawn/types.ts';
 import { listFeedFilesAsync, readFeedPrefix } from './work-feed.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
@@ -38,6 +39,8 @@ const HEAD_READS_AT_ONCE = 32;
 
 export interface ClaudeCodeAdapterDeps {
   projectsDir?: string;
+  /** Records a usage limit on every driver that shares this Claude login. */
+  usageLimited?: DriverLimitRecorder;
   sendInbox?: (
     sessionId: string,
     text: string,
@@ -451,6 +454,7 @@ export function createClaudeCodeAdapter(deps: ClaudeCodeAdapterDeps): WorkAdapte
           machine: deps.machine,
           projectsDir: projectsDir ?? '',
           liveSessions: statusReader,
+          usageLimited: deps.usageLimited,
           folder: async (id) =>
             (await scan()).find((record) => record.sessionId === id)?.folder ?? null,
         });

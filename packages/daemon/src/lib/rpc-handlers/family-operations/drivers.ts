@@ -43,6 +43,8 @@ import { sessionSdkPath } from '../../session/sdk-path.ts';
 import { sdkPendingRemoval } from '../../../storage/repositories/sdk-message-transactions.ts';
 import { copilotOwnsSession } from '../../drivers/copilot-find.ts';
 import { createDriverHealthRuntime } from '../../drivers/driver-health-runtime.ts';
+import { createDriverLimitRecorder, type DriverLimitRecorder } from '../../drivers/driver-limit.ts';
+import { globalSettingsWrites } from '../../../storage/repositories/global-settings-writes.ts';
 import { createWorkCleanupRuntime } from '../../work-cleanup/runtime.ts';
 import { startCuChecker } from '../../drivers/codex-cu-reaper.ts';
 import { createCopilotAdapter } from '../../drivers/copilot-adapter.ts';
@@ -472,11 +474,13 @@ function claudeCodeAdapters(
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   ownedSessions: () => ReadonlySet<string>,
   inbox: FamilyOperationContext['claudeInbox'],
-  desktop: WorkAdapter | undefined
+  desktop: WorkAdapter | undefined,
+  usageLimited: DriverLimitRecorder
 ): WorkAdapter[] {
   const cache: ClaudeRecordCache = new Map();
   return [
     createClaudeCodeAdapter({
+      usageLimited,
       sendInbox: inbox?.send,
       desktopSend: desktop?.send,
       desktopStatus: desktop?.status,
@@ -514,10 +518,12 @@ function claudeDesktopAdapters(
   readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
   trustedWorker: NonNullable<ClaudeDesktopAdapterDeps['trustedWorker']>,
   slotWorkers: NonNullable<ClaudeDesktopAdapterDeps['slotWorkers']>,
-  cleanup: (() => Promise<void>)[] | undefined
+  cleanup: (() => Promise<void>)[] | undefined,
+  usageLimited: DriverLimitRecorder
 ): WorkAdapter[] {
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
   const deps: ClaudeDesktopAdapterDeps = {
+    usageLimited,
     readInput,
     mods: mods?.ready,
     sessionsDir,
@@ -715,6 +721,14 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     }).chats;
   };
   const ownChats = (text: string) => searchChats(text, ['message', 'task']);
+  const usageLimited = createDriverLimitRecorder({
+    ids: ['claude-desktop', 'claude-code'],
+    now: Date.now,
+    read: () => context.deps.db.gateway.call(globalSettingsWrites, 'readDriverHealth'),
+    save: async (id, health) => {
+      await context.deps.db.gateway.call(globalSettingsWrites, 'driverHealth', id, health);
+    },
+  });
   const desktop = claudeDesktopAdapters(
     searchChats,
     prepareExecution,
@@ -734,7 +748,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       }),
     async () =>
       context.deps.db.gateway.call(workStartedSessionReads, 'slotWorkers', 'claude-desktop'),
-    context.driverCleanup
+    context.driverCleanup,
+    usageLimited
   );
   context.driverCleanup?.push(
     startCuChecker(() => context.deps.db.getGlobalSettings().codexCuAutoReap !== false)
@@ -854,7 +869,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       searchChats,
       () => readHyperneoSdkSessions(db()),
       context.claudeInbox,
-      desktop[0]
+      desktop[0],
+      usageLimited
     ),
   ];
   let selectedCodex = adapters.some((adapter) => adapter.id === 'codex-desktop')
