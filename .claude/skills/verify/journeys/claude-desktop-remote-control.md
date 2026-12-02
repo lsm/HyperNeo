@@ -37,18 +37,23 @@ A target still running a headless turn must be refused without any helper
 message; never send `desktop-wake` to it, since Desktop would start a second
 process on the same transcript.
 
-## Helpers prepared with an outdated brief
+## A live helper is reused whatever its first message
 
-The driver reuses `desktop-wake` and `neo-helper` only when the first message of
-their transcript is the current brief; otherwise it prepares a fresh helper. A
-read-only check lists which of this Mac's helpers the driver would keep or
-replace, without opening or messaging any session:
+The driver uses any live, unarchived `neo-helper` or `desktop-wake` as it is,
+even if its first message is an older brief, and creates one only when none
+exists. Each request message carries its full instruction, so an older brief
+does not matter. At Desktop's process cap a new helper cannot open, so
+replacing a live one would stall every archive. Read-only check of what the
+driver would do on this Mac, without opening or messaging any session:
 
 ```bash
-bun .claude/skills/verify/claude-desktop-helper-brief.ts [sessionsDir] [projectsDir]
+bun .claude/skills/verify/claude-desktop-helper-pick.ts [sessionsDir]
 ```
 
-Expect one line per unarchived helper and a final `helpers=N outdated=M` count.
+Expect `action=reuse-live` for each title with a live helper, `reopen` when
+only stopped ones exist, and `create` only when there is none. The unit proof
+is `prepared with an older brief is reused` in
+`tests/unit/1-core/drivers/claude-remote-control.test.ts`.
 
 ## Opening a worker turns Remote Control on
 
@@ -94,23 +99,6 @@ bun .claude/skills/verify/claude-desktop-slot-plan.ts \
 Expect `plan=room`, `plan=free` with its archive or Remote Control actions, or
 `plan=blocked` with the holders. The unit proof is `when Claude Desktop has no
 free slot` in `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
-
-## Replaced helpers are archived
-
-A `neo-helper` or `desktop-wake` whose first message is not the current brief
-is skipped and replaced. Each time a current `neo-helper` is ready, it is asked
-to archive those outdated helpers, at most once per ten minutes each. Helpers
-no longer keep Remote Control on for themselves, so Desktop can pause them when
-idle. Read-only count of open helpers and how many would be archived:
-
-```bash
-bun .claude/skills/verify/claude-desktop-outdated-helpers.ts
-```
-
-Expect `outdatedToArchive=0` for both titles some minutes after a daemon with
-this change has used `neo-helper`. The unit proof is `archives a helper
-replaced for an outdated brief` in
-`tests/unit/1-core/drivers/claude-remote-control.test.ts`.
 
 ## Remote Control on is confirmed, not assumed
 
