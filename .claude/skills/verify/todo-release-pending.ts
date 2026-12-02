@@ -75,7 +75,8 @@ try {
   const followUp = service.todos.addTodo('follow-up', ask.id, { title: 'Follow up', doneWhen: 'Done', instruction: null, named: null, check: null }, start);
   service.todoSessions.create(followUp.id, { verb: 'send', ref: reusedRef });
   service.todoSessions.queueOn(followUp.id, reusedRef, 'Follow up');
-  const notices = () => (db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox' ORDER BY rowid").all() as { payload: string }[]).filter(row => row.payload.includes('pending release for 24 hours')).map(row => JSON.parse(row.payload));
+  const mailbox = (text: string) => (db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox' ORDER BY rowid").all() as { payload: string }[]).filter(row => row.payload.includes(text)).map(row => JSON.parse(row.payload));
+  const notices = () => mailbox('pending release for 24 hours');
   await service.refreshDriverWork();
   assert.equal((await app.db.getSession(reused))?.status, 'active');
   assert.equal(db.prepare("SELECT 1 FROM pack_facts WHERE todo_id = ? AND pack = 'core' AND key = 'released'").get(initial.id), null);
@@ -92,15 +93,20 @@ try {
   assert.equal(notices().length, 1);
   const payload = JSON.stringify(notices()[0]);
   assert(payload.includes(todo.id) && payload.includes(worker) && payload.includes('running process'));
+  writeFileSync(join(linked, 'draft'), 'draft');
   busy.kill();
   await new Promise((done) => busy.once('exit', done));
   clock += 8 * 24 * 60 * 60 * 1000;
   await service.refreshDriverWork();
+  await service.refreshDriverWork();
   evidence.releasedAfterAWeek = db.prepare("SELECT value_json FROM pack_facts WHERE todo_id = ? AND pack = 'core' AND key = 'released'").get(todo.id);
   assert(evidence.releasedAfterAWeek, 'a pending worker must still be retried after the 7-day window');
-  evidence.worktreeRemoved = !existsSync(linked);
-  assert.equal(evidence.worktreeRemoved, true);
-  console.log('PASS: a worker held by a running process woke Neo once after 24 hours and was released with its worktree removed once free a week later');
+  evidence.draftKept = existsSync(join(linked, 'draft'));
+  assert.equal(evidence.draftKept, true, 'releasing must keep unsaved work');
+  evidence.unsavedNotices = mailbox('archived with unsaved work kept at');
+  assert.equal((evidence.unsavedNotices as unknown[]).length, 1);
+  assert(JSON.stringify(evidence.unsavedNotices).includes(linked) && JSON.stringify(evidence.unsavedNotices).includes('uncommitted changes'));
+  console.log('PASS: a worker held by a running process woke Neo once after 24 hours; once free a week later it was released with its uncommitted draft kept and Neo told once');
 } finally {
   writeFileSync(join(run, 'evidence/todo-release-pending.json'), JSON.stringify(evidence, null, 2));
   await service.dispose();

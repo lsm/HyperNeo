@@ -86,6 +86,7 @@ function setup() {
     return { ok: true, value: { compacted: true } };
   };
   const notices: string[] = [];
+  let tellFailures = 0;
   let archive: (caller: OperationCaller) => unknown = () => ({
     ok: true,
     value: { archived: true },
@@ -143,6 +144,7 @@ function setup() {
     workerCompact: () => ({ compact, cacheUntil }),
     packs: () => packs,
     tell: async (_ask, _todo, note) => {
+      if (tellFailures-- > 0) throw new Error('mailbox unavailable');
       notices.push(note);
     },
     attend: async () => {},
@@ -198,6 +200,9 @@ function setup() {
       cacheUntil = next;
     },
     notices,
+    failTell: (times: number) => {
+      tellFailures = times;
+    },
     setArchive: (next: (caller: OperationCaller) => unknown) => {
       archive = next;
     },
@@ -498,6 +503,64 @@ describe('neo todo runner refresh archives a worker with unsaved work', () => {
         h.db.close();
       }
     });
+});
+
+describe('neo todo runner refresh retries telling Neo about unsaved work', () => {
+  test('tells Neo on a later refresh when the first notice fails', async () => {
+    const h = setup();
+    const root = join(scratch, `unsaved-retry-${crypto.randomUUID()}`);
+    mkdirSync(root);
+    const linked = join(root, 'worker');
+    git(h.folder(), 'worktree', 'add', '-q', '--detach', linked);
+    h.setFolder(linked);
+    h.setArchive(async () => ({
+      ok: true,
+      value: { archived: true, worktree: await cleanupOwnedWorktree(linked, [root]) },
+    }));
+    try {
+      await h.finishTodo(h.add(started));
+      writeFileSync(join(linked, 'draft.txt'), 'd');
+      h.failTell(1);
+      await h.refresh();
+      await h.refresh();
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain(linked);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe('neo todo runner refresh names a pending reason in full', () => {
+  test('keeps the kept-worktree reason when the folder path is long', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    h.setArchive(() => ({
+      ok: true,
+      value: {
+        archived: true,
+        worktree: {
+          directory: `/${'long-folder-name/'.repeat(30)}worker`,
+          removed: false,
+          reason: 'A running process is inside the worktree, or the process check failed; kept.',
+        },
+      },
+    }));
+    try {
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain('A running process is inside the worktree');
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
 });
 
 describe('neo todo runner refresh retries a worktree the archive kept', () => {
