@@ -2297,6 +2297,26 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     });
   });
 
+  it('a new model picked while a switch waits keeps the thinking queued with it', async () => {
+    liveSession.metadata = {
+      ...liveSession.metadata,
+      pendingModelSwitch: {
+        model: 'opus',
+        provider: 'anthropic',
+        thinkingLevel: 'think16k',
+        requestedAt: 1,
+      },
+    } as Session['metadata'];
+    const handler = messageHubData.handlers.get('session.model.switch');
+
+    await handler!({ sessionId: 's1', model: 'haiku', provider: 'anthropic' }, {});
+
+    expect(liveSession.metadata.pendingModelSwitch).toMatchObject({
+      model: 'haiku',
+      thinkingLevel: 'think16k',
+    });
+  });
+
   it('offers the thinking change to Neo so root Neo can save it', async () => {
     adoptNeoPick.mockClear();
     const handler = messageHubData.handlers.get('session.thinking.set');
