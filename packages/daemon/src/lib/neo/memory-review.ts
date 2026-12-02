@@ -43,7 +43,8 @@ function capped(text: string): string {
 
 export function buildMemoryReviewMessage(
   asks: readonly ReviewAsk[],
-  memories: readonly ReviewMemory[]
+  memories: readonly ReviewMemory[],
+  rules: string
 ): string {
   const existing =
     memories.length <= FULL_LIST_LIMIT
@@ -63,7 +64,10 @@ export function buildMemoryReviewMessage(
     '- Save only a durable preference, decision, constraint or lesson. Test: would it still guide a decision in 30 days on a different task?',
     '- Never save PR or issue numbers, todo progress, "done" or "merged", one-off dates or worker output.',
     '- If it matches an existing entry, memory.save under that same key with the merged text. If an entry is now wrong or withdrawn, memory.delete it.',
+    "- Do not save a standing rule again as a memory. If a candidate is a lasting always-apply condition (a behavior or process rule), do not memory.save it; propose it with neo.rule.ask for the human's yes; preferences, environment facts and lessons go to memory.save.",
     '- If nothing qualifies, do nothing and reply in one line.',
+    '',
+    rules.trim() ? `Standing rules:\n${rules.trim()}` : 'Standing rules: none',
     '',
     ...existing,
     '',
@@ -82,29 +86,32 @@ function admitReview(
 }
 
 export const buildNeoMemoryReview = (superpipe({})('memory.review.build') as PipelineAPI)
-  .input(['asks', 'cursor', 'memories', 'now'])
+  .input(['asks', 'cursor', 'memories', 'rules', 'now'])
   .pipe(admitReview, ['asks', 'cursor', 'now'], 'result:review')
   .pipe(
     (
       review: ReviewWindow,
       asks: readonly ReviewAsk[],
       cursor: number,
-      memories: ReviewMemory[]
+      memories: ReviewMemory[],
+      rules: string
     ) => ({
       value: {
         ...review,
         message: buildMemoryReviewMessage(
           asks.filter((ask) => ask.sequence > cursor),
-          memories
+          memories,
+          rules
         ),
       },
     }),
-    ['review', 'asks', 'cursor', 'memories'],
+    ['review', 'asks', 'cursor', 'memories', 'rules'],
     'result:review'
   )
   .end('review') as (
   asks: readonly ReviewAsk[],
   cursor: number,
   memories: readonly ReviewMemory[],
+  rules: string,
   now: Date
 ) => NeoMemoryReview | 'not_due';
