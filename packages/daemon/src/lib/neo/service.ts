@@ -132,7 +132,7 @@ import {
   neoCompactPercentFor,
   planNeoAlignment,
   planPreferredReturn,
-  preferenceFromSessionPick,
+  preferenceFromSession,
   requireNeoPreferenceModel,
 } from './model-preference.ts';
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
@@ -640,20 +640,18 @@ export class NeoService {
     return saved;
   }
 
-  async adoptSessionModelPick(
-    sessionId: string,
-    pick: { model: string; provider: string }
-  ): Promise<void> {
+  async adoptSessionPick(sessionId: string, pick?: { model: string; provider: string }) {
     const session =
       this.repo.defaultBinding()?.sessionId === sessionId && this.db.getSession(sessionId);
     if (!session) return;
-    const input = preferenceFromSessionPick(
-      pick,
+    const input = preferenceFromSession(
+      session,
       this.db.getGlobalSettings().neo?.preferences,
-      session.metadata.pendingModelSwitch?.thinkingLevel ?? session.config.thinkingLevel
+      pick
     );
-    const admitted = requireNeoPreferenceModel(input, { models: getAvailableModels('global') });
-    if ('value' in admitted) await this.saveModelPreference(admitted.value);
+    const admitted =
+      input && requireNeoPreferenceModel(input, { models: getAvailableModels('global') });
+    if (admitted && 'value' in admitted) await this.saveModelPreference(admitted.value);
   }
 
   private async applyCompactPercent(

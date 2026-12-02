@@ -64,15 +64,26 @@ export function requireNeoPreferenceModel(
   };
 }
 
-export function preferenceFromSessionPick(
-  pick: { model: string; provider: string },
+export function preferenceFromSession(
+  session: {
+    config: RuntimeConfig;
+    metadata: {
+      pendingModelSwitch?: { model: string; provider: string; thinkingLevel?: string } | null;
+      modelLimits?: Readonly<Record<string, unknown>>;
+    };
+  },
   saved: NeoModelPreference | undefined,
-  thinkingLevel: string | undefined
-): z.infer<typeof PreferenceInput> {
-  const percent = saved ? neoCompactPercentFor(saved, pick) : undefined;
+  pick?: { model: string; provider: string }
+): z.infer<typeof PreferenceInput> | null {
+  const pending = session.metadata.pendingModelSwitch;
+  const limited = saved && session.metadata.modelLimits?.[`${saved.provider}/${saved.model}`];
+  const target = pick ?? pending ?? (limited ? saved : session.config);
+  if (!target.model || !target.provider) return null;
+  const at = { model: target.model, provider: target.provider };
+  const percent = saved ? neoCompactPercentFor(saved, at) : undefined;
   return {
-    ...pick,
-    thinkingLevel: normalizeThinkingLevel(thinkingLevel),
+    ...at,
+    thinkingLevel: normalizeThinkingLevel(pending?.thinkingLevel ?? session.config.thinkingLevel),
     ...(percent === undefined ? {} : { autoCompactPercent: percent }),
   };
 }

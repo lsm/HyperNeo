@@ -410,7 +410,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     {
       writeToolPreferences,
       stagedImages,
-      adoptNeoModelPick: (sessionId, pick) => neoService.adoptSessionModelPick(sessionId, pick),
+      adoptNeoPick: (sessionId, pick) => neoService.adoptSessionPick(sessionId, pick),
       ensureSession: async (target) => {
         if (space) return space.ensureSession(target);
         const sessionId = target.kind === 'session' ? target.sessionId : null;
