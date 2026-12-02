@@ -366,6 +366,10 @@ export function createOxapQueryHub(
         throw new Error('OAP did not accept the requested cancellation');
       }
     },
+    async state(sessionId) {
+      const response = await client.request('state', { session_id: sessionId });
+      return (response as { payload?: unknown } | undefined)?.payload;
+    },
     release(owner) {
       if (!owner || starting?.owner === owner) starting = undefined;
       if (active && (!owner || active.owner === owner)) void active.release().catch(() => {});
