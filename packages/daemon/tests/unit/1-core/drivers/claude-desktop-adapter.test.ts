@@ -2036,7 +2036,6 @@ describe('native Desktop message confirmation', () => {
         deps
       );
       if (!sent.ok || !sent.value.receipt) throw new Error('Missing queued receipt');
-      // Copy first: Bun's toMatchObject writes expect.any() into the object it checks.
       const receipt = { ...sent.value.receipt };
       expect(sent).toMatchObject({
         ok: true,
