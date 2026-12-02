@@ -120,6 +120,21 @@ describe('usage.ingest', () => {
     expect(rows(db)).toEqual(first);
   });
 
+  test('a transcript rewound below its cursor still counts the calls written after', async () => {
+    write(...FILES.claude);
+    await ingestUsage(db, roots());
+    write(FILES.claude[0], claudeCall('msg_3', 4, 9));
+    await ingestUsage(db, roots());
+    write(FILES.claude[0], claudeCall('msg_4', 5, 11).repeat(3), true);
+    await ingestUsage(db, roots());
+
+    const ids = rows(db).calls.map((row) => (row as { key: string }).key);
+    expect(ids).toEqual(
+      expect.arrayContaining([expect.stringContaining('msg_3'), expect.stringContaining('msg_4')])
+    );
+    expect(ids).toHaveLength(4);
+  });
+
   test('a stopped pass leaves the rest for the next pass', async () => {
     write(...FILES.claude);
     write(...FILES.codex);
