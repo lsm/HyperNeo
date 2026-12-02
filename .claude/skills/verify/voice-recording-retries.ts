@@ -116,23 +116,32 @@ try {
     await phone.call('settings.global.update', { updates: { voice: { enabled: true, endpoint: `${asr}/fail`, model: 'fake', allowPrivateNetwork: true } } });
     const failed = { ...request, recordingId: crypto.randomUUID() };
     await assert.rejects(() => phone.call('voice.transcribe', failed), /synthetic ASR failure/);
-    await assert.rejects(() => phone.call('voice.transcribe', failed), /synthetic ASR failure/);
     assert.equal(await count(), 2);
-    await writeFile(join(run, 'evidence', 'restarted.json'), JSON.stringify({ replay, failedCalls: 1, totalCalls: 2 }, null, 2));
+    // The speech service is down (port 1 refuses), then back: Retry must send the audio again.
+    const configure = (endpoint: string) => phone.call('settings.global.update', { updates: { voice: { enabled: true, endpoint, model: 'fake', allowPrivateNetwork: true } } });
+    await configure('http://127.0.0.1:1/v1/audio/transcriptions');
+    const refused = await phone.call('voice.transcribe', failed).then(() => 'unexpected success', (error: Error) => error.message);
+    assert.match(refused, /ECONNREFUSED|Unable to connect/);
+    await configure(`${asr}/v1/audio/transcriptions`);
+    const retried = await phone.call('voice.transcribe', failed);
+    assert.deepEqual(retried, { text: 'synthetic stored transcript 3' });
+    assert.deepEqual(await phone.call('voice.transcribe', failed), retried);
+    assert.equal(await count(), 3);
+    await writeFile(join(run, 'evidence', 'restarted.json'), JSON.stringify({ replay, refused, retried, totalCalls: 3 }, null, 2));
   } else if (phase === 'pending') {
     await fetch(`${asr}/hold`);
     const request = { ...JSON.parse(await readFile(requestPath, 'utf8')), recordingId: crypto.randomUUID() };
     await writeFile(join(run, 'pending.json'), JSON.stringify(request));
     const pending = phone.call('voice.transcribe', request).catch((error: Error) => error.message);
-    for (let attempt = 0; await count() < 3 && attempt < 100; attempt++) await Bun.sleep(10);
-    assert.equal(await count(), 3);
+    for (let attempt = 0; await count() < 4 && attempt < 100; attempt++) await Bun.sleep(10);
+    assert.equal(await count(), 4);
     phone.close(); await pending;
   } else {
     const request = JSON.parse(await readFile(join(run, 'pending.json'), 'utf8'));
     await assert.rejects(() => phone.call('voice.transcribe', request), /unconfirmed/);
     await assert.rejects(() => phone.call('voice.transcribe', request), /unconfirmed/);
-    assert.equal(await count(), 3);
-    await writeFile(join(run, 'evidence', 'interrupted.json'), JSON.stringify({ refusedUnconfirmedTwice: true, totalCalls: 3, resubmissions: 0 }, null, 2));
+    assert.equal(await count(), 4);
+    await writeFile(join(run, 'evidence', 'interrupted.json'), JSON.stringify({ refusedUnconfirmedTwice: true, totalCalls: 4, resubmissions: 0 }, null, 2));
   }
   console.log(`PASS: ${phase}`);
 } finally {
