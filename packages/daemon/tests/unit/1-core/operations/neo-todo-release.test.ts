@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { cleanupOwnedWorktree } from '../../../../src/lib/drivers/work-placement.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox.ts';
-import type { WorkAdapter } from '../../../../src/lib/drivers/types.ts';
+import type { WorkAdapter, WorkRef } from '../../../../src/lib/drivers/types.ts';
 import type { NeoDriverTarget } from '../../../../src/lib/neo/driver-work.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -19,6 +19,7 @@ import { releaseNeoTodoWorkers } from '../../../../src/lib/neo/todo-release.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { workerWorkLocations } from '../../../../src/lib/work-locations.ts';
 import { WorktreeManager } from '../../../../src/lib/worktree-manager.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
@@ -86,7 +87,8 @@ function setup() {
     return { ok: true, value: { compacted: true } };
   };
   const notices: string[] = [];
-  let archive: (caller: OperationCaller) => unknown = () => ({
+  let found: unknown = { places: [], unreachable: [] };
+  let archive: (caller: OperationCaller, ref: WorkRef) => unknown = () => ({
     ok: true,
     value: { archived: true },
   });
@@ -124,8 +126,9 @@ function setup() {
     }
     if (name === 'neo.session.archive') {
       archived.push(input.ref);
-      return completed(await archive(caller));
+      return completed(await archive(caller, input.ref as WorkRef));
     }
+    if (name === 'work.find') return completed(found);
     if (name === 'work.status') onStatus();
     if (name === 'work.status')
       return completed({
@@ -198,8 +201,11 @@ function setup() {
       cacheUntil = next;
     },
     notices,
-    setArchive: (next: (caller: OperationCaller) => unknown) => {
+    setArchive: (next: (caller: OperationCaller, ref: WorkRef) => unknown) => {
       archive = next;
+    },
+    setFound: (next: unknown) => {
+      found = next;
     },
     setFolder: (next: string) => {
       folder = next;
@@ -240,6 +246,46 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.refresh();
       await h.refresh();
       expect(h.archived).toEqual([worker]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('archives the probe sessions a finished worker opened in its scratch folder', async () => {
+    const h = setup();
+    try {
+      const probe = { adapter: 'claude-desktop', id: 'local_probe' };
+      const elsewhere = { adapter: 'claude-desktop', id: 'local_elsewhere' };
+      const at = (folder: string, ref: WorkRef) => ({
+        ref,
+        title: ref.id,
+        place: { machine: 'laptop', folder, name: ref.id },
+      });
+      h.setFound({
+        places: [
+          {
+            place: { machine: 'laptop', folder: '/probe', name: 'probe' },
+            lastActivityAt: 1,
+            openCount: 2,
+            archivedCount: 0,
+            work: [
+              at(join(workerWorkLocations(h.folder()).scratch, 'rcprobe'), probe),
+              at('/elsewhere', elsewhere),
+            ],
+          },
+        ],
+        unreachable: [],
+      });
+      const db = { getDatabase: () => h.db } as never;
+      const ours = (ref: WorkRef) => readStartedWork(h.db, null, undefined, ref).length > 0;
+      h.setArchive(
+        (caller, ref) =>
+          admitSessionArchive(ref, caller, db, ours(ref)) ?? { ok: true, value: { archived: true } }
+      );
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      expect(h.archived).toEqual([probe, worker]);
+      expect(h.released()).toHaveLength(1);
     } finally {
       h.db.close();
     }
