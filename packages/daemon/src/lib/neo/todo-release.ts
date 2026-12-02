@@ -141,12 +141,17 @@ async function archiveProbeSessions(
       : null;
   for (const probe of planProbeSessions(found, ref, [scratch, builds])) {
     await sessions.write('recordProbe', probe, row.todoId);
-    const archived = readNeoTodoArchive(
-      await invoke(daemon, 'neo.session.archive', { ref: probe })
-    );
+    const archived = readProbeArchive(await invoke(daemon, 'neo.session.archive', { ref: probe }));
     if ('reason' in archived) return archived;
   }
   return { value: ref };
+}
+
+function readProbeArchive(
+  outcome: OperationOutcome
+): { value: Released | 'unsupported' } | { reason: Pending } {
+  const reply = outcome.kind === 'completed' ? (outcome.value as { reason?: string }) : null;
+  return reply?.reason === 'unsupported' ? { value: 'unsupported' } : readNeoTodoArchive(outcome);
 }
 
 async function readWorkerFolder(ref: WorkRef, invoke: Invoke): Promise<Folder> {

@@ -5,8 +5,10 @@ sessions. Open them in a folder under the Scratch path from the worker's
 Runtime Location brief (`<data>/work/scratch/hn-<key>/...`) or its Build output
 path. When the worker's todo finishes and the release sweep archives the worker,
 it finds open sessions in those folders, records each as a released worker owned
-by the todo and archives it before the worker. A probe opened anywhere else is
-not the worker's and stays open; archive it yourself.
+by the todo and archives it before the worker. A probe its adapter cannot
+archive (`unsupported`, such as a plain `claude -p` session) is skipped and
+does not hold the worker's release. A probe opened anywhere else is not the
+worker's and stays open; archive it yourself.
 
 ```bash
 bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
