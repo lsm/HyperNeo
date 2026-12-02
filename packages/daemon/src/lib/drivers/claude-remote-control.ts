@@ -20,7 +20,6 @@ import {
   importClaudeDesktopSession,
   loadClaudeDesktopRecords,
   probeLiveClaudeSessions,
-  readClaudeFirstInput,
   runToExit,
   requireClaudeRecord,
   requireOpenClaudeRecord,
@@ -109,22 +108,6 @@ export function findRcToggle(
 const helperBrief = (title: string) =>
   title === 'desktop-wake' ? CLAUDE_DESKTOP_WAKE_BRIEF : CLAUDE_DESKTOP_HELPER_BRIEF;
 
-async function withoutOutdatedHelpers(
-  records: readonly ClaudeDesktopRecord[],
-  deps: ClaudeDesktopAdapterDeps,
-  title: string
-): Promise<readonly ClaudeDesktopRecord[]> {
-  const brief = helperBrief(title).trim();
-  const outdated = await Promise.all(
-    records.map(async (record) => {
-      if (record.title !== title || !record.cliSessionId) return false;
-      const first = await readClaudeFirstInput(record, deps);
-      return first !== null && first.trim() !== brief;
-    })
-  );
-  return records.filter((_, index) => !outdated[index]);
-}
-
 async function createHelper(
   deps: ClaudeDesktopAdapterDeps,
   title: string
@@ -174,35 +157,6 @@ type OpenHelper = Gate<{ record: RcToggle['record']; liveSessions: readonly Clau
 const openingHelpers = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, Promise<OpenHelper>>>();
 const createdHelpers = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, RcToggle['record']>>();
 const failedOpens = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
-const retiredAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
-
-async function retireOutdatedHelpers(
-  helper: { record: RcToggle['record']; liveSessions: readonly ClaudeLiveSession[] },
-  deps: ClaudeDesktopAdapterDeps
-): Promise<void> {
-  const records = await loadClaudeDesktopRecords(deps, new Map());
-  const asked = retiredAt.get(deps) ?? new Map<string, number>();
-  retiredAt.set(deps, asked);
-  for (const title of HELPER_TITLES) {
-    const current = new Set(
-      (await withoutOutdatedHelpers(records, deps, title)).map((record) => record.sessionId)
-    );
-    for (const record of records) {
-      if (record.title !== title || record.isArchived || current.has(record.sessionId)) continue;
-      const live = helper.liveSessions.find((session) => session.sessionId === record.cliSessionId);
-      if (live && live.status !== 'idle') continue;
-      if (deps.now() - (asked.get(record.sessionId) ?? -Infinity) < HELPER_ARCHIVE_RESEND_MS)
-        continue;
-      asked.set(record.sessionId, deps.now());
-      const sent = await sendHelperArchiveRequest(
-        helper,
-        { sessionId: record.sessionId, title },
-        deps
-      );
-      if (!sent.ok) log.warn(`Outdated ${title} ${record.sessionId} not archived: ${sent.detail}`);
-    }
-  }
-}
 
 export async function openRcToggle(
   records: readonly ClaudeDesktopRecord[],
@@ -210,19 +164,6 @@ export async function openRcToggle(
   deps: ClaudeDesktopAdapterDeps,
   title = RC_TOGGLE_TITLE
 ): Promise<OpenHelper> {
-  const opened = await openCurrentHelper(records, liveSessions, deps, title);
-  if (title === RC_TOGGLE_TITLE && 'value' in opened)
-    await retireOutdatedHelpers(opened.value, deps);
-  return opened;
-}
-
-async function openCurrentHelper(
-  records: readonly ClaudeDesktopRecord[],
-  liveSessions: readonly ClaudeLiveSession[],
-  deps: ClaudeDesktopAdapterDeps,
-  title: string
-): Promise<OpenHelper> {
-  records = await withoutOutdatedHelpers(records, deps, title);
   if (findRcToggle(records, liveSessions, title)?.live)
     return openHelper(records, liveSessions, deps, title);
   const opening = openingHelpers.get(deps) ?? new Map<string, Promise<OpenHelper>>();
@@ -240,11 +181,7 @@ async function openCurrentHelper(
       ),
     };
   const preparing = (async () => {
-    const current = await withoutOutdatedHelpers(
-      await loadClaudeDesktopRecords(deps, new Map()),
-      deps,
-      title
-    );
+    const current = await loadClaudeDesktopRecords(deps, new Map());
     const live = await probeLiveClaudeSessions(deps);
     if ('reason' in live) return live;
     return openHelper(current, live.value, deps, title);

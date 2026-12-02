@@ -24,7 +24,7 @@ import {
   withClaudeRemoteControl,
 } from '../../../../src/lib/drivers/claude-remote-control';
 import type { WorkAdapter, WorkSummary } from '../../../../src/lib/drivers/types';
-import { CLAUDE_DESKTOP_HELPER_BRIEF, CLAUDE_DESKTOP_WAKE_BRIEF } from '@hyperneo/prompts';
+import { CLAUDE_DESKTOP_WAKE_BRIEF } from '@hyperneo/prompts';
 
 function record(id: string, fields: Record<string, unknown> = {}) {
   return {
@@ -570,7 +570,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
   });
 
   test.each(['desktop-wake', 'neo-helper'])(
-    'a live %s prepared with an outdated brief is replaced by one with the current brief',
+    'a live %s prepared with an older brief is reused, and no new helper is opened',
     async (title) => {
       const old = record('old', { title, cwd: '/Users/test', lastActivityAt: 9 });
       write(old);
@@ -582,56 +582,10 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       );
       live = [{ sessionId: 'cli-old', status: 'idle', name: title, pid: 1, owner: 'desktop' }];
       const result = await openRcToggle([old], live, deps(), title);
-      expect(result).toMatchObject({ value: { record: { sessionId: 'local_new-rc' } } });
-      const prepare = spawned.find((call) => call.args.includes('--session-id'))!.args;
-      expect(prepare[prepare.indexOf('-n') + 1]).toBe(title);
-      expect(prepare.at(-1)).toContain(`You are ${title}`);
+      expect(result).toMatchObject({ value: { record: { sessionId: 'local_old' } } });
+      expect(spawned).toEqual([]);
     }
   );
-
-  test('a current neo-helper archives a helper replaced for an outdated brief, once', async () => {
-    const old = record('old', { title: 'neo-helper', cwd: '/Users/test', lastActivityAt: 9 });
-    const current = record('cur', { title: 'neo-helper', cwd: '/Users/test', lastActivityAt: 1 });
-    write(old);
-    write(current);
-    const project = join(dir, 'projects/-Users-test');
-    mkdirSync(project, { recursive: true });
-    const first = (content: string) =>
-      `${JSON.stringify({ type: 'user', message: { content } })}\n`;
-    writeFileSync(join(project, 'cli-old.jsonl'), first('You are neo-helper, an older brief.'));
-    writeFileSync(join(project, 'cli-cur.jsonl'), first(CLAUDE_DESKTOP_HELPER_BRIEF));
-    live = [{ sessionId: 'cli-cur', status: 'idle', name: 'neo-helper', pid: 1, owner: 'desktop' }];
-    const helperDeps = deps();
-    expect(await openRcToggle([old, current], live, helperDeps)).toMatchObject({
-      value: { record: { sessionId: 'local_cur' } },
-    });
-    await openRcToggle([old, current], live, helperDeps);
-    const asked = spawned
-      .filter((call) => call.args.includes('HyperNeo relay'))
-      .map((call) => call.args.at(-1));
-    expect(asked).toEqual([
-      expect.stringContaining('Please archive the Claude Code session local_old'),
-    ]);
-  });
-
-  test('an outdated helper still running a turn is not asked to be archived', async () => {
-    const old = record('old', { title: 'desktop-wake', cwd: '/Users/test', lastActivityAt: 9 });
-    const current = record('cur', { title: 'neo-helper', cwd: '/Users/test', lastActivityAt: 1 });
-    write(old);
-    write(current);
-    const project = join(dir, 'projects/-Users-test');
-    mkdirSync(project, { recursive: true });
-    const first = (content: string) =>
-      `${JSON.stringify({ type: 'user', message: { content } })}\n`;
-    writeFileSync(join(project, 'cli-old.jsonl'), first('You are desktop-wake, an older brief.'));
-    writeFileSync(join(project, 'cli-cur.jsonl'), first(CLAUDE_DESKTOP_HELPER_BRIEF));
-    live = [
-      { sessionId: 'cli-cur', status: 'idle', name: 'neo-helper', pid: 1, owner: 'desktop' },
-      { sessionId: 'cli-old', status: 'busy', name: 'desktop-wake', pid: 2, owner: 'desktop' },
-    ];
-    await openRcToggle([old, current], live, deps());
-    expect(spawned.filter((call) => call.args.includes('HyperNeo relay'))).toEqual([]);
-  });
 
   test('a desktop-wake prepared with the current brief is reused', async () => {
     const current = record('cur', { title: 'desktop-wake', cwd: '/Users/test' });
