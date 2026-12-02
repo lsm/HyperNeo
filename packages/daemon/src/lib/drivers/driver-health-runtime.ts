@@ -47,7 +47,9 @@ export function createDriverHealthRuntime(
     ids: ['claude-desktop', 'claude-code'],
     now: Date.now,
     read,
-    save,
+    saveAll: async (health) => {
+      await db.gateway.call(globalSettingsWrites, 'driverHealths', health);
+    },
   });
   const check = (superpipe({})('scheduled-driver-health') as PipelineAPI)
     .input('startup')

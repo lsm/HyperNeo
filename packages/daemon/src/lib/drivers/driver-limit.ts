@@ -17,7 +17,7 @@ export function planDriverLimit(
   now: number
 ): DriverHealth | null {
   const until = assessment.isLimit ? assessment.resetAtMs : null;
-  if (until === null || until <= now || health?.limitedUntil === until) return null;
+  if (until === null || until <= now || (health?.limitedUntil ?? 0) >= until) return null;
   return {
     clientVersions: {},
     unverifiedVersion: false,
@@ -34,7 +34,7 @@ export function createDriverLimitRecorder(deps: {
   ids: readonly string[];
   now(): number;
   read(): Promise<Record<string, DriverHealth>>;
-  save(id: string, health: DriverHealth): Promise<void>;
+  saveAll(health: Record<string, DriverHealth>): Promise<void>;
 }): DriverLimitRecorder {
   return (superpipe({})('record-driver-limit') as PipelineAPI)
     .input('said')
@@ -50,17 +50,19 @@ export function createDriverLimitRecorder(deps: {
       async (assessment: DriverLimitAssessment) => {
         const health = await deps.read();
         const now = deps.now();
-        return deps.ids.flatMap((id) => {
-          const planned = planDriverLimit(health[id], assessment, now);
-          return planned ? [[id, planned] as const] : [];
-        });
+        return Object.fromEntries(
+          deps.ids.flatMap((id) => {
+            const planned = planDriverLimit(health[id], assessment, now);
+            return planned ? [[id, planned] as const] : [];
+          })
+        );
       },
       'assessment',
       'planned'
     )
     .pipe(
-      async (planned: (readonly [string, DriverHealth])[]) => {
-        for (const [id, health] of planned) await deps.save(id, health);
+      async (planned: Record<string, DriverHealth>) => {
+        if (Object.keys(planned).length) await deps.saveAll(planned);
       },
       'planned',
       'saved'

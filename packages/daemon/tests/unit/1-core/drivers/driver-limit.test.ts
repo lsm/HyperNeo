@@ -29,6 +29,12 @@ test.each([
   ['no limit text', healthy, limit('API Error: Connection refused'), null],
   ['a limit whose reset has passed', healthy, limit(TEXT, NOW - 86_400_000), null],
   ['the limit already recorded', { ...healthy, limitedUntil: RESET }, limit(TEXT), null],
+  [
+    'an earlier reset than the recorded one',
+    { ...healthy, limitedUntil: RESET + 1 },
+    limit(TEXT),
+    null,
+  ],
 ] as const)('planDriverLimit: %s', (_name, health, assessment, until) => {
   const planned = planDriverLimit(health, assessment, NOW);
   if (until === null) return expect(planned).toBeNull();
@@ -70,15 +76,18 @@ test('a transcript whose last turn ended on a limit error reports that limit', (
 
 test('recording a limit marks every driver that shares the Claude login', async () => {
   const stored: Record<string, DriverHealth> = { 'claude-code': healthy };
+  const writes: string[][] = [];
   const record = createDriverLimitRecorder({
     ids: ['claude-desktop', 'claude-code'],
     now: () => NOW,
     read: async () => structuredClone(stored),
-    save: async (id, health) => {
-      stored[id] = health;
+    saveAll: async (health) => {
+      writes.push(Object.keys(health));
+      Object.assign(stored, health);
     },
   });
   await record({ text: TEXT, at: NOW });
+  expect(writes).toEqual([['claude-desktop', 'claude-code']]);
   for (const id of ['claude-desktop', 'claude-code'])
     expect(stored[id]).toMatchObject({ status: 'unavailable', reason: TEXT, limitedUntil: RESET });
 });
@@ -133,7 +142,13 @@ test('a limit recorded while a health probe runs survives that check', async () 
       return { status: 'ok', reason: 'Readable.', clientVersions: { cli: '2.1.0' } };
     },
   });
-  const record = createDriverLimitRecorder({ ...store, ids: ['claude-code'] });
+  const record = createDriverLimitRecorder({
+    ...store,
+    ids: ['claude-code'],
+    saveAll: async (health) => {
+      Object.assign(stored, health);
+    },
+  });
   const checked = monitor.check(true);
   await probing;
   const recorded = monitor.exclusive(() => record({ text: TEXT, at: NOW }));
