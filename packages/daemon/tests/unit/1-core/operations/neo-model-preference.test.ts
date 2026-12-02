@@ -276,7 +276,8 @@ describe('neo.preferences.set', () => {
           requestModelSwitch: async (
             model: string,
             provider: string,
-            stillWanted?: () => boolean
+            stillWanted?: () => boolean,
+            thinkingLevel?: string
           ) => {
             if (stillWanted && !stillWanted())
               return {
@@ -295,12 +296,18 @@ describe('neo.preferences.set', () => {
                 error: 'Synthetic unavailable primary',
               };
             if (busy) {
+              const pending = { model, provider, requestedAt: 1, thinkingLevel };
+              const metadata = {
+                ...db.getSession(sessionId)!.metadata,
+                pendingModelSwitch: pending,
+              };
+              await db.updateSession(sessionId, { metadata } as Partial<Session>);
               await events.publish('session.updated', {
                 sessionId,
                 source: 'model-switch-pending',
-                session: { metadata: { pendingModelSwitch: { model, provider, requestedAt: 1 } } },
+                session: { metadata: { pendingModelSwitch: pending } },
               });
-              return { success: true, model, pending: { model, provider, requestedAt: 1 } };
+              return { success: true, model, pending };
             }
             await db.updateSession(sessionId, {
               config: {
@@ -613,6 +620,23 @@ describe('neo.preferences.set', () => {
       value: { preferences: { model: 'deepseek-v4-flash', saved: true } },
     });
     expect(switched).toEqual([['neo:root', 'deepseek-v4-flash', 'deepseek']]);
+  });
+
+  test('a model and thinking change while Neo replies keeps both for the next turn', async () => {
+    busy = true;
+    await invoke('neo.preferences.set', {
+      model: 'deepseek-v4-flash',
+      provider: 'deepseek',
+      thinkingLevel: 'think24k',
+    });
+    const root = db.getSession('neo:root')!;
+    expect(root.config).toMatchObject({ model: 'claude-opus', provider: 'anthropic' });
+    expect(root.metadata.pendingModelSwitch).toMatchObject({
+      model: 'deepseek-v4-flash',
+      provider: 'deepseek',
+      thinkingLevel: 'think24k',
+    });
+    busy = false;
   });
 
   test('refuses Neo itself and models the catalog does not offer', async () => {

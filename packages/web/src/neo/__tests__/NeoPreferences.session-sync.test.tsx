@@ -66,4 +66,26 @@ describe('NeoPreferences', () => {
 
     await waitFor(() => expect(pill().title).toBe('Haiku · Thinking: Medium'));
   });
+  it('shows a model and thinking picked while Neo replies as the next turn', async () => {
+    daemon.model = 'sonnet';
+    const store = {
+      isWorking: signal(true),
+      sessionInfo: signal({
+        config: { model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' },
+        metadata: {
+          pendingModelSwitch: {
+            model: 'haiku',
+            provider: 'anthropic',
+            thinkingLevel: 'think16k',
+            requestedAt: 1,
+          },
+        },
+      }),
+      refresh: vi.fn(),
+    } as unknown as SessionStore;
+    render(<NeoPreferences sessionId="neo:root" store={store} onError={vi.fn()} />);
+
+    await waitFor(() => expect(pill().title).toBe('Haiku · Thinking: Medium'));
+    expect(pill().textContent).toContain('switches next turn');
+  });
 });
