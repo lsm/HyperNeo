@@ -92,6 +92,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         }
         const facts = await scheduler.facts(schedule);
         if (!facts) return finish(schedule, 'source_gone');
+        if (facts === 'not_due') return finish(schedule, 'skipped_not_due');
         const nudge = facts.digest === schedule.factsDigest;
         if (nudge && limit === null && !source.alwaysFire) {
           const quiet = { ...schedule, dueCount: schedule.dueCount + 1 };

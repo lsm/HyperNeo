@@ -19,7 +19,10 @@ export interface ScheduleSource {
   alwaysFire?: boolean;
   label?(id: string): string | null;
   dailyRunLimit?(id: string): number | null;
-  facts(id: string): Promise<{ digest: string; summary: string; commit?: () => void } | null>;
+  /** 'not_due' skips this check and keeps the schedule; null closes it as source_gone. */
+  facts(
+    id: string
+  ): Promise<{ digest: string; summary: string; commit?: () => void } | 'not_due' | null>;
   message(
     id: string,
     change: { summary: string; nudge: boolean }
@@ -87,7 +90,7 @@ export class SessionScheduler {
     const source = this.source(schedule.sourceKind);
     if (!source) throw new Error(`Unregistered schedule source: ${schedule.sourceKind}`);
     const facts = await source.facts(schedule.sourceId);
-    if (!facts) return null;
+    if (!facts || facts === 'not_due') return facts;
     const progress = this.repo.progressKey(schedule);
     return progress
       ? {
@@ -122,7 +125,7 @@ export class SessionScheduler {
         row: SessionSchedule;
         facts: Awaited<ReturnType<SessionScheduler['facts']>>;
       }) => {
-        if (!facts || facts.digest === row.factsDigest) return false;
+        if (!facts || facts === 'not_due' || facts.digest === row.factsDigest) return false;
         return this.db.transaction(() => {
           const current = this.repo.get(row.id);
           if (

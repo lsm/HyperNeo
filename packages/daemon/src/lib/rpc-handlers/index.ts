@@ -15,6 +15,8 @@ import { NeoHomeRepository } from '../neo/packs/coding/home/repository.ts';
 import { neoFolderPath } from '../neo/folder.ts';
 import { homedir } from 'node:os';
 import { SessionScheduler } from '../scheduler/session-schedules.ts';
+import { ensureMemoryReview, memoryReviewSource } from '../neo/memory-review-source.ts';
+import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import { createSessionScheduleOperations } from '../scheduler/operations.ts';
 import { claudeInboxName } from '../drivers/claude-inbox.ts';
 import { createClaudeInboxDriver } from '../drivers/claude-inbox-driver.ts';
@@ -486,6 +488,15 @@ export async function setupRPCHandlers<SpaceServices = never>(
     neoUserFolder(deps.config.workspaceRoot)
   );
   deps.extensions.register(neoPacksExtension(neoService));
+  const neoMemories = new NeoMemoryRepository(deps.db.gateway);
+  const memoryReview = {
+    scheduler: sessionScheduler,
+    asks: neoService.asks,
+    conversationId: () => neoService.repo.conversationId(),
+    memories: () => neoMemories.list(),
+    rules: () => neoService.standingRules(),
+  };
+  sessionScheduler.registerSource(memoryReviewSource(memoryReview));
   deps.reactiveDb.on('change:neo_session_messages', () => neoService.notifyChanged());
   deps.reactiveDb.on('change:pack_coding_todos', () => neoService.notifyChanged());
   neoService.filePacks = adoptNeoFilePacks(
@@ -549,6 +560,14 @@ export async function setupRPCHandlers<SpaceServices = never>(
   ];
   await Promise.all(startupTasks);
   sessionScheduler.recover();
+  const ensureNeoMemoryReview = () => {
+    try {
+      ensureMemoryReview(memoryReview, neoService.defaultSessionId());
+    } catch (error) {
+      log.warn('Neo memory review schedule not ensured', error);
+    }
+  };
+  ensureNeoMemoryReview();
   let progressRefresh: Promise<void> | undefined;
   const progressRequested = new Set<string | undefined>();
   let progressClosed = false;
@@ -579,7 +598,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
   deps.reactiveDb.on('change', onScheduleProgress);
   const offScheduleProgress = deps.internalEventBus.subscribe(
     'neo.changed',
-    () => refreshScheduleProgress(),
+    () => {
+      ensureNeoMemoryReview();
+      refreshScheduleProgress();
+    },
     { subscriberName: 'session-schedule-progress' }
   );
   driverCleanup.push(async () => {

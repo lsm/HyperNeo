@@ -284,6 +284,15 @@ export class SessionScheduleRepository {
     );
   }
 
+  setNote(id: string, note: string): void {
+    this.db.run(
+      `UPDATE session_schedules SET note = ?, updated_at = ? WHERE id = ?`,
+      note,
+      Date.now(),
+      id
+    );
+  }
+
   setPending(id: string, expectedJobId: string | null, jobId: string, nextRunAt: number): boolean {
     return (
       this.db.run(
