@@ -2,7 +2,7 @@ import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { cleanupOwnedWorktree } from '../../../../src/lib/drivers/work-placement.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox.ts';
@@ -86,6 +86,7 @@ function setup() {
     return { ok: true, value: { compacted: true } };
   };
   const notices: string[] = [];
+  let tellFailures = 0;
   let archive: (caller: OperationCaller) => unknown = () => ({
     ok: true,
     value: { archived: true },
@@ -143,6 +144,7 @@ function setup() {
     workerCompact: () => ({ compact, cacheUntil }),
     packs: () => packs,
     tell: async (_ask, _todo, note) => {
+      if (tellFailures-- > 0) throw new Error('mailbox unavailable');
       notices.push(note);
     },
     attend: async () => {},
@@ -198,6 +200,9 @@ function setup() {
       cacheUntil = next;
     },
     notices,
+    failTell: (times: number) => {
+      tellFailures = times;
+    },
     setArchive: (next: (caller: OperationCaller) => unknown) => {
       archive = next;
     },
@@ -474,6 +479,106 @@ describe('neo todo runner refresh releases removed todos and busy folders', () =
   });
 });
 
+describe('neo todo runner refresh archives a worker with unsaved work', () => {
+  for (const [name, change] of [
+    ['uncommitted changes', (folder: string) => writeFileSync(join(folder, 'draft.txt'), 'd')],
+    [
+      'unpushed commits',
+      (folder: string) => {
+        writeFileSync(join(folder, 'draft.txt'), 'd');
+        git(folder, 'add', 'draft.txt');
+        git(folder, 'commit', '-q', '--no-gpg-sign', '-m', 'draft');
+      },
+    ],
+  ] as const)
+    test(`archives the worker, keeps its ${name} and tells Neo once`, async () => {
+      const h = setup();
+      const root = join(scratch, `unsaved-${crypto.randomUUID()}`);
+      mkdirSync(root);
+      const linked = join(root, 'worker');
+      git(h.folder(), 'worktree', 'add', '-q', '--detach', linked);
+      h.setFolder(linked);
+      h.setArchive(async () => ({
+        ok: true,
+        value: { archived: true, worktree: await cleanupOwnedWorktree(linked, [root]) },
+      }));
+      try {
+        const todo = h.add(started);
+        await h.finishTodo(todo);
+        change(linked);
+        await h.refresh();
+        await h.refresh();
+        expect(h.archived).toEqual([worker]);
+        expect(existsSync(join(linked, 'draft.txt'))).toBe(true);
+        expect(h.released()).toHaveLength(1);
+        expect(h.notices).toHaveLength(1);
+        expect(h.notices[0]).toContain(todo.id);
+        expect(h.notices[0]).toContain(linked);
+        expect(h.notices[0]).toContain(name);
+      } finally {
+        h.db.close();
+      }
+    });
+});
+
+describe('neo todo runner refresh retries telling Neo about unsaved work', () => {
+  test('tells Neo on a later refresh when the first notice fails', async () => {
+    const h = setup();
+    const root = join(scratch, `unsaved-retry-${crypto.randomUUID()}`);
+    mkdirSync(root);
+    const linked = join(root, 'worker');
+    git(h.folder(), 'worktree', 'add', '-q', '--detach', linked);
+    h.setFolder(linked);
+    h.setArchive(async () => ({
+      ok: true,
+      value: { archived: true, worktree: await cleanupOwnedWorktree(linked, [root]) },
+    }));
+    try {
+      await h.finishTodo(h.add(started));
+      writeFileSync(join(linked, 'draft.txt'), 'd');
+      h.failTell(1);
+      await h.refresh();
+      await h.refresh();
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain(linked);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe('neo todo runner refresh names a pending reason in full', () => {
+  test('keeps the kept-worktree reason when the folder path is long', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    h.setArchive(() => ({
+      ok: true,
+      value: {
+        archived: true,
+        worktree: {
+          directory: `/${'long-folder-name/'.repeat(30)}worker`,
+          removed: false,
+          reason: 'A running process is inside the worktree, or the process check failed; kept.',
+        },
+      },
+    }));
+    try {
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain('A running process is inside the worktree');
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+});
+
 describe('neo todo runner refresh retries a worktree the archive kept', () => {
   test('records the release only once the kept worktree is removed', async () => {
     const h = setup();
@@ -579,7 +684,7 @@ describe('neo todo runner refresh on Linux', () => {
   );
 });
 
-describe('neo todo runner refresh keeps workers with unsaved work', () => {
+describe('neo todo runner refresh reports a pending release', () => {
   test('records an unowned worker with a dirty folder on the first refresh', async () => {
     const h = setup();
     try {
@@ -604,7 +709,7 @@ describe('neo todo runner refresh keeps workers with unsaved work', () => {
     const warnings: unknown[] = [];
     try {
       await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
       const warn = (message: string, error: unknown) => {
         if (message.includes('worker archive pending')) warnings.push(error);
       };
@@ -647,7 +752,7 @@ describe('neo todo runner refresh keeps workers with unsaved work', () => {
     try {
       const todo = h.add(started);
       await h.finishTodo(todo);
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
       await h.refresh();
       clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
       await h.refresh();
@@ -655,56 +760,9 @@ describe('neo todo runner refresh keeps workers with unsaved work', () => {
       expect(h.notices).toHaveLength(1);
       expect(h.notices[0]).toContain(todo.id);
       expect(h.notices[0]).toContain(worker.id);
-      expect(h.notices[0]).toContain('uncommitted changes');
+      expect(h.notices[0]).toContain('busy');
     } finally {
       clock.mockRestore();
-      h.db.close();
-    }
-  });
-
-  test('keeps a worker with uncommitted changes until they are pushed', async () => {
-    const h = setup();
-    try {
-      await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
-      await h.refresh();
-      expect(h.archived).toEqual([]);
-      rmSync(join(h.folder(), 'draft.txt'));
-      await h.refresh();
-      expect(h.archived).toEqual([worker]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('keeps a worker with unpushed commits', async () => {
-    const h = setup();
-    try {
-      await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'b.txt'), 'b');
-      git(h.folder(), 'add', 'b.txt');
-      git(h.folder(), 'commit', '-q', '--no-gpg-sign', '-m', 'b');
-      await h.refresh();
-      expect(h.archived).toEqual([]);
-      git(h.folder(), 'push', '-q', 'origin', 'HEAD');
-      await h.refresh();
-      expect(h.archived).toEqual([worker]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('keeps a worker whose detached HEAD has commits no remote branch holds', async () => {
-    const h = setup();
-    try {
-      await h.finishTodo(h.add(started));
-      git(h.folder(), 'checkout', '-q', '--detach');
-      writeFileSync(join(h.folder(), 'c.txt'), 'c');
-      git(h.folder(), 'add', 'c.txt');
-      git(h.folder(), 'commit', '-q', '--no-gpg-sign', '-m', 'c');
-      await h.refresh();
-      expect(h.archived).toEqual([]);
-    } finally {
       h.db.close();
     }
   });
@@ -1404,26 +1462,6 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     }
   });
 
-  test('still holds a dirty folder as pending under long_lived', async () => {
-    const h = setup();
-    try {
-      h.reuse('long_lived');
-      await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
-      await h.refresh();
-      const pending = h.db
-        .prepare(
-          "SELECT value_json FROM pack_facts WHERE pack = 'core' AND key = 'release_pending'"
-        )
-        .get() as { value_json: string };
-      expect(JSON.parse(pending.value_json)).toMatchObject({ code: 'dirty' });
-      expect(kept(h)).toEqual([]);
-      expect(h.archived).toEqual([]);
-    } finally {
-      h.db.close();
-    }
-  });
-
   test('still keeps a worker the human named under long_lived', async () => {
     const h = setup();
     try {
@@ -1468,7 +1506,7 @@ describe('releaseNeoTodoWorkers', () => {
       const second = h.add(started);
       await h.finishTodo(first);
       await h.finishTodo(second);
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
       h.db.run(`CREATE TRIGGER fail_one_pending BEFORE INSERT ON pack_facts
         WHEN NEW.todo_id = '${first.id}' AND NEW.key = 'release_pending'
         BEGIN SELECT RAISE(FAIL, 'synthetic write failure'); END`);
@@ -1598,22 +1636,29 @@ describe('neo todo runner refresh keeps commits only the session branch holds', 
     return { manager, metadata: metadata! };
   };
 
-  test('keeps a detached worker whose commit lives only on its session branch', async () => {
+  test('keeps the folder of a detached worker whose commit lives only on its session branch', async () => {
     const h = setup();
     try {
-      const { manager, metadata } = await sessionWorktree(h.folder());
+      const { metadata } = await sessionWorktree(h.folder());
       writeFileSync(join(metadata.worktreePath, 'w.txt'), 'w');
       git(metadata.worktreePath, 'add', 'w.txt');
       git(metadata.worktreePath, 'commit', '-q', '--no-gpg-sign', '-m', 'w');
       git(metadata.worktreePath, 'checkout', '-q', '--detach');
       h.setFolder(metadata.worktreePath);
-      h.setArchive(async () => {
-        await manager.removeWorktree(metadata, true);
-        return { ok: true, value: { archived: true } };
-      });
+      h.setArchive(async () => ({
+        ok: true,
+        value: {
+          archived: true,
+          worktree: await cleanupOwnedWorktree(metadata.worktreePath, [
+            dirname(metadata.worktreePath),
+          ]),
+        },
+      }));
       await h.finishTodo(h.add(started));
       await h.refresh();
-      expect(h.archived).toEqual([]);
+      expect(h.archived).toEqual([worker]);
+      expect(existsSync(join(metadata.worktreePath, 'w.txt'))).toBe(true);
+      expect(h.notices).toHaveLength(1);
     } finally {
       h.db.close();
     }

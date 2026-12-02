@@ -1272,6 +1272,37 @@ describe('useModelSwitcher', () => {
     });
   });
 
+  describe('model changed in another view', () => {
+    it('shows the session model the other view switched to, without a reload', async () => {
+      let running = 'sonnet';
+      mockGetHubIfConnected.mockReturnValue({
+        onEvent: vi.fn(() => () => {}),
+        request: vi.fn((method) =>
+          Promise.resolve(
+            method === 'session.model.get'
+              ? { currentModel: running, currentProvider: 'anthropic', modelInfo: null }
+              : {
+                  models: [
+                    { id: 'sonnet', display_name: 'Sonnet', provider: 'anthropic' },
+                    { id: 'haiku', display_name: 'Haiku', provider: 'anthropic' },
+                  ],
+                }
+          )
+        ),
+      });
+      const { result, rerender } = renderHook(
+        ({ config }) => useModelSwitcher('neo:root', null, config),
+        { initialProps: { config: { model: 'sonnet', provider: 'anthropic' } } }
+      );
+      await waitFor(() => expect(result.current.currentModelInfo?.name).toBe('Sonnet'));
+
+      running = 'haiku';
+      rerender({ config: { model: 'haiku', provider: 'anthropic' } });
+
+      await waitFor(() => expect(result.current.currentModelInfo?.name).toBe('Haiku'));
+    });
+  });
+
   describe('sessionId changes', () => {
     it('discards a delayed model backfill from the previous session', async () => {
       let resolveFirstModels!: (value: unknown) => void;
