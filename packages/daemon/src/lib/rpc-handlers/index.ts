@@ -485,6 +485,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     (settings) => publishGlobalSettings(deps.internalEventBus, settings, deps.credentialManager),
     neoUserFolder(deps.config.workspaceRoot)
   );
+  neoService.registerTurnContext();
   deps.extensions.register(neoPacksExtension(neoService));
   deps.reactiveDb.on('change:neo_session_messages', () => neoService.notifyChanged());
   deps.reactiveDb.on('change:pack_coding_todos', () => neoService.notifyChanged());

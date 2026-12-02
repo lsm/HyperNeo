@@ -242,8 +242,11 @@ try {
   const { neoPlanContextHooks } = await import(
     '../../../packages/daemon/src/lib/agent/neo-plan-hook.ts'
   );
-  const hooks = neoPlanContextHooks((withUnanswered) =>
-    store.read('planContext', withUnanswered)
+  const { neoTurnContext } = await import('../../../packages/daemon/src/lib/neo/turn-context.ts');
+  const hooks = neoPlanContextHooks(
+    (withUnanswered) => store.read('planContext', withUnanswered),
+    undefined,
+    neoTurnContext(app.db)
   );
   const sessionStart = async (source: 'startup' | 'compact') =>
     (
@@ -259,7 +262,23 @@ try {
         { signal: new AbortController().signal }
       )) as { hookSpecificOutput: { additionalContext: string } }
     ).hookSpecificOutput.additionalContext;
+  prepare('UPDATE neo_questions SET todos = ?, held_at = ? WHERE id = ?').run(
+    JSON.stringify(['plan-0-step-0']), Date.now(), 'plan-0-question'
+  );
   const compactContext = await sessionStart('compact');
+  assert(compactContext.includes('Steps waiting on your next move'), 'Compaction omitted Neo turns');
+  assert(!compactContext.includes('Todo \"Step 0\" (plan-0-step-0)'), 'The parked step entered the Neo turn list');
+  assert(compactContext.includes('plan-0-step-1'), 'Compaction omitted a Neo-owned step');
+  const shown = prepare('SELECT shown_at AS at FROM neo_turn_list WHERE id = 1').get() as { at: number };
+  assert(shown.at > 0, 'Compaction did not persist the delivery time');
+  const prompt = async () => hooks.UserPromptSubmit![0].hooks[0](
+    { session_id: root, transcript_path: '', cwd: join(run, 'workspace'), hook_event_name: 'UserPromptSubmit', prompt: 'Continue' },
+    undefined, { signal: new AbortController().signal }
+  );
+  assert(!JSON.stringify(await prompt()).includes('Steps waiting on your next move'));
+  prepare('UPDATE neo_turn_list SET shown_at = ? WHERE id = 1').run(Date.now() - 30 * 60_000);
+  assert(JSON.stringify(await prompt()).includes('Steps waiting on your next move'), 'Due prompt omitted Neo turns');
+  assert((prepare('SELECT shown_at AS at FROM neo_turn_list WHERE id = 1').get() as { at: number }).at > shown.at - 1000, 'Prompt did not persist delivery');
   assert(compactContext.includes(pendingInput), 'The session hook never passes the compact source');
   assert(compactContext.includes(pendingText), 'The session hook drops the unanswered text');
   assert(!compactContext.includes(answeredInput), 'The session hook repeats an answered message');

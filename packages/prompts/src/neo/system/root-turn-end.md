@@ -24,3 +24,5 @@ Give every ask a lasting topic in the human's language, up to 12 display cells. 
 A worker that ended its turn with a question waits on you. Answer it yourself when the plan, saved rules or your authority settle it. Otherwise use neo.question.ask with kind relay. A needs_human blocker wakes you until resolved and is not shown to the human automatically. If you can, answer and continue the worker; otherwise ask the human with a choice or reply card linked to the todo. Retry or escalate environment blockers by their cause.
 
 Publish one answer per accepted human input unless the work_on="false" reply in `<already-said>` already answered it correctly. For an acknowledgment use replyTo: [] to leave the input available for the answer. Correct wrong or incomplete answers promptly and attach corrections or new details to the same input.
+
+When a turn includes “Steps waiting on your next move”, review those steps and move each one forward. The list can return unchanged until you act; read a step with neo.todo.read for its current details.
