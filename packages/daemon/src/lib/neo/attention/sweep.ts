@@ -6,6 +6,7 @@ import { planWorkQueue } from '../../work-queue/capacity.ts';
 import type { NeoPack } from '../pack-contract.ts';
 import { isNeoTodoWorkerWait } from '../todo-worker-wait.ts';
 import type { NeoAttentionEvent } from './decide.ts';
+import { neoStepParked, neoStepPlace } from '../human-queue.ts';
 import { type NeoStepFacts, nextStepOwner } from './owner.ts';
 
 export type NeoStepRow = { todo: NeoTodo; facts: Omit<NeoStepFacts, 'todo'> };
@@ -65,11 +66,18 @@ export async function readNeoSteps(
   );
 }
 
-export const neoStepOwners = (steps: readonly NeoStepRow[]) =>
+export const neoStepOwners = (steps: readonly NeoStepRow[], cards: Facts['cards']) =>
   new Map(
     steps.map((row) => [
       row.todo.id,
-      { ...owner(row), worker: row.facts.worker, start: row.facts.start },
+      {
+        ...owner(row),
+        place: neoStepPlace({
+          ...row.facts,
+          todo: row.todo,
+          parked: neoStepParked(row.todo.id, cards),
+        }),
+      },
     ])
   );
 

@@ -63,6 +63,9 @@ const states = {
   todo: ['ask.state.todo', 'text-fg-faint', ''],
 } as const;
 
+// Neo's turn and daemon work are Working, so they keep the in-progress mark.
+const WORKING_LABELS = new Set(['queue.waitingOn.neo', 'queue.waitingOn.daemon']);
+
 const marks = {
   todo: ['○', 'text-fg-faint'],
   doing: ['●', 'text-accent'],
@@ -254,7 +257,9 @@ function TodoRow({
     : todo.state === 'blocked' && todo.blockedBy === 'failure'
       ? (['✕', 'text-danger'] as const)
       : todo.statusCodes?.some(
-            (code) => code.code === 'todo.waitingOn' || code.code.startsWith('queue.waitingOn.')
+            (code) =>
+              code.code === 'todo.waitingOn' ||
+              (code.code.startsWith('queue.waitingOn.') && !WORKING_LABELS.has(code.code))
           )
         ? (['◷', 'text-fg-muted'] as const)
         : marks[todo.state];
