@@ -246,7 +246,7 @@ try {
   const hooks = neoPlanContextHooks(
     (withUnanswered) => store.read('planContext', withUnanswered),
     undefined,
-    neoTurnContext(app.db)
+    neoTurnContext(app.reactiveDb.db)
   );
   const sessionStart = async (source: 'startup' | 'compact') =>
     (

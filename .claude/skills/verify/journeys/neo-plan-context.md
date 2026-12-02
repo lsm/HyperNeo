@@ -65,4 +65,4 @@ and the storage reader-worker regression, then
 check:neo-pack-imports and check:db-main-thread. New core files contain no domain
 vocabulary. Per-turn SDK delivery and streaming-hook behavior belong to 7-B.
 
-The same real SessionStart and UserPromptSubmit hooks read four-state step facts from the running daemon. A compact includes the Neo-owned steps and stores the display time; an immediate prompt omits the list, and a prompt after the recorded time is moved back 30 minutes includes it and stores a new time.
+The same real SessionStart and UserPromptSubmit hooks use the session manager’s reactive database proxy to read four-state step facts from the running daemon. A compact includes the Neo-owned steps and stores the display time; an immediate prompt omits the list, and a prompt after the recorded time is moved back 30 minutes includes it and stores a new time.

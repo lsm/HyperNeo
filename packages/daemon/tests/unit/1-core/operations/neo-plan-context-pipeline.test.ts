@@ -69,9 +69,13 @@ describe('neo.plan.context', () => {
 test('carries Neo turns after compaction and at the 30-minute prompt boundary', async () => {
   let now = 2_000_000;
   const state: { shown: number | null } = { shown: null };
+  let reads = 0;
   const turns = {
     now: () => now,
-    read: async () => [{ id: step.id, title: step.title, reason: 'failed' as const, since: 1 }],
+    read: async () => {
+      reads++;
+      return [{ id: step.id, title: step.title, reason: 'failed' as const, since: 1 }];
+    },
     lastShownAt: async () => state.shown,
     markShown: async (at: number) => {
       state.shown = at;
@@ -85,8 +89,10 @@ test('carries Neo turns after compaction and at the 30-minute prompt boundary', 
   expect(await context('compact')).toContain('First step');
   expect(state.shown).toBe(now);
   expect(await context('prompt')).not.toContain('Steps waiting on your next move');
+  expect(reads).toBe(1);
   now += 30 * 60_000;
   expect(await context('prompt')).toContain('Steps waiting on your next move');
+  expect(reads).toBe(2);
   expect(state.shown).toBe(now);
 });
 
