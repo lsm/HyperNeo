@@ -783,7 +783,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     lastUse: number;
     shared: boolean;
     humanNamed: boolean;
-    releasedBy: string | null;
     owned: boolean;
     pending: { code?: string; reason: string; since: number; notified: boolean } | null;
   }[] {
@@ -802,12 +801,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               EXISTS (SELECT 1 FROM neo_todo_sessions o JOIN neo_todos ot ON ot.id = o.todo_id
                 WHERE o.todo_id <> s.todo_id AND ot.state IN ('todo', 'doing', 'blocked')
                   AND ${match('=', 'adapter')} AND ${match('=', 'id')} AND ${match('IS', 'daemon')}
-              ) AS shared,
-              (SELECT o.todo_id FROM neo_todo_sessions o JOIN pack_facts f
-                  ON f.todo_id = o.todo_id AND f.pack = 'core' AND f.key = 'released' AND json_extract(f.value_json, '$.kept') IS NULL
-                WHERE o.todo_id <> s.todo_id
-                  AND ${match('=', 'adapter')} AND ${match('=', 'id')} AND ${match('IS', 'daemon')}
-                LIMIT 1) AS releasedBy
+              ) AS shared
              FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
             WHERE t.state IN ('done', 'removed')
               AND (CASE t.state WHEN 'removed' THEN t.updated_at ELSE t.finished_at END > ?
@@ -823,7 +817,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
         ref: string;
         shared: number;
         humanNamed: number;
-        releasedBy: string | null;
         lastUse: number;
         pending: string | null;
       }[]
@@ -838,7 +831,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       ref: row.ref,
       shared: row.shared === 1,
       humanNamed: row.humanNamed === 1,
-      releasedBy: row.releasedBy,
       owned: owned.has(JSON.stringify([row.ref.adapter, row.ref.id])),
       lastUse: row.lastUse,
       pending: row.pending ? JSON.parse(row.pending) : null,
