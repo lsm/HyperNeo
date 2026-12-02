@@ -625,6 +625,7 @@ export class NeoService {
   }
 
   async saveModelPreference(preferences: NeoModelPreference): Promise<NeoModelPreference> {
+    const previous = this.db.getGlobalSettings().neo?.preferences?.thinkingLevel;
     const updated = await gatewayFor(this.db.getDatabase()).call(
       globalSettingsWrites,
       'neoPreferences',
@@ -634,6 +635,15 @@ export class NeoService {
     this.publishSettings?.(updated);
     const root = this.repo.defaultBinding();
     if (!root) return saved;
+    const session = this.db.getSession(root.sessionId);
+    if (
+      session &&
+      previous !== saved.thinkingLevel &&
+      preferenceLimited(saved, session.metadata.modelLimits, Date.now())
+    )
+      await this.sessions.updateSession(root.sessionId, {
+        config: { ...session.config, thinkingLevel: saved.thinkingLevel },
+      });
     await this.alignModelPreference(root.sessionId).catch((error) => {
       this.log.warn('Neo model preference not applied', error);
     });
