@@ -1,6 +1,6 @@
 export interface UsageCall {
   sessionId: string;
-  ref: { messageId: string; requestId: string | null } | { checkpoint: number };
+  ref: { messageId: string; requestId: string | null } | { checkpoint: number; resets: number };
   at: string;
   model: string | null;
   uncachedInput: number;
@@ -26,6 +26,6 @@ export type UsageSourceId = 'claude' | 'codex';
 
 export function callKey(source: UsageSourceId, call: Pick<UsageCall, 'sessionId' | 'ref'>): string {
   const ref = call.ref;
-  const parts = 'checkpoint' in ref ? [ref.checkpoint] : [ref.messageId, ref.requestId];
+  const parts = 'checkpoint' in ref ? [ref.checkpoint, ref.resets] : [ref.messageId, ref.requestId];
   return JSON.stringify([source, call.sessionId, ...parts]);
 }

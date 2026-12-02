@@ -67,6 +67,7 @@ export interface CodexParseState {
   sessionId?: string;
   model?: string;
   checkpoint?: number;
+  resets?: number;
   lastContextTokens?: number;
 }
 
@@ -105,23 +106,28 @@ export function parseCodexUsage(
   const checkpoint = num(record(info.total_token_usage).total_tokens);
   const last = record(info.last_token_usage);
   const input = num(last.input_tokens);
-  if (checkpoint === null || input === null) return none;
-  if (state.checkpoint !== undefined && checkpoint <= state.checkpoint) return none;
+  if (checkpoint === null || input === null || checkpoint === state.checkpoint) return none;
+  const output = num(last.output_tokens) ?? 0;
+  const reset =
+    state.checkpoint !== undefined && (checkpoint < state.checkpoint || (!input && !output));
+  const resets = (state.resets ?? 0) + (reset ? 1 : 0);
+  if (!input && !output) return { state: { ...state, checkpoint, resets }, event: null };
 
   const cacheRead = num(last.cached_input_tokens);
+  const cacheWrite = num(last.cache_write_input_tokens);
   return {
-    state: { ...state, checkpoint, lastContextTokens: input },
+    state: { ...state, checkpoint, resets, lastContextTokens: input },
     event: {
       kind: 'call',
       call: {
         sessionId,
-        ref: { checkpoint },
+        ref: { checkpoint, resets },
         at,
         model: state.model ?? null,
-        uncachedInput: input - (cacheRead ?? 0),
-        cacheWrite: num(last.cache_write_input_tokens),
+        uncachedInput: Math.max(0, input - (cacheRead ?? 0) - (cacheWrite ?? 0)),
+        cacheWrite,
         cacheRead,
-        output: num(last.output_tokens) ?? 0,
+        output,
         reasoning: num(last.reasoning_output_tokens),
         contextTokens: input,
       },

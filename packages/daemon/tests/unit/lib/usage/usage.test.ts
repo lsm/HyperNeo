@@ -264,7 +264,7 @@ describe('parseCodexUsage', () => {
         kind: 'call',
         call: {
           sessionId: 'rollout-1',
-          ref: { checkpoint: 23_380 },
+          ref: { checkpoint: 23_380, resets: 0 },
           at: '2026-12-01T10:00:05.000Z',
           model: 'gpt-6.1-terra',
           uncachedInput: 9_708,
@@ -288,7 +288,7 @@ describe('parseCodexUsage', () => {
         kind: 'call',
         call: {
           sessionId: 'rollout-1',
-          ref: { checkpoint: 30_000 },
+          ref: { checkpoint: 30_000, resets: 0 },
           at: '2026-12-01T11:00:00.000Z',
           model: 'gpt-6.1-sol',
           uncachedInput: 5_000,
@@ -299,6 +299,49 @@ describe('parseCodexUsage', () => {
           contextTokens: 6_000,
         },
       },
+    ]);
+  });
+
+  it('takes cache writes out of uncached input, since Codex input includes them', () => {
+    const state: CodexParseState = { sessionId: 'rollout-1', model: 'gpt-6.1-terra' };
+    const line = codexTokenCount('2026-12-01T10:00:05.000Z', 110, {
+      input_tokens: 100,
+      cached_input_tokens: 40,
+      cache_write_input_tokens: 60,
+      output_tokens: 10,
+      reasoning_output_tokens: 5,
+    });
+    expect(parseCodexUsage(line, state).event).toMatchObject({
+      kind: 'call',
+      call: { uncachedInput: 0, cacheWrite: 60, cacheRead: 40, contextTokens: 100 },
+    });
+  });
+
+  it('keeps counting calls after Codex resets its running total to the context window', () => {
+    const usage = (input: number, output: number) => ({
+      input_tokens: input,
+      cached_input_tokens: 0,
+      output_tokens: output,
+      reasoning_output_tokens: 0,
+    });
+    const lines = [
+      CODEX_ROLLOUT[0],
+      codexTokenCount('2026-12-01T10:00:00.000Z', 500_000, usage(400_000, 1_000)),
+      codexTokenCount('2026-12-01T10:01:00.000Z', 475_000, usage(0, 0)),
+      codexTokenCount('2026-12-01T10:02:00.000Z', 485_000, usage(9_000, 1_000)),
+      codexTokenCount('2026-12-01T10:03:00.000Z', 600_000, usage(0, 0)),
+      codexTokenCount('2026-12-01T10:04:00.000Z', 610_000, usage(9_500, 500)),
+    ];
+    const calls: UsageCall[] = [];
+    lines.reduce<CodexParseState>((state, text) => {
+      const parsed = parseCodexUsage(text, state);
+      if (parsed.event?.kind === 'call') calls.push(parsed.event.call);
+      return parsed.state;
+    }, {});
+    expect(calls.map((call) => [call.ref, call.uncachedInput])).toEqual([
+      [{ checkpoint: 500_000, resets: 0 }, 400_000],
+      [{ checkpoint: 485_000, resets: 1 }, 9_000],
+      [{ checkpoint: 610_000, resets: 2 }, 9_500],
     ]);
   });
 
@@ -328,7 +371,12 @@ describe('callKey', () => {
 
   it('keys a Codex call by rollout id and token checkpoint', () => {
     const [call] = callsOf(readCodex(CODEX_ROLLOUT));
-    expect(callKey('codex', call)).not.toBe(callKey('codex', { ...call, ref: { checkpoint: 1 } }));
+    expect(callKey('codex', call)).not.toBe(
+      callKey('codex', { ...call, ref: { checkpoint: 23_380, resets: 1 } })
+    );
+    expect(callKey('codex', call)).not.toBe(
+      callKey('codex', { ...call, ref: { checkpoint: 1, resets: 0 } })
+    );
   });
 });
 
