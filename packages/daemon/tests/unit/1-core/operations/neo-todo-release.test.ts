@@ -1466,6 +1466,23 @@ describe('releaseNeoTodoWorkers', () => {
     }
   });
 
+  test('keeps retrying a refused archive more than a week after the todo finished', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered' }));
+      await releaseNeoTodoWorkers(h.sessions, h.invoke, () => {});
+      expect(h.released()).toEqual([]);
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      const weekLater = Date.now() + 8 * 24 * 60 * 60 * 1000;
+      await releaseNeoTodoWorkers(h.sessions, h.invoke, () => {}, weekLater);
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('keeps a worker another todo queues onto while the folder is checked', async () => {
     const h = setup();
     try {
