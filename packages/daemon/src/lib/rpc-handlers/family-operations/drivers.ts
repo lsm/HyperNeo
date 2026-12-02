@@ -30,13 +30,7 @@ import {
 } from '../../drivers/cursor-desktop-discovery.ts';
 import { gitWorktreeProject } from '../../drivers/worktree-project.ts';
 import { resolveNewSessionModel } from '../../session/new-session-model.ts';
-import {
-  cleanupOwnedWorktree,
-  workerWorktreeHasSubmodules,
-  WORKTREE_SUBMODULES,
-  WORKTREE_UNSAVED,
-  worktreeUnverified,
-} from '../../drivers/work-placement.ts';
+import { cleanupOwnedWorktree } from '../../drivers/work-placement.ts';
 import { getWorktreeBaseDir } from '../../worktree-path-utils.ts';
 import { releaseWorkerSandbox } from '../../drivers/worker-sandbox.ts';
 import { sessionSdkPath } from '../../session/sdk-path.ts';
@@ -80,7 +74,6 @@ import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { codexStatePath } from '../../../storage/codex-desktop-read.ts';
 import { homedir, hostname, totalmem } from 'node:os';
 import { join } from 'node:path';
-import { simpleGit } from 'simple-git';
 import type { WorkChatKind, WorkChatMatch } from '../../../storage/work-chat-search.ts';
 import {
   workStartedSessionReads,
@@ -333,17 +326,6 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
       if (!session) return reject('not_found', 'The session is gone.');
       if (context.deps.db.listChildSessions(ref.id).length)
         return reject('unsupported', 'Archive sessions with clones in the session UI.');
-      if (session.worktree) {
-        const worktree = session.worktree;
-        const directory = worktree.worktreePath ?? session.workspacePath!;
-        const kept = await (async () => {
-          const commits = await sessionManager.getWorktreeManager().getCommitsAhead(worktree);
-          if (await workerWorktreeHasSubmodules(directory)) return WORKTREE_SUBMODULES;
-          const git = await simpleGit(directory).status(['--ignore-submodules=none']);
-          return commits.hasCommitsAhead || !git.isClean() ? WORKTREE_UNSAVED[3] : null;
-        })().catch(worktreeUnverified);
-        if (kept) return reject('unsupported', kept);
-      }
       const refused = admit();
       if (refused) return refused;
       const processing = sessionManager.getCachedSession(ref.id)?.getProcessingState().status;

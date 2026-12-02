@@ -83,7 +83,6 @@ export const WORKTREE_UNSAVED = [
   'The worktree has uncommitted changes; kept.',
   'The worktree has unpushed commits or cannot be verified; kept.',
   'The clone has a stash or another worktree; kept.',
-  'The worktree has changes, unpushed commits or cannot be verified; kept. Manage its archive in the session UI.',
 ] as const;
 export const WORKTREE_SUBMODULES = 'Submodule worktrees require manual verification; kept.';
 type Facts = { dirty: boolean; unpushed: string; submodules: boolean };

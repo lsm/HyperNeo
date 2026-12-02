@@ -7,7 +7,6 @@ import { existsSync } from 'node:fs';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import { cancelRateLimitDelivery } from '../../../../src/storage/repositories/rate-limit-cancel-write';
 import { stopHyperneoWork } from '../../../../src/lib/drivers/hyperneo-adapter';
-import { WORKTREE_UNVERIFIED } from '../../../../src/lib/drivers/work-placement';
 import { sdkPendingRemoval } from '../../../../src/storage/repositories/sdk-message-transactions';
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db';
@@ -376,43 +375,6 @@ describe('hyperneoSessionControl archive', () => {
     }
   });
 
-  test.each(['commits', 'status'])(
-    'an archive whose %s check fails keeps the worktree as unverifiable',
-    async (failing) => {
-      const root = mkdtempSync(join(tmpdir(), 'archive-unverifiable-'));
-      const controls = hyperneoSessionControl({
-        deps: {
-          db: { listChildSessions: () => [] },
-          sessionManager: {
-            getSessionFromDB: () => ({
-              id: 'owned',
-              workspacePath: root,
-              status: 'active',
-              worktree: { branch: 'work', worktreePath: root, mainRepoPath: root },
-            }),
-            getWorktreeManager: () => ({
-              getCommitsAhead: async () => {
-                if (failing === 'commits') throw new Error('git log failed');
-                return { hasCommitsAhead: false };
-              },
-            }),
-            getCachedSession: () => undefined,
-            archiveSessionResources: async () => {
-              throw new Error('must not archive');
-            },
-          },
-        },
-      } as never);
-      try {
-        const result = await controls.archive!({ adapter: 'hyperneo', id: 'owned' }, () => null);
-        expect(result).toMatchObject({ ok: false, reason: 'unsupported' });
-        expect((result as { detail: string }).detail.startsWith(WORKTREE_UNVERIFIED)).toBe(true);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
-  );
-
   test.each(['idle', 'busy', 'clones', 'late_refusal', 'archived'])(
     'uses the preserving lifecycle only for an admitted idle session (%s)',
     async (state) => {
@@ -442,7 +404,7 @@ describe('hyperneoSessionControl archive', () => {
   );
 
   test.each(['worktree', 'base', 'fallback', 'submodule'])(
-    'checks the session checkout (%s)',
+    'archives and leaves unsaved work in the session checkout to the worktree cleanup (%s)',
     async (dirty) => {
       const dir = mkdtempSync(join(tmpdir(), 'archive-worktree-'));
       const repo = join(dir, 'repo');
@@ -532,12 +494,8 @@ describe('hyperneoSessionControl archive', () => {
           },
         } as never);
         const result = await controls.archive!({ adapter: 'hyperneo', id: 'session' }, () => null);
-        expect(result).toMatchObject(
-          dirty === 'base'
-            ? { ok: true, value: { archived: true } }
-            : { ok: false, reason: 'unsupported' }
-        );
-        expect(archived).toEqual(dirty === 'base' ? ['session'] : []);
+        expect(result).toMatchObject({ ok: true, value: { archived: true } });
+        expect(archived).toEqual(['session']);
         expect(await simpleGit(dirtyPath).status()).toMatchObject({ not_added: ['keep.txt'] });
       } finally {
         rmSync(dir, { recursive: true, force: true });
