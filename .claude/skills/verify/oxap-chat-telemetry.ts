@@ -150,7 +150,7 @@ async function verify() {
           await init.waitFor({ timeout: 5_000 });
           await init.click();
           await page.getByText(/Codex.*OXAP.*on-request/).waitFor({ timeout: 5_000 });
-          await page.locator('[title="Context usage unavailable"]').waitFor({ timeout: 5_000 });
+          await page.locator('[title="Click for context details"]').waitFor({ timeout: 5_000 });
           await result.click();
           await page.getByText('Completed in 1 turn', { exact: true }).waitFor({ timeout: 5_000 });
           assert.equal(await page.getByText('Cost', { exact: true }).count(), 0);

@@ -17,7 +17,6 @@ import {
   serveLocalRelease,
 } from './oxap-codex-provider.ts';
 
-// Usage: oxap-codex-session-info.ts <oxap> <release-name> <run>
 const [oxap, version] = process.argv.slice(2);
 const run = process.argv.at(-1)!;
 assert.equal(process.env.NODE_ENV, 'test');
@@ -30,8 +29,6 @@ for (const dir of [workspace, evidence, codexHome]) mkdirSync(dir, { recursive: 
 copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
 chmodSync(join(run, 'bin/gh'), 0o700);
 
-// A credential-free Codex app-server: one tool call, token usage with a
-// 128,000-token context window, then a reply.
 const peer = join(run, 'synthetic-codex');
 writeFileSync(peer, `#!/usr/bin/python3
 import json,sys
@@ -63,7 +60,6 @@ for line in sys.stdin:
   emit({'method':'turn/completed','params':{'threadId':thread,'turn':{'id':turn,'status':'completed'}}})
 `, { mode: 0o700 });
 
-// Record every frame the real hub sends the daemon.
 const frames: unknown[] = [];
 const proto = OxapHubClient.prototype as unknown as { dispatch(frame: unknown): void };
 const dispatch = proto.dispatch;
@@ -121,8 +117,10 @@ async function screenshot(sessionId: string, name: string) {
     await page.waitForTimeout(3000);
     const ring = page.locator('[title="Context usage unavailable"], [title="Click for context details"], [title="Context data loading..."]').first();
     const ringTitle = (await ring.count()) ? await ring.getAttribute('title') : null;
+    const ringText = (await ring.count()) ? (await ring.innerText()).trim() : null;
     await page.screenshot({ path: join(evidence, `${name}.png`), animations: 'disabled' });
-    return { ringTitle };
+    await page.screenshot({ path: join(evidence, `${name}-status.png`), clip: { x: 280, y: 740, width: 1000, height: 110 }, animations: 'disabled' });
+    return { ringTitle, ringText };
   } finally {
     await browser.close();
   }
@@ -193,6 +191,13 @@ async function verify() {
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
   writeFileSync(join(evidence, 'hub-frames.json'), JSON.stringify(frames, null, 2));
   console.log(JSON.stringify(observed, null, 2));
+  assert.equal(observed.toolUseRows, 1, 'the tool call is shown');
+  assert.equal(observed.sessionMetadata?.totalTokens, 54000, 'run usage reaches the session');
+  const latest = contextUpdates.at(-1) as { totalUsed?: number; totalCapacity?: number } | undefined;
+  assert.deepEqual([latest?.totalUsed, latest?.totalCapacity], [54000, 128000], 'context usage reaches the session');
+  assert.equal(observed.afterTurnUi.ringTitle, 'Click for context details');
+  assert.equal(observed.afterTurnUi.ringText, '42');
+  console.log('Context ring shows 42% (54,000 of 128,000 tokens) after one Codex turn.');
 }
 
 try {

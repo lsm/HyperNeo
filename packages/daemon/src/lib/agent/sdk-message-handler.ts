@@ -2065,9 +2065,10 @@ export class SDKMessageHandler {
           )
         )
           return;
+        const agentReportsWindow = isOxapHarness(session.config.harness);
         const contextInfo: ContextInfo | null = await this.contextFetcher.fetch(
           queryObject,
-          modelInfo,
+          agentReportsWindow ? null : modelInfo,
           cacheKey
         );
         if (
@@ -2094,6 +2095,7 @@ export class SDKMessageHandler {
             );
           });
         if (
+          !agentReportsWindow &&
           !this.isContextRefreshStale(
             queryObject,
             fenceModel,
