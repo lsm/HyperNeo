@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { OxapHubClient } from '../../../packages/daemon/src/lib/oxap/oxap-hub-client.ts';
+import { createLocalSocket, readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import {
+  answerCodexProbeLocally,
+  OXAP_CODEX_MODEL,
+  OXAP_CODEX_THINKING,
+  oxapCodexProvider,
+  publishSyntheticCodexCatalog,
+  serveLocalRelease,
+} from './oxap-codex-provider.ts';
+
+// Usage: oxap-codex-session-info.ts <oxap> <release-name> <run>
+const [oxap, version] = process.argv.slice(2);
+const run = process.argv.at(-1)!;
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+const workspace = join(run, 'workspace');
+const evidence = join(run, 'evidence');
+const codexHome = join(run, 'codex-home');
+for (const dir of [workspace, evidence, codexHome]) mkdirSync(dir, { recursive: true });
+copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
+chmodSync(join(run, 'bin/gh'), 0o700);
+
+// A credential-free Codex app-server: one tool call, token usage with a
+// 128,000-token context window, then a reply.
+const peer = join(run, 'synthetic-codex');
+writeFileSync(peer, `#!/usr/bin/python3
+import json,sys
+if sys.argv[1:] == ['app-server', '--help']:
+ print('Usage: codex app-server [OPTIONS]'); sys.exit(0)
+def emit(v): print(json.dumps(v), flush=True)
+def usage(thread, turn, used):
+ b={'totalTokens':used,'inputTokens':used-40,'outputTokens':40,'cachedInputTokens':300,'reasoningOutputTokens':0}
+ emit({'method':'thread/tokenUsage/updated','params':{'threadId':thread,'turnId':turn,'tokenUsage':{'last':b,'total':b,'modelContextWindow':128000}}})
+for line in sys.stdin:
+ call=json.loads(line); method=call.get('method'); params=call.get('params') or {}
+ if 'id' not in call or not method: continue
+ if method=='initialize': result={'userAgent':'synthetic','codexHome':'synthetic','platformFamily':'unix','platformOs':'macos'}
+ elif method=='account/read': result={'account':{'type':'chatgpt'},'requiresOpenaiAuth':True}
+ elif method=='model/list': result={'data':[{'id':'gpt-6-luna','model':'gpt-6-luna','isDefault':True}]}
+ elif method in ('thread/start','thread/resume'):
+  result={'thread':{'id':params.get('threadId','native-thread')},'model':'gpt-6-luna','cwd':params.get('cwd','/'),'approvalPolicy':'on-request','sandbox':{'type':'workspaceWrite','writableRoots':[],'networkAccess':False}}
+ elif method=='turn/start': result={'turn':{'id':'turn-'+str(call['id']),'status':'inProgress'}}
+ else: result={}
+ emit({'id':call['id'],'result':result})
+ if method=='turn/start':
+  thread=params['threadId']; turn=result['turn']['id']
+  emit({'method':'turn/started','params':{'threadId':thread,'turn':{'id':turn,'status':'inProgress'}}})
+  item={'id':'cmd-'+turn,'type':'commandExecution','command':'ls','cwd':'/','status':'inProgress','commandActions':[]}
+  emit({'method':'item/started','params':{'threadId':thread,'turnId':turn,'item':item}})
+  emit({'method':'item/completed','params':{'threadId':thread,'turnId':turn,'item':{**item,'status':'completed','aggregatedOutput':'README.md','exitCode':0}}})
+  usage(thread, turn, 54000)
+  emit({'method':'item/agentMessage/delta','params':{'threadId':thread,'turnId':turn,'itemId':'text-'+turn,'delta':'SESSION-INFO-OK'}})
+  emit({'method':'turn/completed','params':{'threadId':thread,'turn':{'id':turn,'status':'completed'}}})
+`, { mode: 0o700 });
+
+// Record every frame the real hub sends the daemon.
+const frames: unknown[] = [];
+const proto = OxapHubClient.prototype as unknown as { dispatch(frame: unknown): void };
+const dispatch = proto.dispatch;
+proto.dispatch = function (frame: unknown) {
+  frames.push(frame);
+  return dispatch.call(this, frame);
+};
+
+answerCodexProbeLocally();
+serveLocalRelease(oxap, version, join(run, 'release'));
+const app = await createDaemonApp({
+  config: {
+    ...getConfig({ host: '127.0.0.1', port: 0, dbPath: join(run, 'data/daemon.db'), workspaceRoot: workspace }),
+    disableWorktrees: true,
+    disableGoalProcessing: true,
+  },
+  verbose: false,
+});
+const transport = new WebSocketClientTransport({
+  url: `ws://127.0.0.1:${app.server.port}/ws`,
+  autoReconnect: false,
+  createSocket: createLocalSocket,
+});
+const root = resolve('packages/web/dist');
+const web = Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  websocket: createWebSocketHandlers(app.transport, app.sessionManager),
+  async fetch(req, server) {
+    const refused = await app.guardRequest(req);
+    if (refused) return refused;
+    const path = new URL(req.url).pathname;
+    if (path === '/ws') {
+      const device = await app.authenticateUpgrade(req, server.requestIP(req)?.address ?? null);
+      if (!device) return new Response('Device pairing required', { status: 401 });
+      return server.upgrade(req, { data: { connectionSessionId: 'global', device } })
+        ? undefined
+        : new Response('Upgrade failed', { status: 500 });
+    }
+    const file = resolve(root, `.${path}`);
+    if (file.startsWith(`${root}/`) && (await Bun.file(file).exists())) return new Response(Bun.file(file));
+    return new Response(Bun.file(join(root, 'index.html')));
+  },
+});
+
+async function screenshot(sessionId: string, name: string) {
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.VERIFY_BROWSER });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 850 } });
+    const base = `http://127.0.0.1:${web.port}`;
+    await context.addCookies([{ name: 'hyperneo_device', value: readLocalCredential(), url: base }]);
+    const page = await context.newPage();
+    await page.goto(`${base}/session/${sessionId}`);
+    await page.waitForTimeout(3000);
+    const ring = page.locator('[title="Context usage unavailable"], [title="Click for context details"], [title="Context data loading..."]').first();
+    const ringTitle = (await ring.count()) ? await ring.getAttribute('title') : null;
+    await page.screenshot({ path: join(evidence, `${name}.png`), animations: 'disabled' });
+    return { ringTitle };
+  } finally {
+    await browser.close();
+  }
+}
+
+async function verify() {
+  for (const port of [app.server.port, web.port]) assert(![8399, 8499].includes(port));
+  const hub = new MessageHub({ defaultSessionId: 'global' });
+  hub.registerTransport(transport);
+  await transport.initialize();
+  await hub.request('providers.create', { params: { ...oxapCodexProvider.params, displayName: 'Codex' } });
+  assert.deepEqual(
+    await hub.request('operation.invoke', {
+      name: 'oxap.settings.save',
+      input: { providerId: 'anthropic-codex', harness: 'oxap-codex', settings: { executable: peer } },
+    }),
+    { accepted: true }
+  );
+  await publishSyntheticCodexCatalog();
+  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
+    workspacePath: workspace,
+    title: 'Codex session info',
+    harness: 'oxap-codex',
+    config: { provider: 'anthropic-codex', model: OXAP_CODEX_MODEL, thinkingLevel: OXAP_CODEX_THINKING, chatDisplayMode: 'full' },
+  });
+  const contextUpdates: unknown[] = [];
+  app.internalEventBus.subscribe('context.updated', (event: { sessionId: string; contextInfo?: unknown }) => {
+    if (event.sessionId === sessionId) contextUpdates.push(event.contextInfo);
+  }, { subscriberName: 'oxap-session-info-proof' });
+  const rows = () => app.db.getSDKMessages(sessionId, 100).messages;
+  const afterCreate = { rows: rows().length, ui: await screenshot(sessionId, 'after-create') };
+
+  assert(await hub.request('message.send', { sessionId, content: 'List files.' }));
+  const deadline = Date.now() + 60_000;
+  while (!rows().some((row) => row.type === 'result')) {
+    assert(Date.now() < deadline, 'Codex run did not settle');
+    await Bun.sleep(100);
+  }
+  await Bun.sleep(1000);
+  const init = rows().find((row) => row.type === 'system' && row.subtype === 'init') as Record<string, unknown> | undefined;
+  const result = rows().find((row) => row.type === 'result') as Record<string, unknown> | undefined;
+  const toolUses = rows().flatMap((row) =>
+    row.type === 'assistant' ? row.message.content.filter((part: { type: string }) => part.type === 'tool_use') : []
+  );
+  const envelopes = frames
+    .map((frame) => (frame as { data?: { envelope?: { type?: string; run_id?: string; payload?: unknown } } }).data?.envelope)
+    .filter(Boolean);
+  const stateUpdates = envelopes.filter((envelope) => envelope?.type === 'session.state.updated');
+  const metadata = app.db.getSession(sessionId)?.metadata;
+  const observed = {
+    oxap: version,
+    afterCreate,
+    hubEventTypes: [...new Set(envelopes.map((envelope) => envelope?.type))],
+    hubStateUpdates: stateUpdates,
+    hubRunCompletedUsage: envelopes.find((envelope) => envelope?.type === 'run.completed')?.payload,
+    initRow: init && { model: init.model, tools: init.tools, mcp_servers: init.mcp_servers, oxap: init.oxap },
+    toolUseRows: toolUses.length,
+    resultUsage: result?.usage,
+    sessionMetadata: metadata && {
+      inputTokens: metadata.inputTokens,
+      outputTokens: metadata.outputTokens,
+      totalTokens: metadata.totalTokens,
+      toolCallCount: metadata.toolCallCount,
+    },
+    contextUpdates,
+    afterTurnUi: await screenshot(sessionId, 'after-turn'),
+  };
+  writeFileSync(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
+  writeFileSync(join(evidence, 'hub-frames.json'), JSON.stringify(frames, null, 2));
+  console.log(JSON.stringify(observed, null, 2));
+}
+
+try {
+  await verify();
+} finally {
+  await web.stop(true);
+  await transport.close();
+  await app.cleanup();
+}
