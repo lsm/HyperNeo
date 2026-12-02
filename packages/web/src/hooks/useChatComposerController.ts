@@ -21,6 +21,7 @@ interface UseChatComposerControllerOptions {
   sandboxEnabled: boolean;
   setSandboxEnabled: (value: boolean) => void;
   pendingModelSwitch?: PendingModelSwitch | null;
+  liveModel?: { model?: string; provider?: string } | null;
 }
 
 export function useChatComposerController({
@@ -33,6 +34,7 @@ export function useChatComposerController({
   sandboxEnabled,
   setSandboxEnabled,
   pendingModelSwitch = null,
+  liveModel = null,
 }: UseChatComposerControllerOptions) {
   const [coordinatorSwitching, setCoordinatorSwitching] = useState(false);
   const [sandboxSwitching, setSandboxSwitching] = useState(false);
@@ -44,7 +46,7 @@ export function useChatComposerController({
     switching: modelSwitching,
     loading: modelLoading,
     switchModel,
-  } = useModelSwitcher(sessionId, pendingModelSwitch);
+  } = useModelSwitcher(sessionId, pendingModelSwitch, liveModel);
 
   const handleModelSwitchWithConfirmation = useCallback(
     async (model: ModelInfo) => {

@@ -31,7 +31,13 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
 const evidence = { start, picked, seeded: preference(), observations: [] };
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, locale: 'en-US' });
+  const base = `http://127.0.0.1:${port}`;
+  const pairing = await browser.newContext();
+  const made = rpc('device.pair.create', { kind: 'human' });
+  assert.equal((await pairing.request.post(`${base}/pair`, { headers: { origin: base }, data: { code: made.code, name: 'Model menu browser' } })).status(), 200);
+  const storageState = await pairing.storageState();
+  await pairing.close();
+  const page = await browser.newPage({ storageState, viewport: { width: 1280, height: 1000 }, locale: 'en-US' });
   await page.goto(`http://127.0.0.1:${port}/neo`);
   const trigger = page.getByRole('button', { name: 'Model and thinking', exact: true });
   const menu = page.getByRole('group', { name: 'Model and thinking settings', exact: true });
