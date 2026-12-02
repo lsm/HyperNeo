@@ -1,7 +1,3 @@
-// Read-only tally of real usage stores through the pure usage functions.
-// Usage: bun .claude/skills/verify/usage-store-tally.ts <file.jsonl>...
-// A path with `rollout-` in its name is a Codex rollout; anything else is a
-// Claude transcript. Pass a file twice to see a shared session counted once.
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import {

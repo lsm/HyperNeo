@@ -1,6 +1,5 @@
 import type { UsageCall, UsageCompaction, UsageSourceId } from './calls.ts';
 
-/** A stored call with its source and attribution (null: the human's own). */
 export type UsageRow = UsageCall & { source: UsageSourceId; attribution: string | null };
 export type UsageCompactionRow = UsageCompaction & {
   source: UsageSourceId;
@@ -11,7 +10,6 @@ export type UsageBucket = 'hour' | 'day' | 'week' | 'month';
 export type UsageGroupBy = 'source' | 'model' | 'attribution';
 
 export interface UsageSummaryRow {
-  /** ISO start of the bucket, in UTC. */
   bucket: string;
   group: string;
   calls: number;
@@ -20,20 +18,16 @@ export interface UsageSummaryRow {
   cacheRead: number | null;
   output: number;
   reasoning: number | null;
-  /** Cache read share of input, over calls that report cache; null when none do. */
   cacheHitRate: number | null;
-  /** Context size per call; null in a group that holds only compactions. */
   contextMedian: number | null;
   contextP90: number | null;
   compactions: number;
-  /** Input weighted by price: cache write ×1.25, cache read ×0.1. */
   weightedInput: number;
 }
 
 const HUMAN = 'human';
 const UNKNOWN_MODEL = 'unknown';
 
-/** UTC start of the bucket holding `at`; weeks start on Monday. */
 function bucketStart(at: string, bucket: UsageBucket): string {
   const d = new Date(at);
   if (bucket === 'month')
@@ -45,11 +39,9 @@ function bucketStart(at: string, bucket: UsageBucket): string {
   return new Date(day - sinceMonday * 86_400_000).toISOString();
 }
 
-/** Nearest-rank percentile of a sorted list; null when it is empty. */
 const percentile = (sorted: number[], p: number): number | null =>
   sorted.length ? sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)] : null;
 
-/** Sum of the reported values; null when none is reported. */
 function sumReported(values: (number | null)[]): number | null {
   const reported = values.filter((value): value is number => value !== null);
   return reported.length ? reported.reduce((sum, value) => sum + value, 0) : null;
@@ -88,12 +80,6 @@ function summarizeGroup(
   };
 }
 
-/**
- * Totals per bucket and group, sorted by bucket then group. Calls must already
- * be unique by `callKey`. A compaction has no model of its own, so under
- * `groupBy: 'model'` it counts toward the model of its session's latest call
- * at or before it.
- */
 export function summarizeUsage(
   calls: UsageRow[],
   options: { bucket: UsageBucket; groupBy: UsageGroupBy; compactions?: UsageCompactionRow[] }

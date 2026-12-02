@@ -44,8 +44,6 @@ function claudeAssistant(opts: {
   });
 }
 
-// One Claude transcript as the CLI stores it: one call written as two lines
-// (one per content block), a second call, then a compaction.
 const SHARED_CLAUDE_TRANSCRIPT = [
   line({ type: 'user', sessionId: 's-claude', timestamp: '2026-12-01T10:00:00.000Z' }),
   claudeAssistant({
@@ -100,8 +98,6 @@ const SHARED_CLAUDE_TRANSCRIPT = [
   }),
 ];
 
-// The Anthropic-to-Codex bridge: the CLI writes cache fields as 0 and no request
-// id, because the Responses API answer never carried them.
 const BRIDGED_CLAUDE_TRANSCRIPT = [
   claudeAssistant({
     session: 's-bridged',
@@ -150,7 +146,6 @@ const CODEX_ROLLOUT = [
     output_tokens: 232,
     reasoning_output_tokens: 7,
   }),
-  // Codex repeats a token_count without a new call; the total does not move.
   codexTokenCount('2026-12-01T10:00:06.000Z', 23_380, {
     input_tokens: 23_148,
     cached_input_tokens: 13_440,
@@ -160,7 +155,6 @@ const CODEX_ROLLOUT = [
   }),
   line({ type: 'compacted', timestamp: '2026-12-01T10:10:00.000Z', payload: { message: '' } }),
   line({ type: 'turn_context', payload: { model: 'gpt-6.1-sol' } }),
-  // An older rollout without cache_write_input_tokens: cache write not reported.
   codexTokenCount('2026-12-01T11:00:00.000Z', 30_000, {
     input_tokens: 6_000,
     cached_input_tokens: 1_000,
@@ -189,7 +183,6 @@ const callsOf = (events: UsageEvent[]): UsageCall[] =>
 const compactionsOf = (events: UsageEvent[]): UsageCompaction[] =>
   events.flatMap((event) => (event.kind === 'compaction' ? [event.compaction] : []));
 
-/** What the unique index keeps: the first row per dedupe key. */
 function insertOrIgnore(rows: UsageRow[]): UsageRow[] {
   const kept = new Map<string, UsageRow>();
   for (const row of rows) {
@@ -240,8 +233,7 @@ describe('parseClaudeUsage', () => {
   });
 
   it('reports cache as null, not 0, for a bridged call that never carried cache', () => {
-    const [event] = readClaude(BRIDGED_CLAUDE_TRANSCRIPT);
-    expect(event).toMatchObject({
+    expect(parseClaudeUsage(BRIDGED_CLAUDE_TRANSCRIPT[0])).toMatchObject({
       kind: 'call',
       call: {
         model: 'gpt-6.1-sol',
@@ -257,7 +249,12 @@ describe('parseClaudeUsage', () => {
 
 describe('parseCodexUsage', () => {
   it('turns each new token checkpoint into one call and a compacted line into a compaction', () => {
-    const events = readCodex(CODEX_ROLLOUT);
+    const events: UsageEvent[] = [];
+    CODEX_ROLLOUT.reduce<CodexParseState>((state, text) => {
+      const parsed = parseCodexUsage(text, state);
+      if (parsed.event) events.push(parsed.event);
+      return parsed.state;
+    }, {});
     expect(events).toEqual([
       {
         kind: 'call',
@@ -326,9 +323,6 @@ describe('callKey', () => {
 });
 
 describe('one ledger across drivers', () => {
-  // HyperNeo's Claude session and a Claude Code worker read the same transcript;
-  // a Codex Desktop worker writes its own rollout; a bridged session lives only in
-  // its Claude transcript. All active in the same hour.
   const asRows = (source: 'claude' | 'codex', events: UsageEvent[], attribution: string | null) =>
     callsOf(events).map((call): UsageRow => ({ ...call, source, attribution }));
 

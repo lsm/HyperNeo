@@ -17,14 +17,6 @@ const num = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 const str = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
 
-/**
- * One line of a Claude CLI transcript (`projects/<key>/<session>.jsonl`).
- *
- * A call written as several lines (one per content block) yields the same call
- * each time; `callKey` folds them. A call without an Anthropic request id came
- * through a bridge whose upstream never reported cache, so its cache is `null`
- * even though the transcript stores 0.
- */
 export function parseClaudeUsage(line: string): UsageEvent | null {
   const entry = parseLine(line);
   const sessionId = str(entry?.sessionId);
@@ -67,23 +59,13 @@ export function parseClaudeUsage(line: string): UsageEvent | null {
   };
 }
 
-/** What a Codex rollout reader carries from one line to the next. */
 export interface CodexParseState {
   sessionId?: string;
   model?: string;
-  /** Cumulative total_tokens at the last call emitted. */
   checkpoint?: number;
-  /** Context size of the last call, reported as a compaction's preTokens. */
   lastContextTokens?: number;
 }
 
-/**
- * One line of a Codex rollout (`$CODEX_HOME/sessions/.../rollout-*.jsonl`).
- *
- * Each `token_count` whose cumulative total moved is one call; Codex repeats
- * the event without a new call, so an unchanged total is skipped. Codex input
- * includes cached tokens. The state is never mutated; the caller threads it.
- */
 export function parseCodexUsage(
   line: string,
   state: CodexParseState
