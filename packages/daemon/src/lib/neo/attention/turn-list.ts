@@ -39,15 +39,21 @@ export function neoTurnList(
     .sort((a, b) => a.since - b.since || a.id.localeCompare(b.id));
 }
 
+export function neoTurnListDue(
+  lastShownAt: number | null,
+  now: number,
+  source: NeoTurnListSource
+): boolean {
+  return source === 'compact' || lastShownAt === null || now - lastShownAt >= SHOW_EVERY;
+}
+
 export function planNeoTurnList(
   list: readonly NeoTurnEntry[],
   lastShownAt: number | null,
   now: number,
   source: NeoTurnListSource
 ): 'show' | 'none' {
-  if (!list.length) return 'none';
-  if (source === 'compact' || lastShownAt === null) return 'show';
-  return now - lastShownAt >= SHOW_EVERY ? 'show' : 'none';
+  return list.length && neoTurnListDue(lastShownAt, now, source) ? 'show' : 'none';
 }
 
 function waited(ms: number): string {

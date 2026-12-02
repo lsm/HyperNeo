@@ -1686,7 +1686,11 @@ export class NeoService {
             }),
           },
           now
-        );
+        ).catch((error) => {
+          this.log.warn('Neo turn list pack waits failed', error);
+          return null;
+        });
+        if (!steps) return [];
         const owners = new Map(
           steps.flatMap(({ todo, facts: stepFacts }) => {
             const cards = facts.cards.filter((card) => card.todos.includes(todo.id));

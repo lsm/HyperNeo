@@ -1,5 +1,10 @@
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { planNeoTurnList, renderNeoTurnList, type NeoTurnEntry } from './attention/turn-list.ts';
+import {
+  neoTurnListDue,
+  planNeoTurnList,
+  renderNeoTurnList,
+  type NeoTurnEntry,
+} from './attention/turn-list.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   fitNeoPlanLines,
@@ -61,8 +66,9 @@ export function createNeoPlanContext(
       async (source: Parameters<typeof planNeoPlanContext>[2], context: string) => {
         if (!turns || (source !== 'compact' && source !== 'prompt')) return context;
         const now = turns.now();
+        const shown = source === 'compact' ? null : await turns.lastShownAt();
+        if (!neoTurnListDue(shown, now, source)) return context;
         const list = await turns.read(now);
-        const shown = await turns.lastShownAt();
         if (planNeoTurnList(list, shown, now, source) === 'none') return context;
         const text = renderNeoTurnList(list, now);
         await turns.markShown(now);
