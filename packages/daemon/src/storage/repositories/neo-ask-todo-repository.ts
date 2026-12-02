@@ -1,6 +1,8 @@
+import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import {
   NEO_REMOVED_PREREQUISITE,
   neoPlanStepLoss,
+  neoTodosAfterWrites,
   planNeoRemovedPrerequisiteAnswer,
 } from '../../lib/neo/todo-removal.ts';
 import { proposalQuestionId } from '../../lib/neo/proposal.ts';
@@ -68,7 +70,7 @@ import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 export type NeoTodoDraft = Pick<NeoTodo, 'title' | 'doneWhen' | 'check' | 'instruction' | 'named'> &
   Partial<Pick<NeoTodo, 'priority' | 'dependsOn' | 'approvedAt'>> & {
     producesFollowUp?: boolean;
-    plan?: true;
+    plan?: boolean;
     desktopScope?: NeoDesktopApp[];
   };
 
@@ -146,7 +148,7 @@ const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
 
 const ASK_SELECT = `SELECT id, goal_id AS goalId, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,
   origin_message_id AS originMessageId, title, topic, request, status, outcome, focused_session_json AS focusedSessionJson,
-  desktop_apps AS desktopAppsJson, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt FROM neo_asks`;
+  desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt FROM neo_asks`;
 
 const ASK_ATTENTION = `(status = 'open'
   OR EXISTS (SELECT 1 FROM neo_todos t WHERE t.ask_id = neo_asks.id
@@ -586,8 +588,8 @@ export class NeoAskTodoRepository {
   ): NeoAsk {
     this.db
       .prepare(
-        `INSERT INTO neo_asks (id, goal_id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO neo_asks (id, goal_id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         ask.id,
@@ -601,7 +603,8 @@ export class NeoAskTodoRepository {
         ask.request,
         ask.createdAt,
         ask.createdAt,
-        ask.desktopApps ? JSON.stringify(mergeAskDesktopApps([], ask.desktopApps)) : null
+        ask.desktopApps ? JSON.stringify(mergeAskDesktopApps([], ask.desktopApps)) : null,
+        ask.sourcePlan ?? null
       );
     this.changed();
     return this.getAsk(ask.id)!;
@@ -1279,6 +1282,10 @@ export class NeoAskTodoRepository {
       const effects = planNeoRemovedPrerequisiteAnswer(current, family, answer, now);
       return (
         neoPlanStepLoss(family, effects, packPlans) ??
+        neoSourcePlanRefusal(
+          this.getAsk(current.askId) ?? {},
+          neoTodosAfterWrites(family, effects).filter((todo) => todo.askId === current.askId)
+        ) ??
         this.answerQuestion(current, answer, by, now, approval, undefined, effects)
       );
     });

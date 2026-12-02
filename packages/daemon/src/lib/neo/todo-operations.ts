@@ -1,3 +1,4 @@
+import { neoSourcePlanRefusal } from './source-plan.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { hasPendingTodoDecision } from './proposal.ts';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
@@ -120,6 +121,11 @@ const TodoDraft = z.object({
     .describe(
       "True when research, inventory or other work yields follow-up todos. Once it finishes, its ask cannot settle done until a later todo exists (unstarted is fine). Add each follow-up with after: [this todo's id]."
     ),
+  plan: z
+    .boolean()
+    .describe(
+      'Required. True when this todo writes a design or a work plan; its steps list it in after, and it completes after a plan check and the human sign-off. An ask that carries out a plan written elsewhere starts with a plan todo whose evidence is that plan.'
+    ),
   after: z
     .array(z.union([Text, z.number().int().min(0)]))
     .max(20)
@@ -153,11 +159,11 @@ const Add = TodoDraft.extend({
   topic: NeoTopicPick.optional().describe(
     'The topic of a new ask, up to 12 display cells. Joining an existing ask keeps its topic.'
   ),
-  plan: z
-    .literal(true)
+  sourcePlan: Text.max(2000)
+    .nullable()
     .optional()
     .describe(
-      'True for a design or work plan whose steps the human approves. File the steps with after, run a plan check, then ask for sign-off before completing the plan.'
+      'Required when input opens a new ask: a link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. Leave it out when the ask exists.'
     ),
   desktopApps: DesktopAppsSchema.optional().describe(
     'Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card with the visibility disclosure. Only this todo gets them. For any other app, propose a new ask with desktopApps.'
@@ -209,7 +215,6 @@ export function planNeoTodoDraft<T extends Pick<NeoTodo, 'check' | 'instruction'
 }
 
 export type ResolvedNeoTodoDraft = z.infer<typeof NeoTodoDraftSchema> & {
-  plan?: true;
   workerRemotes?: readonly string[];
 };
 
@@ -319,6 +324,11 @@ export async function recordNeoTodo(
   );
   if (typeof dependsOn === 'string')
     return { ok: false, reason: neoTodoDependencyRefusal(dependsOn) };
+  const unplanned = neoSourcePlanRefusal(ask, [
+    ...todos.listTodos(ask.id),
+    { id, state: 'todo', dependsOn, plan: draft.plan },
+  ]);
+  if (unplanned) return { ok: false, reason: unplanned };
   const unfinished = neoTodoBindRefusal(draft.target, todos.listFamilyTodos(ask.id), dependsOn);
   if (unfinished) return { ok: false, reason: unfinished };
   const now = Date.now();
@@ -806,7 +816,13 @@ export function createNeoTodoOperations(
     .input(['input', 'caller'])
     .pipe(
       (input: z.infer<typeof Add>, caller: OperationCaller) =>
-        resolveNeoInputAsk(todos, inputs, caller, input, input.title),
+        resolveNeoInputAsk(
+          todos,
+          inputs,
+          caller,
+          { ...input, statesSourcePlan: true },
+          input.title
+        ),
       ['input', 'caller'],
       'binding'
     )

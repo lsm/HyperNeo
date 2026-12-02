@@ -21,6 +21,7 @@ export interface GoalStepSubmit {
   title: string;
   doneWhen: string;
   instruction: string;
+  plan: boolean;
 }
 
 export type GoalSinkReceipt = { ref: string } | { held: string } | { reason: string };
@@ -64,6 +65,7 @@ const StepSchema = z.object({
   title: z.string(),
   doneWhen: z.string(),
   instruction: z.string(),
+  plan: z.boolean(),
   sinkRef: z.string().nullable(),
   status: z.enum(['open', 'settled']),
   working: z.boolean(),

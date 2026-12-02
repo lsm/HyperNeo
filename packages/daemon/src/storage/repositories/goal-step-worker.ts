@@ -11,6 +11,7 @@ export interface GoalStep {
   title: string;
   doneWhen: string;
   instruction: string;
+  plan: boolean;
   sinkRef: string | null;
   status: 'open' | 'settled';
   working: boolean;
@@ -28,24 +29,28 @@ export type GoalStepStatus = Pick<
 >;
 
 const SELECT = `SELECT id, goal_id AS goalId, round_id AS roundId, title, done_when AS doneWhen,
-  instruction, sink_ref AS sinkRef, status, working, note, outcome, handoff,
+  instruction, plan, sink_ref AS sinkRef, status, working, note, outcome, handoff,
   report_revision AS reportRevision, created_at AS createdAt, settled_at AS settledAt FROM goal_steps`;
 
-type Row = Omit<GoalStep, 'working'> & { working: number };
+type Row = Omit<GoalStep, 'working' | 'plan'> & { working: number; plan: number };
 
-const toStep = (row: Row): GoalStep => ({ ...row, working: row.working === 1 });
+const toStep = (row: Row): GoalStep => ({
+  ...row,
+  working: row.working === 1,
+  plan: row.plan === 1,
+});
 
 export class GoalStepRows {
   constructor(private readonly db: Database) {}
 
   create(
     step: Pick<GoalStep, 'id' | 'goalId' | 'title' | 'doneWhen' | 'instruction' | 'createdAt'> &
-      Partial<Pick<GoalStep, 'roundId'>>
+      Partial<Pick<GoalStep, 'roundId' | 'plan'>>
   ): GoalStep {
     this.db
       .prepare(
-        `INSERT INTO goal_steps (id, goal_id, round_id, title, done_when, instruction, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO goal_steps (id, goal_id, round_id, title, done_when, instruction, plan, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         step.id,
@@ -54,6 +59,7 @@ export class GoalStepRows {
         step.title,
         step.doneWhen,
         step.instruction,
+        step.plan ? 1 : 0,
         step.createdAt
       );
     return this.get(step.id)!;

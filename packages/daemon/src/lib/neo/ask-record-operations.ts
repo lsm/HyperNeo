@@ -54,6 +54,11 @@ const Open = z.object({
   noLabel: Text.max(24).optional(),
   projectId: Text.nullable().optional(),
   goalId: Text.nullable().optional(),
+  sourcePlan: Text.max(2000)
+    .nullable()
+    .describe(
+      'Required. A link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. The card shows it. With a source plan, the first todo is a plan todo whose evidence is that plan, and every other todo lists it in after.'
+    ),
   todos: z.array(NeoTodoDraftSchema).max(20).default([]),
   desktopApps: DesktopAppsSchema.optional().describe(
     'Bundle ids of the apps on this Mac the work will drive. The card lists their names; after yes, each todo you add may claim some of them in its own desktopApps.'
@@ -372,9 +377,11 @@ export function createNeoAskRecordOperations(
             ok: false,
             reason: `app_not_found: no installed app has bundle id ${desktop.missing}. Use the bundleId desktop.access.request returned.`,
           };
-        const cardText = desktop
-          ? `${input.request}\n\n${desktopAppsLine(desktop.value)}`
-          : input.request;
+        const cardText = [
+          input.request,
+          input.sourcePlan ? `Source plan: ${input.sourcePlan}` : 'No source plan.',
+          ...(desktop ? [desktopAppsLine(desktop.value)] : []),
+        ].join('\n\n');
         if (!current) {
           const card = requireHumanCard({ text: cardText, kind: 'yesno' }, settlement.language?.());
           if ('reason' in card) return card.reason;
@@ -392,6 +399,7 @@ export function createNeoAskRecordOperations(
               title: input.title,
               topic: input.topic ?? null,
               request: input.request,
+              sourcePlan: input.sourcePlan,
               createdAt: now,
               ...(desktop
                 ? { desktopApps: desktop.value.map((app) => ({ ...app, seen: 'all' })) }

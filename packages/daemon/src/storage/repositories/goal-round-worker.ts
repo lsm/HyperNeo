@@ -115,7 +115,7 @@ export interface GoalRoundActWrite {
   revision: number;
   note: string;
   summary: string;
-  steps: { id: string; title: string; doneWhen: string; instruction: string }[];
+  steps: { id: string; title: string; doneWhen: string; instruction: string; plan: boolean }[];
   question: { id: string; text: string } | null;
   evidence: string | null;
   by: string;

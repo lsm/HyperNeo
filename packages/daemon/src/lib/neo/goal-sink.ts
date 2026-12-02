@@ -1,3 +1,4 @@
+import { neoSourcePlanAfter } from './source-plan.ts';
 import type {
   NeoAsk,
   NeoQuestion,
@@ -382,7 +383,7 @@ export function createNeoTodoSink(settings: Settings, reads: Reads): GoalSink {
       'result:receipt'
     )
     .pipe(
-      (step: GoalStepSubmit) =>
+      async (step: GoalStepSubmit) =>
         reads.invoke(
           'neo.todo.add',
           {
@@ -395,7 +396,8 @@ export function createNeoTodoSink(settings: Settings, reads: Reads): GoalSink {
             },
             instruction: neoGoalStepInstruction(step),
             target: startTarget(),
-            after: [],
+            plan: step.plan,
+            after: neoSourcePlanAfter(await reads.todos(settings.askId)),
           },
           caller(settings.sessionId)
         ),

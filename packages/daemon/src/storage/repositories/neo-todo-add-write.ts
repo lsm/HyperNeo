@@ -1,3 +1,4 @@
+import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoEvidencePathRefusal } from '../../lib/neo/core-todo-checks.ts';
@@ -96,6 +97,11 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       const dependsOn = planNeoTodoDependencies(family, input.todoId, plan.draft.after.map(String));
       if (typeof dependsOn === 'string')
         return { reason: { ok: false, reason: neoTodoDependencyRefusal(dependsOn) } };
+      const unplanned = neoSourcePlanRefusal(plan.ask, [
+        ...store.listTodos(plan.ask.id),
+        { id: input.todoId, state: 'todo', dependsOn, plan: plan.draft.plan },
+      ]);
+      if (unplanned) return { reason: { ok: false, reason: unplanned } };
       const unfinished = neoTodoBindRefusal(plan.draft.target, family, dependsOn);
       return unfinished
         ? { reason: { ok: false, reason: unfinished } }
