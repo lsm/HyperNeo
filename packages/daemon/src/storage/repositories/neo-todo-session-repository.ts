@@ -17,6 +17,7 @@ import {
   readTrustedWorkers,
   readSameAskWorkers,
   recordWorkRelease,
+  recordStartedWork,
   claimTodoWorker,
   unclaimTodoWorker,
 } from './work-started-sessions-worker.ts';
@@ -888,6 +889,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     this.writeCoreFact(todoId, 'released', released);
   }
 
+  recordProbe(ref: WorkRef, todoId: string): void {
+    recordStartedWork(this.db, ref, Date.now(), false, true, { todoId }, 'worker');
+  }
+
   reuseFacts(todoId: string) {
     return releaseReuseFacts(this.db, todoId);
   }
@@ -998,6 +1003,7 @@ export const neoTodoSessionWrites = defineRepositoryOp(
     'claimWorker',
     'unclaimWorker',
     'recordReleased',
+    'recordProbe',
     'recordWorkerReuse',
     'recordReleaseKept',
     'recordReleasePending',

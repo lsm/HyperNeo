@@ -6,7 +6,8 @@ import {
   WORKTREE_UNVERIFIED,
   worktreeKeptUnsaved,
 } from '../drivers/work-placement.ts';
-import type { WorkAdapter, WorkRef } from '../drivers/types.ts';
+import type { WorkAdapter, WorkRef, WorkSummary } from '../drivers/types.ts';
+import { workerWorkKey, workerWorkLocations } from '../work-locations.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import {
@@ -98,14 +99,61 @@ export function followSessionReuse(
   return keep ? { reason: { kept: 'kept_for_reuse' } } : { value: ref };
 }
 
-async function readWorkerFolder(ref: WorkRef, invoke: Invoke): Promise<{ value: Folder }> {
+export function planProbeSessions(
+  found: { places?: { work: Pick<WorkSummary, 'ref' | 'place'>[] }[] } | null,
+  worker: WorkRef,
+  roots: string[]
+): WorkRef[] {
+  return (found?.places ?? [])
+    .flatMap((group) => group.work)
+    .filter(({ ref, place }) => {
+      const inside = roots.some((root) => place.folder?.startsWith(`${root}/`));
+      return inside && !ref.daemon && (ref.adapter !== worker.adapter || ref.id !== worker.id);
+    })
+    .map(({ ref }) => ref);
+}
+
+async function archiveProbeSessions(
+  ref: WorkRef,
+  folder: Folder,
+  row: FinishedWorker,
+  invoke: Invoke,
+  sessions: NeoTodoSessionRepository
+): Promise<{ value: WorkRef } | { reason: Pending }> {
+  const directory = folder.directory ?? '';
+  const outcome = await invoke(daemon, 'work.find', {
+    text: workerWorkKey(directory),
+    localOnly: true,
+    limit: 50,
+  });
+  const { scratch, builds } = workerWorkLocations(directory);
+  const found =
+    outcome.kind === 'completed'
+      ? (outcome.value as Parameters<typeof planProbeSessions>[0])
+      : null;
+  for (const probe of planProbeSessions(found, ref, [scratch, builds])) {
+    await sessions.write('recordProbe', probe, row.todoId);
+    const archived = readProbeArchive(await invoke(daemon, 'neo.session.archive', { ref: probe }));
+    if ('reason' in archived) return archived;
+  }
+  return { value: ref };
+}
+
+function readProbeArchive(
+  outcome: OperationOutcome
+): { value: Released | 'unsupported' } | { reason: Pending } {
+  const reply = outcome.kind === 'completed' ? (outcome.value as { reason?: string }) : null;
+  return reply?.reason === 'unsupported' ? { value: 'unsupported' } : readNeoTodoArchive(outcome);
+}
+
+async function readWorkerFolder(ref: WorkRef, invoke: Invoke): Promise<Folder> {
   const outcome = await invoke(daemon, 'work.status', { ref });
   const status =
     outcome.kind === 'completed'
       ? (outcome.value as { value?: { execution?: { directory?: string } } } | null)
       : null;
   const directory = status?.value?.execution?.directory ?? null;
-  return { value: { ref, directory: directory && existsSync(directory) ? directory : null } };
+  return { ref, directory: directory && existsSync(directory) ? directory : null };
 }
 
 export function readNeoTodoArchive(
@@ -144,8 +192,8 @@ export function readNeoTodoArchive(
 const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   .input(['row', 'invoke', 'sessions', 'workerCompact', 'now', 'wake'])
   .pipe(planNeoTodoRelease, 'row', 'result:release')
-  .pipe(readWorkerFolder, ['release', 'invoke'], 'result:release')
-  .pipe(requireNeoWorkerFolder, 'release', 'result:release')
+  .pipe(readWorkerFolder, ['release', 'invoke'], 'folder')
+  .pipe(requireNeoWorkerFolder, 'folder', 'result:release')
   .pipe(
     async (
       ref: WorkRef,
@@ -186,6 +234,7 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
     ['release', 'sessions'],
     'result:release'
   )
+  .pipe(archiveProbeSessions, ['release', 'folder', 'row', 'invoke', 'sessions'], 'result:release')
   .pipe(
     async (ref: WorkRef, invoke: Invoke) =>
       readNeoTodoArchive(await invoke(daemon, 'neo.session.archive', { ref })),
