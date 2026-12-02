@@ -691,28 +691,20 @@ export class NeoService {
     if (live.isLimitRecoveryPending?.() || live.getRateLimitWatchdogState?.().lastUserMessage)
       return 'deferred';
     if (stillWanted && !stillWanted()) return;
-    const previousThinking = live.getSessionData().config.thinkingLevel;
-    if (plan.thinking)
+    if (!plan.model) {
       await this.sessions.updateSession(sessionId, {
         config: { ...live.getSessionData().config, thinkingLevel: preference.thinkingLevel },
       });
-    if (!plan.model) return;
-    let restored = false;
-    try {
-      const switched = await live.requestModelSwitch(
-        preference.model,
-        preference.provider,
-        stillWanted
-      );
-      restored = switched.success && !switched.pending;
-      if (!switched.success)
-        this.log.warn(`Neo session ${sessionId} keeps its model: ${switched.error ?? ''}`);
-    } finally {
-      if (!restored && plan.thinking)
-        await this.sessions.updateSession(sessionId, {
-          config: { ...live.getSessionData().config, thinkingLevel: previousThinking },
-        });
+      return;
     }
+    const switched = await live.requestModelSwitch(
+      preference.model,
+      preference.provider,
+      stillWanted,
+      preference.thinkingLevel
+    );
+    if (!switched.success)
+      this.log.warn(`Neo session ${sessionId} keeps its model: ${switched.error ?? ''}`);
   }
 
   async returnToPreferredModels(now = Date.now()): Promise<void> {

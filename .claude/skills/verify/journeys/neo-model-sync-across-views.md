@@ -24,4 +24,4 @@ session state channel. Evidence: `$RUN/evidence/neo-model-sync.json` and
 `<step>-{neo,legacy}.png` for `start`, `legacy-change` and `neo-change`. On a
 build without the fix the `legacy-change` step fails with `/neo` still showing
 Sonnet, Thinking: Off. A switch made while Neo is replying (the "switches next
-turn" state) is not driven here; component tests cover it.
+turn" state) is driven by `neo-model-thinking-while-busy.md`.

@@ -314,6 +314,9 @@ describe('neo.preferences.set', () => {
                 ...db.getSession(sessionId)!.config,
                 model,
                 provider: provider as Session['config']['provider'],
+                ...(thinkingLevel === undefined
+                  ? {}
+                  : { thinkingLevel: thinkingLevel as Session['config']['thinkingLevel'] }),
               },
             });
             return { success: true, model };
@@ -889,7 +892,6 @@ describe('neo.preferences.set', () => {
       });
       expect(switched).toEqual([['neo:root', 'claude-opus', 'anthropic']]);
       expect(db.getSession('neo:root')?.config).toMatchObject(fallback);
-      expect(updated).toHaveLength(2);
       expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
         model: 'claude-opus',
         thinkingLevel: 'think24k',
