@@ -294,6 +294,46 @@ describe('neo todo runner refresh releases finished workers', () => {
     }
   });
 
+  test('still archives the worker when a scratch-folder probe cannot be archived', async () => {
+    const h = setup();
+    try {
+      const probe = { adapter: 'claude-code', id: 'plain-probe' };
+      h.setFound({
+        places: [
+          {
+            place: { machine: 'laptop', folder: '/probe', name: 'probe' },
+            lastActivityAt: 1,
+            openCount: 1,
+            archivedCount: 0,
+            work: [
+              {
+                ref: probe,
+                title: 'probe',
+                place: {
+                  machine: 'laptop',
+                  folder: join(workerWorkLocations(h.folder()).scratch, 'probe'),
+                  name: 'probe',
+                },
+              },
+            ],
+          },
+        ],
+        unreachable: [],
+      });
+      h.setArchive((_caller, ref) =>
+        ref.id === probe.id
+          ? { ok: false, reason: 'unsupported', detail: 'Not a background session.' }
+          : { ok: true, value: { archived: true } }
+      );
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      expect(h.archived).toEqual([probe, worker]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('keeps a reused existing session once, even when the target requested a start', async () => {
     const h = setup();
     try {
