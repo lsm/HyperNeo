@@ -9,6 +9,7 @@ import { NeoConversationAskRepository } from '../../storage/repositories/neo-con
 import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { extractTextBlockContents } from '../../storage/repositories/sdk-message-projections.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
+import { workerStartedIn } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { ensureStartFolder } from '../drivers/start-folder.ts';
 import { reject, type WorkVerbDeps } from '../drivers/work-operations.ts';
 import { neoUserFolder } from './folder.ts';
@@ -102,6 +103,7 @@ export function neoStartPlace(deps: {
     if (
       input.place &&
       (!local || folder !== home) &&
+      !(local && folder && workerStartedIn(deps.db, deps.machine, folder)) &&
       (!caller.sessionId || !userNamedPath(deps.db, repo, caller.sessionId, folder ?? place.name))
     )
       return {

@@ -34,6 +34,12 @@ export function readStartedIdentity(
     : null;
 }
 
+export function workerStartedIn(db: BunDatabase, machine: string, folder: string): boolean {
+  return !!db
+    .prepare('SELECT 1 FROM work_started_sessions WHERE machine = ? AND folder = ? LIMIT 1')
+    .get(machine, folder);
+}
+
 export function recordStartedWork(
   db: BunDatabase,
   ref: StartedWork,
