@@ -117,7 +117,6 @@ try {
     const failed = { ...request, recordingId: crypto.randomUUID() };
     await assert.rejects(() => phone.call('voice.transcribe', failed), /synthetic ASR failure/);
     assert.equal(await count(), 2);
-    // The speech service is down (port 1 refuses), then back: Retry must send the audio again.
     const configure = (endpoint: string) => phone.call('settings.global.update', { updates: { voice: { enabled: true, endpoint, model: 'fake', allowPrivateNetwork: true } } });
     await configure('http://127.0.0.1:1/v1/audio/transcriptions');
     const refused = await phone.call('voice.transcribe', failed).then(() => 'unexpected success', (error: Error) => error.message);

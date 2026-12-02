@@ -32,10 +32,6 @@ export class VoiceRecordingTranscription {
   }
 }
 
-/**
- * What a request does with its recording's saved row. Only a transcript is final:
- * a saved failure delivered no text, so the audio is sent again.
- */
 export function decideRecording(
   saved: Saved,
   recording: Pick<Recording, 'hash'>
@@ -54,7 +50,6 @@ export function decideRecording(
   return { value: 'send' };
 }
 
-/** Whether saving this outcome releases the dispatch claim: anything but a transcript does. */
 export function settleRecording(sent: Sent): boolean {
   return sent.claimed && sent.outcome.action !== 'transcribed';
 }
@@ -70,7 +65,6 @@ async function reserveRecording(
     (await repository.reserveAsync(recording.owner, recording.id, recording.hash))
   )
     return { value: 'send' };
-  // Another request created the row first; decide again from what it saved.
   return { reason: await sendRecording(repository, recording, submit) };
 }
 
