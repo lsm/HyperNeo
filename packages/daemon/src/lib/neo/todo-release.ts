@@ -24,6 +24,7 @@ export type WorkerCompact = (
   adapter: string
 ) => Pick<WorkAdapter, 'compact' | 'cacheUntil'> | undefined;
 type ReuseDecision = ReturnType<typeof followSessionReuse>;
+type Wake = (row: FinishedWorker, reason: string) => Promise<void>;
 type KeptWorker = {
   ref: WorkRef;
   decision: ReuseDecision;
@@ -115,7 +116,8 @@ export function readNeoTodoArchive(
       ? (outcome.value as {
           ok?: boolean;
           reason?: string;
-          value?: { worktree?: { reason?: string } };
+          detail?: string;
+          value?: { worktree?: { directory?: string; reason?: string } };
         })
       : null;
   if (result?.reason === 'not_started_by_us')
@@ -131,13 +133,16 @@ export function readNeoTodoArchive(
               : kept?.startsWith(WORKTREE_UNVERIFIED)
                 ? 'worktree_unverified'
                 : 'archive_refused',
-          pending: JSON.stringify(result ?? outcome).slice(0, 300),
+          pending:
+            [result?.reason, result?.detail, kept, result?.value?.worktree?.directory]
+              .filter(Boolean)
+              .join(': ') || JSON.stringify(result ?? outcome).slice(0, 300),
         },
       };
 }
 
 const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
-  .input(['row', 'invoke', 'sessions', 'workerCompact', 'now'])
+  .input(['row', 'invoke', 'sessions', 'workerCompact', 'now', 'wake'])
   .pipe(
     async (row: FinishedWorker, sessions: NeoTodoSessionRepository) => {
       if (!row.releasedBy) return { value: row };
@@ -198,6 +203,15 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
     'result:release'
   )
   .pipe(
+    async (released: Released, row: FinishedWorker, wake: Wake | undefined) => {
+      const unsaved = unsavedWorkReport(released.released);
+      if (unsaved && wake) await wake(row, unsaved);
+      return { value: released };
+    },
+    ['release', 'row', 'wake'],
+    'result:release'
+  )
+  .pipe(
     async (released: Released, row: FinishedWorker, sessions: NeoTodoSessionRepository) => {
       await sessions.write('recordReleased', row.todoId, released.released);
       return { value: released };
@@ -210,7 +224,8 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   invoke: Invoke,
   sessions: NeoTodoSessionRepository,
   workerCompact: WorkerCompact | undefined,
-  now: number
+  now: number,
+  wake: Wake | undefined
 ) => Promise<Released | Kept | Pending>;
 
 export async function releaseNeoTodoWorkers(
@@ -218,7 +233,7 @@ export async function releaseNeoTodoWorkers(
   invoke: Invoke,
   warn: (message: string, error: unknown) => void,
   now = Date.now(),
-  wake?: (row: FinishedWorker, reason: string) => Promise<void>,
+  wake?: Wake,
   workerCompact?: WorkerCompact
 ): Promise<void> {
   const rows = await sessions.read('finishedWorkers', now - RELEASE_WINDOW_MS);
@@ -227,17 +242,12 @@ export async function releaseNeoTodoWorkers(
   );
   for (const row of rows) {
     try {
-      const outcome = await releaseWorker(row, invoke, sessions, workerCompact, now).catch(
+      const outcome = await releaseWorker(row, invoke, sessions, workerCompact, now, wake).catch(
         (error: unknown): Pending => ({
           code: 'error',
           pending: error instanceof Error ? error.message : String(error),
         })
       );
-      const unsaved = 'released' in outcome ? unsavedWorkReport(outcome.released) : null;
-      if (unsaved && wake)
-        await wake(row, unsaved).catch((error: unknown) =>
-          warn(`Finished todo ${row.todoId} unsaved work notification failed`, error)
-        );
       if ('kept' in outcome && outcome.kept === 'kept_for_reuse') {
         await sessions.write('recordReleaseKept', row.todoId, outcome);
       } else if ('kept' in outcome && outcome.kept !== 'bound_to_live_todo') {

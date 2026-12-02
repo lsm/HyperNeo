@@ -40,6 +40,8 @@ with the todo, worker and reason. It also checks that a daemon-started worker
 stays active without a release fact while a follow-up is live, and is archived
 after the follow-up finishes. Retain `todo-release-pending.json` and `proof.log`.
 The log must have one warning per todo for that pending reason across sweeps.
-It then stops the process, moves the clock past the 7-day release window and
-checks that the still-pending worker is released and its worktree removed. It also injects a synthetic database write
+It then leaves an uncommitted draft in the worktree, stops the process, moves
+the clock past the 7-day release window and checks that the still-pending worker
+is released, the draft is still there, and Neo gets exactly one message naming
+the folder and its uncommitted changes. It also injects a synthetic database write
 failure and checks that the next worker is settled in the same refresh.
