@@ -1,0 +1,107 @@
+import { expect, test } from 'bun:test';
+import type { DriverHealth } from '@hyperneo/shared/types/settings';
+import { assessLimitError } from '@hyperneo/shared/provider/limit-error';
+import {
+  createDriverLimitRecorder,
+  planDriverLimit,
+} from '../../../../src/lib/drivers/driver-limit.ts';
+import {
+  claudeCliFailure,
+  claudeTranscriptState,
+} from '../../../../src/lib/drivers/claude-desktop-adapter.ts';
+import { createDriverHealthMonitor } from '../../../../src/lib/drivers/driver-health.ts';
+
+const NOW = Date.UTC(2026, 11, 2, 18, 0); // 1pm in New York
+const RESET = Date.UTC(2026, 11, 3, 13, 0); // next 8am in New York
+const TEXT = "You've hit your weekly limit · resets 8am (America/New_York)";
+const healthy: DriverHealth = {
+  status: 'ok',
+  reason: 'Client version and read-only discovery passed.',
+  clientVersions: { cli: '2.1.0' },
+  checkedAt: 1,
+  unverifiedVersion: false,
+  since: 1,
+};
+const limit = (text: string, at = NOW) => ({ ...assessLimitError({ rawText: text }, at), text });
+
+test.each([
+  ['a weekly limit until the zoned reset', healthy, limit(TEXT), RESET],
+  ['no limit text', healthy, limit('API Error: Connection refused'), null],
+  ['a limit whose reset has passed', healthy, limit(TEXT, NOW - 86_400_000), null],
+  ['the limit already recorded', { ...healthy, limitedUntil: RESET }, limit(TEXT), null],
+] as const)('planDriverLimit: %s', (_name, health, assessment, until) => {
+  const planned = planDriverLimit(health, assessment, NOW);
+  if (until === null) return expect(planned).toBeNull();
+  expect(planned).toMatchObject({
+    status: 'unavailable',
+    reason: TEXT,
+    limitedUntil: until,
+    clientVersions: { cli: '2.1.0' },
+    since: NOW,
+  });
+});
+
+test('a claude CLI refusal on the weekly limit is usage_limited with the reset as retryAt', () => {
+  expect(claudeCliFailure({ stdout: TEXT }, 'claude -p exited with 1.', NOW)).toEqual({
+    ok: false,
+    reason: 'usage_limited',
+    detail: TEXT,
+    retryAt: RESET,
+  });
+  expect(claudeCliFailure({ stderr: 'boom' }, 'fallback', NOW)).toMatchObject({
+    reason: 'not_delivered',
+  });
+});
+
+test('a transcript whose last turn ended on a limit error reports that limit', () => {
+  const line = (text: string, extra: object) =>
+    JSON.stringify({
+      type: 'assistant',
+      uuid: text,
+      timestamp: new Date(NOW).toISOString(),
+      message: { stop_reason: 'stop_sequence', content: [{ type: 'text', text }] },
+      ...extra,
+    });
+  const limited = line(TEXT, { isApiErrorMessage: true, error: 'rate_limit' });
+  expect(claudeTranscriptState([limited]).limit).toEqual({ text: TEXT, at: NOW });
+  expect(claudeTranscriptState([limited, line('Done.', {})]).limit).toBeUndefined();
+  expect(claudeTranscriptState([line(TEXT, {})]).limit).toBeUndefined();
+});
+
+test('recording a limit marks every driver that shares the Claude login', async () => {
+  const stored: Record<string, DriverHealth> = { 'claude-code': healthy };
+  const record = createDriverLimitRecorder({
+    ids: ['claude-desktop', 'claude-code'],
+    now: () => NOW,
+    read: async () => structuredClone(stored),
+    save: async (id, health) => {
+      stored[id] = health;
+    },
+  });
+  await record({ text: TEXT, at: NOW });
+  for (const id of ['claude-desktop', 'claude-code'])
+    expect(stored[id]).toMatchObject({ status: 'unavailable', reason: TEXT, limitedUntil: RESET });
+});
+
+test('a health check keeps a driver unavailable until its limit resets, then clears it', async () => {
+  let now = NOW;
+  const stored: Record<string, DriverHealth> = {
+    'claude-code': { ...healthy, status: 'unavailable', reason: TEXT, limitedUntil: RESET },
+  };
+  const monitor = createDriverHealthMonitor({
+    ids: ['claude-code'],
+    now: () => now,
+    read: async () => structuredClone(stored),
+    save: async (id, health) => {
+      stored[id] = health;
+    },
+    probe: async () => ({ status: 'ok', reason: 'Readable.', clientVersions: { cli: '2.1.0' } }),
+  });
+  expect(await monitor.nextCheckAt()).toBe(RESET);
+  await monitor.check(true);
+  expect(stored['claude-code']).toMatchObject({ status: 'unavailable', reason: TEXT });
+  now = RESET;
+  await monitor.check();
+  expect(stored['claude-code']).toMatchObject({ status: 'ok', reason: 'Readable.' });
+  expect(stored['claude-code'].limitedUntil).toBeUndefined();
+});
