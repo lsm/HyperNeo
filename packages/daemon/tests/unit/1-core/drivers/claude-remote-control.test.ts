@@ -570,7 +570,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
   });
 
   test.each(['desktop-wake', 'neo-helper'])(
-    'a live %s prepared with an outdated brief is replaced by one with the current brief',
+    'a live %s prepared with an older brief is reused, and no new helper is opened',
     async (title) => {
       const old = record('old', { title, cwd: '/Users/test', lastActivityAt: 9 });
       write(old);
@@ -582,10 +582,8 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       );
       live = [{ sessionId: 'cli-old', status: 'idle', name: title, pid: 1, owner: 'desktop' }];
       const result = await openRcToggle([old], live, deps(), title);
-      expect(result).toMatchObject({ value: { record: { sessionId: 'local_new-rc' } } });
-      const prepare = spawned.find((call) => call.args.includes('--session-id'))!.args;
-      expect(prepare[prepare.indexOf('-n') + 1]).toBe(title);
-      expect(prepare.at(-1)).toContain(`You are ${title}`);
+      expect(result).toMatchObject({ value: { record: { sessionId: 'local_old' } } });
+      expect(spawned).toEqual([]);
     }
   );
 
