@@ -270,6 +270,22 @@ describe('shared non-coding work.start home', () => {
     expect(await start()).toMatchObject({ ok: false, reason: 'invalid_place' });
     expect(existsSync(join(root, 'home/HyperNeo'))).toBe(false);
   });
+  test('a coding todo whose check names a pull request starts in its repository folder', async () => {
+    const folder = join(root, 'repo');
+    mkdirSync(folder);
+    db.prepare('UPDATE neo_todos SET check_json = ? WHERE id = ?').run(
+      JSON.stringify({
+        pack: 'coding',
+        kind: 'pr_merged',
+        params: { urls: ['https://github.com/synthetic/repo/pull/1'] },
+      }),
+      'todo'
+    );
+    expect(await start(folder, { createFolder: false })).toMatchObject({
+      ok: true,
+      value: { place: { folder } },
+    });
+  });
   test('an existing non-coding place also requires a human-named path', async () => {
     const folder = join(root, 'existing');
     mkdirSync(folder);
