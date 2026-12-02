@@ -95,7 +95,13 @@ try {
   git('add', 'second');
   git('commit', '-q', '--no-gpg-sign', '-m', 'second');
   await service.refreshDriverWork();
-  console.log('PASS: a dirty worker stayed active and woke Neo once after 24 hours');
+  assert.equal((await app.db.getSession(worker))?.status, 'active');
+  git('tag', 'saved');
+  clock += 8 * 24 * 60 * 60 * 1000;
+  await service.refreshDriverWork();
+  evidence.workerAfterAWeek = (await app.db.getSession(worker))?.status;
+  assert.equal(evidence.workerAfterAWeek, 'archived', 'a pending worker must still be retried after the 7-day window');
+  console.log('PASS: a dirty worker stayed active, woke Neo once after 24 hours and was archived once saved a week later');
 } finally {
   writeFileSync(join(run, 'evidence/todo-release-pending.json'), JSON.stringify(evidence, null, 2));
   await service.dispose();

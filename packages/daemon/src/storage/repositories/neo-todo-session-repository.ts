@@ -812,7 +812,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
             WHERE t.state IN ('done', 'removed')
               AND (CASE t.state WHEN 'removed' THEN t.updated_at ELSE t.finished_at END > ?
                 OR EXISTS (SELECT 1 FROM pack_facts f
-                  WHERE f.todo_id = s.todo_id AND f.pack = 'core' AND f.key = 'release_kept'))
+                  WHERE f.todo_id = s.todo_id AND f.pack = 'core' AND f.key IN ('release_kept', 'release_pending')))
               AND s.ref IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM pack_facts f
                 WHERE f.todo_id = s.todo_id AND f.pack = 'core' AND f.key = 'released')`
