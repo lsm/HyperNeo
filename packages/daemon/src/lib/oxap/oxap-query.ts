@@ -289,9 +289,7 @@ export class OxapQuery implements QueryLike {
   }
 
   async getContextUsage(): Promise<SDKControlGetContextUsageResponse> {
-    const usage = oxapContextUsage(await this.hub.state?.(this.sessionId));
-    if (!usage) throw new Error('OAP session state has no context usage');
-    return usage;
+    return oxapContextUsage(await this.hub.state?.(this.sessionId));
   }
 
   rewindFiles(): Promise<RewindFilesResult> {

@@ -136,7 +136,7 @@ export default function SessionStatusBar({
         <ContextUsageBar
           contextUsage={contextUsage}
           maxContextTokens={maxContextTokens}
-          unavailable={isOxapHarness(harness) && !contextUsage}
+          unavailable={isOxapHarness(harness) && !contextUsage?.totalCapacity}
         />
       </div>
     </ContentContainer>

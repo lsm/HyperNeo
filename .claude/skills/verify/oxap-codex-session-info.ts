@@ -52,10 +52,15 @@ for line in sys.stdin:
  if method=='turn/start':
   thread=params['threadId']; turn=result['turn']['id']
   emit({'method':'turn/started','params':{'threadId':thread,'turn':{'id':turn,'status':'inProgress'}}})
-  item={'id':'cmd-'+turn,'type':'commandExecution','command':'ls','cwd':'/','status':'inProgress','commandActions':[]}
-  emit({'method':'item/started','params':{'threadId':thread,'turnId':turn,'item':item}})
-  emit({'method':'item/completed','params':{'threadId':thread,'turnId':turn,'item':{**item,'status':'completed','aggregatedOutput':'README.md','exitCode':0}}})
-  usage(thread, turn, 54000)
+  if 'Compact now' in json.dumps(params):
+   item={'id':'compact-'+turn,'type':'contextCompaction'}
+   emit({'method':'item/started','params':{'threadId':thread,'turnId':turn,'item':item}})
+   emit({'method':'item/completed','params':{'threadId':thread,'turnId':turn,'item':item}})
+  else:
+   item={'id':'cmd-'+turn,'type':'commandExecution','command':'ls','cwd':'/','status':'inProgress','commandActions':[]}
+   emit({'method':'item/started','params':{'threadId':thread,'turnId':turn,'item':item}})
+   emit({'method':'item/completed','params':{'threadId':thread,'turnId':turn,'item':{**item,'status':'completed','aggregatedOutput':'README.md','exitCode':0}}})
+   usage(thread, turn, 54000)
   emit({'method':'item/agentMessage/delta','params':{'threadId':thread,'turnId':turn,'itemId':'text-'+turn,'delta':'SESSION-INFO-OK'}})
   emit({'method':'turn/completed','params':{'threadId':thread,'turn':{'id':turn,'status':'completed'}}})
 `, { mode: 0o700 });
@@ -198,6 +203,19 @@ async function verify() {
   assert.equal(observed.afterTurnUi.ringTitle, 'Click for context details');
   assert.equal(observed.afterTurnUi.ringText, '42');
   console.log('Context ring shows 42% (54,000 of 128,000 tokens) after one Codex turn.');
+  assert(await hub.request('message.send', { sessionId, content: 'Compact now.' }));
+  const compacted = Date.now() + 60_000;
+  while (rows().filter((row) => row.type === 'result').length < 2) {
+    assert(Date.now() < compacted, 'Codex compaction turn did not settle');
+    await Bun.sleep(100);
+  }
+  await Bun.sleep(1000);
+  const cleared = contextUpdates.at(-1) as { totalCapacity?: number } | undefined;
+  assert.equal(cleared?.totalCapacity, 0, 'a compaction without a new sample clears the context reading');
+  const afterCompaction = await screenshot(sessionId, 'after-compaction');
+  writeFileSync(join(evidence, 'after-compaction.json'), JSON.stringify({ contextUpdates: contextUpdates.length, afterCompaction }, null, 2));
+  assert.equal(afterCompaction.ringTitle, 'Context usage unavailable');
+  console.log('After a compaction without a new sample the ring shows unavailable, not the old 42%.');
 }
 
 try {

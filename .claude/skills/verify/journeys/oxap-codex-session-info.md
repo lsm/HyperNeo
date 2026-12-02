@@ -13,6 +13,8 @@ A synthetic Codex app-server runs one tool call, reports 54,000 of 128,000
 context tokens and replies. The real hub carries the run to an isolated
 daemon. The proof checks the tool row, the run's token totals and the context
 ring at 42%. The ring uses the window Codex reports, not the catalog's.
+A second turn compacts without a new sample; the ring must then read
+"Context usage unavailable" instead of keeping 42%.
 `observed.json` lists what the hub emitted and what reached the session.
 `hub-frames.json` keeps every hub frame. Screenshots show the chat after
 creation and after the turn.
