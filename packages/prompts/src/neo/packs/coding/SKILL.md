@@ -16,6 +16,8 @@ Keep one sub-issue per todo and have its PR close that issue. Track deployment o
 smoke separately. Keep the repository's review and merge rules. For a separate
 issue outcome, use {pack:"coding",kind:"issue_closed",params:{issue:"owner/repo#N"}}:
 CLOSED/COMPLETED passes, NOT_PLANNED fails, and open or unreadable stays unmet.
+In a plan, a step that spans several PRs uses issue_closed on its issue; its PRs
+reference the issue and only the last one closes it.
 For release-branch PRs, explicitly link the sub-issue and close it as COMPLETED
 only after the permitted merge.
 
