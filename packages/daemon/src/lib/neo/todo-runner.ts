@@ -14,6 +14,7 @@ import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import { neoTodoMutations } from '../../storage/repositories/neo-todo-mutation-commit.ts';
 import { neoPackPlan } from './todo-follow-up.ts';
 import { neoTodoRunnerWrites } from '../../storage/repositories/neo-todo-runner-state.ts';
+import { neoPlanCheckWrites } from '../../storage/repositories/neo-plan-check-worker.ts';
 import { neoSyncedWorkers, neoWorkerStatusDue } from './worker-status-gate.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoWork } from '@hyperneo/shared/types/neo-context';
@@ -444,6 +445,40 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         return receipt.todo ?? todo;
       },
       ['receipt', 'todo'],
+      'todo'
+    )
+    .pipe(
+      async (
+        receipt: ReturnType<InstanceType<typeof neoTodoRunnerWrites.Repository>['recompute']>,
+        todo: NeoTodo,
+        now = Date.now()
+      ) => {
+        const { remaining } = receipt;
+        if (!remaining) return todo;
+        const result = await proceed(todo.id, remaining.message);
+        const sent = result.ok && 'sent' in result ? result.sent : undefined;
+        if (sent) {
+          const input = 'input' in sent ? sent.input : null;
+          const asked = { ...remaining.asked, at: Date.now(), input };
+          await deps.write(neoPlanCheckWrites, { method: 'recordAsked', args: [todo.id, asked] });
+          return todo;
+        }
+        const reason = `remaining_unsent: the question to its doer was not sent (${result.ok ? (result.records?.join(' ') ?? 'no delivery') : result.reason}).`;
+        const blocked = { state: 'blocked', blockedBy: 'check', blockedReason: reason } as const;
+        await deps.write(neoTodoRunnerWrites, {
+          method: 'recompute',
+          args: [
+            todo.id,
+            todo.check,
+            { ...blocked, nextAction: reason },
+            now,
+            { state: 'no_opinion' },
+          ],
+        });
+        deps.changed();
+        return store.getTodo(todo.id) ?? todo;
+      },
+      ['receipt', 'todo', 'now'],
       'todo'
     )
     .endAsync('todo') as (
@@ -1802,6 +1837,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         ok: true as const,
         todo: pending.todo,
         records: [`queued: follow-up ${inputId} waits for the worker to start.`],
+        sent: { input: inputId },
       };
     }
     const gate = requireNeoTodoContinuable(pending);
@@ -1816,7 +1852,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ).reason;
     if (deps.queueFollowUp && !ref.daemon && ref.adapter !== 'space') {
       const inputId = await deps.queueFollowUp(todoId, text, ask.sessionId, ref);
-      return { ok: true as const, todo, records: [`queued: follow-up ${inputId} is saved.`] };
+      return {
+        ok: true as const,
+        todo,
+        records: [`queued: follow-up ${inputId} is saved.`],
+        sent: { input: inputId },
+      };
     }
     const baseline = readDriverSendBaseline(status, Date.now(), !!ref.daemon);
     const sent = readDriverSent(status, text, todo.createdAt);
@@ -1831,7 +1872,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       sent && { ...sent, receipt: delivered.receipt, delivery: delivered.delivery },
       Date.now()
     );
-    return { ok: true as const, todo: store.getTodo(todo.id)! };
+    return { ok: true as const, todo: store.getTodo(todo.id)!, sent: { delivered: true } };
   };
 
   const retry = async (todoId: string, automatic = false, message?: string) => {

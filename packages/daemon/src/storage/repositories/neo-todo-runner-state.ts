@@ -9,13 +9,21 @@ import { requireNeoTodoStartable } from '../../lib/neo/todo-runner.ts';
 import { neoTodoStartRefusal } from '../../lib/neo/todo-start-gate.ts';
 import { neoPlanRefusal, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
 import { sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
+import { neoDoneByDoer, type NeoDoerDecision } from '../../lib/neo/todo-remaining.ts';
+import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import { NeoAskTodoRepository, type NeoTodoPatch } from './neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 
-type State = { todo: NeoTodo | null; startNext: string | null; records?: string[] };
+type Doers = InstanceType<typeof neoPlanCheckReads.Repository>;
+type State = {
+  todo: NeoTodo | null;
+  startNext: string | null;
+  records?: string[];
+  remaining?: Extract<NeoDoerDecision, { asked: unknown }>;
+};
 type Start = {
   todo: NeoTodo;
   ask: NeoAsk;
@@ -26,7 +34,7 @@ type Claim =
   | ({ ok: true; todo: NeoTodo; records?: string[] } & Partial<Start>);
 
 const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
-  .input(['store', 'id', 'check', 'change', 'now', 'judgement', 'packPlan'])
+  .input(['store', 'doers', 'id', 'check', 'change', 'now', 'judgement', 'packPlan'])
   .pipe((store: NeoAskTodoRepository, id: string) => store.getTodo(id), ['store', 'id'], 'current')
   .pipe(
     (todo: NeoTodo | null, check: NeoTodo['check'], judgement: NeoTodoJudgement) =>
@@ -40,6 +48,47 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
           }
         : { value: todo },
     ['current', 'check', 'judgement'],
+    'result:outcome'
+  )
+  .pipe(
+    (doers: Doers, todo: NeoTodo | null, change: NeoTodoPatch, judgement: NeoTodoJudgement) => {
+      const facts =
+        todo && (change.state === 'done' || judgement.state === 'done')
+          ? doers.remaining(todo.id)
+          : null;
+      return todo && facts ? neoDoneByDoer({ todo, ...facts }) : { kind: 'done' as const };
+    },
+    ['doers', 'outcome', 'change', 'judgement'],
+    'byDoer'
+  )
+  .pipe(
+    (
+      store: NeoAskTodoRepository,
+      doers: Doers,
+      todo: NeoTodo,
+      byDoer: NeoDoerDecision,
+      now: number
+    ) => {
+      if (byDoer.kind === 'done') return { value: todo };
+      if (byDoer.kind === 'unsent') {
+        doers.recordAsked(todo.id, undefined);
+        const { reason } = byDoer;
+        const patch = { state: 'blocked', blockedBy: 'check', blockedReason: reason } as const;
+        return {
+          reason: store.commitState(todo.id, { ...patch, nextAction: reason }, now, {
+            state: 'no_opinion',
+          }),
+        };
+      }
+      const records = [
+        byDoer.kind === 'wait'
+          ? 'remaining_unreported: its doer has not said what remains of its instruction.'
+          : `remaining_${byDoer.kind}: its doer is asked what remains of its instruction.`,
+      ];
+      const remaining = byDoer.kind === 'wait' ? {} : { remaining: byDoer };
+      return { reason: { todo, startNext: null, records, ...remaining } };
+    },
+    ['store', 'doers', 'outcome', 'byDoer', 'now'],
     'result:outcome'
   )
   .pipe(
@@ -77,6 +126,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
   )
   .end('outcome') as (
   store: NeoAskTodoRepository,
+  doers: Doers,
   id: string,
   check: NeoTodo['check'],
   change: NeoTodoPatch,
@@ -131,6 +181,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
 class NeoTodoRunnerState {
   private readonly store: NeoAskTodoRepository;
   private readonly sessions: NeoTodoSessionRepository;
+  private readonly doers: Doers;
   private changed = false;
   constructor(
     db: Database,
@@ -151,6 +202,7 @@ class NeoTodoRunnerState {
       changes
     );
     this.sessions = new NeoTodoSessionRepository(db, changes);
+    this.doers = new neoPlanCheckReads.Repository(db);
   }
   recompute(
     id: string,
@@ -161,7 +213,7 @@ class NeoTodoRunnerState {
     packPlan = false
   ) {
     return {
-      ...recompute(this.store, id, check, change, now, judgement, packPlan),
+      ...recompute(this.store, this.doers, id, check, change, now, judgement, packPlan),
       changed: this.changed,
     };
   }

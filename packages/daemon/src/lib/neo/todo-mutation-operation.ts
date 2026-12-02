@@ -44,6 +44,7 @@ interface Dependencies {
   resolveTarget: NeoTodoControls['resolveTarget'];
   identity?(adapter: string, daemon?: string): Promise<AdapterIdentity | undefined>;
   advance(): Promise<unknown>;
+  askDoer?(todoId: string): Promise<void>;
   changed(): void;
   project<T extends NeoTodo>(todos: readonly T[]): Promise<T[]>;
 }
@@ -176,6 +177,15 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
           registered,
         }),
       ['input', 'outcome', 'completion', 'registered'],
+      'outcome'
+    )
+    .pipe(
+      async (result: Result, input: Input) => {
+        if (!result.ok && result.reason.startsWith('remaining_unreported:'))
+          await deps.askDoer?.(input.todoId);
+        return result;
+      },
+      ['outcome', 'input'],
       'outcome'
     )
     .pipe(
