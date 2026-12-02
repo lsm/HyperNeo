@@ -728,7 +728,8 @@ export function setupSessionHandlers(
       throw new Error('Session not found');
     }
 
-    const result = await agentSession.requestModelSwitch(model, provider);
+    const queued = agentSession.getSessionData().metadata?.pendingModelSwitch?.thinkingLevel;
+    const result = await agentSession.requestModelSwitch(model, provider, undefined, queued);
     if (result.success) await deps?.adoptNeoPick?.(targetSessionId, { model, provider });
     return result;
   });
