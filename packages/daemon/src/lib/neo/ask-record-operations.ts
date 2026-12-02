@@ -377,15 +377,21 @@ export function createNeoAskRecordOperations(
             ok: false,
             reason: `app_not_found: no installed app has bundle id ${desktop.missing}. Use the bundleId desktop.access.request returned.`,
           };
+        const requested = desktop
+          ? `${input.request}\n\n${desktopAppsLine(desktop.value)}`
+          : input.request;
+        if (!current) {
+          const card = requireHumanCard(
+            { text: requested, kind: 'yesno' },
+            settlement.language?.()
+          );
+          if ('reason' in card) return card.reason;
+        }
         const cardText = [
           input.request,
           input.sourcePlan ? `Source plan: ${input.sourcePlan}` : 'No source plan.',
           ...(desktop ? [desktopAppsLine(desktop.value)] : []),
         ].join('\n\n');
-        if (!current) {
-          const card = requireHumanCard({ text: cardText, kind: 'yesno' }, settlement.language?.());
-          if ('reason' in card) return card.reason;
-        }
         const ask =
           current ??
           store.inTransaction(() => {

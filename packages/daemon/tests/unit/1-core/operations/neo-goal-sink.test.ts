@@ -6,6 +6,7 @@ import {
   NEO_GOAL_STEP_REPORT,
   neoAskStartPlace,
   neoGoalSinks,
+  queueHeldGoalStepSubmits,
   runNeoGoalStepReport,
 } from '../../../../src/lib/neo/goal-sink.ts';
 import { proposalQuestionId } from '../../../../src/lib/neo/proposal.ts';
@@ -236,6 +237,29 @@ describe('Neo todo sink', () => {
       } finally {
         db.close();
       }
+    }
+  });
+
+  test('held steps re-run in the order they were filed, ahead of older submits', async () => {
+    const { db, step, jobs } = setup();
+    try {
+      const { goalId } = await step('z-plan', true);
+      await step('a-lane');
+      jobs.enqueue({ queue: GOAL_STEP_SUBMIT, payload: { stepId: 'a-lane', goalId } });
+      db.prepare("UPDATE goal_steps SET note = 'ask_not_accepted: waiting.'").run();
+      queueHeldGoalStepSubmits(jobs, db, { goalId });
+      const order: unknown[] = [];
+      for (
+        let next = jobs.dequeueSessionFifo(GOAL_STEP_SUBMIT, 5, { sessionIdPath: '$.goalId' });
+        next.length;
+        next = jobs.dequeueSessionFifo(GOAL_STEP_SUBMIT, 5, { sessionIdPath: '$.goalId' })
+      ) {
+        order.push(...next.map((job) => job.payload.stepId));
+        for (const job of next) jobs.complete(job.id, {});
+      }
+      expect(order).toEqual(['z-plan', 'a-lane', 'a-lane']);
+    } finally {
+      db.close();
     }
   });
 

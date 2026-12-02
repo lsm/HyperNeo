@@ -126,6 +126,7 @@ export function queueHeldGoalStepSubmits(
     jobs.enqueue({
       queue: GOAL_STEP_SUBMIT,
       payload: { stepId: step.id, goalId: ask.goalId },
+      priority: 1,
       maxRetries: 5,
     });
 }

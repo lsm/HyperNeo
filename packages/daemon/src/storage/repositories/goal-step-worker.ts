@@ -72,7 +72,7 @@ export class GoalStepRows {
 
   listForGoal(goalId: string): GoalStep[] {
     return (
-      this.db.prepare(`${SELECT} WHERE goal_id = ? ORDER BY created_at, id`).all(goalId) as Row[]
+      this.db.prepare(`${SELECT} WHERE goal_id = ? ORDER BY created_at, rowid`).all(goalId) as Row[]
     ).map(toStep);
   }
 

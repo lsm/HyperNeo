@@ -292,6 +292,15 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     await expect(
       call('neo.ask.propose', { title: 'Unstated', request: 'No source stated' }, turn('unstated'))
     ).rejects.toThrow();
+    const full = await call(
+      'neo.ask.propose',
+      { title: 'Full card', request: 'x'.repeat(400), sourcePlan: 'https://example.test/plan' },
+      turn('full')
+    );
+    if (!full.ok) throw new Error(full.reason);
+    expect(store.listQuestions(full.ask.id)[0]?.text).toBe(
+      `${'x'.repeat(400)}\n\nSource plan: https://example.test/plan`
+    );
   });
 
   test('a proposal card shows the button labels Neo wrote', async () => {
