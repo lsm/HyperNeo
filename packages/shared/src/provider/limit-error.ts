@@ -58,7 +58,6 @@ function zoneOffsetMs(ms: number, timeZone: string): number {
   return wall - Math.floor(ms / 60_000) * 60_000;
 }
 
-// Next instant after `now` when the clock in `timeZone` reads hour:minute.
 function nextClockInZone(hour: number, minute: number, timeZone: string, now: number): number {
   const local = new Date(now + zoneOffsetMs(now, timeZone));
   for (const day of [0, 1]) {
@@ -81,7 +80,7 @@ function parseClockZoneGroups(groups: RegExpMatchArray, now: number): number {
   try {
     return nextClockInZone(hour, Number(mi ?? 0), zone, now);
   } catch {
-    return Number.NaN; // unknown time zone
+    return Number.NaN;
   }
 }
 

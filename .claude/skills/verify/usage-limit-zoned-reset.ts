@@ -20,7 +20,6 @@ copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
 process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
 
 const MARKER = 'ZONED_LIMIT_PROOF';
-// Asia/Kolkata has no DST (UTC+5:30), so the expected instant is plain arithmetic.
 const OFFSET_MS = 330 * 60_000;
 const kolkataNow = new Date(Date.now() + OFFSET_MS);
 const resetHour = (kolkataNow.getUTCHours() + 3) % 24;
