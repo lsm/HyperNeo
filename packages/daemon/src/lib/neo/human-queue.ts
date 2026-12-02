@@ -87,7 +87,6 @@ function queueStep(
   }
 }
 
-/** A step is parked when it has open cards and the human set every one of them aside. */
 export const neoStepParked = (
   todoId: string,
   cards: readonly Pick<NeoQuestion, 'state' | 'todos' | 'heldAt'>[]
