@@ -222,18 +222,22 @@ describe('neoPackPlanFacts', () => {
       2
     );
     const seen: string[] = [];
-    const facts = await neoPackPlanFacts(h.plan, [step], [
-      {
-        todos: {
-          planFacts: async (todo, steps) => {
-            seen.push(`${todo.id}:${steps.map((s) => s.id).join(',')}`);
-            return 'coding facts';
+    const facts = await neoPackPlanFacts(
+      h.plan,
+      [step],
+      [
+        {
+          todos: {
+            planFacts: async (todo, steps) => {
+              seen.push(`${todo.id}:${steps.map((s) => s.id).join(',')}`);
+              return 'coding facts';
+            },
           },
         },
-      },
-      { todos: { planFacts: async () => null } },
-      {},
-    ]);
+        { todos: { planFacts: async () => null } },
+        {},
+      ]
+    );
     expect(seen).toEqual(['todo-plan:todo-build']);
     expect(facts).toEqual(['coding facts']);
   });

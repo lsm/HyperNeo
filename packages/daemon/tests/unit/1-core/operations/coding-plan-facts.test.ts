@@ -72,7 +72,9 @@ describe('coding planFacts', () => {
     expect(text).toContain('example/project#40');
     expect(text).toContain('example/project#41 (closed) Build the cache');
     expect(text).toContain('example/project#42 (open) Wire the cache');
-    expect(text).toContain('Build the cache (step-a): coding.pr_merged; done when its first PR merged');
+    expect(text).toContain(
+      'Build the cache (step-a): coding.pr_merged; done when its first PR merged'
+    );
     expect(text).toContain(
       'Wire the cache (step-b): coding.issue_closed {"issue":"example/project#42"}'
     );

@@ -51,6 +51,7 @@ import { decideCodingSessionTarget } from './session-target.ts';
 import { CODING_WORK_KINDS, type CodingLines } from './stage-lines.ts';
 import { createCodingReviewThreadReader } from './connector-review-thread-reader.ts';
 import { createCodingQuotaReader, runCodingGh } from './ledger-quota.ts';
+import { createCodingPlanFacts } from './plan-facts.ts';
 
 export const CODING_PACK_BRIEF: NeoPackBrief = {
   id: 'coding',
@@ -348,6 +349,7 @@ export function createCodingPack(deps: {
     review: runCodingReview,
     todos: {
       ...todos,
+      planFacts: createCodingPlanFacts(),
       schema(db) {
         todos.schema(db);
         initializeCodingWatches(db, []);

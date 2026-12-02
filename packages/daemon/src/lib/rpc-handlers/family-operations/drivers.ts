@@ -1,5 +1,5 @@
 import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
-import { neoPlanCheckBrief, neoPlanFacts } from '../../neo/todo-follow-up.ts';
+import { neoPackPlanFacts, neoPlanCheckBrief, neoPlanFacts } from '../../neo/todo-follow-up.ts';
 import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
 import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
@@ -940,10 +940,11 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         return {
           reason: reject('todo_required', 'Add dependent steps before checking the plan.', true),
         };
+      const packFacts = await neoPackPlanFacts(todo, facts.steps, context.neoPacks());
       return {
         value: {
           ...input,
-          message: neoPlanCheckBrief(todo, facts.steps, input.message),
+          message: neoPlanCheckBrief(todo, facts.steps, input.message, packFacts),
           planStepIds: facts.steps.map((step) => step.id),
         },
       };
