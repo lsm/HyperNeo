@@ -82,9 +82,21 @@ human to answer.'`, `nextAction: 'Answer the card.'`.
    the reasons (`writeTodo`, `neo-ask-todo-repository.ts:1033-1041`).
 3. Otherwise the patch is unchanged. A step blocked by `failure`, `check`,
    `environment`, `stalled` or `worker` keeps that blocker while a card is
-   open: nothing runs it, the card shows first (four-states tier 1), and
-   when Neo or the human clears the blocker while the card is still open,
-   part 1 turns the step into a card wait.
+   open: the card shows first (four-states tier 1), and when Neo or the
+   human clears the blocker while the card is still open, part 1 turns the
+   step into a card wait.
+
+Part 3 means a card can name a step whose stored blocker is not
+`waiting`. Two gates therefore keep reading open cards directly, as they
+do today, so such a step is never nudged or started while its card is
+open. They are the **effective card wait**:
+
+- `claimNudge` (`storage/repositories/neo-todo-session-repository.ts:475`)
+  keeps refusing any step an open card names, whatever its blocker.
+- The start gate `neoTodoWaitReason` (`todo-start-gate.ts:39-41`) keeps
+  refusing such a step with `question_open`, whatever its blocker. It stays
+  the one start refusal for a card, so `claimStart` and the launcher need
+  no card check of their own.
 
 A card wait that ends returns a started step to `doing`, not to
 `blocked: worker` as a released hold does. If the card's answer was
@@ -109,7 +121,26 @@ the card names, inside the same SQLite transaction as the card write:
   goes, since `retireQuestion` now does it.
 - **Narrow:** `rewriteCard` (`:1483-1495`), the daemon-card prune, recomputes
   the steps it drops from `todos` instead of writing `state: 'todo'` on
-  `plan.released`.
+  `plan.released` (`:1493`).
+
+#### Every direct todo write
+
+Rule 1 holds only if every write of a step's state passes through
+`decideTodoState`. These are all the writes to `neo_todos` on `dev`
+outside schema migrations:
+
+| Write                                                                | Today                                                  | After                                                                                |
+| -------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `updateTodo`, `recompute`, `commitState`, `claimStart` (`:977-1092`) | through `recomputeTodoState`                           | unchanged; rule 1 applies                                                            |
+| `answerQuestion` effects (`:1327`)                                   | `writeTodo` directly, for removed-prerequisite answers | `commitState(todo.id, patch, …)` after `changeQuestion`, in the same transaction     |
+| `rewriteCard` released steps (`:1493`)                               | `writeTodo(todo, { state: 'todo' })`                   | `commitState(todo.id, {}, …)` in the prune's transaction                             |
+| `insertTodo` (`:886-925`)                                            | inserts `todo` with no recompute                       | unchanged; a card's `todos` is fixed when it opens, so no open card names a new step |
+| `neo-plan-check-worker.ts:52`, `:62`, `:81`                          | write `remaining_json` and `plan_check_json` only      | unchanged; they never touch state or `blocked_by`                                    |
+
+`writeTodo` (`:1026-1079`) is then called only from the recompute paths.
+4b adds a test for each changed row. A removed-prerequisite answer on a
+step that another card names leaves the step waiting. A transaction that
+throws after the card write leaves neither the card nor the step change.
 
 A card that names no step is about every unstarted `todo` or `blocked`
 step of its ask family, as today (`neoAskQuestionHolds`,
@@ -142,12 +173,52 @@ they store today besides it:
   rule 2 sets the card wait. The todo write keeps `report` and drops the
   blocker fields.
 
-When the card is answered, the answer transaction ends the wait (rule 2)
-and `neo.question.deliverAnswer` sends the answer to the worker. Its gate
-(`question-answer-delivery.ts:68`) becomes: the step is open (`todo`,
-`doing` or `blocked`), the ask is open and the step is still assigned to
-the asking session. The trailing `resume` loop for `needs-human` steps
-(`:296`) goes.
+#### Deferred answer delivery
+
+A relayed question's answer goes to the worker only when the step has no
+wait left. Answering one card while a second card, a hold or a condition
+wait remains must not send work to the worker.
+
+- **Record:** the answer route is already durable. It lives on the card row
+  (`worker_answers_json`), and a route is `pending` from the answer until
+  the worker accepts it (`storage/repositories/neo-question-answer-repository.ts:119-134`).
+  Nothing new is stored.
+- **Gate:** `neo.question.deliverAnswer` (`question-answer-delivery.ts:63-77`)
+  sends only when the ask is open, the step is still assigned to the
+  asking session, the step is `todo`, `doing` or `blocked` by something
+  other than `held` or `waiting`, and no open card names it. Otherwise it
+  returns without claiming the route, which stays `pending`. This replaces
+  the `needs-human` test, and the trailing `resume` loop (`:296`) goes.
+- **Wake and retry:** `deliverQuestionAnswers()` with no card id retries
+  every pending route. It runs on each `neo.work.driver.refresh` job, which
+  re-queues itself 60 seconds ahead (`driver-refresh.ts:7-25`,
+  `service.ts:1582-1583`). So whatever ends the last wait (the last card,
+  the hold's release or the condition sweep), the answer is sent within
+  about a minute. When the answered card was the step's only wait, the
+  answer path sends it at once (`question-operations.ts:1036`,
+  `operations.ts:822`).
+- **Restart:** a restart between the answer's commit and the send leaves
+  the route `pending` on the card row and the refresh job in `job_queue`.
+  The first refresh after start sends it. The existing claim and receipt
+  keys (`question-answer-delivery.ts:112-160`, idempotency key `[worker-answer:…]`) stop a second send when the
+  restart came mid-send.
+- **While pending:** owner tier 6 becomes "a pending answer route and no
+  other wait: Working, the daemon". It reads `answerPending`
+  (`attention/owner.ts:66-69`, fed at
+  `storage/repositories/neo-todo-session-repository.ts:410`). Neo is not
+  asked to continue a worker the daemon is about to answer. Neo is told of
+  the answer when it is given (`question-operations.ts:1035`).
+
+4b adds these tests:
+
+- Two cards on one step: answering one sends nothing; answering the other
+  sends the answer.
+- Answering while the step is held sends nothing; releasing the hold sends
+  it on the next refresh.
+- Answering during a condition wait sends nothing; meeting the condition
+  sends it.
+- The same three cases with a quoted chat reply instead of a button.
+- A restart after the answer commits sends it exactly once.
 
 When the worker moves on without the answer, the runner's `follow` today
 retires its card for a `needs-human` step (`todo-runner.ts:1381-1393`).
@@ -200,48 +271,65 @@ and `:849`) and the `already_waiting` branch of `planNeoHoldCard`
 Each row is a production site on `dev`; tests that pin these values change
 in the same slice as their site.
 
-| Site                                                                             | Today                                                         | After                                                               | Slice |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------- | ----- |
-| `question-operations.ts:101-113` `stageNeoWorkerQuestion`                        | writes `blocked/needs-human`                                  | writes `report` only (rule 3)                                       | 4b    |
-| `question-operations.ts:238-250` `storeWorkerReport`                             | writes `blocked/needs-human` after the card                   | writes `report`; the card sets the wait (rule 2)                    | 4b    |
-| `question-operations.ts:983-994` `neo.question.retire`                           | refuses when the step is `needs-human`                        | that case goes (rule 4)                                             | 4b    |
-| `worker-blocker.ts:84-133` final-line blocker                                    | writes `blocked/needs-human`                                  | writes `report` and the nudge record (rule 3)                       | 4b    |
-| `turn-report.ts:121` relay hint                                                  | reads stored `needs-human`                                    | reads the parsed final line                                         | 4b    |
-| `question-answer-delivery.ts:68` deliver gate                                    | requires `needs-human`                                        | requires an open, still-assigned step (rule 3)                      | 4b    |
-| `question-answer-delivery.ts:296` resume loop                                    | recomputes `needs-human` steps                                | deleted; the answer transaction ends the wait                       | 4b    |
-| `todo-runner.ts:1311-1348` `waitOnHuman`, called at `:2055`                      | flips `doing` ⇄ `blocked/question`                            | deleted; rule 1 does it at write time                               | 4b    |
-| `todo-runner.ts:1356-1361`, `:1381-1393` `follow`                                | skips `waiting`; retires the card of a `needs-human` step     | follows card waits; retires on a card wait (rule 3)                 | 4b    |
-| `todo-runner.ts:146-148` `isNeoTodoStartable`                                    | `todo` or `blocked/question`                                  | `todo`                                                              | 4b    |
-| `todo-state.ts:77-185` `decideTodoState`                                         | keeps `needs-human` (`:80-103`); sets `question` (`:144-157`) | both branches go; rule 1 added                                      | 4b    |
-| `todo-state.ts:41-50` `neoTodoPlace`                                             | treats `blocked/question` as queued or running                | that case goes                                                      | 4b    |
-| `todo-state.ts:52-61` `neoAskQuestionHolds`                                      | includes `blocked/question`                                   | unstarted `todo` or `blocked` only                                  | 4b    |
-| `todo-state.ts:63-70` `neoTodoAwaitsHuman`, `:12` and `:183` `questionOpen`      | feeds `waitOnHuman` and `startNext`                           | deleted; `cardOpen` replaces it, `startNext` needs `state: 'todo'`  | 4b    |
-| `neo-ask-todo-repository.ts:932-975` `stateFacts`                                | `triagePending`, `answerPending` for `needs-human`            | deleted; `cardOpen` added                                           | 4b    |
-| `neo-ask-todo-repository.ts:1049` `writeTodo` claim, `:1077` `claimStart`        | claims `todo` or `blocked/question`                           | claims `todo`                                                       | 4b    |
-| `neo-ask-todo-repository.ts:1145-1147` `retireByCheck`                           | recomputes `question`/`needs-human` steps                     | deleted; `retireQuestion` recomputes                                | 4b    |
-| `neo-ask-todo-repository.ts:1225-1264`, `:1293-1382`, `:1483-1495` card writes   | no step write on open; none on close                          | recompute the card's steps (rule 2)                                 | 4b    |
-| `neo-todo-session-repository.ts:214-218` `completeFollowUp`                      | retires the step's card on `needs-human`                      | on a card wait (rule 4)                                             | 4b    |
-| `neo-todo-session-repository.ts:340` launch candidates                           | `todo` or unstarted `blocked/question`                        | `todo`                                                              | 4b    |
-| `neo-todo-session-repository.ts:475` `claimNudge`                                | refuses a covered step                                        | refuses a `waiting` step                                            | 4b    |
-| `todo-start-gate.ts:39-41` `neoTodoWaitReason`                                   | refuses a covered step with `question_open`                   | that case goes; the card wait refuses as `todo_waiting` (`:35-36`)  | 4b    |
-| `todo-start-gate.ts:54-58` `neoTodoCancellationPending`                          | `todo`, or unstarted `blocked/question` or `check`            | `question` becomes `waiting`                                        | 4b    |
-| `daemon-cards.ts:165-177` `covers`                                               | daemon cards cover `question`/`needs-human` steps             | `question`/`needs-human` become `waiting`, so the prune keeps them  | 4b    |
-| `ask-entries.ts:109-113` `NEO_OWNED_BLOCKERS`                                    | counts `needs-human` as Neo's                                 | `needs-human` goes                                                  | 4c    |
-| `attention/owner.ts:66-69`, `answerPending`, `cardClosedAt`, reason `unanswered` | tier 6 reads the stored blocker                               | deleted with their feed at `neo-todo-session-repository.ts:400-411` | 4c    |
-| `block-cards.ts` `planNeoBlockCards`                                             | reads both blockers; no caller on `dev`                       | deleted (four-states slice 5 moves here; it no longer compiles)     | 4c    |
-| `todo-operations.ts:441-452` `NeoTodoSchema.blockedBy`                           | lists both values                                             | both go                                                             | 4c    |
-| `shared/src/types/neo-ask.ts:99-108` `NeoTodoBlocker`                            | lists both values                                             | both go                                                             | 4c    |
-| `web/src/neo/todo-controls.ts:16-23` `neoTodoHoldable`                           | `blocked/question` and `needs-human` are holdable             | `blocked/waiting` is holdable                                       | 4c    |
-| `todo-operations.ts:492-499`, `:746`, `:849`; `daemon-cards.ts:267-268`          | `already_waiting` refusals                                    | deleted (rule 5)                                                    | 4d    |
+| Site                                                                           | Today                                                         | After                                                               | Slice |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------- | ----- |
+| `question-operations.ts:101-113` `stageNeoWorkerQuestion`                      | writes `blocked/needs-human`                                  | writes `report` only (rule 3)                                       | 4b    |
+| `question-operations.ts:238-250` `storeWorkerReport`                           | writes `blocked/needs-human` after the card                   | writes `report`; the card sets the wait (rule 2)                    | 4b    |
+| `question-operations.ts:983-994` `neo.question.retire`                         | refuses when the step is `needs-human`                        | that case goes (rule 4)                                             | 4b    |
+| `worker-blocker.ts:84-133` final-line blocker                                  | writes `blocked/needs-human`                                  | writes `report` and the nudge record (rule 3)                       | 4b    |
+| `turn-report.ts:121` relay hint                                                | reads stored `needs-human`                                    | reads the parsed final line                                         | 4b    |
+| `question-answer-delivery.ts:63-77` deliver gate                               | requires `needs-human`                                        | requires an assigned step with no wait left (rule 3)                | 4b    |
+| `question-answer-delivery.ts:296` resume loop                                  | recomputes `needs-human` steps                                | deleted; the answer transaction ends the wait                       | 4b    |
+| `attention/owner.ts:66-69` tier 6, reason `unanswered`, `cardClosedAt`         | reads the stored blocker                                      | a pending route is the daemon's; `unanswered` and `cardClosedAt` go | 4b    |
+| `neo-todo-session-repository.ts:400-411` owner facts                           | feeds `answerPending` and `cardClosedAt`                      | feeds `answerPending` only                                          | 4b    |
+| `todo-runner.ts:1311-1348` `waitOnHuman`, called at `:2055`                    | flips `doing` ⇄ `blocked/question`                            | deleted; rule 1 does it at write time                               | 4b    |
+| `todo-runner.ts:1356-1361`, `:1381-1393` `follow`                              | skips `waiting`; retires the card of a `needs-human` step     | follows card waits; retires on a card wait (rule 3)                 | 4b    |
+| `todo-runner.ts:146-148` `isNeoTodoStartable`                                  | `todo` or `blocked/question`                                  | `todo`                                                              | 4b    |
+| `todo-state.ts:77-185` `decideTodoState`                                       | keeps `needs-human` (`:80-103`); sets `question` (`:144-157`) | both branches go; rule 1 added                                      | 4b    |
+| `todo-state.ts:41-50` `neoTodoPlace`                                           | treats `blocked/question` as queued or running                | that case goes                                                      | 4b    |
+| `todo-state.ts:52-61` `neoAskQuestionHolds`                                    | includes `blocked/question`                                   | unstarted `todo` or `blocked` only                                  | 4b    |
+| `todo-state.ts:63-70` `neoTodoAwaitsHuman`, `:12` and `:183` `questionOpen`    | feeds `waitOnHuman` and `startNext`                           | deleted; `cardOpen` replaces it, `startNext` needs `state: 'todo'`  | 4b    |
+| `neo-ask-todo-repository.ts:932-975` `stateFacts`                              | `triagePending`, `answerPending` for `needs-human`            | deleted; `cardOpen` added                                           | 4b    |
+| `neo-ask-todo-repository.ts:1049` `writeTodo` claim, `:1077` `claimStart`      | claims `todo` or `blocked/question`                           | claims `todo`                                                       | 4b    |
+| `neo-ask-todo-repository.ts:1145-1147` `retireByCheck`                         | recomputes `question`/`needs-human` steps                     | deleted; `retireQuestion` recomputes                                | 4b    |
+| `neo-ask-todo-repository.ts:1225-1264`, `:1293-1382`, `:1483-1495` card writes | no step write on open; none on close                          | recompute the card's steps (rule 2)                                 | 4b    |
+| `neo-ask-todo-repository.ts:1327` answer effects                               | `writeTodo` directly                                          | `commitState` in the same transaction (rule 2)                      | 4b    |
+| `neo-todo-session-repository.ts:214-218` `completeFollowUp`                    | retires the step's card on `needs-human`                      | on a card wait (rule 4)                                             | 4b    |
+| `neo-todo-session-repository.ts:340` launch candidates                         | `todo` or unstarted `blocked/question`                        | `todo`                                                              | 4b    |
+| `todo-start-gate.ts:54-58` `neoTodoCancellationPending`                        | `todo`, or unstarted `blocked/question` or `check`            | `question` becomes `waiting`                                        | 4b    |
+| `daemon-cards.ts:165-177` `covers`                                             | daemon cards cover `question`/`needs-human` steps             | `question`/`needs-human` become `waiting`, so the prune keeps them  | 4b    |
+| `ask-entries.ts:109-113` `NEO_OWNED_BLOCKERS`, `:117-131` `neoWorkCounts`      | counts `needs-human` as Neo's                                 | `needs-human` goes                                                  | 4b    |
+| `prompts/src/neo/tools/neo.snapshot.md` `neoUnhandled`                         | says it counts `needs-human`                                  | says stalled or environment                                         | 4b    |
+| `web/src/neo/todo-controls.ts:16-23` `neoTodoHoldable`                         | `blocked/question` and `needs-human` are holdable             | `blocked/waiting` is holdable                                       | 4b    |
+| `block-cards.ts` `planNeoBlockCards`                                           | reads both blockers; no caller on `dev`                       | deleted (four-states slice 5 moves here; it no longer compiles)     | 4c    |
+| `todo-operations.ts:441-452` `NeoTodoSchema.blockedBy`                         | lists both values                                             | both go                                                             | 4c    |
+| `shared/src/types/neo-ask.ts:99-108` `NeoTodoBlocker`                          | lists both values                                             | both go                                                             | 4c    |
+| `todo-operations.ts:492-499`, `:746`, `:849`; `daemon-cards.ts:267-268`        | `already_waiting` refusals                                    | deleted (rule 5)                                                    | 4d    |
 
-Readers of open cards that stay, because they read the card for display,
-counts or reports rather than to pause the step: `nextStepOwner` tier 1
-(`covered`), `neoStepPlace` and `neoStepParked` (`human-queue.ts`),
-`neoHumanQueue` (`human-queue.ts:131`), the attention read
-(`service.ts:428`), the turn-report skip (`todo-runner.ts:1294`,
-`turn-report-plan.ts:29`), `neoAskEntryState` and `neoTodoHeldBy`
-(`ask-entries.ts:74`, `:90-107`). Migration `m457` names `needs-human` in
-history and is not edited.
+After 4b, a worker question with no card is no longer in `neoUnhandled`.
+It is Neo's turn (`idle_worker`) and reaches Neo through the turn report
+and the step list of #12193.
+
+Readers of open cards that stay:
+
+- The two gates of the effective card wait (rule 1): `claimNudge`
+  (`neo-todo-session-repository.ts:475`) and `neoTodoWaitReason`
+  (`todo-start-gate.ts:39-41`).
+- The unapproved list (`neo-todo-session-repository.ts:436-443`) keeps
+  skipping a step an open card names. It feeds the `todo.unworked`
+  attention for unapproved steps (`attention/sweep.ts:135-143`), so Neo is
+  not told to review a step that is already in front of the human. It is
+  unchanged.
+- The rest read the card for display, counts or reports rather than to
+  pause the step: `nextStepOwner` tier 1
+  (`covered`), `neoStepPlace` and `neoStepParked` (`human-queue.ts`),
+  `neoHumanQueue` (`human-queue.ts:131`), the attention read
+  (`service.ts:428`), the turn-report skip (`todo-runner.ts:1294`,
+  `turn-report-plan.ts:29`), `neoAskEntryState` and `neoTodoHeldBy`
+  (`ask-entries.ts:74`, `:90-107`).
+
+Migrations `m457` (`needs-human`) and `m502` (`blocked_by = 'question'`)
+name the values in history and are not edited.
 
 ## Slices
 
@@ -264,8 +352,11 @@ an unstarted step covered by a card that starts after the answer.
 
 ### 4b. Wire: cards set the wait (about 250 lines, most deleted)
 
-Rules 1-4 and every row marked 4b. The two values stay in the types so
-old rows still parse; no code writes or reads them.
+Rules 1-4 and every row marked 4b, about 280 changed lines, most of them
+deletions. Between 4b and 4c the two values stay in `NeoTodoBlocker` and
+`NeoTodoSchema`, so a row from before the repair still parses. No code
+writes them, and the only reader left is `planNeoBlockCards`, which has no
+caller. So 4b is safe to ship alone.
 
 - Acceptance:
   - Opening a card about a `doing` or `todo` step leaves it `blocked/waiting`
@@ -284,26 +375,38 @@ old rows still parse; no code writes or reads them.
   - A condition wait, or a hold, that ends while a card is open leaves a
     card wait; four-states places the step as Waiting on the human, or Set
     aside when every card is parked.
+  - While a card is open, a step under it that is blocked by `failure`,
+    `check`, `environment`, `stalled` or `worker` is neither nudged nor
+    started.
+  - The deferred-delivery and direct-write tests in rules 2 and 3 pass.
   - No `blocked_by` of `question` or `needs-human` is written by any test.
 - Verify: extend `worker-question-answer-delivery.ts` to read the todo row
   after relay (`blocked/waiting`, no `needs-human`) and after the answer
   (`doing`); run `waiting-from-cards.sh` and `question-hold.ts`; open a card
   on a running step in the web UI (`human-queue-web.sh`) and see it under
-  "you", then answer it and see the step back under working.
-- Before merge: open live-daemon rows with `blocked_by` `question` or
-  `needs-human` are fixed by hand (four-states: no data migration).
+  "you", then answer it and see the step back under working. In
+  `worker-question-answer-delivery.ts`, open a second card on the relayed
+  step, answer the relayed card and read the worker's transcript: no
+  answer. Answer the second card and run one refresh: the answer arrives
+  once. Restart the daemon between an answer and its refresh: the answer
+  still arrives once.
+- Deploy: follow the [legacy-row repair](#legacy-rows).
 
 ### 4c. Delete the leftovers
 
-The rows marked 4c: the two values leave `NeoTodoBlocker` and
-`NeoTodoSchema`, so the compiler finds any reader left behind; owner tier 6
-and its facts; `planNeoBlockCards`; the `needs-human` count; the web
-holdable check.
+The rows marked 4c. The two values leave `NeoTodoBlocker` and
+`NeoTodoSchema`, so the compiler finds any reader left behind, and
+`planNeoBlockCards` goes. Nothing here changes behaviour.
 
-- Acceptance: `rg "needs-human|blockedBy === 'question'"` finds only
-  migrations; `bun run check` passes.
-- Verify: `human-queue.ts` and `human-queue-web.sh` pass; a held step shows
-  the hold control in the web UI.
+- Before merge: run the post-deploy count from the
+  [legacy-row repair](#legacy-rows) again on the live daemon. It must be
+  zero, so no stored row fails the narrower schema.
+- Acceptance: a search of production code under `packages` for
+  `needs-human`, `blockedBy === 'question'` and `blocked_by = 'question'`
+  finds nothing outside `packages/daemon/src/storage/schema`, which holds
+  `m457` and `m502`. Tests that still name the values pinned legacy-row
+  parsing, and they go in this slice. `bun run check` passes.
+- Verify: `human-queue.ts` and `human-queue-web.sh` pass.
 
 ### 4d. Allow a hold beside a card
 
@@ -315,6 +418,46 @@ Rule 5.
   opening a card second ends the same way.
 - Verify: `todo-hold-waits.ts` gains the card-then-hold case and passes.
 
+## Legacy rows
+
+There is no data migration. Rows written before 4b keep `blocked_by`
+`question` or `needs-human` until they are repaired by hand, once, as part
+of deploying 4b. The rows are counted fresh at repair time; no count is
+assumed in advance.
+
+1. **Quiesce.** Stop the daemon before the count, and keep it stopped
+   until the 4b build starts, so no new legacy value is written in between.
+2. **Back up.** Copy the database with SQLite `.backup` to a dated file and
+   keep it.
+3. **Audit.** Select every `neo_todos` row whose `blocked_by` is `question`
+   or `needs-human`, on any ask. Record for each row:
+   - `id`, `ask_id` and the ask's status;
+   - `state`, `started_at`, `blocked_by`, `blocked_reason`, `next_action`,
+     `report`, `wait_json`, `hold_json` and `updated_at`;
+   - each open card whose `todos` names the row, with its answer routes and
+     their states.
+
+   Save this to an audit file outside the repository, with the expected
+   result for each row.
+
+4. **Repair.** Use one transaction, and change only `state`, `blocked_by`,
+   `wait_json`, `blocked_reason` and `next_action`:
+   - a row an open card names becomes a card wait: `blocked`, `waiting`,
+     `wait_json` `{"since": updated_at}`, and rule 1's reason and next
+     action;
+   - any other row becomes `doing` if it started, else `todo`, with the
+     blocker columns null.
+
+   No row is deleted, and `report`, cards, routes and history are
+   untouched. The audit file holds the old values, so each row can be
+   restored from it or from the backup.
+
+5. **Start and check.** Start the 4b build, then confirm:
+   - the count of the two values is zero;
+   - each audited row's four-states place matches the audit;
+   - each of their pending routes is either delivered, or still pending
+     behind a wait the step still has.
+
 ## What the direction note asked that this design does not do
 
 The note above this design asked for the human's hold to become a wait, for
@@ -322,8 +465,10 @@ hold and pause cards to go, and for `neoTodoCovered` and the `human` owner
 to stop existing. The signed four-states design keeps `blockedBy: 'held'`
 (its storage table), keeps Waiting on the human as tier 1 read from open
 cards, and does not touch hold or pause cards, so slice 4 keeps all three.
-`neoTodoCovered` stays as a display fact and as the input to rule 1; it no
-longer pauses anything by itself. `dependsOn` stays apart.
+`neoTodoCovered` stays in three roles. It is a display fact, the input to
+rule 1, and the read in the two gates of the effective card wait. Those
+gates matter only for a step whose stored blocker is not already
+`waiting`. `dependsOn` stays apart.
 
 ## Acceptance for slice 4 as a whole
 
