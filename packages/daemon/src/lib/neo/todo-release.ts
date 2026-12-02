@@ -201,17 +201,7 @@ export function readNeoTodoArchive(
 
 const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   .input(['row', 'invoke', 'sessions', 'workerCompact', 'now'])
-  .pipe(
-    async (row: FinishedWorker, sessions: NeoTodoSessionRepository) => {
-      if (!row.releasedBy) return { value: row };
-      const released = { released: { sameWorkerAs: row.releasedBy } };
-      await sessions.write('recordReleased', row.todoId, released.released);
-      return { reason: released };
-    },
-    ['row', 'sessions'],
-    'result:release'
-  )
-  .pipe(planNeoTodoRelease, 'release', 'result:release')
+  .pipe(planNeoTodoRelease, 'row', 'result:release')
   .pipe(readWorkerFolder, ['release', 'invoke'], 'folder')
   .pipe(requireNeoWorkerSaved, 'folder', 'result:release')
   .pipe(

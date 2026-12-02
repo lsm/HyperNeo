@@ -1,8 +1,19 @@
 import type { FallbackModelEntry, GlobalSettings } from '@hyperneo/shared';
+import {
+  extractResetTimestamp,
+  type ParsedReset,
+  USAGE_CAP_KEYWORDS,
+} from '@hyperneo/shared/provider/limit-error';
+
+export {
+  extractResetTimestamp,
+  isNonRetryableBillingError,
+  MAX_RESET_HORIZON_MS,
+  type ParsedReset,
+  type ResetTimestampStrategy,
+} from '@hyperneo/shared/provider/limit-error';
 
 export type { FallbackModelEntry };
-
-export const MAX_RESET_HORIZON_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const RESET_BUFFER_MS = 30 * 1000;
 
@@ -98,107 +109,6 @@ export function selectNextFallback(
   return { next: null, exhausted: true, skipReason: lastSkip };
 }
 
-export type ResetTimestampStrategy =
-  | 'iso8601'
-  | 'yyyymmdd-hms'
-  | 'epoch-millis'
-  | 'epoch-seconds'
-  | 'relative-delay'
-  | 'structured';
-
-export interface ParsedReset {
-  resetAtMs: number;
-  strategy: ResetTimestampStrategy;
-}
-
-const ISO_WITH_TZ_RE =
-  /(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})/g;
-
-const LOCAL_DATETIME_RE =
-  /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(\.\d+)?(?![Zz]|[+-]\d{2}|\.\d|\d)/g;
-
-const EPOCH_MILLIS_RE = /\b\d{13}\b/g;
-
-const EPOCH_SECONDS_RE = /\b\d{10}\b/g;
-
-const RELATIVE_RESET_RE =
-  /\b(?:reset|retry|try again|lifted|available)[^.]{0,60}?\b(?:in|after)\s+(\d{1,4})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\b/gi;
-
-const RELATIVE_UNIT_MS: Record<string, number> = {
-  second: 1000,
-  sec: 1000,
-  minute: 60 * 1000,
-  min: 60 * 1000,
-  hour: 60 * 60 * 1000,
-  hr: 60 * 60 * 1000,
-  day: 24 * 60 * 60 * 1000,
-};
-
-function relativeUnitMs(unit: string): number {
-  const normalized = unit.toLowerCase().replace(/s$/, '');
-  return RELATIVE_UNIT_MS[normalized] ?? 0;
-}
-
-function isValidReset(ms: number, now: number): boolean {
-  if (!Number.isFinite(ms)) return false;
-  return ms > now && ms <= now + MAX_RESET_HORIZON_MS;
-}
-
-function parseLocalGroups(groups: RegExpMatchArray): number {
-  const [, yyyy, mm, dd, hh, mi, ss] = groups;
-  return new Date(`${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}`).getTime();
-}
-
-function parseIsoWithTzGroups(groups: RegExpMatchArray): number {
-  const [, yyyy, mm, dd, hh, mi, ss, tz] = groups;
-  let offset = '';
-  if (tz !== 'Z') {
-    const raw = tz.replace(':', '');
-    offset = `${raw.slice(0, 3)}:${raw.slice(3)}`;
-  }
-  const iso = `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}${tz === 'Z' ? 'Z' : offset}`;
-  return new Date(iso).getTime();
-}
-
-export function extractResetTimestamp(
-  errorMessage: string,
-  now: number = Date.now()
-): ParsedReset | null {
-  if (!errorMessage) return null;
-
-  const isoMatches = errorMessage.matchAll(ISO_WITH_TZ_RE);
-  for (const m of isoMatches) {
-    const ms = parseIsoWithTzGroups(m);
-    if (isValidReset(ms, now)) return { resetAtMs: ms, strategy: 'iso8601' };
-  }
-
-  const localMatches = errorMessage.matchAll(LOCAL_DATETIME_RE);
-  for (const m of localMatches) {
-    const ms = parseLocalGroups(m);
-    if (isValidReset(ms, now)) return { resetAtMs: ms, strategy: 'yyyymmdd-hms' };
-  }
-
-  for (const m of errorMessage.matchAll(EPOCH_MILLIS_RE)) {
-    const ms = Number.parseInt(m[0], 10);
-    if (isValidReset(ms, now)) return { resetAtMs: ms, strategy: 'epoch-millis' };
-  }
-
-  for (const m of errorMessage.matchAll(EPOCH_SECONDS_RE)) {
-    const ms = Number.parseInt(m[0], 10) * 1000;
-    if (isValidReset(ms, now)) return { resetAtMs: ms, strategy: 'epoch-seconds' };
-  }
-
-  for (const m of errorMessage.matchAll(RELATIVE_RESET_RE)) {
-    const delayMs = Number.parseInt(m[1], 10) * relativeUnitMs(m[2]);
-    const ms = now + delayMs;
-    if (delayMs > 0 && isValidReset(ms, now)) {
-      return { resetAtMs: ms, strategy: 'relative-delay' };
-    }
-  }
-
-  return null;
-}
-
 export type CooldownReason = 'parsed-reset' | 'backoff-ladder' | 'escalated-park';
 
 export interface CooldownDecision {
@@ -278,18 +188,6 @@ export function floorCooldownDecision(
   return { ...decision, delayMs: floorMs, retryAtMs: now + floorMs };
 }
 
-export const USAGE_CAP_KEYWORDS = [
-  'usage',
-  'cap',
-  'quota',
-  'daily',
-  'weekly',
-  '上限',
-  '额度',
-  '小时',
-  '周',
-];
-
 export function classifyLimitKind(
   errorMessage: string,
   decision: CooldownDecision
@@ -305,23 +203,4 @@ export function classifyLimitKind(
     return 'usage_limit';
   }
   return 'rate_limit';
-}
-
-const HTTP_402_STATUS_RE = /\b402\b/;
-
-const BILLING_402_CONTEXT_RE = /payment|insufficient|quota|credit|balance/i;
-
-export function isNonRetryableBillingError(
-  errorMessage: string,
-  now: number = Date.now()
-): boolean {
-  const lower = errorMessage.toLowerCase();
-  const resettable = !!extractResetTimestamp(errorMessage, now);
-  return (
-    (HTTP_402_STATUS_RE.test(errorMessage) && BILLING_402_CONTEXT_RE.test(errorMessage)) ||
-    (!resettable &&
-      (lower.includes('no quota') ||
-        lower.includes('quota exceeded') ||
-        lower.includes('insufficient_quota')))
-  );
 }
