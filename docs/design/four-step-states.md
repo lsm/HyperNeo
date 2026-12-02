@@ -58,9 +58,31 @@ state shown is the first that applies, in `nextStepOwner`'s existing order
 7. New: Neo's turn when the step has no live worker (none, or idle) and
    either no instruction or no target: reason `work_missing` with no
    instruction, else `no_worker` (rule 2).
-8. Waiting on something else: the pack says the check is not met yet
+8. New: Neo's turn when the step has no live worker and its `blockedBy`
+   is `environment`, `stalled`, `worker` or `check`; the reason is that
+   blocker. Today `nextStepOwner` never reads these four, so an idle step
+   with an unmet pack check shows the pack wait instead.
+9. Waiting on something else: the pack says the check is not met yet
    (line 72).
-9. Working, for every other case (lines 73-80).
+10. Working, for every other case (lines 73-80).
+
+Storage keeps `state` plus `blockedBy` as today; only `question` and
+`needs-human` stop being stored (rule 3). Each stored blocker maps to one
+tier:
+
+| `blockedBy`               | Set by                                       | Tier and state                              |
+| ------------------------- | -------------------------------------------- | ------------------------------------------- |
+| `held`                    | the human's hold                             | 2, Set aside                                |
+| `waiting`                 | `neo.todo.wait`                              | 3, Waiting on something else, or Neo's turn |
+| `failure`                 | a failed check or worker                     | 4, Working: Neo's turn                      |
+| `question`, `needs-human` | a worker question; no longer stored (rule 3) | 6, Working: Neo's turn or the daemon        |
+| `environment`             | a worker's environment blocker               | 8, Working: Neo's turn                      |
+| `stalled`                 | a rescue that could not start a fresh worker | 8, Working: Neo's turn                      |
+| `worker`                  | the session is failed or needs the human     | 8, Working: Neo's turn                      |
+| `check`                   | the pack judged the check blocked            | 8, Working: Neo's turn                      |
+
+A live worker (tier 6) still comes first for every blocker from tier 8 on,
+and cards, holds, waits and earlier steps come before all of them.
 
 So a pending human action is never hidden by a hold, and ending one mover
 never hides another. One overlap is an accepted limit of this order: while
@@ -183,12 +205,15 @@ Each slice is about 300 production lines or less, off fresh `dev`.
    Reachable from the human queue only.
 2. **Wire** the human queue, Neo's step list and the web badges to it.
 3. **Build + wire** the required instruction in rule 2 (add, edit and
-   bind), the `target` fact and tier 7 ahead of the pack wait, which also
+   bind), the `target` fact and tiers 7 and 8 ahead of the pack wait, which also
    gives existing rows their `work_missing` turn; delete the check deadline
    path in `owner.ts`.
 4. The one-way-to-wait design's own slices for rule 3.
 5. **Delete** the leftovers: owner `nobody` for anything but set aside,
-   `planNeoBlockCards` (no caller on `dev`).
+   `planNeoBlockCards` (no caller on `dev`), and the stall reminder clock
+   (`neo-stall-reminder-write.ts`, three reminders two hours apart, then
+   none), so the attention sweep is the only clock that wakes Neo about a
+   step.
 
 There is no data migration. Before slice 5 merges, the live daemon's open
 todos are checked; any held row from before #12003 is fixed by hand.
@@ -214,6 +239,10 @@ todos are checked; any held row from before #12003 is fixed by hand.
   session runs, and Neo's turn with `work_missing` once the session is
   idle or gone, even when its pack check is not met.
 - A ready step the daemon cannot start is Neo's turn on the next sweep.
+- A step blocked by `environment`, `stalled`, `worker` or `check` with no
+  live worker is Neo's turn, even when its pack check is not met; with a
+  live worker it is Working with that worker.
+- Every stored `blockedBy` value maps to the tier in the table above.
 - A step with two open cards, or a card and a hold, stays paused after one
   of them ends and resumes only when all have ended; it shows exactly one
   state throughout, by the order above.
