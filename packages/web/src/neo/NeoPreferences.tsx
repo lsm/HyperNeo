@@ -36,7 +36,8 @@ export function NeoPreferences({
   forSession?: boolean;
 }) {
   const pending = store.sessionInfo.value?.metadata?.pendingModelSwitch ?? null;
-  const model = useModelSwitcher(sessionId, pending);
+  const config = store.sessionInfo.value?.config;
+  const model = useModelSwitcher(sessionId, pending, config);
   const [open, setOpen] = useState(false);
   useEffect(() => onMenuOpenChange?.(open), [open, onMenuOpenChange]);
   const [saving, setSaving] = useState(false);
@@ -54,17 +55,9 @@ export function NeoPreferences({
           item.provider === pending.provider
       )
     : undefined;
-  const chosen = neo
-    ? model.availableModels.find(
-        (item) =>
-          (item.id === neo.model || item.alias === neo.model) && item.provider === neo.provider
-      )
-    : undefined;
-  const info = chosen ?? model.currentModelInfo;
-  const currentId = neo?.model || model.currentModel;
-  const level = normalizeThinkingLevel(
-    neo?.thinkingLevel || store.sessionInfo.value?.config?.thinkingLevel
-  );
+  const info = model.currentModelInfo;
+  const currentId = model.currentModel;
+  const level = normalizeThinkingLevel(config?.thinkingLevel);
   const options = THINKING_OPTIONS;
   const busy = saving || model.loading || !connected;
   useClickOutside(ref, () => setOpen(false), open);
@@ -163,7 +156,14 @@ export function NeoPreferences({
       );
       return;
     }
-    await save({ model: currentId, provider: info.provider, thinkingLevel: next });
+    const kept = forSession
+      ? null
+      : neoThinkingTarget(pending, neo, store.sessionInfo.value?.metadata?.modelLimits);
+    await save({
+      model: kept?.model ?? currentId,
+      provider: kept?.provider ?? info.provider,
+      thinkingLevel: next,
+    });
   }
 
   return (
@@ -229,4 +229,14 @@ export function NeoPreferences({
       )}
     </div>
   );
+}
+
+function neoThinkingTarget(
+  pending: { model: string; provider: string } | null,
+  preference: NeoModelPreference | null | undefined,
+  limits: Record<string, unknown> | undefined
+): { model: string; provider: string } | null {
+  if (pending) return pending;
+  if (preference && limits?.[`${preference.provider}/${preference.model}`]) return preference;
+  return null;
 }

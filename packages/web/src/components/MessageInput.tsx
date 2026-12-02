@@ -260,7 +260,7 @@ export default function MessageInput({
     switching: modelSwitching,
     loading: modelLoading,
     switchModel,
-  } = useModelSwitcher(sessionId, pendingModelSwitch);
+  } = useModelSwitcher(sessionId, pendingModelSwitch, store?.sessionInfo.value?.config);
   const clientName = isOxapHarness(harness) ? oxapHarness(harness).label : 'This client';
   const modelName =
     currentModelInfo?.name || currentModel || store?.sessionInfo.value?.config.model;
