@@ -102,7 +102,8 @@ cleared.
   not separate states. Neo is woken by the existing `todo.neo_step`
   attention ladder until the step moves: at once, then after 1 hour, 4
   hours and 1 day, then once a day (`attention/decide.ts:86-89`,
-  `123-131`). This design keeps that ladder unchanged.
+  `123-131`). How Neo is told is defined by #12193; its slice 4 deletes the
+  `todo.neo_step` ladder.
 - **Waiting on the human** exists only while an open, unparked card names
   the step. A step whose open cards are all parked is Set aside (rule 4). A `question` or
   `needs-human` blocker with no card is Working: Neo's turn
@@ -220,7 +221,8 @@ Each slice is about 300 production lines or less, off fresh `dev`.
    none), so the `todo.neo_step` attention ladder (1 hour, 4 hours, 1 day,
    then daily) and the runner's `todo.stalled` note (at once, then after 4
    hours, `attention/decide.ts:101`) are the only clocks that wake Neo
-   about a step. No slice changes attention delivery.
+   about a step. Neo-turn delivery is defined by #12193; its slice 4 deletes
+   the `todo.neo_step` ladder.
 
 There is no data migration. Before slice 5 merges, the live daemon's open
 todos are checked; any held row from before #12003 is fixed by hand.
