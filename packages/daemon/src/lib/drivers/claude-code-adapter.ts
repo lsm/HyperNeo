@@ -39,7 +39,6 @@ const HEAD_READS_AT_ONCE = 32;
 
 export interface ClaudeCodeAdapterDeps {
   projectsDir?: string;
-  /** Records a usage limit on every driver that shares this Claude login. */
   usageLimited?: DriverLimitRecorder;
   sendInbox?: (
     sessionId: string,

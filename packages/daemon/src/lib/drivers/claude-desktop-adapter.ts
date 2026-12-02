@@ -168,7 +168,6 @@ export interface ClaudeDesktopAdapterDeps {
   trustedWorker?: (sessionId: string) => Promise<boolean>;
   processCap?: number;
   slotWorkers?: () => Promise<readonly { id: string; released: boolean; named: boolean }[]>;
-  /** Records a usage limit on every driver that shares this Claude login. */
   usageLimited?: DriverLimitRecorder;
 }
 
@@ -519,7 +518,6 @@ export interface ClaudeTranscriptState extends ClaudeRuntimeIdentity {
   lastAt: number;
   exchange?: WorkExchange;
   question?: WorkTurnQuestion;
-  /** The provider error text the last turn ended on, when Claude reported a rate limit. */
   limit?: DriverLimitText;
 }
 
@@ -1405,6 +1403,7 @@ export async function resumeIdleClaudeSession(
     deps,
     DELIVERY_POLLS
   );
+  if (!turn.ok && turn.reason === 'usage_limited') return { reason: turn };
   if (!turn.ok && record.desktopRegistered) {
     const current = (await readClaudeDesktopRecords(deps.sessionsDir, new Map())).find(
       (candidate) => candidate.sessionId === record.sessionId

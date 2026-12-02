@@ -107,6 +107,7 @@ export function createDriverHealthMonitor(deps: Dependencies) {
     }, 'force')
     .endAsync() as (force: boolean) => Promise<void>;
   return {
+    exclusive,
     async nextCheckAt(): Promise<number> {
       const results = Object.values(await deps.read());
       return results.length ? Math.min(...results.map(nextCheck)) : deps.now() + 60_000;

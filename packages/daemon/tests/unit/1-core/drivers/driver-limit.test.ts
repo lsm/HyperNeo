@@ -11,8 +11,8 @@ import {
 } from '../../../../src/lib/drivers/claude-desktop-adapter.ts';
 import { createDriverHealthMonitor } from '../../../../src/lib/drivers/driver-health.ts';
 
-const NOW = Date.UTC(2026, 11, 2, 18, 0); // 1pm in New York
-const RESET = Date.UTC(2026, 11, 3, 13, 0); // next 8am in New York
+const NOW = Date.UTC(2026, 11, 2, 18, 0);
+const RESET = Date.UTC(2026, 11, 3, 13, 0);
 const TEXT = "You've hit your weekly limit · resets 8am (America/New_York)";
 const healthy: DriverHealth = {
   status: 'ok',
@@ -110,4 +110,38 @@ test('a health check keeps a driver unavailable until its limit resets, then cle
   await monitor.check();
   expect(stored['claude-code']).toMatchObject({ status: 'ok', reason: 'Readable.' });
   expect(stored['claude-code'].limitedUntil).toBeUndefined();
+});
+
+test('a limit recorded while a health probe runs survives that check', async () => {
+  const stored: Record<string, DriverHealth> = { 'claude-code': { ...healthy, checkedAt: NOW } };
+  const store = {
+    now: () => NOW,
+    read: async () => structuredClone(stored),
+    save: async (id: string, health: DriverHealth) => {
+      stored[id] = health;
+    },
+  };
+  let probed!: () => void;
+  let release!: () => void;
+  const probing = new Promise<void>((done) => (probed = done));
+  const monitor = createDriverHealthMonitor({
+    ...store,
+    ids: ['claude-code'],
+    probe: async () => {
+      probed();
+      await new Promise<void>((done) => (release = done));
+      return { status: 'ok', reason: 'Readable.', clientVersions: { cli: '2.1.0' } };
+    },
+  });
+  const record = createDriverLimitRecorder({ ...store, ids: ['claude-code'] });
+  const checked = monitor.check(true);
+  await probing;
+  const recorded = monitor.exclusive(() => record({ text: TEXT, at: NOW }));
+  release();
+  await Promise.all([checked, recorded]);
+  expect(stored['claude-code']).toMatchObject({
+    status: 'unavailable',
+    reason: TEXT,
+    limitedUntil: RESET,
+  });
 });

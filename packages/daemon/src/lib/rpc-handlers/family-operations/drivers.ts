@@ -43,8 +43,7 @@ import { sessionSdkPath } from '../../session/sdk-path.ts';
 import { sdkPendingRemoval } from '../../../storage/repositories/sdk-message-transactions.ts';
 import { copilotOwnsSession } from '../../drivers/copilot-find.ts';
 import { createDriverHealthRuntime } from '../../drivers/driver-health-runtime.ts';
-import { createDriverLimitRecorder, type DriverLimitRecorder } from '../../drivers/driver-limit.ts';
-import { globalSettingsWrites } from '../../../storage/repositories/global-settings-writes.ts';
+import type { DriverLimitRecorder } from '../../drivers/driver-limit.ts';
 import { createWorkCleanupRuntime } from '../../work-cleanup/runtime.ts';
 import { startCuChecker } from '../../drivers/codex-cu-reaper.ts';
 import { createCopilotAdapter } from '../../drivers/copilot-adapter.ts';
@@ -721,14 +720,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     }).chats;
   };
   const ownChats = (text: string) => searchChats(text, ['message', 'task']);
-  const usageLimited = createDriverLimitRecorder({
-    ids: ['claude-desktop', 'claude-code'],
-    now: Date.now,
-    read: () => context.deps.db.gateway.call(globalSettingsWrites, 'readDriverHealth'),
-    save: async (id, health) => {
-      await context.deps.db.gateway.call(globalSettingsWrites, 'driverHealth', id, health);
-    },
-  });
+  const usageLimited: DriverLimitRecorder = (said) => health.usageLimited(said);
   const desktop = claudeDesktopAdapters(
     searchChats,
     prepareExecution,

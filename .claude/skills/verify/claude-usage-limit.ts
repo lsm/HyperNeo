@@ -8,8 +8,6 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { usageLimitReset } from '../../../packages/daemon/src/lib/drivers/driver-limit.ts';
 
-// A Claude usage limit, reported by a refused relay and then by a status read,
-// marks every driver that shares the Claude login unavailable until the reset.
 const [portText, runText] = process.argv.slice(-2);
 const port = Number(portText), run = resolve(runText);
 assert.equal(process.env.NODE_ENV, 'test');

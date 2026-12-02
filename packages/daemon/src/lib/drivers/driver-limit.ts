@@ -3,17 +3,14 @@ import { assessLimitError, type LimitErrorAssessment } from '@hyperneo/shared/pr
 import type { DriverHealth } from '@hyperneo/shared/types/settings';
 
 export type DriverLimitAssessment = LimitErrorAssessment & { text: string };
-/** Provider text that may say a usage limit, and when the provider said it. */
 export type DriverLimitText = { text: string; at: number };
 export type DriverLimitRecorder = (said: DriverLimitText) => Promise<void>;
 
-/** The reset instant a provider's limit text names, or null when it is not a limit with a reset. */
 export function usageLimitReset(text: string, at: number): number | null {
   const assessment = assessLimitError({ rawText: text }, at);
   return assessment.isLimit ? assessment.resetAtMs : null;
 }
 
-/** New health for a driver whose provider refused on a usage limit; null leaves it unchanged. */
 export function planDriverLimit(
   health: DriverHealth | undefined,
   assessment: DriverLimitAssessment,

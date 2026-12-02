@@ -205,7 +205,6 @@ export interface DriverHealth {
   verifiedAt?: number;
   verifiedJourney?: string;
   since?: number;
-  /** The provider refuses work until this instant; status stays unavailable until then. */
   limitedUntil?: number;
 }
 

@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { createDriverHealthMonitor } from './driver-health.ts';
+import { createDriverLimitRecorder, type DriverLimitText } from './driver-limit.ts';
 import { createDriverHealthProbe, LOCAL_HEALTH_DRIVERS } from './driver-health-probes.ts';
 import { WorkDriverHealthSchema } from './work-operations.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
@@ -11,6 +12,7 @@ import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
 import type { FamilyOperationContext } from '../rpc-handlers/family-operations/context.ts';
 import type { WorkAdapter } from './types.ts';
+import type { DriverHealth } from '@hyperneo/shared/types/settings';
 
 const Input = z.discriminatedUnion('action', [
   z.object({ action: z.literal('check') }),
@@ -31,37 +33,47 @@ export function createDriverHealthRuntime(
 ) {
   const { db, jobQueue, jobProcessor } = context.deps;
   const read = () => db.gateway.call(globalSettingsWrites, 'readDriverHealth');
+  const save = async (id: string, health: DriverHealth) => {
+    await db.gateway.call(globalSettingsWrites, 'driverHealth', id, health);
+  };
   const monitor = createDriverHealthMonitor({
     ids: LOCAL_HEALTH_DRIVERS,
     now: Date.now,
     read,
-    save: async (id, health) => {
-      await db.gateway.call(globalSettingsWrites, 'driverHealth', id, health);
-    },
+    save,
     probe: createDriverHealthProbe({ home: homedir(), adapters }),
+  });
+  const recordLimit = createDriverLimitRecorder({
+    ids: ['claude-desktop', 'claude-code'],
+    now: Date.now,
+    read,
+    save,
   });
   const check = (superpipe({})('scheduled-driver-health') as PipelineAPI)
     .input('startup')
     .pipe((startup: boolean) => monitor.check(startup), 'startup')
     .endAsync() as (startup: boolean) => Promise<void>;
   const queue = 'work.driver.health';
+  const scheduleNext = async () => {
+    const runAt = Math.max(Date.now() + 1_000, await monitor.nextCheckAt());
+    const pending = jobQueue
+      .listActiveByPayload(queue, { scope: 'local' })
+      .find((job) => job.status === 'pending');
+    if (pending) jobQueue.reschedulePending(pending.id, Math.min(pending.runAt, runAt));
+    else
+      jobQueue.enqueueUniquePending({
+        queue,
+        payload: { scope: 'local' },
+        matchPayload: { scope: 'local' },
+        activeStatuses: ['pending'],
+        runAt,
+      });
+  };
   jobProcessor.register(queue, async (job) => {
     try {
       await check(job.payload.startup === true);
     } finally {
-      const runAt = Math.max(Date.now() + 1_000, await monitor.nextCheckAt());
-      const pending = jobQueue
-        .listActiveByPayload(queue, { scope: 'local' })
-        .find((job) => job.status === 'pending');
-      if (pending) jobQueue.reschedulePending(pending.id, Math.min(pending.runAt, runAt));
-      else
-        jobQueue.enqueueUniquePending({
-          queue,
-          payload: { scope: 'local' },
-          matchPayload: { scope: 'local' },
-          activeStatuses: ['pending'],
-          runAt,
-        });
+      await scheduleNext();
     }
     return { checked: true };
   });
@@ -101,6 +113,10 @@ export function createDriverHealthRuntime(
   ) => Promise<{ ok: true; health: Awaited<ReturnType<typeof read>> } | Denied>;
   return {
     read,
+    usageLimited: async (said: DriverLimitText) => {
+      await monitor.exclusive(() => recordLimit(said));
+      await scheduleNext();
+    },
     operation: defineOperation({
       name: 'work.health',
       description:
