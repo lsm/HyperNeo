@@ -706,8 +706,8 @@ describe('OxapQuery', () => {
       { used_tokens: 54000, window_tokens: 128000 },
       { totalUsed: 54000, totalCapacity: 128000, percentUsed: 42 },
     ],
-    [{ used_tokens: 18000 }, null],
-    [undefined, null],
+    [{ used_tokens: 18000 }, { totalUsed: 0, totalCapacity: 0, percentUsed: 0 }],
+    [undefined, { totalUsed: 0, totalCapacity: 0, percentUsed: 0 }],
   ])('reports the context ring from OAP session state %j', async (contextUsage, expected) => {
     const query = createOxapQuery({
       sessionId: 's1',
