@@ -73,6 +73,15 @@ describe('buildMemoryReviewMessage', () => {
     expect(message).not.toContain('x'.repeat(1501));
   });
 
+  test('never cuts a character in half at the cap', () => {
+    const message = buildMemoryReviewMessage(
+      asks(1, 1, () => `${'x'.repeat(1499)}😀yy`),
+      [],
+      ''
+    );
+    expect(message).toContain(`${'x'.repeat(1499)}😀…`);
+  });
+
   test('switches from the full list to memory.search above 200 entries', () => {
     expect(buildMemoryReviewMessage(asks(1, 1), memories(200), '')).toContain(
       '- key-199: content 199'
