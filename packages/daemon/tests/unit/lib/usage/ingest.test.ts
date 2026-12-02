@@ -1,0 +1,154 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { ingestUsage } from '../../../../src/lib/usage/ingest.ts';
+import { runMigrations } from '../../../../src/storage/schema/index.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
+
+const line = (value: unknown) => `${JSON.stringify(value)}\n`;
+const at = (minute: number) => `2026-12-01T10:${String(minute).padStart(2, '0')}:00.000Z`;
+
+const claudeCall = (messageId: string, minute: number, output: number) =>
+  line({
+    type: 'assistant',
+    timestamp: at(minute),
+    sessionId: 's-claude',
+    requestId: `req-${messageId}`,
+    message: {
+      id: messageId,
+      model: 'claude-opus-5-5',
+      usage: {
+        input_tokens: 3,
+        cache_creation_input_tokens: 100,
+        cache_read_input_tokens: 2_000,
+        output_tokens: output,
+      },
+    },
+  });
+
+const CLAUDE = [
+  line({ type: 'user', sessionId: 's-claude', timestamp: at(0) }),
+  claudeCall('msg_1', 1, 40),
+  claudeCall('msg_1', 1, 40),
+  line({
+    type: 'system',
+    subtype: 'compact_boundary',
+    sessionId: 's-claude',
+    timestamp: at(2),
+    compactMetadata: { trigger: 'auto', preTokens: 150_000 },
+  }),
+  claudeCall('msg_2', 3, 7),
+].join('');
+
+const tokenCount = (minute: number, total: number, input: number, output: number) =>
+  line({
+    timestamp: at(minute),
+    type: 'event_msg',
+    payload: {
+      type: 'token_count',
+      info: {
+        total_token_usage: { total_tokens: total },
+        last_token_usage: {
+          input_tokens: input,
+          cached_input_tokens: input / 2,
+          output_tokens: output,
+        },
+      },
+    },
+  });
+
+const CODEX = [
+  line({ timestamp: at(0), type: 'session_meta', payload: { id: 'rollout-1' } }),
+  line({ timestamp: at(0), type: 'turn_context', payload: { model: 'gpt-6.1' } }),
+  tokenCount(1, 100, 80, 20),
+  tokenCount(2, 250, 120, 30),
+  line({ timestamp: at(3), type: 'compacted', payload: {} }),
+  tokenCount(4, 40, 30, 10),
+  tokenCount(5, 90, 40, 10),
+].join('');
+
+const FILES = {
+  claude: ['projects/-repo/s-claude.jsonl', CLAUDE],
+  codex: ['sessions/2026/12/01/rollout-1.jsonl', CODEX],
+} as const;
+
+let home: string;
+let db: Database;
+const roots = () => ({ claude: join(home, 'projects'), codex: join(home, 'sessions') });
+
+function freshDb(): Database {
+  const next = new Database(':memory:');
+  runMigrations(next, () => {});
+  return next;
+}
+
+function write(path: string, text: string | Uint8Array, append = false) {
+  const file = join(home, path);
+  mkdirSync(dirname(file), { recursive: true });
+  (append ? appendFileSync : writeFileSync)(file, text);
+}
+
+const rows = (target: Database) => ({
+  calls: target.prepare('SELECT * FROM usage_calls ORDER BY key').all(),
+  compactions: target
+    .prepare(
+      'SELECT source, session_id, at, trigger, pre_tokens FROM usage_compactions ORDER BY at'
+    )
+    .all(),
+});
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'usage-ingest-'));
+  db = freshDb();
+});
+
+afterEach(() => {
+  db.close();
+  rmSync(home, { recursive: true, force: true });
+});
+
+describe('usage.ingest', () => {
+  test('counts each call once from both stores, and a rerun adds no rows', async () => {
+    write(...FILES.claude);
+    write(...FILES.codex);
+
+    await ingestUsage(db, roots());
+    const first = rows(db);
+    await ingestUsage(db, roots());
+
+    expect(first.calls).toHaveLength(6);
+    expect(first.calls.map((row) => (row as { session_id: string }).session_id)).toEqual(
+      expect.arrayContaining(['s-claude', 'rollout-1'])
+    );
+    expect(first.compactions).toHaveLength(2);
+    expect(rows(db)).toEqual(first);
+  });
+
+  test('restart mid-file, rerun, same rows', async () => {
+    write(...FILES.claude);
+    write(...FILES.codex);
+    await ingestUsage(db, roots());
+    const expected = rows(db);
+
+    for (const [path, text] of Object.values(FILES)) {
+      const bytes = Buffer.from(text);
+      for (let split = 1; split < bytes.length; split += 37) {
+        rmSync(home, { recursive: true, force: true });
+        const other = Object.values(FILES).find(([otherPath]) => otherPath !== path);
+        if (other) write(...other);
+        write(path, bytes.subarray(0, split));
+        const resumed = freshDb();
+        try {
+          await ingestUsage(resumed, roots());
+          write(path, bytes.subarray(split), true);
+          await ingestUsage(resumed, roots());
+          await ingestUsage(resumed, roots());
+          expect({ path, split, ...rows(resumed) }).toEqual({ path, split, ...expected });
+        } finally {
+          resumed.close();
+        }
+      }
+    }
+  });
+});
