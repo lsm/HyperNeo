@@ -91,9 +91,10 @@ the step's own wait is active (tier 3), a failed or removed earlier step
 is Neo's turn for the wait itself (`owner.ts:51-57`). The broken step shows
 only after the wait is cleared: its condition is met, its time passes, or
 someone stops it. Every stored condition wait has a review time: the
-caller's, or 7 days after it starts (`todo-operations.ts:576-578`). So the
-broken step stays hidden at most until that review makes the wait Neo's
-turn, and Neo clearing the wait then shows it.
+caller's, or 7 days after it starts (`todo-operations.ts:576-578`). That
+bounds when the wait becomes Neo's turn, not when the broken step shows:
+tier 3 still comes first, so the broken step stays hidden until the wait is
+cleared.
 
 - **Working** includes every case where Neo must act: a failed or stalled
   worker, a worker that stopped, a check the pack calls blocked, a broken
