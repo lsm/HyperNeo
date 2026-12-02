@@ -41,10 +41,12 @@ A step can have several movers at once, as [one way to wait](one-way-to-wait.md)
 requires: open cards, a hold, a wait condition, unfinished earlier steps. All
 of them are kept, and the step resumes only when every one has ended. The
 state shown is the first that applies, in `nextStepOwner`'s existing order
-(`owner.ts:49-80`), which `neoStepPlace` keeps unchanged:
+(`owner.ts:49-80`) with two changes, marked new:
 
-1. Waiting on the human: an open card (line 49).
-2. Set aside: a hold (line 50).
+1. Waiting on the human: an open card (line 49); new: not when every open
+   card naming the step is parked.
+2. Set aside: a hold (line 50); new: or every open card naming the step is
+   parked (rule 4).
 3. The step's own `wait` (lines 51-57): Neo's turn if it failed or a
    condition wait is past its review time; Working with the daemon when a
    time-only wait is due; otherwise Waiting on something else.
@@ -53,9 +55,11 @@ state shown is the first that applies, in `nextStepOwner`'s existing order
 5. Waiting on something else: an unfinished earlier step (line 65).
 6. Working: a `question` or `needs-human` blocker with no card, then a
    worker whose state is unknown, running or queued (lines 66-71).
-7. Waiting on something else: the pack says the check is not met yet
+7. New: Neo's turn when the step has no worker and no target: reason
+   `work_missing` with no instruction, else `no_worker` (rule 2).
+8. Waiting on something else: the pack says the check is not met yet
    (line 72).
-8. Working, for every other case (lines 73-80).
+9. Working, for every other case (lines 73-80).
 
 So a pending human action is never hidden by a hold, and ending one mover
 never hides another. One overlap is an accepted limit of this order: while
@@ -73,8 +77,7 @@ hidden until the condition ends.
   not separate states. Neo is woken at once and again on every sweep until
   the step moves.
 - **Waiting on the human** exists only while an open, unparked card names
-  the step. Today `neoQuestionCoversTodo` (`todo-state.ts:29-32`) also
-  counts a parked card; that changes (rule 4). A `question` or
+  the step. A step whose open cards are all parked is Set aside (rule 4). A `question` or
   `needs-human` blocker with no card is Working: Neo's turn
   (`owner.ts:66-69` already says so).
 - **Waiting on something else** must name what it waits on: an unfinished
@@ -115,8 +118,11 @@ instruction no longer needs a target.
 
 - A step with an instruction and no target is Neo's own step, such as a
   check-only step. The daemon cannot start it, so it is Neo's turn from
-  the moment it is ready (`no_worker`), and Neo does it or gives it a
-  target.
+  the moment it is ready (`no_worker`, tier 7), and Neo does it or gives it
+  a target. Tier 7 sits ahead of the pack wait, so an unmet check never
+  parks such a step with the pack; cards, holds, waits, prerequisites and a
+  live worker still come first. The step facts gain `target`, whether the
+  todo has one.
 - A start or send target gets the instruction as its brief, as today.
 - A bind target attaches a session that is already running. Its
   instruction says what that session must finish, and the daemon sends it
@@ -134,8 +140,8 @@ so does the `owner.ts:76-79` path for a step with no instruction.
 
 Existing rows are repaired at read time, not by a migration. An open step
 with no instruction is Working, Neo's turn, reason `work_missing`, from the
-next sweep, ahead of any pack wait (today `packWaiting` returns `pack`
-before the deadline is read, `owner.ts:72`). Neo gives it an instruction or
+next sweep, by tier 7 ahead of any pack wait (today `packWaiting` returns
+`pack` before the deadline is read, `owner.ts:72`). Neo gives it an instruction or
 removes it; until then it is woken on every sweep like any other Neo turn.
 
 ### 3. A card is the only way to wait on the human
@@ -148,12 +154,16 @@ step's state never depends on a stored blocker the card already implies.
 ### 4. Only the human ends a set-aside mark
 
 A hold and a parked card are each a wait that only the human ends. A step
-may have both, and other cards too. A parked card counts as Set aside, not
-Waiting on the human: `neoQuestionCoversTodo` skips a card with `heldAt`,
-and the step facts' `held` is true for a todo hold or a parked card that
-names the step. `nextStepOwner`'s order stays as it is; only these two
-facts change. The test "a held card is listed as held and still covers its
-todo" (`neo-human-queue.test.ts:213`) changes with them. Answering or unparking one card ends
+may have both, and other cards too. A step whose open cards are all parked
+shows Set aside, not Waiting on the human: the step facts gain `parked`,
+true when every open card naming the step has `heldAt`, and tiers 1-2 read
+it. This changes only the state shown. `neoQuestionCoversTodo` and
+`neoTodoCovered` (`todo-state.ts:29-37`) stay as they are, so a parked card
+still pauses its step through coverage (`todo-state.ts:46`) and the test "a
+held card is listed as held and still covers its todo"
+(`neo-human-queue.test.ts:213`) still holds. Coverage stops pausing only in
+slice 4, in the same change that gives each card, parked or not, its own
+wait, so no parked card is ever without a pause. Answering or unparking one card ends
 only that card's wait; the step stays put while any hold, card or other
 wait remains. The only todo-level hold `reviewAt` values sit on rows held
 before #12003, such as the m538 backfill; nothing on `dev` writes or reads
@@ -163,12 +173,14 @@ one, and the hand-fix below covers those rows.
 
 Each slice is about 300 production lines or less, off fresh `dev`.
 
-1. **Build** `neoStepPlace` with tests over every `nextStepOwner` outcome.
+1. **Build** `neoStepPlace` with tests over every `nextStepOwner` outcome,
+   including the `parked` fact (display only; coverage unchanged).
    Reachable from the human queue only.
 2. **Wire** the human queue, Neo's step list and the web badges to it.
 3. **Build + wire** the required instruction in rule 2 (add, edit and
-   bind) and the read-time `work_missing` turn for existing rows; delete
-   the check deadline path in `owner.ts`.
+   bind), the `target` fact and tier 7 ahead of the pack wait, which also
+   gives existing rows their `work_missing` turn; delete the check deadline
+   path in `owner.ts`.
 4. The one-way-to-wait design's own slices for rule 3.
 5. **Delete** the leftovers: owner `nobody` for anything but set aside,
    `planNeoBlockCards` (no caller on `dev`).
@@ -184,11 +196,13 @@ todos are checked; any held row from before #12003 is fixed by hand.
   including a check-only step and a `bind`; a bind with an instruction
   is accepted and the bound session receives it.
 - A todo with an instruction and no target is accepted and is Neo's turn
-  once ready; a target without an instruction is refused.
+  once ready, even when its pack check is not met; with an open card, a
+  hold, an active wait or an unfinished earlier step it shows that state
+  instead. A target without an instruction is refused.
 - Editing a step's instruction to empty is refused; changing it on a step
   that has not started is accepted.
 - A step whose only card is parked shows Set aside, not Waiting on the
-  human.
+  human, and its runner pause is unchanged until slice 4.
 - An existing open step with no instruction is Neo's turn with
   `work_missing` on the next sweep, not a pack wait.
 - A ready step the daemon cannot start is Neo's turn on the next sweep.
