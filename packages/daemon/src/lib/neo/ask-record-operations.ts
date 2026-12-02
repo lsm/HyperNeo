@@ -363,6 +363,11 @@ export function createNeoAskRecordOperations(
               policies
             );
         if (taken) return { ok: false, reason: taken };
+        if (current && input.sourcePlan !== (current.sourcePlan ?? null))
+          return {
+            ok: false,
+            reason: `source_plan_fixed: this ask's source plan is ${current.sourcePlan ?? 'null'}. Pass that value again.`,
+          };
         if (current && input.desktopApps)
           return {
             ok: false,

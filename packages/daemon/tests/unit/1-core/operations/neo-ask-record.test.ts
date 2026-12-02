@@ -289,6 +289,17 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       'Carry out the plan\n\nSource plan: https://example.test/plan'
     );
     expect(store.listQuestions(none.ask.id)[0]?.text).toBe('Tidy the folder\n\nNo source plan.');
+    const again = { title: 'Ship the plan', request: 'Carry out the plan' };
+    expect(
+      await call('neo.ask.propose', { ...again, sourcePlan: null }, turn('linked'))
+    ).toMatchObject({ ok: false, reason: expect.stringContaining('source_plan_fixed') });
+    expect(
+      await call(
+        'neo.ask.propose',
+        { ...again, sourcePlan: 'https://example.test/plan' },
+        turn('linked')
+      )
+    ).toMatchObject({ ok: true, ask: { id: linked.ask.id } });
     await expect(
       call('neo.ask.propose', { title: 'Unstated', request: 'No source stated' }, turn('unstated'))
     ).rejects.toThrow();
