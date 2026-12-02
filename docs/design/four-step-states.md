@@ -41,9 +41,18 @@ A step can have several movers at once, as [one way to wait](one-way-to-wait.md)
 requires: open cards, a hold, a wait condition, unfinished earlier steps. All
 of them are kept, and the step resumes only when every one has ended. The
 state shown is the first that applies, in `nextStepOwner`'s existing order
-(`owner.ts:49-51`): Waiting on the human, then Set aside, then Waiting on
-something else, then Working. So a pending human action is never hidden by
-a hold, and ending one mover never hides another.
+(`owner.ts:49-65`), which `neoStepPlace` keeps unchanged:
+
+1. Waiting on the human (an open card).
+2. Set aside (a hold).
+3. Working, Neo's turn, when a wait can no longer end or is due for
+   review: a failed wait, a condition wait past its review time, a failed
+   step, or a removed or failed earlier step.
+4. Waiting on something else.
+5. Working, for every other case.
+
+So a pending human action is never hidden by a hold, a wait that cannot
+end is never shown as a wait, and ending one mover never hides another.
 
 - **Working** includes every case where Neo must act: a failed or stalled
   worker, a worker that stopped, a check the pack calls blocked, a broken
