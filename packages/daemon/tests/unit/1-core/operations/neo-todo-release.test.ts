@@ -333,6 +333,22 @@ describe('neo todo runner refresh releases finished workers', () => {
     }
   });
 
+  test('archives a released worker again after a later todo reopened it', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      const later = h.add({ verb: 'send', ref: worker });
+      h.sessions.recordRef(later.id, worker);
+      await h.finishTodo(later);
+      await h.refresh();
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.released()).toHaveLength(2);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('keeps a worker the human named', async () => {
     const h = setup();
     try {
