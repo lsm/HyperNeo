@@ -1100,7 +1100,7 @@ describe('NeoHumanQueue states match the phone', () => {
         todoId: 'decide',
         title: 'Neo decides next',
         owner: 'neo',
-        step: 'waiting',
+        step: 'working',
         waitingOn: 'neo',
       },
       {
@@ -1136,7 +1136,7 @@ describe('NeoHumanQueue states match the phone', () => {
       },
     ],
     counts: {
-      idle: { you: 0, working: 0, waiting: 3, held: 1 },
+      idle: { you: 0, working: 1, waiting: 2, held: 1 },
       busy: { you: 0, working: 1, waiting: 0, held: 0 },
     },
   };
@@ -1150,19 +1150,20 @@ describe('NeoHumanQueue states match the phone', () => {
     const states = within(view.getByRole('group', { name: '状态' }));
     expect(states.getByRole('button', { name: '等你 0' })).toBeTruthy();
     expect(states.getByRole('button', { name: '已搁置 1' })).toBeTruthy();
-    expect(states.getByRole('button', { name: '在做 1' })).toBeTruthy();
-    expect(states.getByRole('button', { name: '等待 3' })).toBeTruthy();
+    expect(states.getByRole('button', { name: '在做 2' })).toBeTruthy();
+    expect(states.getByRole('button', { name: '等待 2' })).toBeTruthy();
     expect(states.getByRole('button', { name: '全部 5' })).toBeTruthy();
-    fireEvent.click(states.getByRole('button', { name: '在做 1' }));
+    fireEvent.click(states.getByRole('button', { name: '在做 2' }));
     expect(view.getByText('Session running')).toBeTruthy();
+    expect(view.getByText('Neo decides next')).toBeTruthy();
+    expect(view.getByText('轮到 Neo')).toBeTruthy();
     expect(view.queryByText('After an earlier step')).toBeNull();
     expect(view.queryByText('Set aside step')).toBeNull();
     fireEvent.click(states.getByRole('button', { name: '已搁置 1' }));
     expect(view.getByText('Set aside step')).toBeTruthy();
     expect(view.queryByText('Ship the fix')).toBeNull();
-    fireEvent.click(states.getByRole('button', { name: '等待 3' }));
-    expect(view.getByText('Neo decides next')).toBeTruthy();
-    expect(view.getByText('轮到 Neo')).toBeTruthy();
+    fireEvent.click(states.getByRole('button', { name: '等待 2' }));
+    expect(view.queryByText('Neo decides next')).toBeNull();
     expect(view.getByText('After an earlier step')).toBeTruthy();
     expect(view.getByText('等前一步')).toBeTruthy();
     expect(view.getByText('Ship the fix')).toBeTruthy();

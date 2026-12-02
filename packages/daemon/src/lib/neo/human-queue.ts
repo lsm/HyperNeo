@@ -56,7 +56,7 @@ export const neoStepPlace = (superpipe({})('neo.step.place') as PipelineAPI)
 
 const UNFINISHED: readonly NeoTodo['state'][] = ['todo', 'doing', 'blocked'];
 
-type StepOwner = NeoStepOwner & Partial<Pick<NeoStepFacts, 'worker'>>;
+type StepOwner = NeoStepOwner & { place: NeoStepPlace };
 type QueueTodo = Extract<NeoHumanQueueItem, { todoId: string }>;
 
 type HeldTodo = Pick<NeoTodo, 'blockedBy' | 'blockedReason'>;
@@ -64,33 +64,36 @@ type HeldTodo = Pick<NeoTodo, 'blockedBy' | 'blockedReason'>;
 const withReason = (reason: string | null | undefined) => (reason ? { reason } : {});
 
 function queueStep(
-  row: StepOwner | undefined,
+  place: NeoStepPlace | undefined,
   todo: Partial<HeldTodo>,
   packStatus: string | null
 ): Pick<QueueTodo, 'step' | 'waitingOn' | 'reason'> {
-  switch (row?.owner) {
-    case 'worker':
-      if (row.worker?.status === 'running') return { step: 'working' };
-      if (row.worker?.status === 'queued') return { step: 'waiting', waitingOn: 'daemon' };
-      return {};
-    case 'pack':
-      return { step: 'waiting', waitingOn: 'pack', ...withReason(packStatus) };
-    case 'prerequisite':
-      return { step: 'waiting', waitingOn: 'earlier_step' };
-    case 'daemon':
-      return { step: 'waiting', waitingOn: 'daemon' };
-    case 'nobody':
-      return todo.blockedBy === 'waiting'
-        ? { step: 'waiting', waitingOn: 'condition', ...withReason(todo.blockedReason) }
-        : { step: 'held' };
-    case 'neo':
-      return { step: 'waiting', waitingOn: 'neo' };
+  switch (place?.state) {
+    case 'working':
+      return place.mover === 'worker'
+        ? { step: 'working' }
+        : { step: 'working', waitingOn: place.mover };
+    case 'waiting':
+      if (place.mover === 'pack')
+        return { step: 'waiting', waitingOn: 'pack', ...withReason(packStatus) };
+      if (place.mover === 'prerequisite') return { step: 'waiting', waitingOn: 'earlier_step' };
+      return { step: 'waiting', waitingOn: 'condition', ...withReason(todo.blockedReason) };
+    case 'set_aside':
+      return { step: 'held' };
     case 'human':
       return { step: 'you' };
     default:
       return {};
   }
 }
+
+export const neoStepParked = (
+  todoId: string,
+  cards: readonly Pick<NeoQuestion, 'state' | 'todos' | 'heldAt'>[]
+) => {
+  const open = cards.filter((card) => card.state === 'open' && card.todos.includes(todoId));
+  return open.length > 0 && open.every((card) => !!card.heldAt);
+};
 
 export function neoHumanQueue(input: {
   questions: readonly Pick<
@@ -135,9 +138,11 @@ export function neoHumanQueue(input: {
           title: todo.title,
           owner: row?.owner ?? null,
           ...queueStep(
-            row,
+            row?.place,
             todo,
-            row?.owner === 'pack' ? (input.packStatus?.(todo.id) ?? null) : null
+            row?.place.state === 'waiting' && row.place.mover === 'pack'
+              ? (input.packStatus?.(todo.id) ?? null)
+              : null
           ),
         };
       }),
