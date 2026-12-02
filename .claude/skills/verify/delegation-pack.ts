@@ -140,7 +140,7 @@ try {
   assert(question);
   assert.equal((await human('neo.question.answer', { questionId: question.id, answer: 'yes' })).ok, true);
   const start = (title: string, instruction = 'Report the synthetic task result.', askId = ask.ask.id) =>
-    mcp('neo.todo.add', { plan: false, after: [],
+    mcp('neo.todo.add', {
       askId,
       title,
       check: {
