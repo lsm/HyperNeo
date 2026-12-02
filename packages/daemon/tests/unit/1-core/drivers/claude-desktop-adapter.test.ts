@@ -2035,6 +2035,9 @@ describe('native Desktop message confirmation', () => {
         message,
         deps
       );
+      if (!sent.ok || !sent.value.receipt) throw new Error('Missing queued receipt');
+      // Copy first: Bun's toMatchObject writes expect.any() into the object it checks.
+      const receipt = { ...sent.value.receipt };
       expect(sent).toMatchObject({
         ok: true,
         value: {
@@ -2044,9 +2047,7 @@ describe('native Desktop message confirmation', () => {
         },
       });
       expect(elapsed).toBeGreaterThanOrEqual(28_000);
-      if (!sent.ok || !sent.value.receipt) throw new Error('Missing queued receipt');
       expect(sent.value.confirmedAt).toBeUndefined();
-      const receipt = sent.value.receipt;
       for (const [from, text] of [
         ['local_other', message],
         ['local_helper', 'Synthetic queued task\nDifferent tail'],
