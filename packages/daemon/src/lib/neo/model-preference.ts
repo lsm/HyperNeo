@@ -64,6 +64,19 @@ export function requireNeoPreferenceModel(
   };
 }
 
+export function preferenceFromSessionPick(
+  pick: { model: string; provider: string },
+  saved: NeoModelPreference | undefined,
+  thinkingLevel: string | undefined
+): z.infer<typeof PreferenceInput> {
+  const percent = saved ? neoCompactPercentFor(saved, pick) : undefined;
+  return {
+    ...pick,
+    thinkingLevel: normalizeThinkingLevel(thinkingLevel),
+    ...(percent === undefined ? {} : { autoCompactPercent: percent }),
+  };
+}
+
 export function neoCompactPercentFor(
   preference: NeoModelPreference,
   config: RuntimeConfig

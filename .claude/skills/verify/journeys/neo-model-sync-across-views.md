@@ -16,7 +16,7 @@ and never reloads either page:
 
 - Both pills start at Sonnet, Thinking: Off.
 - Picking Haiku and Medium thinking in the legacy view shows Haiku, Thinking:
-  Medium in `/neo`.
+  Medium in `/neo`, and Neo's saved preference (`neo.snapshot`) names Haiku.
 - Picking Sonnet in `/neo` shows Sonnet, Thinking: Medium in the legacy view.
 
 Both views read the session's own config and pending switch, pushed live on the

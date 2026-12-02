@@ -124,6 +124,10 @@ export interface SessionHandlerDeps {
   primaryAgentFor?: (sessionId: string) => { id: string; displayName: string } | null;
   runsGoal?: (sessionId: string) => boolean;
   stagedImages?: StagedImages;
+  adoptNeoModelPick?: (
+    sessionId: string,
+    pick: { model: string; provider: string }
+  ) => Promise<void>;
 }
 
 function goalSessionRefusal(
@@ -728,7 +732,7 @@ export function setupSessionHandlers(
     }
 
     const result = await agentSession.requestModelSwitch(model, provider);
-
+    if (result.success) await deps?.adoptNeoModelPick?.(targetSessionId, { model, provider });
     return result;
   });
 
