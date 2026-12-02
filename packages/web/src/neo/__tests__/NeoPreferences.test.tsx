@@ -222,6 +222,50 @@ describe('Neo preferences', () => {
       })
     );
   });
+  it.each([
+    [
+      'a pick waiting for the next turn',
+      {
+        config: { model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' },
+        metadata: {
+          pendingModelSwitch: { model: 'haiku', provider: 'anthropic', requestedAt: 1 },
+        },
+      },
+      { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' as const, saved: true },
+      'haiku',
+    ],
+    [
+      'Neo’s model while the session runs a fallback',
+      {
+        config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' },
+        metadata: {
+          modelLimits: { 'anthropic/sonnet': { until: 1, fallback: 'anthropic/haiku' } },
+        },
+      },
+      { model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' as const, saved: true },
+      'sonnet',
+    ],
+  ])('a /neo thinking change keeps %s', async (_case, session, preference, kept) => {
+    const store = makeStore(true);
+    (store.sessionInfo as unknown as { value: unknown }).value = session;
+    alignOnSave(store);
+    render(
+      <NeoPreferences
+        sessionId="neo:root"
+        store={store}
+        onError={vi.fn()}
+        preference={preference}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
+    fireEvent.change(screen.getByRole('slider', { name: 'Thinking' }), { target: { value: '2' } });
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('operation.invoke', {
+        name: 'neo.preferences.set',
+        input: { model: kept, provider: 'anthropic', thinkingLevel: 'think16k' },
+      })
+    );
+  });
   it('closes the Neo menu on Escape and restores trigger focus', () => {
     render(<NeoPreferences sessionId="neo:root" store={makeStore()} onError={vi.fn()} />);
     const trigger = screen.getByRole('button', { name: 'Model and thinking' });
