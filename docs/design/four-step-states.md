@@ -60,10 +60,12 @@ state shown is the first that applies, in `nextStepOwner`'s existing order
 So a pending human action is never hidden by a hold, and ending one mover
 never hides another. One overlap is an accepted limit of this order: while
 the step's own wait is active (tier 3), a failed or removed earlier step
-(tier 4) is not shown. It shows as Neo's turn once the wait ends, fails or
-reaches its review time. A condition wait set through `neo.todo.wait` may
-have no review time (`todo-operations.ts:999-1029`), so in that case the
-broken step stays hidden until the condition ends.
+(tier 4) is not shown, even when the wait fails or is due for review: that
+is Neo's turn for the wait itself (`owner.ts:51-57`). The broken step shows
+only after the wait is cleared: its condition is met, its time passes, or
+someone stops it. A condition wait set through `neo.todo.wait` may have no
+review time (`todo-operations.ts:999-1029`), so the broken step can stay
+hidden until the condition ends.
 
 - **Working** includes every case where Neo must act: a failed or stalled
   worker, a worker that stopped, a check the pack calls blocked, a broken
