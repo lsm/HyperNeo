@@ -1689,7 +1689,7 @@ export class NeoService {
     return neoHumanQueue({
       questions: facts.cards,
       todos: steps.map((row) => row.todo),
-      owners: neoStepOwners(steps),
+      owners: neoStepOwners(steps, facts.cards),
       packStatus: (todoId) => {
         const todo = todos.get(todoId);
         return (

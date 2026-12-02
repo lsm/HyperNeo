@@ -12,10 +12,11 @@ whose PR the coding pack still chases, from synthetic PR and ledger rows. It rea
 over actual WebSocket RPC as the local user.
 
 `humanQueue.items` lists the waiting card (`step: you`) with its todo, the
-held card (`step: held`), and each uncovered todo under Waiting: the one with
-no worker waits on Neo, the dependent one is its prerequisite's, and the
-unapproved one is Neo's to review; the PR todo waits on the pack with the
-pack's status line as its `reason`. A todo under a card is not listed again.
+held card (`step: held`), and each uncovered todo in its four-state place
+from `neoStepPlace`: the one with no worker and the unapproved one are Neo's
+turn under Working (`waitingOn: neo`); the dependent one waits on its
+prerequisite and the PR todo waits on the pack with the pack's status line as
+its `reason`, both under Waiting. A todo under a card is not listed again.
 `humanQueue.counts` gives you, working, waiting and held per ask.
 
 `evidence/observed.json` keeps every RPC reply; `evidence/cleanup.json`

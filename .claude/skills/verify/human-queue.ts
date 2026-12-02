@@ -56,16 +56,18 @@ try {
   assert.deepEqual(Object.keys(items).sort(), ['first', 'held-card', 'pr', 'second', 'unapproved', 'waiting-card'], 'covered todos appear only under their cards');
   assert.deepEqual(items['waiting-card'], { step: 'you', askId: 'ask-a', questionId: 'waiting-card', text: 'Question waiting-card?', todos: [{ id: 'asked', title: 'Title asked' }] });
   assert.equal(items['held-card'].step, 'held');
-  assert.deepEqual(items.first, { askId: 'ask-a', todoId: 'first', title: 'Title first', owner: 'neo', step: 'waiting', waitingOn: 'neo' });
+  assert.deepEqual(items.first, { askId: 'ask-a', todoId: 'first', title: 'Title first', owner: 'neo', step: 'working', waitingOn: 'neo' }, "Neo's turn is Working, not Waiting");
   assert.equal(items.second.owner, 'prerequisite', "a todo waiting on an unfinished prerequisite is the prerequisite's step");
+  assert.equal(items.second.step, 'waiting');
   assert.equal(items.pr.owner, 'pack', 'a todo whose PR the coding pack still chases is the pack\'s step');
   assert.equal(items.pr.waitingOn, 'pack');
   assert.equal(typeof items.pr.reason, 'string', 'a pack wait carries the pack status line');
   assert.match(items.pr.reason, /#12/);
   assert.equal(items.unapproved.owner, 'neo', 'an unapproved todo is Neo\'s to review');
-  assert.deepEqual(humanQueue.counts, { 'ask-a': { you: 1, working: 0, waiting: 2, held: 0 }, 'ask-b': { you: 0, working: 0, waiting: 1, held: 1 }, 'ask-c': { you: 0, working: 0, waiting: 1, held: 0 } });
+  assert.equal(items.unapproved.step, 'working');
+  assert.deepEqual(humanQueue.counts, { 'ask-a': { you: 1, working: 1, waiting: 1, held: 0 }, 'ask-b': { you: 0, working: 1, waiting: 0, held: 1 }, 'ask-c': { you: 0, working: 0, waiting: 1, held: 0 } });
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts }, null, 2));
-  console.log('PASS: the RPC snapshot lists the waiting card, the held card and each uncovered todo with its next-step owner (neo, prerequisite, pack with its status line, unapproved is neo), counted by ask');
+  console.log('PASS: the RPC snapshot lists the waiting card, the held card and each uncovered todo in its four-state place (Neo turns under Working; prerequisite and pack with its status line under Waiting), counted by ask');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/cleanup.json'), JSON.stringify({ stopped: true }));
