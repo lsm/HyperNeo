@@ -41,18 +41,29 @@ A step can have several movers at once, as [one way to wait](one-way-to-wait.md)
 requires: open cards, a hold, a wait condition, unfinished earlier steps. All
 of them are kept, and the step resumes only when every one has ended. The
 state shown is the first that applies, in `nextStepOwner`'s existing order
-(`owner.ts:49-65`), which `neoStepPlace` keeps unchanged:
+(`owner.ts:49-80`), which `neoStepPlace` keeps unchanged:
 
-1. Waiting on the human (an open card).
-2. Set aside (a hold).
-3. Working, Neo's turn, when a wait can no longer end or is due for
-   review: a failed wait, a condition wait past its review time, a failed
-   step, or a removed or failed earlier step.
-4. Waiting on something else.
-5. Working, for every other case.
+1. Waiting on the human: an open card (line 49).
+2. Set aside: a hold (line 50).
+3. The step's own `wait` (lines 51-57): Neo's turn if it failed or a
+   condition wait is past its review time; Working with the daemon when a
+   time-only wait is due; otherwise Waiting on something else.
+4. Neo's turn: the step failed, or an earlier step was removed or failed
+   (lines 58-64).
+5. Waiting on something else: an unfinished earlier step (line 65).
+6. Working: a `question` or `needs-human` blocker with no card, then a
+   worker whose state is unknown, running or queued (lines 66-71).
+7. Waiting on something else: the pack says the check is not met yet
+   (line 72).
+8. Working, for every other case (lines 73-80).
 
-So a pending human action is never hidden by a hold, a wait that cannot
-end is never shown as a wait, and ending one mover never hides another.
+So a pending human action is never hidden by a hold, and ending one mover
+never hides another. One overlap is an accepted limit of this order: while
+the step's own wait is active (tier 3), a failed or removed earlier step
+(tier 4) is not shown. It shows as Neo's turn once the wait ends, fails or
+reaches its review time. A condition wait set through `neo.todo.wait` may
+have no review time (`todo-operations.ts:999-1029`), so in that case the
+broken step stays hidden until the condition ends.
 
 - **Working** includes every case where Neo must act: a failed or stalled
   worker, a worker that stopped, a check the pack calls blocked, a broken
