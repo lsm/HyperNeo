@@ -165,7 +165,7 @@ test('a limit recorded while a health probe runs survives that check', async () 
 test("Neo's reading of a usage_limited refusal keeps the reset", () => {
   expect(
     readDriverOutcome(
-      { verb: 'send', ref: { adapter: 'claude-desktop', id: 'local_a' }, message: 'next' },
+      { verb: 'send', ref: { adapter: 'claude-desktop', id: 'local_a' } },
       {
         kind: 'completed',
         value: { ok: false, reason: 'usage_limited', detail: TEXT, retryAt: RESET },
