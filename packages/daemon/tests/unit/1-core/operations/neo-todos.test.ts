@@ -32,6 +32,7 @@ function setup(packs: NeoPack[] = []) {
     sessionId: 'neo-a',
     originMessageId: 'm1',
     title: 'Ship login fix',
+    sourcePlan: null,
     request: 'Fix login and ship it',
     createdAt: 1,
   });
@@ -88,6 +89,7 @@ describe('neo.todo operations', () => {
   test('adds todos in order and marks the ones added after work started', async () => {
     const { repo, call, changes } = setup();
     const first = await call('neo.todo.add', {
+      plan: false,
       after: [],
       askId: 'ask',
       title: 'Fix login',
@@ -105,6 +107,7 @@ describe('neo.todo operations', () => {
     });
     repo.updateTodo(first.todo, { state: 'doing', startedAt: 5 }, 5);
     const second = await call('neo.todo.add', {
+      plan: false,
       after: [],
       check: pendingTodoCheck,
       askId: 'ask',
@@ -139,6 +142,7 @@ describe('neo.todo operations', () => {
       () => null
     ).find((op) => op.name === 'neo.todo.add')!;
     const input = {
+      plan: false,
       after: [],
       check: pendingTodoCheck,
       askId: 'ask',
@@ -159,6 +163,7 @@ describe('neo.todo operations', () => {
     db.exec("UPDATE neo_asks SET status = 'done'");
     expect(
       await call('neo.todo.add', {
+        plan: false,
         after: [],
         check: pendingTodoCheck,
         askId: 'ask',
@@ -172,6 +177,7 @@ describe('neo.todo operations', () => {
     });
     expect(
       await call('neo.todo.add', {
+        plan: false,
         after: [],
         check: pendingTodoCheck,
         askId: 'none',
@@ -187,6 +193,7 @@ describe('neo.todo operations', () => {
   test('ticks a todo met or reported with evidence', async () => {
     const { call } = setup();
     const added = await call('neo.todo.add', {
+      plan: false,
       after: [],
       check: pendingTodoCheck,
       askId: 'ask',
@@ -227,6 +234,7 @@ describe('neo.todo operations', () => {
   test('removes a todo with its reason and replacement', async () => {
     const { call, stopped } = setup();
     const old = await call('neo.todo.add', {
+      plan: false,
       after: [],
       check: pendingTodoCheck,
       askId: 'ask',
@@ -238,6 +246,7 @@ describe('neo.todo operations', () => {
       askId: 'ask',
       title: 'New',
       doneWhen: 'x',
+      plan: false,
       after: [],
     });
     if (!old.ok || !next.ok) throw new Error('add failed');
@@ -261,6 +270,7 @@ describe('neo.todo operations', () => {
   test('refuses to finish a todo while its card waits for the human, and keeps the card', async () => {
     const { call, repo, stopped } = setup();
     const added = await call('neo.todo.add', {
+      plan: false,
       after: [],
       check: pendingTodoCheck,
       askId: 'ask',
@@ -301,6 +311,7 @@ describe('neo.todo operations', () => {
       "INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES ('neo-a','Neo','/tmp','2026-11-13T00:00:00Z','2026-11-13T00:00:00Z','active','{}','{}')"
     ).run();
     const added = await call('neo.todo.add', {
+      plan: false,
       after: [],
       check: pendingTodoCheck,
       askId: 'ask',
@@ -328,6 +339,7 @@ describe('neo.todo operations', () => {
   test('finishes a todo once its card is answered', async () => {
     const { call, repo } = setup();
     const added = await call('neo.todo.add', {
+      plan: false,
       after: [],
       check: pendingTodoCheck,
       askId: 'ask',
@@ -363,6 +375,7 @@ describe('neo.todo operations', () => {
   test('an added todo with work asks the queue to start it in any Neo turn', async () => {
     const { call, advanced } = setup();
     const added = await call('neo.todo.add', {
+      plan: false,
       after: [],
       check: pendingTodoCheck,
       askId: 'ask',
@@ -374,6 +387,7 @@ describe('neo.todo operations', () => {
     expect(added).toMatchObject({ ok: true, todo: { state: 'todo', blockedBy: null } });
     expect(advanced()).toBe(1);
     await call('neo.todo.add', {
+      plan: false,
       after: [],
       check: pendingTodoCheck,
       askId: 'ask',
@@ -388,6 +402,7 @@ describe('neo.todo operations', () => {
     const target = { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } };
     for (const title of ['Fix', 'Deploy'])
       await call('neo.todo.add', {
+        plan: false,
         after: [],
         check: pendingTodoCheck,
         askId: 'ask',
@@ -421,6 +436,7 @@ describe('a pack owns its check', () => {
   test('rewords a check-derived done-when like any other wording', async () => {
     const { call } = setup([gauge]);
     const added = await call('neo.todo.add', {
+      plan: false,
       after: [],
       askId: 'ask',
       title: 'Fill it',
@@ -441,6 +457,7 @@ describe('a pack owns its check', () => {
   test("writes the todo's done-when from its check, and rewords it on request", async () => {
     const { call } = setup([gauge]);
     const added = await call('neo.todo.add', {
+      plan: false,
       after: [],
       askId: 'ask',
       title: 'Fill it',
@@ -472,6 +489,7 @@ describe('a pack owns its check', () => {
   test('a writer-flagged pack the writer does not cover falls back to the generic add', async () => {
     const { call } = setup([{ ...gauge, todos: { ...gauge.todos, writerAdd: true } } as NeoPack]);
     const added = await call('neo.todo.add', {
+      plan: false,
       after: [],
       askId: 'ask',
       title: 'Fill it',
@@ -487,6 +505,7 @@ describe('a pack owns its check', () => {
     const { repo, call } = setup([gauge]);
     expect(
       await call('neo.todo.add', {
+        plan: false,
         after: [],
         askId: 'ask',
         title: 'Fill it',

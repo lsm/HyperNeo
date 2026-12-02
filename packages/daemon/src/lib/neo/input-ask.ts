@@ -38,7 +38,13 @@ function repliedAskId(
   return told?.cardReply?.askId ?? origin?.id ?? null;
 }
 
-type Request = { input?: string; askId?: string; sessionId: string };
+type Request = {
+  input?: string;
+  askId?: string;
+  sessionId: string;
+  statesSourcePlan?: boolean;
+  sourcePlan?: string | null;
+};
 type Plan = { use: string } | { bind: string } | { open: true } | { refuse: string };
 const mismatch = (input: string | undefined, owner: string, target: string) =>
   `ask_mismatch: input ${input} belongs to ask ${owner}, not ${target}. Use the owning ask.`;
@@ -63,9 +69,25 @@ export function planNeoInputAsk(
   return owner ? { use: owner } : { bind: request.askId };
 }
 
+const SOURCE_PLAN_FIXED =
+  'source_plan_fixed: this ask already states its source plan; leave sourcePlan out.';
+
+function neoInputSourcePlan(plan: Plan, request: Request): Plan {
+  if (!request.statesSourcePlan || 'refuse' in plan) return plan;
+  if (!('open' in plan))
+    return request.sourcePlan === undefined ? plan : { refuse: SOURCE_PLAN_FIXED };
+  return request.sourcePlan === undefined
+    ? {
+        refuse:
+          'source_plan_required: this input opens a new ask; pass sourcePlan, a link to the plan it carries out or null.',
+      }
+    : plan;
+}
+
 const neoInputAsk = (superpipe({})('neo.input.ask') as PipelineAPI)
   .input(['facts', 'request', 'claim'])
   .pipe(planNeoInputAsk, ['facts', 'request'], 'plan')
+  .pipe(neoInputSourcePlan, ['plan', 'request'], 'plan')
   .pipe(
     (plan: Plan, claim: (plan: Plan) => Promise<Binding>) => claim(plan),
     ['plan', 'claim'],
@@ -77,19 +99,21 @@ export async function resolveNeoInputAsk(
   store: NeoAskTodoRepository,
   reads: NeoInputReads,
   caller: OperationCaller,
-  request: { input?: string; askId?: string; topic?: string },
+  request: Omit<Request, 'sessionId'> & { topic?: string },
   title: string
 ): Promise<Binding> {
   if (!request.input)
-    return request.askId
-      ? { value: { askId: request.askId } }
-      : {
-          reason: {
-            ok: false,
-            reason:
-              'input_required: pass input, the id on the `<human-message>` tag of the human message this serves.',
-          },
-        };
+    return request.askId && request.statesSourcePlan && request.sourcePlan !== undefined
+      ? { reason: { ok: false, reason: SOURCE_PLAN_FIXED } }
+      : request.askId
+        ? { value: { askId: request.askId } }
+        : {
+            reason: {
+              ok: false,
+              reason:
+                'input_required: pass input, the id on the `<human-message>` tag of the human message this serves.',
+            },
+          };
   const human = reads.input(caller, request.input);
   if (!human)
     return {
@@ -118,6 +142,7 @@ export async function resolveNeoInputAsk(
           .replace(/^[#*\s]+|\*+/g, '')
           .slice(0, 120) || title,
       ...(request.topic ? { topic: request.topic } : {}),
+      sourcePlan: request.sourcePlan ?? null,
       request: neoInputWords(human.content) || title,
     });
     if (typeof winner !== 'string') return { reason: { ok: false, reason: winner.reason } };

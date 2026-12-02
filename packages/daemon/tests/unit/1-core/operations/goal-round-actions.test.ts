@@ -90,6 +90,7 @@ function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref
     title,
     doneWhen: `${title} is done`,
     instruction: `Do ${title}.`,
+    plan: false,
   });
   const questions = () =>
     db
@@ -113,6 +114,25 @@ function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref
 }
 
 describe('goal.round.step', () => {
+  test('a round’s steps for one goal are handed out one at a time, plan first', async () => {
+    const { db, goal, steps, round, act, draft } = setup();
+    try {
+      const handed = await act('goal.round.step', round(), {
+        steps: [{ ...draft('Plan'), plan: true }, draft('Lane')],
+      });
+      expect(handed.accepted).toBe(true);
+      const jobs = new JobQueueRepository(db);
+      const first = jobs.dequeueSessionFifo(GOAL_STEP_SUBMIT, 5, { sessionIdPath: '$.goalId' });
+      expect(first.map((job) => job.payload.goalId)).toEqual([goal.id]);
+      expect((await steps.get(String(first[0]!.payload.stepId)))?.title).toBe('Plan');
+      expect(jobs.dequeueSessionFifo(GOAL_STEP_SUBMIT, 5, { sessionIdPath: '$.goalId' })).toEqual(
+        []
+      );
+    } finally {
+      db.close();
+    }
+  });
+
   test('hands each step to the goal’s sink and stores the ref it returns', async () => {
     const { db, goal, steps, round, act, draft, deliver, submitted, goals } = setup();
     try {
@@ -125,7 +145,12 @@ describe('goal.round.step', () => {
       expect(submitted.map(({ step }) => step.title)).toEqual(['Price', 'Mail']);
       expect(submitted[0]).toMatchObject({
         settings: { lane: 'a' },
-        step: { goalId: goal.id, doneWhen: 'Price is done', instruction: 'Do Price.' },
+        step: {
+          goalId: goal.id,
+          doneWhen: 'Price is done',
+          instruction: 'Do Price.',
+          plan: false,
+        },
       });
       const all = await steps.listForGoal(goal.id);
       expect(all.map((step) => [step.roundId, step.status, step.sinkRef])).toEqual([

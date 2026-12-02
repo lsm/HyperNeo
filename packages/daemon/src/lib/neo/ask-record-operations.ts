@@ -1,5 +1,5 @@
 import { proposalCardRecord, proposalQuestionId } from './proposal.ts';
-import { openHumanCard, requireHumanCard } from './human-card.ts';
+import { humanCardTooLong, openHumanCard, requireHumanCard } from './human-card.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { neoTodoAfterRefusal } from './todo-dependencies.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -54,6 +54,11 @@ const Open = z.object({
   noLabel: Text.max(24).optional(),
   projectId: Text.nullable().optional(),
   goalId: Text.nullable().optional(),
+  sourcePlan: Text.max(300)
+    .nullable()
+    .describe(
+      'Required. A link (at most 300 characters) for a plan written elsewhere that this ask carries out, or null when there is none. The card shows it and counts it toward its 400 characters. With a source plan, the first todo is a plan todo whose evidence is that plan, and every other todo lists it in after.'
+    ),
   todos: z.array(NeoTodoDraftSchema).max(20).default([]),
   desktopApps: DesktopAppsSchema.optional().describe(
     'Bundle ids of the apps on this Mac the work will drive. The card lists their names; after yes, each todo you add may claim some of them in its own desktopApps.'
@@ -358,6 +363,11 @@ export function createNeoAskRecordOperations(
               policies
             );
         if (taken) return { ok: false, reason: taken };
+        if (current && input.sourcePlan !== (current.sourcePlan ?? null))
+          return {
+            ok: false,
+            reason: `source_plan_fixed: this ask's source plan is ${current.sourcePlan ?? 'null'}. Pass that value again.`,
+          };
         if (current && input.desktopApps)
           return {
             ok: false,
@@ -372,12 +382,24 @@ export function createNeoAskRecordOperations(
             ok: false,
             reason: `app_not_found: no installed app has bundle id ${desktop.missing}. Use the bundleId desktop.access.request returned.`,
           };
-        const cardText = desktop
-          ? `${input.request}\n\n${desktopAppsLine(desktop.value)}`
-          : input.request;
+        const cardText = [
+          input.request,
+          input.sourcePlan ? `Source plan: ${input.sourcePlan}` : 'No source plan.',
+          ...(desktop ? [desktopAppsLine(desktop.value)] : []),
+        ].join('\n\n');
         if (!current) {
-          const card = requireHumanCard({ text: cardText, kind: 'yesno' }, settlement.language?.());
+          const card = requireHumanCard(
+            {
+              text: [input.request, ...(desktop ? [desktopAppsLine(desktop.value)] : [])].join(
+                '\n\n'
+              ),
+              kind: 'yesno',
+            },
+            settlement.language?.()
+          );
           if ('reason' in card) return card.reason;
+          const long = humanCardTooLong(cardText);
+          if (long) return { ok: false, reason: long };
         }
         const ask =
           current ??
@@ -392,6 +414,7 @@ export function createNeoAskRecordOperations(
               title: input.title,
               topic: input.topic ?? null,
               request: input.request,
+              sourcePlan: input.sourcePlan,
               createdAt: now,
               ...(desktop
                 ? { desktopApps: desktop.value.map((app) => ({ ...app, seen: 'all' })) }

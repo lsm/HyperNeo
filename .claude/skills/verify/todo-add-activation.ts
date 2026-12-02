@@ -38,7 +38,7 @@ const db=app.db.getDatabase(),store=new NeoAskTodoRepository(db),sessions=new Ne
 const root='neo:todo-add-activation',registry=app.sessionManager.getOperationRegistry();
 const mcp=createOperationMcpHandler(registry,()=>({sessionId:root,role:'neo'}));
 type Receipt={ok:false;reason:string}|{ok:true;todo?:NeoTodo;todos:NeoTodo[];records?:string[]};
-const input=(title:string)=>({askId:'ask',title,check:{pack:'core',kind:'evidence',params:{path:'/synthetic/result'}},after:[],priority:'high'});
+const input=(title:string)=>({askId:'ask',title,check:{pack:'core',kind:'evidence',params:{path:'/synthetic/result'}},plan: false, after:[],priority:'high'});
 const work=(title:string,after:string[])=>({...input(title),instruction:'Do the complete work',target:{verb:'start',adapter:'hyperneo'},after});
 const add=(args:ReturnType<typeof input>)=>hub.request<Receipt>('operation.invoke',{name:'neo.todo.add',input:args});
 const visible=()=>hub.request<{ok:boolean;entry:{ask:NeoAsk;todos:NeoTodo[];questions:{todos:string[]}[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
@@ -52,7 +52,7 @@ try{
  await app.spaceRuntimeService?.ready();await app.jobProcessor.stop();await transport.initialize();
  await app.db.createSession({id:root,title:'Synthetic todo-add activation',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
- store.openAsk({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Whole add activation',request:'Preserve work',createdAt:1});
+ store.openAsk({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Whole add activation',sourcePlan: null, request:'Preserve work',createdAt:1});
  const gateNotices=notices,dep=await add(input('dependency'));
  assert(dep.ok && dep.todo);assert.equal(dep.todo.state,'todo');assert.notEqual(dep.todo.approvedAt,null);assert.equal(notices,gateNotices+1,'One committed add emits exactly one neo.changed');result.autoApproved=true;
  const before=await visible();const beforeNotices=notices;tables.length=0;
@@ -74,14 +74,14 @@ try{
  result.contention={affectedMs,targetMs:250,targetMet:affectedMs<250,healthMs,maxLagMs};assert(affectedMs>=1200);assert(healthMs<250);assert(maxLagMs<1000);
  record=true;const raced=await Promise.all([add(input('one')),add(input('two'))]);record=false;assert(raced.every(item=>item.ok));const after=await visible();assert.equal(after.entry.todos.length,4);assert.equal(after.entry.questions.length,0);result.concurrentAddsNoCard=true;
  const prior=await visible(),count=notices;failNext=true;record=true;await assert.rejects(add(input('failed writer')),/synthetic writer failure/);record=false;assert.deepEqual(await visible(),prior);assert.equal(notices,count);result.noMainFallback=true;
- seedHistoricalAsk(store,root,{title:'MCP creation',request:'Add through the same writer'});
- seedHistoricalAsk(store,root,{title:'Multi-repo work',request:'Keep work'});
- const atCommands=commands;const opened=await mcp({name:'neo.ask.propose',input:{title:'MCP creation',request:'Add through the same writer',todos:[{...input('MCP todo'),askId:undefined}]}});assert(!opened.isError,JSON.stringify(opened));const openedBody=JSON.parse(opened.content[0].text) as Receipt;assert(openedBody.ok,JSON.stringify(openedBody));assert(commands>atCommands,'Ask open must use the same add writer');assert.equal(openedBody.todos[0].state,'todo');result.askOpenUsesWriter=true;
+ seedHistoricalAsk(store,root,{title:'MCP creation',sourcePlan: null, request:'Add through the same writer'});
+ seedHistoricalAsk(store,root,{title:'Multi-repo work',sourcePlan: null, request:'Keep work'});
+ const atCommands=commands;const opened=await mcp({name:'neo.ask.propose',input:{title:'MCP creation',sourcePlan: null, request:'Add through the same writer',todos:[{...input('MCP todo'),askId:undefined}]}});assert(!opened.isError,JSON.stringify(opened));const openedBody=JSON.parse(opened.content[0].text) as Receipt;assert(openedBody.ok,JSON.stringify(openedBody));assert(commands>atCommands,'Ask open must use the same add writer');assert.equal(openedBody.todos[0].state,'todo');result.askOpenUsesWriter=true;
  const codingDraft=(title:string,repo:string)=>({...input(title),check:{pack:'coding',kind:'pr_merged',params:{urls:[`https://github.com/synthetic/${repo}/pull/1`]}}});
- const openCall=async(title:string,todos:unknown[])=>{const reply=await mcp({name:'neo.ask.propose',input:{title,request:'Keep work',todos}});assert(!reply.isError,JSON.stringify(reply));return JSON.parse(reply.content[0].text) as Receipt & {ask:NeoAsk};};
+ const openCall=async(title:string,todos:unknown[])=>{const reply=await mcp({name:'neo.ask.propose',input:{title,sourcePlan: null, request:'Keep work',todos}});assert(!reply.isError,JSON.stringify(reply));return JSON.parse(reply.content[0].text) as Receipt & {ask:NeoAsk};};
  const multi=await openCall('Multi-repo work',[codingDraft('First repo','one'),codingDraft('Second repo','two')]);assert(multi.ok && multi.ask.status==='open' && multi.todos.length===2);
- store.openAsk({id:'quiet',parentId:null,projectId:null,sessionId:root,originMessageId:null,title:'Settled door',request:'Refuse new work',createdAt:1});
- store.openAsk({id:'quiet-child',parentId:'quiet',projectId:null,sessionId:root,originMessageId:null,title:'Child',request:'Open child',createdAt:1});
+ store.openAsk({id:'quiet',parentId:null,projectId:null,sessionId:root,originMessageId:null,title:'Settled door',sourcePlan: null, request:'Refuse new work',createdAt:1});
+ store.openAsk({id:'quiet-child',parentId:'quiet',projectId:null,sessionId:root,originMessageId:null,title:'Child',sourcePlan: null, request:'Open child',createdAt:1});
  store.settleAsk(store.getAsk('quiet')!,'done','Finished',2);
  const refused=await add({...input('late work'),askId:'quiet'});
  assert(!refused.ok && refused.reason.startsWith('ask_settled: this ask is done; the todo was not added.') && refused.reason.includes('neo.ask.propose'),'The public add must refuse a settled ask and name the next step');result.settledAdd=refused;

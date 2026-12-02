@@ -1,3 +1,4 @@
+import { neoSourcePlanAfter } from './source-plan.ts';
 import type {
   NeoAsk,
   NeoQuestion,
@@ -122,7 +123,12 @@ export function queueHeldGoalStepSubmits(
 ): void {
   if (!ask?.goalId) return;
   for (const step of new GoalStepRows(db).held(ask.goalId))
-    jobs.enqueue({ queue: GOAL_STEP_SUBMIT, payload: { stepId: step.id }, maxRetries: 5 });
+    jobs.enqueue({
+      queue: GOAL_STEP_SUBMIT,
+      payload: { stepId: step.id, goalId: ask.goalId },
+      priority: 1,
+      maxRetries: 5,
+    });
 }
 
 export async function runNeoGoalStepReport(job: Job, invoke: Invoke) {
@@ -382,7 +388,7 @@ export function createNeoTodoSink(settings: Settings, reads: Reads): GoalSink {
       'result:receipt'
     )
     .pipe(
-      (step: GoalStepSubmit) =>
+      async (step: GoalStepSubmit) =>
         reads.invoke(
           'neo.todo.add',
           {
@@ -395,7 +401,8 @@ export function createNeoTodoSink(settings: Settings, reads: Reads): GoalSink {
             },
             instruction: neoGoalStepInstruction(step),
             target: startTarget(),
-            after: [],
+            plan: step.plan,
+            after: neoSourcePlanAfter(await reads.todos(settings.askId)),
           },
           caller(settings.sessionId)
         ),

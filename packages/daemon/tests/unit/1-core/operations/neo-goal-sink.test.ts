@@ -6,6 +6,7 @@ import {
   NEO_GOAL_STEP_REPORT,
   neoAskStartPlace,
   neoGoalSinks,
+  queueHeldGoalStepSubmits,
   runNeoGoalStepReport,
 } from '../../../../src/lib/neo/goal-sink.ts';
 import { proposalQuestionId } from '../../../../src/lib/neo/proposal.ts';
@@ -100,13 +101,14 @@ function setup() {
     for (const job of jobs.dequeue(NEO_GOAL_STEP_REPORT, 100))
       await runNeoGoalStepReport(job, invoke);
   };
-  const step = async (id: string) => {
+  const step = async (id: string, plan = false) => {
     await steps.create({
       id,
       goalId: goal.id,
       title: 'Price the paid plan',
       doneWhen: 'The pricing page lists the paid plan',
       instruction: 'Put the paid plan on the pricing page.',
+      plan,
       createdAt: 2,
     });
     return {
@@ -115,6 +117,7 @@ function setup() {
       title: 'Price the paid plan',
       doneWhen: 'The pricing page lists the paid plan',
       instruction: 'Put the paid plan on the pricing page.',
+      plan,
     };
   };
   return { db, store, steps, sink, step, reports, deliver, jobs, invoke, startPlace };
@@ -139,6 +142,39 @@ describe('Neo todo sink', () => {
       });
       expect(todos[0]!.instruction).toContain('goal.step.brief {stepId: "s1"}');
       expect(todos[0]!.instruction).toContain('Put the paid plan on the pricing page.');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a round step keeps its plan value, and later steps wait on the plan', async () => {
+    const { db, store, steps, sink, step } = setup();
+    try {
+      const plan = (await sink.submit(await step('s1', true))) as { ref: string };
+      const lane = (await sink.submit(await step('s2'))) as { ref: string };
+      expect((await steps.get('s1'))?.plan).toBe(true);
+      expect(store.getAsk('ask')?.sourcePlan).toBeNull();
+      expect(store.getTodo(plan.ref)?.plan).toBe(true);
+      expect(store.getTodo(lane.ref)).toMatchObject({ dependsOn: [plan.ref] });
+      expect(store.getTodo(lane.ref)?.plan).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+
+  test('an ask with a source plan refuses a non-plan step until its plan step exists', async () => {
+    const { db, store, sink, step } = setup();
+    try {
+      db.prepare(
+        "UPDATE neo_asks SET source_plan = 'https://example.test/plan' WHERE id = 'ask'"
+      ).run();
+      expect(await sink.submit(await step('s1'))).toEqual({
+        reason: expect.stringContaining('plan_todo_missing'),
+      });
+      expect(store.listTodos('ask')).toEqual([]);
+      const plan = (await sink.submit(await step('s2', true))) as { ref: string };
+      const lane = (await sink.submit(await step('s3'))) as { ref: string };
+      expect(store.getTodo(lane.ref)).toMatchObject({ dependsOn: [plan.ref] });
     } finally {
       db.close();
     }
@@ -196,11 +232,34 @@ describe('Neo todo sink', () => {
         expect(await steps.get('held')).toMatchObject({ status: 'open', sinkRef: null });
         store.answerQuestion(card, answer, 'button', 4);
         expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
-          { stepId: 'held' },
+          { stepId: 'held', goalId },
         ]);
       } finally {
         db.close();
       }
+    }
+  });
+
+  test('held steps re-run in the order they were filed, ahead of older submits', async () => {
+    const { db, step, jobs } = setup();
+    try {
+      const { goalId } = await step('z-plan', true);
+      await step('a-lane');
+      jobs.enqueue({ queue: GOAL_STEP_SUBMIT, payload: { stepId: 'a-lane', goalId } });
+      db.prepare("UPDATE goal_steps SET note = 'ask_not_accepted: waiting.'").run();
+      queueHeldGoalStepSubmits(jobs, db, { goalId });
+      const order: unknown[] = [];
+      for (
+        let next = jobs.dequeueSessionFifo(GOAL_STEP_SUBMIT, 5, { sessionIdPath: '$.goalId' });
+        next.length;
+        next = jobs.dequeueSessionFifo(GOAL_STEP_SUBMIT, 5, { sessionIdPath: '$.goalId' })
+      ) {
+        order.push(...next.map((job) => job.payload.stepId));
+        for (const job of next) jobs.complete(job.id, {});
+      }
+      expect(order).toEqual(['z-plan', 'a-lane', 'a-lane']);
+    } finally {
+      db.close();
     }
   });
 
@@ -214,7 +273,7 @@ describe('Neo todo sink', () => {
       expect(store.linkAskGoal('ask', goalId, 3)).toBe(true);
       store.settleAsk(store.getAsk('ask')!, 'dropped', 'The human dropped it.', 4);
       expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
-        { stepId: 'held' },
+        { stepId: 'held', goalId },
       ]);
     } finally {
       db.close();

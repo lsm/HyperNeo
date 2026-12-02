@@ -93,6 +93,7 @@ describe('bind an already running worker without dispatch', () => {
       const { db, calls, invoke } = setup();
       try {
         const draft = {
+          plan: false,
           after: [],
           check: pendingTodoCheck,
           title: 'Running work',
@@ -129,11 +130,13 @@ describe('bind an already running worker without dispatch', () => {
     const { db, sessions, calls, invoke } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Observed worker',
         request: 'Track work',
-        todos: [{ after: [], title: 'Merge', check: pendingTodoCheck }],
+        todos: [{ plan: false, after: [], title: 'Merge', check: pendingTodoCheck }],
       });
       const added = await invoke('neo.todo.add', {
+        plan: false,
         after: [],
         askId: opened.todos[0].askId,
         title: 'Worker task',
@@ -158,12 +161,14 @@ describe('bind an already running worker without dispatch', () => {
     const { db, store, calls, invoke } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Observed worker',
         request: 'Track work',
-        todos: [{ after: [], title: 'First step', check: pendingTodoCheck }],
+        todos: [{ plan: false, after: [], title: 'First step', check: pendingTodoCheck }],
       });
       const [first] = opened.todos;
       const refused = await invoke('neo.todo.add', {
+        plan: false,
         after: [first.id],
         askId: first.askId,
         title: 'Worker task',
@@ -182,10 +187,12 @@ describe('bind an already running worker without dispatch', () => {
     const { db, store, invoke } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Synthetic work',
         request: 'Track work',
         todos: [
           {
+            plan: false,
             after: [],
             check: pendingTodoCheck,
             title: 'Waiting step',
@@ -214,10 +221,12 @@ describe('bind an already running worker without dispatch', () => {
     const { db, store, calls, invoke } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Synthetic work',
         request: 'Track work',
         todos: [
           {
+            plan: false,
             after: [],
             check: pendingTodoCheck,
             title: 'Waiting step',

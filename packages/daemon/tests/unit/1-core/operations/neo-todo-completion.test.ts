@@ -40,6 +40,7 @@ function setup(stop: () => Promise<string | null> = async () => null, judged = f
     sessionId: 'neo',
     originMessageId: 'm1',
     title: 'Two PRs',
+    sourcePlan: null,
     request: 'Land both PRs',
     createdAt: 1,
   });
@@ -245,7 +246,7 @@ describe('coding todo PR ownership through add and edit', () => {
         1
       );
       for (const [name, input] of [
-        ['neo.todo.add', { after: [], askId: 'ask', title: 'Unknown PR', check }],
+        ['neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Unknown PR', check }],
         ['neo.todo.edit', { todoId: original.id, check }],
       ] as const) {
         expect(await call(name, input)).toMatchObject({
@@ -263,7 +264,7 @@ describe('coding todo PR ownership through add and edit', () => {
     const { db, store, call } = setup();
     try {
       const check = { pack: 'coding', kind: 'pr_merged', params: {} };
-      const base = { after: [], askId: 'ask', check };
+      const base = { plan: false, after: [], askId: 'ask', check };
       const work = {
         instruction: 'Open and land a PR',
         target: { verb: 'start', adapter: 'hyperneo' },
@@ -309,6 +310,7 @@ describe('coding todo PR ownership through add and edit', () => {
     try {
       store.addTodo('original', 'ask', draft([url(2)]), 1);
       const result = await call('neo.todo.add', {
+        plan: false,
         after: [],
         askId: 'ask',
         title: 'Pin PR link',
@@ -373,6 +375,7 @@ describe('coding todo PR ownership through add and edit', () => {
       store.updateTodo(old, { state }, 2);
       expect(
         await call('neo.todo.add', {
+          plan: false,
           after: [],
           askId: 'ask',
           ...draft([url(2)]),
@@ -508,11 +511,13 @@ describe('coding todo PR ownership through add and edit', () => {
         sessionId: 'neo',
         originMessageId: null,
         title: 'Other',
+        sourcePlan: null,
         request: 'Other',
         createdAt: 2,
       });
       expect(
         await call('neo.todo.add', {
+          plan: false,
           after: [],
           askId: 'other',
           ...draft([url(2)]),
@@ -531,6 +536,7 @@ describe('coding todo PR ownership through add and edit', () => {
       const original = store.addTodo('original', 'ask', draft([url(1)]), 1);
       expect(
         await call('neo.todo.add', {
+          plan: false,
           after: [],
           askId: 'ask',
           ...draft(['https://example.com/not-a-pr']),

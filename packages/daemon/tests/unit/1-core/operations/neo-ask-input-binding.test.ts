@@ -50,6 +50,7 @@ function setup() {
       originMessageId: null,
       projectId: null,
       title,
+      sourcePlan: null,
       request: 'Synthetic',
       createdAt: 1,
     });
@@ -97,6 +98,7 @@ function setup() {
       addOp.inputSchema.parse({
         title: 'Fix the two Open buttons',
         check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'q' } },
+        plan: false,
         after: [],
         ...input,
       }),
@@ -133,7 +135,9 @@ describe('neo ask binding from human input', () => {
     const f = setup();
     try {
       const input = f.human('Use Chrome to find the March invoice');
-      expect(await f.add({ input, desktopApps: ['com.google.Chrome'] })).toMatchObject({
+      expect(
+        await f.add({ sourcePlan: null, input, desktopApps: ['com.google.Chrome'] })
+      ).toMatchObject({
         ok: false,
         reason: expect.stringContaining('desktop_app_not_approved'),
       });
@@ -146,7 +150,7 @@ describe('neo ask binding from human input', () => {
     const f = setup();
     try {
       const input = f.human('Book the dentist for Friday');
-      const first = await f.add({ input, topic: '健康' });
+      const first = await f.add({ sourcePlan: null, input, topic: '健康' });
       if (!first.ok || !first.todo) throw new Error('add failed');
       expect(f.store.getAsk(first.todo.askId)).toMatchObject({ topic: '健康', status: 'open' });
       expect(f.store.listQuestions(first.todo.askId)).toEqual([]);
@@ -288,7 +292,7 @@ describe('neo ask binding from human input', () => {
       const input = f.human('Also check the count query');
       expect((await f.add({ input, askId: f.slow.id })).ok).toBe(true);
       f.store.settleAsk(f.slow, 'done', 'Finished', 2);
-      const next = await f.add({ input, title: 'Check again' });
+      const next = await f.add({ sourcePlan: null, input, title: 'Check again' });
       expect(next.ok && next.todo?.askId).toBeTruthy();
       if (!next.ok || !next.todo) throw new Error('The follow-up did not open a new ask');
       expect(next.todo.askId).not.toBe(f.slow.id);
@@ -337,7 +341,7 @@ describe('neo ask binding from human input', () => {
           return winner;
         };
         const results = await Promise.all([
-          f.add({ input, title: 'Check the query' }),
+          f.add({ sourcePlan: null, input, title: 'Check the query' }),
           f.add({ input, askId: f.slow.id, title: 'Check the count' }),
         ]);
         const accepted = results.flatMap((result) =>
@@ -368,7 +372,7 @@ describe('neo ask binding from human input', () => {
       const input = f.human('Make the query faster');
       f.db.exec(`CREATE TRIGGER refuse_input_link BEFORE INSERT ON neo_ask_inputs
         BEGIN SELECT RAISE(ABORT, 'Synthetic link failure'); END`);
-      await expect(f.add({ input })).rejects.toThrow('Synthetic link failure');
+      await expect(f.add({ sourcePlan: null, input })).rejects.toThrow('Synthetic link failure');
       expect(f.store.listOpenAsks().map((ask) => ask.id)).toEqual([f.slow.id]);
       expect(f.store.findAsk(session, input, null)).toBeNull();
       expect(await f.store.findAskInput(session, input)).toBeNull();
@@ -382,8 +386,8 @@ describe('neo ask binding from human input', () => {
     try {
       const input = f.human('Make the query faster');
       const results = await Promise.all([
-        f.add({ input, title: 'Index the query' }),
-        f.add({ input, title: 'Check the query result' }),
+        f.add({ sourcePlan: null, input, title: 'Index the query' }),
+        f.add({ sourcePlan: null, input, title: 'Check the query result' }),
       ]);
       const askIds = results.map((result) => result.ok && result.todo?.askId);
       expect(askIds[0]).toBeTruthy();
@@ -460,6 +464,7 @@ describe('neo ask binding from human input', () => {
         originMessageId: origin,
         projectId: null,
         title: 'Grow the guide',
+        sourcePlan: null,
         request: 'Grow the guide',
         createdAt: 1,
       });

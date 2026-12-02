@@ -61,8 +61,8 @@ try {
     assert.equal(result.ok, expected, JSON.stringify(result));
     return result;
   };
-  const retryDraft = { after: [], title: 'Recorded retry', check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/synthetic/retry/pull/1'] } } };
-  const retryInput = { title: 'Repository read budget', request: 'Keep the same card', todos: [retryDraft] };
+  const retryDraft = { plan: false, after: [], title: 'Recorded retry', check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/synthetic/retry/pull/1'] } } };
+  const retryInput = { title: 'Repository read budget', sourcePlan: null, request: 'Keep the same card', todos: [retryDraft] };
   seedHistoricalAsk(store, root, retryInput);
   const opened = await call('neo.ask.propose', retryInput);
   const prepare = db.prepare;
@@ -77,19 +77,19 @@ try {
     assert.equal(repositoryStatements, 3, 'one ask scope and one stored todo read per operation');
     observed.repositoryStatements = repositoryStatements;
   } finally { db.prepare = prepare; }
-  store.openAsk({ id: 'policy', title: 'Repository policy', request: 'Preserve placement', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
+  store.openAsk({ id: 'policy', title: 'Repository policy', sourcePlan: null, request: 'Preserve placement', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
   db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/ask', 'policy');
   const check = { pack: 'core', kind: 'evidence', params: {} };
   store.addTodo('repository-context','policy',{title:'Known repository',doneWhen:'Observed',check:null,instruction:null,named:null},1,'github.com/synthetic/ask');
   const target = { verb: 'start', adapter: 'hyperneo' };
   for (const rule of [check, { pack: 'coding', kind: 'pr_merged', params: { urls: [] } }]) {
-    const refused = await call('neo.todo.add', { after: [], askId: 'policy', title: 'Missing place', check: rule, instruction: 'Work', target }, false);
+    const refused = await call('neo.todo.add', { plan: false, after: [], askId: 'policy', title: 'Missing place', check: rule, instruction: 'Work', target }, false);
     assert(refused.reason.startsWith('place_required:'));
     assert.equal(store.listTodos('policy').length, 1);
   }
-  const bad = await call('neo.todo.add', { after: [], askId: 'policy', title: 'Invalid check', check: { pack: 'core', kind: 'unknown', params: {} }, instruction: 'Work', target }, false);
+  const bad = await call('neo.todo.add', { plan: false, after: [], askId: 'policy', title: 'Invalid check', check: { pack: 'core', kind: 'unknown', params: {} }, instruction: 'Work', target }, false);
   assert(bad.reason.startsWith('check_refused:'));
-  const added = await call('neo.todo.add', { after: [], askId: 'policy', title: 'Stored work', check });
+  const added = await call('neo.todo.add', { plan: false, after: [], askId: 'policy', title: 'Stored work', check });
   const id = added.todo.id, before = store.getTodo(id);
   for (const edit of [{}, { check: { pack: 'core', kind: 'unknown', params: {} } }]) {
     const refused = await call('neo.todo.edit', { todoId: id, instruction: 'Work', target, ...edit }, false);
@@ -98,9 +98,9 @@ try {
     assert.equal(sessions.get(id), null);
   }
   observed.admissionPreserved = true;
-  store.openAsk({ id: 'ask-only', title: 'Historical association', request: 'Keep stored fallback', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
+  store.openAsk({ id: 'ask-only', title: 'Historical association', sourcePlan: null, request: 'Keep stored fallback', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
   db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/history', 'ask-only');
-  const fresh = await call('neo.todo.add', { after: [], askId: 'ask-only', title: 'Fresh non-repository work', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'workspace', 'fresh.md') } } });
+  const fresh = await call('neo.todo.add', { plan: false, after: [], askId: 'ask-only', title: 'Fresh non-repository work', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'workspace', 'fresh.md') } } });
   assert.equal((db.prepare('SELECT repo FROM pack_coding_todos WHERE todo_id = ?').get(fresh.todo.id) as { repo: string | null }).repo, null);
   const old = store.addTodo('ask-only-stored', 'ask-only', { title: 'Stored ask-only work', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1);
   const denied = await call('neo.todo.edit', { todoId: old.id, check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'workspace', 'misplaced.md') } } }, false);

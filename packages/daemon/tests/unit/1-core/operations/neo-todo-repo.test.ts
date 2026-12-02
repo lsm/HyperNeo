@@ -18,6 +18,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const draft = {
+  plan: false,
   after: [],
   title: 'Fix it',
   doneWhen: 'Merged',
@@ -139,6 +140,7 @@ describe('neo.todo.add repo', () => {
       sessionId: 'neo',
       originMessageId: null,
       title: 'Attach PRs',
+      sourcePlan: null,
       request: 'Attach PRs',
       createdAt: 1,
     });
@@ -221,6 +223,7 @@ describe('neo.ask.propose repo', () => {
       try {
         const input = open.inputSchema.parse({
           title: 'Repository worker',
+          sourcePlan: null,
           request: 'Do the work',
           todos: [
             {
@@ -276,6 +279,7 @@ describe('neo.ask.propose repo', () => {
     const receipt = (await open.execute(
       open.inputSchema.parse({
         title: 'Fix login',
+        sourcePlan: null,
         request: 'Fix login',
         todos: [{ ...draft, named: { repository: 'lsm/HyperNeo' } }],
       }),
@@ -365,6 +369,7 @@ describe('repository steps on one card', () => {
     try {
       const result = await open({
         title: 'Ship across repositories',
+        sourcePlan: null,
         request: 'Keep the approved plan together',
         todos: [pr('HyperNeo', 1), { ...pr('ops', 2), after: [0] }],
       });
@@ -390,6 +395,7 @@ describe('repository steps on one card', () => {
     try {
       const input = {
         title: 'Shared plan',
+        sourcePlan: null,
         request: 'Keep each result together',
         todos: [pr('HyperNeo', 1), pr('ops', 2)].map((todo) => ({ ...todo, title: 'Notes' })),
       };
@@ -412,6 +418,7 @@ describe('repository steps on one card', () => {
     try {
       const original = await open({
         title: 'Historical plan',
+        sourcePlan: null,
         request: 'Keep history',
         todos: [pr('HyperNeo', 1)],
       });

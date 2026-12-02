@@ -48,14 +48,14 @@ type Receipt={ok:false;reason:string}|{ok:true;ask:NeoAsk;todos:NeoTodo[];record
 const settle=(askId:string,status:'done'|'dropped'='dropped')=>hub.request<Receipt>('operation.invoke',{name:'neo.ask.settle',input:{askId,status,outcome:'Explicitly ended'}});
 const visible=(askId:string)=>hub.request<{ok:true;entry:{ask:NeoAsk;todos:NeoTodo[];questions:unknown[];doneCount:number}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});
 const stable=async(askId:string)=>{const {entry}=await visible(askId);return {ask:entry.ask,todos:entry.todos.map(({id,state,report,reason,evidence})=>({id,state,report,reason,evidence})),questions:entry.questions};};
-const ask=(id:string,parentId:string|null=null)=>store.openAsk({id,parentId,projectId:null,sessionId:root,originMessageId:null,title:id,request:'Keep full work',createdAt:1});
+const ask=(id:string,parentId:string|null=null)=>store.openAsk({id,parentId,projectId:null,sessionId:root,originMessageId:null,title:id,sourcePlan: null, request:'Keep full work',createdAt:1});
 const seed=(id:string,askId:string,adopted=false)=>{
  store.addTodo(id,askId,{ approvedAt: 1,title:id,doneWhen:'Observed outcome',check:null,instruction:null,named:null},1);
  store.updateTodo(store.getTodo(id)!,{state:'doing',report,reason:'Prior diagnostic'},2);
  if(adopted)sessions.bind(id,{adapter:'hyperneo',id},2);else{sessions.create(id,{verb:'send',ref:{adapter:'hyperneo',id}});sessions.recordRef(id,{adapter:'hyperneo',id},2);}sessions.recordLive(id,'running',undefined);
 };
 const card=(id:string,askId:string,todoId:string|null)=>store.askQuestion(id,askId,{kind:'reply',...(todoId?{todoId}:{}),text:'Choose first',options:null,multiple:false,yesLabel:null,noLabel:null},3);
-const reopen=async(id:string)=>{const result=await mcp({name:'neo.ask.propose',input:{title:id,request:'Keep full work',todos:[]}});assert(!result.isError,JSON.stringify(result));return JSON.parse(result.content[0].text) as Receipt;};
+const reopen=async(id:string)=>{const result=await mcp({name:'neo.ask.propose',input:{title:id,sourcePlan: null, request:'Keep full work',todos:[]}});assert(!result.isError,JSON.stringify(result));return JSON.parse(result.content[0].text) as Receipt;};
 const result:Record<string,unknown>={surface:'Real WebSocket settle/Work-card RPCs and actual agent MCP handler; scripted work.stop boundary'};
 try{
  await app.spaceRuntimeService.ready();await app.jobProcessor.stop();await transport.connect();
