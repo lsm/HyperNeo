@@ -1372,3 +1372,83 @@ test('a checker pass records the plan check when the plan has no recorded doer',
     db.close();
   }
 });
+
+test("a done report's remaining lands on the named todo only from that todo's doer", async () => {
+  const { db, service, send } = await setup();
+  try {
+    const sql = db.getDatabase();
+    sql
+      .prepare(
+        "INSERT INTO neo_todo_roles (todo_id, role, adapter, id, at) VALUES ('todo', 'do', 'hyperneo', 'worker', 2)"
+      )
+      .run();
+    service.todos.addTodo(
+      'other',
+      'ask',
+      { title: 'Other', doneWhen: 'Done', instruction: null, check: null, named: null },
+      3
+    );
+    const remaining = (id: string) =>
+      JSON.parse(
+        (
+          sql.prepare('SELECT remaining_json AS json FROM neo_todos WHERE id = ?').get(id) as {
+            json: string | null;
+          }
+        ).json ?? 'null'
+      );
+
+    const stranger = await send(
+      { to: 'neo', kind: 'done', text: 'Done', remaining: { todoId: 'todo', items: [] } },
+      'stranger'
+    );
+    expect(stranger.kind).toBe('completed');
+    expect(remaining('todo')).toBeNull();
+
+    const elsewhere = await send({
+      to: 'peer',
+      kind: 'done',
+      text: 'Done',
+      remaining: { todoId: 'todo', items: [] },
+    });
+    expect(elsewhere.kind).toBe('completed');
+    expect(remaining('todo')).toBeNull();
+
+    await send({
+      to: 'neo',
+      kind: 'done',
+      text: 'First PR merged',
+      remaining: { todoId: 'todo', items: ['next PR'] },
+    });
+    expect(remaining('todo')).toMatchObject({ report: { session: 'worker', items: ['next PR'] } });
+    expect(remaining('todo').report.at).toBeNumber();
+    expect(remaining('other')).toBeNull();
+
+    await send({
+      to: 'neo',
+      kind: 'done',
+      text: 'All done',
+      remaining: { todoId: 'todo', items: [] },
+    });
+    expect(remaining('todo')).toMatchObject({ report: { session: 'worker', items: [] } });
+  } finally {
+    service.dispose();
+    db.close();
+  }
+});
+
+test('remaining is refused on a report that is not kind done', async () => {
+  const { db, service, send } = await setup();
+  try {
+    const result = await send({
+      to: 'neo',
+      kind: 'blocked',
+      text: 'Stuck',
+      remaining: { todoId: 'todo', items: [] },
+    });
+    expect(result).toMatchObject({ kind: 'failed', code: 'invalid_input' });
+    expect(JSON.stringify(result)).toContain('remaining requires kind done');
+  } finally {
+    service.dispose();
+    db.close();
+  }
+});
