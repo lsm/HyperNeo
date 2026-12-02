@@ -228,6 +228,10 @@ describe('parseClaudeUsage', () => {
     ['a synthetic message', SHARED_CLAUDE_TRANSCRIPT[4]],
     ['broken JSON', '{"type":"assist'],
     ['an empty line', ''],
+    [
+      'a call whose time does not parse',
+      SHARED_CLAUDE_TRANSCRIPT[1].replace('2026-12-01T10:00:01.000Z', 'not-a-time'),
+    ],
   ])('ignores %s', (_name, text) => {
     expect(parseClaudeUsage(text)).toBeNull();
   });
@@ -296,6 +300,12 @@ describe('parseCodexUsage', () => {
         },
       },
     ]);
+  });
+
+  it('skips a token count whose time does not parse', () => {
+    const state: CodexParseState = { sessionId: 'rollout-1', model: 'gpt-6.1-terra' };
+    const badTime = CODEX_ROLLOUT[3].replace('2026-12-01T10:00:05.000Z', 'not-a-time');
+    expect(parseCodexUsage(badTime, state)).toEqual({ state, event: null });
   });
 
   it('returns a new state without changing the one it was given', () => {

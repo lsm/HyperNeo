@@ -16,11 +16,15 @@ const record = (value: unknown): Json =>
 const num = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 const str = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
+const time = (value: unknown): string | null => {
+  const text = str(value);
+  return text && Number.isFinite(Date.parse(text)) ? text : null;
+};
 
 export function parseClaudeUsage(line: string): UsageEvent | null {
   const entry = parseLine(line);
   const sessionId = str(entry?.sessionId);
-  const at = str(entry?.timestamp);
+  const at = time(entry?.timestamp);
   if (!entry || !sessionId || !at) return null;
 
   if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
@@ -72,7 +76,7 @@ export function parseCodexUsage(
 ): { state: CodexParseState; event: UsageEvent | null } {
   const entry = parseLine(line);
   const payload = record(entry?.payload);
-  const at = str(entry?.timestamp);
+  const at = time(entry?.timestamp);
   const none = { state, event: null };
 
   if (entry?.type === 'session_meta') {
