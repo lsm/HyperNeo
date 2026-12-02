@@ -458,6 +458,48 @@ describe('neo todo runner refresh releases removed todos and busy folders', () =
   });
 });
 
+describe('neo todo runner refresh archives a worker with unsaved work', () => {
+  for (const [name, change] of [
+    ['uncommitted changes', (folder: string) => writeFileSync(join(folder, 'draft.txt'), 'd')],
+    [
+      'unpushed commits',
+      (folder: string) => {
+        writeFileSync(join(folder, 'draft.txt'), 'd');
+        git(folder, 'add', 'draft.txt');
+        git(folder, 'commit', '-q', '--no-gpg-sign', '-m', 'draft');
+      },
+    ],
+  ] as const)
+    test(`archives the worker, keeps its ${name} and tells Neo once`, async () => {
+      const h = setup();
+      const root = join(scratch, `unsaved-${crypto.randomUUID()}`);
+      mkdirSync(root);
+      const linked = join(root, 'worker');
+      git(h.folder(), 'worktree', 'add', '-q', '--detach', linked);
+      h.setFolder(linked);
+      h.setArchive(async () => ({
+        ok: true,
+        value: { archived: true, worktree: await cleanupOwnedWorktree(linked, [root]) },
+      }));
+      try {
+        const todo = h.add(started);
+        await h.finishTodo(todo);
+        change(linked);
+        await h.refresh();
+        await h.refresh();
+        expect(h.archived).toEqual([worker]);
+        expect(existsSync(join(linked, 'draft.txt'))).toBe(true);
+        expect(h.released()).toHaveLength(1);
+        expect(h.notices).toHaveLength(1);
+        expect(h.notices[0]).toContain(todo.id);
+        expect(h.notices[0]).toContain(linked);
+        expect(h.notices[0]).toContain(name);
+      } finally {
+        h.db.close();
+      }
+    });
+});
+
 describe('neo todo runner refresh retries a worktree the archive kept', () => {
   test('records the release only once the kept worktree is removed', async () => {
     const h = setup();
