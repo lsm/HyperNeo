@@ -145,10 +145,14 @@ export function scheduleUsageIngest(queue: JobQueueRepository, runAt = Date.now(
 
 export const runUsageIngest = (superpipe({})('usage-ingest') as PipelineAPI)
   .input(['queue', 'roots', 'signal'])
-  .pipe((queue: JobQueueRepository) => scheduleUsageIngest(queue), 'queue')
   .pipe(
-    (queue: JobQueueRepository, roots: UsageRoots, signal: AbortSignal) =>
-      ingestUsage(queue.db, roots, signal),
+    async (queue: JobQueueRepository, roots: UsageRoots, signal: AbortSignal) => {
+      try {
+        return await ingestUsage(queue.db, roots, signal);
+      } finally {
+        scheduleUsageIngest(queue);
+      }
+    },
     ['queue', 'roots', 'signal'],
     'result'
   )
