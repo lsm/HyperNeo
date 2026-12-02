@@ -20,9 +20,9 @@ seen in real use:
   falls back to `nobody`.
 
 The cause is the same each time: a step can be in a place no one owns, or
-in two places at once. The store has five open shapes (`todo`, `doing`,
-`blocked` with nine `blockedBy` reasons, `neo-ask.ts:97-107`), and each
-reader maps them on its own.
+in two places at once. The store has three open states (`todo`, `doing`,
+`blocked`), with nine `blockedBy` reasons on `blocked` (`neo-ask.ts:97-107`)
+and `hold` and `wait` beside them, and each reader maps them on its own.
 
 ## The model
 
@@ -76,30 +76,32 @@ the mover. It wraps `nextStepOwner`, and the human queue's `queueStep`
 queue's `waiting` on `neo` and on `daemon` both become Working.
 Neo's step list and the web todo badges read the same value.
 
-### 2. A step without an instruction must be a real wait
+### 2. Every step has an instruction
 
-`neo.todo.add` and `neo.todo.edit` refuse a todo with a check and no
-instruction unless the pack marks that check kind as moved by others: a
-pull request merged or approved by reviewers and CI, a deployment run by a
-pipeline. Each pack declares this per check kind. A check that needs our
-own work, such as an issue closed or evidence, needs a doer: an instruction
-and target, or a `bind` target that attaches a running session as the doer
-(`TodoDraft` requires a bind to have no instruction). Otherwise the add
-fails with `work_missing`. A bound doer finishes as the
-[plan-steps](plan-steps-finished.md) design says: done only when its check
-passes and it reports nothing left.
+A step with no instruction is a step nobody was told to do. `neo.todo.add`
+requires an instruction on every todo, with no exceptions: not for a
+check-only step, not for Neo's own step, not for a bind. Today
+`TodoDraft` makes it optional (`todo-operations.ts:103`) and refuses one on
+a bind (`todo-operations.ts:137-138`); both change. The add fails with
+`work_missing` when the instruction is missing.
 
-A todo with neither check nor instruction is Neo's own step: Working, owner
-Neo, as today (`owner.ts:80`).
+- A start or send target gets the instruction as its brief, as today.
+- A bind target attaches a session that is already running. Its
+  instruction says what that session must finish, and the daemon sends it
+  to that session when it binds, as a continue does.
+- A step that waits on reviewers or CI, such as a pull request merge, still
+  has a doer: its instruction tells the worker to watch the review, fix
+  findings and see it merged.
 
-The 24-hour grace for a check-only step goes away.
+`neo.todo.edit` can change the instruction of a step that has not started,
+but never clear it. The 24-hour grace for a check-only step goes away, and
+so does the `owner.ts:76-79` path for a step with no instruction.
 
-Existing rows are repaired by the same rule at read time, not by a
-migration. A check-only step with no doer whose check is not moved by others
-no longer counts as a pack wait (today `packWaiting` returns `pack` before
-the deadline is read, `owner.ts:72`): it is Working, Neo's turn, reason
-`work_missing`, from the next sweep. Neo gives it a doer or removes it; until
-then it is woken on every sweep like any other Neo turn.
+Existing rows are repaired at read time, not by a migration. An open step
+with no instruction is Working, Neo's turn, reason `work_missing`, from the
+next sweep, ahead of any pack wait (today `packWaiting` returns `pack`
+before the deadline is read, `owner.ts:72`). Neo gives it an instruction or
+removes it; until then it is woken on every sweep like any other Neo turn.
 
 ### 3. A card is the only way to wait on the human
 
@@ -113,8 +115,9 @@ step's state never depends on a stored blocker the card already implies.
 A hold and a parked card are each a wait that only the human ends. A step
 may have both, and other cards too. Answering or unparking one card ends
 only that card's wait; the step stays put while any hold, card or other
-wait remains. The todo-level hold's `reviewAt` has no reader and is dropped
-from new writes.
+wait remains. The only todo-level hold `reviewAt` values sit on rows held
+before #12003, such as the m538 backfill; nothing on `dev` writes or reads
+one, and the hand-fix below covers those rows.
 
 ## Slices
 
@@ -123,12 +126,12 @@ Each slice is about 300 production lines or less, off fresh `dev`.
 1. **Build** `neoStepPlace` with tests over every `nextStepOwner` outcome.
    Reachable from the human queue only.
 2. **Wire** the human queue, Neo's step list and the web badges to it.
-3. **Build + wire** the pack `movedByOthers` flag and the add/edit refusal
-   in rule 2, and the read-time `work_missing` turn for existing rows;
-   delete the check deadline path in `owner.ts`.
+3. **Build + wire** the required instruction in rule 2 (add, edit and
+   bind) and the read-time `work_missing` turn for existing rows; delete
+   the check deadline path in `owner.ts`.
 4. The one-way-to-wait design's own slices for rule 3.
 5. **Delete** the leftovers: owner `nobody` for anything but set aside,
-   `planNeoBlockCards` (no caller on `dev`), the hold `reviewAt` write.
+   `planNeoBlockCards` (no caller on `dev`).
 
 There is no data migration. Before slice 5 merges, the live daemon's open
 todos are checked; any held row from before #12003 is fixed by hand.
@@ -137,11 +140,12 @@ todos are checked; any held row from before #12003 is fixed by hand.
 
 - Every open step in a test fixture of all `nextStepOwner` outcomes maps
   to exactly one of the four states.
-- Adding a check-only todo whose check needs our own work fails with
-  `work_missing`; the same todo with a `bind` target, or a check-only
-  pull-request merge step, is accepted.
-- An existing check-only step with no doer and an own-work check is Neo's
-  turn with `work_missing` on the next sweep, not a pack wait.
+- Adding any todo without an instruction fails with `work_missing`,
+  including a check-only step and a `bind`; a bind with an instruction
+  is accepted and the bound session receives it.
+- Editing a step's instruction to empty is refused.
+- An existing open step with no instruction is Neo's turn with
+  `work_missing` on the next sweep, not a pack wait.
 - A ready step the daemon cannot start is Neo's turn on the next sweep.
 - A step with two open cards, or a card and a hold, stays paused after one
   of them ends and resumes only when all have ended; it shows exactly one
