@@ -48,15 +48,15 @@ try {
         db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic bookkeeping proof', '/tmp', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', 'active', '{}', '{}')").run(sender);
         new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
         const store = new NeoAskTodoRepository(db);
-        const ask = seedHistoricalAsk(store, sender, { title: 'PR admissions', request: 'Track the PR once' });
-        const draft = { after: [], askId: ask.id, title: 'Original', check };
+        const ask = seedHistoricalAsk(store, sender, { title: 'PR admissions', sourcePlan: null, request: 'Track the PR once' });
+        const draft = { plan: false, after: [], askId: ask.id, title: 'Original', check };
         const emptyCheck = { ...check, params: {} };
         await invoke('neo.todo.add', { ...draft, check: emptyCheck }, /pr_merged_needs_urls:/);
         const first = await invoke('neo.todo.add', draft);
         const duplicate = /pr_already_tracked:.*core\.evidence.*review comment/;
-        await invoke('neo.todo.add', { ...draft, title: 'Follow-up' }, duplicate);
+        await invoke('neo.todo.add', { plan: false, ...draft, title: 'Follow-up' }, duplicate);
         const comment = `${url}#discussion_r100`;
-        const plain = await invoke('neo.todo.add', { ...draft, title: 'Review', check: { pack: 'core', kind: 'evidence', params: { url: comment } } });
+        const plain = await invoke('neo.todo.add', { plan: false, ...draft, title: 'Review', check: { pack: 'core', kind: 'evidence', params: { url: comment } } });
         await invoke('neo.todo.edit', { todoId: plain.todo.id, check: emptyCheck }, /pr_merged_needs_urls:/);
         await invoke('neo.todo.edit', { todoId: plain.todo.id, check, title: 'Duplicate edit' }, duplicate);
         const unsupported = await invoke('neo.todo.edit', { todoId: plain.todo.id, addUrls: [url], title: 'URL recorded' });
@@ -65,7 +65,7 @@ try {
         assert.equal(unsupported.todo.title, 'URL recorded');
         assert.deepEqual(unsupported.todo.check, plain.todo.check);
         assert.equal(store.listTodos(ask.id).length, 2);
-        const malformed = await handler({ name: 'neo.todo.add', input: { after: [], askId: first.todo.askId, title: 'Malformed', doneWhen: 'Merged', check: { ...check, params: { urls: ['not-a-pr'] } } } });
+        const malformed = await handler({ name: 'neo.todo.add', input: { plan: false, after: [], askId: first.todo.askId, title: 'Malformed', doneWhen: 'Merged', check: { ...check, params: { urls: ['not-a-pr'] } } } });
         const rejected = JSON.parse(malformed.content[0].text);
         evidence.push({ phase, malformed: rejected });
         assert.equal(rejected.ok, false);

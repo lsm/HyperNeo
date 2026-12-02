@@ -132,6 +132,7 @@ try {
   });
   const ask = await mcp('neo.ask.propose', {
     title: 'Delegation proof',
+    sourcePlan: null,
     request: 'Prove shared worker preferences',
     todos: [],
   });
@@ -139,7 +140,7 @@ try {
   assert(question);
   assert.equal((await human('neo.question.answer', { questionId: question.id, answer: 'yes' })).ok, true);
   const start = (title: string, instruction = 'Report the synthetic task result.', askId = ask.ask.id) =>
-    mcp('neo.todo.add', { after: [],
+    mcp('neo.todo.add', {
       askId,
       title,
       check: {
@@ -153,6 +154,7 @@ try {
         adapter: 'synthetic',
         place: { machine: 'synthetic', name: 'Proof', folder: run },
       },
+      plan: false,
       after: [],
     });
   const first = await start('Before preference change', 'Long task. '.repeat(2000));
@@ -178,7 +180,7 @@ try {
   });
   observed.push({ agentWriteRefusal: denied });
   assert.equal(denied.isError, true);
-  const secondAsk = await mcp('neo.ask.propose', { title: 'Delegation follow-up', request: 'Check updated preferences' });
+  const secondAsk = await mcp('neo.ask.propose', { title: 'Delegation follow-up', sourcePlan: null, request: 'Check updated preferences' });
   const secondQuestion = new NeoAskTodoRepository(raw).listQuestions(secondAsk.ask.id)[0];
   assert(secondQuestion);
   assert.equal((await human('neo.question.answer', { questionId: secondQuestion.id, answer: 'yes' })).ok, true);

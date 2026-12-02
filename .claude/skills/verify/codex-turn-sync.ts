@@ -116,6 +116,7 @@ try {
     sessionId,
     originMessageId: null,
     title: 'Synthetic start',
+    sourcePlan: null,
     request: 'Start a Codex worker',
     createdAt: 1,
   });
@@ -126,6 +127,7 @@ try {
   const reply = await handler({
     name: 'neo.todo.add',
     input: {
+      plan: false,
       after: [],
       askId: 'synthetic-ask',
       title: 'App-server start',

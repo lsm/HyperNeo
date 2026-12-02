@@ -2082,8 +2082,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           await deps.tell(
             ask,
             todo,
-            `Finished todo "${todo.title}" (${todo.id}) has a worker (${row.ref.adapter}:${row.ref.id}) pending release for 24 hours: ${reason}.`,
-            neoDerivedId(JSON.stringify(['worker-release-pending', row.ref])),
+            `Finished todo "${todo.title}" (${todo.id}) has a worker (${row.ref.adapter}:${row.ref.id}) that ${reason}.`,
+            neoDerivedId(JSON.stringify(['worker-release', row.ref, reason])),
             'event'
           );
         },

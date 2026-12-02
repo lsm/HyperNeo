@@ -22,6 +22,7 @@ function store() {
 }
 
 const draft = {
+  plan: false,
   after: [],
   title: 'Rows',
   doneWhen: 'done',
@@ -35,6 +36,7 @@ describe('todo priority', () => {
     const { db, todos } = store();
     try {
       const parsed = NeoTodoDraftSchema.parse({
+        plan: false,
         after: [],
         title: 'Rows',
         check: { pack: 'core', kind: 'evidence', params: {} },

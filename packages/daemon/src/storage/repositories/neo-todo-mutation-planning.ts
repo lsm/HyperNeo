@@ -1,3 +1,4 @@
+import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import {
   neoTodoDependencyRefusal,
   planNeoTodoDependencies,
@@ -7,7 +8,11 @@ import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import { neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
 import { neoPlanRefusal, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
-import { neoPlanStepLoss, planNeoTodoRemoval } from '../../lib/neo/todo-removal.ts';
+import {
+  neoPlanStepLoss,
+  neoTodosAfterWrites,
+  planNeoTodoRemoval,
+} from '../../lib/neo/todo-removal.ts';
 import { sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
 import {
   neoTodoPlaceRefusal,
@@ -222,10 +227,15 @@ class NeoTodoMutationPlanner {
                   neoRecordedPlanFacts(todo, family, todos.listQuestions(todo.askId), packPlan)
                 )
               : null;
+          const writes = [{ todo, patch }, ...(removal?.writes ?? [])];
           const refused =
             reason ??
             (removal || patch.dependsOn
-              ? neoPlanStepLoss(family, [{ todo, patch }, ...(removal?.writes ?? [])], packPlans)
+              ? (neoPlanStepLoss(family, writes, packPlans) ??
+                neoSourcePlanRefusal(
+                  todos.getAsk(todo.askId) ?? {},
+                  neoTodosAfterWrites(family, writes).filter((row) => row.askId === todo.askId)
+                ))
               : null);
           return refused
             ? { reason: { ok: false as const, reason: refused } }

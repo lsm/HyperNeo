@@ -483,6 +483,7 @@ export default function ChatContainer({
     sandboxEnabled,
     setSandboxEnabled,
     pendingModelSwitch: store.sessionInfo.value?.metadata?.pendingModelSwitch ?? null,
+    liveModel: store.sessionInfo.value?.config,
   });
 
   const selectSearchMessage = useCallback(

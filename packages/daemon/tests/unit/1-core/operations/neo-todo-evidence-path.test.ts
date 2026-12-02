@@ -36,6 +36,7 @@ function setup(repository: string | null, seedPeer = true) {
     sessionId: 'neo-a',
     originMessageId: 'm1',
     title: 'Ship it',
+    sourcePlan: null,
     request: 'Ship it',
     createdAt: 1,
   });
@@ -112,6 +113,7 @@ function setup(repository: string | null, seedPeer = true) {
     add: async (params: Record<string, unknown>) =>
       (await add.execute(
         add.inputSchema.parse({
+          plan: false,
           after: [],
           askId: 'ask',
           title: 'Prove it',
@@ -182,10 +184,12 @@ describe('neo.todo.add evidence paths', () => {
     });
     const result = await open({
       title: 'New work',
+      sourcePlan: null,
       request: 'New work',
       todos: [
-        { after: [], title: 'First', check: evidence({ path: '/visible/result.md' }) },
+        { plan: false, after: [], title: 'First', check: evidence({ path: '/visible/result.md' }) },
         {
+          plan: false,
           after: [],
           title: 'Second',
           check: evidence({ path: join(userFolder, 'proof.md') }),

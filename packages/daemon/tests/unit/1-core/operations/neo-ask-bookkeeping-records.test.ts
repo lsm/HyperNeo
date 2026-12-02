@@ -37,6 +37,7 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
     sessionId: 'neo',
     originMessageId: null,
     title: 'Synthetic',
+    sourcePlan: null,
     request: 'Synthetic',
     createdAt: 1,
   });
@@ -120,6 +121,7 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
         sessionId: 'neo',
         originMessageId: null,
         title: draft.title,
+        sourcePlan: null,
         request: draft.request,
         createdAt: 1,
       });
@@ -144,9 +146,11 @@ describe('todo and ask bookkeeping records through MCP', () => {
       try {
         const input = {
           title: 'Recorded worker',
+          sourcePlan: null,
           request: 'Track existing work',
           todos: [
             {
+              plan: false,
               after: [],
               title: 'Worker task',
               check: pendingTodoCheck,
@@ -165,6 +169,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
             sessionId: first.ask.sessionId,
             originMessageId: null,
             title: 'Child',
+            sourcePlan: null,
             request: 'Filed work',
             createdAt: 1,
           });
@@ -200,16 +205,19 @@ describe('todo and ask bookkeeping records through MCP', () => {
         sessionId: h.ask.sessionId,
         originMessageId: null,
         title: 'Child',
+        sourcePlan: null,
         request: 'Filed work',
         createdAt: 1,
       });
       h.store.settleAsk(h.ask, 'done', 'Finished', 2);
       const before = h.store.listTodos(h.ask.id);
       const reply = await h.call('neo.ask.propose', {
+        sourcePlan: null,
         title: h.ask.title,
         request: 'Track work',
         todos: [
           {
+            plan: false,
             after: [],
             title: 'New task',
             check: pendingTodoCheck,
@@ -246,6 +254,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
       try {
         const before = h.store.listAsks(null, 100);
         const todos = ['10000000', 'missing'].map((id, index) => ({
+          plan: false,
           after: [],
           title: `Batch item ${index}`,
           check: pendingTodoCheck,
@@ -254,6 +263,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
         }));
         if (position === 0) todos.reverse();
         const result = await h.call('neo.ask.propose', {
+          sourcePlan: null,
           title: 'Invalid target batch',
           request: 'Track batch',
           todos,
@@ -286,9 +296,11 @@ describe('todo and ask bookkeeping records through MCP', () => {
     });
     try {
       const result = await h.call('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Canonical target batch',
         request: 'Track batch',
         todos: ['short-a', 'short-b'].map((id) => ({
+          plan: false,
           after: [],
           title: id,
           check: pendingTodoCheck,
@@ -364,15 +376,17 @@ describe('todo and ask bookkeeping records through MCP', () => {
         sessionId: h.ask.sessionId,
         originMessageId: null,
         title: 'Child card',
+        sourcePlan: null,
         request: 'Filed work',
         createdAt: 1,
       });
       h.store.settleAsk(h.ask, 'done', 'Finished request', 2);
       const before = h.store.listTodos(h.ask.id);
       const result = await h.call('neo.ask.propose', {
+        sourcePlan: null,
         title: h.ask.title,
         request: 'Follow-up',
-        todos: [{ after: [], title: 'New task', check: pendingTodoCheck }],
+        todos: [{ plan: false, after: [], title: 'New task', check: pendingTodoCheck }],
       });
       expect(result).toMatchObject({
         ok: true,

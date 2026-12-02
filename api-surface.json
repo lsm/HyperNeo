@@ -18314,6 +18314,10 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "plan": {
+                  "description": "Required. True when this step writes a design or a work plan. When the goal carries out a plan written elsewhere, file a plan step first; later steps wait for it.",
+                  "type": "boolean"
+                },
                 "title": {
                   "minLength": 1,
                   "type": "string"
@@ -18322,7 +18326,8 @@
               "required": [
                 "title",
                 "doneWhen",
-                "instruction"
+                "instruction",
+                "plan"
               ],
               "type": "object"
             },
@@ -20071,6 +20076,9 @@
                       }
                     ]
                   },
+                  "plan": {
+                    "type": "boolean"
+                  },
                   "reportRevision": {
                     "type": "number"
                   },
@@ -20113,6 +20121,7 @@
                   "title",
                   "doneWhen",
                   "instruction",
+                  "plan",
                   "sinkRef",
                   "status",
                   "working",
@@ -25554,6 +25563,19 @@
             "minLength": 1,
             "type": "string"
           },
+          "sourcePlan": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required. A link (at most 300 characters) for a plan written elsewhere that this ask carries out, or null when there is none. The card shows it and counts it toward its 400 characters. With a source plan, the first todo is a plan todo whose evidence is that plan, and every other todo lists it in after."
+          },
           "title": {
             "maxLength": 200,
             "minLength": 1,
@@ -25632,6 +25654,10 @@
                     }
                   ],
                   "default": null
+                },
+                "plan": {
+                  "description": "Required. True when this todo writes a design or a work plan; its steps list it in after, and it completes after a plan check and the human sign-off. An ask that carries out a plan written elsewhere starts with a plan todo whose evidence is that plan.",
+                  "type": "boolean"
                 },
                 "priority": {
                   "default": "normal",
@@ -25877,6 +25903,7 @@
               "required": [
                 "title",
                 "check",
+                "plan",
                 "after"
               ],
               "type": "object"
@@ -25896,7 +25923,8 @@
         },
         "required": [
           "title",
-          "request"
+          "request",
+          "sourcePlan"
         ],
         "type": "object"
       },
@@ -44445,8 +44473,7 @@
             "default": null
           },
           "plan": {
-            "const": true,
-            "description": "True for a design or work plan whose steps the human approves. File the steps with after, run a plan check, then ask for sign-off before completing the plan.",
+            "description": "Required. True when this todo writes a design or a work plan; its steps list it in after, and it completes after a plan check and the human sign-off. An ask that carries out a plan written elsewhere starts with a plan todo whose evidence is that plan.",
             "type": "boolean"
           },
           "priority": {
@@ -44462,6 +44489,19 @@
           "producesFollowUp": {
             "description": "True when research, inventory or other work yields follow-up todos. Once it finishes, its ask cannot settle done until a later todo exists (unstarted is fine). Add each follow-up with after: [this todo's id].",
             "type": "boolean"
+          },
+          "sourcePlan": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when input opens a new ask: a link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. Leave it out when the ask exists."
           },
           "target": {
             "oneOf": [
@@ -44698,6 +44738,7 @@
         "required": [
           "title",
           "check",
+          "plan",
           "after"
         ],
         "type": "object"

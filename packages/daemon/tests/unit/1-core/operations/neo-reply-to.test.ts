@@ -60,6 +60,7 @@ import { runMigration538 } from '../../../../src/storage/schema/m538-neo-todo-ho
 import { runMigration545 } from '../../../../src/storage/schema/m545-neo-todo-revision.ts';
 import { runMigration547 } from '../../../../src/storage/schema/m547-neo-todo-wait.ts';
 import { runMigration555 } from '../../../../src/storage/schema/m555-neo-question-archive.ts';
+import { runMigration557 } from '../../../../src/storage/schema/m557-neo-source-plan.ts';
 import { runMigration457 } from '../../../../src/storage/schema/m457-neo-question-answers.ts';
 import { createNeoGoalsTable } from '../../../../src/storage/schema/m444-neo-goals.ts';
 import { runMigration548 } from '../../../../src/storage/schema/m548-goal-questions.ts';
@@ -115,6 +116,7 @@ describe('neo.message.send replyTo', () => {
     runMigration545(mailbox.db);
     runMigration547(mailbox.db);
     runMigration555(mailbox.db);
+    runMigration557(mailbox.db);
     createNeoGoalsTable(mailbox.db);
     runMigration548(mailbox.db);
     createNeoPublicationTable(mailbox.db);
@@ -142,6 +144,7 @@ describe('neo.message.send replyTo', () => {
       sessionId: root,
       originMessageId: null,
       title: 'iOS card',
+      sourcePlan: null,
       request: 'Redo the iOS card',
       createdAt: 1,
     });

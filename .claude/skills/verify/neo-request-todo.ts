@@ -143,6 +143,7 @@ try {
     projectId: null,
     originMessageId: null,
     title: 'Synthetic ask',
+    sourcePlan: null,
     request: 'Synthetic work',
     createdAt: at,
   });
@@ -376,6 +377,7 @@ try {
       askId: named,
       title: 'Add the synthetic label',
       check: { pack: 'core', kind: 'evidence', params: {} },
+      plan: false,
       after: [],
     },
     asNeo

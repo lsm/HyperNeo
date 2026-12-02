@@ -29,7 +29,18 @@ const Common = {
   note: Text.describe('What this round saw, what it decided and why.'),
   summary: Text.describe('The rewritten summary; fold in anything older than the recent rounds.'),
 };
-const StepDraft = z.object({ title: Text, doneWhen: Text, instruction: Text }).strict();
+const StepDraft = z
+  .object({
+    title: Text,
+    doneWhen: Text,
+    instruction: Text,
+    plan: z
+      .boolean()
+      .describe(
+        'Required. True when this step writes a design or a work plan. When the goal carries out a plan written elsewhere, file a plan step first; later steps wait for it.'
+      ),
+  })
+  .strict();
 const Inputs = {
   step: z.object({ ...Common, steps: z.array(StepDraft).min(1).max(MAX_OPEN_STEPS) }).strict(),
   ask: z.object({ ...Common, question: Text }).strict(),
@@ -198,6 +209,7 @@ export async function runGoalStepSubmit(
         title: step.title,
         doneWhen: step.doneWhen,
         instruction: step.instruction,
+        plan: step.plan,
       })
     : {
         reason: `no_sink: the goal has no ${stored ? `sink ${stored.id}` : 'sink'} to take steps.`,

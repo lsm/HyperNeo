@@ -99,6 +99,7 @@ function fixture(
     const reply = await handler({
       name: 'neo.todo.add',
       input: {
+        plan: false,
         after: [],
         askId: 'ask',
         title: 'Synthetic todo',
@@ -114,6 +115,7 @@ function fixture(
     const reply = await handler({
       name: 'neo.todo.add',
       input: {
+        plan: false,
         after: [],
         askId: 'ask',
         title: 'Running todo',

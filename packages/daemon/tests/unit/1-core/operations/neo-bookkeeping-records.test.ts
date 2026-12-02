@@ -115,10 +115,12 @@ describe('todo and ask bookkeeping records through MCP', () => {
       historicalAsk(h.store, 'neo', 'Existing worker');
       const ref = { adapter: 'hyperneo', id: '10000000-0000-4000-8000-000000000001' };
       const result = await h.call('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Existing worker',
         request: 'Track its result',
         todos: [
           {
+            plan: false,
             after: [],
             title: 'Worker task',
             check: pendingTodoCheck,
@@ -183,6 +185,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
         const before = h.store.listTodos(h.ask.id);
         expect(
           await h.call(name, {
+            plan: false,
             after: [],
             check: pendingTodoCheck,
             askId: h.ask.id,

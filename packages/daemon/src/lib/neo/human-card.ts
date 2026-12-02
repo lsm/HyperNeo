@@ -67,6 +67,8 @@ const shortEnough = (card: Card) =>
     ? null
     : `card_too_long: keep text to ${NEO_CARD_MAX_CHARS} characters and put the rest in document.`;
 
+export const humanCardTooLong = (text: string) => shortEnough({ text, kind: 'yesno' });
+
 const noInternalId = (card: Card) =>
   !card.confirm && INTERNAL_ID.test(card.text)
     ? 'card_internal_id: say what it is in plain words, not its internal id.'
