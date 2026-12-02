@@ -7,6 +7,11 @@ import {
   neoPlanFacts,
   neoPlanRefusal,
 } from '../../../../src/lib/neo/todo-follow-up.ts';
+import {
+  CodingTodoPrRepository,
+  createCodingTodoPack,
+} from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
+import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -17,6 +22,7 @@ function setup() {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
+  createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db);
   const ask = store.openAsk({
     id: 'ask-1',
@@ -33,7 +39,7 @@ function setup() {
     { ...draft, title: 'Write the plan', producesFollowUp: true },
     1
   );
-  return { store, ask, plan };
+  return { db, store, ask, plan };
 }
 
 describe('neoAskPlanGap', () => {
@@ -93,6 +99,24 @@ describe('neoAskPlanGap', () => {
       5
     );
     expect(await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), [])).toBeNull();
+  });
+});
+
+describe('a todo marked plan: false', () => {
+  test('is not made a plan by the coding pack', () => {
+    const h = setup();
+    const lane = h.store.addTodo('todo-lane', h.ask.id, { ...draft, title: 'Lane' }, 2);
+    h.store.updateTodo(lane, { state: 'done' }, 3);
+    const pack = createCodingTodoPack(new CodingTodoPrRepository(h.db), async () => [
+      {
+        url: 'https://github.com/synthetic/plan/pull/1',
+        state: 'MERGED',
+        checks: 'passing',
+        review: 'approved',
+      },
+    ]);
+    expect(pack).not.toHaveProperty('plan');
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
   });
 });
 
