@@ -16,12 +16,11 @@ time, as `neo.todo.remove` leaves it. A sixth start request landed on an existin
 job to now and waits for that job to run.
 
 End state in `todo-release.json`: the generated-name worker, the Neo-named
-worker and the removed todo's worker are `archived`; the human-named worker and the worker with unsaved work
-stay `active`. The existing session also stays active, has no release fence row, and its terminal fact records `not_started_by_us`. One `core/released` fact exists for each archived worker. All
+worker, the removed todo's worker and the worker with unsaved work are `archived`,
+and `unsavedDraftKept` is true; the human-named worker stays `active`. The existing session also stays active, has no release fence row, and its terminal fact records `not_started_by_us`. One `core/released` fact exists for each archived worker. All
 archived workers carry release and archive times and reasons in `work_started_sessions`, and with every
 `unusable_at` mark cleared (as after an hour) none of them is in the free-worker list
-the reuse path reads. `proof.log` shows the
-"uncommitted changes" pending warning that a later refresh rechecks. No model,
+the reuse path reads. No model,
 provider or real data is used.
 
 Run the pending notification proof with the same isolated setup:
@@ -30,17 +29,17 @@ Run the pending notification proof with the same isolated setup:
 EVIDENCE=/absolute/fresh/evidence-directory
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
   .claude/skills/verify/todo-release-pending.ts verify && \
-count=$(grep -c 'worker archive pending.*unpushed commits' "$EVIDENCE/proof.log") && \
-printf 'unpushed warning count: %s\n' "$count" && test "$count" -eq 2
+count=$(grep -c 'worker archive pending' "$EVIDENCE/proof.log") && \
+printf 'pending warning count: %s\n' "$count" && test "$count" -eq 2
 ```
 
 The helper advances a synthetic clock through repeated daemon refreshes and
-checks that two finished todos on a dirty worker produce one Neo mailbox event after 24 hours,
+checks that two finished todos on a worker whose worktree a running process holds
+produce one Neo mailbox event after 24 hours,
 with the todo, worker and reason. It also checks that a daemon-started worker
 stays active without a release fact while a follow-up is live, and is archived
 after the follow-up finishes. Retain `todo-release-pending.json` and `proof.log`.
-The helper changes the unpushed commit count between sweeps; the log must have
-one warning per todo for that pending reason. It then tags the commits so the
-folder is saved, moves the clock past the 7-day release window and checks that
-the still-pending worker is archived. It also injects a synthetic database write
+The log must have one warning per todo for that pending reason across sweeps.
+It then stops the process, moves the clock past the 7-day release window and
+checks that the still-pending worker is released and its worktree removed. It also injects a synthetic database write
 failure and checks that the next worker is settled in the same refresh.
