@@ -55,8 +55,9 @@ state shown is the first that applies, in `nextStepOwner`'s existing order
 5. Waiting on something else: an unfinished earlier step (line 65).
 6. Working: a `question` or `needs-human` blocker with no card, then a
    worker whose state is unknown, running or queued (lines 66-71).
-7. New: Neo's turn when the step has no worker and no target: reason
-   `work_missing` with no instruction, else `no_worker` (rule 2).
+7. New: Neo's turn when the step has no live worker (none, or idle) and
+   either no instruction or no target: reason `work_missing` with no
+   instruction, else `no_worker` (rule 2).
 8. Waiting on something else: the pack says the check is not met yet
    (line 72).
 9. Working, for every other case (lines 73-80).
@@ -140,7 +141,11 @@ so does the `owner.ts:76-79` path for a step with no instruction.
 
 Existing rows are repaired at read time, not by a migration. An open step
 with no instruction is Working, Neo's turn, reason `work_missing`, from the
-next sweep, by tier 7 ahead of any pack wait (today `packWaiting` returns
+next sweep, by tier 7 ahead of any pack wait, unless an earlier tier
+applies. This includes existing binds, which today have a target and no
+instruction: while the bound session is live (tier 6) the step stays
+Working with that worker; once it is idle or gone, tier 7 makes it Neo's
+turn with `work_missing` (today `packWaiting` returns
 `pack` before the deadline is read, `owner.ts:72`). Neo gives it an instruction or
 removes it; until then it is woken on every sweep like any other Neo turn.
 
@@ -204,7 +209,10 @@ todos are checked; any held row from before #12003 is fixed by hand.
 - A step whose only card is parked shows Set aside, not Waiting on the
   human, and its runner pause is unchanged until slice 4.
 - An existing open step with no instruction is Neo's turn with
-  `work_missing` on the next sweep, not a pack wait.
+  `work_missing` on the next sweep, not a pack wait, unless an earlier tier
+  applies. An existing bind with no instruction is Working while its
+  session runs, and Neo's turn with `work_missing` once the session is
+  idle or gone, even when its pack check is not met.
 - A ready step the daemon cannot start is Neo's turn on the next sweep.
 - A step with two open cards, or a card and a hold, stays paused after one
   of them ends and resumes only when all have ended; it shows exactly one
