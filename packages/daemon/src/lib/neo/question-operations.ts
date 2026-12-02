@@ -310,6 +310,12 @@ const Asked = {
   input: Text.optional().describe(
     'The id on the `<human-message>` tag of the human message this question serves. The daemon picks its ask: the question or Neo message it replied to, else the ask opened for it, else its recorded follow-up binding, else a new one.'
   ),
+  sourcePlan: Text.max(300)
+    .nullable()
+    .optional()
+    .describe(
+      'Required when input opens a new ask: a link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. Leave it out when the ask exists.'
+    ),
   text: Text,
   replyTo: z.array(z.uuid()).max(100).optional(),
   replaces: Text.optional(),
@@ -762,7 +768,7 @@ export function createNeoQuestionOperations(
     .pipe('!isRelay', 'input')
     .pipe(
       (input: z.infer<typeof Ask>, caller: OperationCaller) =>
-        resolveNeoInputAsk(store, inputs, caller, input, input.text),
+        resolveNeoInputAsk(store, inputs, caller, { ...input, statesSourcePlan: true }, input.text),
       ['input', 'caller'],
       'binding'
     )
