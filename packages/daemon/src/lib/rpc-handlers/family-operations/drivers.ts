@@ -1,5 +1,9 @@
 import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
-import { neoPackPlanFacts, neoPlanCheckBrief, neoPlanFacts } from '../../neo/todo-follow-up.ts';
+import {
+  neoPackPlanFacts,
+  neoPlanCheckBrief,
+  neoRecordedPlanFacts,
+} from '../../neo/todo-follow-up.ts';
 import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
 import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
@@ -910,12 +914,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         store.getAsk(todo.askId)?.sessionId !== caller.sessionId
       )
         return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
-      const facts = await neoPlanFacts(
-        todo,
-        store.listFamilyTodos(todo.askId),
-        [],
-        context.neoPacks()
-      );
+      const facts = neoRecordedPlanFacts(todo, store.listFamilyTodos(todo.askId), []);
       if (!facts.plan)
         return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
       if (!facts.steps.length)

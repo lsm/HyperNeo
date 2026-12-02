@@ -42,13 +42,12 @@ export function neoTodosAfterWrites(
 
 export function neoPlanStepLoss(
   family: readonly NeoTodo[],
-  writes: readonly Write<NeoTodo>[],
-  packPlans: readonly string[] = []
+  writes: readonly Write<NeoTodo>[]
 ): string | null {
   const after = neoTodosAfterWrites(family, writes);
   for (const todo of after) {
-    if (todo.state === 'removed' || (!todo.plan && !packPlans.includes(todo.id))) continue;
-    const facts = neoRecordedPlanFacts(todo, after, [], packPlans.includes(todo.id));
+    if (todo.state === 'removed' || !todo.plan) continue;
+    const facts = neoRecordedPlanFacts(todo, after, []);
     if (!facts.steps.length && livePlanSteps(todo.id, family).length) {
       const reason = neoPlanRefusal(facts, 'steps');
       if (reason) return reason;

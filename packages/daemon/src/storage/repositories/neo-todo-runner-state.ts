@@ -34,7 +34,7 @@ type Claim =
   | ({ ok: true; todo: NeoTodo; records?: string[] } & Partial<Start>);
 
 const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
-  .input(['store', 'doers', 'id', 'check', 'change', 'now', 'judgement', 'packPlan'])
+  .input(['store', 'doers', 'id', 'check', 'change', 'now', 'judgement'])
   .pipe((store: NeoAskTodoRepository, id: string) => store.getTodo(id), ['store', 'id'], 'current')
   .pipe(
     (todo: NeoTodo | null, check: NeoTodo['check'], judgement: NeoTodoJudgement) =>
@@ -98,17 +98,15 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
       id: string,
       change: NeoTodoPatch,
       now: number,
-      judgement: NeoTodoJudgement,
-      packPlan = false
+      judgement: NeoTodoJudgement
     ) => {
       const reason =
-        todo && (todo.plan || packPlan) && (change.state === 'done' || judgement.state === 'done')
+        todo?.plan && (change.state === 'done' || judgement.state === 'done')
           ? neoPlanRefusal(
               neoRecordedPlanFacts(
                 todo,
                 store.listFamilyTodos(todo.askId),
-                store.listQuestions(todo.askId),
-                packPlan
+                store.listQuestions(todo.askId)
               )
             )
           : null;
@@ -121,7 +119,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
           )
         : store.commitState(id, change, now, judgement);
     },
-    ['store', 'outcome', 'id', 'change', 'now', 'judgement', 'packPlan'],
+    ['store', 'outcome', 'id', 'change', 'now', 'judgement'],
     'outcome'
   )
   .end('outcome') as (
@@ -131,8 +129,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
   check: NeoTodo['check'],
   change: NeoTodoPatch,
   now: number,
-  judgement: NeoTodoJudgement,
-  packPlan?: boolean
+  judgement: NeoTodoJudgement
 ) => State;
 
 const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
@@ -209,11 +206,10 @@ class NeoTodoRunnerState {
     check: NeoTodo['check'],
     change: NeoTodoPatch,
     now: number,
-    judgement: NeoTodoJudgement,
-    packPlan = false
+    judgement: NeoTodoJudgement
   ) {
     return {
-      ...recompute(this.store, this.doers, id, check, change, now, judgement, packPlan),
+      ...recompute(this.store, this.doers, id, check, change, now, judgement),
       changed: this.changed,
     };
   }

@@ -822,8 +822,7 @@ export function createNeoOperations(
         if (questionId) void service.deliverQuestionAnswers(questionId);
       },
       service.todos,
-      stagedImages,
-      () => service.installedPacks()
+      stagedImages
     ),
     createNeoReorganizeOperation(neoReorganizeRuntime(service, identity)),
     createNeoProjectListOperation(service.repo, hostname),

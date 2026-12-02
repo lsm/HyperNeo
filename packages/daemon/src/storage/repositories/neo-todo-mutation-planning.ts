@@ -31,13 +31,10 @@ import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository, type NeoTodoPatch } from './neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 
-type Input = (
+type Input =
   | ({ kind: 'edit'; workerRemotes?: readonly string[] } & Parameters<typeof planNeoTodoEdit>[1])
   | ({ kind: 'done' } & Parameters<typeof planNeoTodoDone>[1])
-  | ({ kind: 'remove' } & Parameters<typeof planNeoTodoRemove>[2])
-) & {
-  packPlans?: readonly string[];
-};
+  | ({ kind: 'remove' } & Parameters<typeof planNeoTodoRemove>[2]);
 type Plan = {
   todo: NeoTodo;
   patch: NeoTodoPatch;
@@ -212,7 +209,6 @@ class NeoTodoMutationPlanner {
       .pipe(
         (plan: Plan, input: Input, now: number) => {
           const { todo, patch } = plan;
-          const packPlans = input.packPlans ?? [];
           if (patch.state !== 'done' && patch.state !== 'removed' && !patch.dependsOn)
             return { value: plan };
           const family = todos.listFamilyTodos(todo.askId);
@@ -220,18 +216,15 @@ class NeoTodoMutationPlanner {
             input.kind === 'remove'
               ? planNeoTodoRemoval(todo, family, { ...input, replacedBy: patch.replacedBy }, now)
               : undefined;
-          const packPlan = packPlans.includes(todo.id);
           const reason =
-            patch.state === 'done' && (todo.plan || packPlan)
-              ? neoPlanRefusal(
-                  neoRecordedPlanFacts(todo, family, todos.listQuestions(todo.askId), packPlan)
-                )
+            patch.state === 'done' && todo.plan
+              ? neoPlanRefusal(neoRecordedPlanFacts(todo, family, todos.listQuestions(todo.askId)))
               : null;
           const writes = [{ todo, patch }, ...(removal?.writes ?? [])];
           const refused =
             reason ??
             (removal || patch.dependsOn
-              ? (neoPlanStepLoss(family, writes, packPlans) ??
+              ? (neoPlanStepLoss(family, writes) ??
                 neoSourcePlanRefusal(
                   todos.getAsk(todo.askId) ?? {},
                   neoTodosAfterWrites(family, writes).filter((row) => row.askId === todo.askId)

@@ -4,7 +4,7 @@ import {
   neoAskPlanGap,
   neoPackPlanFacts,
   neoPlanCheckBrief,
-  neoPlanFacts,
+  neoRecordedPlanFacts,
   neoPlanRefusal,
 } from '../../../../src/lib/neo/todo-follow-up.ts';
 import {
@@ -47,7 +47,7 @@ describe('neoAskPlanGap', () => {
     const h = setup();
     h.store.updateTodo(h.plan, { state: 'done' }, 2);
     expect(h.store.getTodo('todo-plan')?.producesFollowUp).toBe(true);
-    expect((await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), []))?.reason).toContain(
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain(
       'follow_up_missing'
     );
     const later = h.store.addTodo(
@@ -56,9 +56,9 @@ describe('neoAskPlanGap', () => {
       { ...draft, title: 'Build it', dependsOn: [h.plan.id] },
       3
     );
-    expect(await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), [])).toBeNull();
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
     h.store.updateTodo(later, { state: 'removed', reason: 'dropped' }, 4);
-    expect((await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), []))?.reason).toContain(
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain(
       'follow_up_missing'
     );
   });
@@ -74,7 +74,7 @@ describe('neoAskPlanGap', () => {
     );
     h.store.updateTodo(followUp, { state: 'removed', reason: 'dropped' }, 4);
     h.store.addTodo('todo-other', h.ask.id, { ...draft, title: 'Other work', dependsOn: [] }, 5);
-    expect((await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), []))?.reason).toContain(
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain(
       'follow_up_missing'
     );
   });
@@ -89,16 +89,14 @@ describe('neoAskPlanGap', () => {
       3
     );
     h.store.updateTodo(next, { state: 'done' }, 4);
-    expect((await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), []))?.reason).toContain(
-      'todo-next'
-    );
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain('todo-next');
     h.store.addTodo(
       'todo-build',
       h.ask.id,
       { ...draft, title: 'Build it', dependsOn: [next.id] },
       5
     );
-    expect(await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), [])).toBeNull();
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
   });
 });
 
@@ -156,10 +154,8 @@ describe('neoPlanRefusal', () => {
       { ...draft, title: 'Build it', dependsOn: [plan.id] },
       2
     );
-    expect(neoPlanRefusal(await neoPlanFacts(plan, [], [], []))).toContain('plan_steps_missing');
-    expect(neoPlanRefusal(await neoPlanFacts(plan, [step], [], []))).toContain(
-      'plan_check_missing'
-    );
+    expect(neoPlanRefusal(neoRecordedPlanFacts(plan, [], []))).toContain('plan_steps_missing');
+    expect(neoPlanRefusal(neoRecordedPlanFacts(plan, [step], []))).toContain('plan_check_missing');
     const checked = {
       ...plan,
       planCheck: {
@@ -169,11 +165,11 @@ describe('neoPlanRefusal', () => {
         stepIds: [step.id],
       },
     };
-    expect(neoPlanRefusal(await neoPlanFacts(checked, [step], [], []))).toContain(
+    expect(neoPlanRefusal(neoRecordedPlanFacts(checked, [step], []))).toContain(
       'plan_signoff_missing'
     );
     expect(
-      neoPlanRefusal(await neoPlanFacts({ ...checked, state: 'done' }, [step], [], []))
+      neoPlanRefusal(neoRecordedPlanFacts({ ...checked, state: 'done' }, [step], []))
     ).toBeNull();
     const card = h.store.askQuestion(
       'approval',
@@ -193,16 +189,15 @@ describe('neoPlanRefusal', () => {
     );
     const signed = h.store.answerQuestion(card, 'Approve', 'chat', 4);
     expect(signed?.answer).toBe('Approve');
-    expect(neoPlanRefusal(await neoPlanFacts(checked, [step], [signed!], []))).toBeNull();
+    expect(neoPlanRefusal(neoRecordedPlanFacts(checked, [step], [signed!]))).toBeNull();
   });
 
-  test('keeps legacy todos on the original follow-up rule even with a plan hook', async () => {
+  test('keeps legacy todos on the original follow-up rule even when marked a plan', () => {
     const h = setup();
-    const facts = await neoPlanFacts(
-      { ...h.plan, state: 'done', planCheck: { legacy: true } },
+    const facts = neoRecordedPlanFacts(
+      { ...h.plan, plan: true, state: 'done', planCheck: { legacy: true } },
       [],
-      [],
-      [{ todos: { plan: async () => true } }]
+      []
     );
     expect(neoPlanRefusal(facts)).toContain('follow_up_missing');
   });

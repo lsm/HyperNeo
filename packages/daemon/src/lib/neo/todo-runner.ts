@@ -12,7 +12,6 @@ import { neoStartRetryDue } from './daemon-cards.ts';
 import { neoTodoPrerequisiteRefusal, neoTodoStartRefusal } from './todo-start-gate.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import { neoTodoMutations } from '../../storage/repositories/neo-todo-mutation-commit.ts';
-import { neoPackPlan } from './todo-follow-up.ts';
 import { neoTodoRunnerWrites } from '../../storage/repositories/neo-todo-runner-state.ts';
 import { neoPlanCheckWrites } from '../../storage/repositories/neo-plan-check-worker.ts';
 import { neoSyncedWorkers, neoWorkerStatusDue } from './worker-status-gate.ts';
@@ -418,20 +417,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const recompute = (superpipe({})('neo.todo.recompute-committed') as PipelineAPI)
     .input(['todo', 'patch', 'now', 'judgement'])
     .pipe(
-      async (
+      (
         todo: NeoTodo,
         patch: NeoTodoPatch = {},
         now = Date.now(),
         judgement: NeoTodoJudgement = { state: 'no_opinion' }
-      ) => {
-        const packPlan =
-          (patch.state === 'done' || judgement.state === 'done') &&
-          (await neoPackPlan(todo, deps.packs()));
-        return deps.write(neoTodoRunnerWrites, {
+      ) =>
+        deps.write(neoTodoRunnerWrites, {
           method: 'recompute',
-          args: [todo.id, todo.check, patch, now, judgement, packPlan],
-        });
-      },
+          args: [todo.id, todo.check, patch, now, judgement],
+        }),
       ['todo', 'patch', 'now', 'judgement'],
       'receipt'
     )
