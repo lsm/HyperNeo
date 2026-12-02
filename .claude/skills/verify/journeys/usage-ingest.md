@@ -6,7 +6,8 @@ Use SKILL.md's metadata-only wrapper and a fresh evidence directory:
 TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory .claude/skills/verify/usage-ingest.ts
 ```
 
-No model, credentials or real stores are used. The helper writes a synthetic
+Test daemons skip ingest unless `HYPERNEO_TEST_USAGE_INGEST=1`; the helper sets
+it. No model, credentials or real stores are used. The helper writes a synthetic
 Claude transcript under the fresh HOME's `.claude/projects` (one call stored on
 two lines) and a Codex rollout under `.codex/sessions` that ends mid-line,
 before a compaction and a checkpoint reset. It starts a real daemon, waits for

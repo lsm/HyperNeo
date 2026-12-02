@@ -120,6 +120,20 @@ describe('usage.ingest', () => {
     expect(rows(db)).toEqual(first);
   });
 
+  test('a stopped pass leaves the rest for the next pass', async () => {
+    write(...FILES.claude);
+    write(...FILES.codex);
+    const stop = new AbortController();
+    stop.abort();
+
+    await ingestUsage(db, roots(), stop.signal);
+    const stopped = rows(db);
+    await ingestUsage(db, roots());
+
+    expect(stopped.calls).toHaveLength(0);
+    expect(rows(db).calls).toHaveLength(6);
+  });
+
   test('restart mid-file, rerun, same rows', async () => {
     write(...FILES.claude);
     write(...FILES.codex);

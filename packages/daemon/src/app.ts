@@ -606,6 +606,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       maxConcurrent,
       staleThresholdMs: 5 * 60 * 1000,
     });
+    const usageIngestStop = new AbortController();
     const driverRefreshProcessor = new JobQueueProcessor(jobQueue, {
       db: db.gateway,
       pollIntervalMs: 1000,
@@ -1310,7 +1311,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     );
     jobProcessor.register(NEO_FRONT_INFERENCE, rpcHandlers.frontInference);
     driverRefreshProcessor.register(NEO_DRIVER_REFRESH, rpcHandlers.driverRefresh);
-    jobProcessor.register(USAGE_INGEST, () => runUsageIngest(jobQueue, usageRoots()));
+    jobProcessor.register(USAGE_INGEST, (_job, context) =>
+      runUsageIngest(
+        jobQueue,
+        usageRoots(),
+        AbortSignal.any([usageIngestStop.signal, ...(context ? [context.signal] : [])])
+      )
+    );
     void recoverRestartCutTurns(cutOffSessionIds, restartRecoveryDeps)
       .then((results) => {
         const acted = results.filter((result) => result.resumed).length;
@@ -1438,6 +1445,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         () => clientEventBridge.stop(),
         () => processWatchdog.stop(),
         () => jobProcessor.stopPolling(),
+        () => usageIngestStop.abort(),
         () => driverRefreshProcessor.stopPolling(),
         () => mailboxExpireProcessor.stopPolling(),
         () => messageDeliveryProcessor.stopPolling(),
@@ -1797,7 +1805,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     }
     enqueueMailboxExpireIfMissing(jobQueue, Date.now());
     logInfo('[Daemon] Ensured initial mailbox.expire job');
-    if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_DATA_DIR)
+    if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_TEST_USAGE_INGEST === '1')
       scheduleUsageIngest(jobQueue, Date.now());
     await extensions.start();
     jobProcessor.start();
@@ -1895,6 +1903,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         mailboxExpireProcessor.stopPolling();
         logInfo('[Daemon] Mailbox expiration job polling stopped');
         jobProcessor.stopPolling();
+        usageIngestStop.abort();
         logInfo('[Daemon] Job queue polling stopped');
         driverRefreshProcessor.stopPolling();
         logInfo('[Daemon] Driver refresh job polling stopped');

@@ -64,7 +64,8 @@ async function ingestFile(
   db: Database,
   source: UsageSourceId,
   path: string,
-  cursor: UsageCursor
+  cursor: UsageCursor,
+  signal: AbortSignal
 ): Promise<number> {
   let { offset, state } = cursor;
   const { size } = await stat(path);
@@ -73,7 +74,7 @@ async function ingestFile(
   let want = CHUNK_BYTES;
   const handle = await open(path, 'r');
   try {
-    while (offset < size) {
+    while (offset < size && !signal.aborted) {
       const buffer = Buffer.alloc(Math.min(want, size - offset));
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
       const end = buffer.subarray(0, bytesRead).lastIndexOf(10) + 1;
@@ -98,7 +99,8 @@ async function ingestFile(
 
 export async function ingestUsage(
   db: Database,
-  roots: UsageRoots
+  roots: UsageRoots,
+  signal: AbortSignal = new AbortController().signal
 ): Promise<Record<UsageSourceId, number>> {
   const read = { claude: 0, codex: 0 };
   for (const source of Object.keys(roots) as UsageSourceId[]) {
@@ -106,13 +108,15 @@ export async function ingestUsage(
     const cursors = await gatewayFor(db).run(readUsageCursors, { source });
     const entries = await readdir(root, { recursive: true }).catch(() => [] as string[]);
     for (const entry of entries.filter((name) => name.endsWith('.jsonl')).sort()) {
+      if (signal.aborted) break;
       const path = join(root, entry);
       try {
         read[source] += await ingestFile(
           db,
           source,
           path,
-          cursors.get(path) ?? { offset: 0, state: {} }
+          cursors.get(path) ?? { offset: 0, state: {} },
+          signal
         );
       } catch (error) {
         log.warn(`usage not read from ${path}:`, error);
@@ -133,14 +137,16 @@ export function scheduleUsageIngest(queue: JobQueueRepository, runAt = Date.now(
 }
 
 export const runUsageIngest = (superpipe({})('usage-ingest') as PipelineAPI)
-  .input(['queue', 'roots'])
+  .input(['queue', 'roots', 'signal'])
   .pipe(
-    (queue: JobQueueRepository, roots: UsageRoots) => ingestUsage(queue.db, roots),
-    ['queue', 'roots'],
+    (queue: JobQueueRepository, roots: UsageRoots, signal: AbortSignal) =>
+      ingestUsage(queue.db, roots, signal),
+    ['queue', 'roots', 'signal'],
     'result'
   )
   .pipe((queue: JobQueueRepository) => scheduleUsageIngest(queue), 'queue')
   .endAsync('result') as (
   queue: JobQueueRepository,
-  roots: UsageRoots
+  roots: UsageRoots,
+  signal: AbortSignal
 ) => Promise<Record<UsageSourceId, number>>;

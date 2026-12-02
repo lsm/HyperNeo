@@ -10,6 +10,7 @@ import type { CodexParseState } from '../../../packages/daemon/src/lib/usage/ind
 // rollout ends mid-line; after a restart the rest is appended. The ledger must then
 // equal one full read of both files: every call once, same keys, nothing dropped.
 const run = resolve(process.argv.at(-1)!);
+process.env.HYPERNEO_TEST_USAGE_INGEST = '1'; // test daemons skip ingest unless they opt in
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
