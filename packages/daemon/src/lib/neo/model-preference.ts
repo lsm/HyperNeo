@@ -123,6 +123,14 @@ export function planNeoAlignment(
   return model || thinking ? { model, thinking } : null;
 }
 
+export function preferenceLimited(
+  preference: NeoModelPreference,
+  modelLimits: Readonly<Record<string, ModelLimit>> | undefined,
+  now: number
+): boolean {
+  return (modelLimits?.[`${preference.provider}/${preference.model}`]?.until ?? 0) > now;
+}
+
 export function planPreferredReturn(
   config: RuntimeConfig,
   preference: NeoModelPreference,

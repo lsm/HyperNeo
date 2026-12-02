@@ -133,6 +133,7 @@ import {
   planNeoAlignment,
   planPreferredReturn,
   preferenceFromSession,
+  preferenceLimited,
   requireNeoPreferenceModel,
 } from './model-preference.ts';
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
@@ -699,9 +700,11 @@ export class NeoService {
     preference: NeoModelPreference | null = this.modelPreference(),
     stillWanted?: () => boolean
   ): Promise<'deferred' | undefined> {
-    const config = this.db.getSession(sessionId)?.config;
-    const plan = preference && config ? planNeoAlignment(config, preference) : null;
+    const stored = this.db.getSession(sessionId);
+    const plan = preference && stored ? planNeoAlignment(stored.config, preference) : null;
     if (!preference || !plan) return;
+    if (plan.model && preferenceLimited(preference, stored?.metadata.modelLimits, Date.now()))
+      return 'deferred';
     const live = await this.sessions.getSessionForControl(sessionId);
     if (!live) return 'deferred';
     if (live.isLimitRecoveryPending?.() || live.getRateLimitWatchdogState?.().lastUserMessage)
