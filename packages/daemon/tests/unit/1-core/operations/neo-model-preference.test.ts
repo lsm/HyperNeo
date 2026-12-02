@@ -642,6 +642,44 @@ describe('neo.preferences.set', () => {
     busy = false;
   });
 
+  test('a model picked for root Neo in the session view becomes its saved preference', async () => {
+    const fallbacks = [{ model: 'claude-opus', provider: 'anthropic', thinkingLevel: 'off' }];
+    await invoke('neo.preferences.set', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'think8k',
+      fallbacks: [
+        {
+          model: 'deepseek-v4-flash',
+          provider: 'deepseek',
+          thinkingLevel: 'off',
+          autoCompactPercent: 40,
+        },
+        ...fallbacks,
+      ],
+    });
+    const root = db.getSession('neo:root')!;
+    await db.updateSession('neo:root', {
+      config: { ...root.config, model: 'deepseek-v4-flash', provider: 'deepseek' },
+    });
+    await service.adoptSessionModelPick('neo:root', {
+      model: 'deepseek-v4-flash',
+      provider: 'deepseek',
+    });
+    expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
+      model: 'deepseek-v4-flash',
+      provider: 'deepseek',
+      thinkingLevel: 'think8k',
+      autoCompactPercent: 40,
+    });
+
+    await service.adoptSessionModelPick('worker-session', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+    });
+    expect(db.getGlobalSettings().neo?.preferences?.model).toBe('deepseek-v4-flash');
+  });
+
   test('refuses Neo itself and models the catalog does not offer', async () => {
     expect(
       await invoke(
