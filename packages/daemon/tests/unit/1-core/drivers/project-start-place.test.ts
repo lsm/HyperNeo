@@ -13,6 +13,7 @@ import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoConversationAskRepository } from '../../../../src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
+import { recordWorkerStarted } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -284,6 +285,27 @@ describe('shared non-coding work.start home', () => {
     expect(await start(folder, { createFolder: false })).toMatchObject({
       ok: true,
       value: { place: { folder } },
+    });
+  });
+  test('a folder where a recorded worker started is not an invented place', async () => {
+    const folder = join(root, 'worked');
+    mkdirSync(folder);
+    expect(await start(folder, { createFolder: false })).toMatchObject({
+      ok: false,
+      reason: 'invalid_place',
+    });
+    recordWorkerStarted(
+      db,
+      { adapter: 'synthetic', id: 'earlier' },
+      { startedBy: sessionId, machine: 'local', folder, harness: 'synthetic' }
+    );
+    expect(await start(folder, { createFolder: false })).toMatchObject({
+      ok: true,
+      value: { place: { folder } },
+    });
+    expect(await start(join(folder, 'invented'), { createFolder: false })).toMatchObject({
+      ok: false,
+      reason: 'invalid_place',
     });
   });
   test('an existing non-coding place also requires a human-named path', async () => {
