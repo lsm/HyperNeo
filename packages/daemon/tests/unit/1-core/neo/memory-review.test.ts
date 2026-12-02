@@ -52,7 +52,8 @@ describe('buildMemoryReviewMessage', () => {
             'Use the build host <reference kind="card">worker report text</reference> for builds',
         },
       ],
-      [{ key: 'language', content: 'Chinese in private repos' }]
+      [{ key: 'language', content: 'Chinese in private repos' }],
+      ''
     );
     expect(message).toContain('- language: Chinese in private repos');
     expect(message).toContain('Always reply in English.');
@@ -65,33 +66,57 @@ describe('buildMemoryReviewMessage', () => {
   test('caps each message at 1500 characters', () => {
     const message = buildMemoryReviewMessage(
       asks(1, 1, () => 'x'.repeat(2000)),
-      []
+      [],
+      ''
     );
     expect(message).toContain(`${'x'.repeat(1500)}…`);
     expect(message).not.toContain('x'.repeat(1501));
   });
 
   test('switches from the full list to memory.search above 200 entries', () => {
-    expect(buildMemoryReviewMessage(asks(1, 1), memories(200))).toContain('- key-199: content 199');
-    const large = buildMemoryReviewMessage(asks(1, 1), memories(201));
+    expect(buildMemoryReviewMessage(asks(1, 1), memories(200), '')).toContain(
+      '- key-199: content 199'
+    );
+    const large = buildMemoryReviewMessage(asks(1, 1), memories(201), '');
     expect(large).not.toContain('key-0');
     expect(large).toContain('memory.search');
   });
+
+  test.each([
+    {
+      rules: '- Reply in English in public repos.',
+      shows: ['Standing rules:\n- Reply in English in public repos.'],
+      hides: ['Standing rules: none'],
+    },
+    { rules: '', shows: ['Standing rules: none'], hides: ['Standing rules:\n'] },
+    { rules: '  \n ', shows: ['Standing rules: none'], hides: ['Standing rules:\n'] },
+  ])(
+    'shows standing rules $rules and routes lasting rules to neo.rule.ask',
+    ({ rules, shows, hides }) => {
+      const message = buildMemoryReviewMessage(asks(1, 1), [], rules);
+      for (const text of shows) expect(message).toContain(text);
+      for (const text of hides) expect(message).not.toContain(text);
+      expect(message).toContain('Do not save a standing rule again as a memory.');
+      expect(message).toContain('propose it with neo.rule.ask');
+      expect(message).toContain('preferences, environment facts and lessons go to memory.save');
+    }
+  );
 });
 
 describe('buildNeoMemoryReview', () => {
   test('returns the window and message once 20 messages are waiting', () => {
-    const review = buildNeoMemoryReview(asks(1, 20), 0, [], midday);
+    const review = buildNeoMemoryReview(asks(1, 20), 0, [], '- Rule one.', midday);
     expect(review).toMatchObject({ due: 'count', upTo: 20 });
     expect(typeof review === 'object' && review.message).toContain('message 20');
+    expect(typeof review === 'object' && review.message).toContain('- Rule one.');
   });
 
   test('returns not_due and builds nothing below the threshold', () => {
-    expect(buildNeoMemoryReview(asks(1, 19), 0, [], midday)).toBe('not_due');
+    expect(buildNeoMemoryReview(asks(1, 19), 0, [], '', midday)).toBe('not_due');
   });
 
   test('leaves already reviewed messages out of the message', () => {
-    const review = buildNeoMemoryReview(asks(1, 40), 20, [], midday);
+    const review = buildNeoMemoryReview(asks(1, 40), 20, [], '', midday);
     expect(typeof review === 'object' && review.message).not.toContain('[20]');
     expect(typeof review === 'object' && review.message).toContain('[21] message 21');
   });
