@@ -128,6 +128,25 @@ describe('NeoAskTodos step controls', () => {
     expect(row.querySelector('[aria-hidden="true"]')?.textContent).toBe('‖');
   });
 
+  it.each([
+    ['neo', '●'],
+    ['daemon', '●'],
+    ['earlier_step', '◷'],
+    ['pack', '◷'],
+    ['condition', '◷'],
+  ])('a queued step labeled %s shows the %s mark', (mover, mark) => {
+    const step = todo('run', {
+      state: 'doing',
+      startedAt: 2,
+      statusCodes: [{ code: `queue.waitingOn.${mover}`, params: {} }],
+    });
+    const app = render(
+      <NeoAskTodos entry={entry({ todos: [step] })} onAnswer={vi.fn()} onControl={vi.fn()} />
+    );
+    const row = app.container.querySelector('[data-ask-todo="run"]')!;
+    expect(row.querySelector('[aria-hidden="true"]')?.textContent).toBe(mark);
+  });
+
   it('a failed step offers no Pause, since the daemon would refuse it', () => {
     const app = render(
       <NeoAskTodos
