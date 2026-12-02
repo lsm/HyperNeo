@@ -111,10 +111,16 @@ export function packWorkerStartFixture(
     check: { pack: 'fixture', kind: 'result', params: { excludeTodoIds } },
     instruction: 'Run the synthetic task.',
     target: { verb: 'start', adapter: 'fixture' },
+    plan: false,
     after: [],
   });
   const open = () =>
-    invoke('neo.ask.propose', { title: 'Synthetic matter', request: 'Track tasks', todos: [] });
+    invoke('neo.ask.propose', {
+      title: 'Synthetic matter',
+      request: 'Track tasks',
+      sourcePlan: null,
+      todos: [],
+    });
   const bind = (todoId: string, id: string, daemon?: string) => {
     const ref = { adapter: 'fixture', id, ...(daemon ? { daemon } : {}) };
     if (!sessions.get(todoId)) sessions.create(todoId, { verb: 'adopt', ref });

@@ -104,6 +104,7 @@ function setup(language?: 'en' | 'zh-Hans') {
         sessionId: caller.sessionId,
         originMessageId: null,
         title: draft.title,
+        sourcePlan: null,
         request: draft.request,
         createdAt: 1,
       });
@@ -128,9 +129,11 @@ function setup(language?: 'en' | 'zh-Hans') {
 
 const opening = {
   title: 'Fix login',
+  sourcePlan: null,
   request: 'Fix the login bug and merge it',
   todos: [
     {
+      plan: false,
       after: [],
       title: 'Fix it',
       doneWhen: 'PR merged',
@@ -138,7 +141,13 @@ const opening = {
       instruction: 'Fix the login bug.',
       target: { verb: 'send', ref: { adapter: 'hyperneo', id: 'dev-1' } },
     },
-    { after: [], check: pendingTodoCheck, title: 'Deploy', doneWhen: 'Both daemons run it' },
+    {
+      plan: false,
+      after: [],
+      check: pendingTodoCheck,
+      title: 'Deploy',
+      doneWhen: 'Both daemons run it',
+    },
   ],
 };
 
@@ -147,7 +156,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     const { call, store } = setup();
     const result = await call(
       'neo.ask.propose',
-      { title: 'Long', request: 'x'.repeat(401) },
+      { sourcePlan: null, title: 'Long', request: 'x'.repeat(401) },
       turn('long')
     );
     expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('card_too_long') });
@@ -159,14 +168,14 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     expect(
       await call(
         'neo.ask.propose',
-        { title: 'Language', request: 'Please improve login' },
+        { sourcePlan: null, title: 'Language', request: 'Please improve login' },
         turn('language')
       )
     ).toMatchObject({ ok: false, reason: expect.stringContaining('card_language') });
     expect(
       await call(
         'neo.ask.propose',
-        { title: 'Identifier', request: '处理任务 abc12345' },
+        { sourcePlan: null, title: 'Identifier', request: '处理任务 abc12345' },
         turn('identifier')
       )
     ).toMatchObject({ ok: false, reason: expect.stringContaining('card_internal_id') });
@@ -175,7 +184,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       (
         await call(
           'neo.ask.propose',
-          { title: 'Chinese', request: '改善登录体验' },
+          { sourcePlan: null, title: 'Chinese', request: '改善登录体验' },
           turn('chinese')
         )
       ).ok
@@ -186,7 +195,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     const { call, store } = setup();
     const opened = await call(
       'neo.ask.propose',
-      { title: 'Chat proposal', request: 'Improve the workflow' },
+      { sourcePlan: null, title: 'Chat proposal', request: 'Improve the workflow' },
       turn('open')
     );
     if (!opened.ok) throw new Error(opened.reason);
@@ -210,6 +219,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       projectId: null,
       originMessageId: null,
       title: 'Relay',
+      sourcePlan: null,
       request: 'Relay',
       createdAt: 1,
     });
@@ -241,7 +251,11 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     const { call, store } = setup();
     const result = await call(
       'neo.ask.propose',
-      { title: 'Improve login', request: 'Improve login because users get stuck' },
+      {
+        sourcePlan: null,
+        title: 'Improve login',
+        request: 'Improve login because users get stuck',
+      },
       turn('proposal')
     );
     expect(result.ok).toBe(true);
@@ -253,11 +267,39 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     expect(retry.ok).toBe(false);
   });
 
+  test('a proposal card shows its source plan or that there is none', async () => {
+    const { call, store } = setup();
+    const linked = await call(
+      'neo.ask.propose',
+      {
+        title: 'Ship the plan',
+        request: 'Carry out the plan',
+        sourcePlan: 'https://example.test/plan',
+      },
+      turn('linked')
+    );
+    const none = await call(
+      'neo.ask.propose',
+      { title: 'Tidy up', request: 'Tidy the folder', sourcePlan: null },
+      turn('none')
+    );
+    if (!linked.ok || !none.ok) throw new Error('proposal refused');
+    expect(store.getAsk(linked.ask.id)?.sourcePlan).toBe('https://example.test/plan');
+    expect(store.listQuestions(linked.ask.id)[0]?.text).toBe(
+      'Carry out the plan\n\nSource plan: https://example.test/plan'
+    );
+    expect(store.listQuestions(none.ask.id)[0]?.text).toBe('Tidy the folder\n\nNo source plan.');
+    await expect(
+      call('neo.ask.propose', { title: 'Unstated', request: 'No source stated' }, turn('unstated'))
+    ).rejects.toThrow();
+  });
+
   test('a proposal card shows the button labels Neo wrote', async () => {
     const { call, store } = setup();
     const result = await call(
       'neo.ask.propose',
       {
+        sourcePlan: null,
         title: 'Send the reply',
         request: 'Send the drafted reply',
         yesLabel: '发出去',
@@ -276,6 +318,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     const result = await call(
       'neo.ask.propose',
       {
+        sourcePlan: null,
         title: 'Find the invoice',
         request: 'Find the March invoice',
         desktopApps: ['com.google.Chrome'],
@@ -290,12 +333,13 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     });
     expect(store.listQuestions(result.ask.id)).toMatchObject([
       {
-        text: 'Find the March invoice\n\n🖥 Google Chrome, 1Password. The worker and its model will see everything these apps show, on every page.',
+        text: 'Find the March invoice\n\nNo source plan.\n\n🖥 Google Chrome, 1Password. The worker and its model will see everything these apps show, on every page.',
       },
     ]);
     const later = await call(
       'neo.ask.propose',
       {
+        sourcePlan: null,
         title: 'Find the invoice',
         request: 'Find the March invoice',
         desktopApps: ['com.apple.mail'],
@@ -308,7 +352,12 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     });
     const unknown = await call(
       'neo.ask.propose',
-      { title: 'Other', request: 'Something else', desktopApps: ['com.example.missing'] },
+      {
+        sourcePlan: null,
+        title: 'Other',
+        request: 'Something else',
+        desktopApps: ['com.example.missing'],
+      },
       turn('apps-unknown')
     );
     expect(unknown).toMatchObject({ ok: false, reason: expect.stringContaining('app_not_found') });
@@ -317,7 +366,11 @@ describe('neo.ask.propose and neo.ask.settle', () => {
 
   test('a settled proposal retry records that no new todo was added', async () => {
     const { call, store } = setup();
-    const input = { title: 'Settled proposal', request: 'Review the finished work' };
+    const input = {
+      title: 'Settled proposal',
+      sourcePlan: null,
+      request: 'Review the finished work',
+    };
     const opened = await call('neo.ask.propose', input, turn('proposal'));
     if (!opened.ok) throw new Error(opened.reason);
     const question = store.listQuestions(opened.ask.id)[0];
@@ -330,8 +383,13 @@ describe('neo.ask.propose and neo.ask.settle', () => {
   });
   test('ask retries read each repository scope once and refresh facts on the next operation', async () => {
     const { db, legacyCall: call, store } = setup();
-    const base = { title: 'Repository query budget', request: 'Reuse recorded work' };
+    const base = {
+      title: 'Repository query budget',
+      sourcePlan: null,
+      request: 'Reuse recorded work',
+    };
     const draft = {
+      plan: false,
       after: [],
       title: 'Recorded work',
       check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic' } },
@@ -372,13 +430,18 @@ describe('neo.ask.propose and neo.ask.settle', () => {
 
   test('ask retries keep duplicate matching stable while new sibling repositories are added', async () => {
     const { legacyCall: call, store } = setup();
-    const base = { title: 'Synthetic repository work', request: 'Keep the recorded work' };
+    const base = {
+      title: 'Synthetic repository work',
+      sourcePlan: null,
+      request: 'Keep the recorded work',
+    };
     const opened = await call(
       'neo.ask.propose',
       {
         ...base,
         todos: [
           {
+            plan: false,
             after: [],
             title: 'Repeated',
             check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic' } },
@@ -396,12 +459,14 @@ describe('neo.ask.propose and neo.ask.settle', () => {
         ...base,
         todos: [
           {
+            plan: false,
             after: [],
             title: 'New sibling',
             check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic' } },
             named: { repository: 'synthetic/two' },
           },
           {
+            plan: false,
             after: [],
             title: 'Repeated',
             check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic' } },
@@ -440,9 +505,11 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       'neo.ask.propose',
       {
         title,
+        sourcePlan: null,
         request: 'Plan the cache layer',
         todos: [
           {
+            plan: false,
             after: [],
             check: pendingTodoCheck,
             title: 'Write the plan',
@@ -516,10 +583,12 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     const opened = await h.legacyCall(
       'neo.ask.propose',
       {
+        sourcePlan: null,
         title: 'Choose positioning',
         request: 'Discuss then implement',
         todos: [
           {
+            plan: false,
             after: [],
             check: pendingTodoCheck,
             title: 'Implement the chosen option',
@@ -558,10 +627,12 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       await h.legacyCall(
         'neo.ask.propose',
         {
+          sourcePlan: null,
           title: 'Choose positioning',
           request: 'Discuss then implement',
           todos: [
             {
+              plan: false,
               after: [],
               check: pendingTodoCheck,
               title: 'Deploy after implementation',
@@ -587,7 +658,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     const h = setup();
     const opened = await h.legacyCall(
       'neo.ask.propose',
-      { title: 'Discussion', request: 'Choose a direction' },
+      { sourcePlan: null, title: 'Discussion', request: 'Choose a direction' },
       turn('m1')
     );
     if (!opened.ok) throw new Error(opened.reason);
@@ -874,12 +945,12 @@ describe('ask topics', () => {
     const h = setup();
     const labelled = await h.call(
       'neo.ask.propose',
-      { title: 'Screen time', request: 'Limit the tablet', topic: '  家长控制 ' },
+      { sourcePlan: null, title: 'Screen time', request: 'Limit the tablet', topic: '  家长控制 ' },
       turn('m1')
     );
     const plain = await h.call(
       'neo.ask.propose',
-      { title: 'Inbox', request: 'Sort the inbox' },
+      { sourcePlan: null, title: 'Inbox', request: 'Sort the inbox' },
       turn('m2')
     );
     if (!labelled.ok || !plain.ok) throw new Error('open refused');
@@ -894,7 +965,7 @@ describe('ask topics', () => {
     const h = setup();
     const opened = await h.call(
       'neo.ask.propose',
-      { title: 'Apply', request: 'Apply to universities' },
+      { sourcePlan: null, title: 'Apply', request: 'Apply to universities' },
       turn('m1')
     );
     if (!opened.ok) throw new Error(opened.reason);
@@ -924,7 +995,11 @@ describe('ask topics', () => {
   test('neo.topic.merge rewrites every ask picked under the old name and drops it from the list', async () => {
     const h = setup();
     const open = async (topic: string, id: string) => {
-      const opened = await h.call('neo.ask.propose', { title: id, request: id, topic }, turn(id));
+      const opened = await h.call(
+        'neo.ask.propose',
+        { sourcePlan: null, title: id, request: id, topic },
+        turn(id)
+      );
       if (!opened.ok) throw new Error(opened.reason);
       return opened.ask;
     };

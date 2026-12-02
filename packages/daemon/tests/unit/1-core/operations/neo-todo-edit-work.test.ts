@@ -94,6 +94,7 @@ function setup() {
     check: pendingTodoCheck,
     title,
     doneWhen: 'Result verified',
+    plan: false,
     after,
   });
   return { db, store, sessions, runner, told, invoke, step };
@@ -107,6 +108,7 @@ const work = {
 async function approvedPlan() {
   const world = setup();
   const opened = await world.invoke('neo.ask.propose', {
+    sourcePlan: null,
     title: 'Plan',
     request: 'Plan',
     todos: [world.step('A'), world.step('B')],
@@ -180,6 +182,7 @@ describe('todos given work later', () => {
         sessionId: caller.sessionId!,
         originMessageId: 'coding-origin',
         title: 'Coding',
+        sourcePlan: null,
         request: 'Coding',
         createdAt: 1,
       });
@@ -243,6 +246,7 @@ describe('todos given work later', () => {
         const ask = store.openAsk({
           id: 'stored',
           title: 'Stored',
+          sourcePlan: null,
           request: 'Stored',
           sessionId: caller.sessionId!,
           projectId: null,

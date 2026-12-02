@@ -68,10 +68,10 @@ for (const phase of ['initial', 'reopen']) {
     assert.match(described.description, /supply retireWhen.*supply it explicitly for a missing check or invalid, foreign, done or removed todo/);
     assert.match(described.description, /With an explicit check, .* produces an unlinked card and todo_closed/);
     if (phase === 'initial') {
-      seedHistoricalAsk(store, 'neo', { title: 'One cross-repo request', request: 'Keep both repositories together' });
+      seedHistoricalAsk(store, 'neo', { title: 'One cross-repo request', sourcePlan: null, request: 'Keep both repositories together' });
       const mixed = await call('neo.ask.propose', {
-        title: 'One cross-repo request', request: 'Keep both repositories together',
-        todos: ['first', 'second'].map((repo) => ({ after: [],
+        title: 'One cross-repo request', sourcePlan: null, request: 'Keep both repositories together',
+        todos: ['first', 'second'].map((repo) => ({ plan: false, after: [],
           title: `Work in ${repo}`, check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/synthetic/${repo}/pull/1`] } },
         })),
       });
@@ -80,11 +80,11 @@ for (const phase of ['initial', 'reopen']) {
       assert.equal(mixed.todos.length, 2);
       assert(mixed.todos.every((todo: { askId: string }) => todo.askId === mixed.ask.id));
       assert.deepEqual(store.listChildAsks(mixed.ask.id), []);
-      const ask = store.openAsk({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic ask', request: 'Close unverified work visibly', createdAt: 1 });
+      const ask = store.openAsk({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Close unverified work visibly', createdAt: 1 });
       const repoAsk = store.openAsk({ ...ask, id: 'repository', title: 'Repository work' });
       db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/root', repoAsk.id);
       const context = store.addTodo('repository-context', repoAsk.id, { title: 'Known repository', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1, 'github.com/synthetic/root');
-      const draft = { after: [],
+      const draft = { plan: false, after: [],
         title: 'Local work',
         check: pendingTodoCheck,
         instruction: 'Work',
@@ -132,10 +132,10 @@ for (const phase of ['initial', 'reopen']) {
       await call('neo.todo.remove', { todoId: failed.id, reason: 'The human abandoned this failed step. check_failed: build exited 7' });
       const settled = await call('neo.ask.settle', { askId: ask.id, status: 'done', outcome: 'Ended after explicit per-todo decisions' });
       assert.equal(settled.ask.status, 'done');
-      store.openAsk({ id: 'child', parentId: ask.id, projectId: null, sessionId: ask.sessionId, originMessageId: null, title: 'Child card', request: 'Filed work', createdAt: 1 });
+      store.openAsk({ id: 'child', parentId: ask.id, projectId: null, sessionId: ask.sessionId, originMessageId: null, title: 'Child card', sourcePlan: null, request: 'Filed work', createdAt: 1 });
       db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'child');
       store.addTodo('legacy-child-todo', 'child', { title: 'Existing child work', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1, 'github.com/synthetic/child');
-      const retry = await call('neo.ask.propose', { title: ask.title, request: 'Follow-up', todos: [{ after: [], title: 'New follow-up', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }] });
+      const retry = await call('neo.ask.propose', { title: ask.title, sourcePlan: null, request: 'Follow-up', todos: [{ plan: false, after: [], title: 'New follow-up', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }] });
       assert.equal(retry.ask.id, ask.id); assert.equal(retry.todos.length, 4);
       assert(retry.records[0].includes('Open a new ask for it with a different title'));
 

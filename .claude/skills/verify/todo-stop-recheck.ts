@@ -73,7 +73,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({ id: 'synthetic-stop-ask', title: 'Synthetic stopped todo recovery', request: 'Observe only synthetic worker facts', sessionId: root, projectId: null, originMessageId: null, createdAt: old });
+  store.openAsk({ id: 'synthetic-stop-ask', title: 'Synthetic stopped todo recovery', sourcePlan: null, request: 'Observe only synthetic worker facts', sessionId: root, projectId: null, originMessageId: null, createdAt: old });
   for (const id of ids) {
     const todo = store.addTodo(id, 'synthetic-stop-ask', { title: id, doneWhen: 'Synthetic evidence observed', check: null, instruction: 'Synthetic work only', named: null }, old);
     sessions.create(id, { verb: 'send', ref: { adapter: 'codex-desktop', id } });

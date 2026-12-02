@@ -44,11 +44,11 @@ try {
     const cards = (askId: string) =>
       (db.prepare('SELECT id, state, kind, options, todos, cause, text FROM neo_questions WHERE ask_id = ? AND cause IS NOT NULL').all(askId) as { id: string; state: string; kind: string; options: string; todos: string; cause: string; text: string }[]);
     const chain = async (name: string) => {
-      const ask = await invoke(`${name}: open the ask`, 'neo.ask.propose', { title: `Synthetic ${name}`, request: `Synthetic request for ${name}` });
+      const ask = await invoke(`${name}: open the ask`, 'neo.ask.propose', { title: `Synthetic ${name}`, sourcePlan: null, request: `Synthetic request for ${name}` });
       assert.equal(ask.ok, true, JSON.stringify(ask));
       acceptProposalFixture(new NeoAskTodoRepository(db), ask.ask.id);
       const add = async (title: string, after: string[]) => {
-        const added = await invoke(`${name}: add ${title}`, 'neo.todo.add', { askId: ask.ask.id, title, check, after });
+        const added = await invoke(`${name}: add ${title}`, 'neo.todo.add', { askId: ask.ask.id, title, check, plan: false, after });
         assert.equal(added.ok, true, JSON.stringify(added));
         return added.todo.id as string;
       };
@@ -66,10 +66,10 @@ try {
     };
 
     const plain = await chain('no after');
-    const missing = await invoke('no after: add without after', 'neo.todo.add', { askId: plain.askId, title: 'E', check });
+    const missing = await invoke('no after: add without after', 'neo.todo.add', { plan: false, askId: plain.askId, title: 'E', check });
     assert.notEqual(missing.ok, true, JSON.stringify(missing));
     assert.deepEqual(Object.keys(rows(plain.askId)), ['A', 'B', 'C', 'D']);
-    const free = await invoke('no after: add with an empty after', 'neo.todo.add', { askId: plain.askId, title: 'E', check, after: [] });
+    const free = await invoke('no after: add with an empty after', 'neo.todo.add', { askId: plain.askId, title: 'E', check, plan: false, after: [] });
     assert.equal(free.ok, true, JSON.stringify(free));
     assert.equal(rows(plain.askId).E, 'todo []');
 

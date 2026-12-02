@@ -128,7 +128,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId, kind: 'neo', projectId: null });
   new NeoAskTodoRepository(db).openAsk({
     id: 'synthetic-ask', projectId: null, sessionId, originMessageId: null,
-    title: 'Synthetic queued sends', request: 'Queue work on a Codex worker', createdAt: 1,
+    title: 'Synthetic queued sends', sourcePlan: null, request: 'Queue work on a Codex worker', createdAt: 1,
   });
   const handler = createOperationMcpHandler(
     () => app.sessionManager.getOperationRegistry(),
@@ -156,6 +156,7 @@ try {
     }[]).map((row) => (row.outcome ? JSON.parse(row.outcome) : null));
 
   const first = await invoke('neo.todo.add', {
+    plan: false,
     after: [], askId: 'synthetic-ask', title: 'First queued work', doneWhen: 'Facts retained',
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } },
     instruction: 'First queued instruction', target: { verb: 'send', ref },

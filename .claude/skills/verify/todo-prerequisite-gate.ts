@@ -52,8 +52,8 @@ try {
     for (const id of [sender, ref.id]) db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic worker', '/tmp', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', 'active', '{}', '{}')").run(id);
     new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
     const bound = { verb: 'bind', ref };
-    seedHistoricalAsk(store, sender, { title: 'Synthetic prerequisites', request: 'Finish A before J and X before Y' });
-    const opened = await invoke('neo.ask.propose', { title: 'Synthetic prerequisites', request: 'Finish A before J and X before Y', todos: [{ title: 'A', check, after: [], target: bound }, { title: 'J', check, after: [0] }, { title: 'X', check, after: [], target: bound }] });
+    seedHistoricalAsk(store, sender, { title: 'Synthetic prerequisites', sourcePlan: null, request: 'Finish A before J and X before Y' });
+    const opened = await invoke('neo.ask.propose', { title: 'Synthetic prerequisites', sourcePlan: null, request: 'Finish A before J and X before Y', todos: [{ title: 'A', check, plan: false, after: [], target: bound }, { title: 'J', check, plan: false, after: [0] }, { title: 'X', check, plan: false, after: [], target: bound }] });
     assert.equal(opened.ok, true, JSON.stringify(opened));
     const [a, j, x] = opened.todos.map((todo: { id: string }) => todo.id);
     const askId = opened.todos[0].askId;
@@ -61,7 +61,7 @@ try {
     const set = (id: string, patch: Parameters<typeof store.updateTodo>[1]) => store.updateTodo(store.getTodo(id)!, patch, Date.now());
     const addY = async (label: string) => {
       const before = sends;
-      const result = await invoke('neo.todo.add', { askId, title: 'Y', check, after: [x], target: bound });
+      const result = await invoke('neo.todo.add', { askId, title: 'Y', check, plan: false, after: [x], target: bound });
       rows.push({ label, name: 'neo.todo.add', ok: result.ok, reason: result.reason ?? null, sent: sends - before, state: result.todo?.state ?? null, todos: store.listTodos(askId).length });
       assert.equal(sends, before, label);
       return result;

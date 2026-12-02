@@ -1,11 +1,11 @@
 import type { Database } from '../sqlite-compat.ts';
 
 export function runMigration557(db: Database): void {
-  const has = (table: string, column: string) =>
-    (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(
-      ({ name }) => name === column
-    );
-  if (!has('neo_asks', 'source_plan')) db.exec('ALTER TABLE neo_asks ADD COLUMN source_plan TEXT');
-  if (!has('goal_steps', 'plan'))
-    db.exec('ALTER TABLE goal_steps ADD COLUMN plan INTEGER NOT NULL DEFAULT 0');
+  const add = (table: string, column: string, type: string) => {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (columns.length && !columns.some(({ name }) => name === column))
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  };
+  add('neo_asks', 'source_plan', 'TEXT');
+  add('goal_steps', 'plan', 'INTEGER NOT NULL DEFAULT 0');
 }

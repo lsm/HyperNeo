@@ -179,7 +179,7 @@ try {
   const fromNeo = async (name: string, input: Record<string, unknown>) =>
     JSON.parse((await neo({ name, input })).content[0].text);
   app.jobProcessor.start();
-  const ordinary = await fromNeo('neo.ask.propose', { title: 'Ordinary task', request: ordinaryInstruction });
+  const ordinary = await fromNeo('neo.ask.propose', { title: 'Ordinary task', sourcePlan: null, request: ordinaryInstruction });
   assert(ordinary.ok, JSON.stringify(ordinary));
   const ask = new NeoAskTodoRepository(sql);
   const ordinaryAnswer = await hub.request<{ ok: boolean }>('operation.invoke', {
@@ -187,7 +187,7 @@ try {
   });
   assert(ordinaryAnswer.ok, JSON.stringify(ordinaryAnswer));
   const ordinaryTodo = await fromNeo('neo.todo.add', {
-    askId: ordinary.ask.id, title: 'Ordinary task', instruction: ordinaryInstruction, after: [],
+    askId: ordinary.ask.id, title: 'Ordinary task', instruction: ordinaryInstruction, plan: false, after: [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'ordinary') } },
     target: { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } },
   });
@@ -204,7 +204,7 @@ try {
     .replaceAll(ordinaryTodo.todo.id, '<task>')
     .replace(/Worker delivery: [0-9a-f-]+/, 'Worker delivery: <delivery>');
   writeFileSync(join(run, 'evidence/ordinary-worker-brief.txt'), ordinaryText);
-  const opened = await fromNeo('neo.ask.propose', { title: 'Inspect Calculator', request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
+  const opened = await fromNeo('neo.ask.propose', { title: 'Inspect Calculator', sourcePlan: null, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
   assert(opened.ok, JSON.stringify(opened));
   const card = ask.listQuestions(opened.ask.id)[0]!;
   assert(card.text.includes('The worker and its model will see everything these apps show, on every page.'));
@@ -222,7 +222,7 @@ try {
   secretObservation = true;
   const target = { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } };
   const added = await fromNeo('neo.todo.add', {
-    askId: opened.ask.id, title: 'Identify the Calculator window', after: [],
+    askId: opened.ask.id, title: 'Identify the Calculator window', plan: false, after: [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'complete') } },
     instruction: longBrief ? null : instruction,
     target: longBrief ? undefined : target,

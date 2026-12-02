@@ -64,7 +64,7 @@ try {
   const wakes = (id: string) => (app!.db.getDatabase().prepare("SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue WHERE queue = 'mailbox' ORDER BY created_at, rowid").all() as { text: string }[]).map((row) => String(row.text)).filter((text) => text.includes(`(${id}) needs your next step`));
   const sweep = async () => { await service!.sweepPacks(); await service!.sweepPacks(); };
 
-  service!.todos.openAsk({ id: 'checks', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic check-only work', request: 'Wait for evidence', createdAt: start });
+  service!.todos.openAsk({ id: 'checks', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic check-only work', sourcePlan: null, request: 'Wait for evidence', createdAt: start });
   const evidenceCheck = { pack: 'core', kind: 'evidence', params: { path: join(run, 'never-written') } };
   service!.todos.addTodo('first-todo', 'checks', { title: 'Form signed', doneWhen: 'Form signed', check: evidenceCheck, instruction: null, named: null, dependsOn: [], approvedAt: start }, start);
   clock += 1;
@@ -81,10 +81,10 @@ try {
   await settle('legacy-todo', 'done');
   step('daemon card open from before: its answer is still carried out after a restart', { card: service!.todos.getQuestion(legacy.id), todo: service!.todos.getTodo('legacy-todo') });
 
-  seedHistoricalAsk(service!.todos, root, { title: 'Synthetic failing start', request: 'Start on a missing daemon' });
-  const ask = await neo('neo.ask.propose', { title: 'Synthetic failing start', request: 'Start on a missing daemon' });
+  seedHistoricalAsk(service!.todos, root, { title: 'Synthetic failing start', sourcePlan: null, request: 'Start on a missing daemon' });
+  const ask = await neo('neo.ask.propose', { title: 'Synthetic failing start', sourcePlan: null, request: 'Start on a missing daemon' });
   assert.equal(ask.ok, true, JSON.stringify(ask));
-  const added = await neo('neo.todo.add', { askId: ask.ask.id, title: 'Remote step', after: [], instruction: 'Synthetic instruction', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'never-written') } }, target: { verb: 'start', adapter: 'hyperneo', place: { daemon: 'synthetic-missing-daemon', machine: 'synthetic-machine', name: 'synthetic', folder: join(run, 'workspace') } } });
+  const added = await neo('neo.todo.add', { askId: ask.ask.id, title: 'Remote step', plan: false, after: [], instruction: 'Synthetic instruction', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'never-written') } }, target: { verb: 'start', adapter: 'hyperneo', place: { daemon: 'synthetic-missing-daemon', machine: 'synthetic-machine', name: 'synthetic', folder: join(run, 'workspace') } } });
   step('failed start: add', added);
   assert.equal(added.ok, true, JSON.stringify(added));
   const failing = added.todo.id as string;
@@ -104,7 +104,7 @@ try {
 
   const sessions = new NeoTodoSessionRepository(app!.db.getDatabase());
   const ref = { adapter: 'hyperneo', id: 'synthetic-worker' };
-  service!.todos.openAsk({ id: 'blocked', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic blocker', request: 'Ask the human', createdAt: clock });
+  service!.todos.openAsk({ id: 'blocked', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic blocker', sourcePlan: null, request: 'Ask the human', createdAt: clock });
   service!.todos.addTodo('blocker-todo', 'blocked', { title: 'Deploy', doneWhen: 'Deployed', check: null, instruction: 'Deploy it', named: null, approvedAt: clock }, clock);
   sessions.create('blocker-todo', { verb: 'send', ref });
   sessions.recordRef('blocker-todo', ref, clock);
@@ -122,7 +122,7 @@ try {
   assert(asked.length >= 1);
   assert(asked.every((text) => text.endsWith('it waits on an answer and no card is open. Answer its worker, or ask the human with neo.question.ask.')));
 
-  service!.todos.openAsk({ id: 'legacy', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic cards open at deploy', request: 'Close old cards', createdAt: clock });
+  service!.todos.openAsk({ id: 'legacy', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic cards open at deploy', sourcePlan: null, request: 'Close old cards', createdAt: clock });
   const todo = (id: string, change: Record<string, unknown> = {}) => service!.todos.addTodo(id, 'legacy', { title: id, doneWhen: 'Done', check: null, instruction: 'Do it', named: null, dependsOn: [], approvedAt: clock, ...change }, clock);
   const oldCard = (cause: string, ids: string[], options?: string[]) => openHumanCard(service!.todos, crypto.randomUUID(), 'legacy', { ...neoDaemonCardDraft(cause as typeof NEO_HUMAN_STEP, ids.map((id) => service!.todos.getTodo(id)!)), todoId: ids[0], ...(options ? { options } : {}) }, clock);
   const failedAt = clock;

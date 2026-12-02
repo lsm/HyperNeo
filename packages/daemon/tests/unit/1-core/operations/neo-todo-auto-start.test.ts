@@ -117,6 +117,7 @@ function setup(
         sessionId: caller.sessionId!,
         originMessageId: null,
         title: draft.title,
+        sourcePlan: null,
         request: draft.request,
         createdAt: 1,
       });
@@ -131,6 +132,7 @@ function setup(
     check: pendingTodoCheck,
     title,
     doneWhen: 'Result verified',
+    plan: false,
     after,
   });
   const target = { verb: 'send' as const, ref: { adapter: 'hyperneo', id: 'w' } };
@@ -166,6 +168,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, runner, sent, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Chain',
         request: 'A, then B, then C.',
         todos: [
@@ -196,6 +199,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, sent, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Running',
         request: 'A now, B later.',
         todos: [{ ...step('A', []), ...work }],
@@ -219,6 +223,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, runner, sent, work, reply } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Held',
         request: 'B waits for the human.',
         todos: [step('X', []), { ...step('B', [0]), ...work }],
@@ -243,6 +248,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, runner, sent, work, reply, seedUnapproved } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Unapproved',
         request: 'B waits for approval.',
         todos: [step('X', []), { ...step('B', [0]), ...work }],
@@ -265,6 +271,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, runner, sent, work, seedUnapproved } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Gate',
         request: 'B waits for approval.',
         todos: [step('X', []), { ...step('B', [0]), ...work }],
@@ -287,6 +294,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, runner, sent, work, reply } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Split',
         request: 'A here, B elsewhere.',
         todos: [step('A', []), { ...step('B', [0]), ...work }],
@@ -327,6 +335,7 @@ describe('todo automatic start', () => {
     let removing: Promise<unknown> | undefined;
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Limit',
         request: 'One at a time.',
         todos: [

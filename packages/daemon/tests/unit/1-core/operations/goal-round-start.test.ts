@@ -223,7 +223,9 @@ describe('goal round end on idle', () => {
         revision: goal.revision,
         note: 'Price first.',
         summary: 'Pricing next.',
-        steps: [{ id: 's1', title: 'Price', doneWhen: 'Priced', instruction: 'Price it.' }],
+        steps: [
+          { id: 's1', title: 'Price', doneWhen: 'Priced', instruction: 'Price it.', plan: false },
+        ],
         question: null,
         evidence: null,
         by: 'goal_round',

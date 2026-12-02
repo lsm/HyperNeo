@@ -26,7 +26,7 @@ const core=new DatabaseCore(join(run,'data/daemon.db'));await core.initialize();
 db.prepare(`INSERT INTO sessions(id,title,created_at,last_active_at,status,config,metadata,processing_state,type) VALUES ('worker','Synthetic','2026-10-20','2026-10-20','active','{}','{}','{"status":"idle"}','worker')`).run();
 const report='  SYNTHETIC_TODO_REPORT 🔬\n'.repeat(300)+'\n';
 const store=new NeoAskTodoRepository(db);const sessions=new NeoTodoSessionRepository(db);
-store.openAsk({id:'ask',projectId:null,sessionId:'neo:verify',originMessageId:'ask-input',title:'Synthetic',request:'Get the full report',createdAt:Date.now()});
+store.openAsk({id:'ask',projectId:null,sessionId:'neo:verify',originMessageId:'ask-input',title:'Synthetic',sourcePlan: null, request:'Get the full report',createdAt:Date.now()});
 let receipt:{executionId:string;inputId:string}|undefined;let original='';
 const digest=()=>createHash('sha256').update(JSON.stringify([db.prepare('SELECT * FROM sdk_messages ORDER BY seq').all(),db.prepare('SELECT * FROM sdk_message_bodies ORDER BY seq').all()])).digest('hex');
 const base=Date.now();

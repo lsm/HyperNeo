@@ -53,7 +53,7 @@ try {
     invoke: (name, input) => invokeOperation(registry, name, input, { source: 'internal', role: 'neo', sessionId: 'fixture-neo' }),
   });
   let askNumber = 0;
-  const open = async () => { const result = await world.invoke('neo.ask.propose', { title: `Synthetic matter ${askNumber++}`, request: 'Track tasks', todos: [] }); const askId = result.ask.id; acceptProposalFixture(world.store, askId); return askId; };
+  const open = async () => { const result = await world.invoke('neo.ask.propose', { title: `Synthetic matter ${askNumber++}`, sourcePlan: null, request: 'Track tasks', todos: [] }); const askId = result.ask.id; acceptProposalFixture(world.store, askId); return askId; };
   const bind = async (askId: string, id: string, at: number) => {
     const result = await world.invoke('neo.todo.add', { after: [], askId, ...world.draft(id), instruction: null, target: undefined });
     world.bind(result.todo.id, id);
@@ -64,7 +64,7 @@ try {
   };
   const start = async (askId: string, title: string, expected: string, excluded: string[] = []) => {
     const before = sent.length;
-    const result = await world.invoke('neo.todo.add', { after: [], askId, ...world.draft(title, excluded) });
+    const result = await world.invoke('neo.todo.add', { plan: false, after: [], askId, ...world.draft(title, excluded) });
     const ref = world.sessions.readRef(result.todo.id);
     const inputs = world.sessions.inputs.list(result.todo.id);
     assert.equal(ref?.id, expected, JSON.stringify(result));

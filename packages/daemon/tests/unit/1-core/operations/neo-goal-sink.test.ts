@@ -100,13 +100,14 @@ function setup() {
     for (const job of jobs.dequeue(NEO_GOAL_STEP_REPORT, 100))
       await runNeoGoalStepReport(job, invoke);
   };
-  const step = async (id: string) => {
+  const step = async (id: string, plan = false) => {
     await steps.create({
       id,
       goalId: goal.id,
       title: 'Price the paid plan',
       doneWhen: 'The pricing page lists the paid plan',
       instruction: 'Put the paid plan on the pricing page.',
+      plan,
       createdAt: 2,
     });
     return {
@@ -115,6 +116,7 @@ function setup() {
       title: 'Price the paid plan',
       doneWhen: 'The pricing page lists the paid plan',
       instruction: 'Put the paid plan on the pricing page.',
+      plan,
     };
   };
   return { db, store, steps, sink, step, reports, deliver, jobs, invoke, startPlace };
@@ -139,6 +141,39 @@ describe('Neo todo sink', () => {
       });
       expect(todos[0]!.instruction).toContain('goal.step.brief {stepId: "s1"}');
       expect(todos[0]!.instruction).toContain('Put the paid plan on the pricing page.');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a round step keeps its plan value, and later steps wait on the plan', async () => {
+    const { db, store, steps, sink, step } = setup();
+    try {
+      const plan = (await sink.submit(await step('s1', true))) as { ref: string };
+      const lane = (await sink.submit(await step('s2'))) as { ref: string };
+      expect((await steps.get('s1'))?.plan).toBe(true);
+      expect(store.getAsk('ask')?.sourcePlan).toBeNull();
+      expect(store.getTodo(plan.ref)?.plan).toBe(true);
+      expect(store.getTodo(lane.ref)).toMatchObject({ dependsOn: [plan.ref] });
+      expect(store.getTodo(lane.ref)?.plan).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+
+  test('an ask with a source plan refuses a non-plan step until its plan step exists', async () => {
+    const { db, store, sink, step } = setup();
+    try {
+      db.prepare(
+        "UPDATE neo_asks SET source_plan = 'https://example.test/plan' WHERE id = 'ask'"
+      ).run();
+      expect(await sink.submit(await step('s1'))).toEqual({
+        reason: expect.stringContaining('plan_todo_missing'),
+      });
+      expect(store.listTodos('ask')).toEqual([]);
+      const plan = (await sink.submit(await step('s2', true))) as { ref: string };
+      const lane = (await sink.submit(await step('s3'))) as { ref: string };
+      expect(store.getTodo(lane.ref)).toMatchObject({ dependsOn: [plan.ref] });
     } finally {
       db.close();
     }

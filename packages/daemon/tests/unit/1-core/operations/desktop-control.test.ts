@@ -198,6 +198,7 @@ const draft = {
   doneWhen: 'Booked',
   check: pendingTodoCheck,
   instruction: null,
+  plan: false,
   after: [],
   named: { desktopControl: true },
 };
@@ -215,7 +216,7 @@ test('Neo cannot turn desktop control on when it adds or opens a todo', async ()
     await invokeOperation(
       registry,
       'neo.ask.propose',
-      { title: 'Errand', request: 'Errand', todos: [draft] },
+      { sourcePlan: null, title: 'Errand', request: 'Errand', todos: [draft] },
       neo
     )
   ).not.toMatchObject({ kind: 'completed', value: { ok: true } });
@@ -234,7 +235,7 @@ test('desktop refusal leaves the entire ask.open todo batch unwritten', async ()
   const result = await invokeOperation(
     neoOperations(),
     'neo.ask.propose',
-    { title: 'Errands', request: 'Errands', todos: [plain, draft] },
+    { sourcePlan: null, title: 'Errands', request: 'Errands', todos: [plain, draft] },
     neo
   );
   expect(result).toMatchObject({
@@ -249,7 +250,7 @@ test('a worker cannot opt a todo in to desktop control', async () => {
   const outcome = await invokeOperation(
     neoOperations(),
     'neo.ask.propose',
-    { title: 'Errands', request: 'Errands', todos: [draft] },
+    { sourcePlan: null, title: 'Errands', request: 'Errands', todos: [draft] },
     { ...neo, role: 'workflow_worker' }
   );
   expect(outcome).toMatchObject({

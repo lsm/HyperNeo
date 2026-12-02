@@ -9,6 +9,8 @@ import {
   type NeoTodoControls,
 } from '../../../../src/lib/neo/todo-operations.ts';
 import type { NeoInputReads } from '../../../../src/lib/neo/input-ask.ts';
+import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createTodoCheckPacks } from '../../helpers/todo-check-packs.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 
@@ -43,17 +45,36 @@ function setup() {
     input: (_caller, id) => inputs.get(id) ?? null,
     publication: () => null,
   };
-  const ops = createNeoTodoOperations(
-    store,
-    new NeoTodoSessionRepository(db),
+  const packs = createTodoCheckPacks(db);
+  const controls = {
+    resolveTarget: async (ref) => ({ value: ref }),
+    advance: async () => {},
+  } as NeoTodoControls;
+  const gateway = gatewayFor(db);
+  const ops = wireNeoTodoMutations(
+    (writeHold) =>
+      createNeoTodoOperations(
+        store,
+        new NeoTodoSessionRepository(db),
+        controls,
+        () => packs,
+        () => null,
+        undefined,
+        reads,
+        writeHold
+      ),
     {
+      gateway,
+      write: gateway.run.bind(gateway),
+      userFolder: '/users/me/Results',
+      packs: () => packs,
+      artifact: () => null,
+      stop: async () => null,
       resolveTarget: async (ref) => ({ value: ref }),
       advance: async () => {},
-    } as NeoTodoControls,
-    () => createTodoCheckPacks(db),
-    () => null,
-    undefined,
-    reads
+      changed: () => {},
+      project: async (todos) => [...todos],
+    }
   );
   const op = (name: string) => ops.find((entry) => entry.name === name)!;
   const call = async (name: string, input: Record<string, unknown>) =>

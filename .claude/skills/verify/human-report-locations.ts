@@ -59,7 +59,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   app.db.updateGlobalSettings({ neo: { packs: ['coding'] } });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({ id: 'synthetic-ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Prepare the travel report', request: 'Prepare a synthetic report', createdAt: Date.now() });
+  store.openAsk({ id: 'synthetic-ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Prepare the travel report', sourcePlan: null, request: 'Prepare a synthetic report', createdAt: Date.now() });
   db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('lsm/hyperneo', 'synthetic-ask');
   assert.equal((db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get('synthetic-ask') as { repo: string }).repo, 'lsm/hyperneo');
   const invoke = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' }));
@@ -68,11 +68,11 @@ try {
   const report = join(workspace, 'Travel/report.md');
   mkdirSync(dirname(report), { recursive: true });
   writeFileSync(report, '# Travel report\n\nA report for the human.');
-  const misplaced = JSON.parse((await invoke({ name: 'neo.todo.add', input: { after: [], askId: 'synthetic-ask', title: 'Coding evidence', named: { repository: 'lsm/hyperneo' }, check: { pack: 'core', kind: 'evidence', params: { path: report } } } })).content[0].text);
+  const misplaced = JSON.parse((await invoke({ name: 'neo.todo.add', input: { plan: false, after: [], askId: 'synthetic-ask', title: 'Coding evidence', named: { repository: 'lsm/hyperneo' }, check: { pack: 'core', kind: 'evidence', params: { path: report } } } })).content[0].text);
   assert.equal(misplaced.ok, false);
   assert.match(misplaced.reason, /coding_evidence_refused/);
-  store.openAsk({ id: 'report-ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Visible report', request: 'Prepare a report', createdAt: Date.now() });
-  const visibleAdd = JSON.parse((await invoke({ name: 'neo.todo.add', input: { after: [], askId: 'report-ask', title: 'Visible result', check: { pack: 'core', kind: 'evidence', params: { path: report } } } })).content[0].text);
+  store.openAsk({ id: 'report-ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Visible report', sourcePlan: null, request: 'Prepare a report', createdAt: Date.now() });
+  const visibleAdd = JSON.parse((await invoke({ name: 'neo.todo.add', input: { plan: false, after: [], askId: 'report-ask', title: 'Visible result', check: { pack: 'core', kind: 'evidence', params: { path: report } } } })).content[0].text);
   assert.equal(visibleAdd.ok, true, JSON.stringify(visibleAdd));
   store.updateTodo(store.getTodo(internal.id)!, { startedAt: Date.now() }, Date.now());
   const waiting = JSON.parse((await invoke({ name: 'neo.todo.edit', input: { todoId: internal.id, done: 'met', evidence: 'Waiting for the synthetic file' } })).content[0].text);

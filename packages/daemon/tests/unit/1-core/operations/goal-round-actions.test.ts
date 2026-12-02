@@ -90,6 +90,7 @@ function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref
     title,
     doneWhen: `${title} is done`,
     instruction: `Do ${title}.`,
+    plan: false,
   });
   const questions = () =>
     db
@@ -125,7 +126,12 @@ describe('goal.round.step', () => {
       expect(submitted.map(({ step }) => step.title)).toEqual(['Price', 'Mail']);
       expect(submitted[0]).toMatchObject({
         settings: { lane: 'a' },
-        step: { goalId: goal.id, doneWhen: 'Price is done', instruction: 'Do Price.' },
+        step: {
+          goalId: goal.id,
+          doneWhen: 'Price is done',
+          instruction: 'Do Price.',
+          plan: false,
+        },
       });
       const all = await steps.listForGoal(goal.id);
       expect(all.map((step) => [step.roundId, step.status, step.sinkRef])).toEqual([
