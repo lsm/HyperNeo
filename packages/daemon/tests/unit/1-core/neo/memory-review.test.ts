@@ -6,8 +6,8 @@ import {
 } from '../../../../src/lib/neo/memory-review.ts';
 
 const nightly = { hour: 3, timeZone: 'America/New_York' };
-const midday = new Date('2026-12-02T17:00:00Z'); // 12:00 in New York
-const night = new Date('2026-12-02T08:20:00Z'); // 03:20 in New York
+const midday = new Date('2026-12-02T17:00:00Z');
+const night = new Date('2026-12-02T08:20:00Z');
 
 function asks(from: number, count: number, text = (n: number) => `message ${n}`) {
   return Array.from({ length: count }, (_, i) => ({
