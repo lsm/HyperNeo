@@ -662,7 +662,7 @@ describe('neo.preferences.set', () => {
     await db.updateSession('neo:root', {
       config: { ...root.config, model: 'deepseek-v4-flash', provider: 'deepseek' },
     });
-    await service.adoptSessionModelPick('neo:root', {
+    await service.adoptSessionPick('neo:root', {
       model: 'deepseek-v4-flash',
       provider: 'deepseek',
     });
@@ -673,11 +673,28 @@ describe('neo.preferences.set', () => {
       autoCompactPercent: 40,
     });
 
-    await service.adoptSessionModelPick('worker-session', {
+    await service.adoptSessionPick('worker-session', {
       model: 'claude-opus',
       provider: 'anthropic',
     });
     expect(db.getGlobalSettings().neo?.preferences?.model).toBe('deepseek-v4-flash');
+  });
+
+  test('a thinking change for root Neo in the session view becomes its saved thinking', async () => {
+    await invoke('neo.preferences.set', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'off',
+    });
+    await db.updateSession('neo:root', {
+      config: { ...db.getSession('neo:root')!.config, thinkingLevel: 'think16k' },
+    });
+    await service.adoptSessionPick('neo:root');
+    expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'think16k',
+    });
   });
 
   test('refuses Neo itself and models the catalog does not offer', async () => {
