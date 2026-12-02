@@ -73,8 +73,10 @@ hidden until the condition ends.
   not separate states. Neo is woken at once and again on every sweep until
   the step moves.
 - **Waiting on the human** exists only while an open, unparked card names
-  the step (`neoQuestionCoversTodo`). A `question` or `needs-human` blocker
-  with no card is Working: Neo's turn (`owner.ts:66-69` already says so).
+  the step. Today `neoQuestionCoversTodo` (`todo-state.ts:29-32`) also
+  counts a parked card; that changes (rule 4). A `question` or
+  `needs-human` blocker with no card is Working: Neo's turn
+  (`owner.ts:66-69` already says so).
 - **Waiting on something else** must name what it waits on: an unfinished
   earlier step (`dependsOn`), a `wait` with `until`, or a `wait` with a
   time. A time-only wait ends on its own (`todo-runner.ts:1174-1179`) and
@@ -103,10 +105,18 @@ Neo's step list and the web todo badges read the same value.
 A step with no instruction is a step nobody was told to do. `neo.todo.add`
 requires an instruction on every todo, with no exceptions: not for a
 check-only step, not for Neo's own step, not for a bind. Today
-`TodoDraft` makes it optional (`todo-operations.ts:103`) and refuses one on
-a bind (`todo-operations.ts:137-138`); both change. The add fails with
-`work_missing` when the instruction is missing.
+`TodoDraft` makes it optional (`todo-operations.ts:103`), refuses one on
+a bind (`todo-operations.ts:137-138`) and pairs instruction with target
+both ways (`todo-operations.ts:139-140`); all three change. The add fails
+with `work_missing` when the instruction is missing.
 
+The pairing becomes one-way: a target still needs an instruction, but an
+instruction no longer needs a target.
+
+- A step with an instruction and no target is Neo's own step, such as a
+  check-only step. The daemon cannot start it, so it is Neo's turn from
+  the moment it is ready (`no_worker`), and Neo does it or gives it a
+  target.
 - A start or send target gets the instruction as its brief, as today.
 - A bind target attaches a session that is already running. Its
   instruction says what that session must finish, and the daemon sends it
@@ -116,7 +126,10 @@ a bind (`todo-operations.ts:137-138`); both change. The add fails with
   findings and see it merged.
 
 `neo.todo.edit` can change the instruction of a step that has not started,
-but never clear it. The 24-hour grace for a check-only step goes away, and
+but never clear it. Its guards change to match: `work_incomplete`
+(`todo-operations.ts:513-514`) takes the one-way pairing, and `has_work`
+(`todo-operations.ts:515-521`) stops refusing a step that already has an
+instruction. The 24-hour grace for a check-only step goes away, and
 so does the `owner.ts:76-79` path for a step with no instruction.
 
 Existing rows are repaired at read time, not by a migration. An open step
@@ -135,7 +148,12 @@ step's state never depends on a stored blocker the card already implies.
 ### 4. Only the human ends a set-aside mark
 
 A hold and a parked card are each a wait that only the human ends. A step
-may have both, and other cards too. Answering or unparking one card ends
+may have both, and other cards too. A parked card counts as Set aside, not
+Waiting on the human: `neoQuestionCoversTodo` skips a card with `heldAt`,
+and the step facts' `held` is true for a todo hold or a parked card that
+names the step. `nextStepOwner`'s order stays as it is; only these two
+facts change. The test "a held card is listed as held and still covers its
+todo" (`neo-human-queue.test.ts:213`) changes with them. Answering or unparking one card ends
 only that card's wait; the step stays put while any hold, card or other
 wait remains. The only todo-level hold `reviewAt` values sit on rows held
 before #12003, such as the m538 backfill; nothing on `dev` writes or reads
@@ -165,7 +183,12 @@ todos are checked; any held row from before #12003 is fixed by hand.
 - Adding any todo without an instruction fails with `work_missing`,
   including a check-only step and a `bind`; a bind with an instruction
   is accepted and the bound session receives it.
-- Editing a step's instruction to empty is refused.
+- A todo with an instruction and no target is accepted and is Neo's turn
+  once ready; a target without an instruction is refused.
+- Editing a step's instruction to empty is refused; changing it on a step
+  that has not started is accepted.
+- A step whose only card is parked shows Set aside, not Waiting on the
+  human.
 - An existing open step with no instruction is Neo's turn with
   `work_missing` on the next sweep, not a pack wait.
 - A ready step the daemon cannot start is Neo's turn on the next sweep.
