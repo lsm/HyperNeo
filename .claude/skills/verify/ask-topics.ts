@@ -66,7 +66,7 @@ try {
           const message = db.prepare('SELECT id FROM sdk_messages WHERE session_id = ? AND sdk_uuid = ?').get(sender, input) as { id: string };
           await app.db.writeSDKMessage('updateMessageStatus', [message.id], 'consumed');
           return handler({ name: 'neo.todo.add', input: {
-            input, topic, plan: false, after: [], title: 'Synthetic direct todo',
+            input, topic, plan: false, sourcePlan: null, after: [], title: 'Synthetic direct todo',
             check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'finished.md') } },
           } });
         };

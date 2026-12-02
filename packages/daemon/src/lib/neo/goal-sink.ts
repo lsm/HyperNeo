@@ -123,7 +123,11 @@ export function queueHeldGoalStepSubmits(
 ): void {
   if (!ask?.goalId) return;
   for (const step of new GoalStepRows(db).held(ask.goalId))
-    jobs.enqueue({ queue: GOAL_STEP_SUBMIT, payload: { stepId: step.id }, maxRetries: 5 });
+    jobs.enqueue({
+      queue: GOAL_STEP_SUBMIT,
+      payload: { stepId: step.id, goalId: ask.goalId },
+      maxRetries: 5,
+    });
 }
 
 export async function runNeoGoalStepReport(job: Job, invoke: Invoke) {

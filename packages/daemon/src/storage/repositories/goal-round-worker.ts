@@ -159,7 +159,11 @@ export class GoalRoundRows {
     const jobs = new JobQueueRepository(this.db);
     for (const step of write.steps) {
       steps.create({ ...step, goalId, roundId: write.roundId, createdAt: write.now });
-      jobs.enqueue({ queue: GOAL_STEP_SUBMIT, payload: { stepId: step.id }, maxRetries: 5 });
+      jobs.enqueue({
+        queue: GOAL_STEP_SUBMIT,
+        payload: { stepId: step.id, goalId },
+        maxRetries: 5,
+      });
     }
     if (write.question)
       insertGoalQuestion(this.db, { ...write.question, goalId, askedAt: write.now });

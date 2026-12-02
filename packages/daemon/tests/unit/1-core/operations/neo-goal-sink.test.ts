@@ -231,7 +231,7 @@ describe('Neo todo sink', () => {
         expect(await steps.get('held')).toMatchObject({ status: 'open', sinkRef: null });
         store.answerQuestion(card, answer, 'button', 4);
         expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
-          { stepId: 'held' },
+          { stepId: 'held', goalId },
         ]);
       } finally {
         db.close();
@@ -249,7 +249,7 @@ describe('Neo todo sink', () => {
       expect(store.linkAskGoal('ask', goalId, 3)).toBe(true);
       store.settleAsk(store.getAsk('ask')!, 'dropped', 'The human dropped it.', 4);
       expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
-        { stepId: 'held' },
+        { stepId: 'held', goalId },
       ]);
     } finally {
       db.close();

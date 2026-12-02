@@ -75,7 +75,10 @@ export function registerSessionGoalOperations(
           startPlace: neoAskStartPlace(asks, new NeoTodoSessionRepository(db), neoTodoPolicies(db)),
         }),
       }),
-    { onDead: (job) => void settleDeadGoalStepSubmit(job, steps).catch(() => {}) }
+    {
+      dequeueMode: { kind: 'session-fifo', sessionIdPath: '$.goalId' },
+      onDead: (job) => void settleDeadGoalStepSubmit(job, steps).catch(() => {}),
+    }
   );
   const parentProblem = (sessionId: string) =>
     goalParentProblem(sessionId, {
