@@ -4,9 +4,14 @@ import {
   neoAskPlanGap,
   neoPackPlanFacts,
   neoPlanCheckBrief,
-  neoPlanFacts,
+  neoRecordedPlanFacts,
   neoPlanRefusal,
 } from '../../../../src/lib/neo/todo-follow-up.ts';
+import {
+  CodingTodoPrRepository,
+  createCodingTodoPack,
+} from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
+import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -17,6 +22,7 @@ function setup() {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
+  createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db);
   const ask = store.openAsk({
     id: 'ask-1',
@@ -33,7 +39,7 @@ function setup() {
     { ...draft, title: 'Write the plan', producesFollowUp: true },
     1
   );
-  return { store, ask, plan };
+  return { db, store, ask, plan };
 }
 
 describe('neoAskPlanGap', () => {
@@ -41,7 +47,7 @@ describe('neoAskPlanGap', () => {
     const h = setup();
     h.store.updateTodo(h.plan, { state: 'done' }, 2);
     expect(h.store.getTodo('todo-plan')?.producesFollowUp).toBe(true);
-    expect((await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), []))?.reason).toContain(
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain(
       'follow_up_missing'
     );
     const later = h.store.addTodo(
@@ -50,9 +56,9 @@ describe('neoAskPlanGap', () => {
       { ...draft, title: 'Build it', dependsOn: [h.plan.id] },
       3
     );
-    expect(await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), [])).toBeNull();
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
     h.store.updateTodo(later, { state: 'removed', reason: 'dropped' }, 4);
-    expect((await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), []))?.reason).toContain(
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain(
       'follow_up_missing'
     );
   });
@@ -68,7 +74,7 @@ describe('neoAskPlanGap', () => {
     );
     h.store.updateTodo(followUp, { state: 'removed', reason: 'dropped' }, 4);
     h.store.addTodo('todo-other', h.ask.id, { ...draft, title: 'Other work', dependsOn: [] }, 5);
-    expect((await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), []))?.reason).toContain(
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain(
       'follow_up_missing'
     );
   });
@@ -83,16 +89,32 @@ describe('neoAskPlanGap', () => {
       3
     );
     h.store.updateTodo(next, { state: 'done' }, 4);
-    expect((await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), []))?.reason).toContain(
-      'todo-next'
-    );
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain('todo-next');
     h.store.addTodo(
       'todo-build',
       h.ask.id,
       { ...draft, title: 'Build it', dependsOn: [next.id] },
       5
     );
-    expect(await neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), [])).toBeNull();
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+  });
+});
+
+describe('a todo marked plan: false', () => {
+  test('is not made a plan by the coding pack', () => {
+    const h = setup();
+    const lane = h.store.addTodo('todo-lane', h.ask.id, { ...draft, title: 'Lane' }, 2);
+    h.store.updateTodo(lane, { state: 'done' }, 3);
+    const pack = createCodingTodoPack(new CodingTodoPrRepository(h.db), async () => [
+      {
+        url: 'https://github.com/synthetic/plan/pull/1',
+        state: 'MERGED',
+        checks: 'passing',
+        review: 'approved',
+      },
+    ]);
+    expect(pack).not.toHaveProperty('plan');
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
   });
 });
 
@@ -132,10 +154,8 @@ describe('neoPlanRefusal', () => {
       { ...draft, title: 'Build it', dependsOn: [plan.id] },
       2
     );
-    expect(neoPlanRefusal(await neoPlanFacts(plan, [], [], []))).toContain('plan_steps_missing');
-    expect(neoPlanRefusal(await neoPlanFacts(plan, [step], [], []))).toContain(
-      'plan_check_missing'
-    );
+    expect(neoPlanRefusal(neoRecordedPlanFacts(plan, [], []))).toContain('plan_steps_missing');
+    expect(neoPlanRefusal(neoRecordedPlanFacts(plan, [step], []))).toContain('plan_check_missing');
     const checked = {
       ...plan,
       planCheck: {
@@ -145,11 +165,11 @@ describe('neoPlanRefusal', () => {
         stepIds: [step.id],
       },
     };
-    expect(neoPlanRefusal(await neoPlanFacts(checked, [step], [], []))).toContain(
+    expect(neoPlanRefusal(neoRecordedPlanFacts(checked, [step], []))).toContain(
       'plan_signoff_missing'
     );
     expect(
-      neoPlanRefusal(await neoPlanFacts({ ...checked, state: 'done' }, [step], [], []))
+      neoPlanRefusal(neoRecordedPlanFacts({ ...checked, state: 'done' }, [step], []))
     ).toBeNull();
     const card = h.store.askQuestion(
       'approval',
@@ -169,16 +189,15 @@ describe('neoPlanRefusal', () => {
     );
     const signed = h.store.answerQuestion(card, 'Approve', 'chat', 4);
     expect(signed?.answer).toBe('Approve');
-    expect(neoPlanRefusal(await neoPlanFacts(checked, [step], [signed!], []))).toBeNull();
+    expect(neoPlanRefusal(neoRecordedPlanFacts(checked, [step], [signed!]))).toBeNull();
   });
 
-  test('keeps legacy todos on the original follow-up rule even with a plan hook', async () => {
+  test('keeps legacy todos on the original follow-up rule even when marked a plan', () => {
     const h = setup();
-    const facts = await neoPlanFacts(
-      { ...h.plan, state: 'done', planCheck: { legacy: true } },
+    const facts = neoRecordedPlanFacts(
+      { ...h.plan, plan: true, state: 'done', planCheck: { legacy: true } },
       [],
-      [],
-      [{ todos: { plan: async () => true } }]
+      []
     );
     expect(neoPlanRefusal(facts)).toContain('follow_up_missing');
   });

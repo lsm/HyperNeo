@@ -402,7 +402,7 @@ describe('neo ask binding from human input', () => {
     const f = setup();
     try {
       const input = f.human('There are two Open buttons on the card');
-      const result = await f.ask({ input });
+      const result = await f.ask({ input, sourcePlan: null });
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       expect(result.question.askId).not.toBe(f.slow.id);

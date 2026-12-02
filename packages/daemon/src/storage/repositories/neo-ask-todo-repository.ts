@@ -1270,7 +1270,6 @@ export class NeoAskTodoRepository {
     answer: NeoQuestionAnswer,
     by: 'button' | 'chat',
     now: number,
-    packPlans: readonly string[],
     approval?: { sessionId: string; messageId: string }
   ): NeoQuestion | null | string {
     if (question.cause !== NEO_REMOVED_PREREQUISITE)
@@ -1281,7 +1280,7 @@ export class NeoAskTodoRepository {
       const family = this.listFamilyTodos(current.askId);
       const effects = planNeoRemovedPrerequisiteAnswer(current, family, answer, now);
       return (
-        neoPlanStepLoss(family, effects, packPlans) ??
+        neoPlanStepLoss(family, effects) ??
         neoSourcePlanRefusal(
           this.getAsk(current.askId) ?? {},
           neoTodosAfterWrites(family, effects).filter((todo) => todo.askId === current.askId)

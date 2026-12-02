@@ -45,9 +45,6 @@ import { neoLocalTimeLine } from './local-time.ts';
 import { admitNeoPreviewContext } from './preview-context.ts';
 import { NeoPreviewContextSchema, NeoPreviewReferenceSchema } from './preview-context-schema.ts';
 import { isHumanWorkDecision } from './proposal.ts';
-import { NEO_REMOVED_PREREQUISITE } from './todo-removal.ts';
-import { neoPackPlanIds } from './todo-follow-up.ts';
-import type { NeoPack } from './pack-contract.ts';
 
 function projectionIssue(content: z.infer<typeof SessionContentSchema>): string | null {
   const projected = toMailboxMessage({
@@ -380,8 +377,7 @@ export function recordNeoReplyAnswer(
   reply: NeoReply | null,
   input: IntakeInput,
   store: NeoAskTodoRepository,
-  sessionId: string,
-  packPlans: readonly string[] = []
+  sessionId: string
 ): IntakeResult & { answerRefusal?: string } {
   const words = neoAskText(input.content).trim();
   if (
@@ -402,7 +398,6 @@ export function recordNeoReplyAnswer(
       plan.value,
       'chat',
       Date.now(),
-      packPlans,
       {
         sessionId,
         messageId: input.requestId,
@@ -583,7 +578,7 @@ function admitNeoIntakeTarget(
 }
 
 const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
-  .input(['input', 'caller', 'db', 'repo', 'notify', 'store', 'images', 'packs'])
+  .input(['input', 'caller', 'db', 'repo', 'notify', 'store', 'images'])
   .pipe(admitNeoIntake, ['input', 'caller'], 'result:receipt')
   .pipe(
     (input: IntakeInput, store: NeoAskTodoRepository) => readNeoReply(input.replyTo, store),
@@ -714,22 +709,14 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
       input: IntakeInput,
       store: NeoAskTodoRepository,
       root: IntakeTarget,
-      db: Database,
-      installed?: () => readonly NeoPack[]
+      db: Database
     ) => {
-      const packs = installed?.() ?? [];
-      const question = reply?.question;
-      const planIds =
-        question?.cause === NEO_REMOVED_PREREQUISITE && packs.some((pack) => pack.todos?.plan)
-          ? await neoPackPlanIds(store.listFamilyTodos(question.askId), packs)
-          : [];
       const { answerRefusal, ...sent } = recordNeoReplyAnswer(
         receipt,
         reply,
         input,
         store,
-        root.target.id,
-        planIds
+        root.target.id
       );
       if (answerRefusal) {
         const notice = await db.gateway.call(neoPublicationWrites, 'append', {
@@ -743,7 +730,7 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
       }
       return sent;
     },
-    ['receipt', 'reply', 'input', 'store', 'root', 'db', 'packs'],
+    ['receipt', 'reply', 'input', 'store', 'root', 'db'],
     'receipt'
   )
   .pipe(
@@ -760,8 +747,7 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   repo: NeoRepository,
   notify: NeoIntakeNotifier,
   store: NeoAskTodoRepository,
-  images?: StagedImages,
-  packs?: () => readonly NeoPack[]
+  images?: StagedImages
 ) => Promise<IntakeResult>;
 
 export const retryNeoIntake = runIntake;
@@ -771,8 +757,7 @@ export function createNeoIntakeOperation(
   repo: NeoRepository,
   notify: NeoIntakeNotifier = noNotification,
   store: NeoAskTodoRepository = new NeoAskTodoRepository(db.getDatabase()),
-  images?: StagedImages,
-  packs?: () => readonly NeoPack[]
+  images?: StagedImages
 ) {
   return defineOperation({
     name: 'neo.message.send',
@@ -780,6 +765,6 @@ export function createNeoIntakeOperation(
     inputSchema: Input,
     resultSchema: Result,
     policy: { safetyClass: 'human_only' },
-    execute: (input, caller) => runIntake(input, caller, db, repo, notify, store, images, packs),
+    execute: (input, caller) => runIntake(input, caller, db, repo, notify, store, images),
   });
 }

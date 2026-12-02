@@ -606,11 +606,7 @@ export function createNeoAskRecordOperations(
       async (current: { ask: NeoAsk; todos: NeoTodo[] }, input: z.infer<typeof Settle>) => {
         const gap =
           input.status === 'done'
-            ? await neoAskPlanGap(
-                input.askId,
-                await store.read('listFamilyTodos', input.askId),
-                packs()
-              )
+            ? neoAskPlanGap(input.askId, await store.read('listFamilyTodos', input.askId))
             : null;
         return gap ? { reason: { ok: false as const, reason: gap.reason } } : { value: current };
       },
@@ -649,8 +645,7 @@ export function createNeoAskRecordOperations(
         const fresh = await settlement.gateway.call(neoAskSettlementReads, 'snapshot', input.askId);
         if ('ok' in fresh) return fresh;
         const family = await store.read('listFamilyTodos', input.askId);
-        const late =
-          input.status === 'done' ? await neoAskPlanGap(input.askId, family, packs()) : null;
+        const late = input.status === 'done' ? neoAskPlanGap(input.askId, family) : null;
         if (late) return { ok: false, reason: late.reason };
         const committed = await settlement.gateway.call(
           neoAskSettlementWrites,

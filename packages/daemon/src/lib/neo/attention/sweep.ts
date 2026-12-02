@@ -73,14 +73,13 @@ export const neoStepOwners = (steps: readonly NeoStepRow[]) =>
     ])
   );
 
-async function planNeoSweepEvents(
+function planNeoSweepEvents(
   steps: readonly NeoStepRow[],
-  { followUpAsks, unapproved }: Pick<Facts, 'followUpAsks' | 'unapproved'>,
-  packs: readonly NeoPack[]
-): Promise<NeoAttentionEvent[]> {
+  { followUpAsks, unapproved }: Pick<Facts, 'followUpAsks' | 'unapproved'>
+): NeoAttentionEvent[] {
   const followUps: NeoAttentionEvent[] = [];
   for (const { ask, family } of followUpAsks) {
-    const gap = await neoAskPlanGap(ask.id, family, packs);
+    const gap = neoAskPlanGap(ask.id, family);
     if (!gap) continue;
     const { todo, reason } = gap;
     followUps.push({
@@ -159,8 +158,8 @@ export function createNeoAttentionSweep(deps: {
       'scanned'
     )
     .pipe(
-      async (steps: NeoStepRow[], facts: Facts, scanned: readonly NeoAttentionEvent[]) => [
-        ...(await planNeoSweepEvents(steps, facts, deps.packs())),
+      (steps: NeoStepRow[], facts: Facts, scanned: readonly NeoAttentionEvent[]) => [
+        ...planNeoSweepEvents(steps, facts),
         ...scanned,
       ],
       ['steps', 'facts', 'scanned'],
