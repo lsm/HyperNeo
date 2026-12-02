@@ -90,9 +90,10 @@ the step's own wait is active (tier 3), a failed or removed earlier step
 (tier 4) is not shown, even when the wait fails or is due for review: that
 is Neo's turn for the wait itself (`owner.ts:51-57`). The broken step shows
 only after the wait is cleared: its condition is met, its time passes, or
-someone stops it. A condition wait set through `neo.todo.wait` may have no
-review time (`todo-operations.ts:999-1029`), so the broken step can stay
-hidden until the condition ends.
+someone stops it. Every stored condition wait has a review time: the
+caller's, or 7 days after it starts (`todo-operations.ts:576-578`). So the
+broken step stays hidden at most until that review makes the wait Neo's
+turn, and Neo clearing the wait then shows it.
 
 - **Working** includes every case where Neo must act: a failed or stalled
   worker, a worker that stopped, a check the pack calls blocked, a broken
@@ -131,7 +132,8 @@ Neo's step list and the web todo badges read the same value.
 ### 2. Every step has an instruction
 
 A step with no instruction is a step nobody was told to do. `neo.todo.add`
-requires an instruction on every todo, with no exceptions: not for a
+and the steps in `neo.ask.propose` (which share `NeoTodoDraftSchema`,
+`ask-record-operations.ts:57`) require an instruction on every todo, with no exceptions: not for a
 check-only step, not for Neo's own step, not for a bind. Today
 `TodoDraft` makes it optional (`todo-operations.ts:103`), refuses one on
 a bind (`todo-operations.ts:137-138`) and pairs instruction with target
@@ -206,8 +208,8 @@ Each slice is about 300 production lines or less, off fresh `dev`.
    including the `parked` fact (display only; coverage unchanged).
    Reachable from the human queue only.
 2. **Wire** the human queue, Neo's step list and the web badges to it.
-3. **Build + wire** the required instruction in rule 2 (add, edit and
-   bind), the `target` fact and tiers 7 and 8 ahead of the pack wait, which also
+3. **Build + wire** the required instruction in rule 2 (add, propose,
+   edit and bind), the `target` fact and tiers 7 and 8 ahead of the pack wait, which also
    gives existing rows their `work_missing` turn; delete the check deadline
    path in `owner.ts`.
 4. The one-way-to-wait design's own slices for rule 3.
@@ -215,8 +217,9 @@ Each slice is about 300 production lines or less, off fresh `dev`.
    `planNeoBlockCards` (no caller on `dev`), and the stall reminder clock
    (`neo-stall-reminder-write.ts`, three reminders two hours apart, then
    none), so the `todo.neo_step` attention ladder (1 hour, 4 hours, 1 day,
-   then daily) is the only clock that wakes Neo about a step. No slice
-   changes attention delivery.
+   then daily) and the runner's `todo.stalled` note (at once, then after 4
+   hours, `attention/decide.ts:101`) are the only clocks that wake Neo
+   about a step. No slice changes attention delivery.
 
 There is no data migration. Before slice 5 merges, the live daemon's open
 todos are checked; any held row from before #12003 is fixed by hand.
@@ -225,7 +228,8 @@ todos are checked; any held row from before #12003 is fixed by hand.
 
 - Every open step in a test fixture of all `nextStepOwner` outcomes maps
   to exactly one of the four states.
-- Adding any todo without an instruction fails with `work_missing`,
+- Adding or proposing any todo without an instruction fails with
+  `work_missing`,
   including a check-only step and a `bind`; a bind with an instruction
   is accepted and the bound session receives it.
 - A todo with an instruction and no target is accepted and is Neo's turn
