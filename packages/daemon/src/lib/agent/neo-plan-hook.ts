@@ -5,13 +5,14 @@ import type {
   UserPromptSubmitHookInput,
 } from '@anthropic-ai/claude-agent-sdk';
 import { createNeoPlanContext, type NeoPlanFacts } from '../neo/plan-context-pipeline.ts';
+import { withoutReferences } from '../neo/memory-review.ts';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 
 const HUMAN_MESSAGE = /<human-message\b[^>]*>([\s\S]*?)<\/human-message>/g;
 
 export function humanMessageText(prompt: string): string {
   return [...prompt.matchAll(HUMAN_MESSAGE)]
-    .map((match) => match[1].replace(/<reference\b[^>]*>[\s\S]*?<\/reference>/g, '').trim())
+    .map((match) => withoutReferences(match[1]))
     .filter(Boolean)
     .join('\n');
 }
