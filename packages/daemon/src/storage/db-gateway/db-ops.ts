@@ -474,4 +474,4 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
   ].map((op) => [op.name, op])
 );
 import { workCleanupReads, workCleanupWrites } from '../repositories/work-cleanup-worker.ts';
-import { readUsageCursors, writeUsageChunk } from '../repositories/usage-ledger-ops.ts';
+import { readUsageCursors, writeUsageChunk } from '../repositories/usage-ledger-worker.ts';

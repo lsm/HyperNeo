@@ -9,7 +9,7 @@ import {
   type UsageChunk,
   type UsageCursor,
   writeUsageChunk,
-} from '../../storage/repositories/usage-ledger-ops.ts';
+} from '../../storage/repositories/usage-ledger-worker.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { Logger } from '../logger.ts';
 import { callKey, type UsageEvent, type UsageSourceId } from './calls.ts';

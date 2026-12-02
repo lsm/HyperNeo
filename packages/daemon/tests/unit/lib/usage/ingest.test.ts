@@ -148,7 +148,7 @@ describe('usage.ingest', () => {
           'DELETE FROM usage_calls; DELETE FROM usage_compactions; DELETE FROM usage_cursors'
         );
         const other = Object.values(FILES).find(([otherPath]) => otherPath !== path);
-        if (other) write(...other);
+        if (other) write(other[0], other[1]);
         write(path, bytes.subarray(0, split));
         await ingestUsage(db, roots());
         write(path, bytes.subarray(split), true);

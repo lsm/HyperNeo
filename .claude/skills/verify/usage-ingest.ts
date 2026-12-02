@@ -6,11 +6,8 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { callKey, parseClaudeUsage, parseCodexUsage } from '../../../packages/daemon/src/lib/usage/index.ts';
 import type { CodexParseState } from '../../../packages/daemon/src/lib/usage/index.ts';
 
-// A real daemon reads synthetic Claude and Codex stores in its fresh HOME. The Codex
-// rollout ends mid-line; after a restart the rest is appended. The ledger must then
-// equal one full read of both files: every call once, same keys, nothing dropped.
 const run = resolve(process.argv.at(-1)!);
-process.env.HYPERNEO_TEST_USAGE_INGEST = '1'; // test daemons skip ingest unless they opt in
+process.env.HYPERNEO_TEST_USAGE_INGEST = '1';
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -35,7 +32,7 @@ const codex = [
   tokens(4, 60, 40), tokens(5, 120, 50),
 ].join('');
 const claudeText = claude('msg_1', 1) + claude('msg_1', 1) + claude('msg_2', 2);
-const split = codex.indexOf('"compacted"') + 5; // before the reset: resumes need the saved resets count
+const split = codex.indexOf('"compacted"') + 5;
 mkdirSync(join(codexFile, '..'), { recursive: true });
 mkdirSync(join(claudeFile, '..'), { recursive: true });
 writeFileSync(codexFile, codex.slice(0, split));
@@ -61,7 +58,7 @@ async function pass(label: string) {
     assert.notEqual(app.server.port, 8399);
     const db = app.db.getDatabase();
     const done = () => db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE queue = 'usage.ingest' AND status = 'completed' AND completed_at >= ?").get(since) as { n: number };
-    for (let i = 0; i < 180 && done().n === 0; i++) await Bun.sleep(500); // a pending pass keeps its 60 s slot
+    for (let i = 0; i < 180 && done().n === 0; i++) await Bun.sleep(500);
     assert.ok(done().n > 0, `${label}: usage.ingest did not complete`);
     const snapshot = {
       calls: db.prepare('SELECT key, source, session_id, model, uncached_input, cache_read, output FROM usage_calls ORDER BY key').all() as { key: string }[],
