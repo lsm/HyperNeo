@@ -32,15 +32,28 @@ class NeoPlanCheckWorker {
     return local ? { ref: { id: local.id, adapter: local.adapter }, model: local.model } : null;
   }
 
-  remaining(todoId: string): { remaining: NeoRemaining | null; doer: WorkRef | null } | null {
+  remaining(todoId: string) {
     const row = this.db
-      .prepare('SELECT remaining_json AS json FROM neo_todos WHERE id = ?')
-      .get(todoId) as { json: string | null } | null;
+      .prepare(`SELECT t.remaining_json AS json, i.outcome FROM neo_todos t
+        LEFT JOIN work_delivery_inputs i ON i.id = json_extract(t.remaining_json, '$.asked.input')
+        WHERE t.id = ?`)
+      .get(todoId) as { json: string | null; outcome: string | null } | null;
     if (!row) return null;
+    const outcome = row.outcome ? (JSON.parse(row.outcome) as { failure?: string }) : null;
     return {
       remaining: row.json ? (JSON.parse(row.json) as NeoRemaining) : null,
       doer: this.doer(todoId)?.ref ?? null,
+      input: outcome && { failure: outcome.failure ?? null },
     };
+  }
+
+  recordAsked(todoId: string, asked: Extract<NeoRemaining, { asked?: unknown }>['asked']): void {
+    this.db
+      .prepare(`UPDATE neo_todos SET remaining_json = CASE WHEN ?1 IS NULL
+          THEN json_remove(remaining_json, '$.asked')
+          ELSE json_set(COALESCE(remaining_json, '{}'), '$.asked', json(?1)) END
+        WHERE id = ?2 AND json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL`)
+      .run(asked ? JSON.stringify(asked) : null, todoId);
   }
 
   recordRemaining(todoId: string, report: NeoRemainingReport): boolean {
@@ -82,5 +95,5 @@ export const neoPlanCheckWrites = defineRepositoryOp(
   'neo.planCheckWrites',
   'write',
   NeoPlanCheckWorker,
-  ['record', 'recordRemaining']
+  ['record', 'recordRemaining', 'recordAsked']
 );

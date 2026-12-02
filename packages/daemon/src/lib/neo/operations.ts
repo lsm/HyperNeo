@@ -1,3 +1,4 @@
+import { Logger } from '../logger.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
 import type { StagedImages } from '../rpc-handlers/attachment-upload-route.ts';
 import { NEO_ANSWER_NOTE } from '../../storage/repositories/neo-ask-todo-repository.ts';
@@ -887,6 +888,10 @@ export function createNeoOperations(
         resolveTarget: todoControls.resolveTarget,
         identity: todoControls.identity,
         advance: () => service.todoRunner.advance(),
+        askDoer: (todoId) =>
+          service.todoRunner.checkNow([todoId], (message, error) =>
+            new Logger('Neo').warn(message, error)
+          ),
         changed: () => service.notifyChanged(),
         project: (todos) => service.todoWorkers(todos),
       }

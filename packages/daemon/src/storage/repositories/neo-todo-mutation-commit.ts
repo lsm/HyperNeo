@@ -9,6 +9,8 @@ import { NeoAskTodoRepository, type NeoTodoPatch } from './neo-ask-todo-reposito
 import { neoTodoMutationReads } from './neo-todo-mutation-planning.ts';
 import { queueNeoRequestReply } from '../../lib/neo/request-todo.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
+import { neoDoneByDoer } from '../../lib/neo/todo-remaining.ts';
+import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
 
 type Planner = InstanceType<typeof neoTodoMutationReads.Repository>;
 type Plan = Extract<ReturnType<Planner['plan']>, { patch: NeoTodoPatch }>;
@@ -72,6 +74,25 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
         ? { value: plan }
         : requireNeoTodoMayFinish(plan, args.checked?.result ?? null),
     ['outcome', 'args'],
+    'result:outcome'
+  )
+  .pipe(
+    (db: Database, plan: Plan, args: Input) => {
+      const facts =
+        args.input.kind !== 'done' && plan.patch.state === 'done'
+          ? new neoPlanCheckReads.Repository(db).remaining(plan.todo.id)
+          : null;
+      return !facts || neoDoneByDoer({ todo: plan.todo, ...facts }).kind === 'done'
+        ? { value: plan }
+        : {
+            reason: {
+              ok: false as const,
+              reason:
+                'remaining_unreported: its check passed, but its doer has not said that nothing in its instruction remains; the doer is asked.',
+            },
+          };
+    },
+    ['db', 'outcome', 'args'],
     'result:outcome'
   )
   .pipe(

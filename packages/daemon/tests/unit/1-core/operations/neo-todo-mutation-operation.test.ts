@@ -15,6 +15,8 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import type { NeoRequestReply } from '../../../../src/lib/neo/request-todo.ts';
 import { vi } from 'vitest';
 import type { AdapterIdentity } from '../../../../src/lib/drivers/types.ts';
+import { neoRemainingKey } from '../../../../src/lib/neo/todo-remaining.ts';
+import { neoPlanCheckWrites } from '../../../../src/storage/repositories/neo-plan-check-worker.ts';
 
 type Receipt = { ok: false; reason: string } | { ok: true; todo: NeoTodo; records?: string[] };
 describe('Writer-backed todo operation activation', () => {
@@ -30,6 +32,7 @@ describe('Writer-backed todo operation activation', () => {
   let workerRemotes: string[] | undefined;
   let identity: AdapterIdentity | undefined;
   let advance: () => Promise<unknown>;
+  let askedDoers: string[];
   let call: (name: string, input: object, role?: 'neo' | 'direct_task_worker') => Promise<Receipt>;
   let registry: ReturnType<typeof createOperationRegistry>;
   beforeEach(() => {
@@ -44,6 +47,7 @@ describe('Writer-backed todo operation activation', () => {
     duringStop = null;
     beforeWrite = null;
     checkDone = true;
+    askedDoers = [];
     workerRemotes = undefined;
     identity = undefined;
     gateway.onChanges = () => {
@@ -122,6 +126,9 @@ describe('Writer-backed todo operation activation', () => {
         resolveTarget: async (ref) => ({ value: ref, workerRemotes }),
         identity: async () => identity,
         advance: () => advance(),
+        askDoer: async (todoId) => {
+          askedDoers.push(todoId);
+        },
         changed: () => {
           order.push('announce');
         },
@@ -249,6 +256,41 @@ describe('Writer-backed todo operation activation', () => {
       await call('neo.todo.edit', { todoId: 'first', done: 'reported', evidence: text })
     ).toMatchObject({ ok: true, todo: { state: 'done', report: text } });
     expect(order.slice(0, 2)).toEqual(['commit', 'announce']);
+  });
+
+  test('an edit closing a todo with a doer waits for the doer to say nothing remains', async () => {
+    new NeoTodoSessionRepository(db).claimWorker({ adapter: 'hyperneo', id: 'worker' }, 'first');
+    checkDone = false;
+    for (const done of ['met', 'reported'])
+      expect(
+        await call('neo.todo.edit', { todoId: 'first', done, evidence: 'PR 1 merged' })
+      ).toMatchObject({ ok: true, todo: { state: 'blocked', blockedBy: 'check' } });
+    expect(askedDoers).toEqual([]);
+    checkDone = true;
+    for (const done of ['met', 'reported'])
+      expect(
+        await call('neo.todo.edit', { todoId: 'first', done, evidence: 'PR 1 merged' })
+      ).toMatchObject({ ok: false, reason: expect.stringMatching(/^remaining_unreported:/) });
+    expect(askedDoers).toEqual(['first', 'first']);
+    const key = neoRemainingKey(store.getTodo('first')!);
+    const asked = { at: 5, key, input: null, doer: 'hyperneo:worker' };
+    await gateway.run(neoPlanCheckWrites, { method: 'recordAsked', args: ['first', asked] });
+    await gateway.run(neoPlanCheckWrites, {
+      method: 'recordRemaining',
+      args: ['first', { at: 6, session: 'worker', items: [] }],
+    });
+    expect(
+      await call('neo.todo.edit', { todoId: 'first', done: 'met', evidence: 'All PRs merged' })
+    ).toMatchObject({ ok: true, todo: { state: 'done' } });
+  });
+
+  test('done overrides a doer that has not answered', async () => {
+    new NeoTodoSessionRepository(db).claimWorker({ adapter: 'hyperneo', id: 'worker' }, 'first');
+    checkDone = false;
+    expect(
+      await call('neo.todo.done', { todoId: 'first', reason: 'No longer needed' })
+    ).toMatchObject({ ok: true, todo: { state: 'done' } });
+    expect(askedDoers).toEqual([]);
   });
 
   test('an agent waits and the human holds, each in its own record', async () => {

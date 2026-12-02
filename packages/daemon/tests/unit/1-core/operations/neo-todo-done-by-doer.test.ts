@@ -1,0 +1,68 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  neoDoneByDoer,
+  neoRemainingKey,
+  type NeoRemaining,
+} from '../../../../src/lib/neo/todo-remaining.ts';
+
+const todo = {
+  id: 'lane',
+  instruction: 'Ship the lane as several PRs',
+  doneWhen: 'First PR merged',
+};
+const doer = { adapter: 'hyperneo', id: 'worker' };
+const key = neoRemainingKey(todo);
+const asked = { at: 10, key, input: 'input', doer: 'hyperneo:worker' };
+const decide = (remaining: NeoRemaining | null, input: { failure: string | null } | null = null) =>
+  neoDoneByDoer({ todo, remaining, doer, input }).kind;
+
+describe('neoDoneByDoer', () => {
+  test('a todo with no doer, or a legacy todo, is done on its check', () => {
+    expect(neoDoneByDoer({ todo, remaining: null, doer: null, input: null }).kind).toBe('done');
+    expect(decide({ legacy: true })).toBe('done');
+  });
+
+  test('an unasked doer is asked, with its instruction quoted', () => {
+    const decision = neoDoneByDoer({ todo, remaining: null, doer, input: null });
+    expect(decision).toMatchObject({ kind: 'ask', asked: { key, doer: 'hyperneo:worker' } });
+    expect('message' in decision && decision.message).toContain('Ship the lane as several PRs');
+    expect('message' in decision && decision.message).toContain('"lane"');
+  });
+
+  test('a report sent before the question does not count', () => {
+    expect(decide({ report: { at: 5, session: 'worker', items: [] } })).toBe('ask');
+    expect(decide({ asked, report: { at: 5, session: 'worker', items: [] } })).toBe('wait');
+  });
+
+  test('a stale key or an earlier doer is asked again', () => {
+    const report = { at: 20, session: 'worker', items: [] };
+    expect(decide({ asked: { ...asked, key: 'old' }, report })).toBe('ask');
+    expect(decide({ asked: { ...asked, doer: 'hyperneo:old' }, report })).toBe('ask');
+    expect(
+      neoDoneByDoer({
+        todo: { ...todo, doneWhen: 'Last PR merged' },
+        remaining: { asked, report },
+        doer,
+        input: null,
+      }).kind
+    ).toBe('ask');
+  });
+
+  test('the answer after the question decides', () => {
+    expect(decide({ asked })).toBe('wait');
+    expect(decide({ asked, report: { at: 20, session: 'worker', items: [] } })).toBe('done');
+    const more = neoDoneByDoer({
+      todo,
+      remaining: { asked, report: { at: 20, session: 'worker', items: ['next PR'] } },
+      doer,
+      input: null,
+    });
+    expect(more).toMatchObject({ kind: 'continue' });
+    expect('message' in more && more.message).toContain('Continue with: next PR');
+  });
+
+  test('a question whose delivery failed is unsent', () => {
+    expect(decide({ asked }, { failure: 'session gone' })).toBe('unsent');
+    expect(decide({ asked }, { failure: null })).toBe('wait');
+  });
+});

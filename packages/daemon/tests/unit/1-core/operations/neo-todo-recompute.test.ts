@@ -13,6 +13,7 @@ import type {
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
+import { neoPlanCheckWrites } from '../../../../src/storage/repositories/neo-plan-check-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -28,6 +29,8 @@ function fixture(legacyCheck = false, legacyResult?: NeoTodoCheckResult) {
   let store: NeoAskTodoRepository;
   let sessions: NeoTodoSessionRepository;
   const starts: string[] = [];
+  const sends: string[] = [];
+  const send = { fails: false };
   let activity = 1;
   const facts = new Map<string, NeoTodoJudgement>();
   const receipt = { executionId: 'synthetic-worker', inputId: 'dispatched-input' };
@@ -77,8 +80,13 @@ function fixture(legacyCheck = false, legacyResult?: NeoTodoCheckResult) {
       sessions,
       packs: () => [legacyCheck ? { ...pack, readFacts: undefined, judge: undefined } : pack],
       invoke: async (_caller, name, input) => {
-        if (name === 'work.start') {
-          starts.push(String(input.message));
+        if (name === 'work.send' && send.fails)
+          return {
+            kind: 'completed',
+            value: { ok: false, reason: 'not_found', detail: 'session gone' },
+          };
+        if (name === 'work.start' || name === 'work.send') {
+          (name === 'work.start' ? starts : sends).push(String(input.message));
           return {
             kind: 'completed',
             value: {
@@ -129,6 +137,22 @@ function fixture(legacyCheck = false, legacyResult?: NeoTodoCheckResult) {
   return {
     facts,
     starts,
+    sends,
+    send,
+    claimDoer(id: string) {
+      sessions.claimWorker({ adapter: 'hyperneo', id: 'synthetic-worker' }, id);
+    },
+    answer(id: string, items: string[]) {
+      const { json } = db
+        .prepare('SELECT remaining_json AS json FROM neo_todos WHERE id = ?')
+        .get(id) as {
+        json: string;
+      };
+      return gatewayFor(db).run(neoPlanCheckWrites, {
+        method: 'recordRemaining',
+        args: [id, { at: JSON.parse(json).asked.at + 1, session: 'synthetic-worker', items }],
+      });
+    },
     progress: () => {
       activity = Date.now() + 1;
     },
@@ -314,5 +338,59 @@ describe('ordered ask progression from facts', () => {
     expect(f.store.getTodo('removed')?.state).toBe('removed');
     expect(f.store.getTodo('removed')?.report).toBe('Retain these bytes 🦊');
     expect(f.starts).toHaveLength(0);
+  });
+
+  test('a lane whose check passes stays open until its doer has nothing left', async () => {
+    const f = fixture();
+    const check = () =>
+      f.runner.checkNow(['lane'], (_message, error) => {
+        throw error;
+      });
+    f.add('lane');
+    await f.runner.start('lane');
+    f.claimDoer('lane');
+    f.facts.set('lane', { state: 'done', evidence: 'First PR merged' });
+    await check();
+    expect(f.store.getTodo('lane')?.state).toBe('doing');
+    expect(f.sends).toHaveLength(1);
+    expect(f.sends[0]).toContain('Your check passed');
+    expect(f.sends[0]).toContain('Perform lane');
+    await check();
+    expect(f.sends).toHaveLength(1);
+    await f.answer('lane', ['next PR']);
+    await check();
+    expect(f.store.getTodo('lane')?.state).toBe('doing');
+    expect(f.sends).toHaveLength(2);
+    expect(f.sends[1]).toContain('Continue with: next PR');
+    await f.answer('lane', []);
+    await check();
+    expect(f.store.getTodo('lane')?.state).toBe('done');
+    expect(f.sends).toHaveLength(2);
+  });
+
+  test('a question that cannot be sent blocks the todo and is sent again on the next check', async () => {
+    const f = fixture();
+    const check = () =>
+      f.runner.checkNow(['lane'], (_message, error) => {
+        throw error;
+      });
+    f.add('lane');
+    await f.runner.start('lane');
+    f.claimDoer('lane');
+    f.facts.set('lane', { state: 'done', evidence: 'First PR merged' });
+    f.send.fails = true;
+    await check();
+    expect(f.store.getTodo('lane')).toMatchObject({
+      state: 'blocked',
+      blockedBy: 'check',
+      blockedReason: expect.stringMatching(/^remaining_unsent:/),
+    });
+    expect(f.sends).toHaveLength(0);
+    f.send.fails = false;
+    await check();
+    expect(f.sends).toHaveLength(1);
+    await f.answer('lane', []);
+    await check();
+    expect(f.store.getTodo('lane')?.state).toBe('done');
   });
 });
