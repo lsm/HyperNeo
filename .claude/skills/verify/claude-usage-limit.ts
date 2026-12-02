@@ -25,7 +25,14 @@ chmodSync(registrations, 0o700);
 const id = crypto.randomUUID(), pid = 9001, title = 'Synthetic limited receiver';
 writeFileSync(join(records, `local_${id}.json`), JSON.stringify({ sessionId: `local_${id}`, cliSessionId: id, cwd, title, permissionMode: 'auto' }));
 writeFileSync(join(evidence, 'native-sessions.json'), JSON.stringify([{ id, title, cwd, permissionMode: 'auto', pid, status: 'idle' }]));
+const clockIn = (zone: string, hoursAhead: number) => {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', hourCycle: 'h23' }).format(Date.now() + hoursAhead * 3_600_000));
+  return `${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'}`;
+};
+const weekly = `You've hit your weekly limit · resets ${clockIn('America/New_York', 2)} (America/New_York)`;
+const session = `You've hit your session limit · resets ${clockIn('Asia/Kolkata', 6)} (Asia/Kolkata)`;
 writeFileSync(join(evidence, 'fault'), 'usage-limit');
+writeFileSync(join(evidence, 'limit-text'), weekly);
 const transcript = join(projects, `${id}.jsonl`);
 writeFileSync(transcript, '');
 const socketPath = join(registrations, `${pid}.sock`);
@@ -79,11 +86,10 @@ try {
   assert(!before['claude-desktop']?.limitedUntil && !before['claude-code']?.limitedUntil, 'No limit before the refusal');
   const sentAt = Date.now();
   const refused = await invoke<{ ok: false; reason: string; detail: string; retryAt?: number }>('work.send', { ref: { adapter: 'claude-desktop', id: `local_${id}` }, from: 'session:synthetic-origin', message: 'LIMITED_SEND_MARKER' });
-  const weekly = "You've hit your weekly limit · resets 8am (America/New_York)";
   const weeklyReset = usageLimitReset(weekly, sentAt)!;
   assert(!refused.ok && refused.reason === 'usage_limited', JSON.stringify(refused));
   assert.equal(refused.detail, weekly);
-  assert(refused.retryAt && Math.abs(refused.retryAt - weeklyReset) < 1000, 'retryAt is the next 8am in New York');
+  assert(refused.retryAt && Math.abs(refused.retryAt - weeklyReset) < 1000, 'retryAt is the next named hour in New York');
   const afterRefusal = await health();
   for (const driver of ['claude-desktop', 'claude-code'])
     assert.deepEqual(
@@ -91,11 +97,11 @@ try {
       { status: 'unavailable', reason: weekly, limitedUntil: refused.retryAt },
       `${driver} is limited until the reset`
     );
-  const session = "You've hit your session limit · resets 11pm (Asia/Kolkata)";
   appendFileSync(transcript, JSON.stringify({ type: 'assistant', uuid: crypto.randomUUID(), sessionId: id, timestamp: new Date().toISOString(), isApiErrorMessage: true, error: 'rate_limit', message: { model: '<synthetic>', stop_reason: 'stop_sequence', content: [{ type: 'text', text: session }] } }) + '\n');
   const status = await invoke<{ ok: boolean }>('work.status', { ref: { adapter: 'claude-desktop', id: `local_${id}` } });
   assert(status.ok, JSON.stringify(status));
   const sessionReset = usageLimitReset(session, Date.now())!;
+  assert(sessionReset > refused.retryAt!, 'The session reset is later than the weekly reset');
   const afterStatus = await health();
   for (const driver of ['claude-desktop', 'claude-code'])
     assert.deepEqual(

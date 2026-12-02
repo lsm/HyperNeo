@@ -16,12 +16,14 @@ Pass, in `proof.log` and `observed.json`:
 
 - `work.adapters` shows no limit on `claude-desktop` or `claude-code` at first.
 - `work.send` to the Desktop session is refused when the relay prints
-  "You've hit your weekly limit · resets 8am (America/New_York)": reason
-  `usage_limited`, detail that text, and `retryAt` the next 8am in New York.
+  "You've hit your weekly limit · resets <h> (America/New_York)", where `<h>`
+  is the New York hour two hours from now: reason `usage_limited`, detail that
+  text, and `retryAt` the next such hour in New York.
 - `work.adapters` then shows both drivers `unavailable`, reason that text, and
   `limitedUntil` equal to `retryAt`.
 - After a synthetic API-error turn ("You've hit your session limit · resets
-  11pm (Asia/Kolkata)", `isApiErrorMessage`, `error: rate_limit`) lands in the
-  transcript, `work.status` succeeds and both drivers follow that limit.
+  <h> (Asia/Kolkata)", six hours ahead, `isApiErrorMessage`, `error:
+  rate_limit`) lands in the transcript, `work.status` succeeds and both drivers
+  move to that later reset. An earlier reset never shortens a recorded limit.
 
 It does not gate starts or sends while limited, or resume work at the reset.

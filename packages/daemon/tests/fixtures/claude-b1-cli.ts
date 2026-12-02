@@ -208,7 +208,7 @@ if (process.argv.includes('--bg')) {
     if (existsSync(join(evidence, 'live-mode')))
       current.permissionMode = readFileSync(join(evidence, 'live-mode'), 'utf8');
     if (fault() === 'usage-limit') {
-      process.stdout.write("You've hit your weekly limit · resets 8am (America/New_York)");
+      process.stdout.write(readFileSync(join(evidence, 'limit-text'), 'utf8'));
       process.exit(1);
     }
     if (

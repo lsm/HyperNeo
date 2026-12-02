@@ -10,6 +10,7 @@ import {
   claudeTranscriptState,
 } from '../../../../src/lib/drivers/claude-desktop-adapter.ts';
 import { createDriverHealthMonitor } from '../../../../src/lib/drivers/driver-health.ts';
+import { readDriverOutcome } from '../../../../src/lib/neo/driver-work.ts';
 
 const NOW = Date.UTC(2026, 11, 2, 18, 0);
 const RESET = Date.UTC(2026, 11, 3, 13, 0);
@@ -159,4 +160,16 @@ test('a limit recorded while a health probe runs survives that check', async () 
     reason: TEXT,
     limitedUntil: RESET,
   });
+});
+
+test("Neo's reading of a usage_limited refusal keeps the reset", () => {
+  expect(
+    readDriverOutcome(
+      { verb: 'send', ref: { adapter: 'claude-desktop', id: 'local_a' }, message: 'next' },
+      {
+        kind: 'completed',
+        value: { ok: false, reason: 'usage_limited', detail: TEXT, retryAt: RESET },
+      }
+    )
+  ).toEqual({ failure: `usage_limited: ${TEXT}`, reason: 'usage_limited', retryAt: RESET });
 });
