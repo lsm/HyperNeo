@@ -1,7 +1,3 @@
-// Anthropic mock that holds a /v1/messages reply carrying the text in $RUN/hold
-// while that file exists, so a journey can keep Neo mid-reply. Other calls,
-// such as model probes, pass straight through. It also answers the custom
-// endpoint's model probe.
 import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { createMockApiServer } from '../../../packages/daemon/tests/helpers/mock-api-server.ts';
