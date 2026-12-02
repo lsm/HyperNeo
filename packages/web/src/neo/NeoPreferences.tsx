@@ -156,7 +156,14 @@ export function NeoPreferences({
       );
       return;
     }
-    await save({ model: currentId, provider: info.provider, thinkingLevel: next });
+    const kept = forSession
+      ? null
+      : neoThinkingTarget(pending, neo, store.sessionInfo.value?.metadata?.modelLimits);
+    await save({
+      model: kept?.model ?? currentId,
+      provider: kept?.provider ?? info.provider,
+      thinkingLevel: next,
+    });
   }
 
   return (
@@ -222,4 +229,14 @@ export function NeoPreferences({
       )}
     </div>
   );
+}
+
+function neoThinkingTarget(
+  pending: { model: string; provider: string } | null,
+  preference: NeoModelPreference | null | undefined,
+  limits: Record<string, unknown> | undefined
+): { model: string; provider: string } | null {
+  if (pending) return pending;
+  if (preference && limits?.[`${preference.provider}/${preference.model}`]) return preference;
+  return null;
 }

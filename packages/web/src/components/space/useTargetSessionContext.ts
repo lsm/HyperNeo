@@ -126,7 +126,8 @@ export function useTargetSessionContext({
   const isStarted = !!targetSessionId;
 
   const [pendingSwitch, setPendingSwitch] = useState<PendingModelSwitch | null>(null);
-  const modelSwitcher = useModelSwitcher(targetSessionId, pendingSwitch);
+  const [liveModel, setLiveModel] = useState<{ model?: string; provider?: string } | null>(null);
+  const modelSwitcher = useModelSwitcher(targetSessionId, pendingSwitch, liveModel);
 
   const [preConfiguredModel, setPreConfiguredModel] = useState<
     Map<string, { id: string; provider: string; taskId: string }>
@@ -192,6 +193,7 @@ export function useTargetSessionContext({
     const applySessionState = (state: SessionState) => {
       setContextInfo(state.sessionInfo?.metadata?.lastContextInfo ?? null);
       setPendingSwitch(state.sessionInfo?.metadata?.pendingModelSwitch ?? null);
+      setLiveModel(state.sessionInfo?.config ?? null);
     };
 
     const setupContextSubscriptions = async () => {
