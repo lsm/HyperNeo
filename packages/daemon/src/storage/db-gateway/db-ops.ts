@@ -469,6 +469,9 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     gitHubWatchedRepoRead,
     gitHubWatchedConfigWrite,
     gitHubWatchPollingWrite,
+    readUsageCursors,
+    writeUsageChunk,
   ].map((op) => [op.name, op])
 );
 import { workCleanupReads, workCleanupWrites } from '../repositories/work-cleanup-worker.ts';
+import { readUsageCursors, writeUsageChunk } from '../repositories/usage-ledger-worker.ts';
