@@ -51,7 +51,7 @@ function setup() {
   const call = async (name: string, input: unknown, caller = as('neo-a')) =>
     (await ops[name].execute(ops[name].inputSchema.parse(input), caller)) as Receipt;
   const open = (title: string, request: string, caller?: OperationCaller) =>
-    call('neo.ask.propose', { title, request }, caller);
+    call('neo.ask.propose', { title, sourcePlan: null, request }, caller);
   return { db, store, call, open };
 }
 
@@ -61,7 +61,10 @@ describe('codingAskMatter', () => {
     expect(codingAskMatter({ title: 'Review', request: `Please review ${pull}` })).toBe(key);
     expect(codingAskMatter({ title: 'Check Synthetic/Proof#7', request: 'Look at it' })).toBe(key);
     expect(
-      codingAskMatter({ title: 'Review synthetic/proof#7', request: `It is ${pull} again` })
+      codingAskMatter({
+        title: 'Review synthetic/proof#7',
+        request: `It is ${pull} again`,
+      })
     ).toBe(key);
     expect(
       codingAskMatter({
@@ -74,7 +77,10 @@ describe('codingAskMatter', () => {
   test('an ask that names no reference, or several, has no key', () => {
     expect(codingAskMatter({ title: 'Tidy the notes', request: 'Step #7 is stale' })).toBeNull();
     expect(
-      codingAskMatter({ title: 'Compare', request: `${pull} against synthetic/proof#8` })
+      codingAskMatter({
+        title: 'Compare',
+        request: `${pull} against synthetic/proof#8`,
+      })
     ).toBeNull();
   });
 
@@ -111,6 +117,7 @@ describe('neoAskMatterRefusal', () => {
   const stored = (id: string, title: string, createdAt: number) => ({
     id,
     title,
+    sourcePlan: null,
     request: 'Synthetic request',
     projectId: null,
     createdAt,
@@ -158,7 +165,7 @@ describe('neo.ask.propose', () => {
     const { call, store } = setup();
     const both = await Promise.all(
       ['Review the fix', 'Deploy the fix'].map((title) =>
-        call('neo.ask.propose', { title, request: `Handle ${pull}` })
+        call('neo.ask.propose', { title, sourcePlan: null, request: `Handle ${pull}` })
       )
     );
     const [opened] = store.listOpenAsks();

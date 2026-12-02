@@ -22,6 +22,7 @@ export type NeoAskInputClaim = {
   askId?: string;
   title: string;
   topic?: string;
+  sourcePlan: string | null;
   request: string;
 };
 
@@ -126,6 +127,7 @@ class NeoAskInputs {
         title: input.title,
         topic: input.topic ?? null,
         request: input.request,
+        sourcePlan: input.sourcePlan,
         createdAt: now,
       }).id;
     this.db

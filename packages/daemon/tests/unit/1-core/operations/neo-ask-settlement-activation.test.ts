@@ -131,7 +131,7 @@ describe('activated ask settlement', () => {
     ops
       .find((op) => op.name === 'neo.ask.propose')!
       .execute(
-        { title: 'Work', request: 'Keep work', todos: [] },
+        { title: 'Work', request: 'Keep work', sourcePlan: null, todos: [] },
         { source: 'mcp', role: 'neo', sessionId: 'neo' }
       ) as Promise<Receipt>;
   const historicalChild = () => {

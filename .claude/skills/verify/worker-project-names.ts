@@ -98,6 +98,7 @@ try {
   };
   const opened = await call('neo.ask.propose', {
     title: 'Synthetic matter',
+    sourcePlan: null,
     request: 'Name the workers',
     todos: [],
   });
@@ -151,7 +152,7 @@ try {
     })
   );
   for (const title of ['First Space task', 'Second Space task'])
-    await call('neo.todo.add', { after: [],
+    await call('neo.todo.add', { plan: false, after: [],
       askId,
       ...world.draft(title),
       target: { verb: 'start', adapter: 'space', place: spacePlace },

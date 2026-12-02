@@ -54,6 +54,7 @@ export interface NeoDesktopApp {
 export interface NeoAsk {
   focusedSession?: NeoQuestionSource;
   desktopApps?: NeoDesktopApp[];
+  sourcePlan?: string | null;
   id: string;
   goalId?: string | null;
   projectId: string | null;

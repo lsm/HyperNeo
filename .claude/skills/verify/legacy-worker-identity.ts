@@ -38,7 +38,7 @@ try {
   db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?, 'Synthetic Neo', ?, '2026-11-28T00:00:00Z', '2026-11-28T00:00:00Z', 'active', 'worker', '{}', '{}')").run(sender, join(run, 'home'));
   new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db);
-  todos.openAsk({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', request: 'Track work', createdAt: 1 });
+  todos.openAsk({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
   const started = db.prepare('INSERT INTO work_started_sessions (adapter, id, started_at, provider, model, effort) VALUES (?, ?, 1, ?, ?, ?)');
   started.run('claude-desktop', 'local_observed', null, null, null);
   started.run('claude-desktop', 'local_partial', 'anthropic', 'claude-opus-5-5', null);
@@ -51,7 +51,7 @@ try {
     return JSON.parse(reply.content[0].text);
   };
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } };
-  const todo = (await call('neo.todo.add', { askId: 'synthetic-ask', title: 'Unfinished gate', after: [], check })).todo.id as string;
+  const todo = (await call('neo.todo.add', { askId: 'synthetic-ask', title: 'Unfinished gate', plan: false, after: [], check })).todo.id as string;
   const send = (id: string, effort = 'medium') =>
     call('work.send', { todoId: todo, ref: { adapter: 'claude-desktop', id }, message: 'Synthetic new work', provider: 'anthropic', model: 'claude-opus-5-5', effort });
 

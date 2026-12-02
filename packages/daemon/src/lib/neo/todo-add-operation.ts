@@ -19,7 +19,7 @@ type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   askId?: string;
   input?: string;
   topic?: string;
-  plan?: true;
+  sourcePlan?: string | null;
   desktopApps?: string[];
 };
 type Result = { ok: false; reason: string } | { ok: true; todo?: NeoTodo; records?: string[] };
@@ -127,7 +127,13 @@ export function wireNeoTodoAdd(
     .input(['input', 'caller'])
     .pipe(
       (input: AddInput, caller: OperationCaller) =>
-        resolveNeoInputAsk(store, inputs, caller, input, input.title),
+        resolveNeoInputAsk(
+          store,
+          inputs,
+          caller,
+          { ...input, statesSourcePlan: true },
+          input.title
+        ),
       ['input', 'caller'],
       'binding'
     )

@@ -5,6 +5,7 @@ const ASK = {
   name: 'neo.ask.propose',
   input: {
     title: 'Attach open PRs',
+    sourcePlan: null,
     request: 'Attach the open PRs to their sessions',
   },
 };
@@ -37,7 +38,7 @@ createServer(async (req, res) => {
   const goalId = /verify-goal-ask:([a-zA-Z0-9-]+)/.exec(last)?.[1];
   const ask = goalId ? {
     name: 'neo.ask.propose',
-    input: { title: 'Publish guide', request: 'Publish the adapter guide because the goal calls for it', goalId },
+    input: { title: 'Publish guide', sourcePlan: null, request: 'Publish the adapter guide because the goal calls for it', goalId },
   } : ASK;
   const block =
     invoke && (goalId || last.includes(MARKER)) && !toolResult

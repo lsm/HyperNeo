@@ -100,6 +100,7 @@ try {
   store.openAsk({
     id: 'ask',
     title: 'Check outcomes',
+    sourcePlan: null,
     request: 'Verify outcomes',
     sessionId: owner,
     projectId: null,
@@ -112,7 +113,7 @@ try {
     ws!.onerror = () => fail(new Error('WebSocket open failed'));
   });
   const add = async (kind: string, params: Record<string, unknown>, pack = 'core') => {
-    const result = await rpc('neo.todo.add', { after: [],
+    const result = await rpc('neo.todo.add', { plan: false, after: [],
       askId: 'ask',
       title: `Verify ${kind}`,
       doneWhen: 'This sentence must be replaced',
@@ -137,13 +138,13 @@ try {
   writeFileSync(path, 'Synthetic result');
   await close(fileTodo, 'done');
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin', 'coding'] } });
-  store.openAsk({ id: 'repo-ask', title: 'Repo outcome', request: 'Verify', sessionId: owner, projectId: null, originMessageId: null, createdAt: Date.now() });
+  store.openAsk({ id: 'repo-ask', title: 'Repo outcome', sourcePlan: null, request: 'Verify', sessionId: owner, projectId: null, originMessageId: null, createdAt: Date.now() });
   db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('lsm/hyperneo', 'repo-ask');
   assert.equal((db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get('repo-ask') as { repo: string }).repo, 'lsm/hyperneo');
   const repoCheck = (params: Record<string, unknown>) => ({ pack: 'core', kind: 'evidence', params });
   const userPath = join(run, 'user-folder/proof.md');
   const beforeRefusal = store.listTodos('repo-ask').length;
-  const refusedAdd = await rpc('neo.todo.add', { after: [], askId: 'repo-ask', title: 'Coding evidence', named: { repository: 'lsm/hyperneo' }, check: repoCheck({ path: userPath }) });
+  const refusedAdd = await rpc('neo.todo.add', { plan: false, after: [], askId: 'repo-ask', title: 'Coding evidence', named: { repository: 'lsm/hyperneo' }, check: repoCheck({ path: userPath }) });
   assert.equal(refusedAdd.ok, false, JSON.stringify(refusedAdd));
   assert.match(refusedAdd.reason!, /coding_evidence_refused/);
   assert.equal(store.listTodos('repo-ask').length, beforeRefusal);
@@ -159,13 +160,13 @@ try {
   mkdirSync(dirname(hidden), { recursive: true });
   writeFileSync(hidden, 'Legacy result');
   await close(legacy, 'done');
-  const hiddenNew = await rpc('neo.todo.add', { after: [], askId: 'ask', title: 'Hidden evidence', check: repoCheck({ path: join(run, 'data/work/result.md') }) });
+  const hiddenNew = await rpc('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Hidden evidence', check: repoCheck({ path: join(run, 'data/work/result.md') }) });
   assert.equal(hiddenNew.ok, false, JSON.stringify(hiddenNew));
-  const absent = await rpc('neo.todo.add', { after: [], askId: 'ask', title: 'Missing path', check: repoCheck({}) });
+  const absent = await rpc('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Missing path', check: repoCheck({}) });
   assert.equal(absent.ok, false, JSON.stringify(absent));
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin'] } });
   const countBeforeLegacyAdmission=store.listTodos('ask').length;
-  const refusedArtifact=await rpc('neo.todo.add',{ after: [],askId:'ask',title:'New artifact evidence',check:{pack:'core',kind:'evidence',params:{artifact:'synthetic-artifact'}}});
+  const refusedArtifact=await rpc('neo.todo.add',{ plan: false, after: [],askId:'ask',title:'New artifact evidence',check:{pack:'core',kind:'evidence',params:{artifact:'synthetic-artifact'}}});
   assert.equal(refusedArtifact.ok,false,'new artifact evidence must use an absolute path instead');
   assert.equal(store.listTodos('ask').length,countBeforeLegacyAdmission);
   const artifactTodo=store.addTodo('legacy-artifact-todo','ask',{title:'Legacy evidence',doneWhen:'Registered artifact synthetic-artifact exists.',instruction:null,named:null,check:{pack:'core',kind:'evidence',params:{artifact:'synthetic-artifact'}}},Date.now());

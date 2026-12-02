@@ -150,6 +150,7 @@ const ask = (id: string) =>
   store.openAsk({
     id,
     title: id,
+    sourcePlan: null,
     request: 'Synthetic ordered work',
     sessionId: root,
     projectId: null,
@@ -205,7 +206,7 @@ try {
       return result;
     };
     const target = (id = 'flow') => ({ verb: 'send', ref: { adapter: 'codex-desktop', id } });
-    const step = (title: string, id = 'flow') => ({ after: [], title, instruction: `Complete ${title}.`, target: target(id), check: { pack: 'core', kind: 'evidence', params: { path: join(run, title) } } });
+    const step = (title: string, id = 'flow') => ({ plan: false, after: [], title, instruction: `Complete ${title}.`, target: target(id), check: { pack: 'core', kind: 'evidence', params: { path: join(run, title) } } });
     const read = async (askId: string) => (await rpc('neo.ask.read', { askId })).entry;
     const complete = async (title: string) => { writeFileSync(join(run, title), 'Verified outcome'); await refresh(); };
     const open = (view: { questions: { state: string; todos?: string[] }[] }) => view.questions.filter((q) => q.state === 'open');
@@ -225,12 +226,12 @@ try {
       store.askQuestion(id, askId, { text: 'Which release?', kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null }, Date.now());
       return id;
     };
-    seedHistoricalAsk(store, root, { title: 'Chain', request: 'Run the plan in order.' });
-    const opened = await call('neo.ask.propose', { title: 'Chain', request: 'Run the plan in order.', todos: [
+    seedHistoricalAsk(store, root, { title: 'Chain', sourcePlan: null, request: 'Run the plan in order.' });
+    const opened = await call('neo.ask.propose', { title: 'Chain', sourcePlan: null, request: 'Run the plan in order.', todos: [
       { ...step('chain-1'), after: [] },
       { ...step('chain-2', 'restart'), after: [0] },
       { ...step('chain-3', 'blocked'), after: [1] },
-      { title: 'chain-held', after: [], check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'chain-held') } } },
+      { title: 'chain-held', plan: false, after: [], check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'chain-held') } } },
     ] });
     const [one, two, three, held] = opened.todos;
     await dispatched(1, 'the first step');

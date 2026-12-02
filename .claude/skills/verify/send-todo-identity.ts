@@ -25,7 +25,7 @@ try {
   for (const id of [sender, worker]) db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?, 'Synthetic worker', ?, '2026-11-28T00:00:00Z', '2026-11-28T00:00:00Z', 'active', 'worker', '{}', '{}')").run(id, join(run, 'work'));
   new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db), sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', request: 'Track work', createdAt: 1 });
+  todos.openAsk({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
   const handler = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: sender, role: 'neo' }));
   const call = async (name: string, input: object) => {
     const reply = await handler({ name, input });
@@ -34,8 +34,8 @@ try {
     return JSON.parse(reply.content[0].text);
   };
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } };
-  const gate = (await call('neo.todo.add', { askId: 'synthetic-ask', title: 'Unfinished gate', after: [], check })).todo.id as string;
-  const add = (target: object) => call('neo.todo.add', { askId: 'synthetic-ask', title: 'Synthetic todo', after: [gate], check, instruction: 'Synthetic instruction', target });
+  const gate = (await call('neo.todo.add', { askId: 'synthetic-ask', title: 'Unfinished gate', plan: false, after: [], check })).todo.id as string;
+  const add = (target: object) => call('neo.todo.add', { askId: 'synthetic-ask', title: 'Synthetic todo', plan: false, after: [gate], check, instruction: 'Synthetic instruction', target });
   const inputs = () => (db.prepare('SELECT COUNT(*) AS n FROM work_delivery_inputs').get() as { n: number }).n;
   const ref = { adapter: 'hyperneo', id: worker };
   const triple = { provider: 'anthropic', model: 'synthetic-model', effort: 'high' };

@@ -93,8 +93,8 @@ try {
   } finally { socket.close(); }
   const db = app.db.getDatabase();
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-  seedHistoricalAsk(new NeoAskTodoRepository(db), root, { title: 'Fictional seed library positioning', request: 'Discuss the positioning directly over several days.' });
-  const opened = await call('neo.ask.propose', { title: 'Fictional seed library positioning', request: 'Discuss the positioning directly over several days.' });
+  seedHistoricalAsk(new NeoAskTodoRepository(db), root, { title: 'Fictional seed library positioning', sourcePlan: null, request: 'Discuss the positioning directly over several days.' });
+  const opened = await call('neo.ask.propose', { title: 'Fictional seed library positioning', sourcePlan: null, request: 'Discuss the positioning directly over several days.' });
   assert(opened.ok);
   const ordinary = await call('neo.question.ask', { askId: opened.ask.id, kind: 'reply', text: 'A regular worker report', sourceSession: ref });
   assert(ordinary.ok);
@@ -162,7 +162,7 @@ try {
     assert.equal(recorded.ask.settledAt, null);
     assert.equal(recorded.ask.outcome, settledOutcome);
     assert.equal(store.getTodo(todo.id)?.state, 'doing');
-    const execution = await call('neo.todo.add', { after: [], askId: opened.ask.id, title: 'Implement the settled positioning', doneWhen: 'Implementation PR merged', check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/example/project/pull/8'] } } });
+    const execution = await call('neo.todo.add', { plan: false, after: [], askId: opened.ask.id, title: 'Implement the settled positioning', doneWhen: 'Implementation PR merged', check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/example/project/pull/8'] } } });
     assert(execution.ok, JSON.stringify(execution));
     assert.equal(execution.todo.state, 'todo');
     Object.assign(outcomeEvidence, { explicitReport, sent, recorded, execution, ordinaryRelayDidNotRecord: true, reportDidNotRecordAutomatically: true });

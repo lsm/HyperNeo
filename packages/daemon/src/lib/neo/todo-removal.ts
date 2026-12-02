@@ -32,13 +32,20 @@ const REMOVED_EN = {
 type Row = NeoTodoEdge & Pick<NeoTodo, 'title'>;
 type Write<T> = { todo: T; patch: NeoTodoPatch };
 
+export function neoTodosAfterWrites(
+  family: readonly NeoTodo[],
+  writes: readonly Write<NeoTodo>[]
+): NeoTodo[] {
+  const patches = new Map(writes.map(({ todo, patch }) => [todo.id, patch]));
+  return family.map((todo) => ({ ...todo, ...patches.get(todo.id) }));
+}
+
 export function neoPlanStepLoss(
   family: readonly NeoTodo[],
   writes: readonly Write<NeoTodo>[],
   packPlans: readonly string[] = []
 ): string | null {
-  const patches = new Map(writes.map(({ todo, patch }) => [todo.id, patch]));
-  const after = family.map((todo) => ({ ...todo, ...patches.get(todo.id) }));
+  const after = neoTodosAfterWrites(family, writes);
   for (const todo of after) {
     if (todo.state === 'removed' || (!todo.plan && !packPlans.includes(todo.id))) continue;
     const facts = neoRecordedPlanFacts(todo, after, [], packPlans.includes(todo.id));

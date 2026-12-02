@@ -99,10 +99,10 @@ try {
   const found = await call('work.find', { text: 'Discussion context project' });
   const place = found.places.find((group: { place: { folder?: string } }) => group.place.folder === join(run, 'workspace'))?.place;
   assert(place, JSON.stringify(found));
-  seedHistoricalAsk(new NeoAskTodoRepository(app.db.getDatabase()), root.sessionId, { title: 'Fictional seed library positioning', request: humanWords });
-  const opened = await call('neo.ask.propose', { title: 'Fictional seed library positioning', request: humanWords });
+  seedHistoricalAsk(new NeoAskTodoRepository(app.db.getDatabase()), root.sessionId, { title: 'Fictional seed library positioning', sourcePlan: null, request: humanWords });
+  const opened = await call('neo.ask.propose', { title: 'Fictional seed library positioning', sourcePlan: null, request: humanWords });
   assert(opened.ok, JSON.stringify(opened));
-  const added = await call('neo.todo.add', { after: [], askId: opened.ask.id, title: 'Focused positioning discussion', doneWhen: 'Prepared options discussed with the human', instruction: seed, target: { verb: 'start', adapter: 'hyperneo', place } });
+  const added = await call('neo.todo.add', { plan: false, after: [], askId: opened.ask.id, title: 'Focused positioning discussion', doneWhen: 'Prepared options discussed with the human', instruction: seed, target: { verb: 'start', adapter: 'hyperneo', place } });
   assert(added.ok && added.todo.state === 'doing', JSON.stringify(added));
   const snapshot = await call('neo.snapshot');
   const entry = snapshot.todoAsks.find((entry: { ask: { id: string } }) => entry.ask.id === opened.ask.id);

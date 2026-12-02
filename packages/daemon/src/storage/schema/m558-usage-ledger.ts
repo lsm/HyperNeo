@@ -1,6 +1,6 @@
 import type { Database } from '../sqlite-compat.ts';
 
-export function runMigration557(db: Database): void {
+export function runMigration558(db: Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS usage_calls (
     key TEXT PRIMARY KEY,
     source TEXT NOT NULL,
