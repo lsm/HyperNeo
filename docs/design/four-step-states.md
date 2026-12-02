@@ -97,8 +97,10 @@ hidden until the condition ends.
 - **Working** includes every case where Neo must act: a failed or stalled
   worker, a worker that stopped, a check the pack calls blocked, a broken
   environment, a question with no card. These are reasons inside Working,
-  not separate states. Neo is woken at once and again on every sweep until
-  the step moves.
+  not separate states. Neo is woken by the existing `todo.neo_step`
+  attention ladder until the step moves: at once, then after 1 hour, 4
+  hours and 1 day, then once a day (`attention/decide.ts:86-89`,
+  `123-131`). This design keeps that ladder unchanged.
 - **Waiting on the human** exists only while an open, unparked card names
   the step. A step whose open cards are all parked is Set aside (rule 4). A `question` or
   `needs-human` blocker with no card is Working: Neo's turn
@@ -169,7 +171,7 @@ instruction: while the bound session is live (tier 6) the step stays
 Working with that worker; once it is idle or gone, tier 7 makes it Neo's
 turn with `work_missing` (today `packWaiting` returns
 `pack` before the deadline is read, `owner.ts:72`). Neo gives it an instruction or
-removes it; until then it is woken on every sweep like any other Neo turn.
+removes it; until then it is woken on the same ladder as any other Neo turn.
 
 ### 3. A card is the only way to wait on the human
 
@@ -212,8 +214,9 @@ Each slice is about 300 production lines or less, off fresh `dev`.
 5. **Delete** the leftovers: owner `nobody` for anything but set aside,
    `planNeoBlockCards` (no caller on `dev`), and the stall reminder clock
    (`neo-stall-reminder-write.ts`, three reminders two hours apart, then
-   none), so the attention sweep is the only clock that wakes Neo about a
-   step.
+   none), so the `todo.neo_step` attention ladder (1 hour, 4 hours, 1 day,
+   then daily) is the only clock that wakes Neo about a step. No slice
+   changes attention delivery.
 
 There is no data migration. Before slice 5 merges, the live daemon's open
 todos are checked; any held row from before #12003 is fixed by hand.
