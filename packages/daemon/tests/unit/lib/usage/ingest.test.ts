@@ -77,12 +77,6 @@ let home: string;
 let db: Database;
 const roots = () => ({ claude: join(home, 'projects'), codex: join(home, 'sessions') });
 
-function freshDb(): Database {
-  const next = new Database(':memory:');
-  runMigrations(next, () => {});
-  return next;
-}
-
 function write(path: string, text: string | Uint8Array, append = false) {
   const file = join(home, path);
   mkdirSync(dirname(file), { recursive: true });
@@ -100,7 +94,8 @@ const rows = (target: Database) => ({
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'usage-ingest-'));
-  db = freshDb();
+  db = new Database(':memory:');
+  runMigrations(db, () => {});
 });
 
 afterEach(() => {
@@ -133,21 +128,19 @@ describe('usage.ingest', () => {
 
     for (const [path, text] of Object.values(FILES)) {
       const bytes = Buffer.from(text);
-      for (let split = 1; split < bytes.length; split += 37) {
+      for (let split = 1; split < bytes.length; split += 7) {
         rmSync(home, { recursive: true, force: true });
+        db.exec(
+          'DELETE FROM usage_calls; DELETE FROM usage_compactions; DELETE FROM usage_cursors'
+        );
         const other = Object.values(FILES).find(([otherPath]) => otherPath !== path);
         if (other) write(...other);
         write(path, bytes.subarray(0, split));
-        const resumed = freshDb();
-        try {
-          await ingestUsage(resumed, roots());
-          write(path, bytes.subarray(split), true);
-          await ingestUsage(resumed, roots());
-          await ingestUsage(resumed, roots());
-          expect({ path, split, ...rows(resumed) }).toEqual({ path, split, ...expected });
-        } finally {
-          resumed.close();
-        }
+        await ingestUsage(db, roots());
+        write(path, bytes.subarray(split), true);
+        await ingestUsage(db, roots());
+        await ingestUsage(db, roots());
+        expect({ path, split, ...rows(db) }).toEqual({ path, split, ...expected });
       }
     }
   });

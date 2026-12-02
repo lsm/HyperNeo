@@ -1,6 +1,12 @@
 import type { NeoAttentionEvent } from './lib/neo/attention/decide.ts';
 import { NEO_FRONT_INFERENCE } from './lib/job-queue-constants.ts';
 import { NEO_DRIVER_REFRESH } from './lib/neo/driver-refresh.ts';
+import {
+  runUsageIngest,
+  scheduleUsageIngest,
+  USAGE_INGEST,
+  usageRoots,
+} from './lib/usage/ingest.ts';
 import { createPeerPairRoute } from './routes/neo-peer.ts';
 import { collectDaemonScratch } from './lib/drivers/daemon-scratch.ts';
 import {
@@ -1304,6 +1310,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     );
     jobProcessor.register(NEO_FRONT_INFERENCE, rpcHandlers.frontInference);
     driverRefreshProcessor.register(NEO_DRIVER_REFRESH, rpcHandlers.driverRefresh);
+    jobProcessor.register(USAGE_INGEST, () => runUsageIngest(jobQueue, usageRoots()));
     void recoverRestartCutTurns(cutOffSessionIds, restartRecoveryDeps)
       .then((results) => {
         const acted = results.filter((result) => result.resumed).length;
@@ -1790,6 +1797,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     }
     enqueueMailboxExpireIfMissing(jobQueue, Date.now());
     logInfo('[Daemon] Ensured initial mailbox.expire job');
+    if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_DATA_DIR)
+      scheduleUsageIngest(jobQueue, Date.now());
     await extensions.start();
     jobProcessor.start();
     logInfo('[Daemon] Job queue processor started');
