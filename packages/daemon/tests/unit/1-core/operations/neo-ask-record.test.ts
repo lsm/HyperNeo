@@ -292,15 +292,21 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     await expect(
       call('neo.ask.propose', { title: 'Unstated', request: 'No source stated' }, turn('unstated'))
     ).rejects.toThrow();
-    const full = await call(
-      'neo.ask.propose',
-      { title: 'Full card', request: 'x'.repeat(400), sourcePlan: 'https://example.test/plan' },
-      turn('full')
-    );
-    if (!full.ok) throw new Error(full.reason);
-    expect(store.listQuestions(full.ask.id)[0]?.text).toBe(
-      `${'x'.repeat(400)}\n\nSource plan: https://example.test/plan`
-    );
+    const long = `https://example.test/${'p'.repeat(279)}`;
+    expect(
+      await call(
+        'neo.ask.propose',
+        { title: 'Long source', request: 'x'.repeat(100), sourcePlan: long },
+        turn('long-source')
+      )
+    ).toMatchObject({ ok: false, reason: expect.stringContaining('card_too_long') });
+    await expect(
+      call(
+        'neo.ask.propose',
+        { title: 'Too long', request: 'Ship it', sourcePlan: `${long}p` },
+        turn('too-long')
+      )
+    ).rejects.toThrow();
   });
 
   test('a proposal card shows the button labels Neo wrote', async () => {
