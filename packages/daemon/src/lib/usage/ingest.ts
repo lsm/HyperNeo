@@ -67,9 +67,16 @@ async function ingestFile(
   cursor: UsageCursor,
   signal: AbortSignal
 ): Promise<number> {
-  let { offset, state } = cursor;
+  const save = (chunk: Omit<UsageChunk, 'source' | 'path'>) =>
+    gatewayFor(db).run(writeUsageChunk, { source, path, ...chunk });
   const { size } = await stat(path);
-  if (size <= offset) return 0;
+  let { offset, state } = cursor;
+  if (size < offset) {
+    offset = 0;
+    state = {};
+    await save({ offset, state, calls: [], compactions: [] });
+  }
+  if (size === offset) return 0;
   let calls = 0;
   let want = CHUNK_BYTES;
   const handle = await open(path, 'r');
@@ -88,7 +95,7 @@ async function ingestFile(
       offset += end;
       state = parsed.state;
       want = CHUNK_BYTES;
-      await gatewayFor(db).run(writeUsageChunk, { source, path, offset, state, ...keyed });
+      await save({ offset, state, ...keyed });
       calls += keyed.calls.length;
     }
   } finally {
@@ -138,13 +145,13 @@ export function scheduleUsageIngest(queue: JobQueueRepository, runAt = Date.now(
 
 export const runUsageIngest = (superpipe({})('usage-ingest') as PipelineAPI)
   .input(['queue', 'roots', 'signal'])
+  .pipe((queue: JobQueueRepository) => scheduleUsageIngest(queue), 'queue')
   .pipe(
     (queue: JobQueueRepository, roots: UsageRoots, signal: AbortSignal) =>
       ingestUsage(queue.db, roots, signal),
     ['queue', 'roots', 'signal'],
     'result'
   )
-  .pipe((queue: JobQueueRepository) => scheduleUsageIngest(queue), 'queue')
   .endAsync('result') as (
   queue: JobQueueRepository,
   roots: UsageRoots,
