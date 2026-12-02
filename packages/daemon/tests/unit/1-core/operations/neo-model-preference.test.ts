@@ -731,6 +731,43 @@ describe('neo.preferences.set', () => {
     });
   });
 
+  test('a /neo thinking change reaches root Neo on its fallback while the preferred model is limited', async () => {
+    await invoke('neo.preferences.set', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'off',
+    });
+    const root = db.getSession('neo:root')!;
+    await db.updateSession('neo:root', {
+      config: {
+        ...root.config,
+        model: 'deepseek-v4-flash',
+        provider: 'deepseek',
+        thinkingLevel: 'off',
+      },
+      metadata: {
+        ...root.metadata,
+        modelLimits: {
+          'anthropic/claude-opus': {
+            until: Date.now() + 60_000,
+            fallback: 'deepseek/deepseek-v4-flash',
+          },
+        },
+      },
+    });
+    switched = [];
+    await invoke('neo.preferences.set', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'think16k',
+    });
+    expect(switched).toEqual([]);
+    expect(db.getSession('neo:root')?.config).toMatchObject({
+      model: 'deepseek-v4-flash',
+      thinkingLevel: 'think16k',
+    });
+  });
+
   test('refuses Neo itself and models the catalog does not offer', async () => {
     expect(
       await invoke(
