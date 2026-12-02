@@ -27,6 +27,7 @@ function setup() {
   historicalAsk(store, 'synthetic-neo', 'Synthetic work');
   const packs = createTodoCheckPacks(db);
   const calls: string[] = [];
+  const sent: { name: string; input: unknown }[] = [];
   const runner = createNeoTodoRunner({
     limits: () => ({ running: 99, perGroup: 99 }),
     write: gatewayFor(db).run.bind(gatewayFor(db)),
@@ -36,8 +37,9 @@ function setup() {
     tell: async () => {},
     attend: async () => {},
     changed: () => {},
-    invoke: async (_caller, name) => {
+    invoke: async (_caller, name, input) => {
       calls.push(name);
+      sent.push({ name, input });
       return {
         kind: 'completed',
         value: {
@@ -83,30 +85,29 @@ function setup() {
       reason?: string;
     };
   };
-  return { db, store, sessions, runner, calls, invoke };
+  return { db, store, sessions, runner, calls, sent, invoke };
 }
 
 describe('bind an already running worker without dispatch', () => {
   test.each(['neo.ask.propose', 'neo.todo.add'])(
-    '%s refuses a bind target with an instruction',
+    '%s refuses a todo with no instruction, a bind or a check-only step alike, as work_missing',
     async (name) => {
       const { db, calls, invoke } = setup();
       try {
-        const draft = {
-          plan: false,
-          after: [],
-          check: pendingTodoCheck,
-          title: 'Running work',
-          instruction: 'Do the task',
-          target: { verb: 'bind', ref },
-        };
-        const input =
-          name === 'neo.ask.propose'
-            ? { title: 'Synthetic work', request: 'Track work', todos: [draft] }
-            : { ...draft, askId: 'ask' };
-        await expect(invoke(name, input)).rejects.toThrow(
-          'A bind target attaches work that is already running; leave instruction out.'
-        );
+        for (const target of [{ verb: 'bind', ref }, undefined]) {
+          const draft = {
+            plan: false,
+            after: [],
+            check: pendingTodoCheck,
+            title: 'Running work',
+            ...(target ? { target } : {}),
+          };
+          const input =
+            name === 'neo.ask.propose'
+              ? { title: 'Synthetic work', request: 'Track work', todos: [draft] }
+              : { ...draft, askId: 'ask' };
+          await expect(invoke(name, input)).rejects.toThrow('work_missing');
+        }
         expect(db.prepare('SELECT COUNT(*) AS n FROM neo_todo_sessions').get()).toEqual({ n: 0 });
         expect(calls).toEqual([]);
       } finally {
@@ -126,27 +127,48 @@ describe('bind an already running worker without dispatch', () => {
     }
   });
 
-  test('add with a bind target records the todo as doing on that worker without dispatch', async () => {
+  test('a bind with an instruction records doing on that worker and sends it the instruction', async () => {
     const { db, sessions, calls, invoke } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
         sourcePlan: null,
         title: 'Observed worker',
         request: 'Track work',
-        todos: [{ plan: false, after: [], title: 'Merge', check: pendingTodoCheck }],
+        todos: [
+          {
+            plan: false,
+            after: [],
+            title: 'Merge',
+            instruction: 'Merge the open PR.',
+            check: pendingTodoCheck,
+          },
+        ],
       });
       const added = await invoke('neo.todo.add', {
         plan: false,
         after: [],
         askId: opened.todos[0].askId,
         title: 'Worker task',
+        instruction: 'Finish the running task and report.',
         check: pendingTodoCheck,
         target: { verb: 'bind', ref },
       });
       expect(added.ok).toBe(true);
-      expect(added.todo).toMatchObject({ state: 'doing', instruction: null });
+      expect(added.todo).toMatchObject({
+        state: 'doing',
+        instruction: 'Finish the running task and report.',
+      });
       expect(added.todo.startedAt).not.toBeNull();
-      expect(calls).toEqual(['work.status']);
+      expect(sent.filter((call) => call.name === 'work.send')).toEqual([
+        {
+          name: 'work.send',
+          input: expect.objectContaining({
+            ref,
+            todoId: added.todo.id,
+            message: expect.stringContaining('Finish the running task and report.'),
+          }),
+        },
+      ]);
       expect(sessions.readCard(added.todo.id)).toMatchObject({
         ref,
         model: 'claude-opus-5-5',
@@ -164,7 +186,15 @@ describe('bind an already running worker without dispatch', () => {
         sourcePlan: null,
         title: 'Observed worker',
         request: 'Track work',
-        todos: [{ plan: false, after: [], title: 'First step', check: pendingTodoCheck }],
+        todos: [
+          {
+            plan: false,
+            after: [],
+            title: 'First step',
+            instruction: 'Do it.',
+            check: pendingTodoCheck,
+          },
+        ],
       });
       const [first] = opened.todos;
       const refused = await invoke('neo.todo.add', {
@@ -172,6 +202,7 @@ describe('bind an already running worker without dispatch', () => {
         after: [first.id],
         askId: first.askId,
         title: 'Worker task',
+        instruction: 'Do it.',
         check: pendingTodoCheck,
         target: { verb: 'bind', ref },
       });
@@ -196,6 +227,7 @@ describe('bind an already running worker without dispatch', () => {
             after: [],
             check: pendingTodoCheck,
             title: 'Waiting step',
+            instruction: 'Do it.',
             doneWhen: 'Result verified',
           },
         ],
@@ -230,6 +262,7 @@ describe('bind an already running worker without dispatch', () => {
             after: [],
             check: pendingTodoCheck,
             title: 'Waiting step',
+            instruction: 'Do it.',
             doneWhen: 'Result verified',
           },
         ],

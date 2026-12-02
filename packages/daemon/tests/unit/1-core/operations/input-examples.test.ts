@@ -130,9 +130,8 @@ describe('operation validation examples through MCP', () => {
         title: 'Example',
         doneWhen: 'Finished',
         check: { pack: 'coding', kind: 'pr_merged', params: {} },
-        instruction: 'Perform work',
       });
-      expect(message).toContain('needs a target');
+      expect(message).toContain('work_missing');
     } finally {
       db.close();
     }
