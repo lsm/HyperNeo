@@ -54,7 +54,9 @@ describe('neoTurnList', () => {
 
 describe('planNeoTurnList', () => {
   const list = [entry('a', NOW - HOUR)];
-  test.each<[string, NeoTurnEntry[], number | null, 'compact' | 'prompt' | 'beat', string]>([
+  test.each<
+    [string, NeoTurnEntry[], number | null, 'compact' | 'prompt' | 'beat', 'show' | 'none']
+  >([
     ['empty list on compact', [], null, 'compact', 'none'],
     ['empty list on beat', [], null, 'beat', 'none'],
     ['compact always shows', list, NOW - MINUTE, 'compact', 'show'],
