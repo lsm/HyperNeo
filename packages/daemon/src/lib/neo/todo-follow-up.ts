@@ -14,56 +14,27 @@ export function livePlanSteps(todoId: string, todos: readonly NeoTodo[]): NeoTod
   return todos.filter((step) => step.state !== 'removed' && step.dependsOn?.includes(todoId));
 }
 
-type PlanPacks = readonly { todos?: Pick<NeoTodoPack, 'plan'> }[];
-
-export async function neoPackPlan(todo: NeoTodo, packs: PlanPacks): Promise<boolean> {
-  if (todo.plan || (todo.planCheck && 'legacy' in todo.planCheck)) return false;
-  for (const pack of packs) {
-    if (await pack.todos?.plan?.(todo)) return true;
-  }
-  return false;
-}
-
-export async function neoPackPlanIds(todos: readonly NeoTodo[], packs: PlanPacks) {
-  if (!packs.some((pack) => pack.todos?.plan)) return [];
-  const plans = await Promise.all(
-    todos.map(async (todo) => ((await neoPackPlan(todo, packs)) ? todo.id : null))
-  );
-  return plans.filter((id) => id !== null);
-}
-
 export function neoRecordedPlanFacts(
   todo: NeoTodo,
   todos: readonly NeoTodo[],
-  cards: readonly NeoQuestion[],
-  packPlan = false
+  cards: readonly NeoQuestion[]
 ): PlanFacts {
   return {
     todo,
-    plan: !(todo.planCheck && 'legacy' in todo.planCheck) && (todo.plan === true || packPlan),
+    plan: !(todo.planCheck && 'legacy' in todo.planCheck) && todo.plan === true,
     steps: livePlanSteps(todo.id, todos),
     cards: cards.filter((card) => card.todoId === todo.id && card.state === 'answered'),
   };
 }
 
-export async function neoPlanFacts(
-  todo: NeoTodo,
-  todos: readonly NeoTodo[],
-  cards: readonly NeoQuestion[],
-  packs: PlanPacks
-): Promise<PlanFacts> {
-  return neoRecordedPlanFacts(todo, todos, cards, await neoPackPlan(todo, packs));
-}
-
-export async function neoAskPlanGap(
+export function neoAskPlanGap(
   askId: string,
-  family: readonly NeoTodo[],
-  packs: PlanPacks
-): Promise<{ todo: NeoTodo; reason: string } | null> {
+  family: readonly NeoTodo[]
+): { todo: NeoTodo; reason: string } | null {
   const todos = family.filter((todo) => todo.askId === askId);
   for (const todo of todos) {
     if (todo.state !== 'done') continue;
-    const facts = await neoPlanFacts(todo, family, [], packs);
+    const facts = neoRecordedPlanFacts(todo, family, []);
     const reason = neoPlanRefusal(facts.plan ? facts : neoRecordedPlanFacts(todo, todos, []));
     if (reason) return { todo, reason };
   }

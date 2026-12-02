@@ -33,12 +33,10 @@ import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { StagedWorkerQuestion } from '../work-queue/follow-through.ts';
-import { NEO_REMOVED_PREREQUISITE } from './todo-removal.ts';
 import { isHumanWorkDecision } from './proposal.ts';
 import {
-  neoPackPlanIds,
   neoPlanRefusal,
-  neoPlanFacts,
+  neoRecordedPlanFacts,
   NEO_PLAN_SIGNOFF,
   samePlanSteps,
 } from './todo-follow-up.ts';
@@ -532,7 +530,7 @@ export function planNeoQuestion(
   todo?: NeoTodo | null,
   sourceSession?: NeoQuestionSource,
   policies: readonly NeoTodoPolicy[] = questionPolicies(),
-  planFacts?: Awaited<ReturnType<typeof neoPlanFacts>>
+  planFacts?: ReturnType<typeof neoRecordedPlanFacts>
 ): Gate<QuestionPlan> {
   if (input.focused && !sourceSession)
     return fail('source_session_unavailable: focused discussion needs one readable session.');
@@ -861,7 +859,7 @@ export function createNeoQuestionOperations(
         const installed = policies();
         const facts =
           input.kind === 'choice' && input.signoff && todo
-            ? await neoPlanFacts(todo, store.listFamilyTodos(owned.id), [], installed)
+            ? neoRecordedPlanFacts(todo, store.listFamilyTodos(owned.id), [])
             : undefined;
         return planNeoQuestion(
           current.value,
@@ -1024,18 +1022,7 @@ export function createNeoQuestionOperations(
     )
     .pipe(
       async ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) => {
-        const packs = policies();
-        const packPlans =
-          question.cause === NEO_REMOVED_PREREQUISITE && packs.some((pack) => pack.todos?.plan)
-            ? await neoPackPlanIds(store.listFamilyTodos(question.askId), packs)
-            : [];
-        const written = store.answerQuestionWithPlanGuard(
-          question,
-          answer,
-          'button',
-          Date.now(),
-          packPlans
-        );
+        const written = store.answerQuestionWithPlanGuard(question, answer, 'button', Date.now());
         return typeof written === 'string'
           ? fail(written)
           : requireNeoQuestionAnswered({ question: written, ask: store.getAsk(question.askId) });
