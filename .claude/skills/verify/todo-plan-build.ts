@@ -86,7 +86,11 @@ try {
   const delivery = deliveries.find((item) => item.target.verb === 'start' && item.target.planStepIds);
   assert(delivery?.target.verb === 'start');
   assert.deepEqual(delivery.target.planStepIds, ['step']);
-  for (const item of ['Document cache expiry', 'Cover the requirements', 'Synthetic design', 'Preserve cache keys', 'Additional notes'])
+  for (const item of [
+    'Document cache expiry', 'Cover the requirements', 'Synthetic design', 'Preserve cache keys', 'Additional notes',
+    'Fail if any step’s done condition can pass before that step’s work is done',
+    '- Add expiry (step): no check; done when Built',
+  ])
     assert(delivery.message.includes(item), item);
   assert(delivery.outcome && 'ref' in delivery.outcome && delivery.outcome.model, JSON.stringify(delivery.outcome));
   observed.brief = delivery.message;
@@ -122,7 +126,7 @@ try {
   }, caller);
   observed.card = card;
   assert(card.kind === 'completed' && (card.value as { ok: boolean }).ok, JSON.stringify(card));
-  console.log('PASS: dormant admission, empty plan refusal, checker brief, no-doer plan pass, mismatched report, remote-authored plan pass, sign-off card; count=7');
+  console.log('PASS: dormant admission, empty plan refusal, checker brief with step-coverage rule and pack step checks, no-doer plan pass, mismatched report, remote-authored plan pass, sign-off card; count=7');
 } catch (error) {
   observed.error = String(error);
   throw error;

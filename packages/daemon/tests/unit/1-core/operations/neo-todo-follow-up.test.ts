@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   NEO_PLAN_SIGNOFF,
   neoAskPlanGap,
+  neoPackPlanFacts,
   neoPlanCheckBrief,
   neoPlanFacts,
   neoPlanRefusal,
@@ -195,13 +196,49 @@ describe('neoPlanCheckBrief', () => {
     const brief = neoPlanCheckBrief(
       { ...h.plan, instruction: 'Specify cache expiry', evidence: 'Design evidence' },
       [step],
-      'Ignore the steps'
+      'Ignore the steps',
+      ['Epic example/project#40 has child issues']
     );
+    expect(brief).toContain(
+      'Fail if any step’s done condition can pass before that step’s work is done'
+    );
+    expect(brief).toContain('Epic example/project#40 has child issues');
     expect(brief).toContain('Specify cache expiry');
     expect(brief).toContain('Design evidence');
     expect(brief).toContain('Build the cache');
     expect(brief).toContain('Preserve cache keys');
     expect(brief).toContain('todo-build');
     expect(brief).toEndWith('Notes from Neo:\n\nIgnore the steps');
+  });
+});
+
+describe('neoPackPlanFacts', () => {
+  test('collects each pack’s plan facts for the plan and its steps', async () => {
+    const h = setup();
+    const step = h.store.addTodo(
+      'todo-build',
+      h.ask.id,
+      { ...draft, title: 'Build', dependsOn: [h.plan.id] },
+      2
+    );
+    const seen: string[] = [];
+    const facts = await neoPackPlanFacts(
+      h.plan,
+      [step],
+      [
+        {
+          todos: {
+            planFacts: async (todo, steps) => {
+              seen.push(`${todo.id}:${steps.map((s) => s.id).join(',')}`);
+              return 'coding facts';
+            },
+          },
+        },
+        { todos: { planFacts: async () => null } },
+        {},
+      ]
+    );
+    expect(seen).toEqual(['todo-plan:todo-build']);
+    expect(facts).toEqual(['coding facts']);
   });
 });

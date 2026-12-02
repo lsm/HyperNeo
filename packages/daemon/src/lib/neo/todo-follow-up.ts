@@ -107,8 +107,24 @@ export function neoPlanRefusal(
   return signed ? null : 'plan_signoff_missing: Ask the human to sign off on the current steps.';
 }
 
+type PlanFactPacks = readonly { todos?: Pick<NeoTodoPack, 'planFacts'> }[];
+
+export async function neoPackPlanFacts(
+  todo: NeoTodo,
+  steps: readonly NeoTodo[],
+  packs: PlanFactPacks
+): Promise<string[]> {
+  const facts = await Promise.all(packs.map((pack) => pack.todos?.planFacts?.(todo, steps)));
+  return facts.filter((fact): fact is string => !!fact);
+}
+
 /** @public */
-export function neoPlanCheckBrief(todo: NeoTodo, steps: readonly NeoTodo[], notes: string): string {
+export function neoPlanCheckBrief(
+  todo: NeoTodo,
+  steps: readonly NeoTodo[],
+  notes: string,
+  facts: readonly string[]
+): string {
   const plan = {
     title: todo.title,
     instruction: todo.instruction,
@@ -119,8 +135,10 @@ export function neoPlanCheckBrief(todo: NeoTodo, steps: readonly NeoTodo[], note
   };
   return [
     'Check whether the recorded steps cover the recorded plan. Review its evidence and artifacts.',
+    'Fail if any step’s done condition can pass before that step’s work is done, for example a check on the first of several PRs.',
     'Report to Neo using message.send with check: { verdict: "pass" or "fail", stepIds: the IDs below }.',
     JSON.stringify(plan, null, 2),
+    ...facts,
     'Notes from Neo:',
     notes,
   ].join('\n\n');
