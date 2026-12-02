@@ -129,12 +129,12 @@ describe('NeoAskTodos step controls', () => {
   });
 
   it.each([
-    ['neo', '●'],
-    ['daemon', '●'],
-    ['earlier_step', '◷'],
-    ['pack', '◷'],
-    ['condition', '◷'],
-  ])('a queued step labeled %s shows the %s mark', (mover, mark) => {
+    ['neo', false],
+    ['daemon', false],
+    ['earlier_step', true],
+    ['pack', true],
+    ['condition', true],
+  ])('a queued step labeled %s shows the waiting clock: %s', (mover, waiting) => {
     const step = todo('run', {
       state: 'doing',
       startedAt: 2,
@@ -144,7 +144,7 @@ describe('NeoAskTodos step controls', () => {
       <NeoAskTodos entry={entry({ todos: [step] })} onAnswer={vi.fn()} onControl={vi.fn()} />
     );
     const row = app.container.querySelector('[data-ask-todo="run"]')!;
-    expect(row.querySelector('[aria-hidden="true"]')?.textContent).toBe(mark);
+    expect(row.querySelector('[data-todo-mark]')?.textContent).toBe(waiting ? '◷' : '');
   });
 
   it('a failed step offers no Pause, since the daemon would refuse it', () => {

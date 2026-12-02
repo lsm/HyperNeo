@@ -67,7 +67,7 @@ try {
   assert.equal(items.unapproved.step, 'working');
   assert.deepEqual(humanQueue.counts, { 'ask-a': { you: 1, working: 1, waiting: 1, held: 0 }, 'ask-b': { you: 0, working: 1, waiting: 0, held: 1 }, 'ask-c': { you: 0, working: 0, waiting: 1, held: 0 } });
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts }, null, 2));
-  console.log('PASS: the RPC snapshot lists the waiting card, the held card and each uncovered todo in its four-state place (Neo's turns under Working; prerequisite and pack with its status line under Waiting), counted by ask');
+  console.log('PASS: the RPC snapshot lists the waiting card, the held card and each uncovered todo in its four-state place (Neo turns under Working; prerequisite and pack with its status line under Waiting), counted by ask');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/cleanup.json'), JSON.stringify({ stopped: true }));
