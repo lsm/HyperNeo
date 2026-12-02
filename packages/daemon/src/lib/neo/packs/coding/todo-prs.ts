@@ -384,8 +384,8 @@ export function codingTodoRepository(
   claimed: readonly string[] = [],
   facts?: CodingTodoPlace
 ): string | null {
-  if (facts && 'todo' in facts)
-    return facts.start ? facts.todo || facts.ask || null : (facts.todo ?? facts.ask ?? null);
+  if (facts && 'todo' in facts && !facts.start) return facts.todo ?? facts.ask ?? null;
+  if (facts?.start && (facts.todo || facts.ask)) return facts.todo || facts.ask || null;
   const issue = todo.check?.kind === 'issue_closed' && codingIssueRef(todo.check);
   if (issue) return neoGitRepo(`github.com/${issue.owner}/${issue.repo}`);
   const urls =
@@ -398,6 +398,7 @@ export function codingTodoRepository(
     .map((url) => (typeof url === 'string' ? parsePrUrl(url) : null))
     .find(Boolean);
   if (pr) return neoGitRepo(`${pr.host}/${pr.owner}/${pr.repo}`);
+  if (facts?.start) return null;
   const named = todo.named?.repository;
   const place = todo.target?.verb === 'start' ? todo.target.place : null;
   const repositories = [...new Set(facts?.peers)];
