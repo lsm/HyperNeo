@@ -23,9 +23,12 @@ vi.mock('../../hooks/useModelSwitcher.ts', async (original) => {
   ] as ModelInfo[];
   return {
     ...actual,
-    useModelSwitcher: () => ({
-      currentModel: 'sonnet',
-      currentModelInfo: { ...models[0], thinkingModes: api.mode },
+    useModelSwitcher: (_id: string, _pending: unknown, live?: { model?: string }) => ({
+      currentModel: live?.model ?? 'sonnet',
+      currentModelInfo: {
+        ...models.find((model) => model.id === (live?.model ?? 'sonnet')),
+        thinkingModes: api.mode,
+      },
       availableModels: models,
       switching: false,
       loading: false,
@@ -35,12 +38,22 @@ vi.mock('../../hooks/useModelSwitcher.ts', async (original) => {
   };
 });
 
-function makeStore(working = false) {
+function makeStore(working = false, thinkingLevel = 'off') {
   return {
     isWorking: signal(working),
-    sessionInfo: signal({ config: { thinkingLevel: 'off' } }),
+    sessionInfo: signal({ config: { thinkingLevel } }),
     refresh: vi.fn(),
   } as unknown as SessionStore;
+}
+function alignOnSave(store: SessionStore, saved: (input: object) => object = (input) => input) {
+  api.request.mockImplementation(async (method: string, params: { input?: object }) => {
+    if (method !== 'operation.invoke') return { providers: [] };
+    const input = params.input as { model: string; provider: string; thinkingLevel: string };
+    (store.sessionInfo as unknown as { value: unknown }).value = {
+      config: { model: input.model, provider: input.provider, thinkingLevel: input.thinkingLevel },
+    };
+    return { ok: true, preferences: saved(input) };
+  });
 }
 beforeEach(() => {
   vi.clearAllMocks();
@@ -70,9 +83,8 @@ describe('Neo preferences', () => {
     const { container } = render(
       <NeoPreferences
         sessionId="neo:root"
-        store={makeStore()}
+        store={makeStore(false, thinkingLevel)}
         onError={vi.fn()}
-        preference={{ model: 'sonnet', provider: 'anthropic', thinkingLevel, saved: true }}
       />
     );
     const icon = container.querySelector('[data-thinking-level]')!;
@@ -101,9 +113,7 @@ describe('Neo preferences', () => {
   it('saves a model or thinking pick on /neo as Neo’s preference', async () => {
     const store = makeStore();
     const onSaved = vi.fn();
-    api.request.mockImplementation(async (method: string, params: { input?: unknown }) =>
-      method === 'operation.invoke' ? { ok: true, preferences: params.input } : { providers: [] }
-    );
+    alignOnSave(store);
     render(
       <NeoPreferences
         sessionId="neo:root"
@@ -141,15 +151,12 @@ describe('Neo preferences', () => {
         autoCompactPercent: 60,
       },
     ];
-    api.request.mockImplementation(async (method: string, params: { input?: object }) =>
-      method === 'operation.invoke'
-        ? { ok: true, preferences: { ...params.input, fallbacks } }
-        : { providers: [] }
-    );
+    const store = makeStore();
+    alignOnSave(store, (input) => ({ ...input, fallbacks }));
     render(
       <NeoPreferences
         sessionId="neo:root"
-        store={makeStore()}
+        store={store}
         onError={vi.fn()}
         preference={{
           model: 'sonnet',
@@ -193,13 +200,12 @@ describe('Neo preferences', () => {
     );
   });
   it('a thinking change right after a /neo model pick keeps the picked model', async () => {
-    api.request.mockImplementation(async (method: string, params: { input?: unknown }) =>
-      method === 'operation.invoke' ? { ok: true, preferences: params.input } : { providers: [] }
-    );
+    const store = makeStore();
+    alignOnSave(store);
     render(
       <NeoPreferences
         sessionId="neo:root"
-        store={makeStore()}
+        store={store}
         onError={vi.fn()}
         preference={{ model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off', saved: true }}
       />
@@ -349,7 +355,7 @@ describe('Neo preferences', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
     expect(screen.getByText('Neo switches after this reply')).toBeTruthy();
   });
-  it('shows Neo’s saved preference rather than the session’s current model', () => {
+  it('shows the model Neo’s session runs, not a differing saved preference', () => {
     render(
       <NeoPreferences
         sessionId="neo:root"
@@ -359,7 +365,7 @@ describe('Neo preferences', () => {
       />
     );
     expect(screen.getByRole('button', { name: 'Model and thinking' }).textContent).toContain(
-      'Haiku'
+      'Sonnet'
     );
   });
   it('keeps every thinking level and keeps failed updates out of the label', async () => {
