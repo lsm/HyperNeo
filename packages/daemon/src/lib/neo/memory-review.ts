@@ -38,7 +38,8 @@ export function selectReviewWindow(
 }
 
 function capped(text: string): string {
-  return text.length > ASK_CHARS ? `${text.slice(0, ASK_CHARS)}…` : text;
+  const characters = Array.from(text);
+  return characters.length > ASK_CHARS ? `${characters.slice(0, ASK_CHARS).join('')}…` : text;
 }
 
 export function buildMemoryReviewMessage(
