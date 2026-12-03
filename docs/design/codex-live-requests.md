@@ -15,22 +15,17 @@ answers in Codex. The daemon never answers these requests.
 
 **Builds on #12294 and #12299, and lands after both merge.** #12294 adds
 `answerInApp` questions, the native-prompt relay card, todo wait and card
-retirement. #12299 adds `turnQuestion` to the Codex status. Scheduled delivery
-needs the compatibility fix below before the live producer is enabled.
+retirement. #12299 adds `turnQuestion` to the Codex status.
 
-## Live and ended-turn questions
-
-`answerInApp: true` means the turn is still blocked in its native app.
-Questions without that flag keep the ended-turn behavior, where a reply can
-start a new turn. #12294 updates the work schema and Neo's relay, todo wait
-and worker status readers for that distinction.
-
-`session-schedule-delivery.ts` still maps every `needs_you` with a
-`turnQuestion` to `done`. Before wiring the Codex producer, restrict that
-conversion to questions without `answerInApp`. For native prompts, preserve
-`needs_you` so the existing scheduler gate skips ordinary wakes. The explicit
-`alwaysFire` policy is unchanged. Keep this fix in a separate prerequisite
-slice and cover both question kinds through scheduled delivery.
+**One scheduler slice also lands first.** `session-schedule-delivery.ts` maps
+the `work.status` result for scheduled wakes, and two of its mappings break
+here. It turns every `needs_you` with a `turnQuestion` into `done`. Restrict
+that to questions without `answerInApp`, so a native prompt stays `needs_you`
+and the existing gate skips ordinary wakes. It also turns every failed read
+into `target_gone`. Map the `busy` rejection from rule 2 below to `running`,
+so the wake is skipped as busy and the schedule survives. `alwaysFire` is
+unchanged. Other `work.status` callers already treat a failed read as no
+reading. The slice also covers Copilot's native prompts from #12294.
 
 ## What the app-server gives us (Codex 0.173)
 
