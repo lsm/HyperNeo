@@ -41,13 +41,26 @@ answer. The daemon keeps the human's exact words beside it.
    answer is the words. Gates, first failure wins:
    - the caller is the Neo session that owns the card's ask;
    - the card is open and not held;
-   - it is not a button-only proposal (below): `button_required`;
+   - it is not a work proposal or relayed decision without `chat-answer`
+     (below): `button_required`;
    - `messageId` is a stored human message in that conversation that quotes
      or replies to this card;
-   - `answer` fits the card's kind and options: `invalid_answer`.
+   - `answer` fits the card's kind and options: `invalid_answer`;
+   - the words carry that answer, checked by one pure function so Neo's
+     reading can never record the opposite (`answer_unclear` otherwise;
+     the card stays open and Neo asks the human):
+     - an option: the words contain its number as a standalone token or
+       its full text (or localized label), and no other option's; on a
+       one-option card an affirmative word below also carries it;
+     - `yes` or `no`: the words start with an affirmative or a negative
+       word from one small table per supported language (en: yes, yeah,
+       ok, sure, go ahead / no, nope, don't, not now; zh-Hans: 是, 好, 对,
+       可以, 行 / 不, 别, 否, 算了), and not with one of the other side.
 
-   It writes through `answerQuestionWithPlanGuard` with
-   `answeredBy = 'chat'`, so every effect runs as for the button (apply a
+   It writes with `answeredBy = 'chat'` through
+   `answerQuestionWithPlanGuard`, which gains the provenance argument
+   `answerQuestion` already takes and re-checks inside the write that the
+   card is open and not held. Every effect runs as for the button (apply a
    rule, start a held todo, accept or drop a proposal). The daemon copies
    the message text into the existing `answer_provenance_json`
    (`NeoAnswerProvenance`: `words`, `via: 'neo-chat'`, `where` = the
@@ -56,17 +69,24 @@ answer. The daemon keeps the human's exact words beside it.
 
 ## Button-only proposals
 
-Only a work proposal whose work moves money, changes an account, or sends
-or publishes outside stays button-only, the same three cases `root.md`
-already makes Neo propose. `neo.ask.open` gains `buttonOnly: boolean`,
-which Neo sets for those cases; the daemon stores it as the proposal
-card's `cause = 'button-only'` (existing column, no migration). Proposals
-opened before the change carry no cause and take chat answers.
+A work proposal whose work moves money, changes an account, or sends or
+publishes outside stays button-only. No recorded action data names those
+effects, so proposals are button-only by default:
 
-Today proposal and relayed-session acceptance (`requireAcceptedAsk`,
-`proposal.ts`) and archive approval (`session-archive-approval.ts`,
-`planNeoArchiveCardActions`) require `answeredBy = 'button'`. They accept
-`chat` too, except on a `button-only` card. `neo.question.retire` keeps
+- `neo.ask.propose` gains `chatAnswer: true`, which Neo may set only when
+  the work does none of the three, the same call `root.md` already has Neo
+  make when it adds a clear request with no card at all. The daemon stores
+  it as the proposal card's `cause = 'chat-answer'` (existing column, no
+  migration). Proposals opened before the change carry no cause and stay
+  button-only.
+- Relayed-session decisions (`cause = 'relay-session-proposal'`) stay
+  button-only; their cause is kept and nothing marks them.
+
+`requireAcceptedAsk` (`proposal.ts`) keeps requiring a button answer except
+on a `chat-answer` proposal. Archive approval
+(`session-archive-approval.ts`, `planNeoArchiveCardActions`) accepts a
+chat answer too. `neo.ask.propose.md` replaces "A chat reply leaves the
+card open" with the `chatAnswer` rule. `neo.question.retire` keeps
 refusing proposals.
 
 ## Goal confirm
@@ -91,18 +111,19 @@ Tests call the intake pipeline or the named operation.
 2. A choice card answered with an option: the card is answered by chat with
    that option, its provenance holds the exact message text, and a
    worker-bound card still delivers the answer to its worker.
-3. "Yes, apply it" on a rule card, recorded as Apply: the rule is saved and
+3. "1, apply it" on a rule card, recorded as Apply: the rule is saved and
    the card ask settles as on a button press.
 4. "Start it now" on a hold card, recorded as Start: the todo starts.
-5. Work proposal with a held goal step: "yes, do it" recorded as `yes`
-   accepts the ask and queues the step; "no, wait for the audit" recorded
-   as `no` drops the ask.
-6. A `button-only` proposal: `recordReply` with any answer is
-   `button_required`; card and ask stay open, nothing is queued; the
-   button still accepts it.
+5. A `chat-answer` proposal with a held goal step: "yes, do it" recorded
+   as `yes` accepts the ask and queues the step; "no, wait for the audit"
+   recorded as `no` drops it; "no, wait for the audit" sent as `yes` is
+   `answer_unclear`, and nothing is queued.
+6. An unmarked proposal (new or opened before the change) and a relayed
+   decision: `recordReply` with any answer is `button_required`; card and
+   ask stay open, nothing is queued; the button still accepts it.
 7. A `messageId` that does not quote this card, another session, or an
    answer not among the card's options is refused; the card stays open.
 8. A reply card recorded without `answer` stores the words as the answer.
 9. Neo eval: a quoted "which teams?" on a reply card leaves it open and Neo
-   answers; "the second one" on a two-option card records the second
-   option, never the first.
+   answers; "the second one" on a two-option card is `answer_unclear` if
+   sent, and Neo asks the human to reply 2 or press the button.
