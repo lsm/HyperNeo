@@ -58,69 +58,83 @@ Codex adapter, it closes the old observer first. The observer's `close` is also
 registered in `driverCleanup`.
 
 `close` sets a closed flag, clears the retry timer and aborts any connect in
-flight. `connectCodexAppServer` gains an `AbortSignal` that closes the socket
-it allocated before `initialize`, and an `onClose` callback for a drop after
-connecting. A close the observer asked for never schedules a retry.
+flight. `connectCodexAppServer` gains an `AbortSignal`. An abort closes the
+socket it allocated before `initialize` and rejects the pending connect.
+`connectRecoveredCodexAppServer` passes the same signal to both attempts and
+does not retry after an abort. `onClose` reports a drop after connecting. A
+close the observer asked for never schedules a retry.
 
-Per thread, the observer keeps the latest affirmative status, the eligible
-prompts it has received, and whether it received a non-blocking question.
+Per thread, the observer keeps:
+
+- the latest affirmative status, with its two flags read separately;
+- eligible prompts by `requestId`, split into approvals (approval and
+  elicitation methods) and inputs;
+- open non-blocking inputs by `requestId`;
+- a change stamp: the daemon time of the last change, strictly increasing.
+
 Attach and detach run in a per-thread promise chain:
 
 1. **Attach** (`thread/resume`) on a waiting status edge for a listed Codex work
    session. The response's `thread.status` becomes the thread's status.
-2. **Record** each eligible prompt under its `requestId`. Drop it on
+2. **Record** each prompt under its `requestId`. Drop it on
    `serverRequest/resolved`.
-3. **Stay subscribed while the status is waiting**, even with no prompts
+3. **Stay subscribed while the status is waiting**, even with nothing
    recorded. Replay may still be in flight, and an excluded prompt can hold the
    flag while a new eligible one arrives without a status edge.
 4. **Release** (`thread/unsubscribe`, clearing the thread's prompts) only on a
    status without a waiting flag, from an edge or a resume response, or on
    `turn/completed`.
 
-## What the read paths publish
+## The sweep
 
-For each thread, in order:
-
-1. If eligible prompts are recorded, `needs_you` with the oldest one.
-2. If the status is waiting, no eligible prompt is recorded, and no non-blocking
-   question was received, `needs_you` with a generic answer-in-app
-   question: "Codex is waiting for you in the app." This covers replay still in
-   flight and the excluded prompts that block a human.
-3. Otherwise, the base status.
-
-The read paths never drop a prompt because time passed or a sweep finished.
-They drop it only on resolution, a status without a waiting flag, or the turn
-ending. A specific prompt replaces the generic one when it arrives, and a new
-question id makes the todo runner note it again.
-
-## Reconnect and daemon restart
+On start and after each reconnect, the observer attaches to every Codex work
+session whose rollout shows an open turn. A thread is **unknown** from the
+start of the sweep until its resume response arrives. One deadline covers the
+whole sweep: 60 s from the start of the connect, including socket open,
+`initialize` and every resume. A failed connect or a drop during the sweep
+ends it early. Threads still unknown when the sweep ends become
+**unobserved**. They stay unobserved until a later sweep reaches them.
 
 A dropped socket keeps every recorded prompt and status. The retry timer
-reconnects with backoff (1 s, doubling, capped at 60 s). After a connect, the
-observer attaches to each Codex work session whose rollout shows an open turn.
-Each resume response's status then replaces the kept status. Replayed prompts
-keep their request ids, so a kept prompt stays until step 2 or 4 drops it. A
-kept prompt that was answered while the socket was down stays visible until
-the thread stops waiting. That errs toward showing an answered prompt.
+reconnects with backoff (1 s, doubling, capped at 60 s). Replayed prompts keep
+their request ids. A kept prompt that was answered while the socket was down
+stays visible until the thread stops waiting, which errs toward showing it.
 
-A fresh daemon has nothing recorded. Codex `sessions()` and `status` wait for
-the observer's first sweep: every open-turn thread has a resume response, or
-the first connect failed, bounded by the 30 s call timeout. Rule 2 then holds
-a waiting thread at `needs_you` until its replay arrives, so the open relay
-card never sees a transient `running`. When the replay arrives with the same
-text, the #12294 dedupe reuses that card. A slow replay can add one generic
-relay first.
+## What the read paths publish
+
+For each Codex thread with an open turn, the first rule that matches:
+
+1. **Eligible prompt recorded:** `needs_you` with the oldest one.
+2. **Unknown**, or waiting with nothing recorded during the first 60 s after
+   the resume response: `status` rejects as `busy`. A failed status read gives
+   the todo runner no live reading, so it neither notes a question nor retires
+   a card. `sessions()` reports `needs_you` with no question.
+3. **Waiting, no eligible prompt to match a flag:** `needs_you` with the
+   generic answer-in-app question "Codex is waiting for you in the app."
+   `waitingOnApproval` with no recorded approval matches, for example a
+   `humanCommand` approval the observer cannot receive. `waitingOnUserInput`
+   matches only when no eligible input and no open non-blocking input are
+   recorded. A non-blocking input therefore never hides a pending approval,
+   and it stops counting once resolved.
+4. **Unobserved:** the same generic question, worded "HyperNeo cannot see this
+   Codex thread's prompts. Check it in the app."
+5. **Otherwise:** the base status.
+
+The read paths never drop a prompt because time passed or a sweep finished.
+Rule 2 is the only state that publishes no identity. A restarted daemon
+therefore shows no replacement question before the replay arrives. When the
+replayed request has the same id as the noted question, the existing card stays.
 
 ## One live status decision
 
-`codexLivePrompt(base, thread)` is a pure function implementing the three rules
-above, with `turnQuestion` `{id, at, text, actions, answerInApp: true}`. It is
-applied once on each read path:
+`codexLivePrompt(base, thread, now)` is a pure function implementing the five
+rules. It is applied once on each read path:
 
 - In `sessions()`, on `codexStatus` for each thread. The row's
-  `lastActivityAt` becomes the later of the thread's time and the prompt's
-  `at`. Sync saves only status and activity changes, so a replacement prompt
-  still changes the row and wakes Neo.
+  `lastActivityAt` is the later of the thread's time and its change stamp.
+  Every prompt change gets a new stamp, later than any value saved before, so
+  sync always writes the row and notifies Neo. Equal rollout times cannot hide
+  a replacement.
 - In the adapter's `status` wrapper, after the compaction `running` override.
   It is not a step inside `runCodexStatus`, because the wrapper writes over the
   pipeline's status.
@@ -136,9 +150,12 @@ The socket, subscriptions and sync scheduling stay at the edges of these paths
 | `permissions` | `Approve permissions` plus `reason` | `[]` |
 | `elicitation` | its message, or `<serverName> needs input` | `[]` |
 
-`id` is `codex:<threadId>:<requestId>`, or `codex:<threadId>:waiting` for the
-generic question. `at` is `startedAtMs` when present, else the time the
-request or status arrived. `waitingFor` is `text` cut to 200 characters.
+`id` is `codex:<threadId>:<requestId>`, or `codex:<threadId>:waiting` and
+`codex:<threadId>:unobserved` for the generic questions. `at` is the daemon
+time the request id was first received, or the time the rule began to apply.
+A prompt received after the todo's last send passes the due gate's
+`at > anchor` check even when Codex started it earlier. A replay keeps its id, so it is not noted twice.
+`waitingFor` is `text` cut to 200 characters.
 
 ## How the answer flows back
 
@@ -154,5 +171,7 @@ own calls with `undefined`. Messages that have both `method` and `id` go to a
 request listener instead, never to the pending map.
 
 Tests: a fake socket for status edges, a waiting attach with late or no
-replay, resolve, a drop with kept prompts, a fresh start, close during
-connect, an `isBlocking: false` question, and the id collision.
+replay, resolve, a drop with kept prompts, a fresh start before and after the
+deadline, close during each connect attempt, a non-blocking input beside a
+hidden approval (also across a reconnect), two prompts with equal rollout
+times, and the id collision.
