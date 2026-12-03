@@ -194,8 +194,7 @@ function remoteVerificationGit(directory: string): SimpleGit {
   }).env({ ...process.env, GIT_TERMINAL_PROMPT: '0' });
 }
 
-async function fetchCanonicalBranches(git: SimpleGit, own: string): Promise<void> {
-  const source = (await readFile(join(own, 'hyperneo-source-checkout'), 'utf8')).trim();
+async function fetchCanonicalBranches(git: SimpleGit, source: string): Promise<void> {
   if (!isAbsolute(source)) throw new Error('The clone names no source checkout.');
   const url = (await simpleGit(source).raw(['remote', 'get-url', 'origin'])).trim();
   const checked = await git.raw(['for-each-ref', '--format=%(refname)', 'refs/hyperneo-check/']);
@@ -272,7 +271,10 @@ async function headIsPushed(directory: string, head: string): Promise<boolean> {
   return false;
 }
 
-export type WorktreeProtection = (directory: string) => Promise<string | undefined>;
+export type WorktreeProtection = (
+  directory: string,
+  project?: string
+) => Promise<string | undefined>;
 type CleanupOptions = { protection?: WorktreeProtection; branch?: string };
 
 const kept = (directory: string, reason: string): Cleanup => ({
@@ -288,9 +290,6 @@ async function readCleanupFacts(
 ) {
   if (!lstatSync(directory, { throwIfNoEntry: false }))
     return { reason: await finishCleanup(directory) };
-  const protectedReason = await options.protection?.(directory);
-  if (protectedReason) return { reason: kept(directory, protectedReason) };
-
   const canonical = realpathSync(directory);
   if (
     !roots.some(
@@ -310,9 +309,16 @@ async function readCleanupFacts(
   const clone = common === own;
   if (clone && !existsSync(join(own, 'hyperneo-source-checkout')))
     return { reason: kept(directory, 'The folder is not a linked worker worktree; kept.') };
+  const cloneSource = clone
+    ? (await readFile(join(own, 'hyperneo-source-checkout'), 'utf8')).trim()
+    : undefined;
+  const project = cloneSource ?? (basename(common) === '.git' ? dirname(common) : undefined);
+  const protectedReason = await options.protection?.(directory, project);
+  if (protectedReason) return { reason: kept(directory, protectedReason) };
   const head = (await git.revparse(['HEAD'])).trim();
   const branch = (await git.raw(['branch', '--show-current'])).trim();
-  if (clone) await fetchCanonicalBranches(remoteVerificationGit(canonical), own);
+  if (cloneSource !== undefined)
+    await fetchCanonicalBranches(remoteVerificationGit(canonical), cloneSource);
   const state = clone ? await cloneState(git) : '';
   const [status, pushed, submodules, stash, worktrees] = await Promise.all([
     git.raw(['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none']),
@@ -338,6 +344,7 @@ async function readCleanupFacts(
     value: {
       git,
       clone,
+      project,
       common,
       canonical,
       head,
@@ -378,7 +385,7 @@ async function removeCheckedWorktree(
   checked: CheckedWorktree,
   { protection, branch }: CleanupOptions
 ): Promise<Cleanup> {
-  const reason = await protection?.(directory);
+  const reason = await protection?.(directory, checked.project);
   if (reason) return kept(directory, reason);
   const { canonical, git, clone, state, common, head } = checked;
   if (realpathSync(directory) !== canonical) return kept(directory, WORKTREE_CHANGED);

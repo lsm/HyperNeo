@@ -14,6 +14,10 @@ its place and records its linked worktree as the execution directory. The archiv
 operation removes both worktrees and leaves the source checkout. The receipt
 records the start provenance, archive outcome and worktree presence.
 
+The same archive proof also substitutes legacy records that name a project
+subfolder. The actual Git project establishes ownership for those records,
+while a record from an unrelated project keeps the checkout protected.
+
 The helper also runs the cleanup sweep against a reopened Codex Desktop worker
 with a terminal PR. The checkout remains until the synthetic native record
 is explicitly archived again.

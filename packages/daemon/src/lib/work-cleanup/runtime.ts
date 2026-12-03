@@ -73,7 +73,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       rows.push(
         ...(await Promise.all(
           owners.slice(offset, offset + 4).map(async (row) => {
-            if (row.path) return { ...row, readable: true };
+            const desktopWorker =
+              row.owner.kind === 'finished_worker' &&
+              (row.ref.adapter === 'codex-desktop' || row.ref.adapter === 'claude-desktop');
+            if (row.path && !desktopWorker) return { ...row, readable: true };
             const key = JSON.stringify([row.ref.adapter, row.ref.id]);
             if (!statuses.has(key)) statuses.set(key, invoke('work.status', { ref: row.ref }));
             const result = await statuses.get(key)!;

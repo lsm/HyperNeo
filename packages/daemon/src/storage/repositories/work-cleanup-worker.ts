@@ -124,8 +124,17 @@ class WorkCleanupRepository {
       AND ((archived_at IS NOT NULL AND (w.adapter <> 'hyperneo' OR EXISTS (
           SELECT 1 FROM sessions s WHERE s.id = w.id AND s.status = 'archived'
         ))) OR EXISTS (SELECT 1 FROM json_each(?3) f
-        WHERE json_extract(f.value, '$.adapter') = w.adapter AND json_extract(f.value, '$.id') = w.id))`)
-      .all(hostname(), JSON.stringify(owned.map(({ ref }) => ref)), JSON.stringify(finished)) as {
+        WHERE json_extract(f.value, '$.adapter') = w.adapter AND json_extract(f.value, '$.id') = w.id))
+      AND (?4 IS NULL OR w.folder = ?5 OR EXISTS (SELECT 1 FROM json_each(?4) requested
+        WHERE json_extract(requested.value, '$.adapter') = w.adapter
+        AND json_extract(requested.value, '$.id') = w.id))`)
+      .all(
+        hostname(),
+        JSON.stringify(owned.map(({ ref }) => ref)),
+        JSON.stringify(finished),
+        selected,
+        folder ?? null
+      ) as {
       adapter: string;
       id: string;
       folder: string;
@@ -184,7 +193,11 @@ class WorkCleanupRepository {
     return paths.filter((path) => stored.some((value) => mentionsFolder(value, path)));
   }
 
-  protection(directory: string, ref: WorkRef): 'unowned' | 'referenced' | 'marked' | undefined {
+  protection(
+    directory: string,
+    ref: WorkRef,
+    project?: string
+  ): 'unowned' | 'referenced' | 'marked' | undefined {
     const canonical = (path: string) => {
       try {
         return realpathSync(path);
@@ -193,11 +206,16 @@ class WorkCleanupRepository {
       }
     };
     const root = canonical(directory);
-    const within = (path: string | null) => {
-      if (!path) return false;
-      const child = relative(root, canonical(path));
+    const within = (parent: string, path: string) => {
+      const child = relative(parent, canonical(path));
       return child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child);
     };
+    const legacyProject =
+      project &&
+      isAbsolute(project) &&
+      (ref.adapter === 'codex-desktop' || ref.adapter === 'claude-desktop')
+        ? canonical(project)
+        : null;
     const native = this.db
       .prepare(`SELECT adapter, id, folder, archived_at AS archivedAt
       FROM work_started_sessions WHERE kind = 'worker' AND machine = ? AND folder IS NOT NULL`)
@@ -211,7 +229,11 @@ class WorkCleanupRepository {
       row.adapter === ref.adapter && row.id === ref.id;
     if (
       ref.adapter !== 'hyperneo' &&
-      !native.some((row) => own(row) && canonical(row.folder) === root)
+      !native.some(
+        (row) =>
+          own(row) &&
+          (canonical(row.folder) === root || (legacyProject && within(legacyProject, row.folder)))
+      )
     )
       return 'unowned';
     if (
@@ -238,10 +260,11 @@ class WorkCleanupRepository {
       tree: string | null;
     }[];
     if (
-      native.some((row) => !own(row) && row.archivedAt === null && within(row.folder)) ||
+      native.some((row) => !own(row) && row.archivedAt === null && within(root, row.folder)) ||
       sessions.some(
         (row) =>
-          !own({ adapter: 'hyperneo', id: row.id }) && (within(row.workspace) || within(row.tree))
+          !own({ adapter: 'hyperneo', id: row.id }) &&
+          ((row.workspace && within(root, row.workspace)) || (row.tree && within(root, row.tree)))
       ) ||
       this.referenced([directory, root]).length ||
       this.liveBindings().some((row) => row.ref && own(row.ref)) ||

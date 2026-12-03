@@ -26,9 +26,12 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const source = join(run, 'source');
 const origin = join(run, 'origin.git');
+const legacyPlace = join(source, 'subfolder');
+const unrelated = join(run, 'other-project');
 const machine = hostname();
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd });
-mkdirSync(source);
+mkdirSync(legacyPlace, { recursive: true });
+mkdirSync(unrelated);
 git(run, 'init', '-q', '--bare', '-b', 'dev', origin);
 git(source, 'init', '-q', '-b', 'dev');
 git(source, 'config', 'user.name', 'Proof');
@@ -168,6 +171,7 @@ const evidence: Array<{
   execution?: { directory: string };
   worker: unknown;
   archived: unknown;
+  wrongProject: unknown;
   exists: boolean;
 }> = [];
 try {
@@ -209,6 +213,13 @@ try {
       .getDatabase()
       .prepare('SELECT folder FROM work_started_sessions WHERE adapter = ? AND id = ?')
       .get(started.ref.adapter, started.ref.id);
+    const storedFolder = app.db
+      .getDatabase()
+      .prepare('UPDATE work_started_sessions SET folder = ? WHERE adapter = ? AND id = ?');
+    storedFolder.run(unrelated, started.ref.adapter, started.ref.id);
+    const wrongProject = await archive.execute({ ref: started.ref }, caller);
+    assert(existsSync(directory));
+    storedFolder.run(legacyPlace, started.ref.adapter, started.ref.id);
     const archived = await archive.execute({ ref: started.ref }, caller);
     evidence.push({
       adapter: adapter.id,
@@ -216,12 +227,19 @@ try {
       execution: started.execution,
       worker,
       archived,
+      wrongProject,
       exists: existsSync(directory),
     });
   }
   for (const row of evidence) {
     assert.deepEqual(row.worker, { folder: row.directory });
     assert.equal(row.execution?.directory, row.directory);
+    const wrongProject = row.wrongProject as { ok: boolean; value?: unknown };
+    assert(wrongProject.ok, JSON.stringify(wrongProject));
+    assert.match(
+      WorkArchivedSchema.parse(wrongProject.value).worktree?.reason ?? '',
+      /does not own/
+    );
     const archived = row.archived as { ok: boolean; value?: unknown };
     assert(archived.ok, JSON.stringify(archived));
     assert.equal(
@@ -261,7 +279,7 @@ try {
 
   assert(existsSync(source));
   console.log(
-    'PASS: two Desktop starts persisted their worktree paths, both archives removed the worktrees, and the source checkout remained.'
+    'PASS: both Desktop adapters recorded new worktree paths. Archive reclaimed both legacy worktrees from the right project, refused unrelated ownership, and preserved the source checkout.'
   );
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });

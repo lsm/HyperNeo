@@ -10,12 +10,19 @@ import {
 } from '../drivers/work-placement.ts';
 import type { WorkArchived, WorkRef } from '../drivers/types.ts';
 
-export const protectWorktree = (db: Database, ref: WorkRef) => async (directory: string) => {
-  const protection = await db.gateway.call(workCleanupReads, 'protection', directory, ref);
-  if (protection === 'unowned') return 'The daemon does not own this worktree; kept.';
-  if (protection === 'referenced') return WORKTREE_REFERENCED;
-  if (protection === 'marked') return WORKTREE_MARKED;
-};
+export const protectWorktree =
+  (db: Database, ref: WorkRef) => async (directory: string, project?: string) => {
+    const protection = await db.gateway.call(
+      workCleanupReads,
+      'protection',
+      directory,
+      ref,
+      project
+    );
+    if (protection === 'unowned') return 'The daemon does not own this worktree; kept.';
+    if (protection === 'referenced') return WORKTREE_REFERENCED;
+    if (protection === 'marked') return WORKTREE_MARKED;
+  };
 
 export async function recordWorktreeKeep(db: Database, worktree?: WorkArchived['worktree']) {
   if (worktree?.reason && worktreeKeepMarker(worktree.reason))
