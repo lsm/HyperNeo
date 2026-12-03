@@ -119,6 +119,7 @@ try {
     .get(goalId) as { count: number }).count;
   const settlesBefore = settleCount();
   let sends = 0;
+  let reportDuringSend = async () => {};
   const original = app.sessionManager.getOperationRegistry();
   const scripted = createOperationRegistry(original.entries.map(entry => {
     if (entry.name === 'work.status') return {
@@ -128,6 +129,7 @@ try {
       ...entry, execute: async () => {
         sends += 1;
         assert.equal((await stepRows.get(taken.id))?.status, 'open');
+        await reportDuringSend();
         return { ok: false, reason: 'not_open', detail: 'The saved worker closed.' };
       },
     };
@@ -143,13 +145,43 @@ try {
   assert.equal(asks.getTodo(todo.id)?.state, 'done');
   assert.deepEqual(restored, { ...settled, reportRevision: todoRevision + 1 });
   assert.equal(settleCount(), settlesBefore);
+
+  const currentTodoRevision = () => (db.prepare('SELECT revision FROM neo_todos WHERE id = ?')
+    .get(todo.id) as { revision: number }).revision;
+  asks.updateTodo(asks.getTodo(todo.id)!, { state: 'doing' }, Date.now());
+  assert(await stepRows.saveStatus(taken.id, {
+    status: 'open', working: true, note: 'Running', handoff: null, outcome: null,
+    reportRevision: currentTodoRevision(), settledAt: null,
+  }, 'fixture'));
+  asks.updateTodo(asks.getTodo(todo.id)!, { state: 'done', evidence: 'Another receipt checked.' }, Date.now());
+  const queuedRevision = currentTodoRevision();
+  const pending = db.prepare(`SELECT payload FROM job_queue WHERE queue = 'neo.goal.step.report'
+    AND json_extract(payload, '$.stepId') = ? AND json_extract(payload, '$.revision') = ?`)
+    .get(taken.id, queuedRevision) as { payload: string };
+  const pendingReport = JSON.parse(pending.payload);
+  assert.equal(pendingReport.outcome, 'done');
+  reportDuringSend = async () => {
+    const old = await call('goal.step.report', pendingReport);
+    evidence.fencedSettle = old;
+    assert.equal(old.accepted, true);
+    assert.equal(old.applied, false);
+  };
+  const refusedPending = await call('neo.todo.continue', { todoId: todo.id, message: 'Review a third receipt.' });
+  const afterPending = await stepRows.get(taken.id);
+  evidence.pendingSettle = { refusedPending, afterPending, settlesAfter: settleCount() };
+  assert.equal(sends, 2);
+  assert.equal(refusedPending.ok, false);
+  assert.equal(afterPending?.status, 'settled');
+  assert.equal(afterPending?.handoff, pendingReport.handoff);
+  assert.equal(settleCount(), settlesBefore + 1);
+
   db.prepare('DELETE FROM goal_steps WHERE id = ?').run(taken.id);
   const missing = await call('neo.todo.continue', { todoId: todo.id, message: 'Check another receipt.' });
-  evidence.missingStep = { reply: missing, sendsAfterDeletion: sends - 1 };
+  evidence.missingStep = { reply: missing, sendsAfterDeletion: sends - 2 };
   assert.equal(missing.ok, false);
   assert.match(missing.reason, /^not_found:/);
-  assert.equal(sends, 1);
-  console.log('PASS refused sends=1; restored settled steps=1; duplicate settle events=0; missing steps refused=1; sends after deletion=0');
+  assert.equal(sends, 2);
+  console.log('PASS refused sends=2; restored settlements=1; fenced settlements recovered=1; missing steps refused=1; sends after deletion=0');
   console.log(`PASS goal.round.* acted once per round and refused stale, over-cap and idle actions; the daemon's submit job held the step on the unanswered card and handed it to a todo after the human said yes; ask wrote a question and a near reading could not complete the goal. ${run}/evidence/goal-round-actions.json`);
 } finally {
   writeFileSync(join(run, 'evidence/goal-round-actions.json'), JSON.stringify(evidence, null, 2));
