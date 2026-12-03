@@ -121,13 +121,17 @@ export function createNeoWorkerQuestionWriter(
   language: () => LanguageSetting | undefined,
   readSource: (ref: WorkRef) => Promise<NeoQuestionSource | null>,
   stored: (question: NeoQuestion) => void = () => {},
-  cause?: string
+  cause?: string,
+  answerInApp = false
 ) {
+  const schema = answerInApp
+    ? WorkerQuestion.extend({ options: z.array(ReportLine).max(6) })
+    : WorkerQuestion;
   const write = (superpipe({})('neo.question.storeWorkerReport') as PipelineAPI)
     .input(['ref', 'raw'])
     .pipe(
       (raw: unknown) => {
-        const parsed = WorkerQuestion.safeParse(raw);
+        const parsed = schema.safeParse(raw);
         return parsed.success
           ? { value: parsed.data }
           : fail('invalid_report: use a short title and 2–6 short options.');
@@ -182,13 +186,27 @@ export function createNeoWorkerQuestionWriter(
             .listQuestions(todo.askId)
             .filter((q) => q.todoId === todo.id && q.state === 'open');
           const others = open.filter((q) => !isNeoTodoStalledCard(q.text));
+          const inChinese = input.language === 'zh-Hans';
+          const text = answerInApp
+            ? `${input.title} ${inChinese ? '请在应用中回答。' : 'Answer in the app.'}`
+            : input.title;
+          const options = answerInApp
+            ? [inChinese ? '已在应用中回答' : 'I answered in the app']
+            : input.options;
+          const document = answerInApp
+            ? [input.report, ...input.options.map((option) => `- ${option}`)].join('\n')
+            : input.report;
           const existing =
             others.find(
               (q) =>
-                q.text === input.title &&
-                q.document === input.report &&
-                JSON.stringify(q.options) === JSON.stringify(input.options) &&
-                store.questionAnswers.list(q.id).some((route) => route.todoId === todo.id)
+                q.text === text &&
+                q.document === document &&
+                JSON.stringify(q.options) === JSON.stringify(options) &&
+                (answerInApp
+                  ? q.sourceSession?.id === source.id &&
+                    q.sourceSession.adapter === source.adapter &&
+                    q.sourceSession.daemon === source.daemon
+                  : store.questionAnswers.list(q.id).some((route) => route.todoId === todo.id))
             ) ?? null;
           if (!existing && others.length) {
             rejection = `card_open: card ${others[0].id} is already open on this todo; wait for its answer.`;
@@ -196,7 +214,7 @@ export function createNeoWorkerQuestionWriter(
           }
           const allowed = existing
             ? null
-            : requireHumanCard({ text: input.title, kind: 'choice' as const }, language());
+            : requireHumanCard({ text, kind: 'choice' as const }, language());
           if (allowed && 'reason' in allowed) {
             rejection = allowed.reason.reason;
             return null;
@@ -210,21 +228,21 @@ export function createNeoWorkerQuestionWriter(
               crypto.randomUUID(),
               todo.askId,
               {
-                text: input.title,
+                text,
                 kind: 'choice',
-                options: input.options,
+                options,
                 multiple: false,
                 noLabel: null,
                 yesLabel: null,
                 todoId: todo.id,
                 sourceSession: source,
-                document: input.report,
+                document,
                 cause,
               },
               Date.now()
             );
           store.updateTodo(todo, { report: input.report }, Date.now());
-          store.questionAnswers.bind(card.id, todo.id, source);
+          if (!answerInApp) store.questionAnswers.bind(card.id, todo.id, source);
           stored(card);
           return card;
         });
@@ -329,7 +347,7 @@ const RelayAsk = z
     todoId: Text.optional(),
     session: Text.optional().describe('The notice key of a session with no todo.'),
     text: ReportLine,
-    options: z.array(ReportLine).min(2).max(6),
+    options: z.array(ReportLine).max(6),
   })
   .refine((input) => !input.todoId !== !input.session, {
     message: 'Pass todoId, or session for a session with no todo.',

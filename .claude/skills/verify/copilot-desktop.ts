@@ -22,11 +22,13 @@ assert(run && Number.isInteger(port) && port > 0 && port !== 8399);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
-const startupModes = ['control-defaults', 'control-manual'];
+const startupPolicies = ['permission-fallback', 'mode-fallback', 'permission-rejected', 'mode-rejected', 'managed-defaults'] as const;
+const startupPolicy = startupPolicies.find(policy => mode === `control-${policy}`);
+const startupModes = ['control-defaults', 'control-manual', ...startupPolicies.map(policy => `control-${policy}`)];
 const desktopOnlyControl = ['control', 'compact-failure', 'compact-refused', ...startupModes];
-assert(['desktop', 'cli', 'both', 'cli-failure', 'both-control', ...desktopOnlyControl].includes(mode));
+assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
-const cli = !['desktop', ...desktopOnlyControl].includes(mode);
+const cli = !['desktop', 'questions', ...desktopOnlyControl].includes(mode);
 const desktop = mode !== 'cli';
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 if (cli) {
@@ -72,7 +74,7 @@ if (desktop) {
 const before = desktop ? readFileSync(state) : null;
 const compaction = mode === 'compact-failure' ? 'failed' : mode === 'compact-refused' ? 'refused' : 'applied';
 const peer = ['both-control', ...desktopOnlyControl].includes(mode)
-  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control')
+  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control', startupPolicy)
   : undefined;
 globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
 process.chdir(run);
@@ -117,7 +119,137 @@ try {
   assert.deepEqual(listed[0].copilotClients, [...(peer ? ['desktop'] : []), ...(cli ? ['cli'] : [])]);
   assert.equal(listed[0].capabilities.includes('start'), cli || !!peer);
   assert.equal(listed[0].capabilities.includes('steer'), cli || !!peer);
-  if (peer) {
+  if (mode === 'questions') {
+    const ref = { adapter, id: copilotSession };
+    const at = Date.now();
+    const file = join(home, '.copilot/session-state', ref.id, 'events.jsonl');
+    const event = (type: string, data: object, n: number) =>
+      appendFileSync(file, JSON.stringify({ type, data, timestamp: new Date(at + n).toISOString() }) + '\n');
+    const appDb = new Database(state);
+    try {
+      appDb.prepare('UPDATE sessions SET is_running = 1, updated_at = ? WHERE id = ?')
+        .run(new Date(at + 2).toISOString(), ref.id);
+    } finally {
+      appDb.close();
+    }
+    const { sessionId } = await rpc<{ sessionId: string }>('neo.open', {});
+    const db = app.db.getDatabase();
+    const asks = new NeoAskTodoRepository(db);
+    const workers = new NeoTodoSessionRepository(db);
+    asks.openAsk({ id: 'question-ask', sessionId, projectId: null, originMessageId: null,
+      title: 'Choose fixture destination', request: 'Prepare the release', createdAt: at });
+    const todo = asks.addTodo('question-todo', 'question-ask', {
+      title: 'Prepare release', doneWhen: 'Ready', check: null, instruction: 'Prepare release', named: null,
+    }, at);
+    workers.create(todo.id, { verb: 'adopt', ref });
+    workers.recordRef(todo.id, ref, at);
+    asks.updateTodo(todo, { state: 'doing', report: 'Started', startedAt: at }, at);
+
+    const question = 'Which destination should I use?';
+    const options = ['Staging', 'Production'];
+    event('user.message', { messageId: 'kickoff', interactionId: 'fixture', content: 'Prepare release' }, 1);
+    event('tool.execution_start', { toolName: 'ask_user', toolCallId: 'choice', arguments: { question, choices: options } }, 2);
+    const status = () => rpc<Result<WorkDetail>>('work.status', { ref, since: at });
+    const waitJob = async (id: string) => {
+      const deadline = Date.now() + 12_000;
+      while (app.jobQueue.getJob(id)?.status !== 'completed' && Date.now() < deadline)
+        await Bun.sleep(50);
+      assert.equal(app.jobQueue.getJob(id)?.status, 'completed', id);
+    };
+    const runJob = (queue: string, payload: object) =>
+      waitJob(app.jobQueue.enqueue({ queue, payload, runAt: Date.now() }).id);
+    const refresh = async () => {
+      await runJob('work.sessions.sync.adapter', { adapter });
+      await runJob('neo.work.driver.refresh', { scope: 'neo' });
+    };
+    const wakes = () => app.jobQueue.listJobs({ queue: 'mailbox' })
+      .map(({ payload }) => JSON.stringify(payload))
+      .filter((payload) => payload.includes('paused on a native prompt'));
+    const pending = await status();
+    await refresh();
+    const staged = workers.readNudge(todo.id)?.workerQuestion;
+    const neo = (name: string, input: object) =>
+      invokeOperation(app.sessionManager.getOperationRegistry(), name, input, { source: 'mcp', role: 'neo', sessionId });
+    const relay = await neo('neo.question.ask', { kind: 'relay', todoId: todo.id, text: question, options });
+    const cards = asks.listQuestions('question-ask').filter((card) => card.state === 'open');
+    const evidence = { pending, staged, relay, cards, wakes: wakes() };
+    mkdirSync(join(run, 'evidence'), { recursive: true });
+    writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
+    assert(pending.ok && pending.value.status === 'needs_you', JSON.stringify(evidence));
+    assert.equal(pending.value.turnQuestion?.text, question);
+    assert.deepEqual(pending.value.turnQuestion?.actions, options);
+    assert.equal(staged?.title, question);
+    assert.deepEqual(staged?.options, options);
+    assert.equal(wakes().length, 1);
+    assert.match(wakes()[0], /Which destination should I use.*Staging.*Production/);
+    assert.equal(cards.length, 1);
+    assert.deepEqual(cards[0].options, ['I answered in the app']);
+    assert.match(cards[0].document ?? '', /Staging[\s\S]*Production/);
+    const publicCard = await rpc<{ question: typeof cards[number]; answerDelivery: unknown[] }>(
+      'neo.question.get', { questionId: cards[0].id },
+    );
+    assert.equal(publicCard.question.state, 'open');
+    assert.equal(publicCard.question.sourceSession?.link, 'ghapp://sessions/desktop-workspace');
+    assert.deepEqual(publicCard.answerDelivery, []);
+    assert.equal(asks.getTodo(todo.id)?.blockedBy, 'waiting');
+    const refused = await neo('neo.todo.continue', { todoId: todo.id, message: 'Use Staging.' });
+    assert.match(JSON.stringify(refused), /needs_you/);
+    const reminder = await rpc<{ ok: boolean; schedule: { id: string; pendingJobId: string } }>(
+      'schedule.session.create', {
+        target: ref, note: 'Check the release', cadence: { kind: 'once', at: Date.now() + 1000 },
+      },
+    );
+    assert(reminder.ok && reminder.schedule.pendingJobId, JSON.stringify(reminder));
+    await waitJob(reminder.schedule.pendingJobId);
+    const reminderRuns = await rpc<{ ok: boolean; runs: { outcome: string; messageId: string | null }[] }>(
+      'schedule.session.runs', { scheduleId: reminder.schedule.id },
+    );
+    assert(reminderRuns.ok);
+    assert.equal(reminderRuns.runs.length, 1);
+    assert.equal(reminderRuns.runs[0].outcome, 'skipped_needs_you');
+    assert.equal(reminderRuns.runs[0].messageId, null);
+    await refresh();
+    assert.equal(asks.listQuestions('question-ask').filter((card) => card.state === 'open').length, 1);
+    assert.equal(wakes().length, 1);
+
+    event('tool.execution_complete', { toolCallId: 'choice', result: {} }, 3);
+    const answered = await status();
+    assert(answered.ok && answered.value.status === 'running' && !answered.value.turnQuestion);
+    await refresh();
+    const retired = await rpc<typeof publicCard>('neo.question.get', { questionId: cards[0].id });
+    assert.equal(retired.question.state, 'retired');
+    event('permission.requested', {
+      requestId: 'approval', permissionRequest: { kind: 'shell', intention: 'Inspect release files' },
+    }, 4);
+    event('session.idle', {}, 5);
+    const approval = await status();
+    assert(approval.ok && approval.value.status === 'needs_you', JSON.stringify(approval));
+    assert.match(approval.value.turnQuestion?.text ?? '', /Inspect release files/);
+    const withoutAnchor = await rpc<Result<WorkDetail>>('work.status', { ref });
+    assert(withoutAnchor.ok && withoutAnchor.value.turnQuestion?.id === approval.value.turnQuestion?.id);
+    await refresh();
+    const approvalRelay = await neo('neo.question.ask', {
+      kind: 'relay', todoId: todo.id, text: 'Review the release inspection approval.', options: [],
+    });
+    const approvalCard = asks.listQuestions('question-ask').find((card) => card.state === 'open');
+    assert(approvalCard, JSON.stringify(approvalRelay));
+    assert.equal(wakes().length, 2);
+    assert(wakes().some((payload) => payload.includes('Inspect release files')));
+    assert.deepEqual(approvalCard.options, ['I answered in the app']);
+    event('permission.completed', { requestId: 'approval', result: { kind: 'denied' } }, 6);
+    const settled = await status();
+    assert(settled.ok && settled.value.status === 'running' && !settled.value.turnQuestion);
+    await refresh();
+    const retiredApproval = await rpc<typeof publicCard>('neo.question.get', { questionId: approvalCard.id });
+    assert.equal(retiredApproval.question.state, 'retired');
+    event('assistant.message', { messageId: 'reply', interactionId: 'fixture', content: 'Release prepared.' }, 7);
+    event('session.idle', {}, 8);
+    const finished = await status();
+    assert(finished.ok && finished.value.turnEnds?.some((turn) => turn.message === 'Release prepared.'));
+    writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
+      ...evidence, wakes: wakes(), publicCard, refused, reminderRuns, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, finished,
+    }, null, 2));
+  } else if (peer) {
     const folder = join(run, 'forced-cli');
     mkdirSync(folder);
     const messageCount = peer.messages.length;

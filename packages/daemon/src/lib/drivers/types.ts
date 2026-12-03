@@ -270,10 +270,12 @@ export const WorkTurnQuestionSchema = z.object({
   at: z.number(),
   text: z.string(),
   actions: z.array(z.string()),
+  answerInApp: z.literal(true).optional(),
 });
 export type WorkTurnQuestion = z.infer<typeof WorkTurnQuestionSchema>;
 
 export const WorkDetailSchema = WorkSummarySchema.extend({
+  startupNotice: z.string().optional(),
   turnEnds: z.array(WorkTurnEndSchema).optional(),
   inputEvidence: WorkInputEvidenceSchema.optional(),
   startReceipt: WorkInputReceiptSchema.optional(),
@@ -281,7 +283,7 @@ export const WorkDetailSchema = WorkSummarySchema.extend({
   lastReplyAt: z.number().optional(),
   waitingFor: z.string().max(200).optional(),
   turnQuestion: WorkTurnQuestionSchema.optional().describe(
-    'The worker ended its turn on this question, or holds a permission request until answered. A reply is the next turn or settles the request.'
+    'The worker is waiting on this question. When answerInApp is true, the answer belongs in the native prompt.'
   ),
   recentInputs: z.array(WorkInputSchema).optional(),
   exchange: z.array(WorkExchangeEntrySchema).optional(),
