@@ -1,4 +1,4 @@
-import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { isNeoCardWait, type NeoQuestion, type NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import type { NeoTodoJudgement } from './pack-contract.ts';
@@ -54,11 +54,7 @@ export const neoAskQuestionHolds = (
     )
     .map((todo) => todo.id);
 
-export const isNeoCardWait = (todo: Pick<NeoTodo, 'blockedBy' | 'wait'>) =>
-  todo.blockedBy === 'waiting' &&
-  !!todo.wait &&
-  todo.wait.until === undefined &&
-  todo.wait.reviewAt === undefined;
+export { isNeoCardWait };
 
 export const isNeoTodoWorking = (todo: Pick<NeoTodo, 'state' | 'blockedBy' | 'wait'>) =>
   todo.state === 'doing' || isNeoCardWait(todo);

@@ -86,7 +86,9 @@ describe('planNeoDaemonCardPrune', () => {
     const check = { pack: 'core', kind: 'evidence', params: {} };
     expect(planNeoDaemonCardPrune(overdue, [failed('check', 'todo', null, check)])).toBeNull();
     expect(
-      planNeoDaemonCardPrune(overdue, [failed('check', 'blocked', 'waiting', check)])
+      planNeoDaemonCardPrune(overdue, [
+        { ...failed('check', 'blocked', 'waiting', check), wait: { since: 1 } },
+      ])
     ).toBeNull();
     expect(planNeoDaemonCardPrune(overdue, [failed('check', 'done', null, check)])).toMatchObject({
       state: 'retired',

@@ -92,6 +92,12 @@ export interface NeoTodoWait {
   failed?: { at: number; url: string; reason: string };
 }
 
+export const isNeoCardWait = (todo: Pick<NeoTodo, 'blockedBy' | 'wait'>) =>
+  todo.blockedBy === 'waiting' &&
+  !!todo.wait &&
+  todo.wait.until === undefined &&
+  todo.wait.reviewAt === undefined;
+
 export type NeoTodoState = 'todo' | 'doing' | 'blocked' | 'done' | 'removed';
 
 export type NeoTodoPriority = 'low' | 'normal' | 'high' | 'urgent';
