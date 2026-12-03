@@ -432,7 +432,7 @@ describe('ArchiveConfirmDialog', () => {
 
       const warning = container.querySelector('.text-warning');
       expect(warning).toBeTruthy();
-      expect(warning?.textContent).toContain('lost');
+      expect(warning?.textContent).toContain('keeps unpublished commits');
     });
   });
 

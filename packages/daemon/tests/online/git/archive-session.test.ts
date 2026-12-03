@@ -14,7 +14,7 @@ describe('Archive Session', () => {
   let daemon: DaemonServerContext;
 
   beforeEach(async () => {
-    daemon = await createDaemonServer();
+    daemon = await createDaemonServer({ env: { HYPERNEO_TEST_OWN_PROCESSES: '1' } });
   }, SETUP_TIMEOUT);
 
   afterEach(async () => {
@@ -129,6 +129,7 @@ describe('Archive Session', () => {
           const session = await getSession(sessionId);
           expect(session.status).toBe('archived');
           expect(session.archivedAt).toBeString();
+          expect(result.worktree, JSON.stringify(result.worktree)).toMatchObject({ removed: true });
           expect(session.worktree).toBeUndefined();
         } finally {
           fs.rmSync(repoPath, { recursive: true, force: true });
