@@ -133,10 +133,11 @@ export function UsageLedger() {
 
   useEffect(() => {
     const hub = connectionManager.getHubIfConnected();
+    setData(null);
+    setError(hub ? '' : 'Reconnect to read usage.');
     if (!hub) return;
     let live = true;
     const to = Date.now();
-    setError('');
     invokeOperation<{ rows: UsageRow[]; unavailable: string[] }>(hub, 'usage.query', {
       from: new Date(to - RANGES[range] * 86_400_000).toISOString(),
       to: new Date(to).toISOString(),

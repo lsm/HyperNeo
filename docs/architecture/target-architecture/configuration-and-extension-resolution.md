@@ -476,9 +476,8 @@ Compatibility mappings:
   zero web call sites — ToolsModal only hydrates through `globalTools.getConfig`, so the write path was
   dead surface and the persisted config was already immutable through the application API. The mapping to
   `config.values.patch` remains the target for any future global tools write surface.
-- `usage.calculate` remains a compatibility query for historical usage analytics; it is not replaced by
-  live runtime usage events because the settings tab needs an on-demand aggregate over persisted sessions,
-  token counts, and costs.
+- `usage.calculate` has no caller: Settings > Usage reads the `usage.query` ledger operation. The
+  handler is removed in a later slice of #12190.
 - `mcp.registry.list`, `mcp.registry.create`, `mcp.registry.update`,
   `mcp.registry.delete`, and `mcp.registry.setEnabled` remain compatibility aliases for application-level
   MCP server settings.
