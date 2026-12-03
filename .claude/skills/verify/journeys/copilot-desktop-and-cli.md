@@ -102,3 +102,19 @@ configuration mismatch both prevent prompt delivery.
 In `cli`, `control` and `both-control`, steer during active work. The peer
 must receive exactly one immediate send and return a receipt that can be
 observed via status. Copilot can start a later turn if the active one ends.
+
+Run `questions` with an isolated Desktop database and the journal events used
+by Copilot Desktop 1.5. Keep only Bun and system directories on PATH, set
+`TMPDIR=/private/tmp` on macOS, and use the same proof wrapper.
+
+The fixture starts an `ask_user` tool call and later requests a tool approval.
+Each changes only the journal after kickoff. Adapter sync and Neo driver refresh
+must expose `needs_you` and the prompt through `work.status`, wake Neo once,
+and accept its relay. Read the open card through `neo.question.get` and verify
+the Copilot link, the todo's card wait and the proposed choices in the report.
+The card directs the human to answer on the native prompt. Continuing the todo
+as ordinary chat must be refused while the prompt is open. A matching
+`tool.execution_complete` or `permission.completed` must clear the status and
+retire the card. No real app session or model credential is used. The proof
+uses the real daemon RPC and mailbox with a scripted Neo tool invocation.
+Retain `observed.json`, `proof.log` and the wrapper exit code.

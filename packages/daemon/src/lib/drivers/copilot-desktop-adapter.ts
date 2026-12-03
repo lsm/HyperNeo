@@ -1,11 +1,12 @@
 import { basename, isAbsolute, join } from 'node:path';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync } from 'node:fs';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { createCopilotInputReader, readCopilotHistory } from './copilot-history.ts';
 import { COPILOT_CLIENT } from './copilot-discovery.ts';
 import {
   readCopilotInputs,
-  readCopilotObservations,
+  copilotObservations,
+  readCopilotJournal,
   readCopilotTurnFacts,
 } from './copilot-observations.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
@@ -105,11 +106,33 @@ export function createCopilotDesktopAdapter(
   controlAvailable?: () => boolean
 ): WorkAdapter {
   const readInput = createCopilotInputReader();
+  const journalActivity = new Map<string, { stamp: string; at: number; pending: boolean }>();
+  const readActivity = (file: string, id: string) => {
+    try {
+      const info = lstatSync(file);
+      if (!info.isFile()) return;
+      const stamp = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+      const previous = journalActivity.get(id);
+      if (previous?.stamp === stamp) return previous;
+      const activity = {
+        stamp,
+        at: info.mtime.getTime(),
+        pending: !!readCopilotJournal(file, id, {}, () => false).prompt,
+      };
+      journalActivity.set(id, activity);
+      return activity;
+    } catch {
+      return;
+    }
+  };
+  const journalPath = (id: string, session: CopilotDesktopSession | undefined) =>
+    /^[\w-]+$/.test(id) && session?.id === id && isAbsolute(session.folder)
+      ? join(home, '.copilot', 'session-state', id, 'events.jsonl')
+      : null;
   const historyFile = async (id: string) => {
     if (!/^[\w-]+$/.test(id)) return null;
     const [session] = await read({ includeClosed: true, limit: 1 }, id);
-    if (session?.id !== id || !isAbsolute(session.folder)) return null;
-    return join(home, '.copilot', 'session-state', id, 'events.jsonl');
+    return journalPath(id, session);
   };
   const readableHistory = (id: string) => historyFile(id).catch(() => null);
   const control = createCopilotDesktopControl({
@@ -183,7 +206,15 @@ export function createCopilotDesktopAdapter(
         .filter((session) => isAbsolute(session.folder))
         .map((session) => {
           const { title, status, archived, lastActivityAt } = summarize(session, machine);
-          return { id: session.id, name: title, status, archived, lastActivityAt };
+          const file = !archived && status !== 'stopped' && journalPath(session.id, session);
+          const activity = file ? readActivity(file, session.id) : undefined;
+          return {
+            id: session.id,
+            name: title,
+            status: activity?.pending ? ('needs_you' as const) : status,
+            archived,
+            lastActivityAt: Math.max(lastActivityAt, activity?.at ?? 0),
+          };
         });
     },
     async readTurns(id, around, before, after, cursor) {
@@ -207,18 +238,18 @@ export function createCopilotDesktopAdapter(
       const value = summarize(session, machine);
       if (receipt && receipt.executionId !== ref.id)
         return reject('not_found', 'Receipt belongs to another Copilot session.');
-      const file = receipt || since !== undefined ? await readableHistory(ref.id) : null;
-      const input =
-        receipt && file
-          ? readCopilotInputs(file, ref.id, {}, (id) => id === receipt.inputId)[receipt.inputId]
-          : undefined;
+      const file = journalPath(ref.id, session);
+      const journal = file
+        ? readCopilotJournal(file, ref.id, {}, (id) => id === receipt?.inputId)
+        : undefined;
+      const input = receipt && journal?.inputs[receipt.inputId];
+      const prompt = !value.archived && value.status !== 'stopped' && journal?.prompt;
       return {
         ok: true,
         value: {
           ...value,
-          ...(file && since !== undefined
-            ? readCopilotObservations(file, ref.id, {}, () => false, since)
-            : {}),
+          ...(prompt ? { ...prompt, status: 'needs_you' as const } : {}),
+          ...(journal && since !== undefined ? copilotObservations(journal.inputs, since) : {}),
           ...(receipt
             ? {
                 inputEvidence:

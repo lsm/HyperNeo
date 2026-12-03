@@ -199,7 +199,9 @@ export const neoTodoTurnQuestionNote = (
   todo: Pick<NeoTodo, 'id' | 'title'>,
   question: WorkTurnQuestion
 ) =>
-  `Todo "${todo.title}": its session ended its turn with a question: ${neoTurnQuestionLine(question)} If the plan, saved rules or your authority settle it, answer with neo.todo.continue. If not, relay it with neo.question.ask {kind:relay,todoId:${JSON.stringify(todo.id)},text,options}.`;
+  question.answerInApp
+    ? `Todo "${todo.title}": its session is paused on a native prompt: ${neoTurnQuestionLine(question)} Relay it with neo.question.ask {kind:relay,todoId:${JSON.stringify(todo.id)},text,options}. Include [] for options if the prompt offers none. The human answers in the app.`
+    : `Todo "${todo.title}": its session ended its turn with a question: ${neoTurnQuestionLine(question)} If the plan, saved rules or your authority settle it, answer with neo.todo.continue. If not, relay it with neo.question.ask {kind:relay,todoId:${JSON.stringify(todo.id)},text,options}.`;
 
 export function neoTurnQuestionDue(
   question: WorkTurnQuestion,
@@ -209,7 +211,7 @@ export function neoTurnQuestionDue(
   return (
     question.id !== facts.noted &&
     question.at > facts.anchor &&
-    !neoHumanInSession(facts.lastInputAt, now)
+    (question.answerInApp || !neoHumanInSession(facts.lastInputAt, now))
   );
 }
 

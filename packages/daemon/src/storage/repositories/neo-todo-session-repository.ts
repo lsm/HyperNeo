@@ -260,6 +260,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
         language: 'en',
         report: question.text,
         fromTurn: true,
+        ...(question.answerInApp && { answerInApp: true }),
       },
     });
   }
@@ -493,6 +494,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       context.todo.updatedAt !== updatedAt ||
       JSON.stringify(context.ref) !== JSON.stringify(ref) ||
       live.status === 'queued' ||
+      live.status === 'needs_you' ||
       (blocker?.triagedAt !== undefined && blocker.at >= live.lastActivityAt) ||
       neoTodoCovered(context.todo, new NeoAskTodoRepository(this.db).todoCards(context.todo))
     )

@@ -177,7 +177,13 @@ export const neoTurnQuestionLine = (question: WorkTurnQuestion) =>
 
 export function neoSessionQuestionNote(notice: NeoSessionNotice): string {
   const question = notice.question ? neoTurnQuestionLine(notice.question) : '';
-  return `Session "${notice.title}" (${notice.ref.adapter}:${notice.ref.id}) ended its turn with a question: ${question} It has no todo. Relay it to the human with neo.question.ask {kind:relay,session:${JSON.stringify(notice.key)},text,options}.`;
+  const state = notice.question?.answerInApp
+    ? 'is paused on a native question that the human answers in the app'
+    : 'ended its turn with a question';
+  const options = notice.question?.answerInApp
+    ? ' Use [] for options if the prompt offers none.'
+    : '';
+  return `Session "${notice.title}" (${notice.ref.adapter}:${notice.ref.id}) ${state}: ${question} It has no todo. Relay it to the human with neo.question.ask {kind:relay,session:${JSON.stringify(notice.key)},text,options}.${options}`;
 }
 
 export function planNeoSessionRevisit(

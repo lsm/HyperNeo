@@ -33672,6 +33672,10 @@
                                 },
                                 "type": "array"
                               },
+                              "answerInApp": {
+                                "const": true,
+                                "type": "boolean"
+                              },
                               "at": {
                                 "default": 0,
                                 "type": "number"
@@ -33804,6 +33808,10 @@
                             "type": "string"
                           },
                           "type": "array"
+                        },
+                        "answerInApp": {
+                          "const": true,
+                          "type": "boolean"
                         },
                         "at": {
                           "default": 0,
@@ -38313,7 +38321,6 @@
                   "type": "string"
                 },
                 "maxItems": 6,
-                "minItems": 2,
                 "type": "array"
               },
               "session": {
@@ -42570,6 +42577,10 @@
                                 },
                                 "type": "array"
                               },
+                              "answerInApp": {
+                                "const": true,
+                                "type": "boolean"
+                              },
                               "at": {
                                 "default": 0,
                                 "type": "number"
@@ -42702,6 +42713,10 @@
                             "type": "string"
                           },
                           "type": "array"
+                        },
+                        "answerInApp": {
+                          "const": true,
+                          "type": "boolean"
                         },
                         "at": {
                           "default": 0,
@@ -64664,13 +64679,17 @@
                   },
                   "turnQuestion": {
                     "additionalProperties": false,
-                    "description": "The worker ended its turn on this question. It is idle, so a reply is a normal next turn.",
+                    "description": "The worker is waiting on this question. When answerInApp is true, the answer belongs in the native prompt.",
                     "properties": {
                       "actions": {
                         "items": {
                           "type": "string"
                         },
                         "type": "array"
+                      },
+                      "answerInApp": {
+                        "const": true,
+                        "type": "boolean"
                       },
                       "at": {
                         "type": "number"
