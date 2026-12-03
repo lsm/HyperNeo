@@ -103,13 +103,16 @@ try {
     const started = { ref, title: 'Synthetic worker', place, status: 'running' };
     return { ok: true, value: { ...started, lastActivityAt: Date.now() } };
   };
+  let delivered = false;
   const idle = async (input: Record<string, unknown>) => ({
     ok: true,
     value: {
       ref: input.ref,
       title: 'Synthetic worker',
       place: { machine: 'laptop', name: 'workspace', folder: join(run, 'workspace') },
-      status: (input.ref as { id?: string }).id === todoSessions.readRef('running')?.id ? 'done' : 'running',
+      status: !delivered && (input.ref as { id?: string }).id === todoSessions.readRef('running')?.id
+          ? 'done'
+          : 'running',
       lastActivityAt: at,
     },
   });
@@ -225,15 +228,17 @@ try {
   assert.equal(restarted.length, 2, `the refused start runs again after the reset`);
   assert.equal((await read('queued')).state, 'doing');
   assert.notEqual((await read('running')).blockedBy, 'failure');
-  clock += 60_000;
-  await refresh();
-  clock += HOUR;
   await wake();
   assert.equal(
     notices('mailbox').length,
     wakesBefore,
-    `the resume wakes no Neo turn while its continue is queued: ${JSON.stringify(notices('mailbox').slice(wakesBefore))}`
+    `the next sweep wakes no Neo turn while the continue is queued: ${JSON.stringify(notices('mailbox').slice(wakesBefore))}`
   );
+  delivered = true;
+  clock += HOUR;
+  await refresh();
+  await wake();
+  assert.equal(notices('mailbox').length, wakesBefore, 'a delivered continue wakes no Neo turn');
   const digests = notices('neo_notes').filter((text) => text.includes('usage limit reset'));
   assert.equal(digests.length, 2, `one digest per resumed todo: ${JSON.stringify(digests)}`);
   evidence.resumed = { calls, continued, digests, running: await read('running') };

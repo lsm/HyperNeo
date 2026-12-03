@@ -23,6 +23,7 @@ Pass, in `proof.log` and `todo-limit-resume.json`:
   has reset") to the running worker in `work_delivery_inputs`, and starts the
   refused todo again. Its state is `doing`.
 - Neo gets one `stopped waiting at its usage limit reset` digest per todo and
-  no wake.
+  no wake: not on the next attention sweep, while the continue is still queued
+  and the worker still reports `done`, and not an hour later once it runs.
 
 It does not use a real provider, worker, PR or browser.
