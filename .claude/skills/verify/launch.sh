@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=${1:?usage: launch.sh <port> [run-dir]}
+if [ -z "${VERIFY_RUN_OWNER:-}" ]; then "$HERE/stop.sh" --sweep; fi
+owner=${VERIFY_RUN_OWNER:-$PPID}
 RUN=${2:-$(mktemp -d "${TMPDIR:-/tmp}/hyperneo-verify.XXXXXX")}
 REPO=${VERIFY_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}
 [ "$PORT" = 8399 ] && { echo "refusing 8399: that is the real daemon's port"; exit 1; }
@@ -21,15 +24,25 @@ clean_env=(env -i HOME="$RUN/home" PATH="$RUN/bin:$(dirname "$(command -v bun)")
   ${VERIFY_MOCK_PORT:+VERIFY_MOCK_PORT=$VERIFY_MOCK_PORT}
   ${VERIFY_COPILOT_CLI_PATH:+COPILOT_CLI_PATH=$VERIFY_COPILOT_CLI_PATH})
 cd "$REPO"
-"${clean_env[@]}" bun ".claude/skills/verify/${VERIFY_MOCK:-mock-api.ts}" < /dev/null > "$RUN/mock-api.log" 2>&1 &
+# Monitor mode gives each background service its own process group.
+set -m
+trap 'if [ "$?" != 0 ]; then "$HERE/stop.sh" "$RUN"; fi' EXIT
+interrupted=0
+trap 'interrupted=130' INT
+trap 'interrupted=143' TERM
+tagged=(/bin/bash -c 'name=$1; shift; exec -a "$name" "$@"' verify-service)
+"${clean_env[@]}" "${tagged[@]}" "hyperneo-verify:$owner:mock-api" bun ".claude/skills/verify/${VERIFY_MOCK:-mock-api.ts}" < /dev/null > "$RUN/mock-api.log" 2>&1 &
 echo $! > "$RUN/mock-api.pid"
 low=(nice -n 19)
 [ -x /usr/sbin/taskpolicy ] && low=(/usr/sbin/taskpolicy -b nice -n 19)
 [ "${VERIFY_NORMAL_PRIORITY:-0}" = 1 ] && low=(env)
 "${clean_env[@]}" HYPERNEO_DATA_DIR="$RUN/data" "${low[@]}" \
-  bun run packages/cli/main.ts --port "$PORT" --host 127.0.0.1 --db-path "$RUN/data/daemon.db" \
+  "${tagged[@]}" "hyperneo-verify:$owner:daemon" bun run packages/cli/main.ts --port "$PORT" --host 127.0.0.1 --db-path "$RUN/data/daemon.db" \
   < /dev/null > "$RUN/daemon.log" 2>&1 &
 echo $! > "$RUN/daemon.pid"
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if [ "$interrupted" != 0 ]; then exit "$interrupted"; fi
 for _ in $(seq 1 120); do
   kill -0 "$(cat "$RUN/daemon.pid")" 2>/dev/null || { echo "daemon exited; see $RUN/daemon.log"; exit 1; }
   if curl -fs -o /dev/null "http://127.0.0.1:$PORT/"; then
