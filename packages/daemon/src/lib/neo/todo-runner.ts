@@ -1938,10 +1938,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     health: (ask: NeoAsk, daemon?: string) => ReturnType<typeof readDriverHealth>
   ) => {
     const { ask, ref, target } = read(todo.id);
-    const adapter = ref?.adapter ?? (target?.verb === 'start' ? target.adapter : undefined);
+    const worker =
+      ref ??
+      (target?.verb === 'send' ? target.ref : undefined) ??
+      (target?.verb === 'start' ? { adapter: target.adapter, daemon: target.place?.daemon } : null);
     const watched = todo.state === 'doing' || todo.wait?.driverLimit;
-    if (!ask || !adapter || !watched) return;
-    const daemon = ref?.daemon ?? (target?.verb === 'start' ? target.place?.daemon : undefined);
+    if (!ask || !worker || !watched) return;
+    const { adapter, daemon } = worker;
     const drivers = await health(ask, daemon);
     if (!drivers) return;
     const step = planLimitedTodo(todo, drivers.get(adapter), Date.now());

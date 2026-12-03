@@ -88,7 +88,6 @@ try {
       DriverHealth
     >)['hyperneo'];
 
-  // Model calls pass the production limit gate on the saved health, then record instead of spawning.
   const calls: { name: string; message?: string; refused?: string }[] = [];
   const gated = (name: string) => async (input: Record<string, unknown>) => {
     const refused = admitDriverLimit(await readHealth(), Date.now());
@@ -205,7 +204,6 @@ try {
 
   clock = reset + 1;
   await refresh();
-  // The daemon's own continue goes to the running worker through the worker input queue.
   const continued = db
     .prepare(
       "SELECT todo_id AS todoId, target, message FROM work_delivery_inputs WHERE message LIKE '%usage limit has reset%'"
