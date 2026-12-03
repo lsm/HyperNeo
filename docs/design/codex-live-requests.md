@@ -105,7 +105,7 @@ socket that produced it, and is fresh only while that socket is current.
   older clear can follow a newer wait, and an older wait can follow a clear
   and the resume that confirmed it. Every edge that disagrees with the last
   resume snapshot therefore marks the thread for reconciliation. Until that
-  check completes, a waiting edge reads `needs_you` and a clear reads `busy`.
+  check completes, the thread reads `busy` either way.
   Only a resume sent after the latest edge arrived settles the waiting flags.
   Once edges stop, the next such resume decides, so no edge order leaves a
   lasting `needs_you` or `running`.
@@ -122,7 +122,8 @@ raw recency. For a thread whose rollout is not `closed`, the first match wins:
 
 1. Rollout `unknown`: `busy`.
 2. `T` is a fresh terminal turn: `done`.
-3. Fresh live fact for `T`, waiting, settled or provisional: `needs_you`.
+3. Fresh live fact for `T`, waiting, settled by a resume with no
+   reconciliation pending: `needs_you`.
 4. Fresh live fact for `T`, not waiting, settled by a resume with no
    reconciliation pending: `running`.
 5. Otherwise: `busy`, and the thread is marked for reconciliation.
@@ -135,16 +136,14 @@ step inside the pipeline, so compaction cannot overwrite it.
 `sessions()` and the Codex `find` listing read no rollout, so they are
 approximate. They report `running` when the thread is marked for
 reconciliation, which takes priority. Otherwise they report `needs_you` when
-the latest fresh live fact is waiting, and the base status otherwise. A
-provisional wait that disagrees with the last snapshot is always marked, so
-its row says `running`. The direct read says `needs_you` for the same state
-(rule 3), so the scheduler still skips wakes. The queue holds during the
-overlap, because the row says `running`. Once a resume settles the flags, the
-row and the direct read agree. A settled wait then reads `needs_you` in both,
-and the queue may deliver as for any worker that needs the human. `work.send`
-queues that input in Codex. A runtime test covers the overlap: a new waiting
-edge while reconciliation is pending gives the row `running`, the direct read
-`needs_you`, and a held queue.
+the latest fresh live fact is a settled wait, and the base status otherwise.
+While reconciliation is pending, the row says `running` and the direct read
+refuses `busy`. Both hold the queue, whatever row is still saved. Only a
+settled wait reads `needs_you`, and then the queue may deliver as for any
+worker that needs the human. `work.send` queues that input in Codex. A runtime
+test covers a saved `done` or `needs_you` row with sync held back. A new
+waiting edge starts reconciliation, and the direct read refuses `busy`, so the
+send stays held. After a resume settles the wait, the send is released.
 
 When an observer change alters what a thread reports, its `lastActivityAt` becomes
 one more than the value last published for it, or the thread time if that is
