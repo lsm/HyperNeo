@@ -204,8 +204,9 @@ try {
     event('permission.requested', {
       requestId: 'approval', permissionRequest: { kind: 'shell', intention: 'Inspect release files' },
     }, 4);
+    event('session.idle', {}, 5);
     const approval = await status();
-    assert(approval.ok && approval.value.status === 'needs_you');
+    assert(approval.ok && approval.value.status === 'needs_you', JSON.stringify(approval));
     assert.match(approval.value.turnQuestion?.text ?? '', /Inspect release files/);
     const withoutAnchor = await rpc<Result<WorkDetail>>('work.status', { ref });
     assert(withoutAnchor.ok && withoutAnchor.value.turnQuestion?.id === approval.value.turnQuestion?.id);
@@ -218,14 +219,14 @@ try {
     assert.equal(wakes().length, 2);
     assert(wakes().some((payload) => payload.includes('Inspect release files')));
     assert.deepEqual(approvalCard.options, ['I answered in the app']);
-    event('permission.completed', { requestId: 'approval', result: { kind: 'denied' } }, 5);
+    event('permission.completed', { requestId: 'approval', result: { kind: 'denied' } }, 6);
     const settled = await status();
     assert(settled.ok && settled.value.status === 'running' && !settled.value.turnQuestion);
     await refresh();
     const retiredApproval = await rpc<typeof publicCard>('neo.question.get', { questionId: approvalCard.id });
     assert.equal(retiredApproval.question.state, 'retired');
-    event('assistant.message', { messageId: 'reply', interactionId: 'fixture', content: 'Release prepared.' }, 6);
-    event('session.idle', {}, 7);
+    event('assistant.message', { messageId: 'reply', interactionId: 'fixture', content: 'Release prepared.' }, 7);
+    event('session.idle', {}, 8);
     const finished = await status();
     assert(finished.ok && finished.value.turnEnds?.some((turn) => turn.message === 'Release prepared.'));
     writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
