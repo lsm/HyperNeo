@@ -1,4 +1,5 @@
-import { reopenNeoGoalStep } from '../../lib/neo/goal-sink.ts';
+import { type GoalStepReopen, GoalStepRows } from './goal-step-worker.ts';
+import { type GoalStepReopenResult, reopenNeoGoalStep } from '../../lib/neo/goal-sink.ts';
 import { type NeoWorkerBlocker, recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { recoverNeoTodoStart } from './neo-todo-start-recovery.ts';
@@ -257,9 +258,12 @@ class NeoTodoRunnerState {
     );
     return { todo: result, changed: this.changed };
   }
-  reopenGoalStep(id: string) {
+  reopenGoalStep(id: string): GoalStepReopenResult {
     const todo = this.store.getTodo(id);
-    return todo ? reopenNeoGoalStep(this.db, todo) : 'not_found: no such todo.';
+    return todo ? reopenNeoGoalStep(this.db, todo) : { reason: 'not_found: no such todo.' };
+  }
+  restoreGoalStep(reopen: GoalStepReopen) {
+    new GoalStepRows(this.db).restoreReopen(reopen);
   }
   recover(id: string, now: number) {
     const recovery = recoverNeoTodoStart(this.store, this.sessions, id, now);
@@ -272,5 +276,5 @@ export const neoTodoRunnerWrites = defineRepositoryOp(
   'neo.todoRunnerWrites',
   'write',
   NeoTodoRunnerState,
-  ['recompute', 'claim', 'recover', 'blocker', 'reopenGoalStep']
+  ['recompute', 'claim', 'recover', 'blocker', 'reopenGoalStep', 'restoreGoalStep']
 );

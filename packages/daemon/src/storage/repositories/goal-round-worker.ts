@@ -62,7 +62,7 @@ export function appendGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): vo
   queueGoalPlace(db, event.goalId);
 }
 
-function queueGoalPlace(db: Database, goalId: string): void {
+export function queueGoalPlace(db: Database, goalId: string): void {
   new JobQueueRepository(db).enqueueUniquePending({
     queue: GOAL_PLACE,
     payload: { goalId },

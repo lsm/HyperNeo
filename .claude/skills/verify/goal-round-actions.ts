@@ -115,6 +115,9 @@ try {
     reportRevision: todoRevision, settledAt: Date.now(),
   }, 'fixture');
   assert(settled);
+  const settleCount = () => (db.prepare("SELECT COUNT(*) AS count FROM goal_events WHERE kind = 'settle' AND goal_id = ?")
+    .get(goalId) as { count: number }).count;
+  const settlesBefore = settleCount();
   let sends = 0;
   const original = app.sessionManager.getOperationRegistry();
   const scripted = createOperationRegistry(original.entries.map(entry => {
@@ -133,13 +136,13 @@ try {
   app.sessionManager.setOperationRegistryProvider(() => scripted);
   const continued = await call('neo.todo.continue', { todoId: todo.id, message: 'Check another receipt.' });
   const restored = await stepRows.get(taken.id);
-  evidence.refusedFollowUp = { sends, continued, restored };
+  evidence.refusedFollowUp = { sends, continued, restored, settlesBefore, settlesAfter: settleCount() };
   assert.equal(sends, 1);
   assert.equal(continued.ok, false);
   assert.match(continued.reason, /saved worker closed/);
   assert.equal(asks.getTodo(todo.id)?.state, 'done');
   assert.deepEqual(restored, { ...settled, reportRevision: todoRevision + 1 });
-  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM goal_events WHERE kind = 'settle' AND goal_id = ?").get(goalId).count, 1);
+  assert.equal(settleCount(), settlesBefore);
   console.log('PASS refused sends=1; restored settled steps=1; duplicate settle events=0');
   console.log(`PASS goal.round.* acted once per round and refused stale, over-cap and idle actions; the daemon's submit job held the step on the unanswered card and handed it to a todo after the human said yes; ask wrote a question and a near reading could not complete the goal. ${run}/evidence/goal-round-actions.json`);
 } finally {

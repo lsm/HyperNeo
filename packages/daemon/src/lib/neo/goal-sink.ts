@@ -9,7 +9,7 @@ import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { GoalRoundRepository } from '../../storage/repositories/goal-round-repository.ts';
 import { type GoalQuestion, GoalRoundRows } from '../../storage/repositories/goal-round-worker.ts';
-import { GoalStepRows } from '../../storage/repositories/goal-step-worker.ts';
+import { type GoalStepReopen, GoalStepRows } from '../../storage/repositories/goal-step-worker.ts';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
@@ -106,35 +106,39 @@ export function planNeoGoalStepReport(
   return { stepId, revision, ...now };
 }
 
-export function reopenNeoGoalStep(db: Database, todo: NeoTodo): string | null {
+export type GoalStepReopenResult = { value: GoalStepReopen | null } | { reason: string };
+
+export function reopenNeoGoalStep(db: Database, todo: NeoTodo): GoalStepReopenResult {
   const stepId = neoGoalStepId(todo);
-  if (!stepId) return null;
-  const step = db
-    .prepare(
-      `SELECT g.status AS goalStatus, s.status, s.working, s.note
-       FROM goal_steps s JOIN neo_goals g ON g.id = s.goal_id WHERE s.id = ?`
-    )
-    .get(stepId) as { goalStatus: string; status: string; working: number; note: string } | null;
-  if (!step || step.goalStatus === 'completed' || step.goalStatus === 'archived')
-    return 'goal_completed: this goal has finished.';
+  if (!stepId) return { value: null };
+  const rows = new GoalStepRows(db);
+  const step = rows.get(stepId);
+  const goal =
+    step &&
+    (db.prepare('SELECT status FROM neo_goals WHERE id = ?').get(step.goalId) as {
+      status: string;
+    } | null);
+  if (!step || !goal || goal.status === 'completed' || goal.status === 'archived')
+    return { reason: 'goal_completed: this goal has finished.' };
   const keepStatus = step.status === 'open' && !settledAs(todo);
-  const row = db
+  const filed = rows.filedHandoff(stepId);
+  const { revision } = db
     .prepare('UPDATE neo_todos SET revision = revision + 1 WHERE id = ? RETURNING revision')
     .get(todo.id) as { revision: number };
-  new GoalStepRows(db).saveStatus(
+  const reopened = rows.saveStatus(
     stepId,
     {
       status: 'open',
-      working: keepStatus && step.working === 1,
+      working: keepStatus && step.working,
       note: keepStatus ? step.note : '',
       outcome: null,
       handoff: null,
-      reportRevision: row.revision,
+      reportRevision: revision,
       settledAt: null,
     },
     'neo'
   );
-  return null;
+  return { value: reopened ? { step, filed, revision } : null };
 }
 
 export function queueNeoGoalStepReport(
