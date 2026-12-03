@@ -18,7 +18,8 @@ It prints one PASS or FAIL line per check and exits non-zero on any failure:
 
 - Cursor `bypassPermissions` allows both requests; `acceptEdits` allows the edit and holds
   the command: `work.status` reports `needs_you` with a `turnQuestion` naming the command
-  and the actions `approve` and `deny`. `work.send` with `deny` cancels it and the turn ends.
+  and the actions `approve` and `deny`. A scheduled-wake daemon note is refused as `busy` and leaves it held; `work.send` with
+  `deny` cancels it and the turn ends.
 - Antigravity holds a request its policy does not allow the same way; `work.send` with
   `approve` selects the allow-once choice and `deny` cancels.
 - Cursor refuses `auto` and `default` as `unsupported` with `notSent: true`, and the CLI

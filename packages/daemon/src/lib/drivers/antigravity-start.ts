@@ -8,6 +8,8 @@ import { JsonRpcRequestTimeoutError, ProcessJsonRpcTransport } from '../process-
 import { withOwnReplySender } from '../messaging/session-reply.ts';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import {
+  ACP_PERMISSION_HELD,
+  acpPermissionAnswerable,
   acpPermissionAsk,
   AcpPermissionHolds,
   withPermissionQuestion,
@@ -610,7 +612,9 @@ export function createAntigravityStart(
   };
 
   const answerHeld = (ref: WorkRef, message: string): Result<WorkDelivery> | null => {
-    if (ref.adapter !== adapter || !holds.answer(ref.id, message)) return null;
+    if (ref.adapter !== adapter || !holds.head(ref.id)) return null;
+    if (!acpPermissionAnswerable(message)) return reject('busy', ACP_PERMISSION_HELD, true);
+    holds.answer(ref.id, message);
     showHold(ref.id);
     return { ok: true, value: { delivered: true } };
   };
@@ -620,6 +624,8 @@ export function createAntigravityStart(
     permissionModes: ['bypassPermissions', 'acceptEdits', 'auto', 'default'] as const,
     send: async (ref: WorkRef, message: string) => answerHeld(ref, message) ?? send(ref, message),
     async steer(ref: WorkRef, message: string): Promise<Result<WorkDelivery>> {
+      if (ref.adapter === adapter && holds.head(ref.id))
+        return reject('busy', ACP_PERMISSION_HELD, true);
       const prompt = ref.adapter === adapter ? activePrompts.get(ref.id) : undefined;
       return (
         prompt?.steer(message) ??

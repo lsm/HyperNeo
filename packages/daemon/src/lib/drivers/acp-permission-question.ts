@@ -40,6 +40,11 @@ export function acpPermissionAsk(
   };
 }
 
+export const ACP_PERMISSION_HELD = 'A permission request is waiting for an approve or deny answer.';
+
+export const acpPermissionAnswerable = (message: string) =>
+  !message.trimStart().startsWith('<daemon-note');
+
 export function acpPermissionOutcome(ask: Pick<AcpPermissionAsk, 'allowId'>, message: string) {
   const answer = message.trim().replace(ANSWER_FRAME, '');
   return /^(?:\d+ \()?(?:approved?|allow|yes)\b/i.test(answer)

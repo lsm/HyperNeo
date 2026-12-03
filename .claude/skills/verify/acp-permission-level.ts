@@ -173,6 +173,20 @@ try {
   );
   const cursorEdits = await run('cursor-cli', 'acceptEdits');
   const commandQuestion = asked(cursorEdits.settled);
+  const wake = cursorEdits.started.ok
+    ? await answer(
+        cursorEdits.started.value.ref,
+        '<daemon-note kind="scheduled_wake">\nCheck in.\n</daemon-note>'
+      )
+    : undefined;
+  check(
+    'Cursor keeps the command held when a scheduled wake arrives',
+    wake?.sent.ok === false &&
+      wake.sent.reason === 'busy' &&
+      asked(wake.settled)?.id === commandQuestion?.id &&
+      answers(take('cursor-cli')).length === 0,
+    wake
+  );
   const cursorDenied = cursorEdits.started.ok
     ? await answer(cursorEdits.started.value.ref, 'deny')
     : undefined;
