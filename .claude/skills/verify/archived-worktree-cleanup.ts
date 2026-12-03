@@ -72,14 +72,14 @@ try {
     storedReceipt: plainStored?.metadata.worktreeCleanup ?? null,
     workspaceExists: existsSync(plain), projectRootExists: existsSync(plainRoot),
   };
-  let reopened: { id: string; directory: string } | undefined;
-  for (const key of ['clean', 'dirty', 'local-tag', 'active-peer', 'open-card', 'unreachable', 'pr-merged', 'pr-closed', 'pr-open', 'reopened']) {
+  const reopened: { id: string; directory: string; key: string }[] = [];
+  for (const key of ['clean', 'dirty', 'local-tag', 'active-peer', 'open-card', 'unreachable', 'pr-merged', 'pr-closed', 'pr-open', 'reopened', 'reopened-after-merge']) {
     const id = crypto.randomUUID();
     const tree = await manager.createWorktree({ sessionId: id, repoPath: source });
     assert(tree);
     const directory = tree.worktreePath;
     await app.db.createSession({ ...session, id, workspacePath: directory, worktree: tree });
-    if (key === 'reopened') {
+    if (key.startsWith('reopened')) {
       const ref = { adapter: 'hyperneo', id };
       const raw = app.db.getDatabase();
       recordWorkerStarted(raw, ref, { startedBy: 'proof', machine: hostname(), folder: directory, harness: 'hyperneo' });
@@ -90,7 +90,12 @@ try {
       git(source, 'remote', 'rename', 'unreachable', 'origin');
       const restore = await rpc('rpc:session.unarchive', { sessionId: id });
       assert.equal(restore.success, true, JSON.stringify(restore));
-      reopened = { id, directory };
+      if (key === 'reopened-after-merge')
+        raw.prepare(`INSERT INTO pack_coding_pr_ledger
+          (repo, number, title, branch, head, state, state_since, closed_at, owner, read_at)
+          VALUES ('synthetic/work', 4, ?, ?, ?, 'merged', 1, 1, ?, 1)`)
+          .run(key, tree.branch, git(directory, 'rev-parse', 'HEAD'), JSON.stringify(ref));
+      reopened.push({ id, directory, key });
       continue;
     }
     if (key === 'active-peer')
@@ -156,17 +161,21 @@ try {
   assert.equal(existsSync(terminal['pr-merged']), false);
   assert.equal(existsSync(terminal['pr-closed']), false);
   assert.equal(existsSync(terminal['pr-open']), true);
-  assert(reopened);
-  evidence.reopened = { status: (await app.db.getSession(reopened.id))?.status, exists: existsSync(reopened.directory) };
+  evidence.reopened = await Promise.all(reopened.map(async ({ id, directory, key }) => ({
+    key, status: (await app.db.getSession(id))?.status, exists: existsSync(directory),
+  })));
   evidence.plain = plainResult;
   assert.deepEqual({ reopened: evidence.reopened, plain: plainResult }, {
-    reopened: { status: 'active', exists: true },
+    reopened: [
+      { key: 'reopened', status: 'active', exists: true },
+      { key: 'reopened-after-merge', status: 'active', exists: true },
+    ],
     plain: {
       success: true, status: 'archived', receipt: null, storedReceipt: null,
       workspaceExists: true, projectRootExists: false,
     },
   });
-  console.log('PASS: four published worktrees removed and six protected worktrees retained. The reopened worker stayed active, and the plain session archived without a worktree receipt.');
+  console.log('PASS: four published worktrees removed and seven protected worktrees retained. Both reopened workers stayed active, and the plain session archived without a worktree receipt.');
 
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });

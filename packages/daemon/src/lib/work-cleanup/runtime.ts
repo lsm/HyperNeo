@@ -319,6 +319,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           folder,
           todos.get(folder) ?? [],
           async () => {
+            const current =
+              ref.adapter === 'hyperneo' ? sessionManager.getSessionFromDB(ref.id) : null;
+            if (
+              current &&
+              current.status !== 'archived' &&
+              (current.metadata?.archivedWorktree || current.metadata?.worktreeCleanup)
+            )
+              return false;
             const result = await db.gateway.call(
               neoTodoSessionWrites,
               'fenceWorkerRelease',
