@@ -34,16 +34,17 @@ function nextBlock(body: Body) {
     });
   }
   if (prompt.includes('Goal: Undecided goal')) return { type: 'text', text: 'I am not sure what to do.' };
-  const called = messages.slice(promptAt).some((message) => message.role === 'assistant' && JSON.stringify(message.content).includes('goal.round.ask'));
-  if (called) return { type: 'text', text: 'Asked the human which city comes first.' };
+  const invoice = prompt.includes('Goal: Verify invoice handoff');
+  if (calledSince(promptAt, invoice ? 'goal.round.complete' : 'goal.round.ask')) {
+    return { type: 'text', text: invoice ? 'Completed the invoice goal.' : 'Asked the human which city comes first.' };
+  }
   if (!invoke)
     return { type: 'tool_use', id: `toolu_${Date.now()}_search`, name: 'ToolSearch', input: { query: 'select:mcp__hyperneo-operations__invoke', max_results: 1 } };
-  if (prompt.includes('Goal: Verify invoice handoff')) {
+  if (invoice) {
     const [, settleSeq] = /#(\d+) Check the invoice \(done\): Invoice fixture recorded receipt R-42\./.exec(prompt) ?? [];
     if (!settleSeq) throw new Error('The next round did not receive the sequenced invoice handoff');
-    return call('goal.round.ask', {
+    return call('goal.round.complete', {
       roundId, revision: Number(revision), note: 'Receipt recorded.', summary: 'The invoice was paid.',
-      question: 'Can you confirm that receipt R-42 shows the invoice was paid?',
       measure: { observed: 'Invoice fixture recorded receipt R-42.', verdict: 'met', from: [Number(settleSeq)] },
     });
   }

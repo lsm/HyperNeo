@@ -333,22 +333,6 @@ function settleEvent(db: Database, goalId: string) {
   });
 }
 
-function seedConfirmation(db: Database, goalId: string) {
-  const question = db
-    .prepare("SELECT id, text FROM goal_questions WHERE goal_id = ? AND purpose = 'confirm'")
-    .get(goalId) as { id: string; text: string };
-  db.prepare("UPDATE goal_questions SET answer = 'yes', answered_at = 6 WHERE id = ?").run(
-    question.id
-  );
-  appendGoalEvent(db, {
-    goalId,
-    at: 6,
-    kind: 'answer',
-    by: 'human',
-    detail: { questionId: question.id, question: question.text, answer: 'yes' },
-  });
-}
-
 describe('goal.round.ask', () => {
   test('requires citations from this goal and accounts for a settle that lands mid-round', async () => {
     const { db, goal, goals, round, act, rounds, call } = setup();
@@ -364,11 +348,17 @@ describe('goal.round.ask', () => {
       expect(await ask([1])).toEqual(refused('unmeasured_settle'));
       expect(await ask([1, 2])).toMatchObject({ accepted: true });
       expect(await rounds.get(id)).toMatchObject({ measure: measured([1, 2]) });
-      expect(db.prepare('SELECT purpose, round_id AS roundId FROM goal_questions').get()).toEqual({
-        purpose: 'confirm',
-        roundId: id,
-      });
-      seedConfirmation(db, goal.id);
+      const question = db
+        .prepare('SELECT id, purpose, round_id AS roundId FROM goal_questions')
+        .get() as {
+        id: string;
+        purpose: string | null;
+        roundId: string | null;
+      };
+      expect(question).toMatchObject({ purpose: null, roundId: null });
+      expect(
+        await call('goal.answer', { goalId: goal.id, questionId: question.id, answer: 'yes' })
+      ).toMatchObject({ accepted: true });
       const next = round(3);
       const brief = await call('goal.round.brief', { roundId: next });
       expect(brief.brief).toContain('#2 invoice (done): Ten invoices paid.');
@@ -399,13 +389,11 @@ describe('goal.round.complete', () => {
     }
   });
 
-  test('completes once with the confirmed reading and records it on the round', async () => {
+  test('completes once with a met reading while confirmation cards are staged', async () => {
     const { db, goal, goals, round, act, rounds, changes } = setup();
     try {
-      const measure = measured([1, 2]);
-      await act('goal.round.ask', round(1), { ...confirmation, measure: measured([1]) });
-      seedConfirmation(db, goal.id);
-      const id = round(2);
+      const measure = measured([1]);
+      const id = round(1);
       const done = await act('goal.round.complete', id, { measure });
       expect(done.accepted).toBe(true);
       expect(await act('goal.round.complete', id, { measure })).toEqual(refused('round_closed'));
@@ -422,27 +410,21 @@ describe('goal.round.complete', () => {
     }
   });
 
-  test.each([true, false])(
-    'a settle supersedes yes when it lands mid-round: %s',
-    async (midRound) => {
-      const { db, goal, round, act } = setup();
-      try {
-        await act('goal.round.ask', round(1), { ...confirmation, measure: measured([1]) });
-        seedConfirmation(db, goal.id);
-        const started = midRound ? round(2) : null;
-        settleEvent(db, goal.id);
-        const id = started ?? round(3);
-        expect(await act('goal.round.complete', id, { measure: measured([1, 2]) })).toEqual(
-          refused(midRound ? 'unmeasured_settle' : 'met_needs_confirm')
-        );
-        expect(await act('goal.round.complete', id, { measure: measured([1, 2, 3]) })).toEqual(
-          refused('met_needs_confirm')
-        );
-      } finally {
-        db.close();
-      }
+  test('requires an intervening settle to be cited before completing', async () => {
+    const { db, goal, round, act } = setup();
+    try {
+      const id = round(1);
+      settleEvent(db, goal.id);
+      expect(await act('goal.round.complete', id, { measure: measured([1]) })).toEqual(
+        refused('unmeasured_settle')
+      );
+      expect(await act('goal.round.complete', id, { measure: measured([1, 2]) })).toMatchObject({
+        accepted: true,
+      });
+    } finally {
+      db.close();
     }
-  );
+  });
 
   test('keeps an open step working before it asks for confirmation', async () => {
     const { db, round, act, draft } = setup();
