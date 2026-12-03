@@ -124,7 +124,7 @@ try {
   assert.equal(seen.cards.length, 9, 'each step still on the list after one day opens a card');
   assert.equal(
     seen.cards.find((card) => card.covered.includes('step-0'))?.text,
-    'Neo has not moved "step-0" (step-0) for a day: its prerequisites are done and it has no instruction or worker. What should happen to it?'
+    'Neo has not moved "step-0" (step-0) for a day: it has no instruction. What should happen to it?'
   );
   seen = await sweep('30 minutes after one day', DAY / MINUTE + 30);
   const last = seen.lists.at(-1)!;

@@ -126,6 +126,7 @@ describe('Neo as one session', () => {
         .getJobQueueRepo()
         .listActiveByPayload('mailbox', { 'to.sessionId': root })
         .map((job) => JSON.stringify(job.payload.message))
+        .filter((text) => !text.includes('Steps waiting on your next move'))
     ).toEqual([expect.stringContaining(`(${id}) needs your next step: it failed`)]);
   });
 

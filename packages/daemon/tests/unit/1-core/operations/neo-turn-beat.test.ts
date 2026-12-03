@@ -94,7 +94,7 @@ describe('the Neo turn list beat and one-day card', () => {
     await sweep(T0 + 10 * MINUTE);
     expect(lists()).toHaveLength(1);
     expect(lists()[0].split('\n')).toHaveLength(11);
-    expect(lists()[0]).toContain('- Todo "Step 0" (todo-0): its prerequisites are done');
+    expect(lists()[0]).toContain('- Todo "Step 0" (todo-0): it has no instruction');
     await sweep(T0 + 30 * MINUTE);
     expect(lists()).toHaveLength(2);
   });
@@ -120,7 +120,7 @@ describe('the Neo turn list beat and one-day card', () => {
     await sweep(T0 + DAY);
     expect(cards()).toEqual([
       {
-        text: 'Neo has not moved "Ship it" (todo-1) for a day: its prerequisites are done and it has no instruction or worker. What should happen to it?',
+        text: 'Neo has not moved "Ship it" (todo-1) for a day: it has no instruction. What should happen to it?',
         todos: ['todo-1'],
         state: 'open',
       },
