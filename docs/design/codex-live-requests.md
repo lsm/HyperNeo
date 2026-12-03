@@ -6,110 +6,124 @@ A Codex turn can stop on a prompt from the app-server: a question
 `item/permissions/requestApproval`) or an MCP elicitation
 (`mcpServer/elicitation/request`). These are JSON-RPC requests from the server
 to its clients. They never reach the rollout journal, so the Codex Desktop
-adapter keeps reporting `running` while the turn waits. The rollout fix for
-completed `request_user_input_async` asks (#12299) does not cover them.
+adapter keeps reporting `running` while the turn waits.
 
-**Decision:** the daemon keeps one observer connection to the shared Codex
-app-server. When a thread reports that it is waiting, the observer subscribes
-to it, receives the pending request, and the adapter projects it as
-`needs_you` with an `answerInApp` `turnQuestion`. The existing Copilot prompt
-path (#12294) then wakes Neo, opens the relay card, holds the todo and retires
-the card. The human answers in Codex. The daemon never answers these requests.
+**Decision:** one daemon observer subscribes to Codex threads that report a
+waiting state. It keeps their pending prompts in memory. The adapter projects
+the oldest one as `needs_you` with an `answerInApp` `turnQuestion`. The human
+answers in Codex. The daemon never answers these requests.
 
-## What the app-server already gives us
+**Builds on #12294 and #12299, and lands after both merge.** #12294 adds
+`answerInApp` questions, the native-prompt relay card, todo wait and card
+retirement. #12299 adds `turnQuestion` to the Codex status. This design adds
+no Neo, prompt, schema or configuration change on top of them.
 
-- `thread/status/changed` goes to every connection. Its `active` status carries
-  `activeFlags` with `waitingOnApproval` or `waitingOnUserInput`.
-- Prompt requests go only to connections subscribed to the thread.
-  `thread/resume` on a running thread subscribes the caller and replays its
-  pending requests to it. This is upstream's own reconnect path.
+## What the app-server gives us (Codex 0.173)
+
+- `thread/status/changed` goes to every connection, but only when the status
+  changes. An `active` status carries `waitingOnApproval` or
+  `waitingOnUserInput`.
+- Prompts go only to connections subscribed to the thread. A `thread/resume`
+  response carries `thread.status`. The pending prompts are replayed after the
+  response, and only when some are pending.
 - `serverRequest/resolved {threadId, requestId}` goes to subscribers when any
-  client answers. An aborted turn instead ends with `turn/completed` and a
-  status change without the waiting flag.
-- Command approvals of kind `humanCommand` go only to connections that declare
-  `requiredHumanApproval`. The observer does not declare it, so it never sees or
-  answers those approvals. Those fall back to today's behavior.
+  client answers.
+- Replay reads the running app-server's in-memory callbacks. It covers a daemon
+  restart against the same app-server. When the app-server itself restarts,
+  its pending prompts and their turns are gone, so there is nothing to replay.
 
-## Observer lifecycle
+## Which prompts are projected
 
-One observer per daemon, not per session. It starts with the Codex Desktop
-adapter, connects to the same app-server socket the adapter already uses, and
-initializes with `experimentalApi: true` and nothing else.
+Only blocking prompts that the observer can receive:
 
-1. On `thread/status/changed` with a waiting flag, for a thread the daemon
-   already lists as a Codex work session, call `thread/resume {threadId}`.
-2. Every server request for that thread with a method from the list above is
-   stored in memory under `threadId` and `requestId`, then `syncSessions`
-   runs for `codex-desktop`.
-3. On `serverRequest/resolved`, `turn/completed`, or a status without a waiting
-   flag, drop the thread's matching entries, run `syncSessions`, and call
-   `thread/unsubscribe` once the thread has none left.
+- `item/tool/requestUserInput` with `isBlocking: true`. The waiting flag rises
+  for non-blocking ones too, so the flag alone is not enough.
+- The three `requestApproval` methods, except command approvals of kind
+  `humanCommand`. Those go only to clients that declare
+  `requiredHumanApproval`, and the observer does not declare it.
+- `mcpServer/elicitation/request`, except user-verification elicitations. Those
+  go only to the app that owns the ceremony.
 
-The observer holds no other subscriptions, so an idle Codex thread can still
-unload on its own timeout.
+The excluded prompts, legacy v1 approvals and other server requests keep
+today's behavior.
+
+## Ownership and lifecycle
+
+`codex-live-requests.ts` owns the socket, the retry timer and the in-memory
+entries. `drivers.ts` creates one observer for each Codex adapter selection and
+passes its pure read to the adapter. When `currentAdapters` swaps or drops the
+Codex adapter, it closes the old observer first. The observer's `close` is also
+registered in `driverCleanup`, so it closes on daemon shutdown.
+`connectCodexAppServer` gains an `onClose` callback, so the observer learns
+about a dropped socket after connecting.
+
+Attach and detach for one thread run in a per-thread promise chain, in order:
+
+1. **Attach** on a waiting status edge for a listed Codex work session:
+   `thread/resume {threadId}`. If the response status has no waiting flag,
+   detach right away. This covers an attach that gets no replay and no later
+   status edge.
+2. **Record** each eligible prompt for the thread under `requestId`.
+3. **Retire** an entry on `serverRequest/resolved`, `turn/completed`, or a
+   status without a waiting flag. Detach (`thread/unsubscribe`) once the
+   thread has no entries.
+
+Every entry change triggers `syncSessions('codex-desktop')`.
 
 ## Reconnect and daemon restart
 
-Pending prompts live only in memory. Nothing is written to the database, and
-the relay card is the only durable record, as for Copilot.
+The boundary is the sweep. A dropped socket does not clear any entries. They
+are marked stale and still projected, so an unanswered prompt never falls back
+to the rollout's `running`. The retry timer reconnects with backoff (1 s,
+doubling, capped at 60 s). After a connect, the observer attaches to each
+Codex work session whose rollout shows an open turn. Step 1 then detaches the
+threads that are not waiting. When the sweep ends, replayed prompts replace
+the stale entries and the other stale entries are dropped. A stale entry also
+drops when the rollout records that the turn ended.
 
-- **Socket closes:** clear every entry, run `syncSessions` once, and reconnect
-  with backoff (1 s, doubling, capped at 60 s). The setup host already recovers
-  the socket when it is missing.
-- **After a connect:** for each Codex work session whose rollout shows an open
-  turn, call `thread/resume`. Replay puts back any prompt that is still
-  pending, and step 3 retires the rest.
-- **Daemon restart:** a restart is a fresh connect. The #12294 relay dedupe
-  matches the same text, options and source session, so a replayed prompt
-  reuses its open card instead of opening a second one.
+A daemon restart is a fresh connect with no entries. The #12294 dedupe matches
+the rendered text, options and source session, so a replayed prompt reuses
+its open card.
 
-## Projection
+## One live status decision
 
-`describeCodexThread` reads the observer's oldest pending entry for the thread.
-When one exists, it overrides the rollout status and the #12299 rollout
-question:
+`codexLivePrompt(base, entry)` is a pure function. It overrides a status with
+`needs_you` and the `turnQuestion` when an entry exists. Both read paths call
+it, so sync and Neo see the same state:
+
+- `sessions()` applies it to `codexStatus` for each thread before the
+  session-sync pipeline saves the rows.
+- `runCodexStatus` applies it as one step after the #12299 rollout question.
+  The `status` wrapper applies the compaction `running` override first, so a
+  live prompt wins. Compaction runs only on idle threads.
+
+The socket, subscriptions and sync scheduling stay at the edges of these
+pipelines ([ADR 0004](../adr/0004-superpipe-pipelines.md)).
 
 | Method | `turnQuestion.text` | `actions` |
 | --- | --- | --- |
-| `item/tool/requestUserInput` | each `question`, one per line | option `label`s when there is one question |
-| `item/commandExecution/requestApproval` | `Approve command: <command>` plus `reason` | `[]` |
-| `item/fileChange/requestApproval` | `Approve file changes` plus `reason` | `[]` |
-| `item/permissions/requestApproval` | `Approve permissions` plus `reason` | `[]` |
-| `mcpServer/elicitation/request` | the elicitation message, or `<serverName> needs input` | `[]` |
+| `requestUserInput` | each `question` (`header` only when `isSecret`) | option `label`s for one question |
+| `commandExecution` | `Approve command: <command>` plus `reason` | `[]` |
+| `fileChange` | `Approve file changes` plus `reason` | `[]` |
+| `permissions` | `Approve permissions` plus `reason` | `[]` |
+| `elicitation` | its message, or `<serverName> needs input` | `[]` |
 
-`id` is `codex:<threadId>:<requestId>` and `at` is `startedAtMs` or the time
-the request arrived. `waitingFor` is `text` cut to 200 characters, and
-`answerInApp` is `true`. When a question has `isSecret`, only its `header`
-appears in the text.
+`id` is `codex:<threadId>:<requestId>`. `waitingFor` is `text` cut to 200
+characters.
 
 ## How the answer flows back
 
-Only in Codex. A Codex prompt accepts the first client response, so an answer
-from the daemon would race Desktop and act on the human's machine without a
-handler or admission gate. Neo relays the card. The human answers in Codex
-Desktop and taps "I answered in the app". The card then closes either way when
-`serverRequest/resolved` removes the entry and the next sync drops
-`turnQuestion`. Answering from Neo is out of scope. It would need its own
-design for authorization.
+Only in Codex, as in #12294. A Codex prompt takes the first client response,
+so a daemon answer would race Desktop without a handler or admission gate. The
+card closes when the entry retires and the next sync drops `turnQuestion`.
 
-## Transport fix this depends on
+## Transport fix
 
-`connectCodexAppServer` sends only messages without an `id` to listeners. It
-also looks up every numeric `id` in the pending-call map, and server requests
-use integer ids. A server request can therefore resolve one of the daemon's
-own calls with `undefined`. The observer change routes any message that has
-both `method` and `id` to a separate request listener and never to the pending
-map.
+`connectCodexAppServer` looks up every numeric `id` in its pending-call map.
+Server requests use integer ids, so a prompt can resolve one of the daemon's
+own calls with `undefined`. Messages that have both `method` and `id` go to a
+request listener instead, never to the pending map.
 
-## Scope
-
-- Changed: `codex-app-server.ts` (request routing),
-  a new `codex-live-requests.ts` (observer and in-memory entries),
-  `codex-desktop-adapter.ts` (projection), and adapter wiring in
-  `family-operations/drivers.ts`. No schema, prompt or Neo change. #12294 already
-  handles `answerInApp` questions.
-- Tests: a fake socket that emits status, replayed request and resolved
-  messages; projection per method; reconnect clears and replays; a request id
-  that collides with a pending call id.
-- Not covered: `humanCommand` approvals, Codex CLI threads in other homes, and
-  answering from Neo.
+Tests: a fake socket for status edges, attach without replay, replay,
+resolve, a drop with stale entries kept and then reconciled, selection close,
+an `isBlocking: false` request, and the id collision.
