@@ -11,30 +11,31 @@ import { NEO_TURN_REASONS, type NeoTurnEntry } from './turn-list.ts';
 export type NeoTurnEffects = {
   lastShownAt(): Promise<number | null>;
   markShown(at: number): Promise<void>;
-  opened(list: readonly NeoTurnEntry[]): ReadonlySet<string>;
+  carded(list: readonly NeoTurnEntry[]): {
+    opened: ReadonlySet<string>;
+    lastAt: ReadonlyMap<string, number>;
+  };
   escalate(entry: NeoTurnEntry, now: number): void;
 };
 
 export const neoTurnEffects = (store: NeoAskTodoRepository, run: RunDbOp): NeoTurnEffects => ({
   lastShownAt: () => run(neoTurnLastShown, null),
   markShown: (at) => run(neoTurnMarkShown, at),
-  opened: (list) =>
-    new Set(
-      list.flatMap(({ id }) => {
-        const todo = store.getTodo(id);
-        return todo &&
-          store
+  carded: (list) => {
+    const opened = new Set<string>();
+    const lastAt = new Map<string, number>();
+    for (const { id } of list) {
+      const todo = store.getTodo(id);
+      const cards = todo
+        ? store
             .listQuestions(todo.askId)
-            .some(
-              (card) =>
-                card.cause === NEO_TURN_OVERDUE &&
-                card.state !== 'retired' &&
-                card.todos.includes(id)
-            )
-          ? [id]
-          : [];
-      })
-    ),
+            .filter((card) => card.cause === NEO_TURN_OVERDUE && card.todos.includes(id))
+        : [];
+      if (cards.some((card) => card.state !== 'retired')) opened.add(id);
+      if (cards.length) lastAt.set(id, Math.max(...cards.map((card) => card.createdAt)));
+    }
+    return { opened, lastAt };
+  },
   escalate: (entry, now) => {
     const todo = store.getTodo(entry.id);
     if (!todo) return;

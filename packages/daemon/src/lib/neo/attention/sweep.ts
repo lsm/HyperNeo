@@ -212,16 +212,20 @@ export function createNeoAttentionSweep(deps: {
       (steps: NeoStepRow[], facts: Facts, now: number) => {
         const list = neoTurnListOf(steps, facts.cards, now);
         if (!turns || !list.length) return list;
+        const { opened, lastAt } = turns.carded(list);
         const back = list.map((entry) => {
           const row = steps.find((step) => step.todo.id === entry.id);
           return {
             ...entry,
-            since: Math.max(entry.since, row?.todo.updatedAt ?? 0, row?.facts.cardClosedAt ?? 0),
+            since: Math.max(
+              entry.since,
+              row?.todo.updatedAt ?? 0,
+              row?.facts.cardClosedAt ?? 0,
+              lastAt.get(entry.id) ?? 0
+            ),
           };
         });
-        const late = new Set(
-          planNeoTurnEscalation(back, turns.opened(list), now).map((entry) => entry.id)
-        );
+        const late = new Set(planNeoTurnEscalation(back, opened, now).map((entry) => entry.id));
         for (const entry of list) if (late.has(entry.id)) turns.escalate(entry, now);
         return list.filter((entry) => !late.has(entry.id));
       },
