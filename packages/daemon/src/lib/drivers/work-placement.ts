@@ -227,31 +227,43 @@ const inside = (root: string, directory: string) => {
 };
 
 async function remoteContainsHead(git: SimpleGit, remote: string, head: string): Promise<boolean> {
-  const advertised = new Set(
-    (await git.raw(['ls-remote', '--', remote, 'refs/heads/*', 'refs/tags/*', 'refs/pull/*/head']))
-      .split('\n')
-      .map((line) => line.split('\t')[0])
-      .filter(Boolean)
-  );
+  const refs = (
+    await git.raw(['ls-remote', '--', remote, 'refs/heads/*', 'refs/tags/*', 'refs/pull/*/head'])
+  )
+    .trim()
+    .split('\n')
+    .map((line) => line.split('\t'));
+  const advertised = new Set(refs.map(([oid]) => oid).filter(Boolean));
   if (advertised.has(head)) return true;
   if (!advertised.size) return false;
 
-  await git.raw([
-    'fetch',
-    '--quiet',
-    '--prune',
-    '--no-tags',
-    '--no-write-fetch-head',
-    '--',
-    remote,
-  ]);
   const contained = await git.raw([
     'for-each-ref',
     '--contains',
     head,
     '--format=%(objectname) %(*objectname)',
   ]);
-  return contained.split(/\s+/).some((oid) => advertised.has(oid));
+  if (contained.split(/\s+/).some((oid) => advertised.has(oid))) return true;
+
+  const tips = [
+    ...new Set(refs.flatMap(([oid, ref]) => (ref?.startsWith('refs/heads/') ? [oid] : []))),
+  ];
+  if (!tips.length) return false;
+  await git.raw([
+    'fetch',
+    '--quiet',
+    '--no-prune',
+    '--no-prune-tags',
+    '--no-tags',
+    '--no-write-fetch-head',
+    '--no-recurse-submodules',
+    '--no-auto-maintenance',
+    '--refmap=',
+    '--',
+    remote,
+    ...tips,
+  ]);
+  return (await git.raw(['rev-list', '--count', head, '--not', ...tips])).trim() === '0';
 }
 
 async function headIsPushed(directory: string, head: string): Promise<boolean> {

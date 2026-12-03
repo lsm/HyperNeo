@@ -216,6 +216,34 @@ try {
       { key: 'squash-with-retained-pr-ref', removed: true, reason: null, exists: false, branch: '' },
     ],
   });
+  const ancestorId = crypto.randomUUID();
+  const ancestorTree = await manager.createWorktree({ sessionId: ancestorId, repoPath: source });
+  assert(ancestorTree);
+  const ancestorDirectory = ancestorTree.worktreePath;
+  await app.db.createSession({ ...session, id: ancestorId, workspacePath: ancestorDirectory, worktree: ancestorTree });
+  git(ancestorDirectory, 'commit', '-q', '--allow-empty', '-m', 'published ancestor');
+  git(ancestorDirectory, 'push', '-q', origin, 'HEAD:refs/heads/dev');
+  const publisher = join(run, 'publisher');
+  git(run, 'clone', '-q', origin, publisher);
+  git(publisher, 'config', 'user.name', 'Proof');
+  git(publisher, 'config', 'user.email', 'proof@example.com');
+  git(publisher, 'commit', '-q', '--allow-empty', '-m', 'advance the remote');
+  git(publisher, 'push', '-q', 'origin', 'dev');
+  git(source, 'tag', 'local-only-tag');
+  git(source, 'update-ref', 'refs/remotes/origin/deleted-upstream', 'HEAD');
+  git(source, 'config', 'fetch.prune', 'true');
+  git(source, 'config', 'fetch.pruneTags', 'true');
+  const trackedRefs = () => git(source, 'for-each-ref', 'refs/remotes/origin', 'refs/tags');
+  const beforeRefs = trackedRefs();
+  assert.notEqual(git(source, 'rev-parse', 'origin/dev'), git(publisher, 'rev-parse', 'HEAD'));
+  const ancestorArchive = await archive(ancestorId);
+  evidence.ancestorArchive = {
+    removed: ancestorArchive.worktree?.removed,
+    checkoutExists: existsSync(ancestorDirectory),
+    refsUnchanged: trackedRefs() === beforeRefs,
+  };
+  assert.deepEqual(evidence.ancestorArchive, { removed: true, checkoutExists: false, refsUnchanged: true });
+
   const stalledId = crypto.randomUUID();
   const stalledCheckout = await manager.createWorktree({ sessionId: stalledId, repoPath: source });
   assert(stalledCheckout);
@@ -255,7 +283,7 @@ try {
     stalled.closeAllConnections();
     stalled.close();
   }
-  console.log('PASS: six published worktrees removed. A previously marked missing checkout was cleared. Both reopened workers stayed active, and the plain session archived without a worktree receipt.');
+  console.log('PASS: seven published worktrees removed with tracking refs and tags preserved. A previously marked missing checkout was cleared. Both reopened workers stayed active, and the plain session archived without a worktree receipt.');
 
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
