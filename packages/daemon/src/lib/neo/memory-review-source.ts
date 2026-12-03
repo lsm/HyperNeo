@@ -8,7 +8,7 @@ const CHECK_EVERY_MS = 15 * 60_000;
 const PAGE = 100;
 const LABEL = 'Neo memory review';
 const note = (cursor: number) => `${LABEL} through ask ${cursor}`;
-const cursorOf = (text: string | null) => Number(/(\d+)$/.exec(text ?? '')?.[1] ?? 0);
+const cursorOf = (text: string | null) => Number((text ?? '').match(/(\d+)$/)?.[1] ?? 0);
 
 export interface MemoryReviewDeps {
   scheduler: SessionScheduler;
@@ -53,7 +53,7 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
       return {
         digest: `${MEMORY_REVIEW_SOURCE}:${review.upTo}`,
         summary: review.message,
-        commit: () => deps.scheduler.repo.setNote(schedule.id, note(review.upTo)),
+        note: note(review.upTo),
       };
     },
     message: (_id, change) => change.summary,

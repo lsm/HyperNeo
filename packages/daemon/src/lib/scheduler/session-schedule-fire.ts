@@ -21,6 +21,7 @@ type Delivery = {
   digest: string | null;
   text: string;
   commit?: () => void;
+  note?: string;
 };
 type Gate<T> = { value: T } | { reason: Outcome };
 
@@ -106,6 +107,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             outcome: 'fired',
             digest: facts.digest,
             commit: facts.commit,
+            note: facts.note,
             text,
           },
         };
@@ -114,7 +116,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
       'result:run'
     )
     .pipe(
-      async ({ schedule, outcome, digest, text, commit }: Delivery): Promise<Outcome> => {
+      async ({ schedule, outcome, digest, text, commit, note }: Delivery): Promise<Outcome> => {
         const current = scheduler.repo.get(schedule.id);
         if (current?.status !== 'active' || current.pendingJobId !== schedule.pendingJobId)
           return { outcome: 'superseded' };
@@ -135,7 +137,15 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
               : 'superseded',
           };
         return {
-          outcome: scheduler.finishRun(schedule, outcome, digest, messageId, Date.now(), commit)
+          outcome: scheduler.finishRun(
+            schedule,
+            outcome,
+            digest,
+            messageId,
+            Date.now(),
+            commit,
+            note
+          )
             ? outcome
             : 'superseded',
         };

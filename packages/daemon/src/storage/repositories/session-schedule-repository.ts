@@ -264,32 +264,25 @@ export class SessionScheduleRepository {
     schedule: SessionSchedule,
     outcome: string,
     digest: string | null,
-    messageId: string | null
+    messageId: string | null,
+    note: string | null = null
   ): boolean {
     return (
       this.db
         .prepare(`UPDATE session_schedules SET last_outcome = ?,
-      last_skip_reason = ?, facts_digest = ?, last_message_id = ?,
+      last_skip_reason = ?, facts_digest = ?, last_message_id = ?, note = COALESCE(?, note),
       due_count = ?, updated_at = ? WHERE id = ? AND status = 'active' AND pending_job_id = ?`)
         .run(
           outcome,
           skipReason(outcome),
           digest,
           messageId,
+          note,
           outcome === 'fired' || outcome === 'progress' ? 0 : schedule.dueCount,
           Date.now(),
           schedule.id,
           schedule.pendingJobId
         ).changes > 0
-    );
-  }
-
-  setNote(id: string, note: string): void {
-    this.db.run(
-      `UPDATE session_schedules SET note = ?, updated_at = ? WHERE id = ?`,
-      note,
-      Date.now(),
-      id
     );
   }
 
