@@ -281,8 +281,13 @@ lost while the card is open:
 - The settle `transition` (`todo-runner.ts:1110-1116`) refuses unless the
   stored state is `doing`. It now also accepts a card wait. It keeps its
   concurrency check: `updatedAt` must still equal the value the settle read
-  (`:1112`), so a card that opens or closes mid-settle makes it refuse and
-  retry on the next sweep, as a concurrent write does today. The patch
+  (`:1112`), so a card that opens or closes mid-settle makes it refuse.
+  Today a refused transition returns normally, and the sweep's
+  `whenChanged` then marks the worker's status as seen
+  (`todo-runner.ts:2015-2025`, `worker-status-gate.ts:8-9`). If that status
+  never changes again, the settle never runs again. So `settle` now reports
+  a refused transition to the sweep, and `whenChanged` does not mark that
+  status as seen. The next sweep retries the settle. The patch
   (`planNeoTodoSettled`, `:289-295`) goes through rule 1:
   - a report keeps the step a card wait;
   - a failure becomes `blocked/failure`, which rule 1 part 1 lets through,
@@ -299,6 +304,9 @@ lost while the card is open:
   is saved, the step stays a card wait, and Neo is told as for a `doing`
   step.
 - A worker fails while its card is open: the step is `blocked/failure`.
+- A started worker has a synced status that does not change again. Its
+  card opens or closes while its settle is in flight, so the transition is
+  refused. The next sweep settles it.
 - A worker's structured turn question while its card is open is noted to
   Neo once.
 
