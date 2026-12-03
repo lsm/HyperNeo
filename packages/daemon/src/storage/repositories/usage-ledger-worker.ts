@@ -104,10 +104,10 @@ class UsageLedgerReads {
         from,
         to
       ),
-      work: all<{ adapter: string; id: string; todoId: string | null }>(
-        `SELECT adapter, id, todo_id AS todoId FROM work_started_sessions
-         UNION SELECT json_extract(ref, '$.adapter'), json_extract(ref, '$.id'), todo_id
-           FROM neo_todo_sessions WHERE ref IS NOT NULL ORDER BY 3`
+      work: all<{ adapter: string; id: string; todoId: string | null; since: number | null }>(
+        `SELECT adapter, id, todo_id AS todoId, started_at AS since FROM work_started_sessions
+         UNION SELECT json_extract(ref, '$.adapter'), json_extract(ref, '$.id'), todo_id, started_at
+           FROM neo_todo_sessions WHERE ref IS NOT NULL`
       ),
       neo: this.neoSdkSessionIds(),
     };

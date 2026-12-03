@@ -26,10 +26,20 @@ type UsageAdapter = Pick<WorkAdapter, 'id' | 'usageSource'>;
 
 const sessionKey = (source: string, sessionId: string) => JSON.stringify([source, sessionId]);
 
-const rank = (label: string) => (label === 'neo' ? 2 : label.startsWith('todo:') ? 1 : 0);
+type Claim = { since: number; label: string };
+
+function claimAt(claims: Claim[], at: string): string {
+  const todos = claims.filter((claim) => claim.label.startsWith('todo:'));
+  const pool = (todos.length ? todos : claims).sort(
+    (a, b) => a.since - b.since || a.label.localeCompare(b.label)
+  );
+  const time = Date.parse(at);
+  return (pool.findLast((claim) => claim.since <= time) ?? pool[0]).label;
+}
 
 async function attribute(range: UsageRange, adapters: readonly UsageAdapter[]) {
-  const labels = new Map(range.neo.map((sdk) => [sessionKey('claude', sdk), 'neo']));
+  const neo = new Set(range.neo.map((sdk) => sessionKey('claude', sdk)));
+  const claims = new Map<string, Claim[]>();
   for (const adapter of adapters) {
     const usage = adapter.usageSource;
     const work = range.work.filter((row) => row.adapter === adapter.id);
@@ -40,12 +50,15 @@ async function attribute(range: UsageRange, adapters: readonly UsageAdapter[]) {
       if (!sessionId) continue;
       const key = sessionKey(usage.source, sessionId);
       const label = row.todoId ? `todo:${row.todoId}` : `worker:${adapter.id}`;
-      const held = labels.get(key);
-      if (!held || rank(label) > rank(held)) labels.set(key, label);
+      claims.set(key, [...(claims.get(key) ?? []), { since: row.since ?? 0, label }]);
     }
   }
-  return (row: { source: string; sessionId: string }) =>
-    labels.get(sessionKey(row.source, row.sessionId)) ?? null;
+  return (row: { source: string; sessionId: string; at: string }) => {
+    const key = sessionKey(row.source, row.sessionId);
+    if (neo.has(key)) return 'neo';
+    const held = claims.get(key);
+    return held ? claimAt(held, row.at) : null;
+  };
 }
 
 export const queryUsage = (superpipe({})('usage.query') as PipelineAPI)
