@@ -146,12 +146,14 @@ describe('archive removes the worker work folders', () => {
     return { run, parent, workers, folder, places: locationsWithLegacyEvidence(folder), sibling };
   }
 
-  test('a removed worktree takes its builds, scratch and gh-config folders with it', async () => {
-    const { workers, folder, places, sibling } = setup('removed');
+  test('a locked clean worktree and its disposable work folders are removed', async () => {
+    const { parent, workers, folder, places, sibling } = setup('removed');
+    parent.git('worktree', 'lock', folder);
     expect(await cleanupOwnedWorktree(folder, [workers])).toEqual({
       directory: folder,
       removed: true,
     });
+    expect(existsSync(folder)).toBe(false);
     expect(existsSync(places.builds)).toBe(false);
     expect(existsSync(places.scratch)).toBe(false);
     expect(existsSync(places.ghConfig)).toBe(false);
@@ -165,16 +167,22 @@ describe('archive removes the worker work folders', () => {
     });
   });
 
-  test('a retained worktree keeps its work folders', async () => {
-    const { workers, folder, places } = setup('retained');
-    writeFileSync(join(folder, 'unsaved'), 'local work');
-    expect(await cleanupOwnedWorktree(folder, [workers])).toMatchObject({
-      directory: folder,
-      removed: false,
-    });
-    for (const place of [places.builds, places.scratch, places.ghConfig])
-      expect(readFileSync(join(place, 'synthetic'), 'utf8')).toBe('synthetic');
-  });
+  test.each(['dirty', 'unpushed'] as const)(
+    'a locked %s worktree keeps its lock and work folders',
+    async (state) => {
+      const { parent, workers, folder, places } = setup('retained');
+      parent.git('worktree', 'lock', folder);
+      if (state === 'dirty') writeFileSync(join(folder, 'unsaved'), 'local work');
+      else parent.git('-C', folder, 'commit', '--allow-empty', '-m', 'local commit');
+      expect(await cleanupOwnedWorktree(folder, [workers])).toMatchObject({
+        directory: folder,
+        removed: false,
+      });
+      expect(parent.git('worktree', 'list', '--porcelain')).toContain('\nlocked');
+      for (const place of [places.builds, places.scratch, places.ghConfig])
+        expect(readFileSync(join(place, 'synthetic'), 'utf8')).toBe('synthetic');
+    }
+  );
 
   test('a linked work folder is unlinked without touching its target', async () => {
     const { run, workers, folder, places } = setup('linked');

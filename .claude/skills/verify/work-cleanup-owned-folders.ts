@@ -16,6 +16,7 @@ const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+process.env.HYPERNEO_TEST_OWN_PROCESSES = '1';
 mkdirSync(join(run, 'evidence'), { recursive: true });
 const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const git = (cwd: string, ...args: string[]) =>
@@ -78,6 +79,7 @@ try {
       metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   }
   writeFileSync(join(trees.unsaved.worktreePath, 'draft.txt'), 'unsaved work');
+  git(source, 'worktree', 'lock', trees.busy.worktreePath);
   const busy = spawn('sleep', ['120'], { cwd: trees.busy.worktreePath, stdio: 'ignore' });
   children.push(busy);
   const todos = new NeoAskTodoRepository(raw);
@@ -103,9 +105,10 @@ try {
     branch: branchLeft() };
   evidence.unsavedWorker = { status: await status(workers.unsaved), folderExists: existsSync(trees.unsaved.worktreePath) };
   assert.deepEqual(evidence.cleanWorker, { status: 'archived', folderExists: false, branch: '' });
-  assert.deepEqual(evidence.unsavedWorker, { status: 'active', folderExists: true });
+  assert.deepEqual(evidence.unsavedWorker, { status: 'archived', folderExists: true });
   evidence.busyWorkerWhileRunning = { status: await status(workers.busy), folderExists: existsSync(trees.busy.worktreePath), released: released('todo-busy') };
   assert.deepEqual(evidence.busyWorkerWhileRunning, { status: 'archived', folderExists: true, released: 0 });
+  assert.match(git(source, 'worktree', 'list', '--porcelain'), /^locked$/m);
   busy.kill();
   await new Promise((done) => busy.once('exit', done));
   const retryDeadline = Date.now() + 60_000;
@@ -115,7 +118,7 @@ try {
   }
   evidence.busyWorkerAfterExit = { status: await status(workers.busy), folderExists: existsSync(trees.busy.worktreePath), released: released('todo-busy') };
   assert.deepEqual(evidence.busyWorkerAfterExit, { status: 'archived', folderExists: false, released: 1 });
-  console.log('PASS: a published prepared clone under claude-worktrees is removed and an unpublished one kept; the daemon refresh job archived a finished todo\'s HyperNeo worker and removed its placed worktree and branch, kept the worker with unsaved work, and kept a busy worker\'s worktree without recording a release until a later refresh removed it after the process exited.');
+  console.log('PASS: the daemon kept the busy worktree locked, then removed it and recorded one release after its process exited. It also removed the clean worktree and published clone, and kept the unsaved worktree and unpublished clone.');
 } finally {
   for (const child of children) child.kill();
   writeFileSync(join(run, 'evidence/work-cleanup-owned-folders.json'), JSON.stringify(evidence, null, 2));
