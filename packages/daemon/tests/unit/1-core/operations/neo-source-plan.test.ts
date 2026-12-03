@@ -104,6 +104,7 @@ describe('an ask that carries out a source plan', () => {
     expect(() =>
       f.op('neo.todo.add').inputSchema.parse({
         title: 'Lane',
+        instruction: 'Do the lane.',
         check: {
           pack: 'core',
           kind: 'human_confirmed',
