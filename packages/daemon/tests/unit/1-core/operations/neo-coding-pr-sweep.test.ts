@@ -164,14 +164,14 @@ describe('PR sweep ladder', () => {
     await at(20);
     expect(told).toHaveLength(1);
     db.prepare(
-      "UPDATE pack_coding_pr_ledger SET state = 'waiting_review', state_since = ?, nudges = 0"
+      "UPDATE pack_coding_pr_ledger SET state = 'changes_requested', state_since = ?, nudges = 0"
     ).run(35 * MIN);
     await at(54);
     expect(told).toHaveLength(1);
     await at(55);
     expect(told.map((item) => item.key.split(':').slice(-2).join(':'))).toEqual([
       'failing:1',
-      'waiting_review:1',
+      'changes_requested:1',
     ]);
     db.close();
   });
@@ -281,10 +281,11 @@ describe('planCodingPrNudge', () => {
     expect(row('approved_pending', 19)).toBeNull();
     expect(row('approved_pending', 20)).toBeNull();
     expect(row('waiting_ci', 40)).toBeNull();
-    expect(row('approved_pending', 60)).toEqual({ kind: 'escalate', nudges: 3 });
-    expect(row('waiting_ci', 60)).toEqual({ kind: 'escalate', nudges: 3 });
+    expect(row('approved_pending', 60)).toBeNull();
+    expect(row('waiting_ci', 60)).toBeNull();
     expect(row('waiting_review', 19)).toBeNull();
-    expect(row('waiting_review', 20)).toEqual({ kind: 'remind', nudges: 1 });
+    expect(row('waiting_review', 20)).toBeNull();
+    expect(row('waiting_review', 60)).toBeNull();
     expect(row('merged', 600)).toBeNull();
     expect(row('unreviewed', 600)).toBeNull();
   });

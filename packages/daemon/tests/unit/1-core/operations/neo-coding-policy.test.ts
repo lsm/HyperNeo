@@ -144,24 +144,13 @@ describe('policy-aware merge readiness', () => {
     ).toBe('waiting_review');
     expect(await cycle(3)).toBe('approved_green');
   });
-  test('waiting_ci escalates at 60 minutes without reminding the owner', async () => {
+  test('running CI stays quiet through the old escalation deadline', async () => {
     const { save, cycle, messages } = fixture();
     save('mergePolicy', 'ci_only');
-    await cycle(0, 'PENDING');
-    await cycle(19, 'PENDING');
-    expect(messages).toEqual([]);
-    for (const [minute, count] of [
-      [20, 0],
-      [40, 0],
-      [60, 1],
-      [120, 1],
-    ]) {
-      await cycle(minute, 'PENDING');
-      expect(messages.length).toBe(count);
+    for (const minute of [0, 20, 40, 60, 120]) {
+      expect(await cycle(minute, 'PENDING')).toBe('waiting_ci');
     }
-    expect(messages.length).toBe(1);
-    expect(messages[0]).toContain('has made no progress');
-    expect(messages.every((text) => !/merge/i.test(text))).toBe(true);
+    expect(messages).toEqual([]);
   });
   test.each(['review_bot', 'ci_only', 'human'])(
     'fix-it/terminal states survive %s, and zero-CI merging needs explicit permission',
