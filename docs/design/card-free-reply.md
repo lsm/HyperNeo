@@ -36,6 +36,14 @@ exact words beside the answer.
    once, while the effect can still be undone.
    `neo.question.ask.md` drops "accepts replies by number".
 
+   Rule cards stay button-only (below), so nothing writes a chat apply on
+   them any more and `neo.rule.save`'s citation path (`readNeoRuleApproval`
+   requires `answered_by = 'chat'`) can never pass. It is deleted with its
+   `messageId` input; a button apply already saves the rules
+   (`applyNeoRuleAnswer`). `neo.rule.save.md` and the rule-save sentence in
+   `root.md` ("cites the consumed human apply answer") tell Neo to use
+   `neo.rule.ask` and let the human press Apply.
+
 3. **`neo.question.recordReply {questionId, messageId, answer?}`**, one new
    operation and pipeline. `answer` is an exact option (or options) of a
    choice card, `yes` or `no` on a yes/no card, and absent on a reply card
