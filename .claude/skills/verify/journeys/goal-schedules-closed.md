@@ -10,7 +10,7 @@ TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 The helper starts real daemons on one fresh synthetic DB, with a loopback
 ephemeral port and the refusing GitHub stub. No provider or model is called.
 
-- First start: root Neo creates a goal and a reminder. The helper adds an active
+- First start: the helper seeds a legacy goal. Root Neo creates a reminder. The helper adds an active
   `goal` and an active `goal_review` schedule for the goal, as an older build
   wrote them. It makes both of their fire jobs due now and clears the
   `migration_551` marker.

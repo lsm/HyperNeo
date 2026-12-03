@@ -168,6 +168,8 @@ try {
         ownerSessionId: sessionId,
         title: 'Boot probe goal',
         doneTest: 'Listed after create',
+        planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+        sink: { id: 'neo.todo', settings: {} },
       },
     }
   );

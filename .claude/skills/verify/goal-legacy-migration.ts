@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
@@ -46,14 +47,11 @@ try {
   const seeded = await daemon(async (call, app) => {
     const ownerSessionId = (await call('neo.open')).sessionId;
     assert(ownerSessionId);
-    const make = async (title: string) => {
-      const created = await call('goal.session.create', { ownerSessionId, title, doneTest: 'Ten invoices paid', summary: `${title}: three pay.` });
-      assert(created.accepted, JSON.stringify(created));
-      assert.equal(created.goal.planner ?? null, null);
-      return created.goal.id as string;
-    };
-    const withAsk = await make('Ten paying users');
-    const noAsk = await make('Plan the trip');
+    const goals = new SessionGoalRepository(app.db.getDatabase());
+    const make = (title: string) =>
+      goals.create(ownerSessionId, { title, doneTest: 'Ten invoices paid', summary: `${title}: three pay.` }, Date.now()).id;
+    const withAsk = make('Ten paying users');
+    const noAsk = make('Plan the trip');
     const asks = new NeoAskTodoRepository(app.db.getDatabase());
     asks.openAsk({ id: crypto.randomUUID(), goalId: withAsk, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
     const db = app.db.getDatabase();

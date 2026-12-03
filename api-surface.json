@@ -18535,7 +18535,7 @@
           },
           "ownSession": {
             "default": false,
-            "description": "Start a dedicated session that owns the goal and runs its wakes; it reports reviews to the creating session.",
+            "description": "Start a dedicated session to own the goal.",
             "type": "boolean"
           },
           "ownerSessionId": {
@@ -18545,7 +18545,7 @@
           },
           "planner": {
             "additionalProperties": false,
-            "description": "Provider, model and effort for the goal’s round sessions. A goal with a planner runs in rounds.",
+            "description": "Provider, model and effort for the goal’s round sessions.",
             "properties": {
               "effort": {
                 "minLength": 1,
@@ -18620,7 +18620,9 @@
           }
         },
         "required": [
-          "title"
+          "title",
+          "planner",
+          "sink"
         ],
         "type": "object"
       },
