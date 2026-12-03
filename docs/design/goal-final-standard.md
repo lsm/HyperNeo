@@ -81,8 +81,8 @@ no step open can only `ask`, stored as a confirm question (`purpose =
 'confirm'`, `round_id` = the asking round) and carded by Neo as yes/no.
 The card shows
 the asking round's stored `measure.observed`, and `complete` must carry
-that same `observed`; the yes confirms it as of that round's
-`event_cursor`.
+that same `observed`; the yes confirms it as of its anchor: the highest
+seq among the asking round's `event_cursor` and its `measure.from`.
 
 `goal.answer` admits a confirm answer only from Neo's card-answer job
 (`internal`, role `neo`, no session); every other caller, the local user's
@@ -107,7 +107,7 @@ card with a new cause, `NEO_GOAL_CONFIRM`:
 
 A `complete` may cite only a `yes` to the goal's latest confirm question.
 A newer confirm question (a newer `met` reading), a `no`, or any `settle`
-or `edit` event above the asking round's cursor, including one that lands
+or `edit` event above that anchor, including one that lands
 while the card is open, supersedes it: the next round reads `near` or
 `far` and continues, or reads `met` again and asks again.
 
@@ -123,9 +123,11 @@ reads plus all of the goal's events by seq (not only those above the
 cursor) and its latest confirm question; `act` re-runs it in the write:
 
 - `not_met`: `complete` without verdict `met`;
-- `unmeasured_settle`: `complete` while a settle event above the round's
-  `event_cursor` is missing from `from`; the round re-reads the brief,
-  which shows it, and decides again;
+- `unmeasured_settle`: `complete`, or `ask` with verdict `met`, while a
+  settle event above the round's `event_cursor` is missing from `from`;
+  the round re-reads the brief, which shows it, and decides again. So a
+  settle that lands mid-round is either cited, and inside the anchor, or
+  refused before the card opens; the human is asked once per reading;
 - `steps_open`: `ask` or `complete` with verdict `met` while a step is open;
 - `met_needs_confirm`: verdict `met` on `step`, or on `wait` with no step
   open (a met reading cannot defer the confirm); or `complete` whose
@@ -163,8 +165,9 @@ goes straight back to `think` (`goal-round-admit.ts`), so a reading that
 moves only over days loops into steps or asks. With no step open,
 `goal.round.wait {reason, until}` waits on the clock: `until` must be
 after now and at most 30 days ahead (`bad_until`). The round stores it in
-`goal_rounds.wait_until` and enqueues a delayed job on a new `goal.wake`
-queue (`runAt = until`) that runs `goal-place`; a separate queue keeps it
+`goal_rounds.wait_until` and enqueues, with a plain `enqueue` (one job per
+timed wait, never deduplicated), a delayed job on a new `goal.wake` queue
+(`runAt = until`) that runs `goal-place`; a separate queue keeps it
 from absorbing the immediate `goal.place` jobs events enqueue. `placeOf`
 gains the last round's `waitUntil` and `now`: with nothing new and no
 step open, the goal stays in `wait` until `now >= waitUntil`.
@@ -243,6 +246,10 @@ Tests call the named operation; 11 is an isolated-daemon run.
    Race, failed step todo with a saved worker, after a confirmed yes:
    continue first → `complete` returns `steps_open`, also when the worker
    then closes unsent; `complete` first → `goal_completed`, zero sends.
+   Mid-round settle: settle 10 starts a round (cursor 10), settle 11
+   lands while it runs; its met `ask` without 11 returns
+   `unmeasured_settle`, with 11 is accepted; after the yes, `complete`
+   citing it is accepted, so one ask suffices.
 6. Met, confirmed: a round reads `met` and `ask` is accepted; Neo opens a
    yes/no card; answering it yes on the card reaches `goal.answer` through
    Neo's answer job and starts a round, whose `complete` citing that
