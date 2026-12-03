@@ -27,11 +27,9 @@ A held inbox writes the actual queue-operation enqueue shape so an accepted
 reply clears the old question before consumption. The inbox cases run the durable
 worker input processor and wait for the native socket to receive each answer.
 
-Pass `--include-schedule` after the helper path to run the separate scheduled
-reminder case. It checks fire, queue dispatch and the next native reply. The
-scheduler currently returns `fired` before delivery, and the native inbox does
-not receive that queued reminder. The optional case retains this failing check
-until scheduled delivery is repaired.
+The scheduled reminder uses the native CLI relay. After the schedule fires, the
+case runs the durable worker input processor and reads the worker's next reply
+through `work.status`.
 
 The Claude Code cases use a CLI-owned registration and no Desktop record. They
 check the structured question through work.status, Neo's wake, the source-linked

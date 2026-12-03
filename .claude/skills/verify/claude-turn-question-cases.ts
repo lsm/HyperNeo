@@ -21,7 +21,6 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 
 const run = resolve(process.argv.at(-1)!);
-const includeSchedule = process.argv.includes('--include-schedule');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -327,21 +326,24 @@ try {
     store.updateTodo(todo, { state: 'doing', startedAt: Date.now() - 1 }, Date.now());
     return todo.id;
   };
-  const waitForInbox = async (item: Worker, text: string) => {
+  const waitForDelivery = async (
+    item: Worker,
+    text: string,
+    observed: () => boolean | Promise<boolean>
+  ) => {
     app.jobProcessor.start();
     try {
       for (let attempt = 0; attempt < 100; attempt++) {
-        if (item.frames.some((frame) => frame.includes(text))) return;
+        if (await observed()) return;
         await delay(50);
       }
-      const delivery = db.prepare(
-        'SELECT outcome FROM work_delivery_inputs WHERE instr(message, ?) > 0'
-      ).all(text);
-      assert.fail(`No inbox message containing ${text} reached ${item.name}: ${JSON.stringify(delivery)}`);
+      assert.fail(`${item.name} did not show delivery of ${text}`);
     } finally {
       await app.jobProcessor.stop();
     }
   };
+  const waitForInbox = (item: Worker, text: string) =>
+    waitForDelivery(item, text, () => item.frames.some((frame) => frame.includes(text)));
   const noteKey = (item: Worker) => `${item.ref.adapter}::${item.ref.id}`;
   const answerCard = async (id: string, answer: string) => {
     const reply = await humanHub.request<{ ok: boolean; reason?: string }>('operation.invoke', {
@@ -650,36 +652,36 @@ try {
     assert.equal(item.frames.length, before);
     return { reason: reply.reason };
   });
-  if (includeSchedule) {
-    await check('11 scheduled reminder reaches an idle question session', async () => {
-      const item = await worker('case-11');
-      ask(item, question('Keep this plan?'));
-      assert.equal((await status(item)).status, 'needs_you');
-      const scheduler = new SessionScheduler(db, app.db.getJobQueueRepo());
-      const schedule = scheduler.create(
-        {
-          target: item.ref,
-          sourceKind: 'reminder',
-          sourceId: 'question-wake',
-          note: 'Synthetic scheduled check',
-          cadence: { kind: 'every', everyMs: 60_000 },
-          nudgeEvery: 1,
-          createdBySession: 'synthetic-neo',
-        },
-        Date.now() - 60_000
-      );
-      const result = await createSessionScheduleFire({
-        scheduler,
-        ...createScheduleDelivery(app.db, () => registry),
-      })(app.db.getJobQueueRepo().getJob(schedule.pendingJobId!)!);
-      assert.equal(result.outcome, 'fired');
-      await waitForInbox(item, 'Synthetic scheduled check');
-      const resumed = await status(item);
-      assert.notEqual(resumed.status, 'needs_you');
-      assert.match(String(resumed.lastReply), /Synthetic scheduled check/);
-      return { outcome: result.outcome, status: resumed.status, reply: resumed.lastReply };
-    });
-  }
+  await check('11 scheduled reminder reaches an idle question session', async () => {
+    const item = await worker('case-11');
+    ask(item, question('Keep this plan?'));
+    assert.equal((await status(item)).status, 'needs_you');
+    const scheduler = new SessionScheduler(db, app.db.getJobQueueRepo());
+    const schedule = scheduler.create(
+      {
+        target: item.ref,
+        sourceKind: 'reminder',
+        sourceId: 'question-wake',
+        note: 'Synthetic scheduled check',
+        cadence: { kind: 'every', everyMs: 60_000 },
+        nudgeEvery: 1,
+        createdBySession: 'synthetic-neo',
+      },
+      Date.now() - 60_000
+    );
+    const result = await createSessionScheduleFire({
+      scheduler,
+      ...createScheduleDelivery(app.db, () => registry),
+    })(app.db.getJobQueueRepo().getJob(schedule.pendingJobId!)!);
+    assert.equal(result.outcome, 'fired');
+    await waitForDelivery(item, 'Synthetic scheduled check', async () =>
+      String((await status(item)).lastReply).includes('Synthetic scheduled check')
+    );
+    const resumed = await status(item);
+    assert.notEqual(resumed.status, 'needs_you');
+    assert.match(String(resumed.lastReply), /Synthetic scheduled check/);
+    return { outcome: result.outcome, status: resumed.status, reply: resumed.lastReply };
+  });
 
   await check('12 CLI question wakes Neo and retires its relay after a native reply', async () => {
     const item = await worker('case-12', 'claude-code');
