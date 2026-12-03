@@ -872,7 +872,7 @@ export function createCopilotAdapter(
         ref,
         'archive',
         () => archive(ref, admit, protection),
-        () => deps.desktop?.archive?.(ref, admit)
+        () => deps.desktop?.archive?.(ref, admit, protection)
       ),
     unarchive: (ref) =>
       mutate(

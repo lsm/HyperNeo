@@ -219,21 +219,48 @@ const inside = (root: string, directory: string) => {
   return path !== '' && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 };
 
-async function headIsPushed(git: SimpleGit, head: string): Promise<boolean> {
-  await git.raw(['fetch', '--quiet', '--prune', '--no-tags', '--no-write-fetch-head', 'origin']);
+async function remoteContainsHead(git: SimpleGit, remote: string, head: string): Promise<boolean> {
   const advertised = new Set(
-    (await git.raw(['ls-remote', 'origin', 'refs/heads/*', 'refs/tags/*']))
+    (await git.raw(['ls-remote', '--', remote, 'refs/heads/*', 'refs/tags/*', 'refs/pull/*/head']))
       .split('\n')
       .map((line) => line.split('\t')[0])
+      .filter(Boolean)
   );
   if (advertised.has(head)) return true;
+  if (!advertised.size) return false;
+
+  await git.raw([
+    'fetch',
+    '--quiet',
+    '--prune',
+    '--no-tags',
+    '--no-write-fetch-head',
+    '--',
+    remote,
+  ]);
   const contained = await git.raw([
     'for-each-ref',
     '--contains',
     head,
     '--format=%(objectname) %(*objectname)',
   ]);
-  return contained.split(/\s+/).some((oid) => oid !== '' && advertised.has(oid));
+  return contained.split(/\s+/).some((oid) => advertised.has(oid));
+}
+
+async function headIsPushed(git: SimpleGit, head: string): Promise<boolean> {
+  const remotes = (await git.raw(['remote'])).trim().split('\n').filter(Boolean);
+  if (!remotes.length) throw new Error('No Git remote is configured.');
+
+  let failure: { error: unknown } | undefined;
+  for (const remote of remotes) {
+    try {
+      if (await remoteContainsHead(git, remote, head)) return true;
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  if (failure) throw failure.error;
+  return false;
 }
 
 export type WorktreeProtection = (directory: string) => Promise<string | undefined>;
@@ -250,9 +277,10 @@ async function readCleanupFacts(
   roots: readonly string[],
   options: CleanupOptions
 ) {
+  if (!lstatSync(directory, { throwIfNoEntry: false }))
+    return { reason: await finishCleanup(directory) };
   const protectedReason = await options.protection?.(directory);
   if (protectedReason) return { reason: kept(directory, protectedReason) };
-  if (!existsSync(directory)) return { reason: await finishCleanup(directory) };
 
   const canonical = realpathSync(directory);
   if (
@@ -317,6 +345,19 @@ async function readCleanupFacts(
   };
 }
 
+async function dropPublishedSessionBranch(
+  git: SimpleGit,
+  common: string,
+  branch: string,
+  head: string
+) {
+  const ref = `refs/heads/${branch}`;
+  const args = ['--git-dir', common];
+  const worktrees = await git.raw([...args, 'worktree', 'list', '--porcelain', '-z']);
+  if (worktrees.split('\0').includes(`branch ${ref}`)) return;
+  await git.raw([...args, 'update-ref', '--no-deref', '-d', ref, head]);
+}
+
 async function finishCleanup(directory: string): Promise<Cleanup> {
   await releaseRemovedWorkerFolders(directory);
   return { directory, removed: true };
@@ -351,9 +392,9 @@ async function removeCheckedWorktree(
       throw error;
     }
     if (branch && branch === checked.branch && branch.startsWith('session/'))
-      await worktreeGit
-        .raw(['--git-dir', common, 'branch', '-d', '--', branch])
-        .catch((error) => log.warn('Could not drop the published session branch:', error));
+      await dropPublishedSessionBranch(worktreeGit, common, branch, head).catch((error) =>
+        log.warn('Could not drop the published session branch:', error)
+      );
   }
   return finishCleanup(directory);
 }

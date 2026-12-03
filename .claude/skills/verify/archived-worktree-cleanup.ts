@@ -73,6 +73,7 @@ try {
     workspaceExists: existsSync(plain), projectRootExists: existsSync(plainRoot),
   };
   const reopened: { id: string; directory: string; key: string }[] = [];
+  let marked: { id: string; directory: string } | undefined;
   for (const key of ['clean', 'dirty', 'local-tag', 'active-peer', 'open-card', 'unreachable', 'pr-merged', 'pr-closed', 'pr-open', 'reopened', 'reopened-after-merge']) {
     const id = crypto.randomUUID();
     const tree = await manager.createWorktree({ sessionId: id, repoPath: source });
@@ -83,11 +84,11 @@ try {
       const ref = { adapter: 'hyperneo', id };
       const raw = app.db.getDatabase();
       recordWorkerStarted(raw, ref, { startedBy: 'proof', machine: hostname(), folder: directory, harness: 'hyperneo' });
-      git(source, 'remote', 'rename', 'origin', 'unreachable');
+      git(source, 'remote', 'set-url', 'origin', join(run, 'unreachable.git'));
       const archived = await archive(id);
       assert.equal(archived.worktree?.removed, false);
       recordWorkArchived(raw, ref, 'Proof archive');
-      git(source, 'remote', 'rename', 'unreachable', 'origin');
+      git(source, 'remote', 'set-url', 'origin', origin);
       const restore = await rpc('rpc:session.unarchive', { sessionId: id });
       assert.equal(restore.success, true, JSON.stringify(restore));
       if (key === 'reopened-after-merge')
@@ -125,7 +126,7 @@ try {
       todos.addTodo('cleanup-proof-card', ask.id, { title: 'Review', doneWhen: 'Reviewed',
         instruction: `Review the results in ${directory}`, named: null, check: null }, Date.now());
     }
-    if (key === 'unreachable') git(source, 'remote', 'rename', 'origin', 'unreachable');
+    if (key === 'unreachable') git(source, 'remote', 'set-url', 'origin', join(run, 'unreachable.git'));
     const reply = await archive(id);
     assert.equal(reply.success, true, JSON.stringify(reply));
     evidence[key] = { archive: reply.success, status: (await app.db.getSession(id))?.status, exists: existsSync(directory) };
@@ -135,10 +136,11 @@ try {
       const retry = await archive(id);
       evidence.marked = { exists: existsSync(directory), reason: retry.worktree?.reason };
       assert.match(retry.worktree?.reason, /previously marked/i);
+      marked = { id, directory };
     }
     if (key === 'unreachable') {
       assert.match(reply.worktree?.reason, /could not verify/i);
-      git(source, 'remote', 'rename', 'unreachable', 'origin');
+      git(source, 'remote', 'set-url', 'origin', origin);
       const retry = await archive(id);
       evidence.retry = { removed: retry.worktree?.removed, exists: existsSync(directory) };
     }
@@ -175,7 +177,45 @@ try {
       workspaceExists: true, projectRootExists: false,
     },
   });
-  console.log('PASS: four published worktrees removed and seven protected worktrees retained. Both reopened workers stayed active, and the plain session archived without a worktree receipt.');
+  assert(marked);
+  git(source, 'worktree', 'remove', marked.directory);
+  const missing = await archive(marked.id);
+  const remoteCases = [];
+  for (const key of ['renamed-remote', 'squash-with-retained-pr-ref']) {
+    const id = crypto.randomUUID();
+    const tree = await manager.createWorktree({ sessionId: id, repoPath: source });
+    assert(tree);
+    const directory = tree.worktreePath;
+    await app.db.createSession({ ...session, id, workspacePath: directory, worktree: tree });
+    writeFileSync(join(directory, `${key}.txt`), key);
+    git(directory, 'add', '.');
+    git(directory, 'commit', '-qm', key);
+    if (key === 'renamed-remote') {
+      git(source, 'remote', 'rename', 'origin', 'upstream');
+      git(directory, 'push', '-q', 'upstream', 'HEAD:refs/heads/published-worker');
+    } else {
+      git(directory, 'push', '-q', 'origin', 'HEAD:refs/heads/closed-worker', 'HEAD:refs/pull/5/head');
+      git(source, 'merge', '--squash', tree.branch);
+      git(source, 'commit', '-qm', 'squashed worker change');
+      git(source, 'push', '-q', 'origin', 'dev', ':refs/heads/closed-worker');
+    }
+    const result = await archive(id);
+    remoteCases.push({
+      key, removed: result.worktree?.removed, reason: result.worktree?.reason ?? null,
+      exists: existsSync(directory), branch: git(source, 'branch', '--list', tree.branch),
+    });
+    if (key === 'renamed-remote') git(source, 'remote', 'rename', 'upstream', 'origin');
+  }
+  evidence.missing = { removed: missing.worktree?.removed, tracked: !!(await app.db.getSession(marked.id))?.worktree };
+  evidence.remoteCases = remoteCases;
+  assert.deepEqual({ missing: evidence.missing, remoteCases }, {
+    missing: { removed: true, tracked: false },
+    remoteCases: [
+      { key: 'renamed-remote', removed: true, reason: null, exists: false, branch: '' },
+      { key: 'squash-with-retained-pr-ref', removed: true, reason: null, exists: false, branch: '' },
+    ],
+  });
+  console.log('PASS: six published worktrees removed. A previously marked missing checkout was cleared. Both reopened workers stayed active, and the plain session archived without a worktree receipt.');
 
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
