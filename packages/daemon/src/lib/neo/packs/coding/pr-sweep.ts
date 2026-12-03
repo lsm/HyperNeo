@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { codingRepoWatched } from './watched-repos.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
@@ -72,16 +73,26 @@ const NEXT_STEP: Partial<Record<CodingPrState, string>> = {
   changes_requested: 'Address the review and push.',
 };
 
-export function planCodingPrNudge(
-  row: CodingSweepRow,
-  now: number
-): { kind: 'remind' | 'escalate'; nudges: number } | null {
-  if (codingPrAwaitsReviewOrCi(row.state)) return null;
-  if (row.state === 'approved_green' && row.mergeBy === 'daemon') return null;
-  if (!STATE_TEXT[row.state] || now - row.readAt > CODING_PR_FRESH_MS) return null;
-  if (!row.owner && row.state !== 'waiting_cross_review') return null;
-  return planNudge({ since: row.stateSince, nudges: row.nudges }, now);
+function admitCodingPrNudge(row: CodingSweepRow, now: number) {
+  return codingPrAwaitsReviewOrCi(row.state) ||
+    (row.state === 'approved_green' && row.mergeBy === 'daemon') ||
+    !STATE_TEXT[row.state] ||
+    now - row.readAt > CODING_PR_FRESH_MS ||
+    (!row.owner && row.state !== 'waiting_cross_review')
+    ? { reason: null }
+    : { value: row };
 }
+
+function dueCodingPrNudge(row: CodingSweepRow, now: number) {
+  const nudge = planNudge({ since: row.stateSince, nudges: row.nudges }, now);
+  return nudge ? { value: nudge } : { reason: null };
+}
+
+export const planCodingPrNudge = (superpipe({})('coding.plan-pr-nudge') as PipelineAPI)
+  .input(['row', 'now'])
+  .pipe(admitCodingPrNudge, ['row', 'now'], 'result:nudge')
+  .pipe(dueCodingPrNudge, ['nudge', 'now'], 'result:nudge')
+  .end('nudge') as (row: CodingSweepRow, now: number) => ReturnType<typeof planNudge>;
 
 const minutesSince = (row: CodingSweepRow, now: number) =>
   Math.round((now - row.stateSince) / 60_000);
