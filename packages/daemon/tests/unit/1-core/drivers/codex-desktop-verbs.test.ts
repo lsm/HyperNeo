@@ -215,6 +215,33 @@ describe('codexTurnState', () => {
     });
   });
 
+  test('a finished turn carries the asked question until its answer arrives', () => {
+    const ask = line('response_item', {
+      type: 'function_call',
+      name: 'request_user_input_async',
+      call_id: 'call_1',
+      arguments: JSON.stringify({ questions: [{ title: 'Ship it?', options: ['Yes', 'Later'] }] }),
+    });
+    const accepted = line('response_item', {
+      type: 'function_call_output',
+      call_id: 'call_1',
+      output: '{"accepted":true}',
+    });
+    const started = line('event_msg', { type: 'task_started' });
+    const done = line('event_msg', { type: 'task_complete', last_agent_message: 'Asked.' });
+    const answer = heard(
+      `<send_user_message_question_reply>\n${JSON.stringify([{ questionItemId: JSON.stringify(['request_user_input_async', 'call_1', 0]), answer: 'Yes' }])}\n</send_user_message_question_reply>`
+    );
+    expect(codexTurnState([started, heard('go'), ask, accepted, done])).toMatchObject({
+      outcome: 'asked',
+      question: { id: 'call_1', text: 'Ship it?', actions: ['Yes', 'Later'] },
+    });
+    expect(codexTurnState([started, heard('go'), ask, accepted, answer, done])).toEqual({
+      marker: 'task_complete',
+      reply: 'Asked.',
+    });
+  });
+
   test('a finished turn that carries an error failed', () => {
     expect(
       codexTurnState([
@@ -1271,11 +1298,15 @@ describe('codex-desktop adapter status and send', () => {
     const rollout = join(dir, 'finished.jsonl');
     appendFileSync(
       rollout,
-      `\n${line('event_msg', { type: 'task_started' })}\n${line('response_item', { type: 'function_call', name: 'request_user_input_async' })}\n${line('event_msg', { type: 'task_complete', last_agent_message: 'Which one?' })}`
+      `\n${line('event_msg', { type: 'task_started' })}\n${line('response_item', { type: 'function_call', name: 'request_user_input_async', call_id: 'call_2', arguments: JSON.stringify({ questions: [{ title: 'Which one?', options: ['A', 'B'] }] }) })}\n${line('event_msg', { type: 'task_complete', last_agent_message: 'Which one?' })}`
     );
     expect(await adapter().status?.(ref('idle'))).toMatchObject({
       ok: true,
-      value: { status: 'needs_you' },
+      value: {
+        status: 'needs_you',
+        waitingFor: 'Which one?',
+        turnQuestion: { id: 'call_2', text: 'Which one?', actions: ['A', 'B'] },
+      },
     });
     appendFileSync(
       rollout,
