@@ -1,5 +1,9 @@
 import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
-import { neoPackPlanFacts, neoPlanCheckBrief, neoPlanFacts } from '../../neo/todo-follow-up.ts';
+import {
+  neoPackPlanFacts,
+  neoPlanCheckBrief,
+  neoRecordedPlanFacts,
+} from '../../neo/todo-follow-up.ts';
 import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
 import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
@@ -37,6 +41,7 @@ import { sessionSdkPath } from '../../session/sdk-path.ts';
 import { sdkPendingRemoval } from '../../../storage/repositories/sdk-message-transactions.ts';
 import { copilotOwnsSession } from '../../drivers/copilot-find.ts';
 import { createDriverHealthRuntime } from '../../drivers/driver-health-runtime.ts';
+import type { DriverLimitRecorder } from '../../drivers/driver-limit.ts';
 import { createWorkCleanupRuntime } from '../../work-cleanup/runtime.ts';
 import { startCuChecker } from '../../drivers/codex-cu-reaper.ts';
 import { createCopilotAdapter } from '../../drivers/copilot-adapter.ts';
@@ -454,11 +459,13 @@ function claudeCodeAdapters(
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   ownedSessions: () => ReadonlySet<string>,
   inbox: FamilyOperationContext['claudeInbox'],
-  desktop: WorkAdapter | undefined
+  desktop: WorkAdapter | undefined,
+  usageLimited: DriverLimitRecorder
 ): WorkAdapter[] {
   const cache: ClaudeRecordCache = new Map();
   return [
     createClaudeCodeAdapter({
+      usageLimited,
       sendInbox: inbox?.send,
       desktopSend: desktop?.send,
       desktopStatus: desktop?.status,
@@ -496,10 +503,12 @@ function claudeDesktopAdapters(
   readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
   trustedWorker: NonNullable<ClaudeDesktopAdapterDeps['trustedWorker']>,
   slotWorkers: NonNullable<ClaudeDesktopAdapterDeps['slotWorkers']>,
-  cleanup: (() => Promise<void>)[] | undefined
+  cleanup: (() => Promise<void>)[] | undefined,
+  usageLimited: DriverLimitRecorder
 ): WorkAdapter[] {
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
   const deps: ClaudeDesktopAdapterDeps = {
+    usageLimited,
     readInput,
     mods: mods?.ready,
     sessionsDir,
@@ -697,6 +706,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     }).chats;
   };
   const ownChats = (text: string) => searchChats(text, ['message', 'task']);
+  const usageLimited: DriverLimitRecorder = (said) => health.usageLimited(said);
   const desktop = claudeDesktopAdapters(
     searchChats,
     prepareExecution,
@@ -716,7 +726,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       }),
     async () =>
       context.deps.db.gateway.call(workStartedSessionReads, 'slotWorkers', 'claude-desktop'),
-    context.driverCleanup
+    context.driverCleanup,
+    usageLimited
   );
   context.driverCleanup?.push(
     startCuChecker(() => context.deps.db.getGlobalSettings().codexCuAutoReap !== false)
@@ -836,7 +847,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       searchChats,
       () => readHyperneoSdkSessions(db()),
       context.claudeInbox,
-      desktop[0]
+      desktop[0],
+      usageLimited
     ),
   ];
   let selectedCodex = adapters.some((adapter) => adapter.id === 'codex-desktop')
@@ -910,12 +922,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         store.getAsk(todo.askId)?.sessionId !== caller.sessionId
       )
         return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
-      const facts = await neoPlanFacts(
-        todo,
-        store.listFamilyTodos(todo.askId),
-        [],
-        context.neoPacks()
-      );
+      const facts = neoRecordedPlanFacts(todo, store.listFamilyTodos(todo.askId), []);
       if (!facts.plan)
         return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
       if (!facts.steps.length)

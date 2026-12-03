@@ -205,6 +205,7 @@ export interface DriverHealth {
   verifiedAt?: number;
   verifiedJourney?: string;
   since?: number;
+  limitedUntil?: number;
 }
 
 export interface GlobalSettings extends SDKSupportedSettings, FileOnlySettings {

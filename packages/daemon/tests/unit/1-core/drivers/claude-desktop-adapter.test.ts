@@ -1289,6 +1289,17 @@ describe('claude-desktop adapter against the app session records', () => {
       });
     });
 
+    test('a resume refused on a usage limit keeps the provider text and its reset', async () => {
+      const limit = "You've hit your weekly limit · resets 8am (America/New_York)";
+      const limited = adapter([], 1, undefined, { stderr: limit });
+      expect(await limited.send?.(ref, 'run the audit', context)).toEqual({
+        ok: false,
+        reason: 'usage_limited',
+        detail: limit,
+        retryAt: Date.UTC(1970, 0, 1, 13),
+      });
+    });
+
     test('uses the inbox instead when the session starts running before the resume', async () => {
       let reads = 0;
       const racing = adapter(() =>

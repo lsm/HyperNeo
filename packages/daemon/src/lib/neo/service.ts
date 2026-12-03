@@ -1606,8 +1606,7 @@ export class NeoService {
       const versions: Record<string, string> = {};
       for (const id of settleReady ?? []) {
         const family = await this.todos.read('listFamilyTodos', id);
-        if (!(await neoAskPlanGap(id, family, this.installedPacks())))
-          versions[id] = neoAskTodosVersion(family);
+        if (!neoAskPlanGap(id, family)) versions[id] = neoAskTodosVersion(family);
       }
       const settleIds = Object.keys(versions);
       if (settleIds.length)
@@ -1690,7 +1689,7 @@ export class NeoService {
     return neoHumanQueue({
       questions: facts.cards,
       todos: steps.map((row) => row.todo),
-      owners: neoStepOwners(steps),
+      owners: neoStepOwners(steps, facts.cards),
       packStatus: (todoId) => {
         const todo = todos.get(todoId);
         return (

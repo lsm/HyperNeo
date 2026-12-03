@@ -6,6 +6,7 @@ import { planWorkQueue } from '../../work-queue/capacity.ts';
 import type { NeoPack } from '../pack-contract.ts';
 import { isNeoTodoWorkerWait } from '../todo-worker-wait.ts';
 import type { NeoAttentionEvent } from './decide.ts';
+import { neoStepParked, neoStepPlace } from '../human-queue.ts';
 import { type NeoStepFacts, nextStepOwner } from './owner.ts';
 
 export type NeoStepRow = { todo: NeoTodo; facts: Omit<NeoStepFacts, 'todo'> };
@@ -65,22 +66,28 @@ export async function readNeoSteps(
   );
 }
 
-export const neoStepOwners = (steps: readonly NeoStepRow[]) =>
+export const neoStepOwners = (steps: readonly NeoStepRow[], cards: Facts['cards']) =>
   new Map(
     steps.map((row) => [
       row.todo.id,
-      { ...owner(row), worker: row.facts.worker, start: row.facts.start },
+      {
+        ...owner(row),
+        place: neoStepPlace({
+          ...row.facts,
+          todo: row.todo,
+          parked: neoStepParked(row.todo.id, cards),
+        }),
+      },
     ])
   );
 
-async function planNeoSweepEvents(
+function planNeoSweepEvents(
   steps: readonly NeoStepRow[],
-  { followUpAsks, unapproved }: Pick<Facts, 'followUpAsks' | 'unapproved'>,
-  packs: readonly NeoPack[]
-): Promise<NeoAttentionEvent[]> {
+  { followUpAsks, unapproved }: Pick<Facts, 'followUpAsks' | 'unapproved'>
+): NeoAttentionEvent[] {
   const followUps: NeoAttentionEvent[] = [];
   for (const { ask, family } of followUpAsks) {
-    const gap = await neoAskPlanGap(ask.id, family, packs);
+    const gap = neoAskPlanGap(ask.id, family);
     if (!gap) continue;
     const { todo, reason } = gap;
     followUps.push({
@@ -159,8 +166,8 @@ export function createNeoAttentionSweep(deps: {
       'scanned'
     )
     .pipe(
-      async (steps: NeoStepRow[], facts: Facts, scanned: readonly NeoAttentionEvent[]) => [
-        ...(await planNeoSweepEvents(steps, facts, deps.packs())),
+      (steps: NeoStepRow[], facts: Facts, scanned: readonly NeoAttentionEvent[]) => [
+        ...planNeoSweepEvents(steps, facts),
         ...scanned,
       ],
       ['steps', 'facts', 'scanned'],

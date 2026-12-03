@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 
@@ -69,7 +70,22 @@ try {
   assert.match((await add('restate source plan', { plan: false, after: [plan], sourcePlan: null })).reason, /^source_plan_fixed:/);
   assert.deepEqual(store.getTodo(lane)!.dependsOn, [plan]);
   assert.equal(store.getTodo(plan)!.state, 'todo');
-  console.log('PASS: card shows source plan; plan required; lanes refused unless after the plan on add, edit and removal; source plan fixed; refusals=6');
+  const human = async (content: string) => {
+    const requestId = crypto.randomUUID();
+    const sent = await invokeOperation(registry, 'neo.message.send', { sessionId: owner, requestId, content }, { source: 'rpc', principal: 'local' });
+    assert.equal(sent.kind, 'completed');
+    const ids = db.prepare('SELECT id FROM sdk_messages WHERE session_id=? AND sdk_uuid=?').all(owner, requestId) as { id: string }[];
+    await app.db.writeSDKMessage('updateMessageStatus', ids.map((row) => row.id), 'consumed');
+    return requestId;
+  };
+  const question = { kind: 'reply', text: 'Which draft?', retireWhen: check };
+  assert.match((await call('question opens ask without sourcePlan', 'neo.question.ask', { ...question, input: await human('Carry out the plan') })).reason, /^source_plan_required:/);
+  const input = await human('Carry out docs/plan.md');
+  const asked = await call('question opens ask with a source plan', 'neo.question.ask', { ...question, input, sourcePlan: 'https://example.test/plan' });
+  assert.equal(store.getAsk(asked.question.askId)!.sourcePlan, 'https://example.test/plan');
+  observed.push({ step: 'question ask source plan', sourcePlan: store.getAsk(asked.question.askId)!.sourcePlan });
+  assert.match((await call('question restates source plan', 'neo.question.ask', { ...question, input, sourcePlan: null })).reason, /^source_plan_fixed:/);
+  console.log('PASS: card shows source plan; plan required; lanes refused unless after the plan on add, edit and removal; source plan fixed; question input states source plan; refusals=8');
 } catch (error) {
   observed.push({ error: String(error) });
   throw error;

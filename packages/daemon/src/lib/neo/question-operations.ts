@@ -33,12 +33,10 @@ import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { StagedWorkerQuestion } from '../work-queue/follow-through.ts';
-import { NEO_REMOVED_PREREQUISITE } from './todo-removal.ts';
 import { isHumanWorkDecision } from './proposal.ts';
 import {
-  neoPackPlanIds,
   neoPlanRefusal,
-  neoPlanFacts,
+  neoRecordedPlanFacts,
   NEO_PLAN_SIGNOFF,
   samePlanSteps,
 } from './todo-follow-up.ts';
@@ -310,6 +308,12 @@ const Asked = {
   input: Text.optional().describe(
     'The id on the `<human-message>` tag of the human message this question serves. The daemon picks its ask: the question or Neo message it replied to, else the ask opened for it, else its recorded follow-up binding, else a new one.'
   ),
+  sourcePlan: Text.max(300)
+    .nullable()
+    .optional()
+    .describe(
+      'Required when input opens a new ask: a link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. Leave it out when the ask exists.'
+    ),
   text: Text,
   replyTo: z.array(z.uuid()).max(100).optional(),
   replaces: Text.optional(),
@@ -526,7 +530,7 @@ export function planNeoQuestion(
   todo?: NeoTodo | null,
   sourceSession?: NeoQuestionSource,
   policies: readonly NeoTodoPolicy[] = questionPolicies(),
-  planFacts?: Awaited<ReturnType<typeof neoPlanFacts>>
+  planFacts?: ReturnType<typeof neoRecordedPlanFacts>
 ): Gate<QuestionPlan> {
   if (input.focused && !sourceSession)
     return fail('source_session_unavailable: focused discussion needs one readable session.');
@@ -762,7 +766,7 @@ export function createNeoQuestionOperations(
     .pipe('!isRelay', 'input')
     .pipe(
       (input: z.infer<typeof Ask>, caller: OperationCaller) =>
-        resolveNeoInputAsk(store, inputs, caller, input, input.text),
+        resolveNeoInputAsk(store, inputs, caller, { ...input, statesSourcePlan: true }, input.text),
       ['input', 'caller'],
       'binding'
     )
@@ -855,7 +859,7 @@ export function createNeoQuestionOperations(
         const installed = policies();
         const facts =
           input.kind === 'choice' && input.signoff && todo
-            ? await neoPlanFacts(todo, store.listFamilyTodos(owned.id), [], installed)
+            ? neoRecordedPlanFacts(todo, store.listFamilyTodos(owned.id), [])
             : undefined;
         return planNeoQuestion(
           current.value,
@@ -1018,18 +1022,7 @@ export function createNeoQuestionOperations(
     )
     .pipe(
       async ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) => {
-        const packs = policies();
-        const packPlans =
-          question.cause === NEO_REMOVED_PREREQUISITE && packs.some((pack) => pack.todos?.plan)
-            ? await neoPackPlanIds(store.listFamilyTodos(question.askId), packs)
-            : [];
-        const written = store.answerQuestionWithPlanGuard(
-          question,
-          answer,
-          'button',
-          Date.now(),
-          packPlans
-        );
+        const written = store.answerQuestionWithPlanGuard(question, answer, 'button', Date.now());
         return typeof written === 'string'
           ? fail(written)
           : requireNeoQuestionAnswered({ question: written, ask: store.getAsk(question.askId) });

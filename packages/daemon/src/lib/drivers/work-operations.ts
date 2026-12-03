@@ -365,6 +365,7 @@ export const WorkDriverHealthSchema = z.object({
   verifiedVersions: z.record(z.string(), z.string()).optional(),
   verifiedAt: z.number().optional(),
   verifiedJourney: z.string().optional(),
+  limitedUntil: z.number().optional(),
 });
 
 export const WorkAdaptersResultSchema = workResultSchema(

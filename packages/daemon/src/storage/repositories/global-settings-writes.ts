@@ -35,7 +35,11 @@ class GlobalSettingsWriter extends SettingsRepository {
   }
 
   driverHealth(id: string, health: NonNullable<GlobalSettings['driverHealth']>[string]) {
-    super.updateGlobalSettings({ driverHealth: { ...this.readDriverHealth(), [id]: health } });
+    this.driverHealths({ [id]: health });
+  }
+
+  driverHealths(health: NonNullable<GlobalSettings['driverHealth']>) {
+    super.updateGlobalSettings({ driverHealth: { ...this.readDriverHealth(), ...health } });
   }
 
   neoPreferences(preferences: NeoModelPreference): GlobalSettings {
@@ -152,6 +156,7 @@ export const globalSettingsWrites = defineRepositoryOp(
     'neoFrontModel',
     'neoRules',
     'driverHealth',
+    'driverHealths',
     'readDriverHealth',
   ]
 );
