@@ -21,18 +21,33 @@ that does not depend on title wording, and compatibility with other
 producers. It starts after #12294 and #12299 merge, so it builds on merged
 behavior.
 
-## Prerequisite: scheduler `busy`
+## Prerequisite: callers that must tolerate `busy`
 
-`session-schedule-delivery.ts` has two `work.status` reads: the wake preflight
-and the saved-receipt check inside external delivery. Its `refused` helper
-throws on any reason other than `not_found` and `not_open`, so the `busy`
-rejection below would throw.
+Today Codex `status` never refuses an existing thread. This design adds a
+`busy` refusal, so one slice lands first to make two callers tolerate it.
+
+**Scheduler.** `session-schedule-delivery.ts` has two `work.status` reads: the
+wake preflight and the saved-receipt check inside external delivery. Its
+`refused` helper throws on any reason other than `not_found` and `not_open`.
 
 - Preflight: map `busy` to `running` before that throw, so the wake is skipped
   as busy and the schedule survives.
 - Receipt check: on `busy`, keep the saved receipt and return `unconfirmed`.
   This also covers `alwaysFire` sources, which skip the preflight gate.
 - Test a thread that turns `busy` between the two reads.
+
+**Session open.** `readNeoSessionSource` (`neo.session.open`, `link` and
+`follow`) reads `work.status` only for the title and link. It maps every
+refusal except `not_found` to `unavailable`. On `busy`, it reads that title and
+link from a `work.find` for the ref instead. The Codex listing never refuses.
+Test open, link and follow on a `busy` thread.
+
+The other `work.status` callers already treat a refusal as no reading:
+
+- the todo runner notes and retires nothing;
+- worktree cleanup marks the row unreadable;
+- todo release keeps the worker as `worker_folder_unknown`;
+- answer delivery records no receipt and checks again later.
 
 ## What the app-server gives us (Codex 0.173)
 
@@ -84,9 +99,10 @@ raw recency. For a thread whose rollout is not `closed`, the first match wins:
    reconciliation pending: `running`.
 5. Otherwise: `busy`, and the thread is marked for reconciliation.
 
-`busy` is a rejection. Callers already treat a failed read as no reading, and
-the scheduler slice handles both of its reads. The rule runs in the adapter's
-`status` wrapper, after the compaction `running` override.
+`busy` is a rejection. The prerequisite slice changes the two callers that
+did not tolerate it. The rule runs in the `status` wrapper, after it awaits
+`runCodexStatus` and applies the compaction `running` override. It is not a
+step inside the pipeline, so compaction cannot overwrite it.
 
 `sessions()` and the Codex `find` listing read no rollout, so they are
 approximate. They report `needs_you` when the thread's latest fresh live fact
