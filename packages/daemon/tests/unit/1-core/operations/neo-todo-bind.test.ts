@@ -128,7 +128,7 @@ describe('bind an already running worker without dispatch', () => {
   });
 
   test('a bind with an instruction records doing on that worker and sends it the instruction', async () => {
-    const { db, sessions, calls, invoke } = setup();
+    const { db, sessions, sent, invoke } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
         sourcePlan: null,

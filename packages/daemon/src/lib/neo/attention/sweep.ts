@@ -56,9 +56,7 @@ export async function readNeoSteps(
     deps.packs(),
     steps.flatMap((row) => {
       const next = owner(row);
-      return !row.facts.held && next.owner === 'neo' && next.reason !== 'check_overdue'
-        ? [row.todo]
-        : [];
+      return !row.facts.held && next.owner === 'neo' ? [row.todo] : [];
     })
   );
   return steps.map((row) =>
