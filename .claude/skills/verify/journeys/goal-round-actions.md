@@ -28,4 +28,9 @@ resolves to `goal_round`; the card answer goes over RPC:
   shows the rewritten summary and the round's note. A near reading gets
   `not_met` from `goal.round.complete` and the goal stays active. No action creates a schedule.
 
+- A saved worker refuses a follow-up on a done todo through the real
+  `neo.todo.continue` operation. The step is open during the send. After refusal,
+  the todo is still done and its original settlement is visible with no duplicate
+  settle event.
+
 Inspect `goal-round-actions.json` for each reply, the rounds and the question.

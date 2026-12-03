@@ -3841,7 +3841,8 @@ describe('continuing a working goal step', () => {
 });
 
 describe('retrying a goal step while a met round can complete', () => {
-  test.each(['direct retry', 'queued retry', 'completion'])('%s commits first', async (first) => {
+  const transitions = ['direct retry', 'queued retry', 'done follow-up', 'completion'];
+  test.each(transitions)('%s commits first', async (first) => {
     let checkDuringSend = async () => {};
     let queued = 0;
     const h = setup(
@@ -3866,13 +3867,16 @@ describe('retrying a goal step while a met round can complete', () => {
       const goal = goals.create('neo', { title: 'Invoice', doneTest: 'Invoice paid.' }, 1);
       const todo = h.add({ pack: 'core', kind: 'goal_step', params: { stepId: 's1' } });
       await h.runner.start(todo.id);
+      const done = first === 'done follow-up';
       h.store.updateTodo(
         h.store.getTodo(todo.id)!,
-        {
-          state: 'blocked',
-          blockedBy: 'failure',
-          blockedReason: 'Worker stopped.',
-        },
+        done
+          ? { state: 'done' }
+          : {
+              state: 'blocked',
+              blockedBy: 'failure',
+              blockedReason: 'Worker stopped.',
+            },
         2
       );
       const { revision } = h.db
@@ -3892,8 +3896,8 @@ describe('retrying a goal step while a met round can complete', () => {
           status: 'settled',
           working: false,
           note: '',
-          outcome: 'failed',
-          handoff: 'Worker stopped.',
+          outcome: done ? 'done' : 'failed',
+          handoff: done ? 'Receipt checked.' : 'Worker stopped.',
           reportRevision: revision,
           settledAt: 3,
         },
@@ -3929,21 +3933,38 @@ describe('retrying a goal step while a met round can complete', () => {
           });
         };
         h.setSend({ ok: false, reason: 'worker_closed' });
-        const retried = await h.runner.retry(todo.id);
+        const retried = done
+          ? await h.runner.proceed(todo.id, 'Read another receipt.')
+          : await h.runner.retry(todo.id);
         expect(retried).toMatchObject({ ok: first === 'queued retry' });
         expect(queued).toBe(first === 'queued retry' ? 1 : 0);
         expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(
-          first === 'direct retry' ? 1 : 0
+          first === 'queued retry' ? 0 : 1
         );
-        expect(await steps.get('s1')).toMatchObject({
-          status: 'open',
-          working: false,
-          reportRevision: revision + 1,
-        });
-        expect(await complete()).toMatchObject({
-          accepted: false,
-          reason: expect.stringMatching(/^steps_open:/),
-        });
+        if (first === 'queued retry') {
+          expect(await steps.get('s1')).toMatchObject({
+            status: 'open',
+            working: false,
+            reportRevision: revision + 1,
+          });
+          expect(await complete()).toMatchObject({
+            accepted: false,
+            reason: expect.stringMatching(/^steps_open:/),
+          });
+        } else {
+          expect(await steps.get('s1')).toMatchObject({
+            status: 'settled',
+            outcome: done ? 'done' : 'failed',
+            handoff: done ? 'Receipt checked.' : 'Worker stopped.',
+            settledAt: 3,
+            reportRevision: revision + 1,
+          });
+          expect(
+            (await rounds.eventsAfter(goal.id, 0)).filter((event) => event.kind === 'settle')
+          ).toHaveLength(1);
+          if (done) expect(h.store.getTodo(todo.id)?.state).toBe('done');
+          expect(await complete()).toMatchObject({ accepted: true });
+        }
       } else {
         expect(await complete()).toMatchObject({ accepted: true });
         expect(await h.runner.proceed(todo.id, 'Retry')).toMatchObject({

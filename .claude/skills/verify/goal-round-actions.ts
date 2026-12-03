@@ -3,6 +3,9 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
+import { GoalStepRepository } from '../../../packages/daemon/src/storage/repositories/goal-step-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
@@ -100,6 +103,44 @@ try {
   assert.deepEqual(evidence.schedulesAfter, [], 'an action created a schedule');
   evidence.replies = { idle, handed, again, stale, cap, asked, done, brief: read3.brief };
   evidence.rounds = db.prepare('SELECT number, outcome, note FROM goal_rounds WHERE goal_id = ? ORDER BY number').all(goalId);
+  await app.jobProcessor.stop();
+  assert(todo);
+  const stepRows = new GoalStepRepository(db);
+  const actor = new NeoTodoSessionRepository(db);
+  actor.bind(todo.id, { adapter: 'space', id: 'closed-worker' }, Date.now());
+  asks.updateTodo(asks.getTodo(todo.id)!, { state: 'done' }, Date.now());
+  const { revision: todoRevision } = db.prepare('SELECT revision FROM neo_todos WHERE id = ?').get(todo.id) as { revision: number };
+  const settled = await stepRows.saveStatus(taken.id, {
+    status: 'settled', working: false, note: '', handoff: 'Receipt checked.', outcome: 'done',
+    reportRevision: todoRevision, settledAt: Date.now(),
+  }, 'fixture');
+  assert(settled);
+  let sends = 0;
+  const original = app.sessionManager.getOperationRegistry();
+  const scripted = createOperationRegistry(original.entries.map(entry => {
+    if (entry.name === 'work.status') return {
+      ...entry, execute: async () => ({ ok: true, value: { status: 'done', lastActivityAt: 1 } }),
+    };
+    if (entry.name === 'work.send') return {
+      ...entry, execute: async () => {
+        sends += 1;
+        assert.equal((await stepRows.get(taken.id))?.status, 'open');
+        return { ok: false, reason: 'not_open', detail: 'The saved worker closed.' };
+      },
+    };
+    return entry;
+  }));
+  app.sessionManager.setOperationRegistryProvider(() => scripted);
+  const continued = await call('neo.todo.continue', { todoId: todo.id, message: 'Check another receipt.' });
+  const restored = await stepRows.get(taken.id);
+  evidence.refusedFollowUp = { sends, continued, restored };
+  assert.equal(sends, 1);
+  assert.equal(continued.ok, false);
+  assert.match(continued.reason, /saved worker closed/);
+  assert.equal(asks.getTodo(todo.id)?.state, 'done');
+  assert.deepEqual(restored, { ...settled, reportRevision: todoRevision + 1 });
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM goal_events WHERE kind = 'settle' AND goal_id = ?").get(goalId).count, 1);
+  console.log('PASS refused sends=1; restored settled steps=1; duplicate settle events=0');
   console.log(`PASS goal.round.* acted once per round and refused stale, over-cap and idle actions; the daemon's submit job held the step on the unanswered card and handed it to a todo after the human said yes; ask wrote a question and a near reading could not complete the goal. ${run}/evidence/goal-round-actions.json`);
 } finally {
   writeFileSync(join(run, 'evidence/goal-round-actions.json'), JSON.stringify(evidence, null, 2));
