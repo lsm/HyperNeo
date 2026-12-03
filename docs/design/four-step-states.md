@@ -99,10 +99,11 @@ cleared.
 - **Working** includes every case where Neo must act: a failed or stalled
   worker, a worker that stopped, a check the pack calls blocked, a broken
   environment, a question with no card. These are reasons inside Working,
-  not separate states. Neo is woken by the existing `todo.neo_step`
-  attention ladder until the step moves: at once, then after 1 hour, 4
+  not separate states. Until #12193 replaces it (its slice 4 deletes the
+  ladder), Neo is woken by the existing `todo.neo_step` attention ladder
+  until the step moves: at once, then after 1 hour, 4
   hours and 1 day, then once a day (`attention/decide.ts:86-89`,
-  `123-131`). This design keeps that ladder unchanged.
+  `123-131`). How Neo is told is defined by #12193.
 - **Waiting on the human** exists only while an open, unparked card names
   the step. A step whose open cards are all parked is Set aside (rule 4). A `question` or
   `needs-human` blocker with no card is Working: Neo's turn
@@ -174,7 +175,8 @@ instruction: while the bound session is live (tier 6) the step stays
 Working with that worker; once it is idle or gone, tier 7 makes it Neo's
 turn with `work_missing` (today `packWaiting` returns
 `pack` before the deadline is read, `owner.ts:72`). Neo gives it an instruction or
-removes it; until then it is woken on the same ladder as any other Neo turn.
+removes it; until then it is woken like any other Neo turn: on the same
+ladder until #12193 replaces it (its slice 4 deletes the ladder).
 
 ### 3. A card is the only way to wait on the human
 
@@ -220,7 +222,8 @@ Each slice is about 300 production lines or less, off fresh `dev`.
    none), so the `todo.neo_step` attention ladder (1 hour, 4 hours, 1 day,
    then daily) and the runner's `todo.stalled` note (at once, then after 4
    hours, `attention/decide.ts:101`) are the only clocks that wake Neo
-   about a step. No slice changes attention delivery.
+   about a step, until #12193 replaces the ladder (its slice 4 deletes the
+   ladder). Neo-turn delivery is defined by #12193.
 
 There is no data migration. Before slice 5 merges, the live daemon's open
 todos are checked; any held row from before #12003 is fixed by hand.
