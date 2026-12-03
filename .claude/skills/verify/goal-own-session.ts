@@ -22,6 +22,7 @@ function assert(condition: unknown, message: string): asserts condition {
 }
 const root = (await rpc('neo.open', {})).sessionId;
 const created = await rpc('goal.session.create', {
+  planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} },
   ownerSessionId: root, title: 'Market the adapter guide', doneTest: 'Ten readers a week', ownSession: true,
 });
 evidence.created = created;

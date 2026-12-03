@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { SessionScheduler } from '../../../packages/daemon/src/lib/scheduler/session-schedules.ts';
 import { JobQueueRepository } from '../../../packages/daemon/src/storage/repositories/job-queue-repository.ts';
@@ -50,16 +51,15 @@ try {
   const seeded = await daemon(async (call, app) => {
     const root = (await call('neo.open')).sessionId;
     assert(root);
-    const created = await call('goal.session.create', { ownerSessionId: root, title: 'Old goal', doneTest: 'Done' });
-    assert(created.accepted, JSON.stringify(created));
     const db = app.db.getDatabase();
+    const goal = new SessionGoalRepository(db).create(root, { title: 'Old goal', doneTest: 'Done' }, Date.now());
     const scheduler = new SessionScheduler(db, new JobQueueRepository(db));
     const target = { adapter: 'hyperneo', id: root };
-    const make = (sourceKind: string) => scheduler.create({ target, sourceKind, sourceId: created.goal.id, note: null, cadence: { kind: 'every', everyMs: 3_600_000 }, nudgeEvery: 4, createdBySession: root });
+    const make = (sourceKind: string) => scheduler.create({ target, sourceKind, sourceId: goal.id, note: null, cadence: { kind: 'every', everyMs: 3_600_000 }, nudgeEvery: 4, createdBySession: root });
     const work = make('goal');
     const review = make('goal_review');
     const reminder = (await call('schedule.session.create', { target, cadence: { kind: 'every', everyMs: 3_600_000 }, note: 'Keep me' })).schedule;
-    return { root, goalId: created.goal.id, jobs: [work.pendingJobId, review.pendingJobId], reminder: reminder.id };
+    return { root, goalId: goal.id, jobs: [work.pendingJobId, review.pendingJobId], reminder: reminder.id };
   });
   const legacy = new Database(dbPath);
   try {
@@ -75,7 +75,7 @@ try {
   evidence.upgraded = await daemon(async (call, app) => {
     const db = app.db.getDatabase();
     assert(db.prepare("SELECT 1 FROM migration_markers WHERE key = 'migration_551'").get());
-    const after = rows(db);
+    const after = rows(db).filter((row) => row.sourceId === seeded.goalId || row.id === seeded.reminder);
     assert.equal(after.length, 3);
     for (const kind of ['goal', 'goal_review']) assert.deepEqual(after.find((row) => row.kind === kind)!.status, 'done');
     assert.equal(after.find((row) => row.kind === 'reminder')!.status, 'active');
@@ -86,11 +86,12 @@ try {
     for (const job of jobs) assert(job.result?.includes('superseded'), JSON.stringify(job));
     const listed = await call('schedule.session.list', { target: { adapter: 'hyperneo', id: seeded.root } });
     assert(listed.ok, JSON.stringify(listed));
-    const refused = await call('goal.session.create', { ownerSessionId: seeded.root, title: 'Hourly', doneTest: 'Done', cadence: { kind: 'every', everyMs: 900000 } }).catch((error: Error) => ({ error: error.message }));
-    assert(!refused.accepted, JSON.stringify(refused));
+    const draft = { ownerSessionId: seeded.root, doneTest: 'Done', planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} } };
+    const refused = await call('goal.session.create', { ...draft, title: 'Hourly', cadence: { kind: 'every', everyMs: 900000 } }).catch((error: Error) => ({ error: error.message }));
+    assert(refused.error?.includes('cadence') && !refused.accepted, JSON.stringify(refused));
     const facts = await call('goal.facts', { ownerSessionId: seeded.root, goalId: seeded.goalId }).catch((error: Error) => ({ error: error.message }));
     assert(facts.error || !facts.accepted, JSON.stringify(facts));
-    const metric = await call('goal.session.create', { ownerSessionId: seeded.root, title: 'Ten adopters', metric: { name: 'adopters', target: 10, direction: 'increase', baseline: 2 } }).catch((error: Error) => ({ error: error.message }));
+    const metric = await call('goal.session.create', { ...draft, title: 'Ten adopters', metric: { name: 'adopters', target: 10, direction: 'increase', baseline: 2 } }).catch((error: Error) => ({ error: error.message }));
     assert(metric.error?.includes('metric') && !metric.accepted, JSON.stringify(metric));
     const point = await call('goal.journal.append', { ownerSessionId: seeded.root, goalId: seeded.goalId, done: 'Counted', effect: 'Three', worked: 'Guide' }).catch((error: Error) => ({ error: error.message }));
     assert(point.error || !point.accepted, JSON.stringify(point));

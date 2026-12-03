@@ -87,9 +87,14 @@ function setup() {
       });
     },
   });
-  const call = (name: string, input: unknown, caller: OperationCaller = neo) => {
+  const roundSettings = {
+    planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+    sink: { id: 'neo.todo', settings: {} },
+  };
+  const call = (name: string, input: object, caller: OperationCaller = neo) => {
     const op = ops.find((item) => item.name === name)!;
-    return op.execute(op.inputSchema.parse(input), caller) as Promise<Record<string, any>>;
+    const args = name === 'goal.session.create' ? { ...roundSettings, ...input } : input;
+    return op.execute(op.inputSchema.parse(args), caller) as Promise<Record<string, any>>;
   };
   return {
     db,

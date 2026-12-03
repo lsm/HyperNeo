@@ -27,7 +27,7 @@ try {
   const call = (name: string, input: unknown = {}) => hub.request<any>('operation.invoke', { name, input });
   for (const name of ['goal.step.report', 'goal.step.brief']) assert((await call('operations.describe', { name })).found, `${name} is not registered`);
   const ownerSessionId = (await call('neo.open')).sessionId; assert(ownerSessionId);
-  const created = await call('goal.session.create', { ownerSessionId, title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.' });
+  const created = await call('goal.session.create', { planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} }, ownerSessionId, title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.' });
   assert(created.accepted, JSON.stringify(created));
   const goalId = created.goal.id;
   const db = app.db.getDatabase();

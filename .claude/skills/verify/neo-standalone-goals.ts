@@ -39,7 +39,7 @@ const rpc = (name: string, input: unknown = {}) => new Promise<any>((done, fail)
 try {
   await open();
   const ownerSessionId = (await rpc('neo.open')).sessionId;
-  const created = await rpc('goal.session.create', { ownerSessionId, title: 'Independent guide', doneTest: 'Guide published' });
+  const created = await rpc('goal.session.create', { planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} }, ownerSessionId, title: 'Independent guide', doneTest: 'Guide published' });
   assert(created.accepted, JSON.stringify(created));
   const input = { ownerSessionId, goalId: created.goal.id };
   const db = app!.db.getDatabase();
