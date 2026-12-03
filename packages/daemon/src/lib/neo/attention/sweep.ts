@@ -161,7 +161,7 @@ export function createNeoAttentionSweep(deps: {
   const turns = deps.turns;
   return (superpipe({})('neo.attention.sweep') as PipelineAPI)
     .input(['now'])
-    .pipe(() => deps.sessions.read('neoStepFacts'), 'now', 'facts')
+    .pipe(() => deps.sessions.read('neoStepFacts', { includeFinishedAsks: true }), 'now', 'facts')
     .pipe((facts: Facts, now: number) => readNeoSteps(facts, deps, now), ['facts', 'now'], 'steps')
     .pipe(
       (now: number, steps: NeoStepRow[]) =>

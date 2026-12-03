@@ -1732,7 +1732,7 @@ export class NeoService {
     registerNeoTurnContext(this.db, {
       now: Date.now,
       read: async (now) => {
-        const facts = await this.todoSessions.read('neoStepFacts');
+        const facts = await this.todoSessions.read('neoStepFacts', { includeFinishedAsks: true });
         const steps = await readNeoSteps(
           facts,
           {
