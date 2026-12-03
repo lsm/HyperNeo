@@ -540,12 +540,11 @@ describe('neo.message.send replyTo', () => {
     ).toEqual({ owner: 'human' });
   });
 
-  test('a chat remark on a choice card publishes that the card is still open', async () => {
+  test('a chat remark on a choice card leaves it open without a notice', async () => {
     layoutCard('remark');
     await send(crypto.randomUUID(), remark, { kind: 'question', id: 'remark' });
-    expect(notices()).toEqual([
-      'The card is still open. Pick one of its options on the card, or reply with its number.',
-    ]);
+    expect(store.getQuestion('remark')).toMatchObject({ state: 'open', answer: null });
+    expect(notices()).toEqual([]);
   });
 
   test.each([
@@ -558,12 +557,11 @@ describe('neo.message.send replyTo', () => {
     expect(notices()).toEqual([]);
   });
 
-  test('an option number the card does not have leaves it open with the notice', async () => {
+  test('an option number the card does not have leaves it open without a notice', async () => {
     layoutCard('invalid');
     await send(crypto.randomUUID(), '3', { kind: 'question', id: 'invalid' });
     expect(store.getQuestion('invalid')).toMatchObject({ state: 'open', answer: null });
-    expect(notices()).toHaveLength(1);
-    expect(notices()[0]).toStartWith('The card is still open.');
+    expect(notices()).toEqual([]);
   });
 
   test('a chat remark leaves a Resume/Remove card open', async () => {
@@ -573,7 +571,7 @@ describe('neo.message.send replyTo', () => {
     store.askQuestion('hold', 'ask', plan.value, 1);
     await send(crypto.randomUUID(), remark, { kind: 'question', id: 'hold' });
     expect(store.getQuestion('hold')).toMatchObject({ state: 'open', answer: null });
-    expect(notices()).toHaveLength(1);
+    expect(notices()).toEqual([]);
   });
 
   test('a worker question card and a reply card still record the words', async () => {
