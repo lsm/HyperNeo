@@ -429,17 +429,7 @@ export const NeoTodoSchema = z.object({
   blockedReason: z.string().nullable(),
   nextAction: z.string().nullable(),
   blockedBy: z
-    .enum([
-      'check',
-      'worker',
-      'failure',
-      'question',
-      'needs-human',
-      'environment',
-      'stalled',
-      'held',
-      'waiting',
-    ])
+    .enum(['check', 'worker', 'failure', 'environment', 'stalled', 'held', 'waiting'])
     .nullable(),
   priority: TodoPriority,
   dependsOn: z.array(z.string()).nullable(),

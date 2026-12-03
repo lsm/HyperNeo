@@ -107,8 +107,6 @@ export type NeoTodoBlocker =
   | 'check'
   | 'worker'
   | 'failure'
-  | 'question'
-  | 'needs-human'
   | 'environment'
   | 'stalled'
   | 'held'

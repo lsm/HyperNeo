@@ -159,7 +159,9 @@ test('upgrade recovers held historical answers once without changing their prove
       answerDelivery: [{ state: 'accepted', receipt: 'stored-receipt' }],
     });
     expect(f.store.questionAnswers.pending()).toHaveLength(0);
-    expect(f.store.getTodo('todo')).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+    expect(f.db.prepare("SELECT state, blocked_by FROM neo_todos WHERE id = 'todo'").get()).toEqual(
+      { state: 'blocked', blocked_by: 'needs-human' }
+    );
   } finally {
     f.db.close();
   }
