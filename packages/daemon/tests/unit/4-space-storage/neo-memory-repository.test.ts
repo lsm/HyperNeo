@@ -142,6 +142,24 @@ describe('NeoMemoryRepository', () => {
     expect(await vectors.search(message, 3)).toEqual([]);
   });
 
+  test('injection waits for a semantic hit past 300 ms', async () => {
+    const db = new Database(':memory:');
+    runMigration542(db);
+    runMigration543(db);
+    const vector = new Float32Array([1, 0]);
+    const slow = new NeoMemoryRepository(gatewayFor(db), () => ({
+      model: 'slow-start',
+      dimensions: 2,
+      embedQuery: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        return vector;
+      },
+      embedPassage: () => vector,
+    }));
+    await slow.save({ key: 'ci', content: 'Build checks run remotely.' });
+    expect((await slow.searchForInjection('测试在哪里跑', 3)).map((m) => m.key)).toEqual(['ci']);
+  });
+
   test('injection search answers from keywords when the vector arm is slow', async () => {
     const db = new Database(':memory:');
     runMigration542(db);
