@@ -255,6 +255,21 @@ describe('the Neo turn list beat and one-day card', () => {
     expect(cards().map((card) => card.state)).toEqual(['answered']);
   });
 
+  test('a card Neo retires is not reopened until a day after it opened', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    store.retireQuestion(
+      store.listQuestions('ask-1')[0],
+      'Neo took it back',
+      null,
+      T0 + DAY + MINUTE
+    );
+    await sweep(T0 + DAY + 5 * MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['retired']);
+    await sweep(T0 + 2 * DAY);
+    expect(cards().map((card) => card.state)).toEqual(['retired', 'open']);
+  });
+
   test('a step under an open card leaves the list', async () => {
     add('todo-1');
     add('todo-2', 'Other step', T0 + DAY);
