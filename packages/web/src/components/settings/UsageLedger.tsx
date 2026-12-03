@@ -13,6 +13,7 @@ interface UsageRow {
   cacheRead: number | null;
   output: number;
   cacheHitRate: number | null;
+  cacheInput: number | null;
   contextMedian: number | null;
   contextP90: number | null;
   compactions: number;
@@ -47,16 +48,7 @@ function totalsByGroup(rows: UsageRow[]): UsageRow[] {
   return [...groups].map(([group, list]) => {
     const cacheRead = reported(list.map((row) => row.cacheRead));
     const cacheWrite = reported(list.map((row) => row.cacheWrite));
-    const cacheInput = list.reduce(
-      (total, row) =>
-        row.cacheHitRate === null
-          ? total
-          : total +
-            (row.cacheHitRate
-              ? (row.cacheRead ?? 0) / row.cacheHitRate
-              : row.uncachedInput + (row.cacheWrite ?? 0)),
-      0
-    );
+    const cacheInput = reported(list.map((row) => row.cacheInput));
     const sum = (pick: (row: UsageRow) => number) => list.reduce((t, row) => t + pick(row), 0);
     return {
       bucket: '',
@@ -67,6 +59,7 @@ function totalsByGroup(rows: UsageRow[]): UsageRow[] {
       cacheRead,
       output: sum((row) => row.output),
       cacheHitRate: cacheInput ? (cacheRead ?? 0) / cacheInput : null,
+      cacheInput,
       contextMedian: null,
       contextP90: null,
       compactions: sum((row) => row.compactions),

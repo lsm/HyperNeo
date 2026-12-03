@@ -85,11 +85,11 @@ try {
       const rows = viaOp.rows.filter((row) => row.group === group);
       const cells = shown.find((cells) => cells[0] === group);
       assert.equal(Number(cells[1]), rows.reduce((sum, row) => sum + row.calls, 0), `${split}/${group} calls`);
-      const cached = rows.filter((row) => row.cacheHitRate);
-      if (rows.every((row) => row.cacheHitRate === null)) assert.equal(cells[3], 'not reported');
-      else if (cached.length === rows.filter((row) => row.cacheHitRate !== null).length) {
+      const cached = rows.filter((row) => row.cacheInput !== null);
+      if (!cached.length) assert.equal(cells[3], 'not reported');
+      else {
         const read = cached.reduce((sum, row) => sum + row.cacheRead, 0);
-        const input = cached.reduce((sum, row) => sum + row.cacheRead / row.cacheHitRate, 0);
+        const input = cached.reduce((sum, row) => sum + row.cacheInput, 0);
         assert.equal(cells[3], `${Math.round((read / input) * 100)}%`, `${split}/${group} cache hit`);
       }
     }

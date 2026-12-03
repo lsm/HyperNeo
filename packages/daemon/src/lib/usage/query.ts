@@ -122,6 +122,7 @@ const SummaryRow = z.object({
   output: z.number(),
   reasoning: z.number().nullable(),
   cacheHitRate: z.number().nullable(),
+  cacheInput: z.number().nullable(),
   contextMedian: z.number().nullable(),
   contextP90: z.number().nullable(),
   compactions: z.number(),
