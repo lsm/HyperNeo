@@ -25,7 +25,7 @@ let modelTurns = 0;
 const realNow = Date.now;
 const coordinatorBodies: string[] = [];
 let requests = 0;
-const model = Bun.serve({ hostname: '127.0.0.1', port: 8000, async fetch(request) {
+const model = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (new URL(request.url).pathname !== '/v1/messages') return Response.json({ data: [], has_more: false });
   const body = await request.json();
   writeFileSync(join(run, `evidence/model-${++requests}.json`), JSON.stringify(body, null, 2));
@@ -41,6 +41,9 @@ const model = Bun.serve({ hostname: '127.0.0.1', port: 8000, async fetch(request
   ];
   return new Response(events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
 } });
+const modelPort = model.port;
+process.env.VERIFY_MOCK_PORT = String(modelPort);
+process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${modelPort}`;
 const build = QueryOptionsBuilder.prototype.build;
 QueryOptionsBuilder.prototype.build = async function (...args) {
   return { ...await build.apply(this, args), sandbox: { enabled: false } };
@@ -107,6 +110,10 @@ try {
     assert(relay.kind === 'completed' && (relay.value as { ok: boolean }).ok, JSON.stringify(relay));
     const card = store.listQuestions(todo.askId).find((question) => question.state === 'open');
     assert(card, 'Neo must relay the worker report as an open card');
+    const step = store.getTodo(todo.id);
+    assert.equal(step?.state, 'blocked');
+    assert.equal(step?.blockedBy, 'waiting');
+    assert.deepEqual(step.wait, { since: card.createdAt });
     return card;
   };
   const question = await report('Choose a destination');
@@ -187,7 +194,7 @@ try {
   model.stop(true);
   QueryOptionsBuilder.prototype.build = build;
   Date.now = realNow;
-  for (const port of [ownPort, 8000]) {
+  for (const port of [ownPort, modelPort]) {
     const probe = Bun.serve({ hostname: '127.0.0.1', port, fetch: () => new Response('closed listener check') });
     probe.stop(true);
   }

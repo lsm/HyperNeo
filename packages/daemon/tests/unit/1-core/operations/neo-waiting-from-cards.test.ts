@@ -111,6 +111,24 @@ const readTodo = () => invoke('neo.todo.read', { todoId });
 const readCard = (questionId: string) => invoke('neo.question.get', { questionId }, human);
 const answerCard = (questionId: string, answer: string | string[]) =>
   invoke('neo.question.answer', { questionId, answer }, human);
+const cardWait = { state: 'blocked', blockedBy: 'waiting', wait: { since: expect.any(Number) } };
+
+function openCard(id: string) {
+  return service.todos.askQuestion(
+    id,
+    'ask',
+    {
+      text: `Answer ${id}?`,
+      kind: 'reply',
+      options: null,
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+      todos: [todoId],
+    },
+    Date.now()
+  );
+}
 
 function addStep(started = false) {
   const todo = service.todos.addTodo(
@@ -154,6 +172,7 @@ async function relay() {
       () => {}
     )
   ).toEqual({ ok: true });
+  expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
   const result = await invoke('neo.question.ask', {
     kind: 'relay',
     todoId,
@@ -170,7 +189,7 @@ async function relay() {
 
 test('the button answer on a relayed worker question reaches the worker and resumes the step', async () => {
   const questionId = await relay();
-  expect(await readTodo()).toMatchObject({ value: { todo: { state: 'blocked' } } });
+  expect(await readTodo()).toMatchObject({ value: { todo: cardWait } });
   expect(received).toEqual([]);
 
   expect(await answerCard(questionId, ['Staging'])).toMatchObject({
@@ -180,6 +199,72 @@ test('the button answer on a relayed worker question reaches the worker and resu
   expect(received).toEqual([{ ref: worker, message: expect.stringContaining('Staging') }]);
   expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
 });
+
+test.each([false, true])(
+  'the last card releases the step in its transaction (started %s)',
+  async (started) => {
+    addStep(started);
+    const first = openCard('first');
+    const second = openCard('second');
+    expect(await readTodo()).toMatchObject({ value: { todo: cardWait } });
+
+    service.todos.answerQuestion(first, 'Yes', 'button', Date.now());
+    expect(await readTodo()).toMatchObject({ value: { todo: cardWait } });
+    service.todos.retireQuestion(second, 'No longer needed', null, Date.now());
+    expect(await readTodo()).toMatchObject({
+      value: { todo: { state: started ? 'doing' : 'todo', blockedBy: null } },
+    });
+  }
+);
+
+test('a failed card transaction rolls back both the card and its wait', async () => {
+  addStep(true);
+  expect(() =>
+    service.todos.inTransaction(() => {
+      openCard('rolled-back');
+      expect(service.todos.getTodo(todoId)).toMatchObject(cardWait);
+      throw new Error('abort card transaction');
+    })
+  ).toThrow('abort card transaction');
+  expect(service.todos.getQuestion('rolled-back')).toBeNull();
+  expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
+});
+
+test.each(['button', 'chat'] as const)(
+  'another card defers the worker answer given by %s',
+  async (source) => {
+    const questionId = await relay();
+    const other = openCard('other');
+    const delivery = spyOn(service, 'deliverQuestionAnswers');
+    try {
+      if (source === 'button') await answerCard(questionId, ['Staging']);
+      else
+        await invoke(
+          'neo.message.send',
+          {
+            sessionId,
+            requestId: crypto.randomUUID(),
+            content: 'Staging',
+            replyTo: { kind: 'question', id: questionId },
+          },
+          human
+        );
+      await Promise.all(delivery.mock.results.map(({ value }) => value));
+      expect(await readCard(questionId)).toMatchObject({
+        value: { question: { state: 'answered' }, answerDelivery: [{ state: 'pending' }] },
+      });
+      expect(await readTodo()).toMatchObject({ value: { todo: cardWait } });
+      expect(received).toEqual([]);
+
+      await answerCard(other.id, 'Yes');
+      await service.deliverQuestionAnswers();
+      expect(received).toEqual([{ ref: worker, message: expect.stringContaining('Staging') }]);
+      expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
+    } finally {
+      delivery.mockRestore();
+    }
+  }
+);
 
 test('chat quoting a relayed question sends the human’s words to the worker and resumes the step', async () => {
   const questionId = await relay();
