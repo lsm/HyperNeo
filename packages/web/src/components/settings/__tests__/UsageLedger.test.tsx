@@ -1,0 +1,103 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
+import { afterEach, expect, test, vi } from 'vitest';
+const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock('../../../lib/connection-manager.ts', () => ({
+  connectionManager: { getHubIfConnected: () => ({ request }) },
+}));
+import { UsageLedger } from '../UsageLedger.tsx';
+
+const row = (bucket: string, group: string, extra: Record<string, unknown> = {}) => ({
+  bucket,
+  group,
+  calls: 2,
+  uncachedInput: 1000,
+  cacheWrite: 100,
+  cacheRead: 3000,
+  output: 500,
+  reasoning: null,
+  cacheHitRate: 0.73,
+  contextMedian: 40_000,
+  contextP90: 90_000,
+  compactions: 1,
+  weightedInput: 1425,
+  ...extra,
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  request.mockReset();
+});
+
+const lastInput = () => request.mock.calls.at(-1)?.[1] as { name: string; input: any };
+
+test('the page asks usage.query for the last 7 days by day and source', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-02T12:00:00.000Z'));
+  request.mockResolvedValue({ rows: [], unavailable: [] });
+  render(<UsageLedger />);
+  await act(async () => {});
+  expect(lastInput()).toEqual({
+    name: 'usage.query',
+    input: {
+      from: '2026-11-25T12:00:00.000Z',
+      to: '2026-12-02T12:00:00.000Z',
+      bucket: 'day',
+      groupBy: 'source',
+    },
+  });
+  expect(screen.getByText('No model calls in this range.')).toBeTruthy();
+});
+
+test('changing range, bucket and split asks again with those values', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-02T12:00:00.000Z'));
+  request.mockResolvedValue({ rows: [], unavailable: [] });
+  render(<UsageLedger />);
+  await act(async () => {});
+  fireEvent.change(screen.getByLabelText('Range'), { target: { value: '24h' } });
+  fireEvent.change(screen.getByLabelText('Bucket'), { target: { value: 'hour' } });
+  fireEvent.change(screen.getByLabelText('Split by'), { target: { value: 'attribution' } });
+  await act(async () => {});
+  expect(lastInput().input).toEqual({
+    from: '2026-12-01T12:00:00.000Z',
+    to: '2026-12-02T12:00:00.000Z',
+    bucket: 'hour',
+    groupBy: 'attribution',
+  });
+});
+
+test('totals per group add every bucket, and unreported cache reads as not reported', async () => {
+  request.mockResolvedValue({
+    rows: [
+      row('2026-12-01T00:00:00.000Z', 'claude'),
+      row('2026-12-02T00:00:00.000Z', 'claude', { calls: 3, output: 700 }),
+      row('2026-12-02T00:00:00.000Z', 'codex', {
+        cacheWrite: null,
+        cacheRead: null,
+        cacheHitRate: null,
+        compactions: 0,
+      }),
+    ],
+    unavailable: ['copilot-cli'],
+  });
+  render(<UsageLedger />);
+  await act(async () => {});
+  const totals = screen.getByRole('table', { name: 'Totals' });
+  const claude = within(totals).getByRole('row', { name: /claude/ });
+  expect(within(claude).getByText('5')).toBeTruthy();
+  expect(within(claude).getByText('1.2k')).toBeTruthy();
+  const codex = within(totals).getByRole('row', { name: /codex/ });
+  expect(within(codex).getByText('not reported')).toBeTruthy();
+  const buckets = screen.getByRole('table', { name: 'By bucket' });
+  expect(within(buckets).getAllByRole('row')).toHaveLength(4);
+  expect(within(buckets).getAllByText('73%').length).toBe(2);
+  expect(screen.getByText(/Copilot: usage unavailable/)).toBeTruthy();
+});
+
+test('a failed query shows its reason', async () => {
+  request.mockRejectedValue(new Error('Unknown read DB op'));
+  render(<UsageLedger />);
+  await act(async () => {});
+  expect(screen.getByRole('alert').textContent).toContain('Unknown read DB op');
+});
