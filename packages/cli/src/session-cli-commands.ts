@@ -17,6 +17,8 @@ const commands = {
   hyperneo pair --qr [--name <name>] [--address <tailnet origin>]
                                       Show a QR code for the HyperNeo app over Tailscale; type the code shown on the phone to allow
   hyperneo pair --reset-lockout       Reopen pairing after too many bad codes`,
+  usage: `  hyperneo usage [--days <n> | --from <time> --to <time>] [--bucket hour|day|week|month] [--by source|model|attribution]
+                                      Summarize model calls from every runtime's own store (default: last 7 days by day and source)`,
   devices: `  hyperneo devices                    List paired devices (never their credentials)
   hyperneo devices revoke <id>        Revoke a paired device and close its connections
   hyperneo devices reset-human        Lost-phone recovery: clear human devices, reopen one human pairing, and notify Neo`,

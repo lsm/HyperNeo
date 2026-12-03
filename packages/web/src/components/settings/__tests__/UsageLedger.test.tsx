@@ -78,6 +78,12 @@ test('totals per group add every bucket, and unreported cache reads as not repor
         cacheHitRate: null,
         compactions: 0,
       }),
+      row('2026-12-01T00:00:00.000Z', 'gpt', {
+        uncachedInput: 5500,
+        cacheWrite: null,
+        cacheRead: 1000,
+        cacheHitRate: 1000 / 6000,
+      }),
     ],
     unavailable: ['copilot-cli'],
   });
@@ -89,8 +95,10 @@ test('totals per group add every bucket, and unreported cache reads as not repor
   expect(within(claude).getByText('1.2k')).toBeTruthy();
   const codex = within(totals).getByRole('row', { name: /codex/ });
   expect(within(codex).getByText('not reported')).toBeTruthy();
+  const gpt = within(totals).getByRole('row', { name: /gpt/ });
+  expect(within(gpt).getByText('17%')).toBeTruthy();
   const buckets = screen.getByRole('table', { name: 'By bucket' });
-  expect(within(buckets).getAllByRole('row')).toHaveLength(4);
+  expect(within(buckets).getAllByRole('row')).toHaveLength(5);
   expect(within(buckets).getAllByText('73%').length).toBe(2);
   expect(screen.getByText(/Copilot: usage unavailable/)).toBeTruthy();
 });
