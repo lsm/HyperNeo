@@ -29,6 +29,8 @@ expects the `work_missing` refusal.
 For the legacy card-blocker cleanup, run
 `python3 .claude/skills/verify/legacy-card-blockers.py` from the repository root.
 It must report zero stored blocker references outside historical migrations.
+Run `python3 .claude/skills/verify/legacy-card-blockers-test.py` to check that
+raw SQL comparisons and writes are caught while historical migrations are skipped.
 Run the `card-wait` phase of [the web journey](human-queue-web.md) to confirm
 that the Inbox still moves the step to Working after the card is answered.
 

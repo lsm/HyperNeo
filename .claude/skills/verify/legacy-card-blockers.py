@@ -5,8 +5,8 @@ from pathlib import Path
 legacy = r"['\"`](?:question|needs-human)['\"`]"
 field = r"\b(?:blockedBy|blocked_by)\b['\"`\]]*"
 stored_blocker = re.compile(
-    rf"{field}\s*(?:===?|!==?|:|\?\?=|\|\|=)\s*{legacy}"
-    rf"|{legacy}\s*(?:===?|!==?)\s*(?:\w+\??\.)*{field}"
+    rf"{field}\s*(?:={{1,3}}|!==?|<>|:|\?\?=|\|\|=)\s*{legacy}"
+    rf"|{legacy}\s*(?:={{1,3}}|!==?|<>)\s*(?:\w+\??\.)*{field}"
     rf"|{field}\s+(?i:IN|NOT IN)\s*\([^)]*{legacy}"
     rf"|\btype\s+NeoTodoBlocker\s*=\s*[\s|]*{legacy}"
     rf"|\btype\s+NeoTodoBlocker\s*=\s*(?:\s*\|?\s*['\"][\w-]+['\"])+\s*\|\s*{legacy}"
