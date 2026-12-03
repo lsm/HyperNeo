@@ -7,7 +7,8 @@ daemon, synthetic HOME/data/DB, refusing GitHub stub and loopback Anthropic SSE
 model. It disables external registry MCP servers and the SDK sandbox for this
 transport fixture only; this does not prove OS sandbox enforcement.
 
-The bound worker's real session door sends a blocked report. Answer its card
+The bound worker sends a blocked report through the real session door with the
+isolated daemon's enrolled local credential. Neo relays the report. Answer its card
 through `neo.question.answer` over WebSocket RPC. A daemon-queued input keeps the answer route pending and the todo held. Start
 the owned job processor, then require native admission and a driver refresh to
 accept the answer and release the hold. Observe the actual worker SDK consume
@@ -21,11 +22,12 @@ using a new requestId. The free-text answer must retain chat provenance, reach
 the worker SDK and release the hold without waiting for Neo to interpret it.
 
 For failure recovery, create a third card, make only the fixture worker unavailable,
-then answer it. The answer stays pending and the todo stays needs-human. Restart
-only this daemon, restore the fixture worker and make its persisted driver-refresh
-job due immediately. The real job handler must retry delivery and return doing.
+then answer it. The answer stays pending and the todo stays needs-human. Restore
+the fixture worker before restarting the daemon so its job processor can admit
+the queued answer on startup. The real refresh job must confirm it and return doing.
 Replay the original chat request and a closed button answer: each of the three
-answer receipts must still identify exactly one consumed worker user-message row.
+answer receipts must still identify exactly one consumed worker user-message row. Continue the worker
+with one more unanswered card and read the card back as retired.
 
 Inline dispatch is scoped to the answered question for both buttons and chat.
 An unrelated pending route must neither send nor be recomputed before this
