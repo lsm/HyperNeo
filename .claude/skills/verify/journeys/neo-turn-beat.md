@@ -19,7 +19,9 @@ with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
 - just before one day no card; at one day each step still on the list has one
   human card naming the step and its reason, and the list sent 30 minutes later names only the step that has not reached a day;
 - after the human answers every card, a later sweep opens a card only for the
-  step that newly reached one day, never a second card for the same step.
+  step that newly reached one day, never a second card for the same step;
+- a started step whose worker went idle gets its card at one day, and the real
+  todo runner marking it as waiting on that card does not close the card.
 
 The per-step `todo.neo_step` wakes still arrive beside the list until that
 kind is removed; this proof ignores them. It does not show a model turn

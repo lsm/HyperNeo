@@ -99,7 +99,8 @@ export function planNeoQuestionPrune(
       (todo) =>
         question.todos.includes(todo.id) &&
         !['done', 'removed'].includes(todo.state) &&
-        todo.updatedAt <= question.createdAt
+        (todo.updatedAt <= question.createdAt ||
+          (todo.state === 'blocked' && todo.blockedBy === 'question'))
     )
   )
     return { value: { retire: 'the step moved on' } };

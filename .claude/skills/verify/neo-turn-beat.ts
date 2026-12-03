@@ -58,7 +58,7 @@ try {
     '{}'
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
-  const { todos } = service;
+  const { todos, todoSessions } = service;
   todos.openAsk({
     id: 'ask',
     sessionId: root,
@@ -136,6 +136,38 @@ try {
   seen = await sweep('two days, after every card was answered', (2 * DAY) / MINUTE);
   assert.equal(seen.cards.length, 10, 'only late-step gets its first card; no second card');
   assert.equal(seen.cards.filter((card) => card.covered.includes('step-0')).length, 1);
+
+  const worker = { adapter: 'hyperneo', id: 'synthetic-idle-worker' };
+  db.prepare(
+    'INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)'
+  ).run(
+    worker.id,
+    'Synthetic idle worker',
+    'general',
+    join(run, 'workspace'),
+    new Date(at).toISOString(),
+    new Date(at).toISOString(),
+    'active',
+    '{}',
+    '{}'
+  );
+  add('idle-step', clock);
+  todos.updateTodo(todos.getTodo('idle-step')!, { instruction: 'Do it.' }, clock);
+  todoSessions.create('idle-step', { verb: 'send', ref: worker });
+  todoSessions.recordRef('idle-step', worker, clock);
+  todos.updateTodo(todos.getTodo('idle-step')!, { state: 'doing', startedAt: clock }, clock);
+  todoSessions.recordNudge('idle-step', { since: clock, nudges: 0, live: 'done' });
+  const idleCard = () =>
+    todos.listQuestions('ask').find((card) => card.todos.includes('idle-step'))?.state;
+  await sweep('a started step with an idle worker at one day', (3 * DAY) / MINUTE + 1);
+  assert.equal(idleCard(), 'open', 'the idle running step gets its card');
+  clock = at + 3 * DAY + 2 * MINUTE;
+  await service.todoRunner.refresh((message, error) => {
+    throw new Error(message, { cause: error });
+  });
+  assert.equal(todos.getTodo('idle-step')?.blockedBy, 'question', 'the runner waits on the card');
+  await sweep('after the runner waits on the card', (3 * DAY) / MINUTE + 3);
+  assert.equal(idleCard(), 'open', "the runner's own wait does not close the card");
   evidence.passed = true;
   console.log('PASS');
 } catch (error) {
