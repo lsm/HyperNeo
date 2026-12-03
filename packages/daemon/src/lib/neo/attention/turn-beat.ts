@@ -25,7 +25,12 @@ export const neoTurnEffects = (store: NeoAskTodoRepository, run: RunDbOp): NeoTu
         return todo &&
           store
             .listQuestions(todo.askId)
-            .some((card) => card.cause === NEO_TURN_OVERDUE && card.todos.includes(id))
+            .some(
+              (card) =>
+                card.cause === NEO_TURN_OVERDUE &&
+                card.state !== 'retired' &&
+                card.todos.includes(id)
+            )
           ? [id]
           : [];
       })
