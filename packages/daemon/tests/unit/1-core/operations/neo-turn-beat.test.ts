@@ -203,6 +203,25 @@ describe('the Neo turn list beat and one-day card', () => {
     expect(cards().map((card) => card.todos)).toEqual([['todo-1']]);
   });
 
+  test('a step that moved on and came back can be carded again a day later', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    const started = store.updateTodo(
+      store.getTodo('todo-1')!,
+      { state: 'doing', startedAt: T0 + DAY + MINUTE },
+      T0 + DAY + MINUTE
+    );
+    store.updateTodo(
+      started,
+      { state: 'blocked', blockedBy: 'failure', blockedReason: 'CI failed.' },
+      T0 + DAY + 2 * MINUTE
+    );
+    await sweep(T0 + DAY + 5 * MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['retired']);
+    await sweep(T0 + 2 * DAY + 5 * MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['retired', 'open']);
+  });
+
   test('a step under an open card leaves the list', async () => {
     add('todo-1');
     add('todo-2', 'Other step', T0 + DAY);
