@@ -6,6 +6,7 @@ export interface StagedWorkerQuestion {
   options: string[];
   language: 'en' | 'zh-Hans';
   report: string;
+  fromTurn?: true;
 }
 
 export type FollowThroughIncident = {
@@ -16,6 +17,7 @@ export type FollowThroughIncident = {
     sessionId?: string;
   };
   turnQuestion?: string;
+  turnQuestionCard?: { questionId: string; cardId: string };
   workerQuestion?: StagedWorkerQuestion;
   blockerReport?: {
     id: string;

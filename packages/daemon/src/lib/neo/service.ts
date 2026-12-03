@@ -853,7 +853,8 @@ export class NeoService {
     cause?: string
   ) {
     const todo = this.todos.getTodo(input.todoId);
-    const staged = this.todoSessions.readNudge(input.todoId)?.workerQuestion;
+    const incident = this.todoSessions.readNudge(input.todoId);
+    const staged = incident?.workerQuestion;
     const ref = this.todoSessions.readRef(input.todoId);
     if (!todo || !staged || !ref || this.todos.getAsk(todo.askId)?.sessionId !== sessionId)
       return {
@@ -864,16 +865,27 @@ export class NeoService {
     const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
     if ('reason' in card) return card.reason;
     const language = expectedReportLanguage(setting);
-    const result = await this.storeWorkerQuestion(
+    const { fromTurn, ...report } = staged;
+    const turnId = incident?.turnQuestion;
+    return this.storeWorkerQuestion(
       ref,
-      { ...staged, ...input, language },
-      undefined,
+      { ...report, ...input, language },
+      (question) => {
+        const current = this.todoSessions.readNudge(input.todoId);
+        if (
+          current &&
+          current.turnQuestion === turnId &&
+          JSON.stringify(current.workerQuestion) === JSON.stringify(staged)
+        )
+          this.todoSessions.recordNudge(input.todoId, {
+            ...current,
+            workerQuestion: undefined,
+            ...(fromTurn &&
+              turnId && { turnQuestionCard: { questionId: turnId, cardId: question.id } }),
+          });
+      },
       cause
     );
-    const current = this.todoSessions.readNudge(input.todoId);
-    if (result.ok && current && JSON.stringify(current.workerQuestion) === JSON.stringify(staged))
-      this.todoSessions.recordNudge(input.todoId, { ...current, workerQuestion: undefined });
-    return result;
   }
 
   readonly relaySessionQuestion = (superpipe({})('neo.question.relaySession') as PipelineAPI)

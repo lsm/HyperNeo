@@ -1397,15 +1397,18 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         const live = readDriverLive(outcome);
         if (live && todo.state === 'blocked')
           await sessions.write('noteWorkerStatus', todo.id, target.ref, live.status, now);
+        const incident = sessions.readNudge(todo.id);
+        const relay = incident?.turnQuestionCard;
+        const card = relay && isNeoCardWait(todo) ? store.getQuestion(relay.cardId) : null;
         if (
-          isNeoCardWait(todo) &&
-          neoTurnQuestionGone(sessions.readNudge(todo.id)?.turnQuestion, live) &&
+          card?.state === 'open' &&
+          card.todoId === todo.id &&
+          neoWorkerKey(card.sourceSession) === neoWorkerKey(target.ref) &&
+          neoTurnQuestionGone(relay?.questionId, live) &&
           !store.questionAnswers.pending().some((route) => route.todoId === todo.id)
         ) {
-          for (const card of store.listQuestions(todo.askId))
-            if (card.state === 'open' && card.todoId === todo.id)
-              store.retireQuestion(card, 'The worker moved on from this question.', null, now);
-          restartLadder(todo.id, now);
+          store.retireQuestion(card, 'The worker moved on from this question.', null, now);
+          if (incident?.turnQuestion === relay?.questionId) restartLadder(todo.id, now);
           deps.changed();
           return;
         }

@@ -254,6 +254,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
         options: question.actions,
         language: 'en',
         report: question.text,
+        fromTurn: true,
       },
     });
   }
