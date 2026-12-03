@@ -42,6 +42,7 @@ import { sdkPendingRemoval } from '../../../storage/repositories/sdk-message-tra
 import { copilotOwnsSession } from '../../drivers/copilot-find.ts';
 import { createDriverHealthRuntime } from '../../drivers/driver-health-runtime.ts';
 import type { DriverLimitRecorder } from '../../drivers/driver-limit.ts';
+import { gateLimitedDriver } from '../../drivers/driver-limit-gate.ts';
 import { createWorkCleanupRuntime } from '../../work-cleanup/runtime.ts';
 import { startCuChecker } from '../../drivers/codex-cu-reaper.ts';
 import { createCopilotAdapter } from '../../drivers/copilot-adapter.ts';
@@ -708,6 +709,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   };
   const ownChats = (text: string) => searchChats(text, ['message', 'task']);
   const usageLimited: DriverLimitRecorder = (said) => health.usageLimited(said);
+  const gate = (adapter: WorkAdapter) =>
+    gateLimitedDriver(adapter, { read: () => health.read(), now: Date.now });
   const desktop = claudeDesktopAdapters(
     searchChats,
     prepareExecution,
@@ -742,7 +745,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       context.deps.admitCodexWork,
       async () => (await context.deps.codexSetup?.recover()) ?? false,
       () => syncSessions('codex-desktop')
-    );
+    ).map(gate);
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
   const copilotDesktop = createCopilotDesktopAdapter(
     (query, id) =>
@@ -843,14 +846,14 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     ...codex(),
     ...(antigravity ? [antigravity] : []),
     ...(cursor ? [cursor] : []),
-    ...desktop,
+    ...desktop.map(gate),
     ...claudeCodeAdapters(
       searchChats,
       () => readHyperneoSdkSessions(db()),
       context.claudeInbox,
       desktop[0],
       usageLimited
-    ),
+    ).map(gate),
   ];
   let selectedCodex = adapters.some((adapter) => adapter.id === 'codex-desktop')
     ? codexStatePath(homedir())
