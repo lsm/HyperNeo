@@ -24,7 +24,9 @@ for _ in $(seq 1 100); do
   sleep 0.05
 done
 child=$(cat "$fixture/child.0")
-kill -0 "$child"
+legacy_daemon_child=$(cat "$fixture/child.5")
+legacy_mock_child=$(cat "$fixture/child.6")
+kill -0 "$child" "$legacy_daemon_child" "$legacy_mock_child"
 cat > "$VERIFY_SWEEP_ROWS" <<ROWS
 $UID $$ 1 $$ 05:00:00 S bash
 $UID ${groups[0]} 1 ${groups[0]} 03:00:00 S hyperneo-verify:0:daemon run packages/cli/main.ts --port 9301 --host 127.0.0.1 --db-path /tmp/hyperneo-verify.sample/data/daemon.db
@@ -46,7 +48,8 @@ PS
 chmod +x "$fixture/ps"
 PATH="$fixture:$PATH" "$HERE/with-run.sh" true
 survivors=0
-for pid in "${groups[0]}" "${groups[1]}" "${groups[5]}" "${groups[6]}" "$child"; do
+for pid in "${groups[0]}" "${groups[1]}" "${groups[5]}" "${groups[6]}" \
+  "$child" "$legacy_daemon_child" "$legacy_mock_child"; do
   if ps -p "$pid" -o stat= | awk '$1 !~ /^Z/ {live=1} END {exit !live}'; then
     survivors=$((survivors + 1))
   fi
