@@ -40,7 +40,11 @@ export const scanCodingIdleOpenPrs =
     const idle = waiting.filter(({ facts }) => facts.worker?.status === 'idle');
     const prs = await repo.readOpenLedger(idle.map(({ todo }) => todo.id));
     return idle.flatMap(({ todo, facts }) => {
-      const open = prs.filter((pr) => pr.todoId === todo.id);
+      const open = prs.filter(
+        ({ todoId, state }) =>
+          todoId === todo.id &&
+          (state === 'changes_requested' || state === 'dirty' || state === 'failing')
+      );
       if (!open.length) return [];
       const list = open
         .map((pr) => `${pr.url} (${(pr.state && STATE_TEXT[pr.state]) ?? pr.state ?? 'open'})`)

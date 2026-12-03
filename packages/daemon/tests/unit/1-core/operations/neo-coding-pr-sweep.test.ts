@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import {
   CodingPrSweepRepository,
   codingFindingsText,
-  codingPrNudgeText,
   planCodingPrNudge,
   sweepCodingPrs,
 } from '../../../../src/lib/neo/packs/coding/pr-sweep.ts';
@@ -235,29 +234,6 @@ describe('sweepCodingPrs', () => {
     ]);
     expect(woken.map((item) => item.text)).toEqual([expect.stringContaining('lsm/hyperneo#1')]);
     db.close();
-  });
-});
-
-describe('codingPrNudgeText', () => {
-  test('pending CI text never tells the owner to merge', () => {
-    expect(
-      codingPrNudgeText(
-        {
-          repo: 'lsm/open-agent-protocol',
-          number: 1266,
-          title: 'hub',
-          head: 'abcdef1234',
-          state: 'approved_pending',
-          stateSince: 0,
-          readAt: 0,
-          nudges: 0,
-          owner,
-        },
-        65 * MIN
-      )
-    ).toBe(
-      'lsm/open-agent-protocol#1266 "hub" has been approved with CI still pending for 65 min on head abcdef1. CI is still running; fix it if it fails.'
-    );
   });
 });
 

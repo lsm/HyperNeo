@@ -193,8 +193,6 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
       T0
     );
     await sweep(T0);
-    expect(told('neo_notes')).toEqual([
-      `Todo "Ship it" (todo-1) has an idle worker and open pull requests: ${URL} (failing CI), ${other} (open). Continue its worker if one needs work; otherwise it waits on review, CI or the merge.`,
-    ]);
+    expect(told('neo_notes')).toEqual([LINE]);
   });
 });
