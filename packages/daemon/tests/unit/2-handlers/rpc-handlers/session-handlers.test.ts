@@ -2317,6 +2317,27 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     });
   });
 
+  it("a model or thinking change still succeeds when saving Neo's preference fails", async () => {
+    adoptNeoPick.mockImplementationOnce(async () => {
+      throw new Error('settings write failed');
+    });
+    adoptNeoPick.mockImplementationOnce(async () => {
+      throw new Error('settings write failed');
+    });
+
+    const switched = await messageHubData.handlers.get('session.model.switch')!(
+      { sessionId: 's1', model: 'haiku', provider: 'anthropic' },
+      {}
+    );
+    const thinking = await messageHubData.handlers.get('session.thinking.set')!(
+      { sessionId: 's1', level: 'think16k' },
+      {}
+    );
+
+    expect(switched).toMatchObject({ success: true, model: 'haiku' });
+    expect(thinking).toMatchObject({ success: true, thinkingLevel: 'think16k' });
+  });
+
   it('offers the thinking change to Neo so root Neo can save it', async () => {
     adoptNeoPick.mockClear();
     const handler = messageHubData.handlers.get('session.thinking.set');
