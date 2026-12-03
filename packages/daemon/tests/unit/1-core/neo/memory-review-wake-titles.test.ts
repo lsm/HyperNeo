@@ -1,4 +1,4 @@
-import type { SDKMessage } from '@hyperneo/shared/sdk';
+import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import {
   ensureMemoryReview,
@@ -72,10 +72,11 @@ test('each memory review wake keeps the title it was delivered with', async () =
       neo,
       {
         type: 'user',
-        uuid: messageId,
+        uuid: messageId as SDKUserMessage['uuid'],
+        session_id: neo,
+        parent_tool_use_id: null,
         message: { role: 'user', content: 'Memory review' },
-        inputKind: 'system',
-      } as SDKMessage,
+      } satisfies SDKUserMessage,
       'enqueued',
       'system'
     );
