@@ -12,6 +12,14 @@ import type { SDKMessage } from '@hyperneo/shared/sdk';
 
 const createTestDirectory = testDirectories();
 
+function isManualBoundary(message: SDKMessage): boolean {
+  return (
+    message.type === 'system' &&
+    message.subtype === 'compact_boundary' &&
+    message.compact_metadata.trigger === 'manual'
+  );
+}
+
 test.each([
   'ordinary',
   'neo',
@@ -53,6 +61,7 @@ test.each([
       'COMPACT_QUEUED_3',
       'COMPACT_QUEUED_4',
     ];
+    const queuedInput = Promise.withResolvers<void>();
     const receipts = new Map<string, unknown>();
     let turn = 0;
     let summaryCalls = 0;
@@ -96,6 +105,7 @@ test.each([
       let usage = 1000;
       if (active) {
         const history = JSON.stringify(body.messages);
+        if (manual && history.includes(markers[0])) queuedInput.resolve();
         turn = manual
           ? turn + 1
           : history.includes('compact-read-2')
@@ -381,24 +391,38 @@ test.each([
         }
         await wait(() => held, 'held manual summary request');
         await send(markers[0]);
-        release();
-        const manualBoundaries = () =>
-          messages.filter(
-            (message) =>
-              message.type === 'system' &&
-              message.subtype === 'compact_boundary' &&
-              message.compact_metadata.trigger === 'manual'
-          );
-        await wait(async () => {
-          messages = (
-            await hub.request<{ sdkMessages: SDKMessage[] }>('message.sdkMessages', { sessionId })
-          ).sdkMessages;
-          return (
-            manualBoundaries().length > 0 &&
-            requests.some((r) => r.active && JSON.stringify(r.body).includes(markers[0]))
-          );
-        }, 'manual compaction boundary and queued input reaching the model');
-        expect(manualBoundaries()).toHaveLength(1);
+        const readHistory = async () =>
+          (await hub.request<{ sdkMessages: SDKMessage[] }>('message.sdkMessages', { sessionId }))
+            .sdkMessages;
+        messages = await readHistory();
+        expect(messages.filter(isManualBoundary)).toHaveLength(0);
+
+        const channel = `session:${sessionId}`;
+        await hub.joinChannel(channel);
+        const boundary = Promise.withResolvers<void>();
+        const unsubscribe = hub.onEvent<{ added: SDKMessage[] }>(
+          'state.sdkMessages.delta',
+          ({ added }, context) => {
+            if (context.channel === channel && added.some(isManualBoundary)) boundary.resolve();
+          }
+        );
+        const deadline = Promise.withResolvers<never>();
+        const timer = setTimeout(
+          () => deadline.reject(new Error(`Missing manual boundary or queued input; run=${run}`)),
+          40000
+        );
+        try {
+          release();
+          await Promise.race([
+            Promise.all([boundary.promise, queuedInput.promise]),
+            deadline.promise,
+          ]);
+        } finally {
+          clearTimeout(timer);
+          unsubscribe();
+        }
+        messages = await readHistory();
+        expect(messages.filter(isManualBoundary)).toHaveLength(1);
         expect(summaryCalls).toBe(1);
         if (workerResult)
           expect(await workerResult).toEqual({ ok: true, value: { compacted: true } });
