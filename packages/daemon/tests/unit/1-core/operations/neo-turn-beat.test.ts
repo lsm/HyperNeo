@@ -222,6 +222,28 @@ describe('the Neo turn list beat and one-day card', () => {
     expect(cards().map((card) => card.state)).toEqual(['retired', 'open']);
   });
 
+  test('Neo writing the missing instruction closes the card', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    store.updateTodo(store.getTodo('todo-1')!, { instruction: 'Go.' }, T0 + DAY + MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['retired']);
+  });
+
+  test('after an answered card, a step that moved on and came back is carded again a day later', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    store.answerQuestion(store.listQuestions('ask-1')[0], 'Retry it', 'chat', T0 + DAY + MINUTE);
+    store.updateTodo(
+      store.getTodo('todo-1')!,
+      { state: 'blocked', blockedBy: 'failure', blockedReason: 'CI failed.' },
+      T0 + DAY + 2 * MINUTE
+    );
+    await sweep(T0 + DAY + 5 * MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['answered']);
+    await sweep(T0 + 2 * DAY + 5 * MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['answered', 'open']);
+  });
+
   test('a step under an open card leaves the list', async () => {
     add('todo-1');
     add('todo-2', 'Other step', T0 + DAY);
