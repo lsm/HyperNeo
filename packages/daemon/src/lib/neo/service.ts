@@ -1,5 +1,8 @@
 import { neoTurnList } from './attention/turn-list.ts';
-import { NeoTurnListRepository } from '../../storage/repositories/neo-turn-list-repository.ts';
+import {
+  neoTurnLastShown,
+  neoTurnMarkShown,
+} from '../../storage/repositories/neo-turn-list-worker.ts';
 import { registerNeoTurnContext } from './turn-context.ts';
 import { getAvailableModels } from '../model-service.ts';
 import { chooseLine } from './pack-selection.ts';
@@ -1671,7 +1674,6 @@ export class NeoService {
   }
 
   registerTurnContext() {
-    const store = new NeoTurnListRepository(this.runDbOp);
     registerNeoTurnContext(this.db, {
       now: Date.now,
       read: async (now) => {
@@ -1712,8 +1714,8 @@ export class NeoService {
           now
         );
       },
-      lastShownAt: () => store.lastShownAt(),
-      markShown: (at) => store.markShown(at),
+      lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
+      markShown: (at) => this.runDbOp(neoTurnMarkShown, at),
     });
   }
 
