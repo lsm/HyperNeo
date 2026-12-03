@@ -5,10 +5,13 @@ import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { decideNeoTodoNudge } from '../../../packages/daemon/src/lib/neo/nudge.ts';
 import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { waitForSdkBodyCopy } from './wait-for-sdk-body-copy.ts';
 
 const [mode, directory] = process.argv.slice(2);
 assert(['before', 'verify'].includes(mode));
@@ -22,7 +25,9 @@ for (const dir of ['evidence', 'workspace', 'bin']) mkdirSync(join(run, dir), { 
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
 const report: Record<string, unknown> = { mode, port: app.server.port };
-const socket = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+const socket = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`, {
+  headers: { authorization: `Bearer ${await readLocalCredential()}` },
+} as unknown as string[]);
 const connected = new Promise<void>((done, fail) => { socket.onopen = () => done(); socket.onerror = () => fail(new Error('RPC connect failed')); });
 let recording = false;
 let lock: ReturnType<typeof spawn> | undefined;
@@ -41,43 +46,56 @@ try {
   });
   const root = 'neo:10000000-0000-4000-8000-000000008807';
   const worker = '10000000-0000-4000-8000-000000008807';
-  for (const id of [root, worker]) await app.db.createSession({ id, title: 'Synthetic nudge', workspacePath: join(run, 'workspace'), createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
+  const since = Date.now() - 61 * 60_000;
+  for (const id of [root, worker]) await app.db.createSession({ id, title: 'Synthetic nudge', workspacePath: join(run, 'workspace'), createdAt: new Date(since).toISOString(), lastActiveAt: new Date(since).toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   const db = app.db.getDatabase();
+  await waitForSdkBodyCopy(db);
   const prepare = db.prepare.bind(db);
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   const id = 'nudge-todo';
-  todos.openAsk({ id: 'nudge-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic nudge card', request: 'Admit one idle reminder', createdAt: 1 });
-  todos.addTodo(id, 'nudge-ask', { title: 'Worker needs the human', doneWhen: 'Observed', check: null, instruction: 'Continue synthetic work.', named: null }, 1);
-  const since = Date.now() - 20 * 60_000 - 1000;
-  prepare("UPDATE neo_todos SET state='doing', started_at=? WHERE id=?").run(since, id);
-  sessions.create(id, { verb: 'send', ref: { adapter: 'hyperneo', id: worker } });
-  sessions.recordRef(id, { adapter: 'hyperneo', id: worker }, since);
-  prepare('UPDATE sessions SET status=?, last_active_at=? WHERE id=?').run('archived', new Date(since).toISOString(), worker);
-  const prs = new CodingTodoPrRepository(db);
   const pr = { url: 'https://github.com/example/synthetic/pull/1', state: 'OPEN' as const, checks: 'passing' as const, review: 'none' as const };
+  const ref = { adapter: 'hyperneo', id: worker };
+  const seedTodo = (todoId: string) => {
+    const askId = `${todoId}-ask`;
+    todos.openAsk({ id: askId, projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic nudge card', request: 'Observe idle follow-through', createdAt: since });
+    const check = todoId === id ? { pack: 'coding', kind: 'pr_approved', params: { url: pr.url } } : null;
+    const todo = todos.addTodo(todoId, askId, { title: 'Worker needs the human', doneWhen: 'Observed', check, instruction: 'Continue synthetic work.', named: null }, since);
+    sessions.create(todoId, { verb: 'adopt', ref });
+    sessions.recordRef(todoId, ref, since);
+    todos.updateTodo(todo, { state: 'doing', startedAt: since }, since);
+  };
+  seedTodo(id);
+  const prs = new CodingTodoPrRepository(db);
   prs.record(id, [pr], 1);
-  const waitingLine = readFileSync(new URL('../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts', import.meta.url), 'utf8').split('\n').findIndex((line) => /^\s+waiting: \(todos\) =>/.test(line)) + 1;
-  assert(waitingLine > 0);
+  const hookLines = readFileSync(new URL('../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts', import.meta.url), 'utf8').split('\n').flatMap((line, index) => /^\s+(waiting|parked): \(todos\) =>/.test(line) ? [index + 1] : []);
+  assert(hookLines.length > 0);
   const otherCachedPrQueries: string[] = [];
   const mainQueries: string[] = [];
   db.prepare = ((sql: string) => {
     if (recording && sql.includes('SELECT todo_id AS todoId, prs_json AS prs FROM pack_coding_todo_prs')) {
-      const target = new Error().stack?.includes(`todo-prs.ts:${waitingLine}:`) ? mainQueries : otherCachedPrQueries;
+      const stack = new Error().stack ?? '';
+      const target = hookLines.some((line) => stack.includes(`todo-prs.ts:${line}:`)) ? mainQueries : otherCachedPrQueries;
       target.push(sql);
     }
     return prepare(sql);
   }) as typeof db.prepare;
-  const readerCalls: { roundTripMs: number; failed: boolean }[] = [];
+  const readerCalls: { method: string; roundTripMs: number; failed: boolean }[] = [];
+  let claims = 0;
   const call = app.db.gateway.call.bind(app.db.gateway);
   app.db.gateway.call = (async (op, method, ...args) => {
-    if (op.name !== 'coding.todoPrReads' || method !== 'waiting') return call(op, method, ...args);
+    if (op.name === 'neo.todoSessionWrites' && method === 'claimNudge') claims++;
+    if (op.name !== 'coding.todoPrReads' || (method !== 'waiting' && method !== 'parked')) return call(op, method, ...args);
     const start = performance.now();
-    try { const result = await call(op, method, ...args); readerCalls.push({ roundTripMs: performance.now() - start, failed: false }); return result; }
-    catch (error) { readerCalls.push({ roundTripMs: performance.now() - start, failed: true }); throw error; }
+    try { const result = await call(op, method, ...args); readerCalls.push({ method, roundTripMs: performance.now() - start, failed: false }); return result; }
+    catch (error) { readerCalls.push({ method, roundTripMs: performance.now() - start, failed: true }); throw error; }
   }) as typeof app.db.gateway.call;
-  const notes = () => (prepare("SELECT count(*) AS n FROM job_queue WHERE queue='mailbox' AND json_extract(payload,'$.message.message.content') LIKE ?").get('%could not be reached%') as { n: number }).n;
+  const shown = async () => {
+    const snapshot = await rpc('operation.invoke', { name: 'neo.snapshot', input: {} });
+    const todo = (snapshot as { todoAsks: { todos: { id: string; state: string; blockedBy: string | null }[] }[] }).todoAsks.flatMap((entry) => entry.todos).find((todo) => todo.id === id);
+    return { state: todo?.state, blockedBy: todo?.blockedBy };
+  };
   const refresh = async () => {
     prepare("UPDATE job_queue SET run_at=0 WHERE queue='neo.work.driver.refresh' AND status='pending'").run();
     const job = prepare("SELECT id FROM job_queue WHERE queue='neo.work.driver.refresh' AND status='pending' LIMIT 1").get() as { id: string } | null;
@@ -100,23 +118,30 @@ try {
     return { jobMs: performance.now() - start, healthMs };
   };
   report.open = await refresh();
-  assert.equal(notes(), 0, 'open PRs suppress idle reminders');
-  assert.equal(sessions.readNudge(id), null, 'open PRs do not reserve a reminder');
+  report.openTodo = await shown();
+  assert.deepEqual(report.openTodo, { state: 'doing', blockedBy: null });
+  assert.equal(claims, 0, 'an open PR suppresses nudge claims');
   prs.record(id, [{ ...pr, state: 'CLOSED' }], 2);
   report.closed = await refresh();
-  assert.equal(notes(), 1, 'closed PRs permit one failed-delivery escalation');
-  assert.equal(sessions.readNudge(id)?.nudges, 3);
+  report.closedTodo = await shown();
+  assert.deepEqual(report.closedTodo, { state: 'blocked', blockedBy: 'stalled' });
+  assert.equal(claims, 1, 'a closed PR permits one stall claim');
   report.repeated = await refresh();
-  assert.equal(notes(), 1, 'repeated refresh stays quiet');
+  assert.equal(claims, 1, 'repeated refresh stays quiet');
   report.mainWaitingQueries = [...mainQueries];
   report.otherCachedPrQueries = otherCachedPrQueries.length;
-  report.snapshot = await rpc('operation.invoke', { name: 'neo.snapshot', input: {} });
-  const shown = (report.snapshot as { todoAsks: { todos: { id: string; state: string }[] }[] }).todoAsks.flatMap((entry) => entry.todos).find((todo) => todo.id === id);
-  assert.equal(shown?.state, 'doing');
   if (mode === 'before') assert(mainQueries.length > 0, 'baseline waiting hook still reads on main');
-  else assert.equal(mainQueries.length, 0, 'waiting hook reads leave main');
-  sessions.recordNudge(id, { since, nudges: 0 });
-  const live = { status: 'stopped' as const, lastActivityAt: since };
+  else {
+    assert(readerCalls.filter(({ method, failed }) => method === 'parked' && !failed).length >= 2);
+    assert.equal(mainQueries.length, 0, 'waiting and parked hook reads leave main');
+  }
+  const reminderId = 'reminder-todo';
+  seedTodo(reminderId);
+  const facts = await sessions.read('nudgeFacts', reminderId);
+  assert(facts);
+  const decision = decideNeoTodoNudge(facts, { status: 'done', lastActivityAt: since }, since + 21 * 60_000, false);
+  assert.equal(decision?.plan?.kind, 'remind');
+  assert(decision);
   maxLagMs = 0;
   lock = spawn('/usr/bin/python3', ['-c', "import sqlite3,sys,time\ndb=sqlite3.connect(sys.argv[1]); db.execute('BEGIN IMMEDIATE'); print('locked',flush=True); time.sleep(1.2); db.rollback(); db.close()", join(run, 'data/daemon.db')], { stdio: ['ignore', 'pipe', 'pipe'] });
   const released = new Promise<void>((done, fail) => { lock!.once('error', fail); lock!.once('exit', (code) => code === 0 ? done() : fail(new Error('synthetic lock holder failed'))); });
@@ -128,7 +153,7 @@ try {
   report.readUnderWriterLock = { waiting, readMs: performance.now() - readStart };
   assert.equal(waiting, false);
   assert((report.readUnderWriterLock as { readMs: number }).readMs < 250);
-  const write = sessions.write('claimNudge', id, { adapter: 'hyperneo', id: worker }, live, Date.now(), todos.getTodo(id)!.updatedAt);
+  const write = sessions.write('claimNudge', facts, decision.next);
   const healthStart = performance.now();
   await rpc('system.health', {});
   const healthMs = performance.now() - healthStart;
@@ -140,7 +165,7 @@ try {
   recording = false;
   report.contention = { writeMs, healthMs, maxLagMs, affectedWriteUnder250ms: writeMs < 250 };
   assert(writeMs > 1000, 'the affected write still waits for the held lock');
-  assert.equal(sessions.readNudge(id)?.nudges, 1);
+  assert.equal(sessions.readNudge(reminderId)?.nudges, 1);
   assert(healthMs < 250, 'the existing admission worker keeps health responsive');
   assert(maxLagMs < 1000);
   report.readerCalls = readerCalls;

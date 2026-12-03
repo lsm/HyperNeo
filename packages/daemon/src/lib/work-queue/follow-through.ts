@@ -40,6 +40,20 @@ export function mayRedispatch(running: number, lastMovedAt: number, now: number,
   return running < limit && now - lastMovedAt >= 60_000;
 }
 
+export function preserveFollowThroughStatus(
+  incident: FollowThroughIncident,
+  prior: FollowThroughIncident | null
+): FollowThroughIncident {
+  const blockerReport = incident.blockerReport ?? prior?.blockerReport;
+  const liveSince =
+    incident.liveSince ?? (prior?.live === incident.live ? prior?.liveSince : undefined);
+  return {
+    ...incident,
+    ...(blockerReport ? { blockerReport } : {}),
+    ...(liveSince !== undefined ? { liveSince } : {}),
+  };
+}
+
 function continuesIncident(prior: FollowThroughIncident, since: number) {
   return since <= prior.since || (prior.at !== undefined && since - prior.at < STEP / 2);
 }
