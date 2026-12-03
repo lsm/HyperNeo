@@ -28,7 +28,14 @@ import {
   type NeoTodoSessionRepository,
 } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { Place, WorkRef, WorkTurnQuestion } from '../drivers/types.ts';
-import { isBusyWork, WORK_MESSAGE_MAX } from '../drivers/work-operations.ts';
+import {
+  isBusyWork,
+  WORK_MESSAGE_MAX,
+  WorkAdaptersResultSchema,
+} from '../drivers/work-operations.ts';
+import { planLimitedTodo } from './todo-limit.ts';
+import type { DriverHealth } from '@hyperneo/shared/types/settings';
+import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import {
@@ -707,6 +714,17 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         return { ok: true as const, todo: waiting };
       }
     }
+    const limitWait =
+      !('ref' in result) &&
+      result.reason === 'usage_limited' &&
+      !!result.retryAt &&
+      (await waitForLimit(
+        todo.id,
+        result.retryAt,
+        result.failure.replace(/^usage_limited: /, ''),
+        'start'
+      ));
+    if (limitWait) return { ok: true as const, todo: store.getTodo(todo.id) ?? todo };
     if (!('ref' in result) && !result.reason) sessions.recordStartInterrupted(todo.id);
     if (!('ref' in result) && result.reason !== 'needs_you')
       return startFailed(todo, ask, result.failure);
@@ -1165,7 +1183,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const refreshWait = async (id: string) => {
     const todo = store.getCheckable(id);
     const wait = todo?.wait;
-    if (todo?.blockedBy !== 'waiting' || !wait) return;
+    if (todo?.blockedBy !== 'waiting' || !wait || wait.driverLimit) return;
     const condition = wait.until;
     const due = wait.reviewAt !== undefined && Date.now() >= wait.reviewAt;
     const result = condition
@@ -1871,6 +1889,107 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     return { ok: true as const, todo: store.getTodo(todo.id)!, sent: { delivered: true } };
   };
 
+  const waitForLimit = async (
+    todoId: string,
+    until: number,
+    reason: string,
+    resume: 'continue' | 'start'
+  ) => {
+    const input = {
+      kind: 'edit' as const,
+      todoId,
+      wait: reason,
+      reviewAt: until,
+      driverLimit: resume,
+    };
+    const receipt = await deps.write(neoTodoMutations, { input, now: Date.now() });
+    if (receipt.ok) deps.changed();
+    return receipt.ok;
+  };
+
+  const readDriverHealth = async (ask: NeoAsk, daemon: string | undefined) => {
+    if (!daemon) {
+      const local = (await deps.write(globalSettingsWrites, {
+        method: 'readDriverHealth',
+        args: [],
+      })) as Record<string, DriverHealth>;
+      return new Map(Object.entries(local));
+    }
+    const outcome = await deps.invoke(caller(ask), 'work.adapters', { daemon });
+    const reply = outcome.kind === 'completed' && WorkAdaptersResultSchema.safeParse(outcome.value);
+    return reply && reply.success && reply.data.ok
+      ? new Map(reply.data.value.map((adapter) => [adapter.id, adapter.health]))
+      : null;
+  };
+
+  const resumeLimited = async (
+    todo: NeoTodo,
+    ask: NeoAsk,
+    since: number,
+    resume: 'continue' | 'start'
+  ) => {
+    const input = { kind: 'edit' as const, todoId: todo.id, wait: null, waitResult: { since } };
+    const receipt = await deps.write(neoTodoMutations, { input, now: Date.now() });
+    if (!receipt.ok || !('startNext' in receipt)) return;
+    deps.changed();
+    const started = resume === 'continue' && sessions.readRef(todo.id) !== null;
+    if (!started)
+      store.updateTodo(
+        receipt.todo,
+        { state: 'todo', startedAt: null, finishedAt: null },
+        Date.now()
+      );
+    const sent = started
+      ? await proceed(todo.id, 'Your usage limit has reset. Continue the todo where you left off.')
+      : null;
+    const refusal = sent && !('ok' in sent && sent.ok) ? String(sent.reason) : null;
+    if (refusal?.startsWith('usage_limited')) {
+      await waitForLimit(todo.id, Date.now(), refusal.replace(/^usage_limited: /, ''), 'continue');
+      return;
+    }
+    if (refusal && !refusal.startsWith('needs_you')) {
+      const failure = `Could not continue after the usage limit reset: ${refusal}`;
+      await finish(
+        store.getTodo(todo.id) ?? todo,
+        ask,
+        planNeoTodoFailure(todo, failure),
+        Date.now()
+      );
+      return;
+    }
+    await note(
+      'todo.wait_ended',
+      todo,
+      since,
+      `Todo (${todo.id}) stopped waiting at its usage limit reset; ${refusal ? 'its worker waits on the human' : sent ? 'the daemon continued its worker' : 'it starts as usual'}.`,
+      { since }
+    );
+  };
+
+  const followLimit = async (
+    todoId: string,
+    health: (ask: NeoAsk, daemon?: string) => ReturnType<typeof readDriverHealth>
+  ) => {
+    const todo = store.getTodo(todoId);
+    if (!todo || (todo.state !== 'doing' && !todo.wait?.driverLimit)) return;
+    const ask = store.getAsk(todo.askId);
+    const ref = sessions.readRef(todoId);
+    const target = sessions.get(todoId);
+    const worker =
+      ref ??
+      (target?.verb === 'send' ? target.ref : undefined) ??
+      (target?.verb === 'start' ? { adapter: target.adapter, daemon: target.place?.daemon } : null);
+    if (!ask || !worker) return;
+    const { adapter, daemon } = worker;
+    const drivers = await health(ask, daemon);
+    if (!drivers) return;
+    const idle = ['done', 'stopped', 'failed'].includes(sessions.readNudge(todoId)?.live ?? '');
+    const step = planLimitedTodo(todo, drivers.get(adapter), Date.now(), idle);
+    const resume = todo.wait?.driverLimit ?? 'continue';
+    if (step.kind === 'wait') await waitForLimit(todo.id, step.until, step.reason, resume);
+    if (step.kind === 'resume') await resumeLimited(todo, ask, todo.wait!.since, resume);
+  };
+
   const retry = async (todoId: string, automatic = false, message?: string) => {
     const gate = requireNeoTodoRetryable(read(todoId));
     if ('reason' in gate) return gate.reason;
@@ -2045,7 +2164,17 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             .then((outcome) => observe(todo.id, outcome, ref))
         ).catch((error) => warn('Worker human turn report pending', error));
       }
-      for (const todo of await store.read('listCheckable')) {
+      const healthByDaemon = new Map<string, ReturnType<typeof readDriverHealth>>();
+      const health = (ask: NeoAsk, daemon?: string) => {
+        const key = daemon ?? '';
+        if (!healthByDaemon.has(key)) healthByDaemon.set(key, readDriverHealth(ask, daemon));
+        return healthByDaemon.get(key)!;
+      };
+      for (const listed of await store.read('listCheckable')) {
+        await followLimit(listed.id, health).catch((error) =>
+          warn('Todo limit wait pending', error)
+        );
+        const todo = store.getTodo(listed.id) ?? listed;
         await waitOnHuman(todo, Date.now()).catch((error) =>
           warn('Todo human wait pending', error)
         );

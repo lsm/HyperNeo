@@ -376,6 +376,17 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const { store } = open;
     const { candidates, running, unworked } = this.queueFacts({}, open);
     const pending = new Set(store.questionAnswers.pending().map((route) => route.todoId));
+    const queuedInputs = new Set(
+      (
+        this.db
+          .prepare(
+            `SELECT DISTINCT d.todo_id AS id FROM neo_todos t
+               JOIN work_delivery_inputs d ON d.todo_id = t.id
+               WHERE t.state IN ('todo', 'doing', 'blocked') AND d.outcome IS NULL`
+          )
+          .all() as { id: string }[]
+      ).map((row) => row.id)
+    );
     const failedAt = (todo: NeoTodo) =>
       todo.state === 'blocked' && todo.blockedBy === 'failure' ? todo.updatedAt : null;
     const asks = open.asks.map((ask) => ({
@@ -415,9 +426,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                 status:
                   nudge?.live === 'running' || nudge?.live === 'queued'
                     ? nudge.live
-                    : open.idle(todo.id)
-                      ? 'idle'
-                      : 'unknown',
+                    : queuedInputs.has(todo.id)
+                      ? 'queued'
+                      : open.idle(todo.id)
+                        ? 'idle'
+                        : 'unknown',
                 since: Math.max(
                   nudge?.since ?? 0,
                   nudge?.liveSince ?? 0,
