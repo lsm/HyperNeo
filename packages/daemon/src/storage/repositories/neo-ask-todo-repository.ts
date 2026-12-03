@@ -818,8 +818,10 @@ export class NeoAskTodoRepository {
   }[] {
     return this.db
       .prepare(`SELECT id, session_id AS sessionId, title, updated_at AS updatedAt,
-      COALESCE((SELECT MAX(COALESCE(finished_at, updated_at)) FROM neo_todos
-                WHERE ask_id = neo_asks.id AND state = 'done'), updated_at) AS since
+      COALESCE((SELECT MAX(CASE WHEN state = 'removed' THEN updated_at
+                               ELSE COALESCE(finished_at, updated_at) END)
+                FROM neo_todos WHERE ask_id = neo_asks.id AND state IN ('done', 'removed')),
+               updated_at) AS since
       FROM neo_asks WHERE status = 'open'
       AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id = neo_asks.session_id AND sessions.status = 'active')
       AND NOT EXISTS (SELECT 1 FROM neo_goals WHERE neo_goals.id = neo_asks.goal_id AND neo_goals.status IN ('active', 'paused'))

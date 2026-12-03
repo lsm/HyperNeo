@@ -26,7 +26,9 @@ with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
 - three hours after completion, an open finished ask and a finished todo
   missing its follow-up appear on the same list. Both return 30 minutes later,
   each gets one card after a day, and settlement or adding the dependent todo
-  clears the corresponding entry.
+  clears the corresponding entry;
+- if the last live todo is removed from an ask whose other todo finished days
+  ago, the wait starts at removal and the first human card comes one day later.
 
 No per-step wake arrives beside the list. This proof does not show a model
 turn consuming the list.

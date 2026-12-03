@@ -7,9 +7,10 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { refreshNeoDriverWork } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
-import { neoFinishedAskUuids } from '../../../packages/daemon/src/lib/neo/stalled-asks.ts';
+import { neoLegacyFinishedAskUuids } from '../../../packages/daemon/src/lib/neo/stalled-asks.ts';
 
-const run = resolve(process.argv[2]);
+const [revision] = process.argv.slice(2, -1);
+const run = resolve(process.argv.at(-1)!);
 assert(run.startsWith('/private/tmp/'));
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -24,7 +25,7 @@ const at = Date.now(),
 let clock = at;
 Date.now = () => clock;
 const evidence: Record<string, unknown> = {
-  head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+  head: revision ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   checks: [],
 };
 const config = getConfig({
@@ -110,7 +111,7 @@ try {
   );
   service!.todos.updateTodo(step, { state: 'done', evidence: 'Merged' }, at);
   const wakeUuid = (askId: string) =>
-    neoFinishedAskUuids({
+    neoLegacyFinishedAskUuids({
       id: askId,
       ...(db
         .prepare(`SELECT title, COALESCE((SELECT MAX(updated_at) FROM neo_todos
