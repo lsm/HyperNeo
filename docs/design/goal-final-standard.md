@@ -11,10 +11,8 @@ decides, and a settle that lands mid-round cannot stop it.
 
 ## The standard
 
-The goal's existing `doneTest` is its one final standard: a sentence that
-a reading can say is met or not (`5 teams use it weekly`, `p95 under
-200 ms on the release build`). Metrics stay as context, not as a second
-standard.
+The goal's existing `doneTest` is its one final standard, a sentence a
+reading can call met or not (`5 teams use it weekly`). Metrics are context.
 
 - `goal.session.create` refuses a planner goal with no `doneTest`
   (`done_test_required`), even when it has metrics. `goal.session.update`
@@ -36,11 +34,10 @@ Every step settle writes a `settle` event, which already puts the goal in
 `think` and starts a round. That round is the re-measure. No other actor
 measures, and nothing new is scheduled.
 
-- The step's worker does the work and owns any merge, under its
-  repository's own merge rule. A step whose work ends in a merge names the
-  merge in its `doneWhen`, so it settles `done` only after the merge, and
-  its handoff carries the merged reference. Goals never watches a
-  repository; the settle event is the merge as goals sees it.
+- The step's worker owns any merge, under its repository's merge rule. A
+  step ending in a merge names it in its `doneWhen`, so it settles `done`
+  only after the merge, with the merged reference in its handoff. Goals
+  never watches a repository; the settle event is the merge.
 - The round records the reading. A round only thinks, so without a fresh
   reading in a handoff it hands off a step whose `doneWhen` is the
   reading, or asks the human. The step preamble gains one sentence: when
@@ -58,31 +55,37 @@ measure: {
 }
 ```
 
-- `observed` is what was seen, not a plan: `3 of 5 teams used it this
-week (step "count users" handoff)`.
-- `from` lists the settle, answer or edit events the reading comes from.
-  Seqs are numbered per goal, so each is looked up as (round's goal, seq);
-  the same number on another goal never matches. Any existing seq of this
-  goal is valid, including the settle at the round's own cursor that woke
-  it. `from` may be empty only with `unknown`.
+- `observed` is what was seen, not a plan: `3 of 5 teams this week`.
+- `from` lists the settle, answer or edit events the reading comes from,
+  looked up as (round's goal, seq), since seqs are numbered per goal. Any
+  existing seq of this goal is valid, including the settle at the round's
+  own cursor. `from` may be empty only with `unknown`.
 - Every event line, rendered by the shared `eventLines` in the round and
   step briefs, starts with its seq (`#12`), so the round can cite it.
 - `goal_rounds` gains `measure` (JSON); the `complete` event's detail
   becomes `{roundId}`, so the reading is recorded once. The brief shows
-  each recent round's `observed` and `verdict` beside its note.
+  each recent round's `observed`, `verdict` and `from` beside its note,
+  so a later round can cite events older than its own window.
 
 ## Verdict to action
 
 The four actions stay; only `complete` changes its input
 (`evidence` becomes `measure`). No new action, no child ask.
 
-A goal never completes on the planner's judgment alone. A round that reads
-`met` can only `ask`; that ask is stored as a confirm question
-(`purpose = 'confirm'`), which Neo cards as a yes/no card, so its answer
-event says exactly `yes` or `no`. The next round may `complete` only
-citing that `yes` in `from`. A `no`, or any settle after the `yes`,
-sends the goal back: the next round reads `near` or `far` and continues,
-or reads `met` again and asks again.
+A goal never completes on the planner's judgment alone. A `met` round can
+only `ask`, stored as a confirm question (`purpose = 'confirm'`,
+`round_id` = the asking round) and carded by Neo as yes/no, so its answer
+event (with its `questionId`) says exactly `yes` or `no`. The yes confirms
+that round's reading as of its `event_cursor`, and nothing later. `goal.answer`
+refuses a confirm answer from an agent session caller
+(`isAgentSessionCaller`, `human_only`): only Neo's card-answer job or the
+human's own RPC can confirm.
+
+A `complete` may cite only a `yes` to the goal's latest confirm question.
+A newer confirm question (a newer `met` reading), a `no`, or any `settle`
+or `edit` event above the asking round's cursor, including one that lands
+while the card is open, supersedes it: the next round reads `near` or
+`far` and continues, or reads `met` again and asks again.
 
 | Verdict   | Allowed actions        | Meaning                                                     |
 | --------- | ---------------------- | ----------------------------------------------------------- |
@@ -91,40 +94,38 @@ or reads `met` again and asks again.
 | `far`     | `step`, `wait`, `ask`  | split: hand off smaller steps, each with its own `doneWhen` |
 | `unknown` | `step`, `wait`, `ask`  | hand off a reading step, or ask the human                   |
 
-`admitRoundAction` gains these refusals, pure over facts it already reads
-plus this goal's event seqs and the settle seqs above the round's cursor.
-The repository's `act` already re-runs it inside the write transaction:
+`admitRoundAction` gains these refusals, first match wins, over facts it
+reads plus all of the goal's events by seq (not only those above the
+cursor) and its latest confirm question; `act` re-runs it in the write:
 
 - `not_met`: `complete` without verdict `met`;
-- `met_needs_confirm`: verdict `met` on `step` or `wait`; or `complete`
-  whose `from` has no `yes` answer to a confirm question, or has one with
-  a settle event after it;
 - `unmeasured_settle`: `complete` while a settle event above the round's
   `event_cursor` is missing from `from`; the round re-reads the brief,
-  which shows it, and decides again.
+  which shows it, and decides again;
+- `met_needs_confirm`: verdict `met` on `step` or `wait`; or `complete`
+  whose `from` lacks a `yes` to the latest confirm question, or when it
+  is superseded as above;
 - `bad_measure`: a `from` seq this goal does not have, or an empty `from`
   with a verdict other than `unknown`;
 - `no_standard`: any action but `ask` on a goal with no `doneTest`.
 
-**Why no child ask.** A split is already expressible: `goal.round.step`
-hands off up to three steps, each with its own `doneWhen`, and a `plan`
-step can break a larger piece down first. Each step becomes one todo with
-its own check on the goal's ask, which is what a child ask with its own
-standard would give. A child ask would make `lib/goals` call into Neo and
-add a second identity for the same work.
+**Why no child ask.** `goal.round.step` already splits: up to three steps,
+each with its own `doneWhen`, or a `plan` step first; each becomes a todo
+with its own check on the goal's ask. A child ask would make `lib/goals`
+call into Neo and add a second identity for the same work.
 
 **Scope.** Goal rounds only; ordinary Neo asks may reuse this reading
 format in a later design.
 
 ## Placement
 
-| Pipeline                                        | Change                                                                                                                                                                                                                                        |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it                                                                                                                                                                        |
-| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer must be `yes` or `no`                                                                                                                                                        |
-| `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round; `ask` marks its question `standard` on a goal with no `doneTest`, else `confirm` on a `met` reading |
-| `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                                                                                                                                 |
-| `goal.step.brief`                               | the preamble sentence above; event lines carry their seq (shared `eventLines`)                                                                                                                                                                |
+| Pipeline                                        | Change                                                                                                                                                                                                                                                            |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it                                                                                                                                                                                            |
+| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer must be `yes` or `no`, never from an agent session                                                                                                                                               |
+| `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round; `ask` marks its question `standard` on a goal with no `doneTest`, else `confirm` with its `round_id` on a `met` reading |
+| `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                                                                                                                                                     |
+| `goal.step.brief`                               | the preamble sentence above; event lines carry their seq (shared `eventLines`)                                                                                                                                                                                    |
 
 `goals/round.md` gains: state the reading of the done-when in every
 action; when it is met, ask the human to confirm the reading, and
@@ -132,8 +133,8 @@ complete only citing their yes; when it is far, hand off smaller
 steps with their own done-when; when the brief shows no done-when, ask
 the human for it and nothing else, since the answer becomes it.
 
-One migration adds `goal_rounds.measure` and `goal_questions.purpose`;
-existing rows keep null. Neo's goal card handler (`lib/neo/goal-sink.ts`)
+One migration adds `goal_rounds.measure`, `goal_questions.purpose` and
+`goal_questions.round_id`; existing rows keep null. Neo's goal card handler (`lib/neo/goal-sink.ts`)
 opens a yes/no card for a `confirm` question instead of a reply card.
 
 ## Acceptance tests
@@ -146,22 +147,31 @@ Tests call the named operation; 10 is an isolated-daemon run.
    `goal.session.update` on a planner goal with no `doneTest` passes.
 2. `goal.round.complete` with verdict `near` returns `not_met`, and the
    goal stays active.
-3. Verdict `met` on `goal.round.step` returns `met_needs_confirm`, and so
-   does `complete` citing only a settle, or a confirm answer of `no`.
+3. `met_needs_confirm` for: verdict `met` on `step`; `complete` citing
+   only a settle; citing a `no`; citing an old `yes` after a newer confirm
+   was answered `no`; citing a `yes` after an `edit` of `doneTest`; and
+   citing a `yes` when a settle landed while its card was open. A Neo
+   session's `goal.answer {answer: 'yes'}` on a confirm question returns
+   `human_only`.
 4. Goals A and B both have seq 1, and only B has seq 5. A's `ask` with
    verdict `met` returns `bad_measure` for `from: [5]` or `from: []`, and
    is accepted with `from: [1]`.
-5. Confirmed yes, then a step settles after the next round starts. Its
-   `complete` without the settle returns `unmeasured_settle`; citing it
-   returns `met_needs_confirm`, since the settle came after the yes.
-6. Met, confirmed: a round reads `met` and `ask` is accepted; the card is
-   yes/no; `goal.answer {answer: 'yes'}` starts a round, whose `complete`
-   citing that answer's seq is accepted.
+5. With two steps open, a confirmed yes, then one step settles after the
+   next round starts: `complete` without the settle returns
+   `unmeasured_settle` (it wins over `met_needs_confirm`); citing it
+   returns `met_needs_confirm`. If the settle lands after the yes but
+   before that round starts (below its cursor), `complete` still returns
+   `met_needs_confirm`.
+6. Met, confirmed: a round reads `met` and `ask` is accepted; Neo opens a
+   yes/no card; answering it yes on the card reaches `goal.answer` through
+   Neo's answer job and starts a round, whose `complete` citing that
+   answer's seq is accepted.
 7. A repeated `complete` on the same round returns `round_closed`, and a
    repeated report at the same revision writes no second settle event, so
    one settle never completes a goal twice.
 8. After any accepted action the round's `measure` reads back unchanged,
-   the next round's brief shows that round's `observed` and `verdict`, and
+   the next round's brief shows that round's `observed`, `verdict` and
+   `from`, and
    the `complete` event's detail is `{roundId}`.
 9. A migrated planner goal with no `doneTest` and its migration question:
    answering the migration question leaves `doneTest` empty; `step`
@@ -171,6 +181,7 @@ Tests call the named operation; 10 is an isolated-daemon run.
 10. Isolated daemon, extending the goal step handoff journey: a goal with
     a planner, Neo's todo sink and a `doneTest`; a step settles `done` with
     a handoff stating the reading; the next round starts on its own, shows
-    the settle's seq, reads `met` and asks; the human answers yes on the
-    card; the next round completes citing the settle and the yes, and the
+    the settle's seq, reads `met` and asks citing it; the human answers
+    yes on the card; the next round's brief shows the yes and the asking
+    round's `from` with the settle; it completes citing both, and the
     goal reads back `completed` with that reading on its last round.
