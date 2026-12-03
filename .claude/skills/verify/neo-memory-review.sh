@@ -62,7 +62,7 @@ for _ in $(seq 1 15); do [ "$(reviews)" -ge 1 ] && break; sleep 1; done
 idle 21
 echo "after 20 asks: outcome=$outcome reviews=$(reviews) cursor=$(q "SELECT note FROM session_schedules WHERE id='$schedule'") last ask=$(q "SELECT max(sequence) FROM neo_conversation_asks")"
 [ "$outcome" = fired ] && [ "$(reviews)" = 1 ] || fail "expected exactly one review after 20 asks"
-[ "$(q "SELECT note FROM session_schedules WHERE id='$schedule'")" = "$(q "SELECT max(sequence) FROM neo_conversation_asks")" ] || fail "cursor not committed"
+[ "$(q "SELECT note FROM session_schedules WHERE id='$schedule'")" = "Neo memory review through ask $(q "SELECT max(sequence) FROM neo_conversation_asks")" ] || fail "cursor not committed"
 
 outcome=$(check)
 echo "next check: outcome=$outcome reviews=$(reviews)"

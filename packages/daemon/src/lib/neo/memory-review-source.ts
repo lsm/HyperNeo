@@ -6,6 +6,9 @@ import { buildNeoMemoryReview, type ReviewMemory } from './memory-review.ts';
 export const MEMORY_REVIEW_SOURCE = 'memory_review';
 const CHECK_EVERY_MS = 15 * 60_000;
 const PAGE = 100;
+const LABEL = 'Neo memory review';
+const note = (cursor: number) => `${LABEL} through ask ${cursor}`;
+const cursorOf = (text: string | null) => Number(/(\d+)$/.exec(text ?? '')?.[1] ?? 0);
 
 export interface MemoryReviewDeps {
   scheduler: SessionScheduler;
@@ -25,18 +28,18 @@ function asksAfter(deps: MemoryReviewDeps, conversation: string, cursor: number)
   }
 }
 
-/** The cursor is the last reviewed ask sequence, kept in the schedule row's note. */
+/** The cursor is the last reviewed ask sequence, ending the schedule row's readable note. */
 export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
   const row = (id: string) => deps.scheduler.repo.getBySource(MEMORY_REVIEW_SOURCE, id);
   return {
     kind: MEMORY_REVIEW_SOURCE,
-    label: () => 'Neo memory review',
+    label: () => LABEL,
     facts: async (id) => {
       const schedule = row(id);
       if (!schedule) return null;
       const conversation = deps.conversationId();
       if (!conversation) return 'not_due';
-      const cursor = Number(schedule.note ?? 0);
+      const cursor = cursorOf(schedule.note);
       const review = buildNeoMemoryReview(
         asksAfter(deps, conversation, cursor),
         cursor,
@@ -51,7 +54,7 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
       return {
         digest: `${MEMORY_REVIEW_SOURCE}:${review.upTo}`,
         summary: review.message,
-        commit: () => deps.scheduler.repo.setNote(schedule.id, String(review.upTo)),
+        commit: () => deps.scheduler.repo.setNote(schedule.id, note(review.upTo)),
       };
     },
     message: (_id, change) => change.summary,
@@ -72,7 +75,7 @@ export function ensureMemoryReview(
       target: { adapter: 'hyperneo', id: sessionId },
       sourceKind: MEMORY_REVIEW_SOURCE,
       sourceId: sessionId,
-      note: String(latest?.[0]?.sequence ?? 0),
+      note: note(latest?.[0]?.sequence ?? 0),
       cadence: { kind: 'every', everyMs: CHECK_EVERY_MS },
       nudgeEvery: 1,
       createdBySession: null,
