@@ -151,7 +151,7 @@ describe('NeoMemoryRepository', () => {
       model: 'slow-start',
       dimensions: 2,
       embedQuery: async () => {
-        await Bun.sleep(450);
+        await new Promise((resolve) => setTimeout(resolve, 450));
         return vector;
       },
       embedPassage: () => vector,
