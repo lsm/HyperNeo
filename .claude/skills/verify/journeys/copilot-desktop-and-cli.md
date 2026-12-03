@@ -56,6 +56,16 @@ first prompt reaches the App 1.5 peer in autopilot with Approve all. Repeat with
 to select `permissionMode: default` explicitly and verify the first prompt runs
 in autopilot with manual approvals. App 1.5 applies permissions in `create_session`
 and confirms the session mode with `set_session_mode` before prompt delivery.
+Repeat with `control-permission-fallback` and `control-mode-fallback` to
+check that an effective permission or mode different from the request still
+allows the first prompt. `control-permission-rejected` refuses the create
+request with Approve all and accepts a retry with Assisted approvals.
+`control-mode-rejected` starts in plan and refuses the autopilot switch.
+`control-managed-defaults` refuses both approval overrides and autopilot,
+so the first prompt runs in plan with manual approvals. In each policy case,
+check the first prompt's effective settings and the single startup notice
+from `work.status`. Each run observes exactly one kickoff.
+
 These startup runs omit the Neo todo reuse check. If the `control` run blocks
 the next todo on missing model and effort, record that result separately.
 Submit and withdraw one queued message, stop
