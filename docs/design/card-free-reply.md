@@ -103,12 +103,20 @@ rest exists today. A card is button-only when:
   which set no cause today, set `cause = 'button-only'`, and their readers
   (`requireHomeChoice`, `codexSetupQuestion.answer`), which accept any
   human answer today, require `answeredBy = 'button'`, so cards already
-  open and chat answers already recorded cannot apply either;
+  answered by chat cannot apply either;
 - it has `cause = 'button-only'`. New: `neo.question.ask` gains
   `buttonOnly: true` (not in `AskKinds` today), which sets that cause; a
   caller can only add the restriction. The sign-off branch refuses
   `buttonOnly` on a plan sign-off, whose cause (`NEO_PLAN_SIGNOFF`) its
   completion and retirement guards read.
+
+Before accepting card replies after upgrade, backfill `cause = 'button-only'`
+on open, cause-less cards from these three openers in one transaction. Match
+the home repository card by `neo_home_github.question_id`, a home conflict by
+recomputing `homeConflictQuestionId` with the home root and stored revisions
+as `requireHomeChoice` does, and Codex setup by matching the ask ID to
+`neoDerivedId('codex-setup:' + question.id)`. Keep the original card, ask and
+hold state. A typed reply then leaves the card open for its button.
 
 A card bound to a worker's question keeps today's behaviour: intake
 already records chat words on it and delivers them to the worker
@@ -177,10 +185,14 @@ Tests call the intake pipeline or the named operation.
    works. A home conflict, home proposal, rule, setting or Codex setup card
    already answered by chat before the change: `neo.home.save`,
    `neo.rule.applyAnswer` and `pack.preferences.applyAnswer` refuse it,
-   and Codex setup is not approved. A daemon card whose `Remove` was
-   stored from chat before the change, with its action still pending,
-   removes nothing on the next refresh; a chat `Remove these` removes no
-   todo.
+   and Codex setup is not approved. Start with open, cause-less home
+   repository, home conflict and Codex setup cards and an ordinary choice
+   card. After startup, a chat reply to each of the three gets
+   `button_required` and leaves the original card open, and its button
+   still works. The ordinary card still accepts chat. A daemon card whose
+   `Remove` was stored from chat before the change, with its action still
+   pending, removes nothing on the next refresh; a chat `Remove these`
+   removes no todo.
 6. A `messageId` that does not quote this card, another session, a card
    the human set aside, or an answer not among the card's options is
    refused; the card stays open. The button still answers a set-aside card.
