@@ -96,7 +96,12 @@ try {
     ).map((row) => String(row.text));
   const lists = () => messages().filter((text) => text.startsWith('Steps waiting on your next move'));
   const cards = () =>
-    todos.listQuestions('ask').map(({ text, todos: covered, state }) => ({ text, covered, state }));
+    todos.listQuestions('ask').map(({ text, todos: covered, state, cause }) => ({
+      step: cause?.replace('neo_turn_overdue:', ''),
+      text,
+      covered,
+      state,
+    }));
   const sweep = async (name: string, minutes: number) => {
     clock = at + minutes * MINUTE;
     await service!.sweepPacks();
@@ -123,19 +128,19 @@ try {
   seen = await sweep('at one day', DAY / MINUTE);
   assert.equal(seen.cards.length, 9, 'each step still on the list after one day opens a card');
   assert.equal(
-    seen.cards.find((card) => card.covered.includes('step-0'))?.text,
-    'Neo has not moved "step-0" (step-0) for a day: it has no instruction. What should happen to it?'
+    seen.cards.find((card) => card.step === 'step-0')?.text,
+    'Neo has not moved "step-0" for a day: it has no instruction. What should happen to it?'
   );
+  assert(seen.cards.every((card) => card.covered.length === 0), 'the cards cover no step');
   seen = await sweep('30 minutes after one day', DAY / MINUTE + 30);
   const last = seen.lists.at(-1)!;
-  assert(last.startsWith('Steps waiting on your next move (1):'), 'carded steps leave the list');
-  assert(last.includes('(late-step)'));
+  assert(last.startsWith('Steps waiting on your next move (10):'), 'carded steps stay with Neo');
 
   for (const card of todos.listQuestions('ask'))
     todos.answerQuestion(card, 'Leave it with Neo', 'chat', clock);
   seen = await sweep('two days, after every card was answered', (2 * DAY) / MINUTE);
   assert.equal(seen.cards.length, 10, 'only late-step gets its first card; no second card');
-  assert.equal(seen.cards.filter((card) => card.covered.includes('step-0')).length, 1);
+  assert.equal(seen.cards.filter((card) => card.step === 'step-0').length, 1);
 
   const worker = { adapter: 'hyperneo', id: 'synthetic-idle-worker' };
   db.prepare(
@@ -158,16 +163,16 @@ try {
   todos.updateTodo(todos.getTodo('idle-step')!, { state: 'doing', startedAt: clock }, clock);
   todoSessions.recordNudge('idle-step', { since: clock, nudges: 0, live: 'done' });
   const idleCard = () =>
-    todos.listQuestions('ask').find((card) => card.todos.includes('idle-step'))?.state;
+    todos.listQuestions('ask').find((card) => card.cause === 'neo_turn_overdue:idle-step')?.state;
   await sweep('a started step with an idle worker at one day', (3 * DAY) / MINUTE + 1);
   assert.equal(idleCard(), 'open', 'the idle running step gets its card');
   clock = at + 3 * DAY + 2 * MINUTE;
   await service.todoRunner.refresh((message, error) => {
     throw new Error(message, { cause: error });
   });
-  assert.equal(todos.getTodo('idle-step')?.blockedBy, 'question', 'the runner waits on the card');
-  await sweep('after the runner waits on the card', (3 * DAY) / MINUTE + 3);
-  assert.equal(idleCard(), 'open', "the runner's own wait does not close the card");
+  assert.notEqual(todos.getTodo('idle-step')?.blockedBy, 'question', 'the runner does not park it');
+  await sweep('after the runner ran', (3 * DAY) / MINUTE + 3);
+  assert.equal(idleCard(), 'open', 'the card stays open for the human');
   evidence.passed = true;
   console.log('PASS');
 } catch (error) {

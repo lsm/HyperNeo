@@ -1,12 +1,12 @@
-import { neoAskPlanGap } from '../todo-follow-up.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import { planWorkQueue } from '../../work-queue/capacity.ts';
+import { neoStepParked, neoStepPlace } from '../human-queue.ts';
 import type { NeoPack } from '../pack-contract.ts';
+import { neoAskPlanGap } from '../todo-follow-up.ts';
 import { isNeoTodoWorkerWait } from '../todo-worker-wait.ts';
 import type { NeoAttentionEvent } from './decide.ts';
-import { neoStepParked, neoStepPlace } from '../human-queue.ts';
 import { type NeoStepFacts, nextStepOwner } from './owner.ts';
 import type { NeoTurnEffects } from './turn-beat.ts';
 import {
@@ -212,22 +212,18 @@ export function createNeoAttentionSweep(deps: {
       (steps: NeoStepRow[], facts: Facts, now: number) => {
         const list = neoTurnListOf(steps, facts.cards, now);
         if (!turns || !list.length) return list;
-        const { opened, lastAt } = turns.carded(list);
         const back = list.map((entry) => {
           const row = steps.find((step) => step.todo.id === entry.id);
           return {
             ...entry,
-            since: Math.max(
-              entry.since,
-              row?.todo.updatedAt ?? 0,
-              row?.facts.cardClosedAt ?? 0,
-              lastAt.get(entry.id) ?? 0
-            ),
+            since: Math.max(entry.since, row?.todo.updatedAt ?? 0, row?.facts.cardClosedAt ?? 0),
           };
         });
-        const late = new Set(planNeoTurnEscalation(back, opened, now).map((entry) => entry.id));
+        const late = new Set(
+          planNeoTurnEscalation(back, turns.opened(list), now).map((entry) => entry.id)
+        );
         for (const entry of list) if (late.has(entry.id)) turns.escalate(entry, now);
-        return list.filter((entry) => !late.has(entry.id));
+        return list;
       },
       ['steps', 'facts', 'now'],
       'turnList'
