@@ -191,6 +191,10 @@ export function setupSessionHandlers(
   deps?: SessionHandlerDeps
 ): void {
   const database = () => sessionManager.getDatabase();
+  const adoptNeoPick = (sessionId: string, pick?: { model: string; provider: string }) =>
+    deps?.adoptNeoPick?.(sessionId, pick).catch((error) => {
+      log.warn("Neo's preference was not saved", error);
+    });
   messageHub.onRequest('session.create', async (data) => {
     const req = data as CreateSessionRequest & { spaceId?: unknown };
     if (req.spaceId !== undefined) {
@@ -730,7 +734,7 @@ export function setupSessionHandlers(
 
     const queued = agentSession.getSessionData().metadata?.pendingModelSwitch?.thinkingLevel;
     const result = await agentSession.requestModelSwitch(model, provider, undefined, queued);
-    if (result.success) await deps?.adoptNeoPick?.(targetSessionId, { model, provider });
+    if (result.success) await adoptNeoPick(targetSessionId, { model, provider });
     return result;
   });
 
@@ -840,7 +844,7 @@ export function setupSessionHandlers(
       level
     );
     if (!result.success) throw new Error(result.error);
-    await deps?.adoptNeoPick?.(targetSessionId);
+    await adoptNeoPick(targetSessionId);
     return result;
   });
 
