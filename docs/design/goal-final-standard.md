@@ -84,10 +84,17 @@ that same `observed`; the yes confirms it as of that round's
 
 `goal.answer` admits a confirm answer only from the local user's RPC
 (`isLocalUser`) or Neo's card-answer job (`internal`, role `neo`, no
-session); every other caller gets `human_only`. On a yes/no card, Neo's
-chat-reply path (`planNeoChatCardAnswer`) takes only `yes` or `no`, as
-the card gate does; any other reply gets the existing "answer on the
-card" reason, so it neither consumes the card nor counts.
+session); every other caller gets `human_only`. Neo opens the confirm
+card with a new cause, `NEO_GOAL_CONFIRM`:
+
+- `requireNeoQuestionReplaceable` refuses replacing it while open, as it
+  does for `NEO_PLAN_SIGNOFF`, so a yes always answers the card that
+  shows its own round's `observed`. A later `met` reading asks a new
+  confirm question bound to its own round.
+- Only on that cause, the chat-reply path (`planNeoChatCardAnswer`) takes
+  only `yes` or `no`; any other reply returns as `answerRefusal`, so the
+  human sees "The card is still open" and the card stays open. Every
+  other yes/no card keeps today's chat behaviour.
 
 A `complete` may cite only a `yes` to the goal's latest confirm question.
 A newer confirm question (a newer `met` reading), a `no`, or any `settle`
@@ -143,9 +150,9 @@ the human for it and nothing else, since the answer becomes it.
 
 One migration adds `goal_rounds.measure`, `goal_questions.purpose` and
 `goal_questions.round_id`; existing rows keep null. Neo's goal card
-handler (`lib/neo/goal-sink.ts`) opens a yes/no card for a `confirm`
-question, and `planNeoChatCardAnswer` (`lib/neo/intake.ts`) takes only
-yes or no on yes/no cards.
+handler (`lib/neo/goal-sink.ts`) opens a yes/no `NEO_GOAL_CONFIRM` card
+for a `confirm` question; `question-operations.ts` and `intake.ts` gain
+the two cause checks above.
 
 ## Acceptance tests
 
@@ -165,7 +172,9 @@ Tests call the named operation; 10 is an isolated-daemon run.
    on a confirm question from a Neo session or a plain session returns
    `human_only`; `goal.session.update {status: 'completed'}` on a planner
    goal returns `complete_via_round`; a chat reply "which teams?" leaves
-   the confirm card open.
+   the confirm card open and shows "The card is still open", while the
+   same reply to another yes/no card is accepted as today; replacing an
+   open confirm card returns `human_decision_required`.
 4. Goals A and B both have seq 1, and only B has seq 5. A's `ask` with
    verdict `met` returns `bad_measure` for `from: [5]` or `from: []`, and
    is accepted with `from: [1]`.
