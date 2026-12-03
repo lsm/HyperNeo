@@ -390,7 +390,7 @@ async function relayWake(
     );
     if (!sent.ok) return { reason: sent };
     const running = await waitUntilLive(cliSessionId, deps);
-    if (running && isDesktopLive(cliSessionId, running)) return { value: running };
+    if (running) return requireNoOutsideTurn(target, records, running);
     failed.add(wake.value.record.sessionId);
   }
   return {

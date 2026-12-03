@@ -42,7 +42,7 @@ process on the same transcript.
 
 The driver reuses a live, unarchived `neo-helper` or an unpinned
 `desktop-wake`. It skips wake helpers with Remote Control on. If a wake
-request reaches the helper but the target still has no Desktop owner, the
+request reaches the helper but the target still has no live owner, the
 driver retires the helper and tries once with a fresh one. See the
 [wake recovery journey](claude-desktop-wake-recovery.md) for the isolated
 daemon proof. Read-only check of what the driver would select on this Mac:
