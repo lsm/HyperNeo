@@ -248,9 +248,7 @@ test('an ask with a failed todo is the todo’s own step, not an idle ask', asyn
   await service.sweepPacks();
   await service.refreshDriverWork();
   expect(digests()).toEqual([]);
-  expect(
-    mailed().filter((text) => text.includes('(todo-failed) needs your next step'))
-  ).toHaveLength(1);
+  expect(mailed().filter((text) => text.includes('(todo-failed): it failed'))).toHaveLength(1);
 });
 
 test('an idle ask is told again after a card is answered, with no todo change', async () => {

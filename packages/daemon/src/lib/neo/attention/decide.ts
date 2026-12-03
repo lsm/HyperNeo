@@ -1,5 +1,4 @@
 import { neoDerivedId } from '../derived-id.ts';
-import type { NeoStepReason } from './owner.ts';
 
 export type NeoAttentionEvent = {
   kind: string;
@@ -18,7 +17,6 @@ export interface NeoAttentionKind {
   render(event: NeoAttentionEvent): string;
   sent?(event: NeoAttentionEvent): void;
   ladder?: readonly number[];
-  every?: number;
   latestOnly?: true;
 }
 
@@ -30,30 +28,6 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const carried = (event: NeoAttentionEvent) => String(event.facts.text ?? '');
 const always = (verdict: Verdict) => () => verdict;
-
-const NEO_STEP: Record<NeoStepReason, (detail: string) => string> = {
-  failed: (detail) =>
-    `it failed${detail && `: ${detail}`}. Continue it with new direction, start a fresh worker, or remove it.`,
-  prerequisite_gone: () =>
-    'a prerequisite failed or was removed. Continue it without that step, replace the step, or remove it.',
-  unanswered: () =>
-    'it waits on an answer and no card is open. Answer its worker, or ask the human with neo.question.ask.',
-  no_worker: () =>
-    'it is ready and the daemon cannot start it. Do it yourself, give it a target with neo.todo.edit, or remove it.',
-  work_missing: () =>
-    'it has no instruction, so nobody was told to do it. If it has not started, give it one with neo.todo.edit; if it has, continue it with what to finish, mark it done, or remove it.',
-  environment: () =>
-    'its worker hit an environment blocker. Read it with neo.todo.read, fix it and continue the worker, or remove it.',
-  stalled: () => 'no fresh worker could take it. Continue it, start a fresh worker, or remove it.',
-  worker: () =>
-    'its worker failed or needs the human. Read it with neo.todo.read, then continue it, ask the human, or remove it.',
-  check: () =>
-    'its pack judged the check blocked. Read it with neo.todo.read, then continue it with new direction, or remove it.',
-  wait_failed: (detail) => `its wait condition failed: ${detail}.`,
-  wait_review: (detail) => `its wait is due for review: ${detail}.`,
-  idle_worker: () =>
-    'its worker is idle and nothing is pending. Continue it, mark it done, or remove it.',
-};
 
 export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   {
@@ -89,20 +63,6 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
     ladder: [DAY],
     decide: ({ facts }) => (facts.reason === 'queue' ? { drop: 'daemon starts it' } : 'digest'),
   },
-  {
-    id: 'todo.neo_step',
-    decide: always('wake'),
-    ladder: [HOUR, 4 * HOUR, DAY],
-    every: DAY,
-    render: ({ subject, facts }) => {
-      if (facts.reason === 'wait_failed' || facts.reason === 'wait_review') {
-        return `Todo (${subject.id}) needs your next step: ${NEO_STEP[facts.reason](String(facts.detail ?? ''))}`;
-      }
-      return facts.reason === 'no_worker' && typeof facts.requestFrom === 'string'
-        ? `Todo "${facts.title}" (${subject.id}) is a request from session ${facts.requestFrom} waiting for your answer. Answer it by closing this todo with neo.todo.done or neo.todo.remove and a reason; the daemon sends that reason to the requester.`
-        : `Todo "${facts.title}" (${subject.id}) needs your next step: ${NEO_STEP[facts.reason as NeoStepReason](String(facts.detail ?? ''))}`;
-    },
-  },
   { id: 'neo.turn_list', render: carried, decide: always('wake') },
   { id: 'todo.wait_ended', render: carried, decide: always('digest') },
   { id: 'todo.line_moved', render: carried, decide: always('digest') },
@@ -130,12 +90,7 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
 
 function neoAttentionStep(kind: NeoAttentionKind, since: number, now: number): number {
   const age = now - since;
-  const ladder = kind.ladder ?? [];
-  const rungs = ladder.filter((rung) => age >= rung).length;
-  const last = ladder.at(-1);
-  return kind.every && last !== undefined && age >= last
-    ? rungs + Math.floor((age - last) / kind.every)
-    : rungs;
+  return (kind.ladder ?? []).filter((rung) => age >= rung).length;
 }
 
 export function decideNeoAttention(
@@ -178,8 +133,8 @@ export const neoAttentionUuid = (event: NeoAttentionEvent, step: number, text: s
       event.kind,
       event.subject.type,
       event.subject.id,
-      ...(typeof event.facts.waitSince === 'number'
-        ? [event.facts.waitSince, event.facts.reason, step]
-        : [event.since, step, text]),
+      event.since,
+      step,
+      text,
     ])
   );

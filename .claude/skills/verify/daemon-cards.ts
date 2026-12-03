@@ -61,7 +61,7 @@ try {
   new NeoRepository(app!.db.getDatabase()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
 
   const allCards = () => app!.db.getDatabase().prepare('SELECT cause, state FROM neo_questions').all() as { cause: string; state: string }[];
-  const wakes = (id: string) => (app!.db.getDatabase().prepare("SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue WHERE queue = 'mailbox' ORDER BY created_at, rowid").all() as { text: string }[]).map((row) => String(row.text)).filter((text) => text.includes(`(${id}) needs your next step`));
+  const wakes = (id: string) => (app!.db.getDatabase().prepare("SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue WHERE queue = 'mailbox' ORDER BY created_at, rowid").all() as { text: string }[]).map((row) => String(row.text)).filter((text) => text.startsWith('Steps waiting on your next move') && text.includes(`(${id}): `));
   const sweep = async () => { await service!.sweepPacks(); await service!.sweepPacks(); };
 
   service!.todos.openAsk({ id: 'checks', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic check-only work', sourcePlan: null, request: 'Wait for evidence', createdAt: start });
@@ -97,7 +97,7 @@ try {
   const failed = wakes(failing);
   step('failed start: two automatic retries, no card, then one wake to Neo', { retries, todo: service!.todos.getTodo(failing), wakes: failed });
   assert.equal(failed.length, 1);
-  assert.match(failed[0]!, /: it failed: invalid_place: .+ Continue it with new direction, start a fresh worker, or remove it\.$/);
+  assert(failed[0]!.includes(`(${failing}): it failed;`));
   const removed = await neo('neo.todo.remove', { todoId: failing, reason: 'Synthetic: the daemon is gone.' });
   assert.equal(removed.ok, true, JSON.stringify(removed));
   step('failed start: Neo removes it', service!.todos.getTodo(failing));
@@ -120,7 +120,7 @@ try {
   const asked = wakes('blocker-todo');
   step('ignored blocker: no card after two hours; the step wakes Neo', asked);
   assert(asked.length >= 1);
-  assert(asked.every((text) => text.endsWith('it waits on an answer and no card is open. Answer its worker, or ask the human with neo.question.ask.')));
+  assert(asked.every((text) => text.includes('(blocker-todo): it waits on an answer and no card is open;')));
 
   service!.todos.openAsk({ id: 'legacy', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic cards open at deploy', sourcePlan: null, request: 'Close old cards', createdAt: clock });
   const todo = (id: string, change: Record<string, unknown> = {}) => service!.todos.addTodo(id, 'legacy', { title: id, doneWhen: 'Done', check: null, instruction: 'Do it', named: null, dependsOn: [], approvedAt: clock, ...change }, clock);
@@ -171,11 +171,12 @@ try {
   assert.equal(service!.todos.getQuestion('neo-own-card')?.state, 'open');
   clock = failedAt + 6 * hour;
   await sweep();
-  assert.equal(wakes('still-neo').length, 1, 'no new rung yet: its since is the old failure, not the card closing');
+  assert.equal(wakes('still-neo').length, 2, 'the unchanged list returns after 30 minutes');
   clock = failedAt + 24 * hour;
   await sweep();
-  assert.equal(wakes('still-neo').length, 2);
-  step('the still-Neo todo wakes again at its 24 h rung, counted from its old failure, not from the card closing', counts());
+  assert.equal(wakes('still-neo').length, 3);
+  assert(!allCards().some((card) => card.cause.includes('still-neo')), 'no one-day card: it has been Neo’s again only since the card closed');
+  step('the still-Neo todo stays on the list each time it is shown', counts());
   evidence.passed = true;
   console.log('PASS: on the real daemon a ready check-only step, a twice-failed start and an ignored blocker open no card and reach Neo instead; a daemon card open from before still has its answer carried out.');
 } catch (error) { evidence.error = String(error); throw error; }

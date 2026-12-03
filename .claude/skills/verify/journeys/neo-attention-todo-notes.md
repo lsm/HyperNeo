@@ -21,8 +21,8 @@ the digest queue (`neo_notes`) after each pass:
   note of its own;
 - the driver refresh wakes Neo once for the ask whose last todo finished, as
   "All todos are finished", through the stalled-ask producer;
-- the sweep then tells the failed start once, as a "needs your next step"
-  wake that carries the failure;
+- the sweep then names the failed start once, as "it failed" on the
+  "Steps waiting on your next move" list;
 - a todo that was never approved and has no card is one digest line, and one
   more a day later;
 - the finished todo itself is never named in either queue.
