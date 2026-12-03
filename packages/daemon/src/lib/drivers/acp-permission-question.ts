@@ -18,7 +18,6 @@ export const ACP_PERMISSION_CANCELLED = { outcome: { outcome: 'cancelled' } };
 export type AcpPermissionAsk = { allowId: string; question: WorkTurnQuestion };
 type Held = AcpPermissionAsk & { respond: (result: unknown) => void };
 
-/** The question for a permission request the policy did not approve; null without an allow-once choice. */
 export function acpPermissionAsk(
   rpcId: number | string | null,
   params: unknown,
@@ -41,7 +40,6 @@ export function acpPermissionAsk(
   };
 }
 
-/** Approve selects the allow-once choice; any other answer cancels. */
 export function acpPermissionOutcome(ask: Pick<AcpPermissionAsk, 'allowId'>, message: string) {
   const answer = message.trim().replace(ANSWER_FRAME, '');
   return /^(?:\d+ \()?approve\b/i.test(answer)
@@ -60,7 +58,6 @@ export function withPermissionQuestion(work: WorkDetail, ask?: AcpPermissionAsk)
     : work;
 }
 
-/** Permission requests kept pending per session until an answer or the end of the turn. */
 export class AcpPermissionHolds {
   private readonly held = new Map<string, Held[]>();
 
