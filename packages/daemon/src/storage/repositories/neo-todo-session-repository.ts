@@ -379,7 +379,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const queuedInputs = new Set(
       (
         this.db
-          .prepare('SELECT DISTINCT todo_id AS id FROM work_delivery_inputs WHERE outcome IS NULL')
+          .prepare(
+            `SELECT DISTINCT d.todo_id AS id FROM neo_todos t
+               JOIN work_delivery_inputs d ON d.todo_id = t.id
+               WHERE t.state IN ('todo', 'doing', 'blocked') AND d.outcome IS NULL`
+          )
           .all() as { id: string }[]
       ).map((row) => row.id)
     );
