@@ -24,6 +24,13 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+cat > "$EVIDENCE/ps" <<'PS'
+#!/bin/bash
+export TZ=${TZ:-$(cat "$VERIFY_TEST_TIMEZONE")}
+exec /bin/ps "$@"
+PS
+chmod +x "$EVIDENCE/ps"
+
 result=0
 for mode in success failure term int kill age; do
   rm -f "$EVIDENCE/ready" "$EVIDENCE/run"
@@ -36,6 +43,10 @@ for mode in success failure term int kill age; do
     VERIFY_NORMAL_PRIORITY=1 "$HERE/with-run.sh" bash -ec '
       printf "%s\n" "$RUN" > "$2/run"
       if [ "$4" = age ]; then export VERIFY_RUN_MAX_SECONDS=20; fi
+      if [ "$4" = kill ]; then
+        export PATH="$2:$PATH" VERIFY_TEST_TIMEZONE="$2/timezone"
+        echo UTC0 > "$VERIFY_TEST_TIMEZONE"
+      fi
       "$1/launch.sh" "$3" "$RUN"
       HYPERNEO_DATA_DIR="$RUN/data" "$1/doctor.sh" "$3" "$RUN"
       daemon=$(cat "$RUN/daemon.pid")
@@ -46,7 +57,13 @@ for mode in success failure term int kill age; do
       case "$4" in
         failure) exit 42 ;;
         term|int) exec sleep 300 ;;
-        kill) kill -KILL "$VERIFY_RUN_OWNER" ;;
+        kill)
+          echo UTC+11 > "$VERIFY_TEST_TIMEZONE"
+          sleep 6
+          HYPERNEO_DATA_DIR="$RUN/data" "$1/doctor.sh" "$3" "$RUN"
+          echo "services survived the timezone change"
+          kill -KILL "$VERIFY_RUN_OWNER"
+          ;;
         age)
           for _ in $(seq 1 160); do
             if ! ps -axo pgid=,stat= | awk -v daemon="$daemon" -v mock="$mock" '\''
