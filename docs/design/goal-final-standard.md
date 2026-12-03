@@ -143,17 +143,19 @@ lacks today), so the human confirms, and the goal ends on, a state no step
 can still change. A step that reopens later settles again and supersedes
 the yes as above.
 
-A reopen must be visible before its work resumes. Today the step report
-is only queued (`queueNeoGoalStepReport`), and continuing a failed todo
-with a saved worker sends or queues the follow-up before any todo write
-(`todo-runner.ts`, `retry` → `proceed`). So the guard runs first: at the
-top of `retry` and `proceed`, before input is queued or sent, a goal-step
-todo calls one write in Neo's todo sink that checks the goal is active,
-reopens the step through `GoalStepRows.saveStatus`, and bumps the todo's
-`revision` so an older queued settle cannot undo the reopen. SQLite
-orders it against `complete`: if the reopen commits first, `complete`
-returns `steps_open`; if `complete` commits first, the reopen is refused
-and the continue returns `goal_completed` with nothing sent.
+A reopen must be visible before its work resumes: `retry` → `proceed` in
+`todo-runner.ts` sends or queues a saved worker's follow-up before any
+todo write. So both first call one write in Neo's todo sink that checks
+the goal is active, reopens the step (`GoalStepRows.saveStatus`) and bumps
+the todo's `revision`, fencing older queued settles. If it commits first,
+`complete` gets `steps_open`; otherwise the continue returns
+`goal_completed` with nothing sent.
+
+Stated limit: a follow-up that is then never delivered (the worker closed
+after queue admission) leaves the step open, not working, with its todo
+failed. Nothing settles it automatically; `steps_open` blocks completion
+and Neo's existing failed-todo path retries or removes it, which settles
+the step. It is delayed, never lost.
 
 **Slow readings.** Today `wait` needs an open step, and a goal with none
 goes straight back to `think` (`goal-round-admit.ts`), so a reading that
@@ -171,13 +173,11 @@ wins in `placeOf`), or when the goal is paused or stopped. `wait_unchanged`
 refuses a fourth timed wait in a row with the same `observed` as the last
 three, so a reading that never moves goes to the human or gets a step.
 
-**Why no child ask.** `goal.round.step` already splits: up to three steps,
-each with its own `doneWhen`, or a `plan` step first; each becomes a todo
-with its own check on the goal's ask. A child ask would make `lib/goals`
-call into Neo and add a second identity for the same work.
+**Why no child ask.** `goal.round.step` already splits into up to three
+steps with their own `doneWhen`; a child ask would make `lib/goals` call
+into Neo and add a second identity for the same work.
 
-**Scope.** Goal rounds only; ordinary Neo asks may reuse this reading
-format in a later design.
+**Scope.** Goal rounds only; ordinary Neo asks may reuse this later.
 
 ## Placement
 
@@ -235,10 +235,9 @@ Tests call the named operation; 11 is an isolated-daemon run.
    `complete` without that settle returns `unmeasured_settle` (it wins
    over `met_needs_confirm`); citing it returns `met_needs_confirm`, as it
    does when the settle lands after the yes but before that round starts.
-   Race, with a failed step todo that has a saved worker: after a
-   confirmed yes, if its continue commits first, `complete` returns
-   `steps_open`; if `complete` commits first, the continue returns
-   `goal_completed` and the worker gets zero sends.
+   Race, failed step todo with a saved worker, after a confirmed yes:
+   continue first → `complete` returns `steps_open`, also when the worker
+   then closes unsent; `complete` first → `goal_completed`, zero sends.
 6. Met, confirmed: a round reads `met` and `ask` is accepted; Neo opens a
    yes/no card; answering it yes on the card reaches `goal.answer` through
    Neo's answer job and starts a round, whose `complete` citing that
@@ -248,8 +247,7 @@ Tests call the named operation; 11 is an isolated-daemon run.
    one settle never completes a goal twice.
 8. After any accepted action the round's `measure` reads back unchanged,
    the next round's brief shows that round's `observed`, `verdict` and
-   `from`, and
-   the `complete` event's detail is `{roundId}`.
+   `from`, and the `complete` event's detail is `{roundId}`.
 9. A migrated planner goal with no `doneTest` and its migration question:
    answering the migration question leaves `doneTest` empty; `step`
    returns `no_standard`; `ask` is accepted, `goal.answer` on that
