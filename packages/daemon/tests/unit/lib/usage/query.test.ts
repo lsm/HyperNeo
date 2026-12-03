@@ -43,10 +43,10 @@ function session(id: string, sdkSessionId: string) {
   ).run(id, id, sdkSessionId);
 }
 
-function started(adapter: string, id: string, todoId: string | null) {
+function started(adapter: string, id: string, todoId: string | null, at = 0) {
   db.prepare(
-    'INSERT INTO work_started_sessions (adapter, id, started_at, todo_id) VALUES (?, ?, 0, ?)'
-  ).run(adapter, id, todoId);
+    'INSERT INTO work_started_sessions (adapter, id, started_at, todo_id) VALUES (?, ?, ?, ?)'
+  ).run(adapter, id, at, todoId);
 }
 
 const desktop: WorkAdapter = {
@@ -130,6 +130,34 @@ describe('usage.query', () => {
     });
 
     expect(result.rows.map((row) => row.group)).toEqual(['neo']);
+  });
+
+  test('a worker reused by a later todo credits each call to the todo holding it then', async () => {
+    db.exec('PRAGMA foreign_keys = OFF');
+    await seed('codex', [
+      call('rollout-1', '2026-12-01T10:30:00.000Z', 1),
+      call('rollout-1', '2026-12-01T11:30:00.000Z', 2),
+    ]);
+    started('codex-desktop', 'rollout-1', 'todo-a', Date.parse('2026-12-01T10:00:00.000Z'));
+    db.prepare(
+      `INSERT INTO neo_todo_sessions (todo_id, target, ref, started_at) VALUES (?, '{}', ?, ?)`
+    ).run(
+      'todo-b',
+      JSON.stringify({ adapter: 'codex-desktop', id: 'rollout-1' }),
+      Date.parse('2026-12-01T11:00:00.000Z')
+    );
+
+    const result = await queryUsage(db, [codex], {
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-02T00:00:00.000Z',
+      bucket: 'day',
+      groupBy: 'attribution',
+    });
+
+    expect(Object.fromEntries(result.rows.map((row) => [row.group, row.output]))).toEqual({
+      'todo:todo-a': 1,
+      'todo:todo-b': 2,
+    });
   });
 
   test('a session claimed by a todo keeps the todo label over a plain worker record', async () => {
