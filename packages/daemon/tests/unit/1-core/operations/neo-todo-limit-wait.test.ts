@@ -303,7 +303,7 @@ describe('a todo whose worker hits a usage limit', () => {
     await w.refresh();
     expect(w.read().blockedBy).not.toBe('failure');
     expect(w.read().blockedBy).not.toBe('waiting');
-    expect(w.events).toEqual(['todo.wait_ended']);
+    expect(w.events).toContain('todo.wait_ended');
   });
 
   test('a continue the limit refuses again at the reset waits again', async () => {

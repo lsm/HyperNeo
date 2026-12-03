@@ -1929,8 +1929,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const sent = started
       ? await proceed(todo.id, 'Your usage limit has reset. Continue the todo where you left off.')
       : null;
-    if (sent && !('ok' in sent && sent.ok)) {
-      const failure = `Could not continue after the usage limit reset: ${'reason' in sent ? sent.reason : 'the send failed'}`;
+    const refusal = sent && !('ok' in sent && sent.ok) ? String(sent.reason) : null;
+    if (refusal?.startsWith('usage_limited')) {
+      await waitForLimit(todo.id, Date.now(), refusal.replace(/^usage_limited: /, ''), 'continue');
+      return;
+    }
+    if (refusal && !refusal.startsWith('needs_you')) {
+      const failure = `Could not continue after the usage limit reset: ${refusal}`;
       await finish(
         store.getTodo(todo.id) ?? todo,
         ask,
@@ -1943,7 +1948,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'todo.wait_ended',
       todo,
       since,
-      `Todo (${todo.id}) stopped waiting at its usage limit reset; ${sent ? 'the daemon continued its worker' : 'it starts as usual'}.`,
+      `Todo (${todo.id}) stopped waiting at its usage limit reset; ${refusal ? 'its worker waits on the human' : sent ? 'the daemon continued its worker' : 'it starts as usual'}.`,
       { since }
     );
   };
