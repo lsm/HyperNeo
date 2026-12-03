@@ -141,19 +141,27 @@ or `chat`). Proposal acceptance and archive approval already do.
 
 Two effects outlive their card, so they are checked wherever they resume.
 
-**Codex setup** (`codex-setup.ts`) persists its decision and card id, and
-today writes `enabled` and `decision: 'approved'` before the host change
-finishes. New: one check, `setupApprovedByButton(state)`, reads the
-persisted card and passes only a card answered by button. It runs at
-every resume point:
+**Codex setup** (`codex-setup.ts`) persists its decision and card id. A
+card-backed setup is pending while the state still carries `decision`
+and `questionId`; today it writes `enabled` with `decision: 'approved'`
+before the host change finishes, and only a finished apply rewrites the
+state without them. A completed setup (no `questionId`) and a manual one
+(enabled without a card) are not pending and start as today.
 
-- `approved` branch of the check loop: fails → reset to `asked` with a new
-  card instead of applying;
-- `asked` branch: a card that is retired or missing → reset to `asked`
-  with a new card, so setup never waits on a closed card;
+New: one check, `pendingSetupApproved(state)`, passes any state that is
+not pending, and a pending one only if its card was answered by button.
+It guards all three paths that can resume a pending setup:
+
+- the check loop: a failing `approved` state resets to `asked` with a new
+  card instead of applying, and an `asked` state whose card is retired or
+  missing gets a new card, so setup never waits on a closed card;
 - `login()` at startup, which today resumes any `enabled` state before the
-  check loop runs: fails → do not set the environment or start the bridge;
-  the check loop then asks again.
+  check loop runs: on failure it does not set the environment or start the
+  bridge, and the check loop asks again;
+- `recover()`, which the bridge and the Codex adapter
+  (`codex-app-server.ts`) call directly and which today starts the managed
+  server from `enabled` alone: on failure it returns false without
+  starting it.
 
 **Home publication** (`packs/coding/home/repository.ts`). A protected edit
 carries `Neo-Confirmed-By: question <id>` and a conflict resolution
@@ -225,9 +233,10 @@ Tests call the intake pipeline or the named operation.
    still works. The ordinary card still accepts chat. A daemon card whose
    `Remove` was stored from chat before the change, with its action still
    pending, removes nothing on the next refresh; a chat `Remove these`
-   removes no todo. Codex setup backed by a chat card, persisted as
-   `approved` (also at startup `login()`), or as `asked` with a retired
-   card, asks again with a new card and changes nothing; an outgoing
+   removes no todo. A pending Codex setup backed by a chat card, persisted
+   as `approved` or as `asked` with a retired card, asks again with a new
+   card and changes nothing through the check loop, `login()` or a direct
+   `recover()`; a completed and a manual setup still start at login; an outgoing
    protected commit or conflict resolution confirmed by chat, left local
    by a failed push, blocks the next document push. A legacy chat answer
    with no provenance reaches its worker as a chat reply, unquoted. `neo.question.retire` on
