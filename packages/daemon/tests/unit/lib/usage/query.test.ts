@@ -36,11 +36,11 @@ async function seed(source: UsageSourceId, calls: UsageCall[]) {
   });
 }
 
-function session(id: string, sdkSessionId: string) {
+function session(id: string, sdkSessionId: string, pastSdkSessionIds: string[] = []) {
   db.prepare(
     `INSERT INTO sessions (id, title, created_at, last_active_at, status, config, metadata, sdk_session_id)
-     VALUES (?, ?, '2026-12-01', '2026-12-01', 'active', '{}', '{}', ?)`
-  ).run(id, id, sdkSessionId);
+     VALUES (?, ?, '2026-12-01', '2026-12-01', 'active', '{}', ?, ?)`
+  ).run(id, id, JSON.stringify({ pastSdkSessionIds }), sdkSessionId);
 }
 
 function started(adapter: string, id: string, todoId: string | null, at = 0) {
@@ -112,6 +112,30 @@ describe('usage.query', () => {
       'worker:codex-desktop': [1, 16],
     });
     expect(result.unavailable).toEqual(['copilot-cli']);
+  });
+
+  test("calls under a HyperNeo session's retired transcript ids keep its attribution", async () => {
+    await seed('claude', [
+      call('sdk-old', '2026-12-01T10:00:00.000Z', 1),
+      call('sdk-new', '2026-12-01T11:00:00.000Z', 2),
+      call('sdk-neo-old', '2026-12-01T12:00:00.000Z', 4),
+    ]);
+    session('hn-1', 'sdk-new', ['sdk-old']);
+    session('neo:conv-1', 'sdk-neo', ['sdk-neo-old']);
+    started('hyperneo', 'hn-1', 'todo-a');
+    const hyperneo = createHyperneoAdapter({ db: () => db, sessions: {} } as never);
+
+    const result = await queryUsage(db, [hyperneo], {
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-02T00:00:00.000Z',
+      bucket: 'day',
+      groupBy: 'attribution',
+    });
+
+    expect(Object.fromEntries(result.rows.map((row) => [row.group, row.output]))).toEqual({
+      neo: 4,
+      'todo:todo-a': 3,
+    });
   });
 
   test("Neo's front session counts as neo even when synced as HyperNeo work", async () => {
