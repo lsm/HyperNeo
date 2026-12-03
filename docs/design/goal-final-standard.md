@@ -227,6 +227,11 @@ steps with their own done-when; when the brief shows no done-when, ask
 the human for it and nothing else, since the answer becomes it; when a
 slow reading cannot change before a later date, wait until then.
 
+Neo creates planner goals, so its `goal.session.create` template in
+`neo/system/root.md` gains `doneTest:<the human's done-when>`, and the
+`doneTest` field description in `session-goal-operations.ts` becomes
+"Required for a planner goal, or when metrics are empty."
+
 One migration adds `goal_rounds.measure`, `goal_rounds.wait_until`,
 `goal_questions.purpose` and `goal_questions.round_id`; existing rows
 keep null. In `lib/neo`: the goal card handler (`goal-sink.ts`) opens a
