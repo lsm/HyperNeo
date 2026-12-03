@@ -17,6 +17,8 @@ on the step. Over public RPC:
 - `neo.question.retire` closes the card and releases the step to doing. Four
   later sweeps across two more hours leave the card closed.
 - `neo.todo.remove` closes the card with the todo; no card follows.
+- When removing a worker fails, Neo gets one refusal after the answered card
+  releases the step. The helper injects the refusal at the remove operation.
 - A `neo.todo.continue` the synthetic worker has yet to admit leaves its card
   waiting. Explicit retirement closes it. The worker question answer delivery
   journey covers a continue that reaches the SDK.

@@ -3,6 +3,7 @@ import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
   NEO_CHECK_OVERDUE,
   NEO_HUMAN_STEP,
+  NEO_WORKER_BLOCKER,
   neoDaemonCardCodes,
   neoDaemonCardDraft,
   neoStartRetryDue,
@@ -313,12 +314,15 @@ describe('daemon cards in the store', () => {
     );
   const cardsFor = (id: string) => open().filter((q) => q.todos.includes(id));
 
-  const seed = (at = DAY) =>
+  const seed = (
+    at = DAY,
+    cause: typeof NEO_HUMAN_STEP | typeof NEO_WORKER_BLOCKER = NEO_HUMAN_STEP
+  ) =>
     openHumanCard(
       store,
       crypto.randomUUID(),
       'ask',
-      { ...neoDaemonCardDraft(NEO_HUMAN_STEP, [store.getTodo('check')!]), todoId: 'check' },
+      { ...neoDaemonCardDraft(cause, [store.getTodo('check')!]), todoId: 'check' },
       at
     );
 
@@ -379,9 +383,10 @@ describe('daemon cards in the store', () => {
     expect(store.listQuestions('ask').find((q) => q.id === overdue.id)?.state).toBe('retired');
   });
 
-  test('a refused card action runs once and tells Neo once, not on every refresh', async () => {
-    const overdue = seed();
+  test.each([NEO_HUMAN_STEP, NEO_WORKER_BLOCKER])('%s refusal tells Neo once', async (cause) => {
+    const overdue = seed(DAY, cause);
     store.answerQuestion(overdue, ['Remove'], 'button', DAY + 1);
+    expect(store.getTodo('check')).toMatchObject({ state: 'todo', blockedBy: null });
     const calls: string[] = [];
     const told: { key: string; note: unknown }[] = [];
     const deliver = createNeoQuestionAnswerDelivery(
@@ -448,24 +453,27 @@ describe('daemon cards in the store', () => {
     expect(calls).toEqual(['neo.todo.remove']);
   });
 
-  test('a refusal because another run already settled the todo is not reported to Neo', async () => {
-    const overdue = seed();
-    store.answerQuestion(overdue, ['Mark done'], 'button', DAY + 1);
-    const told: string[] = [];
-    await createNeoQuestionAnswerDelivery(
-      store,
-      new NeoTodoSessionRepository(db),
-      async () => {
-        db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = 'check'").run();
-        return { kind: 'completed', value: { ok: false, reason: 'todo_not_live: it is done.' } };
-      },
-      async (_session, key) => {
-        told.push(key);
-      },
-      () => {}
-    )(overdue.id);
-    expect(told).toEqual([]);
-  });
+  test.each([NEO_HUMAN_STEP, NEO_WORKER_BLOCKER])(
+    '%s refusal for an already settled todo is quiet',
+    async (cause) => {
+      const overdue = seed(DAY, cause);
+      store.answerQuestion(overdue, ['Mark done'], 'button', DAY + 1);
+      const told: string[] = [];
+      await createNeoQuestionAnswerDelivery(
+        store,
+        new NeoTodoSessionRepository(db),
+        async () => {
+          db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = 'check'").run();
+          return { kind: 'completed', value: { ok: false, reason: 'todo_not_live: it is done.' } };
+        },
+        async (_session, key) => {
+          told.push(key);
+        },
+        () => {}
+      )(overdue.id);
+      expect(told).toEqual([]);
+    }
+  );
 
   test('the answer and a refresh that overlap carry out a card once', async () => {
     const overdue = seed();
