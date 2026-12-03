@@ -138,6 +138,34 @@ try {
     assert.equal(service.todos.getQuestion(plain.card.id)?.state, 'retired');
     assert.equal(service.todos.listQuestions('retire').length, 1);
 
+    for (const answered of [true, false]) {
+      const kind = answered ? 'unrelated' : 'relay';
+      await blocked(kind);
+      const id = `todo-${kind}`;
+      const question = { id: `turn-${kind}`, at: Date.now(), text: 'Which release should ship?', actions: ['First', 'Second'] };
+      await service.todoSessions.write('stageTurnQuestion', id, question, Date.now());
+      const relayed = await service.relayWorkerQuestion({ todoId: id, title: question.text, options: question.actions }, root);
+      assert(relayed.ok && 'question' in relayed, JSON.stringify(relayed));
+      if (answered) {
+        service.todos.answerQuestion(relayed.question, ['First'], 'button', Date.now());
+        const [route] = service.todos.questionAnswers.pending(relayed.question.id);
+        assert(route);
+        assert(service.todos.questionAnswers.accept(route.id, 'synthetic-receipt', Date.now()));
+      }
+      const own = answered ? await cardFor(kind) : null;
+      const refreshed = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+      try {
+        await refreshed.refreshDriverWork();
+      } finally {
+        await refreshed.dispose();
+      }
+      const cardId = own?.card.id ?? relayed.question.id;
+      const receipt = await rpc('neo.question.get', { questionId: cardId });
+      assert.equal((receipt.question as { state: string }).state, answered ? 'open' : 'retired', JSON.stringify(receipt));
+      assert.equal(service.todos.getTodo(id)?.state, answered ? 'blocked' : 'doing');
+      report.cases.push({ case: answered ? 'A later unrelated card stays open' : 'The worker’s obsolete relay retires', receipt });
+    }
+
     await blocked('refusal');
     const refusalTodo = service.todos.getTodo('todo-refusal')!;
     const refusalCard = service.todos.askQuestion('refusal-card', 'refusal', neoDaemonCardDraft(NEO_WORKER_BLOCKER, [refusalTodo]), Date.now());
