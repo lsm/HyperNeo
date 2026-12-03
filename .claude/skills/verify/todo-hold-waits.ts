@@ -109,7 +109,7 @@ try {
   const rpc = <T>(name: string, input: object) =>
     hub.request<T>('operation.invoke', { name, input });
   const askId = (id: string) => `ask-${id}`;
-  const add = (id: string, check: NeoTodo['check'] = null) => {
+  const add = (id: string, check: NeoTodo['check'] = null, approvedAt: number | null = at) => {
     todos.openAsk({
       id: askId(id),
       sessionId: root,
@@ -128,7 +128,7 @@ try {
         check,
         named: null,
         instruction: null,
-        approvedAt: at,
+        approvedAt,
       },
       at
     );
@@ -209,7 +209,8 @@ try {
   await waiting('merge-missing', url(1), url(3));
   pr(4, 'CLOSED');
   await waiting('closed-missing', url(4), url(3));
-  await waiting('closed', url(4));
+  add('closed', null, null);
+  assert.equal((await wait('closed', { until: until(url(4)) })).ok, true);
   await waiting('unrelated', url(5));
   const reporter = { adapter: 'hyperneo', id: 'synthetic-reporter' };
   todoSessions.create('unrelated', { verb: 'adopt', ref: reporter, boundAt: at - 1 });
@@ -249,16 +250,19 @@ try {
   assert(!calls.some((urls) => urls.includes(url(5)) && urls.includes(foreign)));
   await wake();
   const closed = () => notices('mailbox').filter((text) => text.includes('(closed)'));
-  assert.equal(closed().length, 1);
-  assert(closed()[0].includes(url(4)));
+  assert.equal((await read('closed')).approvedAt, null);
+  assert.equal(todos.getTodo('closed')?.wait?.failed?.url, url(4));
+  assert.equal(closed().length, 1, 'the unapproved failed wait reaches Neo on the list');
+  assert.match(closed()[0], /Steps waiting on your next move/);
+  assert.match(closed()[0], /\(closed\): its wait condition failed/);
   assert(!notices('mailbox').some((text) => text.includes('-missing)')));
   await edit('closed');
   await wake();
-  assert.equal(closed().length, 1, 'a title edit does not repeat this rung');
-  clock += HOUR;
+  assert.equal(closed().length, 1, 'a title edit does not send an extra list');
+  clock += HOUR / 2;
   await wake();
-  assert.equal(closed().length, 2, 'one wake on the next rung');
-  assert.equal(closed()[0], closed()[1], 'wait wake text is stable');
+  assert.equal(closed().length, 2, 'one more list after 30 minutes');
+  assert.match(closed()[1], /Todo "Edited closed" \(closed\): its wait condition failed/);
   evidence.failed = closed();
 
   await waiting('read-failed', url(6));
@@ -292,7 +296,7 @@ try {
   assert.equal((await read('race')).blockedReason, 'Replacement wait');
   evidence.pendingReadFenced = true;
 
-  add('invalid');
+  add('invalid', null, null);
   for (const input of [
     { until: until() },
     { until: { ...until(url(1)), kind: 'unknown' } },
@@ -308,12 +312,13 @@ try {
   add('timed');
   assert.equal((await wait('timed', { reviewAt })).ok, true);
   const review = () => notices('mailbox').filter((text) => text.includes('(invalid)'));
-  clock = reviewAt - 1;
+  clock = reviewAt - HOUR / 2;
   await wake();
   assert.equal(review().length, 0);
-  clock++;
+  clock = reviewAt;
   await wake();
-  assert.equal(review().length, 1, 'the wait wakes Neo at its explicit review time');
+  assert.equal(review().length, 1, 'the unapproved wait reaches Neo at its explicit review time');
+  assert.match(review()[0], /\(invalid\): its wait is due for review/);
   await refresh();
   assert.equal((await read('timed')).state, 'todo', 'a time-only wait ends at its review time');
   assert(notices('neo_notes').some((text) => text.includes('(timed) stopped waiting at its review time')));
