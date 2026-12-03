@@ -62,7 +62,7 @@ const DESCRIPTIONS: Record<GoalRoundAction, string> = {
   step: `End the round by handing one or more steps to the goal’s sink; at most ${MAX_OPEN_STEPS} steps may then be open.`,
   ask: 'End the round by asking the human one short question (it becomes a Neo card titled with the goal, so the title, a colon and the question must stay within 400 characters, in the human’s language, with no internal ids); the goal waits in the human’s queue until it is answered.',
   wait: 'End the round waiting for an open step to settle; refused when no step is open.',
-  complete: 'End the round and the goal: cite the human’s yes to the latest confirmed reading.',
+  complete: 'End the round and the goal with a met reading backed by cited goal events.',
 };
 
 const CARRY =

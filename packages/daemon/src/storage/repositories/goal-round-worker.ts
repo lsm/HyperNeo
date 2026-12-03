@@ -1,5 +1,6 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import {
+  GOAL_CONFIRM_CARDS_WIRED,
   GOAL_NEEDS_HUMAN,
   GOAL_PLACE,
   GOAL_ROUND_START,
@@ -213,7 +214,7 @@ export class GoalRoundRows {
     if (write.question) {
       const purpose = !facts.goal!.doneTest?.trim()
         ? 'standard'
-        : write.measure.verdict === 'met'
+        : GOAL_CONFIRM_CARDS_WIRED && write.measure.verdict === 'met'
           ? 'confirm'
           : null;
       insertGoalQuestion(this.db, {

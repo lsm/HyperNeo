@@ -1,7 +1,6 @@
 import { createGoalRoundActions } from '../../../../src/lib/goals/goal-round-actions.ts';
 import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
-import { appendGoalEvent } from '../../../../src/storage/repositories/goal-round-worker.ts';
 import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { withCodingWorkGoal } from '../../../../src/lib/neo/packs/coding/work-goal.ts';
 import { withCodingMergeContext } from '../../../../src/lib/neo/packs/coding/merge-context.ts';
@@ -3841,7 +3840,7 @@ describe('continuing a working goal step', () => {
   });
 });
 
-describe('retrying a goal step after confirmation', () => {
+describe('retrying a goal step while a met round can complete', () => {
   test.each(['direct retry', 'queued retry', 'completion'])('%s commits first', async (first) => {
     let checkDuringSend = async () => {};
     let queued = 0;
@@ -3900,25 +3899,12 @@ describe('retrying a goal step after confirmation', () => {
         },
         'neo'
       );
-      const measure = { observed: 'Invoice paid.', verdict: 'met', from: [2, 3] };
+      const measure = { observed: 'Invoice paid.', verdict: 'met', from: [2] };
       h.db
         .prepare(`INSERT INTO goal_rounds
-        (id, goal_id, number, session_id, started_at, observed_revision, event_cursor, ended_at, outcome, measure)
-        VALUES ('asking', ?, 1, 'planner', 4, 1, 2, 4, 'ask', ?),
-               ('finishing', ?, 2, 'planner', 6, 1, 3, NULL, NULL, NULL)`)
-        .run(goal.id, JSON.stringify({ ...measure, from: [2] }), goal.id);
-      h.db
-        .prepare(`INSERT INTO goal_questions
-        (id, goal_id, text, asked_at, answered_at, answer, purpose, round_id)
-        VALUES ('question', ?, 'Invoice paid?', 4, 5, 'yes', 'confirm', 'asking')`)
+        (id, goal_id, number, session_id, started_at, observed_revision, event_cursor)
+        VALUES ('finishing', ?, 1, 'planner', 6, 1, 2)`)
         .run(goal.id);
-      appendGoalEvent(h.db, {
-        goalId: goal.id,
-        at: 5,
-        kind: 'answer',
-        by: 'human',
-        detail: { questionId: 'question', answer: 'yes' },
-      });
       const op = createGoalRoundActions({ goals, rounds, steps, changed: async () => {} }).find(
         ({ name }) => name === 'goal.round.complete'
       )!;
@@ -3927,7 +3913,7 @@ describe('retrying a goal step after confirmation', () => {
           op.inputSchema.parse({
             roundId: 'finishing',
             revision: 1,
-            note: 'Confirmed.',
+            note: 'Receipt read.',
             summary: 'Invoice paid.',
             measure,
           }),

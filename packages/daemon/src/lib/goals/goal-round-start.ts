@@ -6,7 +6,7 @@ import { renderAddress } from '../mailbox/address.ts';
 import type { MailboxHandoffArgs, MailboxHandoffOutcome } from '../mailbox/handoff.ts';
 import type { CreateSessionParams } from '../session/session-lifecycle.ts';
 import { resolveHyperneoThinking } from '../drivers/start-configuration.ts';
-import { roundPromptUuid } from './goal-round-admit.ts';
+import { GOAL_CONFIRM_CARDS_WIRED, roundPromptUuid } from './goal-round-admit.ts';
 
 export interface GoalRoundStartDeps {
   readonly rounds: GoalRoundRepository;
@@ -36,7 +36,13 @@ export async function runGoalRoundStart(job: Job, deps: GoalRoundStartDeps) {
       },
     });
   await deps.rounds.link(roundId, roundId);
-  const content = fillPrompt(GOAL_ROUND, { round_id: roundId, brief: await deps.brief(roundId) });
+  const content = fillPrompt(GOAL_ROUND, {
+    round_id: roundId,
+    brief: await deps.brief(roundId),
+    met_action: GOAL_CONFIRM_CARDS_WIRED
+      ? 'Ask the human to confirm the reading. Complete only with that reading and a citation to their yes.'
+      : 'Once all steps have settled, complete the goal with that reading.',
+  });
   const address = renderAddress({ kind: 'session', sessionId: roundId });
   const outcome = await deps.handoff({
     to: address,
