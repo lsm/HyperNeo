@@ -127,7 +127,8 @@ cursor) and its latest confirm question; `act` re-runs it in the write:
   `event_cursor` is missing from `from`; the round re-reads the brief,
   which shows it, and decides again;
 - `steps_open`: `ask` or `complete` with verdict `met` while a step is open;
-- `met_needs_confirm`: verdict `met` on `step`; or `complete` whose
+- `met_needs_confirm`: verdict `met` on `step`, or on `wait` with no step
+  open (a met reading cannot defer the confirm); or `complete` whose
   `from` lacks a `yes` to the latest confirm question, whose
   `observed` differs from the confirmed one, or when it is superseded;
 - `bad_measure`: a `from` seq this goal does not have, or an empty `from`
@@ -215,15 +216,19 @@ Tests call the named operation; 11 is an isolated-daemon run.
    `goal.session.update` on a planner goal with no `doneTest` passes.
 2. `goal.round.complete` with verdict `near` returns `not_met`, and the
    goal stays active.
-3. `met_needs_confirm` for: verdict `met` on `step`; `complete` citing
+3. `met_needs_confirm` for: verdict `met` on `step`, or on `wait` with no
+   step open; `complete` citing
    only a settle; citing a `no`; citing an old `yes` after a newer confirm
    was answered `no`; citing a `yes` after an `edit` of `doneTest`; and
    citing a `yes` when a settle landed while its card was open; and a
    valid `yes` with a different `observed`. `goal.answer {answer: 'yes'}`
    on a confirm question from a Neo session, a plain session or the local
-   RPC returns `human_only`. A typed chat `yes` leaves the confirm card
-   open; a chat no recorded by Neo, or a card answer `yes` with
-   `answeredBy = 'chat'`, reaches the goal as a no with the human's words; `goal.session.update {status: 'completed'}` on a planner
+   RPC returns `human_only`. On `dev`, a typed chat `yes` answers the
+   card with `answeredBy = 'chat'` and reaches the goal as a no. Only
+   after #12271 lands (a dependency of these two cases): a typed `yes`
+   leaves the card open, and a no recorded by `neo.question.recordReply`
+   reaches the goal as a no with the human's words.
+   `goal.session.update {status: 'completed'}` on a planner
    goal returns `complete_via_round`; replacing an open confirm card
    returns `human_decision_required`.
 4. Goals A and B both have seq 1, and only B has seq 5. A's `ask` with
