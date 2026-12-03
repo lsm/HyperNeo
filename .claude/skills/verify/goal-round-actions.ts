@@ -143,7 +143,13 @@ try {
   assert.equal(asks.getTodo(todo.id)?.state, 'done');
   assert.deepEqual(restored, { ...settled, reportRevision: todoRevision + 1 });
   assert.equal(settleCount(), settlesBefore);
-  console.log('PASS refused sends=1; restored settled steps=1; duplicate settle events=0');
+  db.prepare('DELETE FROM goal_steps WHERE id = ?').run(taken.id);
+  const missing = await call('neo.todo.continue', { todoId: todo.id, message: 'Check another receipt.' });
+  evidence.missingStep = { reply: missing, sendsAfterDeletion: sends - 1 };
+  assert.equal(missing.ok, false);
+  assert.match(missing.reason, /^not_found:/);
+  assert.equal(sends, 1);
+  console.log('PASS refused sends=1; restored settled steps=1; duplicate settle events=0; missing steps refused=1; sends after deletion=0');
   console.log(`PASS goal.round.* acted once per round and refused stale, over-cap and idle actions; the daemon's submit job held the step on the unanswered card and handed it to a todo after the human said yes; ask wrote a question and a near reading could not complete the goal. ${run}/evidence/goal-round-actions.json`);
 } finally {
   writeFileSync(join(run, 'evidence/goal-round-actions.json'), JSON.stringify(evidence, null, 2));
