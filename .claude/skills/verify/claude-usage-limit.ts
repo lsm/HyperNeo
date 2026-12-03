@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { createConnection, createServer } from 'node:net';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
@@ -109,7 +109,17 @@ try {
       { status: 'unavailable', reason: session, limitedUntil: sessionReset },
       `${driver} follows the limit the last turn ended on`
     );
-  const result = { result: 'pass', retryAt: new Date(refused.retryAt).toISOString(), statusLimitedUntil: new Date(sessionReset).toISOString(), health: afterStatus };
+  const events = join(evidence, 'native-events.jsonl');
+  const relays = () => (existsSync(events) ? readFileSync(events, 'utf8') : '').split('\n').filter(line => line.includes('"kind":"relay"')).length;
+  const relaysBefore = relays();
+  assert(relaysBefore > 0, 'The first send started a relay');
+  const gated = { ok: false, reason: 'usage_limited', detail: session, retryAt: sessionReset };
+  const resend = await invoke<unknown>('work.send', { ref: { adapter: 'claude-desktop', id: `local_${id}` }, from: 'session:synthetic-origin', message: 'GATED_SEND_MARKER' });
+  assert.deepEqual(resend, gated, 'A send while limited is refused');
+  const archive = await invoke<{ ok: boolean; reason?: string; detail?: string }>('neo.session.archive', { ref: { adapter: 'claude-desktop', id: `local_${id}` } });
+  assert(!archive.ok && JSON.stringify(archive).includes('usage_limited'), `An archive while limited is refused: ${JSON.stringify(archive)}`);
+  assert.equal(relays(), relaysBefore, 'No claude process was started while limited');
+  const result = { result: 'pass', retryAt: new Date(refused.retryAt).toISOString(), statusLimitedUntil: new Date(sessionReset).toISOString(), relays: relaysBefore, gatedSend: resend, gatedArchive: archive, health: afterStatus };
   observed.push(result);
   console.log(`PASS: ${JSON.stringify(result)}`);
 } finally {

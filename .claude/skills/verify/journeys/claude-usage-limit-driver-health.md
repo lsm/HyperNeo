@@ -25,5 +25,9 @@ Pass, in `proof.log` and `observed.json`:
   <h> (Asia/Kolkata)", six hours ahead, `isApiErrorMessage`, `error:
   rate_limit`) lands in the transcript, `work.status` succeeds and both drivers
   move to that later reset. An earlier reset never shortens a recorded limit.
+- While limited, a second `work.send` and a `neo.session.archive` of the same
+  session are both refused `usage_limited` with that later reset as
+  `retryAt`, and the fake `claude` logs no new relay in
+  `native-events.jsonl`.
 
-It does not gate starts or sends while limited, or resume work at the reset.
+It does not resume work at the reset.
