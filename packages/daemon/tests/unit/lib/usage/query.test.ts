@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createHyperneoAdapter } from '../../../../src/lib/drivers/hyperneo-adapter.ts';
+import { frontSessionId } from '../../../../src/lib/neo/front-mode.ts';
 import type { WorkAdapter } from '../../../../src/lib/drivers/types.ts';
 import type { UsageCall, UsageSourceId } from '../../../../src/lib/usage/calls.ts';
 import { callKey } from '../../../../src/lib/usage/calls.ts';
@@ -111,6 +112,44 @@ describe('usage.query', () => {
       'worker:codex-desktop': [1, 16],
     });
     expect(result.unavailable).toEqual(['copilot-cli']);
+  });
+
+  test("Neo's front session counts as neo even when synced as HyperNeo work", async () => {
+    const front = frontSessionId('conv-1');
+    await seed('claude', [call('sdk-front', '2026-12-01T10:00:00.000Z', 1)]);
+    session('neo:conv-1', 'sdk-neo');
+    session(front, 'sdk-front');
+    started('hyperneo', front, null);
+    const hyperneo = createHyperneoAdapter({ db: () => db, sessions: {} } as never);
+
+    const result = await queryUsage(db, [hyperneo], {
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-02T00:00:00.000Z',
+      bucket: 'day',
+      groupBy: 'attribution',
+    });
+
+    expect(result.rows.map((row) => row.group)).toEqual(['neo']);
+  });
+
+  test('a session claimed by a todo keeps the todo label over a plain worker record', async () => {
+    db.exec('PRAGMA foreign_keys = OFF');
+    await seed('codex', [call('rollout-1', '2026-12-01T10:00:00.000Z', 1)]);
+    started('codex-desktop', 'rollout-1', null);
+    for (const todo of ['todo-a', 'todo-z'])
+      db.prepare(`INSERT INTO neo_todo_sessions (todo_id, target, ref) VALUES (?, '{}', ?)`).run(
+        todo,
+        JSON.stringify({ adapter: 'codex-desktop', id: 'rollout-1' })
+      );
+
+    const result = await queryUsage(db, [codex], {
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-02T00:00:00.000Z',
+      bucket: 'day',
+      groupBy: 'attribution',
+    });
+
+    expect(result.rows.map((row) => row.group)).toEqual([expect.stringMatching(/^todo:/)]);
   });
 
   test('hourly, daily and source views add up to the same totals', async () => {
