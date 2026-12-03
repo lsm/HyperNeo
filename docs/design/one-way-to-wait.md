@@ -72,8 +72,8 @@ It gains one fact, `cardOpen`: some open card names the step
 branch has made its patch, for a step that is not done or removed:
 
 1. `cardOpen` and the result would be `todo` or `doing`, or would leave
-   `held` or `waiting` for anything but `held`, `waiting`, `done` or
-   `removed`: the patch becomes `state: 'blocked'`, `blockedBy:
+   `held` or `waiting` for anything but `held`, `waiting`, `failure`,
+   `done` or `removed`: the patch becomes `state: 'blocked'`, `blockedBy:
 'waiting'`, `wait: { since: now }`, `blockedReason: 'Waiting for the
 human to answer.'`, `nextAction: 'Answer the card.'`.
 2. Not `cardOpen`, the step has a card wait, and the write changes
@@ -262,20 +262,45 @@ waits on a card.
 
 Today a card does not stop a running worker's step from being `doing`
 (`waitOnHuman` flips it only once the worker is idle). After 4b the step is
-a card wait at once. Two runner readers treat a card wait as `doing`, so
-progress and reports from a worker that keeps running are not lost while
-the card is open:
+a card wait at once. These runner readers treat a card wait as `doing`, so
+progress, questions and reports from a worker that keeps running are not
+lost while the card is open:
 
 - `follow`'s early return (`todo-runner.ts:1394-1395`) skips `blocked`
   steps except `worker` and `stalled`. It now also lets a card wait
   through. It records progress, notes `needs_you` and writes the report
   (`:1396-1428`). Those writes ask for `state: 'doing'`, and rule 1 keeps
   the step a card wait while the card is open.
+- `noteTurnQuestion` (`todo-runner.ts:1063-1072`) notes a worker's
+  structured turn question only for a `doing` or `blocked/worker` step. It
+  now also accepts a card wait, so a worker asking a question while the
+  card is open still reaches Neo (`noteNeedsYou`, `:1077-1086`).
 - The `awaitingReports` sweep (`todo-runner.ts:2027-2035`) settles only
   `doing` steps and sends every other step to the turn-report candidates.
-  It now settles a card wait too, so a worker that finishes while its card
-  is open is settled as it is today. A passing check still closes the step,
-  because rule 1 never blocks `done`.
+  It now settles a card wait too.
+- The settle `transition` (`todo-runner.ts:1110-1116`) refuses unless the
+  stored state is `doing`. It now also accepts a card wait. It keeps its
+  concurrency check: `updatedAt` must still equal the value the settle read
+  (`:1112`), so a card that opens or closes mid-settle makes it refuse and
+  retry on the next sweep, as a concurrent write does today. The patch
+  (`planNeoTodoSettled`, `:289-295`) goes through rule 1:
+  - a report keeps the step a card wait;
+  - a failure becomes `blocked/failure`, which rule 1 part 1 lets through,
+    so a failed worker is not hidden behind the card;
+  - a passing check still closes the step, because rule 1 never blocks
+    `done`.
+- `returnReport` (`todo-runner.ts:1118-1121`) tells Neo of the new state
+  unless the step is `doing` with a check. A card wait with a check is
+  treated like `doing`, so Neo hears what it hears today.
+
+4b adds a test for each of these:
+
+- A worker finishes with a report while its card stays open: the report
+  is saved, the step stays a card wait, and Neo is told as for a `doing`
+  step.
+- A worker fails while its card is open: the step is `blocked/failure`.
+- A worker's structured turn question while its card is open is noted to
+  Neo once.
 
 ### 4. The human answers by free chat
 
@@ -333,6 +358,10 @@ in the same slice as their site.
 | `todo-runner.ts:1356-1361`, `:1381-1393` `follow`                              | skips `waiting`; retires the card of a `needs-human` step     | follows card waits; retires on a card wait (rule 3)                 | 4b    |
 | `todo-runner.ts:1394-1395` `follow` progress and report                        | returns for `blocked` except `worker`/`stalled`               | also passes a card wait (rule 3)                                    | 4b    |
 | `todo-runner.ts:2027-2035` `awaitingReports` settle                            | settles only `doing`                                          | settles `doing` or a card wait (rule 3)                             | 4b    |
+| `todo-runner.ts:1110-1116` settle `transition`                                 | refuses unless `doing`; same-`updatedAt` check                | also a card wait; check kept (rule 3)                               | 4b    |
+| `todo-runner.ts:1118-1121` `returnReport`                                      | notes unless `doing` with a check                             | a card wait counts as `doing` (rule 3)                              | 4b    |
+| `todo-runner.ts:1063-1072` `noteTurnQuestion`                                  | only `doing` or `blocked/worker`                              | also a card wait (rule 3)                                           | 4b    |
+| `todo-state.ts:77-185` rule 1 exits                                            | —                                                             | a card wait may become `failure` (rule 1)                           | 4b    |
 | `todo-runner.ts:146-148` `isNeoTodoStartable`                                  | `todo` or `blocked/question`                                  | `todo`                                                              | 4b    |
 | `todo-state.ts:77-185` `decideTodoState`                                       | keeps `needs-human` (`:80-103`); sets `question` (`:144-157`) | both branches go; rule 1 added                                      | 4b    |
 | `todo-state.ts:41-50` `neoTodoPlace`                                           | treats `blocked/question` as queued or running                | that case goes                                                      | 4b    |
