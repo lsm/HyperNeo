@@ -11,4 +11,4 @@ VERIFY_MOCK=goal-round-script-api.ts .claude/skills/verify/launch.sh "$PORT" "$R
 export HYPERNEO_DATA_DIR="$RUN/data" VERIFY_PORT="$PORT"
 bun .claude/skills/verify/rpc.ts rpc:providers.create \
   '{"params":{"providerId":"anthropic","displayName":"Anthropic (dev proxy)","kind":"built_in","authType":"api_key","isEnabled":true,"isDefault":true,"sortOrder":0},"credentials":{"apiKey":"sk-devproxy-test-key"}}' > /dev/null
-bun .claude/skills/verify/goal-round-start.ts "$PORT" "$RUN"
+bun ".claude/skills/verify/${2:-goal-round-start.ts}" "$PORT" "$RUN"

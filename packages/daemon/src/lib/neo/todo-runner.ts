@@ -913,6 +913,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       await note('todo.unworked', waiting, waiting.updatedAt, reason, { reason: 'queue' });
       return record(waiting, reason);
     }
+    if (!decision.value) return { value: null };
     if (todo.reason?.startsWith(TARGET_WAIT)) {
       store.updateTodo(todo, { reason: null }, Date.now());
       deps.changed();

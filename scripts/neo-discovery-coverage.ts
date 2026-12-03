@@ -44,6 +44,7 @@ const excludedOperations = {
   'goal.round.step': 'Written by the round session handing steps to the sink.',
   'goal.round.wait': 'Written by the round session waiting on an open step.',
   'goal.step.brief': 'Read by the worker doing a goal step.',
+  'goal.step.handoff': 'Filed by the worker doing a goal step.',
   'goal.step.report': 'Written by the goal sink that took the step.',
   'schedule.create': 'Space-task schedules; Neo uses session schedules.',
   'schedule.delete': 'Space-task schedules; Neo uses session schedules.',

@@ -20,6 +20,7 @@ export const GOAL_OPERATION_NAMES = [
   'goal.session.update',
   'goal.state.get',
   'goal.step.brief',
+  'goal.step.handoff',
   'goal.step.report',
   'goal.task.list',
   'goal.task.trigger',

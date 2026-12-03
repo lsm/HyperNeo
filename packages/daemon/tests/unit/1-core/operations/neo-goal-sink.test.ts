@@ -9,6 +9,7 @@ import {
   queueHeldGoalStepSubmits,
   runNeoGoalStepReport,
 } from '../../../../src/lib/neo/goal-sink.ts';
+import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks.ts';
 import { proposalQuestionId } from '../../../../src/lib/neo/proposal.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
 import {
@@ -122,6 +123,64 @@ function setup() {
   };
   return { db, store, steps, sink, step, reports, deliver, jobs, invoke, startPlace };
 }
+
+describe('goal.step.handoff', () => {
+  test('only the bound worker can file the evidence that passes its todo check', async () => {
+    const { db, store, steps, sink, step, deliver, invoke } = setup();
+    try {
+      const taken = await sink.submit(await step('s1'));
+      if (!('ref' in taken)) throw new Error(JSON.stringify(taken));
+      await steps.applyReceipt('s1', taken, 3);
+      const ref = { adapter: 'hyperneo' as const, id: 'goal-worker' };
+      new NeoTodoSessionRepository(db).bind(taken.ref, ref, 4);
+      store.updateTodo(store.getTodo(taken.ref)!, { state: 'doing' }, 4);
+      const core = createCoreTodoPack(db, async () => null);
+      const todo = store.getTodo(taken.ref)!;
+      const handoff = 'The pricing page shows the monthly price.';
+      const file = (sessionId: string, outcome: 'done' | 'failed') =>
+        invoke(
+          'goal.step.handoff',
+          { stepId: 's1', outcome, handoff },
+          {
+            source: 'mcp',
+            sessionId,
+          }
+        );
+
+      expect(await core.todos!.check(todo)).toEqual({ done: false, evidence: null });
+      expect(await file('other-worker', 'done')).toMatchObject({
+        kind: 'completed',
+        value: { accepted: false },
+      });
+      expect(await file(ref.id, 'failed')).toMatchObject({
+        kind: 'completed',
+        value: { accepted: true },
+      });
+      expect(await core.todos!.check(todo)).toEqual({
+        done: false,
+        evidence: null,
+        failed: handoff,
+      });
+      expect(await file(ref.id, 'done')).toMatchObject({
+        kind: 'completed',
+        value: { accepted: true },
+      });
+      await deliver();
+      expect(await steps.get('s1')).toMatchObject({ status: 'open', outcome: null });
+      expect(await core.todos!.check(todo)).toEqual({ done: true, evidence: handoff });
+
+      store.updateTodo(todo, { state: 'done', evidence: handoff }, 5);
+      await deliver();
+      expect(await steps.get('s1')).toMatchObject({ status: 'settled', outcome: 'done', handoff });
+      expect(await file(ref.id, 'done')).toMatchObject({
+        kind: 'completed',
+        value: { accepted: false },
+      });
+    } finally {
+      db.close();
+    }
+  });
+});
 
 describe('Neo todo sink', () => {
   test('submit adds one todo on the goal ask and a retry returns the same ref', async () => {

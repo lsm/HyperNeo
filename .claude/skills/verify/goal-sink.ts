@@ -44,7 +44,7 @@ try {
   asks.askQuestion(proposalQuestionId('card-ask'), 'card-ask', { text: 'Start it?', kind: 'yesno', options: null, multiple: false, noLabel: null, yesLabel: null }, Date.now());
   const seed = (id: string) => {
     db.prepare('INSERT INTO goal_steps (id, goal_id, title, done_when, instruction, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, created.goal.id, 'Price the paid plan', 'The pricing page lists the paid plan', 'Put the paid plan on the pricing page.', Date.now());
-    return { stepId: id, goalId: created.goal.id, title: 'Price the paid plan', doneWhen: 'The pricing page lists the paid plan', instruction: 'Put the paid plan on the pricing page.' };
+    return { stepId: id, goalId: created.goal.id, title: 'Price the paid plan', doneWhen: 'The pricing page lists the paid plan', instruction: 'Put the paid plan on the pricing page.', plan: false };
   };
   const step = (id: string) => db.prepare('SELECT status, working, note, outcome, handoff, report_revision AS revision FROM goal_steps WHERE id = ?').get(id) as Record<string, unknown>;
   const invoke = (name: string, input: unknown, caller: Parameters<typeof invokeOperation>[3]) => invokeOperation(app!.sessionManager.getOperationRegistry(), name, input, caller);

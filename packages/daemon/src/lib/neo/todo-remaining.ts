@@ -45,9 +45,10 @@ export function neoDoneByDoer(facts: {
   remaining: NeoRemaining | null;
   doer: WorkRef | null;
   input: { failure: string | null } | null;
+  confirmed?: boolean;
 }): NeoDoerDecision {
   const { todo, remaining, doer, input } = facts;
-  if (!doer || (remaining && 'legacy' in remaining)) return { kind: 'done' };
+  if (facts.confirmed || !doer || (remaining && 'legacy' in remaining)) return { kind: 'done' };
   const current = { key: neoRemainingKey(todo), doer: neoWorkerKey(doer)! };
   const { asked, report } = remaining ?? {};
   if (!asked || asked.key !== current.key || asked.doer !== current.doer)
