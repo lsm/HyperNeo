@@ -260,6 +260,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
         language: 'en',
         report: question.text,
         fromTurn: true,
+        ...(question.answerInApp && { answerInApp: true }),
       },
     });
   }

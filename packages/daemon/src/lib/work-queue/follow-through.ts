@@ -7,6 +7,7 @@ export interface StagedWorkerQuestion {
   language: 'en' | 'zh-Hans';
   report: string;
   fromTurn?: true;
+  answerInApp?: true;
 }
 
 export type FollowThroughIncident = {

@@ -835,7 +835,8 @@ export class NeoService {
     ref: WorkRef,
     report: unknown,
     stored?: (question: NeoQuestion) => void,
-    cause?: string
+    cause?: string,
+    answerInApp = false
   ) {
     return createNeoWorkerQuestionWriter(
       this.todos,
@@ -843,7 +844,8 @@ export class NeoService {
       () => this.db.getGlobalSettings().language,
       (source) => this.readQuestionSource(source),
       stored,
-      cause
+      cause,
+      answerInApp
     )(ref, report);
   }
 
@@ -865,7 +867,7 @@ export class NeoService {
     const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
     if ('reason' in card) return card.reason;
     const language = expectedReportLanguage(setting);
-    const { fromTurn, ...report } = staged;
+    const { fromTurn, answerInApp, ...report } = staged;
     const turnId = incident?.turnQuestion;
     return this.storeWorkerQuestion(
       ref,
@@ -884,7 +886,8 @@ export class NeoService {
               turnId && { turnQuestionCard: { questionId: turnId, cardId: question.id } }),
           });
       },
-      cause
+      cause,
+      answerInApp
     );
   }
 
