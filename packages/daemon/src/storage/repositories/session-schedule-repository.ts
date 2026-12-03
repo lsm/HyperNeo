@@ -107,7 +107,7 @@ export class SessionScheduleRepository {
   recordWake(
     sessionId: string,
     messageId: string,
-    metadata: { scheduleId: string; sourceKind: string; sourceId: string },
+    metadata: { scheduleId: string; sourceKind: string; sourceId: string; title?: string | null },
     firedAt: number
   ): void {
     this.db.run(
@@ -264,18 +264,20 @@ export class SessionScheduleRepository {
     schedule: SessionSchedule,
     outcome: string,
     digest: string | null,
-    messageId: string | null
+    messageId: string | null,
+    note: string | null = null
   ): boolean {
     return (
       this.db
         .prepare(`UPDATE session_schedules SET last_outcome = ?,
-      last_skip_reason = ?, facts_digest = ?, last_message_id = ?,
+      last_skip_reason = ?, facts_digest = ?, last_message_id = ?, note = COALESCE(?, note),
       due_count = ?, updated_at = ? WHERE id = ? AND status = 'active' AND pending_job_id = ?`)
         .run(
           outcome,
           skipReason(outcome),
           digest,
           messageId,
+          note,
           outcome === 'fired' || outcome === 'progress' ? 0 : schedule.dueCount,
           Date.now(),
           schedule.id,

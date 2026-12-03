@@ -25,6 +25,10 @@ export class NeoMemoryRepository {
     return this.gateway.call(neoMemoryReads, 'read', key);
   }
 
+  list() {
+    return this.gateway.call(neoMemoryReads, 'list');
+  }
+
   delete(key: string) {
     return this.gateway.call(neoMemoryWrites, 'delete', key);
   }

@@ -105,6 +105,12 @@ class NeoMemoryRows {
     return this.db.prepare(`DELETE FROM neo_memories WHERE key = ?`).run(key.trim()).changes > 0;
   }
 
+  list(): NeoMemory[] {
+    return (this.db.prepare(`SELECT * FROM neo_memories ORDER BY key`).all() as NeoMemoryRow[]).map(
+      toMemory
+    );
+  }
+
   unembedded(model: string, afterId: number): Array<{ id: number; text: string; content: string }> {
     return this.db
       .prepare(
@@ -162,6 +168,7 @@ class NeoMemoryRows {
 
 export const neoMemoryReads = defineRepositoryOp('neo_memories.read', 'read', NeoMemoryRows, [
   'read',
+  'list',
   'search',
   'searchVector',
   'unembedded',
