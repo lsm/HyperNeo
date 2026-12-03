@@ -128,8 +128,10 @@ try {
     seen.cards.find((card) => card.covered.includes('step-0'))?.text,
     'Neo has not moved "step-0" (step-0) for a day: its prerequisites are done and it has no instruction or worker. What should happen to it?'
   );
+  seen = await sweep('30 minutes after one day', DAY / MINUTE + 30);
   const last = seen.lists.at(-1)!;
-  assert(last.includes('(late-step)') && !last.includes('(step-0)'), 'carded steps leave the list');
+  assert(last.startsWith('Steps waiting on your next move (1):'), 'carded steps leave the list');
+  assert(last.includes('(late-step)'));
 
   for (const card of todos.listQuestions('ask'))
     todos.answerQuestion(card, 'Leave it with Neo', 'chat', clock);

@@ -17,7 +17,7 @@ with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
 - ten minutes later nothing new; at 30 minutes one more list;
 - a removed step is gone from the next list;
 - just before one day no card; at one day each step still on the list has one
-  human card naming the step and its reason, and those steps leave the list;
+  human card naming the step and its reason, and the list sent 30 minutes later names only the step that has not reached a day;
 - after the human answers every card, a later sweep opens a card only for the
   step that newly reached one day, never a second card for the same step.
 
