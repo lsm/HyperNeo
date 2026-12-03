@@ -1797,6 +1797,19 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
   return {
     id: 'claude-desktop',
     identity: { fixedProvider: 'anthropic', configurable: false },
+    usageSource: {
+      source: 'claude',
+      sessionIds: async (ids) => {
+        const wanted = new Set(ids);
+        return new Map(
+          (await loadClaudeDesktopRecords(deps, cache)).flatMap((record) =>
+            wanted.has(record.sessionId) && record.cliSessionId
+              ? [[record.sessionId, record.cliSessionId] as const]
+              : []
+          )
+        );
+      },
+    },
     readInput: async (id, marker) => {
       const record = (await loadClaudeDesktopRecords(deps, cache)).find(
         (row) => row.sessionId === id

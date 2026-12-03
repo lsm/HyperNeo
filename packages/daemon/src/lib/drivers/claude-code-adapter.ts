@@ -480,6 +480,7 @@ export function createClaudeCodeAdapter(deps: ClaudeCodeAdapterDeps): WorkAdapte
     : undefined;
   return {
     id: 'claude-code',
+    usageSource: { source: 'claude' },
     capabilities: [
       'find',
       ...(background ? (['start', 'stop', 'archive'] as const) : []),

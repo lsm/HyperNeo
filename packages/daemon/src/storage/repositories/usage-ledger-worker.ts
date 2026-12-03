@@ -1,6 +1,6 @@
 import type { UsageCall, UsageCompaction, UsageSourceId } from '../../lib/usage/calls.ts';
 import type { CodexParseState } from '../../lib/usage/parse.ts';
-import { defineDbOp } from '../db-gateway/db-op.ts';
+import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 
 export interface UsageCursor {
@@ -62,3 +62,55 @@ export const writeUsageChunk = defineDbOp({
     );
   },
 });
+
+type UsageCallRow = Omit<UsageCall, 'ref'> & { source: UsageSourceId };
+
+class UsageLedgerReads {
+  constructor(private readonly db: Database) {}
+
+  sdkSessionIds(ids: readonly string[]): Map<string, string> {
+    const rows = this.db
+      .prepare(
+        `SELECT id, sdk_session_id AS sdk FROM sessions
+         WHERE sdk_session_id IS NOT NULL AND id IN (SELECT value FROM json_each(?))`
+      )
+      .all(JSON.stringify(ids)) as { id: string; sdk: string }[];
+    return new Map(rows.map((row) => [row.id, row.sdk]));
+  }
+
+  range(from: string, to: string) {
+    const all = <T>(sql: string, ...args: string[]) => this.db.prepare(sql).all(...args) as T[];
+    return {
+      calls: all<UsageCallRow>(
+        `SELECT source, session_id AS sessionId, at, model, uncached_input AS uncachedInput,
+           cache_write AS cacheWrite, cache_read AS cacheRead, output, reasoning,
+           context_tokens AS contextTokens
+         FROM usage_calls WHERE at >= ? AND at < ?`,
+        from,
+        to
+      ),
+      compactions: all<UsageCompaction & { source: UsageSourceId }>(
+        `SELECT source, session_id AS sessionId, at, trigger, pre_tokens AS preTokens
+         FROM usage_compactions WHERE at >= ? AND at < ?`,
+        from,
+        to
+      ),
+      work: all<{ adapter: string; id: string; todoId: string | null }>(
+        `SELECT adapter, id, todo_id AS todoId FROM work_started_sessions
+         UNION SELECT json_extract(ref, '$.adapter'), json_extract(ref, '$.id'), todo_id
+           FROM neo_todo_sessions WHERE ref IS NOT NULL`
+      ),
+      neo: all<{ sdk: string }>(
+        `SELECT sdk_session_id AS sdk FROM sessions
+         WHERE id LIKE 'neo:%' AND sdk_session_id IS NOT NULL`
+      ).map((row) => row.sdk),
+    };
+  }
+}
+
+export type UsageRange = ReturnType<UsageLedgerReads['range']>;
+
+export const usageLedgerReads = defineRepositoryOp('usage.ledgerReads', 'read', UsageLedgerReads, [
+  'range',
+  'sdkSessionIds',
+]);
