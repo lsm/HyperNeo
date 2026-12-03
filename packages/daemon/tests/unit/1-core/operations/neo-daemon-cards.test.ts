@@ -313,6 +313,10 @@ describe('daemon cards in the store', () => {
       0
     );
   const cardsFor = (id: string) => open().filter((q) => q.todos.includes(id));
+  const refusalCauses = [
+    { cause: NEO_HUMAN_STEP } as const,
+    { cause: NEO_WORKER_BLOCKER } as const,
+  ];
 
   const seed = (
     at = DAY,
@@ -383,7 +387,7 @@ describe('daemon cards in the store', () => {
     expect(store.listQuestions('ask').find((q) => q.id === overdue.id)?.state).toBe('retired');
   });
 
-  test.each([NEO_HUMAN_STEP, NEO_WORKER_BLOCKER])('%s refusal tells Neo once', async (cause) => {
+  test.each(refusalCauses)('$cause refusal tells Neo once', async ({ cause }) => {
     const overdue = seed(DAY, cause);
     store.answerQuestion(overdue, ['Remove'], 'button', DAY + 1);
     expect(store.getTodo('check')).toMatchObject({ state: 'todo', blockedBy: null });
@@ -453,9 +457,9 @@ describe('daemon cards in the store', () => {
     expect(calls).toEqual(['neo.todo.remove']);
   });
 
-  test.each([NEO_HUMAN_STEP, NEO_WORKER_BLOCKER])(
-    '%s refusal for an already settled todo is quiet',
-    async (cause) => {
+  test.each(refusalCauses)(
+    '$cause refusal for an already settled todo is quiet',
+    async ({ cause }) => {
       const overdue = seed(DAY, cause);
       store.answerQuestion(overdue, ['Mark done'], 'button', DAY + 1);
       const told: string[] = [];
