@@ -81,6 +81,9 @@ try {
   });
   await legacy.keyboard.press('Escape');
   await record('legacy-change', [short(haiku), 'Thinking: Medium']);
+  await eventually(() => rpc('neo.snapshot').preferences?.model === haiku.id, false);
+  evidence.savedAfterLegacy = rpc('neo.snapshot').preferences;
+  assert.equal(evidence.savedAfterLegacy.model, haiku.id, 'a legacy pick must become Neo\'s saved model');
 
   await neoPill.click();
   const neoMenu = neo.getByRole('group', { name: 'Model and thinking settings', exact: true });

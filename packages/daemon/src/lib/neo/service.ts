@@ -132,6 +132,9 @@ import {
   neoCompactPercentFor,
   planNeoAlignment,
   planPreferredReturn,
+  preferenceFromSession,
+  preferenceLimited,
+  requireNeoPreferenceModel,
 } from './model-preference.ts';
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
 import type { NeoPack, NeoPackBrief, NeoPackRuntime } from './pack-contract.ts';
@@ -622,6 +625,7 @@ export class NeoService {
   }
 
   async saveModelPreference(preferences: NeoModelPreference): Promise<NeoModelPreference> {
+    const previous = this.db.getGlobalSettings().neo?.preferences?.thinkingLevel;
     const updated = await gatewayFor(this.db.getDatabase()).call(
       globalSettingsWrites,
       'neoPreferences',
@@ -631,11 +635,34 @@ export class NeoService {
     this.publishSettings?.(updated);
     const root = this.repo.defaultBinding();
     if (!root) return saved;
+    const session = this.db.getSession(root.sessionId);
+    if (
+      session &&
+      previous !== saved.thinkingLevel &&
+      preferenceLimited(saved, session.metadata.modelLimits, Date.now())
+    )
+      await this.sessions.updateSession(root.sessionId, {
+        config: { ...session.config, thinkingLevel: saved.thinkingLevel },
+      });
     await this.alignModelPreference(root.sessionId).catch((error) => {
       this.log.warn('Neo model preference not applied', error);
     });
     await this.applyCompactPercent(root.sessionId, saved);
     return saved;
+  }
+
+  async adoptSessionPick(sessionId: string, pick?: { model: string; provider: string }) {
+    const session =
+      this.repo.defaultBinding()?.sessionId === sessionId && this.db.getSession(sessionId);
+    if (!session) return;
+    const input = preferenceFromSession(
+      session,
+      this.db.getGlobalSettings().neo?.preferences,
+      pick
+    );
+    const admitted =
+      input && requireNeoPreferenceModel(input, { models: getAvailableModels('global') });
+    if (admitted && 'value' in admitted) await this.saveModelPreference(admitted.value);
   }
 
   private async applyCompactPercent(
@@ -683,36 +710,30 @@ export class NeoService {
     preference: NeoModelPreference | null = this.modelPreference(),
     stillWanted?: () => boolean
   ): Promise<'deferred' | undefined> {
-    const config = this.db.getSession(sessionId)?.config;
-    const plan = preference && config ? planNeoAlignment(config, preference) : null;
+    const stored = this.db.getSession(sessionId);
+    const plan = preference && stored ? planNeoAlignment(stored.config, preference) : null;
     if (!preference || !plan) return;
+    if (plan.model && preferenceLimited(preference, stored?.metadata.modelLimits, Date.now()))
+      return 'deferred';
     const live = await this.sessions.getSessionForControl(sessionId);
     if (!live) return 'deferred';
     if (live.isLimitRecoveryPending?.() || live.getRateLimitWatchdogState?.().lastUserMessage)
       return 'deferred';
     if (stillWanted && !stillWanted()) return;
-    const previousThinking = live.getSessionData().config.thinkingLevel;
-    if (plan.thinking)
+    if (!plan.model) {
       await this.sessions.updateSession(sessionId, {
         config: { ...live.getSessionData().config, thinkingLevel: preference.thinkingLevel },
       });
-    if (!plan.model) return;
-    let restored = false;
-    try {
-      const switched = await live.requestModelSwitch(
-        preference.model,
-        preference.provider,
-        stillWanted
-      );
-      restored = switched.success && !switched.pending;
-      if (!switched.success)
-        this.log.warn(`Neo session ${sessionId} keeps its model: ${switched.error ?? ''}`);
-    } finally {
-      if (!restored && plan.thinking)
-        await this.sessions.updateSession(sessionId, {
-          config: { ...live.getSessionData().config, thinkingLevel: previousThinking },
-        });
+      return;
     }
+    const switched = await live.requestModelSwitch(
+      preference.model,
+      preference.provider,
+      stillWanted,
+      preference.thinkingLevel
+    );
+    if (!switched.success)
+      this.log.warn(`Neo session ${sessionId} keeps its model: ${switched.error ?? ''}`);
   }
 
   async returnToPreferredModels(now = Date.now()): Promise<void> {

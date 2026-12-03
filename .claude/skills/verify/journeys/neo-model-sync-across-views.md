@@ -16,7 +16,7 @@ and never reloads either page:
 
 - Both pills start at Sonnet, Thinking: Off.
 - Picking Haiku and Medium thinking in the legacy view shows Haiku, Thinking:
-  Medium in `/neo`.
+  Medium in `/neo`, and Neo's saved preference (`neo.snapshot`) names Haiku.
 - Picking Sonnet in `/neo` shows Sonnet, Thinking: Medium in the legacy view.
 
 Both views read the session's own config and pending switch, pushed live on the
@@ -24,4 +24,4 @@ session state channel. Evidence: `$RUN/evidence/neo-model-sync.json` and
 `<step>-{neo,legacy}.png` for `start`, `legacy-change` and `neo-change`. On a
 build without the fix the `legacy-change` step fails with `/neo` still showing
 Sonnet, Thinking: Off. A switch made while Neo is replying (the "switches next
-turn" state) is not driven here; component tests cover it.
+turn" state) is driven by `neo-model-thinking-while-busy.md`.

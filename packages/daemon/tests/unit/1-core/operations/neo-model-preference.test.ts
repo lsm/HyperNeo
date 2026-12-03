@@ -276,7 +276,8 @@ describe('neo.preferences.set', () => {
           requestModelSwitch: async (
             model: string,
             provider: string,
-            stillWanted?: () => boolean
+            stillWanted?: () => boolean,
+            thinkingLevel?: string
           ) => {
             if (stillWanted && !stillWanted())
               return {
@@ -295,18 +296,27 @@ describe('neo.preferences.set', () => {
                 error: 'Synthetic unavailable primary',
               };
             if (busy) {
+              const pending = { model, provider, requestedAt: 1, thinkingLevel };
+              const metadata = {
+                ...db.getSession(sessionId)!.metadata,
+                pendingModelSwitch: pending,
+              };
+              await db.updateSession(sessionId, { metadata } as Partial<Session>);
               await events.publish('session.updated', {
                 sessionId,
                 source: 'model-switch-pending',
-                session: { metadata: { pendingModelSwitch: { model, provider, requestedAt: 1 } } },
+                session: { metadata: { pendingModelSwitch: pending } },
               });
-              return { success: true, model, pending: { model, provider, requestedAt: 1 } };
+              return { success: true, model, pending };
             }
             await db.updateSession(sessionId, {
               config: {
                 ...db.getSession(sessionId)!.config,
                 model,
                 provider: provider as Session['config']['provider'],
+                ...(thinkingLevel === undefined
+                  ? {}
+                  : { thinkingLevel: thinkingLevel as Session['config']['thinkingLevel'] }),
               },
             });
             return { success: true, model };
@@ -615,6 +625,149 @@ describe('neo.preferences.set', () => {
     expect(switched).toEqual([['neo:root', 'deepseek-v4-flash', 'deepseek']]);
   });
 
+  test('a model and thinking change while Neo replies keeps both for the next turn', async () => {
+    busy = true;
+    await invoke('neo.preferences.set', {
+      model: 'deepseek-v4-flash',
+      provider: 'deepseek',
+      thinkingLevel: 'think24k',
+    });
+    const root = db.getSession('neo:root')!;
+    expect(root.config).toMatchObject({ model: 'claude-opus', provider: 'anthropic' });
+    expect(root.metadata.pendingModelSwitch).toMatchObject({
+      model: 'deepseek-v4-flash',
+      provider: 'deepseek',
+      thinkingLevel: 'think24k',
+    });
+    busy = false;
+  });
+
+  test('a model picked for root Neo in the session view becomes its saved preference', async () => {
+    const fallbacks = [{ model: 'claude-opus', provider: 'anthropic', thinkingLevel: 'off' }];
+    await invoke('neo.preferences.set', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'think8k',
+      fallbacks: [
+        {
+          model: 'deepseek-v4-flash',
+          provider: 'deepseek',
+          thinkingLevel: 'off',
+          autoCompactPercent: 40,
+        },
+        ...fallbacks,
+      ],
+    });
+    const root = db.getSession('neo:root')!;
+    await db.updateSession('neo:root', {
+      config: { ...root.config, model: 'deepseek-v4-flash', provider: 'deepseek' },
+    });
+    await service.adoptSessionPick('neo:root', {
+      model: 'deepseek-v4-flash',
+      provider: 'deepseek',
+    });
+    expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
+      model: 'deepseek-v4-flash',
+      provider: 'deepseek',
+      thinkingLevel: 'think8k',
+      autoCompactPercent: 40,
+    });
+
+    await service.adoptSessionPick('worker-session', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+    });
+    expect(db.getGlobalSettings().neo?.preferences?.model).toBe('deepseek-v4-flash');
+  });
+
+  test('a thinking change for root Neo in the session view becomes its saved thinking', async () => {
+    await invoke('neo.preferences.set', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'off',
+    });
+    await db.updateSession('neo:root', {
+      config: { ...db.getSession('neo:root')!.config, thinkingLevel: 'think16k' },
+    });
+    await service.adoptSessionPick('neo:root');
+    expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'think16k',
+    });
+  });
+
+  test('a session-view thinking change keeps root Neo on its fallback while the preferred model is limited', async () => {
+    await invoke('neo.preferences.set', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'off',
+    });
+    const root = db.getSession('neo:root')!;
+    await db.updateSession('neo:root', {
+      config: {
+        ...root.config,
+        model: 'deepseek-v4-flash',
+        provider: 'deepseek',
+        thinkingLevel: 'think16k',
+      },
+      metadata: {
+        ...root.metadata,
+        modelLimits: {
+          'anthropic/claude-opus': {
+            until: Date.now() + 60_000,
+            fallback: 'deepseek/deepseek-v4-flash',
+          },
+        },
+      },
+    });
+    switched = [];
+    await service.adoptSessionPick('neo:root');
+    expect(switched).toEqual([]);
+    expect(db.getSession('neo:root')?.config).toMatchObject({ model: 'deepseek-v4-flash' });
+    expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
+      model: 'claude-opus',
+      thinkingLevel: 'think16k',
+    });
+  });
+
+  test('a /neo thinking change reaches root Neo on its fallback while the preferred model is limited', async () => {
+    await invoke('neo.preferences.set', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'off',
+    });
+    const root = db.getSession('neo:root')!;
+    await db.updateSession('neo:root', {
+      config: {
+        ...root.config,
+        model: 'deepseek-v4-flash',
+        provider: 'deepseek',
+        thinkingLevel: 'off',
+      },
+      metadata: {
+        ...root.metadata,
+        modelLimits: {
+          'anthropic/claude-opus': {
+            until: Date.now() + 60_000,
+            fallback: 'deepseek/deepseek-v4-flash',
+          },
+        },
+      },
+    });
+    switched = [];
+    await invoke('neo.preferences.set', {
+      model: 'claude-opus',
+      provider: 'anthropic',
+      thinkingLevel: 'think16k',
+    });
+    expect(switched).toEqual([]);
+    expect(db.getSession('neo:root')?.config).toMatchObject({
+      model: 'deepseek-v4-flash',
+      thinkingLevel: 'think16k',
+    });
+  });
+
   test('refuses Neo itself and models the catalog does not offer', async () => {
     expect(
       await invoke(
@@ -865,7 +1018,6 @@ describe('neo.preferences.set', () => {
       });
       expect(switched).toEqual([['neo:root', 'claude-opus', 'anthropic']]);
       expect(db.getSession('neo:root')?.config).toMatchObject(fallback);
-      expect(updated).toHaveLength(2);
       expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
         model: 'claude-opus',
         thinkingLevel: 'think24k',

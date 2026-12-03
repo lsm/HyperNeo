@@ -57,7 +57,7 @@ export function NeoPreferences({
     : undefined;
   const info = model.currentModelInfo;
   const currentId = model.currentModel;
-  const level = normalizeThinkingLevel(config?.thinkingLevel);
+  const level = normalizeThinkingLevel(pending?.thinkingLevel ?? config?.thinkingLevel);
   const options = THINKING_OPTIONS;
   const busy = saving || model.loading || !connected;
   useClickOutside(ref, () => setOpen(false), open);

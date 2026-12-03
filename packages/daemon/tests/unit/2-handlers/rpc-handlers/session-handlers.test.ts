@@ -2240,6 +2240,19 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
       getSessionForControl: mock(async () => ({
         getSessionData: () => liveSession,
         applyThinkingLevel,
+        requestModelSwitch: async (
+          model: string,
+          provider: string,
+          _stillWanted?: () => boolean,
+          thinkingLevel?: string
+        ) => {
+          const pending = { model, provider, thinkingLevel, requestedAt: 2 };
+          liveSession.metadata = {
+            ...liveSession.metadata,
+            pendingModelSwitch: pending,
+          } as Session['metadata'];
+          return { success: true, model, pending };
+        },
       })),
       updateSession: mock(async (_id: string, updates: Partial<Session>) => {
         if (updates.config) liveSession.config = { ...liveSession.config, ...updates.config };
@@ -2250,7 +2263,88 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(
+      messageHubData.hub,
+      sessionManager,
+      eventBus,
+      {} as SpaceManager,
+      undefined,
+      {
+        ensureSession: async () => ({ kind: 'unresolved', reason: 'unused' }),
+        adoptNeoPick,
+      }
+    );
+  });
+  const adoptNeoPick = mock(async () => {});
+
+  it('a thinking change while a model switch waits for the next turn goes with that switch', async () => {
+    liveSession.metadata = {
+      ...liveSession.metadata,
+      pendingModelSwitch: {
+        model: 'opus',
+        provider: 'anthropic',
+        thinkingLevel: 'off',
+        requestedAt: 1,
+      },
+    } as Session['metadata'];
+    const handler = messageHubData.handlers.get('session.thinking.set');
+
+    await handler!({ sessionId: 's1', level: 'think16k' }, {});
+
+    expect(liveSession.metadata.pendingModelSwitch).toMatchObject({
+      model: 'opus',
+      thinkingLevel: 'think16k',
+    });
+  });
+
+  it('a new model picked while a switch waits keeps the thinking queued with it', async () => {
+    liveSession.metadata = {
+      ...liveSession.metadata,
+      pendingModelSwitch: {
+        model: 'opus',
+        provider: 'anthropic',
+        thinkingLevel: 'think16k',
+        requestedAt: 1,
+      },
+    } as Session['metadata'];
+    const handler = messageHubData.handlers.get('session.model.switch');
+
+    await handler!({ sessionId: 's1', model: 'haiku', provider: 'anthropic' }, {});
+
+    expect(liveSession.metadata.pendingModelSwitch).toMatchObject({
+      model: 'haiku',
+      thinkingLevel: 'think16k',
+    });
+  });
+
+  it("a model or thinking change still succeeds when saving Neo's preference fails", async () => {
+    adoptNeoPick.mockImplementationOnce(async () => {
+      throw new Error('settings write failed');
+    });
+    adoptNeoPick.mockImplementationOnce(async () => {
+      throw new Error('settings write failed');
+    });
+
+    const switched = await messageHubData.handlers.get('session.model.switch')!(
+      { sessionId: 's1', model: 'haiku', provider: 'anthropic' },
+      {}
+    );
+    const thinking = await messageHubData.handlers.get('session.thinking.set')!(
+      { sessionId: 's1', level: 'think16k' },
+      {}
+    );
+
+    expect(switched).toMatchObject({ success: true, model: 'haiku' });
+    expect(thinking).toMatchObject({ success: true, thinkingLevel: 'think16k' });
+  });
+
+  it('offers the thinking change to Neo so root Neo can save it', async () => {
+    adoptNeoPick.mockClear();
+    const handler = messageHubData.handlers.get('session.thinking.set');
+
+    await handler!({ sessionId: 's1', level: 'think16k' }, {});
+
+    expect(adoptNeoPick).toHaveBeenCalledWith('s1', undefined);
   });
 
   it('re-persists the stored fields but none of them reach the SDK options', async () => {

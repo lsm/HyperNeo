@@ -71,6 +71,9 @@ export async function setSessionThinkingLevel(
   }
   await sessions.updateSession(id, { config: { ...config, thinkingLevel } });
   await agent.applyThinkingLevel();
+  const pending = agent.getSessionData().metadata?.pendingModelSwitch;
+  if (pending?.thinkingLevel !== undefined && pending.thinkingLevel !== thinkingLevel)
+    await agent.requestModelSwitch(pending.model, pending.provider, undefined, thinkingLevel);
   return { success: true as const, thinkingLevel };
 }
 

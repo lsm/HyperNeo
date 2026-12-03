@@ -64,6 +64,30 @@ export function requireNeoPreferenceModel(
   };
 }
 
+export function preferenceFromSession(
+  session: {
+    config: RuntimeConfig;
+    metadata: {
+      pendingModelSwitch?: { model: string; provider: string; thinkingLevel?: string } | null;
+      modelLimits?: Readonly<Record<string, unknown>>;
+    };
+  },
+  saved: NeoModelPreference | undefined,
+  pick?: { model: string; provider: string }
+): z.infer<typeof PreferenceInput> | null {
+  const pending = session.metadata.pendingModelSwitch;
+  const limited = saved && session.metadata.modelLimits?.[`${saved.provider}/${saved.model}`];
+  const target = pick ?? pending ?? (limited ? saved : session.config);
+  if (!target.model || !target.provider) return null;
+  const at = { model: target.model, provider: target.provider };
+  const percent = saved ? neoCompactPercentFor(saved, at) : undefined;
+  return {
+    ...at,
+    thinkingLevel: normalizeThinkingLevel(pending?.thinkingLevel ?? session.config.thinkingLevel),
+    ...(percent === undefined ? {} : { autoCompactPercent: percent }),
+  };
+}
+
 export function neoCompactPercentFor(
   preference: NeoModelPreference,
   config: RuntimeConfig
@@ -97,6 +121,14 @@ export function planNeoAlignment(
   const model = config.model !== preference.model || config.provider !== preference.provider;
   const thinking = normalizeThinkingLevel(config.thinkingLevel) !== preference.thinkingLevel;
   return model || thinking ? { model, thinking } : null;
+}
+
+export function preferenceLimited(
+  preference: NeoModelPreference,
+  modelLimits: Readonly<Record<string, ModelLimit>> | undefined,
+  now: number
+): boolean {
+  return (modelLimits?.[`${preference.provider}/${preference.model}`]?.until ?? 0) > now;
 }
 
 export function planPreferredReturn(
