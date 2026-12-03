@@ -35,7 +35,8 @@ point 5 of [card kinds](card-kinds.md): "1" in chat no longer picks.
    - it makes the card unnecessary: `neo.question.retire`, quoting it; if
      refused, leave the card open and tell the human;
    - it asks back or is unrelated: answer the human, leave the card open;
-   - it picks an option or says yes: tell the human to press the button.
+   - it picks an option, or says yes on a yes/no card: tell the human to
+     press the button.
 3. **`neo.question.recordReply {questionId, messageId, declined?}`**, one new
    operation and pipeline. Gates, first failure wins:
    - the caller is the Neo session that owns the card's ask;
@@ -54,14 +55,19 @@ point 5 of [card kinds](card-kinds.md): "1" in chat no longer picks.
    - `messageId` is a stored human message in that conversation that quotes
      this card; the daemon reads its text as the answer, so Neo cannot
      change the words;
-   - the words are not an option, an option's number or `yes` (trimmed, any
-     case): `button_required`;
+   - on a choice card the words are not an option or an option's number,
+     and on a yes/no card not `yes` (trimmed, any case): `button_required`.
+     A reply card has no button, so `yes` there is ordinary words;
    - on a yes/no card `declined` must be true, else `declined_required`. The
      daemon cannot read meaning; the flag is Neo's statement that the words
      are a no. A misread can only decline, never approve.
 
    It writes through `answerQuestionWithPlanGuard` with
-   `answeredBy = 'chat'`; whatever waits on the card reads the words.
+   `answeredBy = 'chat'`; whatever waits on the card reads the words. A
+   rule or setting card lives on a synthetic card ask
+   (`cardAskId`), which `answerQuestion` settles only on its apply or keep
+   option. A chat answer also calls `settleCardAsk`, which drops that ask
+   with the human's words as its outcome; it is a no-op on other asks.
 
 ## Completion checks
 
@@ -72,8 +78,11 @@ leaves the todo and its successor unfinished; Neo settles them.
 
 ## Goal confirm
 
-As in the goal final standard: `goal.answer` takes a confirm answer only
-from Neo's card job (direct calls get `human_only`). The job payload
+Today every goal card is a reply card (`goal-sink.ts`), so it takes words
+from chat as above. [Goal final standard](goal-final-standard.md) (#12250)
+adds a yes/no confirm card (`NEO_GOAL_CONFIRM`) for a `met` reading, which
+has the yes button. `goal.answer` takes a confirm answer only from Neo's
+card job (direct calls get `human_only`). The job payload
 (`queueNeoGoalAnswer`) carries `answeredBy`; only `yes` from the button is
 a yes, anything else is a no with its words.
 
@@ -94,7 +103,8 @@ Tests call the intake pipeline or the named operation.
    waiting todo's next turn sees those words, and on a worker-bound card
    the answer delivery still sends them to that worker.
 3. "1" or an option on an open rule, setting, home repository or home
-   proposal card is `button_required`; nothing is applied.
+   proposal card is `button_required`; nothing is applied. Other words
+   close a rule card and drop its card ask with those words.
 4. Any words on a hold or `human_step` card are `button_required`; the held
    todo stays held and is not dispatched until Start is pressed.
 5. A `messageId` that does not quote the card, or another session, is
@@ -103,11 +113,13 @@ Tests call the intake pipeline or the named operation.
    an adopted todo: "yes, do it" or "no, wait for the audit", with either
    flag, is `button_required`; the card and ask stay open, no goal step is
    queued, the todo keeps waiting and its worker gets nothing.
-7. Goal confirm: a button `yes` completes; a typed `yes` is
+7. Goal confirm (the yes/no card from #12250): a button `yes` completes; a typed `yes` is
    `button_required`; a direct `goal.answer` is `human_only`; "no, it still
    lacks X" with `declined` reaches the next round as a no with the words.
 8. `core.human_confirmed` on a yes/no card: a declined chat reply leaves the
    todo and its successor unfinished; a button answer completes it; a chat
    reply on a reply card completes it.
-9. Neo eval: a quoted "which teams?" on a reply card leaves it open and Neo
-   answers the question.
+9. A typed `yes` on a reply card, including today's goal card, is
+   recorded as the answer.
+10. Neo eval: a quoted "which teams?" on a reply card leaves it open and Neo
+    answers the question.
