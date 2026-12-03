@@ -245,15 +245,13 @@ describe('coding todo PR ownership through add and edit', () => {
         { title: 'Check only', doneWhen: 'Observed', check: null, instruction: null, named: null },
         1
       );
-      for (const [name, input] of [
-        ['neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Unknown PR', check }],
-        ['neo.todo.edit', { todoId: original.id, check }],
-      ] as const) {
-        expect(await call(name, input)).toMatchObject({
-          ok: false,
-          reason: expect.stringContaining('pr_merged_needs_urls:'),
-        });
-      }
+      await expect(
+        call('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Unknown PR', check })
+      ).rejects.toThrow('work_missing');
+      expect(await call('neo.todo.edit', { todoId: original.id, check })).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('pr_merged_needs_urls:'),
+      });
       expect(store.listTodos('ask')).toEqual([original]);
     } finally {
       db.close();
@@ -272,9 +270,13 @@ describe('coding todo PR ownership through add and edit', () => {
       const bound = await call('neo.todo.add', {
         ...base,
         title: 'Continue running work',
+        instruction: 'Do the step.',
         target: { verb: 'bind', ref: { adapter: 'hyperneo', id: 'running-worker' } },
       });
-      expect(bound).toMatchObject({ ok: true, todo: { instruction: null, state: 'doing' } });
+      expect(bound).toMatchObject({
+        ok: true,
+        todo: { instruction: 'Do the step.', state: 'doing' },
+      });
       if (!bound.ok) throw new Error(bound.reason);
       expect(await call('neo.todo.edit', { todoId: bound.todo.id, check })).toMatchObject({
         ok: true,
@@ -314,6 +316,7 @@ describe('coding todo PR ownership through add and edit', () => {
         after: [],
         askId: 'ask',
         title: 'Pin PR link',
+        instruction: 'Do the step.',
         doneWhen: 'Merged',
         check: {
           pack: 'coding',
@@ -379,7 +382,7 @@ describe('coding todo PR ownership through add and edit', () => {
           after: [],
           askId: 'ask',
           ...draft([url(2)]),
-          instruction: null,
+          instruction: 'Land it.',
         })
       ).toMatchObject({
         ok: true,
@@ -521,7 +524,7 @@ describe('coding todo PR ownership through add and edit', () => {
           after: [],
           askId: 'other',
           ...draft([url(2)]),
-          instruction: null,
+          instruction: 'Land it.',
         })
       ).toMatchObject({
         ok: true,
@@ -540,7 +543,7 @@ describe('coding todo PR ownership through add and edit', () => {
           after: [],
           askId: 'ask',
           ...draft(['https://example.com/not-a-pr']),
-          instruction: null,
+          instruction: 'Land it.',
         })
       ).toMatchObject({ ok: false });
       expect(

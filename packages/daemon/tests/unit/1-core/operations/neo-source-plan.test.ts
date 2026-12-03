@@ -82,6 +82,7 @@ function setup() {
   const add = (input: Record<string, unknown>) =>
     call('neo.todo.add', {
       title: `Step ${crypto.randomUUID().slice(0, 4)}`,
+      instruction: 'Do the step.',
       check: {
         pack: 'core',
         kind: 'human_confirmed',
@@ -103,6 +104,7 @@ describe('an ask that carries out a source plan', () => {
     expect(() =>
       f.op('neo.todo.add').inputSchema.parse({
         title: 'Lane',
+        instruction: 'Do the lane.',
         check: {
           pack: 'core',
           kind: 'human_confirmed',

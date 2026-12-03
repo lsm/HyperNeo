@@ -112,10 +112,15 @@ describe('neo.todo operations', () => {
       check: pendingTodoCheck,
       askId: 'ask',
       title: 'Deploy',
+      instruction: 'Do the step.',
       doneWhen: 'Both daemons run it',
     });
     if (!second.ok) throw new Error(second.reason);
-    expect(second.todo).toMatchObject({ position: 1, instruction: null, addedAfterStart: true });
+    expect(second.todo).toMatchObject({
+      position: 1,
+      instruction: 'Do the step.',
+      addedAfterStart: true,
+    });
     expect(repo.listTodos('ask').map((todo) => todo.title)).toEqual(['Fix login', 'Deploy']);
     expect(changes()).toBeGreaterThan(0);
   });
@@ -168,6 +173,7 @@ describe('neo.todo operations', () => {
         check: pendingTodoCheck,
         askId: 'ask',
         title: 'x',
+        instruction: 'Do the step.',
         doneWhen: 'y',
       })
     ).toEqual({
@@ -182,6 +188,7 @@ describe('neo.todo operations', () => {
         check: pendingTodoCheck,
         askId: 'none',
         title: 'x',
+        instruction: 'Do the step.',
         doneWhen: 'y',
       })
     ).toEqual({
@@ -198,6 +205,7 @@ describe('neo.todo operations', () => {
       check: pendingTodoCheck,
       askId: 'ask',
       title: 'Fix',
+      instruction: 'Do the step.',
       doneWhen: 'Merged',
     });
     if (!added.ok) throw new Error(added.reason);
@@ -239,12 +247,14 @@ describe('neo.todo operations', () => {
       check: pendingTodoCheck,
       askId: 'ask',
       title: 'Old',
+      instruction: 'Do the step.',
       doneWhen: 'x',
     });
     const next = await call('neo.todo.add', {
       check: pendingTodoCheck,
       askId: 'ask',
       title: 'New',
+      instruction: 'Do the step.',
       doneWhen: 'x',
       plan: false,
       after: [],
@@ -275,6 +285,7 @@ describe('neo.todo operations', () => {
       check: pendingTodoCheck,
       askId: 'ask',
       title: 'Fix',
+      instruction: 'Do the step.',
       doneWhen: 'Merged',
     });
     if (!added.ok) throw new Error(added.reason);
@@ -316,9 +327,12 @@ describe('neo.todo operations', () => {
       check: pendingTodoCheck,
       askId: 'ask',
       title: 'Sign the form',
+      instruction: 'Do the step.',
       doneWhen: 'Signed',
     });
     if (!added.ok) throw new Error(added.reason);
+    db.prepare('UPDATE neo_todos SET instruction = NULL WHERE id = ?').run(added.todo.id);
+    added.todo.instruction = null;
     const card = openHumanCard(
       repo,
       'legacy-step',
@@ -344,6 +358,7 @@ describe('neo.todo operations', () => {
       check: pendingTodoCheck,
       askId: 'ask',
       title: 'Fix',
+      instruction: 'Do the step.',
       doneWhen: 'Merged',
     });
     if (!added.ok) throw new Error(added.reason);
@@ -392,6 +407,7 @@ describe('neo.todo operations', () => {
       check: pendingTodoCheck,
       askId: 'ask',
       title: 'Note',
+      instruction: 'Do the step.',
       doneWhen: 'Written',
     });
     expect(advanced()).toBe(1);
@@ -427,7 +443,7 @@ describe('a pack owns its check', () => {
     instructions: () => null,
     todos: {
       doneWhen: (check) => `gauge ${check.kind} reads ${String(check.params.target)}`,
-      refuse: (draft) => (draft.instruction ? null : 'gauge needs an instruction'),
+      refuse: (draft) => (draft.instruction === 'Guess.' ? 'gauge needs a reading' : null),
     },
   } as NeoPack;
   const target = { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } };
@@ -509,10 +525,11 @@ describe('a pack owns its check', () => {
         after: [],
         askId: 'ask',
         title: 'Fill it',
+        instruction: 'Guess.',
         doneWhen: 'Full',
         check,
       })
-    ).toEqual({ ok: false, reason: 'check_refused: gauge needs an instruction' });
+    ).toEqual({ ok: false, reason: 'check_refused: gauge needs a reading' });
     expect(repo.listTodos('ask')).toEqual([]);
   });
 });

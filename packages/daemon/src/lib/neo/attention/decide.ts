@@ -39,9 +39,16 @@ const NEO_STEP: Record<NeoStepReason, (detail: string) => string> = {
   unanswered: () =>
     'it waits on an answer and no card is open. Answer its worker, or ask the human with neo.question.ask.',
   no_worker: () =>
-    'its prerequisites are done and it has no instruction or worker. Write the instruction and start it, or remove it.',
-  check_overdue: () =>
-    'its check has not passed for 24 hours. Ask whoever it waits on, mark it done, or remove it.',
+    'it is ready and the daemon cannot start it. Do it yourself, give it a target with neo.todo.edit, or remove it.',
+  work_missing: () =>
+    'it has no instruction, so nobody was told to do it. If it has not started, give it one with neo.todo.edit; if it has, continue it with what to finish, mark it done, or remove it.',
+  environment: () =>
+    'its worker hit an environment blocker. Read it with neo.todo.read, fix it and continue the worker, or remove it.',
+  stalled: () => 'no fresh worker could take it. Continue it, start a fresh worker, or remove it.',
+  worker: () =>
+    'its worker failed or needs the human. Read it with neo.todo.read, then continue it, ask the human, or remove it.',
+  check: () =>
+    'its pack judged the check blocked. Read it with neo.todo.read, then continue it with new direction, or remove it.',
   wait_failed: (detail) => `its wait condition failed: ${detail}.`,
   wait_review: (detail) => `its wait is due for review: ${detail}.`,
   idle_worker: () =>

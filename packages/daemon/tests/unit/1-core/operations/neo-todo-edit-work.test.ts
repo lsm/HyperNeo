@@ -93,6 +93,7 @@ function setup() {
   const step = (title: string, after: (string | number)[] = []) => ({
     check: pendingTodoCheck,
     title,
+    instruction: `Do ${title}.`,
     doneWhen: 'Result verified',
     plan: false,
     after,
@@ -152,12 +153,19 @@ describe('todos given work later', () => {
     }
   });
 
-  test('work needs both parts and only goes to a step that has none and has not started', async () => {
-    const { db, invoke, first, second } = await approvedPlan();
+  test('an unstarted step’s instruction can change but never clear, and a target needs one', async () => {
+    const { db, store, invoke, first, second } = await approvedPlan();
     try {
       expect(
-        await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B.' })
+        await invoke('neo.todo.edit', { todoId: second.id, target: work.target })
       ).toMatchObject({ ok: false, reason: expect.stringContaining('work_incomplete') });
+      await expect(
+        invoke('neo.todo.edit', { todoId: second.id, instruction: '  ' })
+      ).rejects.toThrow();
+      expect(
+        await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B carefully.' })
+      ).toMatchObject({ ok: true });
+      expect(store.getTodo(second.id)?.instruction).toBe('Do B carefully.');
       expect(await invoke('neo.todo.edit', { todoId: first.id, ...work })).toMatchObject({
         ok: false,
         reason: expect.stringContaining('has_work'),

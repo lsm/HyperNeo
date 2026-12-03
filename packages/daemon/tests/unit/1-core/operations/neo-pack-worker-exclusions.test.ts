@@ -23,14 +23,14 @@ describe('core todo starts respect pack worker exclusions', () => {
       const author = await world.invoke('neo.todo.add', {
         askId: ask.id,
         ...world.draft('Author'),
-        instruction: null,
+        instruction: 'Write the change.',
         target: undefined,
       });
       world.bind(author.todo.id, 'author');
       const prior = await world.invoke('neo.todo.add', {
         askId: ask.id,
         ...world.draft('Earlier actor'),
-        instruction: null,
+        instruction: 'Write the change.',
         target: undefined,
       });
       world.bind(prior.todo.id, 'prior');
@@ -133,7 +133,7 @@ describe('core todo starts respect pack worker exclusions', () => {
       const author = await world.invoke('neo.todo.add', {
         askId: ask.id,
         ...world.draft('Author'),
-        instruction: null,
+        instruction: 'Write the change.',
         target: undefined,
       });
       const failed = await world.invoke('neo.todo.add', {

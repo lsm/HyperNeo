@@ -73,15 +73,18 @@ async function neoTodoDesktopScope(
 export async function recordNeoTodoAdmission(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
-  controls: Pick<NeoTodoControls, 'advance' | 'userFolder' | 'refreshIdentity'>,
+  controls: Pick<NeoTodoControls, 'advance' | 'userFolder' | 'refreshIdentity' | 'proceed'>,
   ask: NeoAsk,
   draft: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[]
 ): Promise<Result> {
   const result = await admitNeoTodo(store, sessions, controls, ask, draft, packs);
-  if (result.ok && result.todo && draft.target?.verb === 'bind')
-    await controls.refreshIdentity?.(result.todo.id);
-  return result;
+  if (!result.ok || !result.todo || draft.target?.verb !== 'bind') return result;
+  await controls.refreshIdentity?.(result.todo.id);
+  const sent = await controls.proceed(result.todo.id, draft.instruction);
+  return sent.ok
+    ? result
+    : { ...result, records: [...(result.records ?? []), `bind_unsent: ${sent.reason}`] };
 }
 
 async function admitNeoTodo(

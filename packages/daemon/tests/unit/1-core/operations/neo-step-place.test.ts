@@ -14,7 +14,9 @@ const facts = (change: Partial<NeoStepPlaceFacts> = {}): NeoStepPlaceFacts => ({
     approvedAt: 20,
     startedAt: null,
     finishedAt: null,
+    instruction: 'Do the step.',
   },
+  target: true,
   covered: false,
   parked: false,
   held: false,
@@ -40,7 +42,6 @@ const waiting = (wait: NonNullable<NeoStepFacts['todo']['wait']>) => ({
 });
 const until = { pack: 'coding', kind: 'pr_merged', params: {} };
 const idle = { status: 'idle' as const, since: 50 };
-const DAY = 24 * 3_600_000;
 const checked = { ...facts().todo, instruction: null, check: until };
 
 describe('neoStepPlace', () => {
@@ -141,18 +142,13 @@ describe('neoStepPlace', () => {
       { state: 'working', mover: 'daemon' },
     ],
     [
-      'a check with no instruction before its deadline',
-      facts({ todo: checked, now: 10 + DAY - 1 }),
-      { state: 'working', mover: 'daemon' },
+      'a check with no instruction, even when the pack check is not met',
+      facts({ todo: checked, packWaiting: true }),
+      { state: 'working', mover: 'neo', reason: 'work_missing', since: 20 },
     ],
     [
-      'a check with no instruction past its deadline',
-      facts({ todo: checked, now: 10 + DAY }),
-      { state: 'working', mover: 'neo', reason: 'check_overdue', since: 10 + DAY },
-    ],
-    [
-      'a step with no target',
-      facts(),
+      'a step with no target, even when the pack check is not met',
+      facts({ target: false, packWaiting: true }),
       { state: 'working', mover: 'neo', reason: 'no_worker', since: 20 },
     ],
   ])('%s', (_name, input, place) => {

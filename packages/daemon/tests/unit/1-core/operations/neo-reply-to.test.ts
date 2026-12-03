@@ -545,6 +545,7 @@ describe('neo.message.send replyTo', () => {
     expect(
       nextStepOwner({
         todo,
+        target: true,
         covered,
         held: false,
         prerequisites: [],

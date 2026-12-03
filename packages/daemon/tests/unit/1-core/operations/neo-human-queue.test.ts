@@ -204,6 +204,7 @@ describe('neoHumanQueue', () => {
     const blocked = { ...todo('t1', 'blocked'), blockedBy: 'question' as const };
     const facts = {
       todo: { ...blocked, createdAt: 1, approvedAt: 1, startedAt: 2, finishedAt: null },
+      target: true,
       covered: false,
       held: false,
       prerequisites: [],

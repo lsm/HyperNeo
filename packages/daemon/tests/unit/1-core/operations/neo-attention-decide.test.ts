@@ -177,18 +177,18 @@ describe('renderNeoAttention', () => {
 
   test("a Neo step names the todo, why the step is Neo's and the action that unblocks it", () => {
     expect(renderNeoAttention(step, NEO_ATTENTION_KINDS)).toBe(
-      'Todo "Ship it" (todo-1) needs your next step: its prerequisites are done and it has no instruction or worker. Write the instruction and start it, or remove it.'
+      'Todo "Ship it" (todo-1) needs your next step: it is ready and the daemon cannot start it. Do it yourself, give it a target with neo.todo.edit, or remove it.'
     );
   });
 
-  test('an overdue check asks Neo to chase it, mark it done or remove it', () => {
+  test('a step with no instruction asks Neo to give it one, or to settle it once started', () => {
     expect(
       renderNeoAttention(
-        event('todo.neo_step', { title: 'Ship it', reason: 'check_overdue' }),
+        event('todo.neo_step', { title: 'Ship it', reason: 'work_missing' }),
         NEO_ATTENTION_KINDS
       )
     ).toBe(
-      'Todo "Ship it" (todo-1) needs your next step: its check has not passed for 24 hours. Ask whoever it waits on, mark it done, or remove it.'
+      'Todo "Ship it" (todo-1) needs your next step: it has no instruction, so nobody was told to do it. If it has not started, give it one with neo.todo.edit; if it has, continue it with what to finish, mark it done, or remove it.'
     );
   });
 
