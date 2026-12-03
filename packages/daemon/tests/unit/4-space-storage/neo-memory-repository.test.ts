@@ -125,7 +125,9 @@ describe('NeoMemoryRepository', () => {
       model: 'sentences',
       dimensions: 2,
       embedQuery: (text) =>
-        new Float32Array(text === '测试！' ? [1, 0] : text === '海洋。' ? [0, 1] : [-1, 0]),
+        new Float32Array(
+          text === '测试！' ? [1, 0] : text === '海洋。' || text.length > 100 ? [0, 1] : [-1, 0]
+        ),
       embedPassage: (text) => new Float32Array(text.startsWith('ci') ? [1, 0] : [0, 1]),
     }));
     await vectors.save({ key: 'ci', content: 'Build checks run remotely.' });
@@ -133,7 +135,10 @@ describe('NeoMemoryRepository', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     const message = '鸟类。测试！软件？雨季。海洋。';
-    expect((await vectors.searchForInjection(message, 3, 300)).map((m) => m.key)).toEqual(['ci']);
+    const longFirstSentence = `${'鸟类'.repeat(250)}。测试！软件？雨季。海洋。`;
+    for (const query of [message, longFirstSentence]) {
+      expect((await vectors.searchForInjection(query, 3, 300)).map((m) => m.key)).toEqual(['ci']);
+    }
     expect(await vectors.search(message, 3)).toEqual([]);
   });
 
