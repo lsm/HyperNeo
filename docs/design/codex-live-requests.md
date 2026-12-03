@@ -58,14 +58,17 @@ is kept:
   back to the listed status.
 - `reuseIdleWorker`, candidate loop: for the prior worker, queue the input
   with `todoWorker.wait` and return `worker_busy`.
-- Todo queue, `readBusyWorkers`: count a `busy` refusal as busy, so the queued
-  send is held until a read confirms the worker.
+- Todo queue, `readBusyWorkers`: a synced row that says `running` or
+  `queued` still holds the send at once. Any other synced row no longer
+  releases it by itself, because the row is saved by a separate sync job and
+  can be stale. The queue then reads `status` directly. It releases the send
+  only on a current, successful, non-busy result. A `busy` refusal holds it.
+  This costs one extra status read per release, for every adapter.
 
-The synced session row says `running` for an unconfirmed thread (see below),
-so the queue's `syncedLive` read holds it too. Tests: cross-adapter and
-same-adapter starts with the assigned worker missing from the listing,
-listed as `needs_you`, and refusing `busy`; and a queued send that stays held
-while the worker refuses `busy`.
+Tests: cross-adapter and same-adapter starts with the assigned worker missing
+from the listing, listed as `needs_you`, and refusing `busy`. A queued send
+whose saved row still says `needs_you` or `done`, with sync held back, while
+direct status refuses `busy`: the send stays held.
 
 The other `work.status` callers already treat a refusal as no reading:
 
@@ -130,14 +133,20 @@ did not tolerate it. The rule runs in the `status` wrapper, after it awaits
 step inside the pipeline, so compaction cannot overwrite it.
 
 `sessions()` and the Codex `find` listing read no rollout, so they are
-approximate. They report `needs_you` when the thread's latest fresh live fact
-is waiting, whether settled or provisional. They report `running` when the
-thread is marked for reconciliation. Otherwise they report the base status.
-The todo queue reads these rows first,
-so an unconfirmed thread holds queued input. A thread that is affirmatively
-waiting reads `needs_you`. As for any `needs_you` worker, the queue may then
-deliver queued input, which `work.send` queues in Codex. When
-an observer change alters what a thread reports, its `lastActivityAt` becomes
+approximate. They report `running` when the thread is marked for
+reconciliation, which takes priority. Otherwise they report `needs_you` when
+the latest fresh live fact is waiting, and the base status otherwise. A
+provisional wait that disagrees with the last snapshot is always marked, so
+its row says `running`. The direct read says `needs_you` for the same state
+(rule 3), so the scheduler still skips wakes. The queue holds during the
+overlap, because the row says `running`. Once a resume settles the flags, the
+row and the direct read agree. A settled wait then reads `needs_you` in both,
+and the queue may deliver as for any worker that needs the human. `work.send`
+queues that input in Codex. A runtime test covers the overlap: a new waiting
+edge while reconciliation is pending gives the row `running`, the direct read
+`needs_you`, and a held queue.
+
+When an observer change alters what a thread reports, its `lastActivityAt` becomes
 one more than the value last published for it, or the thread time if that is
 later. That changes the session row and the watcher's fingerprint. Rollout
 writes reach these listings only through the thread time in Codex's SQLite
