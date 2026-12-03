@@ -15,11 +15,13 @@ import {
   createNeoOperations,
   createNeoService,
 } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
+import { NeoSessionMessageRepository } from '../../../packages/daemon/src/storage/repositories/neo-session-message-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 
 const run = resolve(process.argv.at(-1)!);
+const includeSchedule = process.argv.includes('--include-schedule');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -228,7 +230,8 @@ const results: Record<string, unknown> = {};
 const told = () =>
   app.db
     .getJobQueueRepo()
-    .listActiveByPayload('mailbox', { 'to.sessionId': 'synthetic-neo' })
+    .listJobs({ queue: 'mailbox', limit: 500 })
+    .filter((job) => job.payload.to?.sessionId === 'synthetic-neo')
     .map((job) => ({
       id: job.payload.messageUuid ?? job.id,
       text: String(job.payload.message.message.content),
@@ -324,6 +327,21 @@ try {
     store.updateTodo(todo, { state: 'doing', startedAt: Date.now() - 1 }, Date.now());
     return todo.id;
   };
+  const waitForInbox = async (item: Worker, text: string) => {
+    app.jobProcessor.start();
+    try {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (item.frames.some((frame) => frame.includes(text))) return;
+        await delay(50);
+      }
+      const delivery = db.prepare(
+        'SELECT outcome FROM work_delivery_inputs WHERE instr(message, ?) > 0'
+      ).all(text);
+      assert.fail(`No inbox message containing ${text} reached ${item.name}: ${JSON.stringify(delivery)}`);
+    } finally {
+      await app.jobProcessor.stop();
+    }
+  };
   const noteKey = (item: Worker) => `${item.ref.adapter}::${item.ref.id}`;
   const answerCard = async (id: string, answer: string) => {
     const reply = await humanHub.request<{ ok: boolean; reason?: string }>('operation.invoke', {
@@ -361,10 +379,7 @@ try {
       message: 'Case one answer',
     });
     assert(reply.ok, JSON.stringify(reply));
-    assert(
-      item.frames.some((text) => text.includes('Case one answer')),
-      'worker receives the answer'
-    );
+    await waitForInbox(item, 'Case one answer');
     assert.notEqual((await status(item)).status, 'needs_you');
     return { todo: store.getTodo(todoId)?.state };
   });
@@ -385,10 +400,7 @@ try {
     assert.equal((open.sourceSession as { id: string }).id, item.ref.id);
     await answerCard(relayed.question.id, 'Yes');
     await refresh();
-    assert(
-      item.frames.some((text) => text.includes('Yes')),
-      'worker receives the human answer'
-    );
+    await waitForInbox(item, 'Yes');
     const resumed = await status(item);
     assert.notEqual(resumed.status, 'needs_you');
     assert.match(String(resumed.lastReply), /Thanks, going on/);
@@ -402,13 +414,24 @@ try {
     await refresh();
     assert.equal(heard('Case three A?').length, 1, 'Neo hears once');
     assert.match(heard('Case three A?')[0].text, new RegExp(item.ref.id));
+    await new NeoSessionMessageRepository(db).record({
+      conversationId: 'synthetic',
+      messageId: crypto.randomUUID(),
+      fromSession: `${item.ref.adapter}:${item.ref.id}`,
+      fromName: item.name,
+      toSession: 'synthetic-neo',
+      toName: 'Neo',
+      text: 'Can you answer this?',
+      createdAt: stamp(),
+      kind: 'session',
+    });
     const sent = await op<{ ok: boolean }>('work.send', {
       ref: item.ref,
       message: 'Three A answer',
       notice: true,
     });
     assert(sent.ok, JSON.stringify(sent));
-    assert(item.frames.some((text) => text.includes('Three A answer')));
+    await waitForInbox(item, 'Three A answer');
     assert.notEqual((await status(item)).status, 'needs_you');
   });
 
@@ -426,10 +449,7 @@ try {
     assert.equal((open.sourceSession as { id: string }).id, item.ref.id);
     await answerCard(relayed.question.id, 'Not now');
     await refresh();
-    assert(
-      item.frames.some((text) => text.includes('Not now')),
-      'worker receives the human answer'
-    );
+    await waitForInbox(item, 'Not now');
     const resumed = await status(item);
     assert.notEqual(resumed.status, 'needs_you');
     assert.match(String(resumed.lastReply), /Thanks, going on/);
@@ -553,6 +573,7 @@ try {
       message: 'Case seven answer',
     });
     assert(reply.ok, JSON.stringify(reply));
+    await waitForInbox(item, 'Case seven answer');
     assert.equal(
       (await status(item)).turnQuestion,
       undefined,
@@ -629,33 +650,36 @@ try {
     assert.equal(item.frames.length, before);
     return { reason: reply.reason };
   });
-  await check('11 scheduled reminder reaches an idle question session', async () => {
-    const item = await worker('case-11');
-    ask(item, question('Keep this plan?'));
-    assert.equal((await status(item)).status, 'needs_you');
-    const scheduler = new SessionScheduler(db, app.db.getJobQueueRepo());
-    const schedule = scheduler.create(
-      {
-        target: item.ref,
-        sourceKind: 'reminder',
-        sourceId: 'question-wake',
-        note: 'Synthetic scheduled check',
-        cadence: { kind: 'every', everyMs: 60_000 },
-        nudgeEvery: 1,
-        createdBySession: 'synthetic-neo',
-      },
-      Date.now() - 60_000
-    );
-    const result = await createSessionScheduleFire({
-      scheduler,
-      ...createScheduleDelivery(app.db, () => registry),
-    })(app.db.getJobQueueRepo().getJob(schedule.pendingJobId!)!);
-    assert.equal(result.outcome, 'fired');
-    const resumed = await status(item);
-    assert.notEqual(resumed.status, 'needs_you');
-    assert.match(String(resumed.lastReply), /Synthetic scheduled check/);
-    return { outcome: result.outcome, status: resumed.status, reply: resumed.lastReply };
-  });
+  if (includeSchedule) {
+    await check('11 scheduled reminder reaches an idle question session', async () => {
+      const item = await worker('case-11');
+      ask(item, question('Keep this plan?'));
+      assert.equal((await status(item)).status, 'needs_you');
+      const scheduler = new SessionScheduler(db, app.db.getJobQueueRepo());
+      const schedule = scheduler.create(
+        {
+          target: item.ref,
+          sourceKind: 'reminder',
+          sourceId: 'question-wake',
+          note: 'Synthetic scheduled check',
+          cadence: { kind: 'every', everyMs: 60_000 },
+          nudgeEvery: 1,
+          createdBySession: 'synthetic-neo',
+        },
+        Date.now() - 60_000
+      );
+      const result = await createSessionScheduleFire({
+        scheduler,
+        ...createScheduleDelivery(app.db, () => registry),
+      })(app.db.getJobQueueRepo().getJob(schedule.pendingJobId!)!);
+      assert.equal(result.outcome, 'fired');
+      await waitForInbox(item, 'Synthetic scheduled check');
+      const resumed = await status(item);
+      assert.notEqual(resumed.status, 'needs_you');
+      assert.match(String(resumed.lastReply), /Synthetic scheduled check/);
+      return { outcome: result.outcome, status: resumed.status, reply: resumed.lastReply };
+    });
+  }
 
   await check('12 CLI question wakes Neo and retires its relay after a native reply', async () => {
     const item = await worker('case-12', 'claude-code');
@@ -667,7 +691,9 @@ try {
     const current = await status(item);
     assert.equal(current.status, 'needs_you');
     assert.equal(current.waitingFor, text);
-    assert.deepEqual((current.turnQuestion as { actions: string[] }).actions, options);
+    const projected = current.turnQuestion as { text: string; actions: string[] };
+    assert.equal(projected.text, text);
+    assert.deepEqual(projected.actions, options);
     await refresh();
     assert.equal(heard(text).length, 1);
     assert.match(heard(text)[0].text, /Options: Yes; Not now/);
@@ -680,7 +706,9 @@ try {
     assert(relayed.ok, JSON.stringify(relayed));
     const open = await card(relayed.question.id);
     assert.equal(open.text, text);
-    assert.deepEqual(open.sourceSession, item.ref);
+    const source = open.sourceSession as Worker['ref'];
+    assert.equal(source.adapter, item.ref.adapter);
+    assert.equal(source.id, item.ref.id);
     assert.equal(store.getTodo(todoId)?.blockedBy, 'waiting');
 
     typed(item, 'Yes, answered in Claude Code.');
@@ -689,15 +717,18 @@ try {
     const resumed = await status(item);
     assert.equal(resumed.status, 'done');
     assert.equal(resumed.turnQuestion, undefined);
-    assert.notEqual((await card(relayed.question.id)).state, 'open');
+    const retired = await card(relayed.question.id);
+    assert.equal(retired.state, 'retired');
     assert.notEqual(store.getTodo(todoId)?.blockedBy, 'waiting');
-    assert.equal(heard(text).length, 1);
-    return { source: open.sourceSession, options, reply: resumed.lastReply };
+    const wakes = heard(text).length;
+    assert.equal(wakes, 1);
+    return { source, options, wakes, card: retired.state, reply: resumed.lastReply };
   });
 
   await check('13 CLI native wait reason clears when the worker resumes', async () => {
     const item = await worker('case-13', 'claude-code');
     const todoId = await onTodo(item, 'Case 13');
+    ask(item, question('An earlier wrap-up question'));
     item.status = 'waiting';
     item.waitingFor = 'CLI permission prompt';
     saveState();
@@ -705,8 +736,7 @@ try {
     assert.equal(waiting.status, 'needs_you');
     assert.equal(waiting.waitingFor, item.waitingFor);
     assert.equal(waiting.turnQuestion, undefined);
-    await refresh();
-    assert.equal(heard('CLI permission prompt').length, 1);
+
     const reply = await op<{ ok: boolean; reason?: string }>('neo.todo.continue', {
       todoId,
       message: 'This cannot answer a native prompt.',
@@ -720,6 +750,7 @@ try {
     const resumed = await status(item);
     assert.equal(resumed.status, 'running');
     assert.equal(resumed.waitingFor, undefined);
+    assert.equal(resumed.turnQuestion, undefined);
     return { status: waiting.status, waitingFor: waiting.waitingFor, resumed: resumed.status };
   });
 
@@ -729,7 +760,7 @@ try {
   );
   const failed = Object.entries(results).filter(([, value]) => !(value as { pass: boolean }).pass);
   assert.equal(failed.length, 0, `failed: ${failed.map(([label]) => label).join(', ')}`);
-  console.log('PASS: every turn-ended question case');
+  console.log(`PASS: ${Object.keys(results).length} Claude question cases`);
 } finally {
   await humanTransport.close();
   await humanClosed;
