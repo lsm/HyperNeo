@@ -1,3 +1,4 @@
+import { frontSessionId } from '../../lib/neo/front-mode.ts';
 import type { UsageCall, UsageCompaction, UsageSourceId } from '../../lib/usage/calls.ts';
 import type { CodexParseState } from '../../lib/usage/parse.ts';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
@@ -78,6 +79,14 @@ class UsageLedgerReads {
     return new Map(rows.map((row) => [row.id, row.sdk]));
   }
 
+  neoSdkSessionIds(): string[] {
+    const neo = this.db.prepare("SELECT id FROM sessions WHERE id LIKE 'neo:%'").all() as {
+      id: string;
+    }[];
+    const ids = neo.flatMap((row) => [row.id, frontSessionId(row.id.slice(4))]);
+    return [...this.sdkSessionIds(ids).values()];
+  }
+
   range(from: string, to: string) {
     const all = <T>(sql: string, ...args: string[]) => this.db.prepare(sql).all(...args) as T[];
     return {
@@ -98,12 +107,9 @@ class UsageLedgerReads {
       work: all<{ adapter: string; id: string; todoId: string | null }>(
         `SELECT adapter, id, todo_id AS todoId FROM work_started_sessions
          UNION SELECT json_extract(ref, '$.adapter'), json_extract(ref, '$.id'), todo_id
-           FROM neo_todo_sessions WHERE ref IS NOT NULL`
+           FROM neo_todo_sessions WHERE ref IS NOT NULL ORDER BY 3`
       ),
-      neo: all<{ sdk: string }>(
-        `SELECT sdk_session_id AS sdk FROM sessions
-         WHERE id LIKE 'neo:%' AND sdk_session_id IS NOT NULL`
-      ).map((row) => row.sdk),
+      neo: this.neoSdkSessionIds(),
     };
   }
 }

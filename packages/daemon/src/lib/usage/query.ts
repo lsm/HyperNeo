@@ -26,6 +26,8 @@ type UsageAdapter = Pick<WorkAdapter, 'id' | 'usageSource'>;
 
 const sessionKey = (source: string, sessionId: string) => JSON.stringify([source, sessionId]);
 
+const rank = (label: string) => (label === 'neo' ? 2 : label.startsWith('todo:') ? 1 : 0);
+
 async function attribute(range: UsageRange, adapters: readonly UsageAdapter[]) {
   const labels = new Map(range.neo.map((sdk) => [sessionKey('claude', sdk), 'neo']));
   for (const adapter of adapters) {
@@ -35,11 +37,11 @@ async function attribute(range: UsageRange, adapters: readonly UsageAdapter[]) {
     const ids = await usage.sessionIds?.(work.map((row) => row.id));
     for (const row of work) {
       const sessionId = ids ? ids.get(row.id) : row.id;
-      if (sessionId)
-        labels.set(
-          sessionKey(usage.source, sessionId),
-          row.todoId ? `todo:${row.todoId}` : `worker:${adapter.id}`
-        );
+      if (!sessionId) continue;
+      const key = sessionKey(usage.source, sessionId);
+      const label = row.todoId ? `todo:${row.todoId}` : `worker:${adapter.id}`;
+      const held = labels.get(key);
+      if (!held || rank(label) > rank(held)) labels.set(key, label);
     }
   }
   return (row: { source: string; sessionId: string }) =>
