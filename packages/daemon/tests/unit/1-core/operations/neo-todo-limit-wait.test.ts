@@ -26,7 +26,7 @@ const limitWait = (reviewAt: number) =>
   step({
     state: 'blocked',
     blockedBy: 'waiting',
-    wait: { since: 1, reviewAt, driverLimit: true },
+    wait: { since: 1, reviewAt, driverLimit: 'continue' },
   });
 
 describe('planLimitedTodo', () => {
@@ -194,6 +194,7 @@ function world(verb: 'start' | 'send' = 'start') {
     read,
     refresh,
     reset,
+    store,
     id: todo.id,
   };
 }
@@ -216,7 +217,7 @@ describe('a todo whose worker hits a usage limit', () => {
       state: 'blocked',
       blockedBy: 'waiting',
       blockedReason: LIMIT,
-      wait: { reviewAt: w.driver.limitedUntil, driverLimit: true },
+      wait: { reviewAt: w.driver.limitedUntil, driverLimit: 'continue' },
     });
     expect(w.events).toEqual([]);
 
@@ -235,7 +236,7 @@ describe('a todo whose worker hits a usage limit', () => {
     expect(w.read()).toMatchObject({
       state: 'blocked',
       blockedBy: 'waiting',
-      wait: { reviewAt: w.driver.limitedUntil, driverLimit: true },
+      wait: { reviewAt: w.driver.limitedUntil, driverLimit: 'start' },
     });
     expect(w.events).toEqual([]);
 
@@ -245,11 +246,25 @@ describe('a todo whose worker hits a usage limit', () => {
     expect(w.read().state).toBe('doing');
   });
 
+  test('a fresh start refused by the limit starts again after the reset, not the old worker', async () => {
+    const w = (current = world());
+    await w.runner.start(w.id);
+    w.store.updateTodo(w.read(), { state: 'todo', startedAt: null }, Date.now());
+    w.driver.limitedUntil = Date.now() + 3_600_000;
+    await w.runner.start(w.id);
+    expect(w.read()).toMatchObject({ blockedBy: 'waiting', wait: { driverLimit: 'start' } });
+
+    w.reset();
+    await w.refresh();
+    expect(w.calls).toEqual(['work.start', 'work.start', 'work.start']);
+    expect(w.read().state).toBe('doing');
+  });
+
   test('a send to its session refused by the limit waits, then sends again after the reset', async () => {
     const w = (current = world('send'));
     w.driver.limitedUntil = Date.now() + 3_600_000;
     await w.runner.start(w.id);
-    expect(w.read()).toMatchObject({ blockedBy: 'waiting', wait: { driverLimit: true } });
+    expect(w.read()).toMatchObject({ blockedBy: 'waiting', wait: { driverLimit: 'start' } });
 
     w.reset();
     await w.refresh();
