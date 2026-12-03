@@ -35,16 +35,26 @@ decides membership for both open and answered cards:
 - Asks whose family belongs to a different `neo:` conversation are excluded
   from both lists.
 
-The daemon applies the predicate to `answeredCards`. Clients apply the same
-predicate to the open rows they project from `todoAsks`, using the ask's
-`sessionId` and `parentId` already in each entry.
+The daemon resolves the predicate, reading the parent row from the database
+even when the parent is not on the snapshot's ask page. It applies it to
+`answeredCards` and marks each `todoAsks` entry with `inConversation`.
+Clients show an open row only when its entry is marked; they never compute
+membership themselves.
 
 ## The preview
 
 `neo.snapshot` and `neo.open` share one result schema. It gains an optional
-field, filled only for human callers (no device kind, or kind `human`). Relay,
-daemon and agent callers never receive it, even though relays may call
-`neo.snapshot`.
+field that only authenticated human RPC callers receive: `source` is `rpc`,
+and the device kind is `human`, or the caller is the local web client (no
+device and no client ID; an RPC client ID without a device is already refused).
+MCP callers, Neo agents included, and relay, daemon and agent devices never
+receive it.
+
+RPC snapshot calls share one in-flight build per project. The shared build
+always reads the answers; each caller's gate runs after that build resolves,
+and a caller that is not human gets a copy without the field. The gate is
+per response, so the order in which a human and a relay join the shared build
+does not matter.
 
 ```ts
 answeredCards?: {
@@ -66,10 +76,19 @@ answeredCards?: {
 }[];
 ```
 
-- Bounds: every string is cut to the stated length; `value` is at most 80
-  characters, and a typed reply at most 200. A record serializes to at most
-  1 KiB, so the field is at most 32 KiB at 30 records. The schema enforces
-  these limits.
+- Bounds: strings are cut by code point to the stated lengths; `value` is
+  at most 80 characters, and a typed reply at most 200. Each record must also
+  fit 1,024 bytes of UTF-8 JSON, so the field stays under 32 KiB at 30
+  records.
+- Fitting: the daemon fits each record before it returns. While it is over
+  1,024 bytes, it drops, in order: localization codes with their params
+  (`textCodes` and each pick's `code`, falling back to the plain text the
+  card stores), trailing picks (counting each in `more`, keeping at
+  least one), and then shortens `text` and the remaining `value` one code
+  point at a time. It never drops `questionId`, `askId`, `answeredAt`,
+  `answeredBy` or `kind`, so the answer stays identifiable and `more` stays
+  exact. The result schema checks only types and character limits, so one
+  long answer never rejects the whole snapshot.
 - Nothing else ships: no documents, other option text, details, artifacts,
   provenance or references. A tap opens the card through the existing Work
   read by question ID.
@@ -95,8 +114,9 @@ answers live in Work, not in chat history.
 
 Clients reconcile by question ID. When a question ID is in `answeredCards`,
 its open row is hidden even if the same snapshot still lists it open. The
-daemon also reads `answeredCards` in the same synchronous read that loads the
-open asks, so the usual snapshot carries both from one state. A card that
+daemon also reads `answeredCards` inside the repository `snapshot` read that
+loads the open asks. That read is one gateway call, run in one read
+transaction, so the snapshot carries both from one state. A card that
 appears answered never shows open again in that view.
 
 ## Silent style and formatter
@@ -108,14 +128,18 @@ One formatter decides both parts. Web and daemon share it from
 `packages/shared`; iOS and Android port it with the same fixture table.
 
 - Question: the localized question text (`textCodes`, else `text`).
-- `yesno`: `yes` maps to `yesLabel`, else the localized Confirm; `no` maps to
-  `noLabel`, else the localized Cancel. This applies whether the answer came
-  by button or in chat, matching the card's own buttons. Never a raw `yes` or
-  `no`.
+- `yesno`: a stored `yes` maps to `yesLabel`, else the localized Confirm; a
+  stored `no` maps to `noLabel`, else the localized Cancel. This applies
+  whether the answer came by button or in chat, matching the card's own
+  buttons. Never a raw `yes` or `no`. Any other stored value is a free-text
+  chat reply on an older yes/no card and shows as that typed text, the same
+  as a `reply` card, so the line never claims a confirmation or cancellation
+  the human did not give.
 - `choice`: each pick shows as `<index> (<localized option>)`, the option
   localized through its `code` the way the card button does. A pick with no
   index shows its text.
-- `start`: the selected todo titles.
+- `start`: the selected todo titles. The read takes `kind` from the stored
+  row, before Work's projection turns `start` into `choice`.
 - `reply`: the human's typed text.
 - Multiple picks join with the localized list separator, with `+<more>` when
   some were left out. An empty pick shows the localized None.
@@ -161,18 +185,24 @@ iOS and Android use their existing equivalents.
 ## Acceptance
 
 - **Formatter fixtures, en and zh-Hans:** a choice with a coded option shows
-  the localized option, not the code; an unlabeled yes/no answered in chat
-  shows Confirm/确定, not `yes`; a todo picker shows titles; a reply shows the
-  typed text.
+  the localized option, not the code; an unlabeled yes/no answered `yes` in
+  chat shows Confirm/确定, not `yes`; a yes/no answered in chat with "Only
+  after the checks pass" shows that text, not Confirm; a todo picker shows
+  titles; a reply shows the typed text.
+- **Fitting:** a record with a 120-character Chinese question, five
+  80-character Chinese picks and long localization params fits 1,024 bytes
+  with its IDs intact and an exact `more`; 30 such records fit 32 KiB and
+  the snapshot validates.
 - **Isolated daemon journey**
   (`.claude/skills/verify/journeys/answered-card-records.md`): seed open cards
-  on the root ask, a child ask and a goal card, plus one in another Neo
-  conversation. Answer A by button, post a human message, answer B (child ask)
+  on the root ask, a child ask whose parent is off the snapshot's ask page,
+  and a goal card on a reused goal ask, plus one in another Neo conversation. Answer A by button, post a human message, answer B (child ask)
   by button, answer C, a reply card, by quoting it in chat. `neo.snapshot`
   returns A, B and C in order, each once; the other conversation's answer and
   a Neo-resolved question are absent.
-- **Bounds and relays:** a snapshot with 30 maximum-size answers stays within
-  32 KiB; the same call as a relay device returns no `answeredCards`.
+- **Callers:** a human and a relay joining one in-flight snapshot, in both
+  orders, get the field and no field respectively; an MCP call gets no field.
+  The iOS launch cache, once shipped, encodes without the field.
 - **Recent only:** with 31 answers, including two sharing the cutoff
   `answered_at`, the 30 by `(answered_at, id)` show; "Load earlier" and a
   reload keep the same set and order.
