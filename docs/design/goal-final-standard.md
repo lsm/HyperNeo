@@ -88,7 +88,7 @@ seq among the asking round's `event_cursor` and its `measure.from`.
 
 `goal.answer` admits a confirm answer only from Neo's card-answer job
 (`internal`, role `neo`, no session); every other caller, the local user's
-direct RPC included, gets `human_only`. The Goals UI answers the Neo card
+direct RPC included, gets `card_only`. The Goals UI answers the Neo card
 itself (`neo.question.answer`), so nothing is lost. Neo opens the confirm
 card with a new cause, `NEO_GOAL_CONFIRM`:
 
@@ -254,7 +254,7 @@ Tests call the named operation; 11 is an isolated-daemon run.
    citing a `yes` when a settle landed while its card was open; and a
    valid `yes` with a different `observed`. `goal.answer {answer: 'yes'}`
    on a confirm question from a Neo session, a plain session or the local
-   RPC returns `human_only`. Before #12271: a typed reply to the confirm
+   RPC returns `card_only`. Before #12271: a typed reply to the confirm
    card leaves it open and records nothing. After #12271 (a dependency of
    these cases): "yes, all five teams use it weekly" recorded by
    `recordReply` as `yes` reaches the goal as a yes with
