@@ -446,6 +446,10 @@ export function createNeoOperations(
     const conversationId = detailed
       ? service.repo.conversationId()
       : service.repo.readConversationId();
+    const legacyRoot =
+      !detailed && conversationId === null ? service.defaultSessionId() : undefined;
+    const membershipId =
+      conversationId ?? (legacyRoot?.startsWith('neo:') ? legacyRoot.slice(4) : null);
     const {
       asks,
       unlisted,
@@ -462,7 +466,7 @@ export function createNeoOperations(
       true,
       undefined,
       Object.keys(humanQueue?.counts ?? {}),
-      { id: conversationId, readAnswers: detailed }
+      { id: membershipId, readAnswers: detailed }
     );
     const { todoAsks, pinned } = neoSnapshotAskEntries(
       projectNeoAskEntries(asks, facts, service.installedPacks()),
