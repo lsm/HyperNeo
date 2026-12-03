@@ -108,7 +108,24 @@ rest exists today. A card is button-only when:
   `buttonOnly: true` (not in `AskKinds` today), which sets that cause; a
   caller can only add the restriction. The sign-off branch refuses
   `buttonOnly` on a plan sign-off, whose cause (`NEO_PLAN_SIGNOFF`) its
-  completion and retirement guards read.
+  completion and retirement guards read;
+- a worker asks for an approval that pays, commits or sends outside. New:
+  the worker question (`WorkerQuestion`) gains the same `buttonOnly`, and
+  the delegation pack's instructions tell workers to set it for those
+  approvals and to act on payment, commitment or outside-send only when
+  the delivered answer says it came from the button. The answer delivery
+  (`question-answer-delivery.ts`) states `by button` or `in chat: <words>`
+  in the note it sends the worker.
+
+**Every effect reader checks the button too.** Refusing `recordReply` is
+not enough: a chat answer stored before the change, or retried later,
+must not apply. New: each reader that applies a button-only card's effect
+requires `answeredBy = 'button'`, beside the reader checks above:
+`requireHomeConfirmation` (`home/confirmation.ts`, today any human answer),
+`applyNeoRuleAnswer` and `neo.rule.applyAnswer` (`neo-rule-answer.ts`,
+today `button` or `chat`), and `applyPackPreferenceAnswer` and
+`pack.preferences.applyAnswer` (`pack-preference-answer.ts`, today `button`
+or `chat`). Proposal acceptance and archive approval already do.
 
 On other cards, an answer that removes work (`Remove` on a daemon card,
 `Remove these` on a removed-prerequisite card) is button-only too.
@@ -149,9 +166,11 @@ Tests call the intake pipeline or the named operation.
    setting card, the home repository card, a home conflict card, the Codex
    setup card and a `buttonOnly` Neo card, and for `Remove` on a hold card;
    card and ask stay open, nothing is queued or applied; the button still
-   works. A home conflict or Codex setup card already answered by chat
-   before the change: `neo.home.save` refuses it and Codex setup is not
-   approved.
+   works. A home conflict, home proposal, rule, setting or Codex setup card
+   already answered by chat before the change: `neo.home.save`,
+   `neo.rule.applyAnswer` and `pack.preferences.applyAnswer` refuse it,
+   and Codex setup is not approved. A worker's `buttonOnly` question
+   answered by button delivers `by button`; its chat words are refused.
 6. A `messageId` that does not quote this card, another session, a card
    the human set aside, or an answer not among the card's options is
    refused; the card stays open. The button still answers a set-aside card.
