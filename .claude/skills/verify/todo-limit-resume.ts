@@ -104,13 +104,14 @@ try {
     return { ok: true, value: { ...started, lastActivityAt: Date.now() } };
   };
   let delivered = false;
+  let idleTodoId = 'running';
   const idle = async (input: Record<string, unknown>) => ({
     ok: true,
     value: {
       ref: input.ref,
       title: 'Synthetic worker',
       place: { machine: 'laptop', name: 'workspace', folder: join(run, 'workspace') },
-      status: !delivered && (input.ref as { id?: string }).id === todoSessions.readRef('running')?.id
+      status: !delivered && (input.ref as { id?: string }).id === todoSessions.readRef(idleTodoId)?.id
           ? 'done'
           : 'running',
       lastActivityAt: at,
@@ -243,6 +244,29 @@ try {
   const digests = notices('neo_notes').filter((text) => text.includes('usage limit reset'));
   assert.equal(digests.length, 2, `one digest per resumed todo: ${JSON.stringify(digests)}`);
   evidence.resumed = { calls, continued, digests, running: await read('running') };
+  idleTodoId = 'carded';
+  delivered = false;
+  add('carded');
+  assert.equal((await service.todoRunner.start('carded')).ok, true);
+  const cardedReset = clock + HOUR;
+  await saveHealth(cardedReset);
+  await refresh();
+  await refresh();
+  assert.equal((await read('carded')).wait?.reviewAt, cardedReset);
+  const card = todos.askQuestion('limit-card', 'ask-carded', {
+    kind: 'reply', text: 'Which route should the worker take?', todoId: 'carded',
+    options: null, multiple: false, noLabel: null, yesLabel: null,
+  }, clock);
+  clock = cardedReset + 1;
+  await refresh();
+  const carded = await read('carded');
+  assert.equal(carded.blockedBy, 'waiting');
+  assert.deepEqual(carded.wait, { since: clock });
+  const question = await rpc<{ question: { state: string } }>('neo.question.get', { questionId: card.id });
+  assert.equal(question.question.state, 'open');
+  const autoContinues = db.prepare("SELECT todo_id FROM work_delivery_inputs WHERE todo_id = 'carded' AND message LIKE '%usage limit has reset%'").all();
+  assert.deepEqual(autoContinues, []);
+  evidence.cardWait = { carded, question, autoContinues };
   console.log(`PASS: ${calls.length} model calls, ${digests.length} digests, no Neo wake`);
 } catch (error) {
   evidence.error = String(error);

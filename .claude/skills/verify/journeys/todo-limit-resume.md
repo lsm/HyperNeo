@@ -25,5 +25,7 @@ Pass, in `proof.log` and `todo-limit-resume.json`:
 - Neo gets one `stopped waiting at its usage limit reset` digest per todo and
   no wake: not on the next attention sweep, while the continue is still queued
   and the worker still reports `done`, and not an hour later once it runs.
+- If a card covers the step at the reset, the conditional wait becomes a card
+  wait. The card stays open and no automatic continue is queued.
 
 It does not use a real provider, worker, PR or browser.
