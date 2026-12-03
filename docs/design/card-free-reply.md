@@ -91,32 +91,30 @@ rest exists today. A card is button-only when:
 - it archives sessions (`archive` set) or saves a home file (`confirm` set);
 - it applies rules or settings (a `neo_rule_proposals` or
   `neo_pack_preference_proposals` row for the card) or creates the coding
-  home repository. New: the coding pack (`packs/coding/home/github.ts`)
-  opens that card with `cause = 'button-only'`, and its reader, which
-  checks only `answeredByHuman` and `humanPickedApply` today, also
-  requires `answeredBy = 'button'`, so a card opened before the change
-  cannot apply from chat;
+  home repository (the `neo_home_github` row whose `question_id` is the
+  card). That row lives in the coding pack, so the predicate asks packs
+  through one new optional `NeoPack` hook, `buttonOnlyCard(question)`,
+  which the coding pack implements with that row;
 - it resolves a home sync conflict (Keep local or Use remote installs a
-  version and pushes the merge to origin) or sets up Codex (migrates the
-  host configuration, may enable remote control, restarts Codex Desktop).
-  New: their openers (`home/conflicts.ts`, `codex-setup-question.ts`),
-  which set no cause today, set `cause = 'button-only'`, and their readers
-  (`requireHomeChoice`, `codexSetupQuestion.answer`), which accept any
-  human answer today, require `answeredBy = 'button'`, so cards already
-  answered by chat cannot apply either;
+  version and pushes the merge to origin): its id is the
+  `homeConflictQuestionId` of the revisions in its document, the binding
+  `requireHomeChoice` already checks;
+- it sets up Codex (migrates the host configuration, may enable remote
+  control, restarts Codex Desktop): its ask id is
+  `neoDerivedId('codex-setup:' + question.id)`, as `codexSetupQuestion.open`
+  derives it;
 - it has `cause = 'button-only'`. New: `neo.question.ask` gains
   `buttonOnly: true` (not in `AskKinds` today), which sets that cause; a
   caller can only add the restriction. The sign-off branch refuses
   `buttonOnly` on a plan sign-off, whose cause (`NEO_PLAN_SIGNOFF`) its
   completion and retirement guards read.
 
-Before accepting card replies after upgrade, backfill `cause = 'button-only'`
-on open, cause-less cards from these three openers in one transaction. Match
-the home repository card by `neo_home_github.question_id`, a home conflict by
-recomputing `homeConflictQuestionId` with the home root and stored revisions
-as `requireHomeChoice` does, and Codex setup by matching the ask ID to
-`neoDerivedId('codex-setup:' + question.id)`. Keep the original card, ask and
-hold state. A typed reply then leaves the card open for its button.
+These are facts each card has recorded since it opened, so a card already
+open at the upgrade is refused by `recordReply` exactly like a new one; no
+cause is written and nothing is migrated. New: the three readers
+(`github.ts`, `requireHomeChoice`, `codexSetupQuestion.answer`), which
+accept any human answer today, also require `answeredBy = 'button'`, so a
+chat answer stored before the change cannot apply either.
 
 A card bound to a worker's question keeps today's behaviour: intake
 already records chat words on it and delivers them to the worker
@@ -187,7 +185,7 @@ Tests call the intake pipeline or the named operation.
    `neo.rule.applyAnswer` and `pack.preferences.applyAnswer` refuse it,
    and Codex setup is not approved. Start with open, cause-less home
    repository, home conflict and Codex setup cards and an ordinary choice
-   card. After startup, a chat reply to each of the three gets
+   card. A chat reply to each of the three gets
    `button_required` and leaves the original card open, and its button
    still works. The ordinary card still accepts chat. A daemon card whose
    `Remove` was stored from chat before the change, with its action still
