@@ -34,7 +34,8 @@ reading can call met or not (`5 teams use it weekly`). Metrics are context.
 
 Every step settle writes a `settle` event, which already puts the goal in
 `think` and starts a round. That round is the re-measure. No other actor
-measures, and nothing new is scheduled.
+measures, and nothing is scheduled except the one-shot wake of a timed
+wait below.
 
 - The step's worker owns any merge, under its repository's merge rule. A
   step ending in a merge names it in its `doneWhen`, so it settles `done`
@@ -83,17 +84,26 @@ the asking round's stored `measure.observed`, and `complete` must carry
 that same `observed`; the yes confirms it as of that round's
 `event_cursor`.
 
-`goal.answer` admits a confirm answer only from the local user's RPC
-(`isLocalUser`) or Neo's card-answer job (`internal`, role `neo`, no
-session); every other caller gets `human_only`. Neo opens the confirm
+`goal.answer` admits a confirm answer only from Neo's card-answer job
+(`internal`, role `neo`, no session); every other caller, the local user's
+direct RPC included, gets `human_only`. The Goals UI answers the Neo card
+itself (`neo.question.answer`), so nothing is lost. Neo opens the confirm
 card with a new cause, `NEO_GOAL_CONFIRM`:
 
 - `requireNeoQuestionReplaceable` refuses replacing it while open, as it
   does for `NEO_PLAN_SIGNOFF`, so a yes always answers the card that
   shows its own round's `observed`. A later `met` reading asks a new
   confirm question bound to its own round.
-- The card follows #12269's rule for free chat replies: `yes` comes only
-  from the button, and a `no` may carry the human's own words.
+- The card is button-only under the free-reply design (#12271,
+  `card-free-reply.md`): `recordNeoReplyAnswer` skips it at intake, and
+  Neo may record only a no with the human's words
+  (`neo.question.recordReply {declined: true}`). The gate is enforced
+  where both paths meet: `answerQuestion` already receives `by: 'button' |
+'chat'`, and `queueNeoGoalAnswer` carries it in the job payload as
+  `answeredBy`. `goal.answer` records a confirm answer as yes only when it
+  is `yes` with `answeredBy = 'button'`; anything else, a typed `yes`
+  included, is recorded as a no with the words. This holds on `dev` even
+  before #12271 lands.
 
 A `complete` may cite only a `yes` to the goal's latest confirm question.
 A newer confirm question (a newer `met` reading), a `no`, or any `settle`
@@ -133,6 +143,17 @@ lacks today), so the human confirms, and the goal ends on, a state no step
 can still change. A step that reopens later settles again and supersedes
 the yes as above.
 
+A reopen must be visible before its work resumes. Today a todo write only
+queues its step report (`queueNeoGoalStepReport`), so a continued todo
+could run while the step still reads settled and `complete` commits.
+Neo's todo sink therefore applies a report that reopens a settled step
+synchronously, through `GoalStepRows.saveStatus` in the same transaction
+as the todo write; other reports stay queued. SQLite orders the two
+writes: if the reopen commits first, `complete` sees the open step and
+returns `steps_open`; if `complete` commits first, the reopen finds the
+goal not active and refuses, so the continue fails with `goal_completed`
+and the todo does not run.
+
 **Slow readings.** Today `wait` needs an open step, and a goal with none
 goes straight back to `think` (`goal-round-admit.ts`), so a reading that
 moves only over days loops into steps or asks. With no step open,
@@ -162,7 +183,7 @@ format in a later design.
 | Pipeline                                        | Change                                                                                                                                                                                                                                                            |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it or setting `completed`                                                                                                                                                                     |
-| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer comes from the local user or Neo's card job only                                                                                                                                                 |
+| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer comes from Neo's card job only, yes only by button                                                                                                                                               |
 | `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round; `ask` marks its question `standard` on a goal with no `doneTest`, else `confirm` with its `round_id` on a `met` reading |
 | `goal-place` / new `goal.wake` job              | `placeOf` reads `waitUntil` and `now`; the job re-runs `goal-place` at `until`                                                                                                                                                                                    |
 | `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                                                                                                                                                     |
@@ -177,10 +198,11 @@ slow reading cannot change before a later date, wait until then.
 
 One migration adds `goal_rounds.measure`, `goal_rounds.wait_until`,
 `goal_questions.purpose` and `goal_questions.round_id`; existing rows
-keep null. Neo's goal card
-handler (`lib/neo/goal-sink.ts`) opens a yes/no `NEO_GOAL_CONFIRM` card
-for a `confirm` question, and `question-operations.ts` refuses replacing
-it.
+keep null. In `lib/neo`: the goal card handler (`goal-sink.ts`) opens a
+yes/no `NEO_GOAL_CONFIRM` card for a `confirm` question,
+`question-operations.ts` refuses replacing it, `queueNeoGoalAnswer`
+carries `answeredBy`, and `queueNeoGoalStepReport` applies a reopen in the
+todo write.
 
 ## Acceptance tests
 
@@ -197,8 +219,10 @@ Tests call the named operation; 11 is an isolated-daemon run.
    was answered `no`; citing a `yes` after an `edit` of `doneTest`; and
    citing a `yes` when a settle landed while its card was open; and a
    valid `yes` with a different `observed`. `goal.answer {answer: 'yes'}`
-   on a confirm question from a Neo session or a plain session returns
-   `human_only`; `goal.session.update {status: 'completed'}` on a planner
+   on a confirm question from a Neo session, a plain session or the local
+   RPC returns `human_only`. A typed chat `yes` leaves the confirm card
+   open; a chat no recorded by Neo, or a card answer `yes` with
+   `answeredBy = 'chat'`, reaches the goal as a no with the human's words; `goal.session.update {status: 'completed'}` on a planner
    goal returns `complete_via_round`; replacing an open confirm card
    returns `human_decision_required`.
 4. Goals A and B both have seq 1, and only B has seq 5. A's `ask` with
@@ -210,6 +234,10 @@ Tests call the named operation; 11 is an isolated-daemon run.
    `complete` without that settle returns `unmeasured_settle` (it wins
    over `met_needs_confirm`); citing it returns `met_needs_confirm`, as it
    does when the settle lands after the yes but before that round starts.
+   Race: after a confirmed yes, continuing the step's failed todo commits
+   while `complete` is pending; `complete` returns `steps_open`. In the
+   other order, `complete` commits and the continue returns
+   `goal_completed`, with the todo not started.
 6. Met, confirmed: a round reads `met` and `ask` is accepted; Neo opens a
    yes/no card; answering it yes on the card reaches `goal.answer` through
    Neo's answer job and starts a round, whose `complete` citing that
@@ -227,12 +255,15 @@ Tests call the named operation; 11 is an isolated-daemon run.
    question sets `doneTest` to the answer with an `edit` event, and the
    next round may `step`.
 10. Slow reading, no step open: `wait` without `until` returns
-    `nothing_open`, with `until` 31 days ahead `bad_until`; `wait
-{until: now + 1 day}` is accepted and the goal stays in `wait` with no
+    `nothing_open`, with `until` 31 days ahead `bad_until`;
+    `wait {until: now + 1 day}` is accepted and the goal stays in `wait` with no
     round started; a settle or answer before `until` starts a round at
     once; with nothing new, a round starts when the `goal.wake` job runs at
     `until`. A fourth timed wait with the same `observed` as the last
-    three returns `wait_unchanged`.
+    three returns `wait_unchanged`. The wait record and the wake job are
+    written together; a step that reopens without settling before `until`
+    leaves the goal in step `wait` when the wake runs. Use a goal edit as
+    the early event in a fixture with no step or question.
 11. Isolated daemon, extending the goal step handoff journey: a goal with
     a planner, Neo's todo sink and a `doneTest`; a step settles `done` with
     a handoff stating the reading; the next round starts on its own, shows
