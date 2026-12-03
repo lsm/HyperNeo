@@ -924,8 +924,7 @@ export class NeoAskTodoRepository {
   }
 
   private queueGoalStepReport(before: NeoTodo | null, after: NeoTodo, revision: number): void {
-    if (neoGoalStepId(after))
-      queueNeoGoalStepReport(new JobQueueRepository(this.db), before, after, revision);
+    if (neoGoalStepId(after)) queueNeoGoalStepReport(this.db, before, after, revision);
   }
 
   private stateFacts(

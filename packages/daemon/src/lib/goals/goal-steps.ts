@@ -56,6 +56,16 @@ const Report = z
       ),
   })
   .strict();
+const Handoff = z.strictObject({
+  stepId: z.string().min(1),
+  outcome: z.enum(['done', 'failed']),
+  handoff: z
+    .string()
+    .trim()
+    .min(1)
+    .describe('What was done, the evidence, what changed, what was learned, and what to do next.'),
+});
+type HandoffInput = z.infer<typeof Handoff>;
 const Brief = z.object({ stepId: z.string().min(1) }).strict();
 
 const StepSchema = z.object({
@@ -80,6 +90,17 @@ const RejectionSchema = z.object({ accepted: z.literal(false), reason: z.string(
 
 const requireStep = (step: GoalStep | null): Gate<GoalStep> =>
   step ? { value: step } : refuse('not_found: no such goal step.');
+
+function admitHandoff(
+  step: GoalStep,
+  worker: string | null,
+  caller: OperationCaller
+): Gate<string> {
+  if (step.status !== 'open') return refuse('step_not_open: the goal step has settled.');
+  return worker && caller.source === 'mcp' && caller.sessionId === worker
+    ? { value: worker }
+    : refuse('not_step_worker: only the assigned worker can file a goal step handoff.');
+}
 
 export function admitReport(
   step: GoalStep,
@@ -120,7 +141,7 @@ export function buildBrief(
     'Changed since this step was planned:',
     ...eventLines(events, steps),
     '',
-    'If this step no longer fits, settle it failed with why. End with a handoff.',
+    'End by calling goal.step.handoff. If this step no longer fits, file a failed handoff saying why.',
   ].join('\n');
 }
 
@@ -133,6 +154,23 @@ export function createGoalStepOperations({
   readonly rounds: GoalRoundRepository;
   readonly steps: GoalStepRepository;
 }) {
+  const handoff = (superpipe({})('goal.step.handoff') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe((input: HandoffInput) => steps.get(input.stepId), 'input', 'step')
+    .pipe(requireStep, 'step', 'result:outcome')
+    .pipe((step: GoalStep) => steps.handoffWorker(step.id), 'outcome', 'worker')
+    .pipe(admitHandoff, ['outcome', 'worker', 'caller'], 'result:outcome')
+    .pipe(
+      async ({ stepId, ...filed }: HandoffInput, worker: string) =>
+        (await steps.fileHandoff(stepId, worker, filed))
+          ? { accepted: true as const }
+          : refuse('step_changed: the goal step or worker changed before the handoff was filed.')
+              .reason,
+      ['input', 'outcome'],
+      'outcome'
+    )
+    .endAsync('outcome');
+
   const report = (superpipe({})('goal.step.report') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe((input: z.infer<typeof Report>) => steps.get(input.stepId), 'input', 'step')
@@ -185,6 +223,21 @@ export function createGoalStepOperations({
 
   type Run = (input: unknown, caller: OperationCaller) => Promise<unknown>;
   return [
+    defineOperation({
+      name: 'goal.step.handoff',
+      description:
+        'File the assigned worker’s final outcome and evidence for an open goal step. The todo check uses this handoff to settle the work.',
+      policy: {
+        safetyClass: 'mutate',
+        roles: ['universal_read', 'direct_task_worker', 'workflow_worker', 'long_term_agent'],
+      },
+      inputSchema: Handoff,
+      resultSchema: z.discriminatedUnion('accepted', [
+        z.object({ accepted: z.literal(true) }),
+        RejectionSchema,
+      ]),
+      execute: async (input, caller) => (handoff as Run)(input, caller) as never,
+    }),
     defineOperation({
       name: 'goal.step.report',
       description:

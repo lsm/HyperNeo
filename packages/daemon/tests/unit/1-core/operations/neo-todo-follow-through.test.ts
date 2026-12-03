@@ -686,7 +686,7 @@ describe('a doing todo never sits idle without someone on it', () => {
   });
 });
 
-describe('an idle worker with an open pull request is timed from when it went idle', () => {
+describe('idle-worker reminders for failing CI are timed from when the worker went idle', () => {
   const setup = () => {
     const packs: NeoPack[] = [];
     const w = (current = world(packs));
@@ -717,7 +717,7 @@ describe('an idle worker with an open pull request is timed from when it went id
       .prepare(
         `INSERT INTO pack_coding_pr_ledger
            (repo, number, title, branch, head, state, state_since, closed_at, read_at)
-         VALUES ('acme/app', 7, 'Ship it', 'ship', 'abc1234', 'waiting_review', ?, NULL, ?)`
+         VALUES ('acme/app', 7, 'Ship it', 'ship', 'abc1234', 'failing', ?, NULL, ?)`
       )
       .run(Date.now(), Date.now());
     const status = (value: string) => {

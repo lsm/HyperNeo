@@ -110,12 +110,10 @@ Of the daemon's PR notices, two almost never lead to a push:
   that receipt for `merged` as it does for `failing`, and accepts the event without telling.
   Every other case has no receipt and still sends "was merged": owner delivery failed and Neo
   was woken, the owner changed in between, a crash before the mark, a merge by hand.
-- **The reminder while CI runs.** `waiting_ci` and `approved_pending` no longer remind the
-  owner (one push in 80 reminders). If CI fails, `failing` still tells the owner at once.
-  The last step still goes to Neo, so a stuck check is not lost.
+- **Reminders during review and CI.** `waiting_review`, `waiting_ci` and `approved_pending`
+  stay quiet even after the old deadline. If CI fails, `failing` still tells the owner at once.
 
-Left alone on purpose: requested changes, failing CI, conflicts (67-72% lead to a push) and
-"waiting for review" (half of those turns re-request the review).
+Requested changes, failing CI and conflicts keep their reminders (67-72% lead to a push).
 Waiting for CI and review together before telling the author is not worth building: both
 fired on the same head for 12 of 373 heads.
 
@@ -137,9 +135,9 @@ Two PRs from `dev`, no migration, no new setting.
    head or a missing prerequisite refuses; a `send` with no parameters where a preparation
    would run is blocked and creates no checkout. A week after release, read `worker_reuse` and re-run the same cost numbers
    and review rounds per PR; revert if review rounds rise.
-2. The notices: `planCodingPrNudge` skips the owner reminder for the two states and keeps the
-   escalation; `notify` marks the per-owner receipt and `deliverCodingPrEvents` reads it. Tests
+2. The notices: `planCodingPrNudge` skips reminders and escalations during review and pending CI.
+   `notify` marks the per-owner receipt and `deliverCodingPrEvents` reads it. Tests
    through the real sweep order: a daemon merge told to the owner sends one notice; **owner
    delivery fails and Neo's wake succeeds, then the owner is reachable: the owner gets "was
    merged" once**; an owner changed after "Merge confirmed" gets "was merged"; a hand merge
-   sends one; pending CI sends no reminder and still escalates.
+   sends one; pending CI sends neither a reminder nor an escalation.

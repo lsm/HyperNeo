@@ -5,6 +5,10 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-file-read-repository.ts';
+import {
+  type FiledGoalStepHandoff,
+  GoalStepRepository,
+} from '../../storage/repositories/goal-step-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { SESSION_REUSE_PREFERENCE } from './session-reuse.ts';
 import { neoTodoWaitsOn } from './todo-dependencies.ts';
@@ -39,6 +43,13 @@ const TodoDone = z.object({
 });
 export type NeoLinkExists = (url: string) => Promise<boolean | null>;
 const unmet: NeoTodoCheckResult = { done: false, evidence: null };
+
+function goalStepCheck(filed: FiledGoalStepHandoff | null): NeoTodoCheckResult {
+  if (!filed) return unmet;
+  return filed.outcome === 'done'
+    ? { done: true, evidence: filed.handoff }
+    : { ...unmet, failed: filed.handoff };
+}
 
 function sentence(check: CoreCheck): string {
   if (check.kind === 'human_confirmed') return `The human answers card ${check.params.questionId}.`;
@@ -125,8 +136,11 @@ export const coreTodoPolicy = {
 export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): NeoPack {
   const store = new NeoAskTodoRepository(db);
   const artifacts = new ArtifactFileReadRepository(db);
-  async function observe(todo: NeoTodo, check: CoreCheck): Promise<boolean | null> {
-    if (check.kind === 'goal_step') return false;
+  const steps = new GoalStepRepository(db);
+  async function observe(
+    todo: NeoTodo,
+    check: Exclude<CoreCheck, { kind: 'goal_step' }>
+  ): Promise<boolean | null> {
     if (check.kind === 'human_confirmed') {
       const question = store.getQuestion(check.params.questionId);
       return (
@@ -166,6 +180,8 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
     )
     .pipe(
       async (todo: NeoTodo, rule: CoreCheck): Promise<NeoTodoCheckResult> => {
+        if (rule.kind === 'goal_step')
+          return goalStepCheck(await steps.filedHandoff(rule.params.stepId, todo.id));
         const done = await observe(todo, rule);
         if (done === null)
           return {
@@ -199,6 +215,9 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
       sessionReuse: SESSION_REUSE_PREFERENCE,
     },
     instructions: () => null,
+    workerTarget: async (todo, target) => ({
+      value: todo.check?.kind === 'goal_step' ? target : null,
+    }),
     readFacts: check,
     judge: (_todo, facts): NeoTodoJudgement => {
       const result = facts as NeoTodoCheckResult;

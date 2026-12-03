@@ -103,6 +103,13 @@ try {
   add('idle-step');
   worker('idle-step', 'done');
   pr('idle-step', 1, 'waiting_review', null);
+  add('ci-step');
+  worker('ci-step', 'done');
+  pr('ci-step', 4, 'waiting_ci', null);
+  add('approved-step');
+  worker('approved-step', 'done');
+  pr('approved-step', 5, 'approved_pending', null);
+  db.prepare('UPDATE pack_coding_pr_ledger SET nudges = 3 WHERE number IN (1, 4, 5)').run();
   add('running-step');
   worker('running-step', 'running');
   pr('running-step', 2, 'waiting_review', null);
@@ -129,20 +136,21 @@ try {
   };
   const idle = (state: string) =>
     `Todo "idle-step" (idle-step) has an idle worker and an open pull request: https://github.com/acme/synthetic/pull/1 (${state}). Continue its worker if the pull request needs work; otherwise it waits on review, CI or the merge.`;
-  const first = await sweep('two sweeps at the start', 0);
-  assert.deepEqual(first.digests, [idle('waiting for review')], 'only the idle step, once');
-  const early = await sweep('two sweeps an hour later', 1);
-  assert.equal(early.digests.length, 1, 'no repeat before the 4 h rung');
-  const rung = await sweep('two sweeps after the 4 h rung', 4);
-  assert.equal(rung.digests.length, 2, 'one more at the 4 h rung');
+  const first = await sweep('after review and CI have waited four hours', 4);
+  assert.deepEqual(first.digests, [], 'review and running CI are quiet');
+  assert(
+    first.wakes.length > 0 &&
+      first.wakes.every((text) => text.startsWith('Todo "merged-step" (merged-step) needs')),
+    'only a worker without an open pull request wakes Neo'
+  );
   db.prepare(
-    "UPDATE pack_coding_pr_ledger SET state = 'failing', state_since = ? WHERE number = 1"
+    "UPDATE pack_coding_pr_ledger SET state = 'failing', nudges = 0, state_since = ? WHERE number = 1"
   ).run(at + 5 * HOUR);
   const changed = await sweep('after the pull request starts failing', 5);
   assert.equal(changed.digests.at(-1), idle('failing CI'), 'a state change is told anew');
   todoSessions.recordNudge('idle-step', { since: at + 6 * HOUR, nudges: 0, live: 'running' });
   const resumed = await sweep('after the worker runs again', 10);
-  assert.equal(resumed.digests.length, 3, 'a running worker is not told');
+  assert.equal(resumed.digests.length, 1, 'a running worker is not told');
   assert(
     resumed.wakes.every((text) => text.startsWith('Todo "merged-step" (merged-step) needs')),
     'only the merged step, whose pull request no longer waits, wakes Neo'

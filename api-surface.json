@@ -19982,6 +19982,72 @@
         "additionalProperties": false,
         "properties": {
           "handoff": {
+            "description": "What was done, the evidence, what changed, what was learned, and what to do next.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "stepId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "stepId",
+          "outcome",
+          "handoff"
+        ],
+        "type": "object"
+      },
+      "name": "goal.step.handoff",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "accepted"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "handoff": {
             "description": "Required with outcome: what was done, the evidence, what changed, what was learned, what to do next.",
             "minLength": 1,
             "type": "string"

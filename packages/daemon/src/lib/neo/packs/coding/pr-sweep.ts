@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { codingRepoWatched } from './watched-repos.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
@@ -57,31 +58,41 @@ export const STATE_TEXT: Partial<Record<CodingPrState, string>> = {
   waiting_cross_review: 'waiting for a cross-model review',
 };
 
+const codingPrAwaitsReviewOrCi = (state: CodingPrState | null) =>
+  state === 'waiting_review' || state === 'waiting_ci' || state === 'approved_pending';
+
 export const codingPrStillChased = (state: CodingPrState | null, nudges: number) =>
-  state !== null && !!STATE_TEXT[state] && nudges < NUDGE_STEPS;
+  state !== null &&
+  !!STATE_TEXT[state] &&
+  (codingPrAwaitsReviewOrCi(state) || nudges < NUDGE_STEPS);
 
 const NEXT_STEP: Partial<Record<CodingPrState, string>> = {
   approved_green: CODING_MANUAL_MERGE_NEXT_STEP,
   dirty: 'Merge the base branch in, resolve the conflicts and push.',
   failing: 'Fix the failing CI and push.',
   changes_requested: 'Address the review and push.',
-  waiting_review: 'Get it reviewed; re-request the review bot if its review stalled.',
-  waiting_ci: 'CI is still running; fix it if it fails.',
-  approved_pending: 'CI is still running; fix it if it fails.',
 };
 
-export function planCodingPrNudge(
-  row: CodingSweepRow,
-  now: number
-): { kind: 'remind' | 'escalate'; nudges: number } | null {
-  if (row.state === 'approved_green' && row.mergeBy === 'daemon') return null;
-  if (!STATE_TEXT[row.state] || now - row.readAt > CODING_PR_FRESH_MS) return null;
-  if (!row.owner && row.state !== 'waiting_cross_review') return null;
-  const nudge = planNudge({ since: row.stateSince, nudges: row.nudges }, now);
-  return nudge?.kind === 'remind' && ['waiting_ci', 'approved_pending'].includes(row.state)
-    ? null
-    : nudge;
+function admitCodingPrNudge(row: CodingSweepRow, now: number) {
+  return codingPrAwaitsReviewOrCi(row.state) ||
+    (row.state === 'approved_green' && row.mergeBy === 'daemon') ||
+    !STATE_TEXT[row.state] ||
+    now - row.readAt > CODING_PR_FRESH_MS ||
+    (!row.owner && row.state !== 'waiting_cross_review')
+    ? { reason: null }
+    : { value: row };
 }
+
+function dueCodingPrNudge(row: CodingSweepRow, now: number) {
+  const nudge = planNudge({ since: row.stateSince, nudges: row.nudges }, now);
+  return nudge ? { value: nudge } : { reason: null };
+}
+
+export const planCodingPrNudge = (superpipe({})('coding.plan-pr-nudge') as PipelineAPI)
+  .input(['row', 'now'])
+  .pipe(admitCodingPrNudge, ['row', 'now'], 'result:nudge')
+  .pipe(dueCodingPrNudge, ['nudge', 'now'], 'result:nudge')
+  .end('nudge') as (row: CodingSweepRow, now: number) => ReturnType<typeof planNudge>;
 
 const minutesSince = (row: CodingSweepRow, now: number) =>
   Math.round((now - row.stateSince) / 60_000);
@@ -125,7 +136,7 @@ export const codingFailingText = (
 ) =>
   `${row.repo}#${row.number} "${row.title}" has failing CI on head ${row.head.slice(0, 7)}. Fix it and push.`;
 
-export function codingPrNudgeText(row: CodingSweepRow, now: number): string {
+function codingPrNudgeText(row: CodingSweepRow, now: number): string {
   return `${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state] ?? row.state} for ${minutesSince(row, now)} min on head ${row.head.slice(0, 7)}. ${NEXT_STEP[row.state] ?? ''}`;
 }
 

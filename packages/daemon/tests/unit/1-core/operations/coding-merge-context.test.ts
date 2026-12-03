@@ -193,13 +193,13 @@ test('owned PR events and retried deliveries include the current saved facts', a
   }
 });
 
-test('pending CI escalation carries the saved merge facts', async () => {
+test('failing CI escalation carries the saved merge facts', async () => {
   const f = fixture();
   try {
+    f.state.ci = 'FAILURE';
     await f.pack.sweep!(100);
     f.own();
     for (const minutes of [20, 40, 60]) await f.pack.sweep!(100 + minutes * 60_000);
-    expect(f.told).toHaveLength(0);
     expect(f.woken).toHaveLength(1);
     expect(f.woken[0].text).toContain(facts);
     expect(f.woken.some((message) => message.text.includes('has made no progress'))).toBe(true);

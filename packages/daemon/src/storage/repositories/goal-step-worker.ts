@@ -4,6 +4,8 @@ import { appendGoalEvent, insertGoalQuestion } from './goal-round-worker.ts';
 
 export type GoalStepOutcome = 'done' | 'failed' | 'dropped';
 
+export type FiledGoalStepHandoff = { outcome: 'done' | 'failed'; handoff: string };
+
 export interface GoalStep {
   id: string;
   goalId: string;
@@ -31,6 +33,11 @@ export type GoalStepStatus = Pick<
 const SELECT = `SELECT id, goal_id AS goalId, round_id AS roundId, title, done_when AS doneWhen,
   instruction, plan, sink_ref AS sinkRef, status, working, note, outcome, handoff,
   report_revision AS reportRevision, created_at AS createdAt, settled_at AS settledAt FROM goal_steps`;
+
+const WORKER_SESSION = `SELECT json_extract(s.ref, '$.id') FROM neo_todo_sessions s
+  JOIN neo_todos t ON t.id = s.todo_id WHERE t.id = goal_steps.sink_ref
+  AND t.state = 'doing' AND json_extract(s.ref, '$.adapter') = 'hyperneo'
+  AND json_extract(s.ref, '$.daemon') IS NULL`;
 
 type Row = Omit<GoalStep, 'working' | 'plan'> & { working: number; plan: number };
 
@@ -74,6 +81,32 @@ export class GoalStepRows {
     return (
       this.db.prepare(`${SELECT} WHERE goal_id = ? ORDER BY created_at, rowid`).all(goalId) as Row[]
     ).map(toStep);
+  }
+
+  handoffWorker(id: string): string | null {
+    const row = this.db
+      .prepare(`SELECT (${WORKER_SESSION}) AS session FROM goal_steps WHERE id = ?`)
+      .get(id) as { session: string | null } | null;
+    return row?.session ?? null;
+  }
+
+  filedHandoff(id: string, todoId: string | null = null): FiledGoalStepHandoff | null {
+    const row = this.db
+      .prepare(
+        `SELECT filed_handoff FROM goal_steps WHERE id = ?1
+         AND (?2 IS NULL OR (sink_ref = ?2 AND status = 'open'))`
+      )
+      .get(id, todoId) as { filed_handoff: string | null } | null;
+    return row?.filed_handoff ? JSON.parse(row.filed_handoff) : null;
+  }
+
+  fileHandoff(id: string, worker: string, handoff: FiledGoalStepHandoff): boolean {
+    return !!this.db
+      .prepare(
+        `UPDATE goal_steps SET filed_handoff = ? WHERE id = ? AND status = 'open'
+         AND (${WORKER_SESSION}) = ?`
+      )
+      .run(JSON.stringify(handoff), id, worker).changes;
   }
 
   held(goalId: string): GoalStep[] {
@@ -127,7 +160,9 @@ export class GoalStepRows {
     const result = this.db
       .prepare(
         `UPDATE goal_steps SET status = ?, working = ?, note = ?, outcome = ?, handoff = ?,
-           report_revision = ?, settled_at = ? WHERE id = ? AND report_revision < ?`
+           report_revision = ?, settled_at = ?,
+           filed_handoff = CASE WHEN status = 'settled' AND ? = 'open' THEN NULL ELSE filed_handoff END
+           WHERE id = ? AND report_revision < ?`
       )
       .run(
         status.status,
@@ -137,6 +172,7 @@ export class GoalStepRows {
         status.handoff,
         status.reportRevision,
         status.settledAt,
+        status.status,
         id,
         status.reportRevision
       );
@@ -157,9 +193,12 @@ export class GoalStepRows {
 export const goalStepReads = defineRepositoryOp('goal_steps.read', 'read', GoalStepRows, [
   'get',
   'listForGoal',
+  'handoffWorker',
+  'filedHandoff',
 ]);
 export const goalStepWrites = defineRepositoryOp('goal_steps.write', 'write', GoalStepRows, [
   'create',
   'saveStatus',
+  'fileHandoff',
   'applyReceipt',
 ]);

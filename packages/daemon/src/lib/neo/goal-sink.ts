@@ -14,7 +14,7 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import { openHumanCard } from './human-card.ts';
-import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import { type Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { GOAL_NEEDS_HUMAN, GOAL_STEP_SUBMIT } from '../goals/goal-round-admit.ts';
 import type { GoalSinks } from '../goals/goal-round-actions.ts';
@@ -60,11 +60,11 @@ export function neoGoalStepId(todo: Pick<NeoTodo, 'check'> | null): string | nul
 
 export const neoGoalStepInstruction = (step: GoalStepSubmit) =>
   [
-    `This todo is a step of a goal. First read goal.step.brief {stepId: "${step.stepId}"}: it says where the goal stands now. If the step no longer fits, stop and say why.`,
+    `This todo is a step of a goal. First read goal.step.brief {stepId: "${step.stepId}"}: it says where the goal stands now. If the step no longer fits, file a failed handoff saying why.`,
     '',
     step.instruction,
     '',
-    'End with your handoff: what was done, the evidence, what changed, what was learned, and what to do next.',
+    `End by calling goal.step.handoff {stepId: "${step.stepId}", outcome: "done" or "failed", handoff: "What was done, the evidence, what changed, what was learned, and what to do next."}.`,
   ].join('\n');
 
 function settledAs(todo: NeoTodo): Report['outcome'] | null {
@@ -107,13 +107,16 @@ export function planNeoGoalStepReport(
 }
 
 export function queueNeoGoalStepReport(
-  jobs: JobQueueRepository,
+  db: Database,
   before: NeoTodo | null,
   after: NeoTodo,
   revision: number
 ): void {
   const report = planNeoGoalStepReport(before, after, revision);
-  if (report) jobs.enqueue({ queue: NEO_GOAL_STEP_REPORT, payload: report, maxRetries: 5 });
+  if (!report) return;
+  const filed = report.outcome ? new GoalStepRows(db).filedHandoff(report.stepId) : null;
+  const payload = filed ? { ...report, handoff: filed.handoff } : report;
+  new JobQueueRepository(db).enqueue({ queue: NEO_GOAL_STEP_REPORT, payload, maxRetries: 5 });
 }
 
 export function queueHeldGoalStepSubmits(

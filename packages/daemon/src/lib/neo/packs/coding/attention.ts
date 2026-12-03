@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAttentionEvent, NeoAttentionKind } from '../../attention/decide.ts';
 import type { NeoPack } from '../../pack-contract.ts';
 import { STATE_TEXT } from './pr-sweep.ts';
@@ -33,31 +34,49 @@ export const CODING_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
 ];
 
 type Waiting = Parameters<NonNullable<NonNullable<NeoPack['attention']>['scan']>>[1];
+type OpenPrs = Awaited<ReturnType<CodingTodoPrRepository['readOpenLedger']>>;
 
-export const scanCodingIdleOpenPrs =
-  (repo: Pick<CodingTodoPrRepository, 'readOpenLedger'>) =>
-  async (_now: number, waiting: Waiting): Promise<NeoAttentionEvent[]> => {
-    const idle = waiting.filter(({ facts }) => facts.worker?.status === 'idle');
-    const prs = await repo.readOpenLedger(idle.map(({ todo }) => todo.id));
-    return idle.flatMap(({ todo, facts }) => {
-      const open = prs.filter((pr) => pr.todoId === todo.id);
-      if (!open.length) return [];
-      const list = open
-        .map((pr) => `${pr.url} (${(pr.state && STATE_TEXT[pr.state]) ?? pr.state ?? 'open'})`)
-        .join(', ');
-      const one = open.length === 1;
-      return [
-        {
-          kind: 'coding.idle_with_open_pr',
-          subject: { type: 'todo', id: todo.id },
-          since: Math.max(facts.worker?.since ?? 0, ...open.map((pr) => pr.since ?? 0)),
-          facts: {
-            text: `Todo "${todo.title}" (${todo.id}) has an idle worker and ${one ? 'an open pull request' : 'open pull requests'}: ${list}. Continue its worker if ${one ? 'the pull request needs' : 'one needs'} work; otherwise it waits on review, CI or the merge.`,
-          },
+function planIdlePrNotices(idle: Waiting, prs: OpenPrs): NeoAttentionEvent[] {
+  return idle.flatMap(({ todo, facts }) => {
+    const open = prs.filter(
+      ({ todoId, state }) =>
+        todoId === todo.id &&
+        (state === 'changes_requested' || state === 'dirty' || state === 'failing')
+    );
+    if (!open.length) return [];
+    const list = open
+      .map((pr) => `${pr.url} (${(pr.state && STATE_TEXT[pr.state]) ?? pr.state ?? 'open'})`)
+      .join(', ');
+    const one = open.length === 1;
+    return [
+      {
+        kind: 'coding.idle_with_open_pr',
+        subject: { type: 'todo', id: todo.id },
+        since: Math.max(facts.worker?.since ?? 0, ...open.map((pr) => pr.since ?? 0)),
+        facts: {
+          text: `Todo "${todo.title}" (${todo.id}) has an idle worker and ${one ? 'an open pull request' : 'open pull requests'}: ${list}. Continue its worker if ${one ? 'the pull request needs' : 'one needs'} work; otherwise it waits on review, CI or the merge.`,
         },
-      ];
-    });
-  };
+      },
+    ];
+  });
+}
+
+export const scanCodingIdleOpenPrs = (repo: Pick<CodingTodoPrRepository, 'readOpenLedger'>) =>
+  (superpipe({ repo })('coding.scan-idle-open-prs') as PipelineAPI)
+    .input(['now', 'waiting'])
+    .pipe(
+      (waiting: Waiting) => waiting.filter(({ facts }) => facts.worker?.status === 'idle'),
+      'waiting',
+      'idle'
+    )
+    .pipe(
+      (repo: Pick<CodingTodoPrRepository, 'readOpenLedger'>, idle: Waiting) =>
+        repo.readOpenLedger(idle.map(({ todo }) => todo.id)),
+      ['repo', 'idle'],
+      'prs'
+    )
+    .pipe(planIdlePrNotices, ['idle', 'prs'], 'notices')
+    .endAsync('notices') as (now: number, waiting: Waiting) => Promise<NeoAttentionEvent[]>;
 
 export const codingPrHeadEvent = (
   kind: string,
