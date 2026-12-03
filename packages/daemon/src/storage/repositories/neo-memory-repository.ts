@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../../lib/logger.ts';
 import type { DbGateway } from '../db-gateway/db-gateway.ts';
 import { embedQueryOrNull } from '../vector-similarity.ts';
@@ -8,6 +9,31 @@ export type { NeoMemory } from './neo-memory-worker.ts';
 
 const RRF_K = 60;
 const log = new Logger('neo-memory-repository');
+const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
+const embeddingPrefix = /(?:(?:[\p{Script=Latin}\p{N}]{1,3}|\S)\s*){1,100}/u;
+
+const splitQuery = (superpipe({})('memory.injection.splitQuery') as PipelineAPI)
+  .input(['text', 'maxChunks'])
+  .pipe((text: string) => sentences.segment(text), ['text'], 'segments')
+  .pipe(
+    (segments: Intl.Segments, maxChunks: number) => {
+      const chunks: string[] = [];
+      for (const { segment } of segments) {
+        const prefix = segment.match(embeddingPrefix)?.[0];
+        if (!prefix) continue;
+        chunks.push(prefix.trimEnd());
+        if (chunks.length === maxChunks) break;
+      }
+      return chunks;
+    },
+    ['segments', 'maxChunks'],
+    'chunks'
+  )
+  .end('chunks') as (text: string, maxChunks: number) => string[];
+
+function splitQueryForEmbedding(text: string, maxChunks = 4): string[] {
+  return splitQuery(text, maxChunks);
+}
 
 export class NeoMemoryRepository {
   constructor(
@@ -35,7 +61,7 @@ export class NeoMemoryRepository {
 
   async search(query: string, limit: number): Promise<NeoMemory[]> {
     const fts = await this.gateway.call(neoMemoryReads, 'search', query, limit);
-    const vector = await this.searchVector(query, limit);
+    const vector = await this.searchVector([query], limit);
     return this.fuseResults(fts, vector, limit);
   }
 
@@ -45,9 +71,10 @@ export class NeoMemoryRepository {
     const deadline = new Promise<null>((resolve) => {
       timer = setTimeout(() => resolve(null), budgetMs);
     });
-    const vector = await Promise.race([this.searchVector(query, limit), deadline]).finally(() => {
-      clearTimeout(timer);
-    });
+    const vector = await Promise.race([
+      this.searchVector(splitQueryForEmbedding(query), limit),
+      deadline,
+    ]).finally(() => clearTimeout(timer));
     return vector === null ? fts : this.fuseResults(fts, vector, limit);
   }
 
@@ -65,13 +92,15 @@ export class NeoMemoryRepository {
       .map((entry) => entry.memory);
   }
 
-  private async searchVector(query: string, limit: number): Promise<NeoMemory[]> {
+  private async searchVector(chunks: string[], limit: number): Promise<NeoMemory[]> {
     const embedder = this.embedder();
     if (!embedder) return [];
-    const queryVector = await embedQueryOrNull(embedder, query);
-    if (!queryVector) return [];
+    const vectors = (
+      await Promise.all(chunks.map((chunk) => embedQueryOrNull(embedder, chunk)))
+    ).filter((vector) => vector !== null);
+    if (vectors.length === 0) return [];
     this.startFill();
-    return this.gateway.call(neoMemoryReads, 'searchVector', queryVector, embedder.model, limit);
+    return this.gateway.call(neoMemoryReads, 'searchVector', vectors, embedder.model, limit);
   }
 
   private startFill(): void {

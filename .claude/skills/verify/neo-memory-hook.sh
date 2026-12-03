@@ -49,3 +49,20 @@ grep -q -- '- ci-runs-tests: Let CI run the daemon tests' "$RUN/mock-api.log" ||
 if grep -q -- '- eastern-time:' "$RUN/mock-api.log"; then echo "FAIL: unrelated memory injected"; exit 1; fi
 cp "$RUN/mock-api.log" "$RUN/evidence/mock-api.log"
 echo "PASS: human message injected its matching memory; unrelated memory stayed out"
+
+intro=$(bun -e "process.stdout.write('今晚想了解意大利面的各种酱料以及常用配料，'.repeat(24))")
+paragraph="${intro}并准备晚餐。守护进程的测试应该在哪里跑？我还需要知道明天的足球比赛几点开球。最后帮我挑一份生日礼物。"
+ask=$(bun -e 'console.log(JSON.stringify({sessionId: process.argv[1], requestId: crypto.randomUUID(), content: process.argv[2]}))' "$root" "$paragraph")
+rpc neo.message.send "$ask" >/dev/null
+for _ in $(seq 1 30); do
+  paragraph_hits=$(bun "$DIR/neo-memory-paragraph-capture.ts" "$RUN/mock-api.log" "$paragraph")
+  [ "$paragraph_hits" -gt 0 ] && break
+  sleep 1
+done
+echo "paragraph model requests with matching memory: $paragraph_hits"
+if [ "$paragraph_hits" -eq 0 ]; then
+  echo "FAIL: paragraph did not recall its cross-language memory"
+  exit 1
+fi
+cp "$RUN/mock-api.log" "$RUN/evidence/mock-api.log"
+echo "PASS: the paragraph recalled a cross-language memory from one sentence"

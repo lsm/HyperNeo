@@ -15,6 +15,9 @@ multilingual model; set `VERIFY_MODEL_CACHE` to an existing `cache/transformers`
 copy it instead of downloading about 280 MB. It then sends a human Neo message with
 English keywords and waits for the model request to carry the injected memory. Those
 keywords can match even when the injection hook uses its 300 ms budget and falls back to BM25.
-PASS means the model request carried `Memories that may apply` with the matching entry and
-not the unrelated one. Worker-report skipping is covered by `neo-plan-hook.test.ts`, not by
-this script.
+It then sends a four-sentence Chinese paragraph with an oversized first sentence
+and a second sentence about daemon tests.
+The paragraph shares no BM25 terms with the saved English memory. The capture checker
+requires that memory in the paragraph's own model context, after the paragraph appears
+in the request. PASS requires both turns to carry their matching memory. Worker-report
+skipping is covered by `neo-plan-hook.test.ts`.
