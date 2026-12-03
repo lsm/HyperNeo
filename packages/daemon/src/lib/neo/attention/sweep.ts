@@ -92,8 +92,11 @@ export function neoTurnListOf(
   cards: Facts['cards'],
   now: number
 ): NeoTurnEntry[] {
+  const approved = steps.filter(
+    (row) => row.todo.approvedAt !== null || row.todo.startedAt !== null
+  );
   const owners = new Map(
-    [...neoStepOwners(steps, cards)].flatMap(([id, { place }]) =>
+    [...neoStepOwners(approved, cards)].flatMap(([id, { place }]) =>
       place.state === 'working' && place.mover === 'neo'
         ? [[id, { owner: 'neo' as const, reason: place.reason, since: place.since }] as const]
         : []
