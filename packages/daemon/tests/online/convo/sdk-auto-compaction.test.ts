@@ -381,13 +381,14 @@ test.each([
         }
         await wait(() => held, 'held manual summary request');
         await send(markers[0]);
+        messages = (
+          await hub.request<{ sdkMessages: SDKMessage[] }>('message.sdkMessages', { sessionId })
+        ).sdkMessages;
         release();
-        await wait(async () => {
-          messages = (
-            await hub.request<{ sdkMessages: SDKMessage[] }>('message.sdkMessages', { sessionId })
-          ).sdkMessages;
-          return requests.some((r) => r.active && JSON.stringify(r.body).includes(markers[0]));
-        }, 'queued input reaching the model');
+        await wait(
+          () => requests.some((r) => r.active && JSON.stringify(r.body).includes(markers[0])),
+          'queued input reaching the model'
+        );
         const boundaries = messages.filter(
           (message) =>
             message.type === 'system' &&
