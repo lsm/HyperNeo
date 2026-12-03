@@ -132,9 +132,10 @@ describe('usage.query', () => {
     expect(result.rows.map((row) => row.group)).toEqual(['neo']);
   });
 
-  test('a worker reused by a later todo credits each call to the todo holding it then', async () => {
+  test('a reused worker credits each call to the todo holding it then, else the latest claim', async () => {
     db.exec('PRAGMA foreign_keys = OFF');
     await seed('codex', [
+      call('rollout-1', '2026-12-01T09:30:00.000Z', 4),
       call('rollout-1', '2026-12-01T10:30:00.000Z', 1),
       call('rollout-1', '2026-12-01T11:30:00.000Z', 2),
     ]);
@@ -156,7 +157,7 @@ describe('usage.query', () => {
 
     expect(Object.fromEntries(result.rows.map((row) => [row.group, row.output]))).toEqual({
       'todo:todo-a': 1,
-      'todo:todo-b': 2,
+      'todo:todo-b': 6,
     });
   });
 
