@@ -8,179 +8,169 @@ A Codex turn can stop on a prompt from the app-server: a question
 to its clients. They never reach the rollout journal, so the Codex Desktop
 adapter keeps reporting `running` while the turn waits.
 
-**Decision:** one daemon observer subscribes to Codex threads that report a
-waiting state. It keeps their pending prompts in memory. The adapter projects
-the oldest one as `needs_you` with an `answerInApp` `turnQuestion`. The human
-answers in Codex. The daemon never answers these requests.
+**Decision:** one daemon observer watches Codex thread status. While a thread's
+open turn is waiting, the adapter reports `needs_you` with one answer-in-app
+question for that wait. Its identity comes from the thread and turn, not from
+individual requests. Received prompts only supply the question's text. The
+human answers in Codex. The daemon never answers these requests.
 
 **Builds on #12294 and #12299, and lands after both merge.** #12294 adds
 `answerInApp` questions, the native-prompt relay card, todo wait and card
 retirement. #12299 adds `turnQuestion` to the Codex status.
 
-**One scheduler slice also lands first.** `session-schedule-delivery.ts` maps
-the `work.status` result for scheduled wakes, and two of its mappings break
-here. It turns every `needs_you` with a `turnQuestion` into `done`. Restrict
-that to questions without `answerInApp`, so a native prompt stays `needs_you`
-and the existing gate skips ordinary wakes. It also turns every failed read
-into `target_gone`. Map the `busy` rejection from rule 2 below to `running`,
-so the wake is skipped as busy and the schedule survives. `alwaysFire` is
-unchanged. Other `work.status` callers already treat a failed read as no
-reading. The slice also covers Copilot's native prompts from #12294.
+**One scheduler slice lands first.** `session-schedule-delivery.ts` has two
+`work.status` reads: the wake preflight and the saved-receipt check inside
+external delivery. Its `refused` helper throws on any reason other than
+`not_found` and `not_open`, so `busy` throws today.
+
+- Preflight: map `busy` to `running` before that throw, so the wake is skipped
+  as busy and the schedule survives. Map `needs_you` with an `answerInApp`
+  question to `needs_you`, not `done`, so ordinary wakes skip native prompts.
+- Receipt check: on `busy`, keep the saved receipt and return `unconfirmed`.
+  This also covers `alwaysFire` sources, which skip the preflight gate.
+- Tests: both question kinds through scheduled delivery, and a thread that
+  turns `busy` between the preflight and the receipt check.
+
+The same slice covers Copilot's native prompts from #12294.
 
 ## What the app-server gives us (Codex 0.173)
 
 - `thread/status/changed` goes to every connection, but only when the status
-  changes. An `active` status carries `waitingOnApproval` or
-  `waitingOnUserInput`.
+  changes. An `active` status carries the aggregate flags
+  `waitingOnApproval` and `waitingOnUserInput`. Every prompt raises one,
+  including the ones this observer cannot receive.
 - Prompts go only to connections subscribed to the thread. A `thread/resume`
-  response carries `thread.status`. Pending prompts are replayed after the
-  response, asynchronously, with no completion message. Unsubscribing cancels
-  the replay.
-- `serverRequest/resolved {threadId, requestId}` goes to subscribers when any
-  client answers.
-- Replay reads the running app-server's in-memory callbacks. It covers a daemon
-  restart against the same app-server. When the app-server itself restarts,
-  its pending prompts and their turns are gone, so there is nothing to replay.
+  response carries a status sampled before the response is sent. Pending
+  prompts are replayed after it in request-id order, with no completion
+  message.
+- `serverRequest/resolved {threadId, requestId}` goes to current subscribers.
+- Request ids restart at zero in each app-server process. Pending prompts do
+  not survive an app-server restart, and Codex marks the old turns interrupted.
 
-## Which prompts are projected
+## Thread state
 
-Only blocking prompts that the observer can receive:
+The observer keeps, per thread id:
 
-- `item/tool/requestUserInput` with `isBlocking: true`. The waiting flag rises
-  for non-blocking ones too, so the flag alone is not enough.
-- The three `requestApproval` methods, except command approvals of kind
-  `humanCommand`. Those go only to clients that declare
-  `requiredHumanApproval`, and the observer does not declare it.
-- `mcpServer/elicitation/request`, except user-verification elicitations. Those
-  go only to the app that owns the ceremony.
+- `status`: the latest status and the sequence number of the edge or resume
+  that set it. A resume response applies only if no edge for that thread
+  arrived after the resume was sent.
+- `prompts`: received prompts by request id, each with its turn id, for text
+  only.
+- `ended`: how many waits the observer has seen end in the current turn.
+- `stamp`: the daemon time of the last change, strictly increasing.
 
-The observer never sees the excluded approval and verification prompts. They
-still raise the waiting flag, so they get only the generic question below.
-Legacy v1 approvals and other server requests are ignored.
-
-## Ownership and lifecycle
-
-`codex-live-requests.ts` owns the socket, the retry timer and the per-thread
-state. `drivers.ts` creates one observer for each Codex adapter selection and
-passes its pure read to the adapter. When `currentAdapters` swaps or drops the
-Codex adapter, it closes the old observer first. The observer's `close` is also
-registered in `driverCleanup`.
-
-`close` sets a closed flag, clears the retry timer and aborts any connect in
-flight. `connectCodexAppServer` gains an `AbortSignal`. An abort closes the
-socket it allocated before `initialize` and rejects the pending connect.
-`connectRecoveredCodexAppServer` passes the same signal to both attempts and
-does not retry after an abort. `onClose` reports a drop after connecting. A
-close the observer asked for never schedules a retry.
-
-Per thread, the observer keeps:
-
-- the latest affirmative status, with its two flags read separately;
-- eligible prompts by `requestId`, split into approvals (approval and
-  elicitation methods) and inputs;
-- open non-blocking inputs by `requestId`;
-- a change stamp: the daemon time of the last change, strictly increasing.
-
-Attach and detach run in a per-thread promise chain:
-
-1. **Attach** (`thread/resume`) on a waiting status edge for a listed Codex work
-   session. The response's `thread.status` becomes the thread's status.
-2. **Record** each prompt under its `requestId`. Drop it on
-   `serverRequest/resolved`.
-3. **Stay subscribed while the status is waiting**, even with nothing
-   recorded. Replay may still be in flight, and an excluded prompt can hold the
-   flag while a new eligible one arrives without a status edge.
-4. **Release** (`thread/unsubscribe`, clearing the thread's prompts) only on a
-   status without a waiting flag, from an edge or a resume response, or on
-   `turn/completed`.
-
-## The sweep
-
-On start and after each reconnect, the observer attaches to every Codex work
-session whose rollout shows an open turn. A thread is **unknown** from the
-start of the sweep until its resume response arrives. One deadline covers the
-whole sweep: 60 s from the start of the connect, including socket open,
-`initialize` and every resume. A failed connect or a drop during the sweep
-ends it early. Threads still unknown when the sweep ends become
-**unobserved**. They stay unobserved until a later sweep reaches them.
-
-A dropped socket keeps every recorded prompt and status. The retry timer
-reconnects with backoff (1 s, doubling, capped at 60 s). Replayed prompts keep
-their request ids. A kept prompt that was answered while the socket was down
-stays visible until the thread stops waiting, which errs toward showing it.
+The observer records status edges for every thread, listed or not. A thread
+that is waiting before it appears in the Codex work list is attached when it
+appears.
 
 ## What the read paths publish
 
-For each Codex thread with an open turn, the first rule that matches:
+`codexLivePrompt(base, thread)` is a pure function. For a thread whose rollout
+shows an open turn:
 
-1. **Eligible prompt recorded:** `needs_you` with the oldest one.
-2. **Unknown**, or waiting with nothing recorded during the first 60 s after
-   the resume response: `status` rejects as `busy`. A failed status read gives
-   the todo runner no live reading, so it neither notes a question nor retires
-   a card. `sessions()` reports `needs_you` with no question.
-3. **Waiting, no eligible prompt to match a flag:** `needs_you` with the
-   generic answer-in-app question "Codex is waiting for you in the app."
-   `waitingOnApproval` with no recorded approval matches, for example a
-   `humanCommand` approval the observer cannot receive. `waitingOnUserInput`
-   matches only when no eligible input and no open non-blocking input are
-   recorded. A non-blocking input therefore never hides a pending approval,
-   and it stops counting once resolved.
-4. **Unobserved:** the same generic question, worded "HyperNeo cannot see this
-   Codex thread's prompts. Check it in the app."
-5. **Otherwise:** the base status.
+1. **No status yet** (fresh daemon, or not yet reached by a sweep): `status`
+   rejects as `busy`. Callers treat that as no reading, so Neo neither notes nor
+   retires a card. `sessions()` and `find` report `needs_you`.
+2. **Active and waiting:** `needs_you` with the turn's question.
+3. **Active, not waiting:** the base status.
+4. **Idle, set after the open turn's `task_started` time:** that turn is over,
+   so the status is `done`. This covers stale turns after an app-server
+   restart, which the resume response marks interrupted. An idle status from
+   before the turn started is older than the turn, so rule 3 applies instead.
+5. **Not loaded or system error:** the base status. The thread may run in
+   another Codex process.
 
-The read paths never drop a prompt because time passed or a sweep finished.
-Rule 2 is the only state that publishes no identity. A restarted daemon
-therefore shows no replacement question before the replay arrives. When the
-replayed request has the same id as the noted question, the existing card stays.
+The turn's question is
+`{id: "codex:<threadId>:<turnId>:<ended>", at, text, actions: [], answerInApp: true}`.
+The turn id comes from the rollout's open `task_started`. `at` is when the
+observer first saw this wait. `text` is "Codex is waiting for you in the app."
+followed by the text of the oldest received prompt from that turn, if any.
 
-## One live status decision
+Every Neo-visible change is now backed by evidence about the wait itself:
 
-`codexLivePrompt(base, thread, now)` is a pure function implementing the five
-rules. It is applied once on each read path:
+- A replay, a late prompt, an answered prompt or an invisible prompt changes
+  only the text. It never changes the id, so no card is retired.
+- The id changes only when the thread stops waiting or the turn changes. The
+  first comes from a status edge or a fenced resume response. The second comes
+  from the rollout.
+- A new turn has a new turn id, so reused request ids never collide.
 
-- In `sessions()`, on `codexStatus` for each thread. The row's
-  `lastActivityAt` is the later of the thread's time and its change stamp.
-  Every prompt change gets a new stamp, later than any value saved before, so
-  sync always writes the row and notifies Neo. Equal rollout times cannot hide
-  a replacement.
-- In the adapter's `status` wrapper. Await `runCodexStatus`, compute the base
-  result including the compaction `running` override, then apply
-  `codexLivePrompt` to the successful result before returning it.
+A non-blocking question raises `waitingOnUserInput` too. While it is open, the
+thread reports `needs_you`, because Codex reports it as waiting on the human.
 
-The socket, subscriptions and sync scheduling stay at the edges of these paths
+Known limit: `ended` lives in memory. If the daemon restarts between two waits
+in the same turn, the next wait reuses suffix 0. An open card from the earlier
+wait is then retired and the wait is noted again as a new card.
+
+## Applying it
+
+The function is applied once on each read path:
+
+- `sessions()`, for session sync. `lastActivityAt` is the later of the thread
+  time and `stamp`, so every change writes the row and notifies Neo.
+- The Codex `find` listing, with the same status and `lastActivityAt`. The
+  unassigned-session watcher fingerprints these two fields, so it reads the
+  session when they change.
+- The adapter's `status` wrapper, after the compaction `running` override.
+
+The socket, subscriptions and sync scheduling stay at the edges
 ([ADR 0004](../adr/0004-superpipe-pipelines.md)).
 
-| Method | `turnQuestion.text` | `actions` |
-| --- | --- | --- |
-| `requestUserInput` | each `question` (`header` only when `isSecret`) | option `label`s for one question |
-| `commandExecution` | `Approve command: <command>` plus `reason` | `[]` |
-| `fileChange` | `Approve file changes` plus `reason` | `[]` |
-| `permissions` | `Approve permissions` plus `reason` | `[]` |
-| `elicitation` | its message, or `<serverName> needs input` | `[]` |
+## Ownership, attach and sweep
 
-`id` is `codex:<threadId>:<requestId>`, or `codex:<threadId>:waiting` and
-`codex:<threadId>:unobserved` for the generic questions. `at` is the daemon
-time the request id was first received, or the time the rule began to apply.
-A prompt received after the todo's last send passes the due gate's
-`at > anchor` check even when Codex started it earlier. A replay keeps its id, so it is not noted twice.
-`waitingFor` is `text` cut to 200 characters.
+`codex-live-requests.ts` owns the socket, the retry timer and the thread state.
+`drivers.ts` creates one observer per Codex adapter selection. When
+`currentAdapters` swaps or drops the Codex adapter, it closes the old observer
+first. `close` is also registered in `driverCleanup`.
+
+`connectCodexAppServer` gains an `AbortSignal` and an `onClose` callback. An
+abort closes the socket it allocated and rejects the pending connect.
+`connectRecoveredCodexAppServer` passes the signal to both attempts and stops
+after an abort. Every callback is tied to the socket that produced it. Results
+from a socket that is no longer current are dropped, so nothing from an
+earlier sweep can change a later one. A close the observer asked for never
+schedules a retry.
+
+- **Attach** (`thread/resume`) when a listed thread is waiting. Stay subscribed
+  while it is waiting, even with no prompts received.
+- **Detach** (`thread/unsubscribe`) on a status that is not waiting, or on
+  `turn/completed`. Clear that turn's prompts and count the ended wait.
+- **Sweep** on connect: resume every listed thread with an open rollout turn
+  that has no status yet. The sweep has one 60 s deadline from the start of
+  the connect. On the deadline, the observer aborts the connect if it is still
+  pending and closes the socket. The retry timer then starts the next attempt.
+  While any open-turn thread has no status, the observer sweeps again every
+  60 s.
+- **Reconnect** with backoff (1 s, doubling, capped at 60 s). A dropped socket
+  keeps every status, so rule 1 never applies to a thread that was already
+  observed.
+
+## Which prompts give text
+
+`requestUserInput` (its questions, with only the `header` when `isSecret`),
+the three approval methods (`Approve command: <command>`,
+`Approve file changes`, or `Approve permissions`, each plus `reason`), and
+elicitations with a turn id (the message, or `<serverName> needs input`).
+Elicitations without a turn block no turn. Prompts the observer never receives
+are command approvals of kind `humanCommand`, which go only to clients that
+declare `requiredHumanApproval`, and user-verification elicitations, which go
+only to their owner. They still raise the waiting flag, so the turn's question
+appears without their text.
 
 ## How the answer flows back
 
 Only in Codex, as in #12294. A Codex prompt takes the first client response,
-so a daemon answer would race Desktop without a handler or admission gate. The
-card closes when the prompt is dropped and the next read has no `turnQuestion`.
+so a daemon answer would race Desktop without a handler or admission gate.
 
 ## Transport fix
 
 `connectCodexAppServer` looks up every numeric `id` in its pending-call map.
 Server requests use integer ids, so a prompt can resolve one of the daemon's
 own calls with `undefined`. Messages that have both `method` and `id` go to a
-request listener instead, never to the pending map.
+request listener instead.
 
-Tests: a fake socket for status edges, a waiting attach with late or no
-replay, resolve, a drop with kept prompts, a fresh start before and after the
-deadline, close during each connect attempt, a non-blocking input beside a
-hidden approval (also across a reconnect), two prompts with equal rollout
-times, and the id collision.
+Tests: a fake socket for an edge before listing, a resume fenced by a newer
+edge, a replay and a resolve that keep the id, a second wait in one turn, idle
+after an app-server restart, a fresh daemon before and after its sweep, the
+deadline aborting a stalled connect, close during each connect attempt, the
+find listing, and the id collision.
