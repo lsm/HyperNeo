@@ -103,6 +103,16 @@ try {
     const started = { ref, title: 'Synthetic worker', place, status: 'running' };
     return { ok: true, value: { ...started, lastActivityAt: Date.now() } };
   };
+  const idle = async (input: Record<string, unknown>) => ({
+    ok: true,
+    value: {
+      ref: input.ref,
+      title: 'Synthetic worker',
+      place: { machine: 'laptop', name: 'workspace', folder: join(run, 'workspace') },
+      status: (input.ref as { id?: string }).id === todoSessions.readRef('running')?.id ? 'done' : 'running',
+      lastActivityAt: at,
+    },
+  });
   const original = app.sessionManager.getOperationRegistry();
   const neoOperations = createNeoOperations(service);
   const neoNames = new Set(neoOperations.map(({ name }) => name));
@@ -113,12 +123,11 @@ try {
       .map((entry) =>
         entry.name === 'work.start' || entry.name === 'work.send'
           ? { ...entry, execute: gated(entry.name) }
-          : ['work.stop', 'work.status'].includes(entry.name)
-            ? {
-                ...entry,
-                execute: async () => ({ ok: true, value: { status: 'idle', lastActivityAt: at } }),
-              }
-            : entry
+          : entry.name === 'work.status'
+            ? { ...entry, execute: idle }
+            : entry.name === 'work.stop'
+              ? { ...entry, execute: async () => ({ ok: true, value: { stopped: true } }) }
+              : entry
       ),
   ]);
   app.sessionManager.setOperationRegistryProvider(() => registry);
@@ -216,8 +225,15 @@ try {
   assert.equal(restarted.length, 2, `the refused start runs again after the reset`);
   assert.equal((await read('queued')).state, 'doing');
   assert.notEqual((await read('running')).blockedBy, 'failure');
+  clock += 60_000;
+  await refresh();
+  clock += HOUR;
   await wake();
-  assert.equal(notices('mailbox').length, wakesBefore, 'the resume itself wakes no Neo turn');
+  assert.equal(
+    notices('mailbox').length,
+    wakesBefore,
+    `the resume wakes no Neo turn while its continue is queued: ${JSON.stringify(notices('mailbox').slice(wakesBefore))}`
+  );
   const digests = notices('neo_notes').filter((text) => text.includes('usage limit reset'));
   assert.equal(digests.length, 2, `one digest per resumed todo: ${JSON.stringify(digests)}`);
   evidence.resumed = { calls, continued, digests, running: await read('running') };
