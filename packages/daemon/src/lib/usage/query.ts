@@ -26,15 +26,16 @@ type UsageAdapter = Pick<WorkAdapter, 'id' | 'usageSource'>;
 
 const sessionKey = (source: string, sessionId: string) => JSON.stringify([source, sessionId]);
 
-type Claim = { since: number; label: string };
+type Claim = { since: number | null; label: string };
 
 function claimAt(claims: Claim[], at: string): string {
   const todos = claims.filter((claim) => claim.label.startsWith('todo:'));
   const pool = (todos.length ? todos : claims).sort(
-    (a, b) => a.since - b.since || a.label.localeCompare(b.label)
+    (a, b) => (a.since ?? -Infinity) - (b.since ?? -Infinity) || a.label.localeCompare(b.label)
   );
   const time = Date.parse(at);
-  return (pool.findLast((claim) => claim.since <= time) ?? pool[0]).label;
+  return (pool.findLast((claim) => claim.since !== null && claim.since <= time) ?? pool.at(-1)!)
+    .label;
 }
 
 async function attribute(range: UsageRange, adapters: readonly UsageAdapter[]) {
@@ -50,7 +51,7 @@ async function attribute(range: UsageRange, adapters: readonly UsageAdapter[]) {
       if (!sessionId) continue;
       const key = sessionKey(usage.source, sessionId);
       const label = row.todoId ? `todo:${row.todoId}` : `worker:${adapter.id}`;
-      claims.set(key, [...(claims.get(key) ?? []), { since: row.since ?? 0, label }]);
+      claims.set(key, [...(claims.get(key) ?? []), { since: row.since, label }]);
     }
   }
   return (row: { source: string; sessionId: string; at: string }) => {
