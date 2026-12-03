@@ -92,7 +92,8 @@ const saveState = () => {
     )
   );
 };
-const touch = (worker: Worker) =>
+const touch = (worker: Worker) => {
+  if (worker.ref.adapter !== 'claude-desktop') return;
   writeFileSync(
     join(records, `local_${worker.id}.json`),
     JSON.stringify({
@@ -104,6 +105,7 @@ const touch = (worker: Worker) =>
       permissionMode: 'auto',
     })
   );
+};
 let frozenListing = false;
 const write = (worker: Worker, entry: object) => {
   appendFileSync(
@@ -149,7 +151,7 @@ const question = (text: string) => ({
   actions: [{ label: 'Yes' }, { label: 'Not now' }],
 });
 
-async function worker(name: string): Promise<Worker> {
+async function worker(name: string, adapter = 'claude-desktop'): Promise<Worker> {
   const pid = 9100 + workers.length;
   const socketPath = join(registrations, `${pid}.sock`);
   const id = crypto.randomUUID();
@@ -187,7 +189,7 @@ async function worker(name: string): Promise<Worker> {
     hold: false,
     frames: [],
     server,
-    ref: { adapter: 'claude-desktop', id: `local_${id}` },
+    ref: { adapter, id: adapter === 'claude-desktop' ? `local_${id}` : id },
   };
   await new Promise<void>((done) => server.listen(socketPath, done));
   chmodSync(socketPath, 0o600);
@@ -199,7 +201,7 @@ async function worker(name: string): Promise<Worker> {
       sessionId: id,
       pid,
       procStart: 1,
-      entrypoint: 'claude-desktop',
+      entrypoint: adapter === 'claude-desktop' ? 'claude-desktop' : 'cli',
       version: '2.1.302',
       peerProtocol: 1,
       peerFeatures: ['notify_idle'],
@@ -653,6 +655,72 @@ try {
     assert.notEqual(resumed.status, 'needs_you');
     assert.match(String(resumed.lastReply), /Synthetic scheduled check/);
     return { outcome: result.outcome, status: resumed.status, reply: resumed.lastReply };
+  });
+
+  await check('12 CLI question wakes Neo and retires its relay after a native reply', async () => {
+    const item = await worker('case-12', 'claude-code');
+    const todoId = await onTodo(item, 'Case 12');
+    const text = 'Proceed with the CLI plan?';
+    const options = ['Yes', 'Not now'];
+    await delay(5);
+    ask(item, question(text));
+    const current = await status(item);
+    assert.equal(current.status, 'needs_you');
+    assert.equal(current.waitingFor, text);
+    assert.deepEqual((current.turnQuestion as { actions: string[] }).actions, options);
+    await refresh();
+    assert.equal(heard(text).length, 1);
+    assert.match(heard(text)[0].text, /Options: Yes; Not now/);
+    const relayed = await op<{ ok: boolean; question: { id: string } }>('neo.question.ask', {
+      kind: 'relay',
+      todoId,
+      text,
+      options,
+    });
+    assert(relayed.ok, JSON.stringify(relayed));
+    const open = await card(relayed.question.id);
+    assert.equal(open.text, text);
+    assert.deepEqual(open.sourceSession, item.ref);
+    assert.equal(store.getTodo(todoId)?.blockedBy, 'waiting');
+
+    typed(item, 'Yes, answered in Claude Code.');
+    said(item, 'Continuing with the plan.');
+    await refresh();
+    const resumed = await status(item);
+    assert.equal(resumed.status, 'done');
+    assert.equal(resumed.turnQuestion, undefined);
+    assert.notEqual((await card(relayed.question.id)).state, 'open');
+    assert.notEqual(store.getTodo(todoId)?.blockedBy, 'waiting');
+    assert.equal(heard(text).length, 1);
+    return { source: open.sourceSession, options, reply: resumed.lastReply };
+  });
+
+  await check('13 CLI native wait reason clears when the worker resumes', async () => {
+    const item = await worker('case-13', 'claude-code');
+    const todoId = await onTodo(item, 'Case 13');
+    item.status = 'waiting';
+    item.waitingFor = 'CLI permission prompt';
+    saveState();
+    const waiting = await status(item);
+    assert.equal(waiting.status, 'needs_you');
+    assert.equal(waiting.waitingFor, item.waitingFor);
+    assert.equal(waiting.turnQuestion, undefined);
+    await refresh();
+    assert.equal(heard('CLI permission prompt').length, 1);
+    const reply = await op<{ ok: boolean; reason?: string }>('neo.todo.continue', {
+      todoId,
+      message: 'This cannot answer a native prompt.',
+    });
+    assert.equal(reply.ok, false);
+    assert.match(String(reply.reason), /^needs_you/);
+    assert.equal(item.frames.length, 0);
+
+    item.status = 'busy';
+    saveState();
+    const resumed = await status(item);
+    assert.equal(resumed.status, 'running');
+    assert.equal(resumed.waitingFor, undefined);
+    return { status: waiting.status, waitingFor: waiting.waitingFor, resumed: resumed.status };
   });
 
   writeFileSync(
