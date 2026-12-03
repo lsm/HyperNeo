@@ -18,5 +18,5 @@ own baseline leftovers and keeps its logs outside the disposable run.
 The sweep check supplies a synthetic process snapshot to model three-hour-old
 services. It starts real process groups and invokes the sweep through
 `with-run.sh`. The stale orphan groups and a child in one of those groups
-must exit. Both legacy service leaders must also exit. The active group,
+must exit. Both legacy services and their children must also exit. The active group,
 recent orphan, and unrelated process must all survive.

@@ -3,25 +3,43 @@ set -uo pipefail
 
 alive() {
   local processes
-  kill -0 -- "$1" 2>/dev/null || return 1
+  if [ "$#" = 1 ]; then kill -0 -- "$1" 2>/dev/null || return 1; fi
   processes=$(ps -axo pid=,pgid=,stat=) || return 0
-  awk -v target="$1" '
-    $3 !~ /^Z/ && (target < 0 ? $2 == -target : $1 == target) { live=1 }
+  awk -v targets="$*" '
+    BEGIN { count=split(targets, ids); for (i=1; i<=count; i++) wanted[ids[i]]=1 }
+    $3 !~ /^Z/ && (($1 in wanted) || (-$2 in wanted)) { live=1 }
     END { exit !live }
   ' <<< "$processes"
 }
 
+legacy_tree() {
+  ps -axo uid=,pid=,ppid= | awk -v uid="$UID" -v roots="$*" '
+    BEGIN { count=split(roots, ids); for (i=1; i<=count; i++) root[ids[i]]=1 }
+    $1 == uid { parent[$2]=$3 }
+    END {
+      for (pid in parent)
+        for (ancestor=pid; ancestor>1; ancestor=parent[ancestor])
+          if (ancestor in root) { printf "%s ", pid; break }
+    }
+  '
+}
+
 stop_process() {
-  local target=$1
-  kill -TERM -- "$target" 2>/dev/null || true
-  for _ in $(seq 1 150); do
-    alive "$target" || return 0
-    sleep 0.1
-  done
-  kill -KILL -- "$target" 2>/dev/null || true
-  for _ in $(seq 1 10); do
-    alive "$target" || return 0
-    sleep 0.1
+  local target=$1 signal tree attempts=150
+  local targets=("$target")
+  for signal in TERM KILL; do
+    if (( target > 0 )); then
+      # Follow descendants before their leaders can exit and leave them behind.
+      tree=$(legacy_tree "${targets[@]}") || return 1
+      [ -n "$tree" ] || return 0
+      read -r -a targets <<< "$tree"
+    fi
+    kill "-$signal" -- "${targets[@]}" 2>/dev/null || true
+    for _ in $(seq 1 "$attempts"); do
+      alive "${targets[@]}" || return 0
+      sleep 0.1
+    done
+    attempts=10
   done
   return 1
 }
@@ -92,10 +110,7 @@ for name in daemon mock-api; do
   fi
   # Legacy launches shared the caller's process group.
   target="-$pid"
-  if ! alive "$target" && alive "$pid"; then
-    pkill -TERM -P "$pid" 2>/dev/null || true
-    target=$pid
-  fi
+  if ! alive "$target" && alive "$pid"; then target=$pid; fi
   if stop_process "$target"; then
     rm -f "$RUN/$name.pid" || status=1
     echo "stopped $name ($pid)"
