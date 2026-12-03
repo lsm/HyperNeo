@@ -17,8 +17,9 @@ on the step. Over public RPC:
 - `neo.question.retire` closes the card and releases the step to doing. Four
   later sweeps across two more hours leave the card closed.
 - `neo.todo.remove` closes the card with the todo; no card follows.
-- `neo.todo.continue` closes the card and returns the todo to doing. The worker
-  here never replies, so a later "nobody working on it" card is a separate matter.
+- A `neo.todo.continue` the synthetic worker has yet to admit leaves its card
+  waiting. Explicit retirement closes it. The worker question answer delivery
+  journey covers a continue that reaches the SDK.
 - `neo.question.ask` with `replaces` leaves exactly one card.
 - A check that passes closes the card by itself on the next pack sweep.
 

@@ -122,7 +122,7 @@ try {
   minutes(61);
   await service.refreshDriverWork();
   const plain = await cardFor('retire');
-  if (!expectBug) assert.deepEqual(service.todos.getTodo(plain.id)?.blockedBy, 'waiting');
+  if (!expectBug) assert.equal(service.todos.getTodo(plain.id)?.blockedBy, 'waiting');
   const retired = await retire(plain.card.id);
   if (!expectBug) assert.equal(service.todos.getTodo(plain.id)?.state, 'doing');
   const swept = await sweeps('retire');
@@ -149,12 +149,14 @@ try {
     const continued = await rpc('neo.todo.continue', { todoId: going.id, message: 'Carry on without approval.' });
     const rightAfter = { state: service.todos.getTodo(going.id)?.state, blockedBy: service.todos.getTodo(going.id)?.blockedBy };
     const afterContinue = open('continue').length;
-    const closedToo = afterContinue ? await retire(going.card.id) : null;
+    const closedToo = await retire(going.card.id);
     const kept = await sweeps('continue');
-    report.cases.push({ case: 'Neo sends the worker on, then closes the card', continue: brief(continued), rightAfter, openAfterContinue: afterContinue, retire: closedToo && brief(closedToo), sweeps: kept, todo: { state: service.todos.getTodo(going.id)?.state, blockedBy: service.todos.getTodo(going.id)?.blockedBy }, cards: cards('continue') });
+    report.cases.push({ case: 'An unadmitted continue keeps the card until Neo retires it', continue: brief(continued), rightAfter, openAfterContinue: afterContinue, retire: brief(closedToo), sweeps: kept, todo: { state: service.todos.getTodo(going.id)?.state, blockedBy: service.todos.getTodo(going.id)?.blockedBy }, cards: cards('continue') });
     assert.equal(continued.ok, true, JSON.stringify(continued));
-    assert.equal(open('continue').filter((q) => q.text.includes('Awaiting synthetic approval')).length, 0);
-    assert.equal(rightAfter.state, 'doing');
+    assert.equal(afterContinue, 1);
+    assert.deepEqual(rightAfter, { state: 'blocked', blockedBy: 'waiting' });
+    assert.equal(closedToo.ok, true, JSON.stringify(closedToo));
+    assert.deepEqual(kept.map((s) => s.open), [0, 0, 0, 0]);
 
     const swapped = await cardFor('replace');
     const asked = await rpc('neo.question.ask', { askId: 'replace', todoId: swapped.id, kind: 'choice', text: 'Better worded question?', options: ['Approve'], replaces: swapped.card.id });
