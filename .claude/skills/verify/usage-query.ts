@@ -19,7 +19,6 @@ const write = (path: string, text: string) => {
   mkdirSync(join(run, 'home', path, '..'), { recursive: true });
   writeFileSync(join(run, 'home', path), text);
 };
-// One Claude call per transcript; output tokens are distinct powers of two so each label's sum names its sessions.
 const claude = (sessionId: string, m: number, output: number) =>
   write(
     `.claude/projects/-fixture/${sessionId}.jsonl`,
@@ -58,7 +57,6 @@ write(
     }),
   ].join('')
 );
-// Claude Desktop's own record: its ref id is local_proof, its transcript id is s-desktop.
 write(
   'Library/Application Support/Claude/claude-code-sessions/acct/scope/local_proof.json',
   JSON.stringify({ sessionId: 'local_proof', cliSessionId: 's-desktop', cwd: '/fixture' })

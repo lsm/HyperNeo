@@ -402,7 +402,6 @@ export interface WorkSessionFact {
   lastActivityAt: number;
 }
 
-/** The usage store this adapter's sessions write to; sessionIds maps work ref ids to that store's session ids (identity when absent). */
 export interface WorkUsageSource {
   readonly source: UsageSourceId;
   readonly sessionIds?: (refIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
