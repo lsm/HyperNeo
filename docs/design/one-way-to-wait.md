@@ -197,17 +197,40 @@ wait remains must not send work to the worker.
   about a minute. When the answered card was the step's only wait, the
   answer path sends it at once (`question-operations.ts:1036`,
   `operations.ts:822`).
-- **Restart:** a restart between the answer's commit and the send leaves
-  the route `pending` on the card row and the refresh job in `job_queue`.
-  The first refresh after start sends it. The existing claim and receipt
-  keys (`question-answer-delivery.ts:112-160`, idempotency key `[worker-answer:…]`) stop a second send when the
-  restart came mid-send.
-- **While pending:** owner tier 6 becomes "a pending answer route and no
-  other wait: Working, the daemon". It reads `answerPending`
-  (`attention/owner.ts:66-69`, fed at
-  `storage/repositories/neo-todo-session-repository.ts:410`). Neo is not
-  asked to continue a worker the daemon is about to answer. Neo is told of
-  the answer when it is given (`question-operations.ts:1035`).
+- **Restart before the claim:** suppose the daemon restarts after the
+  answer commits but before delivery claims the route. The route stays
+  `pending` with no receipt on the card row, and the refresh job stays in
+  `job_queue`. The first refresh after start sends the answer.
+- **Restart after the send:** the route already holds its claim key. The
+  first refresh finds the `[worker-answer:…]` marker in the worker's inputs
+  (`question-answer-delivery.ts:140-187`) and accepts the route without a
+  second send.
+- **Known limitation, already on `dev` and outside slice 4:** delivery
+  saves its claim key (`question-answer-delivery.ts:126`) before calling
+  `work.send` (`:129`). If the daemon stops between the two, the route
+  stays `pending` with a key but nothing was sent:
+  - On a later refresh the claim fails, because the route already has a
+    key (`neo-question-answer-repository.ts:90`).
+  - For a `hyperneo` worker, delivery sends again with the same idempotency
+    key (`question-answer-delivery.ts:128`).
+  - For any other adapter, delivery only looks for the marker and never
+    sends again, so the answer is lost.
+
+  Slice 4 neither causes nor widens this window: the deferred gate runs
+  before the claim. Slice 4 does not fix it. It only keeps the step from
+  hiding: see the next bullet. A fix that is safe for an uncertain send
+  needs each adapter's idempotency rules, so it is its own change.
+
+- **While pending:** owner tier 6 becomes "an unclaimed pending answer
+  route and no other wait: Working, the daemon". It reads `answerPending`
+  (`attention/owner.ts:66-69`), which is fed at
+  `storage/repositories/neo-todo-session-repository.ts:378` and now counts
+  only routes whose `receipt` is still null. Neo is not asked to continue a
+  worker the daemon is about to answer. A claimed route that was never
+  accepted is not counted, so a step stuck in the window above falls to
+  the later tiers: Neo's turn once its worker is idle. Neo is told of the
+  answer when it is given (`question-operations.ts:1035`) and can send the
+  words itself with `neo.todo.continue`.
 
 4b adds these tests:
 
@@ -218,7 +241,14 @@ wait remains must not send work to the worker.
 - Answering during a condition wait sends nothing; meeting the condition
   sends it.
 - The same three cases with a quoted chat reply instead of a button.
-- A restart after the answer commits sends it exactly once.
+- A restart after the answer commits and before the claim sends it exactly
+  once.
+- A restart after the send accepts the route on the next refresh with no
+  second send.
+- A crash right after the claim, before the send: for a non-`hyperneo`
+  worker, the step is Neo's turn once the worker is idle, not the daemon's.
+  The test pins the known limitation and fails once a later fix delivers
+  the answer.
 
 When the worker moves on without the answer, the runner's `follow` today
 retires its card for a `needs-human` step (`todo-runner.ts:1381-1393`).
@@ -401,11 +431,20 @@ The rows marked 4c. The two values leave `NeoTodoBlocker` and
 - Before merge: run the post-deploy count from the
   [legacy-row repair](#legacy-rows) again on the live daemon. It must be
   zero, so no stored row fails the narrower schema.
-- Acceptance: a search of production code under `packages` for
-  `needs-human`, `blockedBy === 'question'` and `blocked_by = 'question'`
-  finds nothing outside `packages/daemon/src/storage/schema`, which holds
-  `m457` and `m502`. Tests that still name the values pinned legacy-row
-  parsing, and they go in this slice. `bun run check` passes.
+- Acceptance: the check looks only for code that reads or writes the
+  stored blocker. In production code under `packages`, it searches for
+  `blockedBy` or `blocked_by` compared with, or set to, `'question'` or
+  `'needs-human'`, and for either value in a `NeoTodoBlocker` or
+  `blockedBy` enum. It finds nothing outside
+  `packages/daemon/src/storage/schema`, which holds `m457` and `m502`.
+
+  The worker-blocker parser keeps its `needs-human` kind
+  (`worker-blocker.ts:10`, `:24`, `:85`, `:106`, `:131`). That kind is the
+  parsed `Blocked (needs_human)` line of rule 3, not a stored blocker, so
+  it stays and the check does not count it. Tests that still name the
+  stored values pinned legacy-row parsing, and they go in this slice.
+  `bun run check` passes.
+
 - Verify: `human-queue.ts` and `human-queue-web.sh` pass.
 
 ### 4d. Allow a hold beside a card
