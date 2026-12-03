@@ -22,7 +22,9 @@ assert(run && Number.isInteger(port) && port > 0 && port !== 8399);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
-const startupModes = ['control-defaults', 'control-manual'];
+const startupPolicies = ['permission-fallback', 'mode-fallback', 'permission-rejected', 'mode-rejected', 'managed-defaults'] as const;
+const startupPolicy = startupPolicies.find(policy => mode === `control-${policy}`);
+const startupModes = ['control-defaults', 'control-manual', ...startupPolicies.map(policy => `control-${policy}`)];
 const desktopOnlyControl = ['control', 'compact-failure', 'compact-refused', ...startupModes];
 assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
@@ -72,7 +74,7 @@ if (desktop) {
 const before = desktop ? readFileSync(state) : null;
 const compaction = mode === 'compact-failure' ? 'failed' : mode === 'compact-refused' ? 'refused' : 'applied';
 const peer = ['both-control', ...desktopOnlyControl].includes(mode)
-  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control')
+  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control', startupPolicy)
   : undefined;
 globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
 process.chdir(run);
