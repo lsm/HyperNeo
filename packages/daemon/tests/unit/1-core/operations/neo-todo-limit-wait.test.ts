@@ -112,6 +112,7 @@ function world(verb: 'start' | 'send' = 'start', daemon?: string) {
     },
     unreadable: false,
     refuseSend: false,
+    onRefuse: () => {},
     status: undefined as string | undefined,
   };
   const gateway = gatewayFor(db);
@@ -137,6 +138,7 @@ function world(verb: 'start' | 'send' = 'start', daemon?: string) {
         });
       if (name === 'work.start' || name === 'work.send') {
         calls.push(name);
+        if (limited) driver.onRefuse();
         return completed(
           limited || (name === 'work.send' && driver.refuseSend)
             ? {
@@ -305,6 +307,30 @@ describe('a todo whose worker hits a usage limit', () => {
     await w.refresh();
     expect(w.calls).toEqual(['work.start', 'work.start']);
     expect(w.read().state).toBe('doing');
+  });
+
+  test('a refused start whose limit wait cannot be recorded is not left claimed', async () => {
+    const w = (current = world());
+    w.driver.limitedUntil = Date.now() + 3_600_000;
+    w.driver.onRefuse = () => {
+      w.store.askQuestion(
+        'decision',
+        'ask',
+        {
+          kind: 'reply',
+          text: 'Answer first',
+          todoId: w.id,
+          options: null,
+          multiple: false,
+          yesLabel: null,
+          noLabel: null,
+        },
+        Date.now()
+      );
+    };
+    await w.runner.start(w.id);
+    expect(w.read().blockedBy).not.toBe('waiting');
+    expect(w.read().state).not.toBe('doing');
   });
 
   test('a worker waiting on the human at the reset is left for the human, not failed', async () => {
