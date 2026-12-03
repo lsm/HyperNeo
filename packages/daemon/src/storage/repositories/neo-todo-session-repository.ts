@@ -2,7 +2,12 @@ import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { NeoStepRead } from '../../lib/neo/attention/sweep.ts';
 import { hasPendingTodoDecision } from '../../lib/neo/proposal.ts';
 import { neoTodoWaitReason } from '../../lib/neo/todo-start-gate.ts';
-import { isNeoCardWait, isNeoTodoWorking, neoTodoCovered } from '../../lib/neo/todo-state.ts';
+import {
+  isNeoCardWait,
+  isNeoFocusedWorker,
+  isNeoTodoWorking,
+  neoTodoCovered,
+} from '../../lib/neo/todo-state.ts';
 import { NeoTurnReportReceipts } from '../../lib/neo/turn-report-receipts.ts';
 import {
   advanceFollowThrough,
@@ -265,7 +270,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const ask = todo && store.getAsk(todo.askId),
       ref = this.readRef(todoId),
       verb = this.get(todoId)?.verb;
-    return todo?.state === 'doing' && ref && ask?.status === 'open'
+    return todo?.state === 'doing' && ref && ask?.status === 'open' && !isNeoFocusedWorker(ask, ref)
       ? {
           todo,
           ask,
