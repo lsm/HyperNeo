@@ -53,7 +53,9 @@ const cases = [
   { id: 'failed-preserved', kind: 'pr_merged', state: 'blocked', blocker: 'failure', done: false },
   { id: 'merged-failed', kind: 'pr_merged', state: 'blocked', blocker: 'failure', done: true },
   { id: 'named-replacement', kind: 'pr_merged', state: 'doing', done: true },
-].filter(item => !process.argv.includes('named') || ['merged-delivery', 'named-replacement'].includes(item.id));
+  { id: 'merged-plan', kind: 'pr_merged', state: 'doing', done: true, plan: true },
+].filter(item => process.argv.includes('plan') ? item.id === 'merged-plan' :
+  !process.argv.includes('named') || ['merged-delivery', 'named-replacement'].includes(item.id));
 const evidence: unknown[] = [];
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let ws: WebSocket | undefined;
@@ -79,6 +81,7 @@ try {
     store.openAsk({ id: item.id, title: item.id, request: 'Observe completion', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
     const url = `https://github.com/synthetic/facts/pull/${item.id === 'named-replacement' ? 11 : index + 1}`;
     const todo = store.addTodo(item.id, item.id, { title: item.id, doneWhen: 'Declared check passes', instruction: null, named: null,
+      ...(item.plan ? { plan: true } : {}),
       check: { pack: item.kind === 'conflicting' ? 'synthetic-legacy' : 'coding', kind: item.kind, params: item.kind === 'pr_merged' ? { urls: [url] } : { issue: 'synthetic/facts#219' } } }, 1);
     db.prepare('UPDATE neo_todos SET state=?, blocked_by=?, blocked_reason=?, next_action=?, report=? WHERE id=?')
       .run(item.state, item.blocker ?? null, item.blocker ? 'Old blocker' : null, item.blocker ? 'Answer' : null, 'Preserve the complete worker report', todo.id);
@@ -135,8 +138,15 @@ try {
   evidence.push({ observed });
   for (const item of cases) {
     const response = await rpc('neo.ask.read', { askId: item.id });
-    const entry = response.entry as { todos: { id: string; state: string }[] };
-    assert.equal(entry.todos.find(todo => todo.id === item.id)?.state, item.expected ?? (item.done ? 'done' : item.state), item.id);
+    const entry = response.entry as { todos: { id: string; state: string; plan?: true; evidence: string | null }[] };
+    const todo = entry.todos.find(todo => todo.id === item.id);
+    assert.equal(todo?.state, item.expected ?? (item.done ? 'done' : item.state), item.id);
+    if (item.plan) {
+      assert.equal(todo?.plan, true);
+      assert.match(todo?.evidence ?? '', /^#\d+ merged$/);
+      const settled = await rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
+      assert.equal(settled.ok, true, JSON.stringify(settled));
+    }
   }
   for (const item of cases) {
     const todo = store.getTodo(item.id)!;
