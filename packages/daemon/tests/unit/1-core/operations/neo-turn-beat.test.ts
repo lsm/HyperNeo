@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
 import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
-import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
+import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   NeoAskTodoRepository,
@@ -33,6 +33,7 @@ const draft: NeoTodoDraft = {
 describe('the Neo turn list beat and one-day card', () => {
   let db: Database;
   let store: NeoAskTodoRepository;
+  let sessions: NeoTodoSessionRepository;
   let sweep: (now: number) => Promise<void>;
 
   const lists = () =>
@@ -62,9 +63,10 @@ describe('the Neo turn list beat and one-day card', () => {
       originMessageId: null,
       createdAt: T0,
     });
+    sessions = new NeoTodoSessionRepository(db);
     const run = gatewayFor(db).run.bind(gatewayFor(db));
     sweep = createNeoAttentionSweep({
-      sessions: new NeoTodoSessionRepository(db),
+      sessions,
       packs: () => [],
       limits: () => ({ running: 6, perGroup: 3 }),
       scan: async () => [],
@@ -144,6 +146,20 @@ describe('the Neo turn list beat and one-day card', () => {
     await sweep(T0 + DAY);
     store.updateTodo(store.getTodo('todo-1')!, change, T0 + DAY + MINUTE);
     expect(cards().map((card) => card.state)).toEqual(['retired']);
+  });
+
+  test('a running step whose worker went idle keeps its card while others change', async () => {
+    const ref = { adapter: 'hyperneo', id: 'worker-1' };
+    add('todo-1');
+    sessions.create('todo-1', { verb: 'send', ref });
+    sessions.recordRef('todo-1', ref, T0);
+    store.updateTodo(store.getTodo('todo-1')!, { state: 'doing', startedAt: T0 }, T0);
+    sessions.recordNudge('todo-1', { since: T0, nudges: 0, live: 'done' });
+    add('todo-2', 'Other step', T0 + DAY);
+    await sweep(T0 + DAY);
+    expect(cards().map((card) => card.todos)).toEqual([['todo-1']]);
+    store.updateTodo(store.getTodo('todo-2')!, { instruction: 'Go.' }, T0 + DAY + MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['open']);
   });
 
   test('a step under an open card leaves the list', async () => {
