@@ -17,5 +17,6 @@ A remark that picks no option must appear as a quoted message in chat history,
 leave the card open, keep the todo's next step with the human (no idle-worker
 wake), and produce no notice in `neo.publication.read`. An invalid option number
 also leaves the card open without a notice. A valid option number answers the
-card without a notice. The helper records `chat-reply-keeps-choice-open.json`
-and closes its daemon in finally.
+card without a notice. A pick that would remove the only plan step leaves the
+card open and publishes the plan guard's reason. The helper records
+`chat-reply-keeps-choice-open.json` and closes its daemon in finally.

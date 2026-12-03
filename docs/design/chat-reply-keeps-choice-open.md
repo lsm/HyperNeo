@@ -52,10 +52,11 @@ The decision is one pure function, `planNeoChatCardAnswer(question, words,
 routed)`. It returns the answer to record, or a refusal when the reply picks
 nothing. `routed` is whether the card has a worker answer route.
 `recordNeoReplyAnswer` reads the card and its routes, calls the function, and
-writes the answer only when it returns one. A refusal leaves the card open
-without a separate notice. The words reach Neo as the human's chat message
-quoting the card, so Neo can reply, replace the card, or retire it when the
-words settle it.
+writes the answer only when it returns one. A reply that picks nothing leaves
+the card open without a notice. When the plan guard refuses a pick, intake
+publishes the refusal reason and leaves the card open. The words reach Neo as
+the human's chat message quoting the card, so Neo can reply, replace the card,
+or retire it when the words settle it.
 
 The tool description `neo.question.ask.md` says "Use Reply in chat for free
 text". It changes to say that free text reaches Neo in chat and leaves the
@@ -81,5 +82,6 @@ open under the same rule.
 - A reply by number, and a reply equal to one option's text, answer a choice
   card.
 - An invalid number leaves a choice card open without a notice.
+- A pick that would remove the only plan step leaves the card open and publishes the guard reason.
 - The same remark on a Resume/Remove card leaves it open.
 - A worker-question card and a `reply` card still record the words.
