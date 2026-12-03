@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 import { createDaemonServer, type DaemonServerContext } from '../../helpers/daemon-server';
 
 const IS_MOCK = !!process.env.HYPERNEO_USE_DEV_PROXY;
@@ -61,6 +61,12 @@ describe('Archive Session', () => {
     execSync('git add .', { cwd: repoPath });
     execSync('git commit -m "Initial commit"', { cwd: repoPath });
     execSync('git branch -M main', { cwd: repoPath });
+    const origin = path.join(repoPath, '.git', 'proof-origin.git');
+    execFileSync('git', ['init', '--bare', origin], { cwd: repoPath });
+    execFileSync('git', ['remote', 'add', 'origin', origin], {
+      cwd: repoPath,
+    });
+    execFileSync('git', ['push', 'origin', 'main'], { cwd: repoPath });
     return repoPath;
   }
 
@@ -189,11 +195,12 @@ describe('Archive Session', () => {
 
           expect(result.success).toBe(true);
           expect(result.requiresConfirmation).toBe(false);
-          expect(result.commitsRemoved).toBe(2);
+          expect(result.worktree).toMatchObject({ removed: false });
+          expect(fs.existsSync(worktreePath)).toBe(true);
 
           const session = await getSession(sessionId);
           expect(session.status).toBe('archived');
-          expect(session.worktree).toBeUndefined();
+          expect(session.worktree).toBeDefined();
         } finally {
           fs.rmSync(repoPath, { recursive: true, force: true });
         }

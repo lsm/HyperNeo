@@ -3,6 +3,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { NEO_TODO_RELEASE_PRINCIPAL } from './session-archive-operation.ts';
 import {
   WORKTREE_IN_USE,
+  WORKTREE_REFERENCED,
   WORKTREE_UNVERIFIED,
   worktreeKeptUnsaved,
 } from '../drivers/work-placement.ts';
@@ -171,16 +172,16 @@ export function readNeoTodoArchive(
   if (result?.reason === 'not_started_by_us')
     return { value: { released: { kept: 'not_started_by_us' } } };
   const kept = result?.value?.worktree?.reason;
-  return result?.ok && kept !== WORKTREE_IN_USE && !kept?.startsWith(WORKTREE_UNVERIFIED)
+  const inUse = kept === WORKTREE_IN_USE || kept === WORKTREE_REFERENCED;
+  return result?.ok && !inUse && !kept?.startsWith(WORKTREE_UNVERIFIED)
     ? { value: { released: result } }
     : {
         reason: {
-          code:
-            kept === WORKTREE_IN_USE
-              ? 'worktree_in_use'
-              : kept?.startsWith(WORKTREE_UNVERIFIED)
-                ? 'worktree_unverified'
-                : 'archive_refused',
+          code: inUse
+            ? 'worktree_in_use'
+            : kept?.startsWith(WORKTREE_UNVERIFIED)
+              ? 'worktree_unverified'
+              : 'archive_refused',
           pending:
             [result?.reason, result?.detail, kept, result?.value?.worktree?.directory]
               .filter(Boolean)

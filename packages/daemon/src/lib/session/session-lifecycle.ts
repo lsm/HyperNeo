@@ -1,9 +1,12 @@
+import { join } from 'node:path';
+import { getDataDir } from '../data-dir.ts';
 import { OperationMcpHttpServer } from '../operations/operation-http-server.ts';
 import {
   cleanupOwnedWorktree,
   releaseRemovedWorkerFolders,
   worktreeUnverified,
 } from '../drivers/work-placement.ts';
+import { protectWorktree } from '../work-cleanup/protection.ts';
 import { getWorktreeBaseDir } from '../worktree-path-utils.ts';
 import { releaseWorkerSandbox } from '../drivers/worker-sandbox.ts';
 import type { SessionToolProfile } from '@hyperneo/shared/types/session-tool-choice';
@@ -665,16 +668,26 @@ export class SessionLifecycle {
     return outcome;
   }
 
-  private async cleanupSessionWorktree(worktree: WorktreeMetadata): Promise<WorktreeCleanup> {
-    const cleanup = (await cleanupOwnedWorktree(worktree.worktreePath, [
-      getWorktreeBaseDir(worktree.mainRepoPath),
-    ])) ?? {
-      directory: worktree.worktreePath,
-      removed: false,
-      reason: 'The worktree is outside its project root; kept.',
-    };
-    if (cleanup.removed) await this.worktreeManager.removeWorktree(worktree, true);
-    return cleanup;
+  private async cleanupSessionWorktree(session: Session): Promise<WorktreeCleanup | undefined> {
+    const worktree = session.worktree ?? session.metadata?.archivedWorktree;
+    const project = worktree?.mainRepoPath ?? session.metadata?.executionProjectPath;
+    const directory = worktree?.worktreePath ?? session.workspacePath;
+    if (!project || !directory) return undefined;
+    const receipt = await cleanupOwnedWorktree(
+      directory,
+      [getWorktreeBaseDir(project), join(getDataDir(), 'worktrees')],
+      {
+        branch: worktree?.branch,
+        protection: protectWorktree(this.db, { adapter: 'hyperneo', id: session.id }),
+      }
+    );
+    return (
+      receipt ?? {
+        directory,
+        removed: false,
+        reason: 'The worktree is outside its project root; kept.',
+      }
+    );
   }
 
   private async withSessionResources<T>(sessionId: string, effect: () => Promise<T>): Promise<T> {
@@ -773,9 +786,16 @@ export class SessionLifecycle {
     sessionId: string
   ): Promise<WorktreeCleanup | undefined> {
     const session = this.db.getSession(sessionId);
-    if (session?.status !== 'archived' || !session.worktree) return undefined;
-    const cleanup = await this.cleanupSessionWorktree(session.worktree);
-    if (cleanup.removed) await this.update(sessionId, { worktree: undefined });
+    if (session?.status !== 'archived') return undefined;
+    if (!session.worktree && session.metadata.worktreeCleanup?.removed)
+      return session.metadata.worktreeCleanup;
+    const cleanup = await this.cleanupSessionWorktree(session);
+    if (cleanup) {
+      await this.update(sessionId, {
+        ...(cleanup.removed ? { worktree: undefined } : {}),
+        metadata: { ...session.metadata, worktreeCleanup: cleanup },
+      });
+    }
     return cleanup;
   }
 
@@ -859,24 +879,13 @@ export class SessionLifecycle {
     }
 
     let cleanup: WorktreeCleanup | undefined;
-    if (session.worktree) {
-      try {
-        if (trigger === 'work_archive')
-          cleanup = await this.cleanupSessionWorktree(session.worktree);
-        else {
-          await this.worktreeManager.removeWorktree(session.worktree, true);
-          await releaseRemovedWorkerFolders(session.worktree.worktreePath);
-        }
-        if (cleanup?.removed !== false) completedPhases.push('worktree-remove');
-      } catch (error) {
-        this.logger.error(`[SessionLifecycle] archiveResources: worktree removal failed:`, error);
-        if (trigger === 'work_archive')
-          cleanup = {
-            directory: session.worktree.worktreePath,
-            removed: false,
-            reason: worktreeUnverified(error),
-          };
-      }
+    try {
+      cleanup = await this.cleanupSessionWorktree(session);
+      if (cleanup?.removed) completedPhases.push('worktree-remove');
+    } catch (error) {
+      this.logger.error('[SessionLifecycle] archiveResources: worktree removal failed:', error);
+      const directory = session.worktree?.worktreePath ?? session.workspacePath;
+      if (directory) cleanup = { directory, removed: false, reason: worktreeUnverified(error) };
     }
     const keepWorktree = cleanup?.removed === false;
 
@@ -890,7 +899,10 @@ export class SessionLifecycle {
             },
           }
         : {};
-      const metadataUpdate = archivedWorktreeMetadata;
+      const metadataUpdate = {
+        ...archivedWorktreeMetadata,
+        ...(cleanup ? { worktreeCleanup: cleanup } : {}),
+      };
 
       await this.update(sessionId, {
         status: 'archived',

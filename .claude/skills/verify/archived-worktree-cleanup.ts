@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -36,7 +39,17 @@ try {
   await app.jobProcessor.stop();
   const manager = app.sessionManager.getWorktreeManager();
   const now = new Date().toISOString();
-  for (const key of ['clean', 'dirty', 'local-tag', 'active-peer']) {
+  const rpc = async (method: string, params: object) => {
+    const child = Bun.spawn([
+      process.execPath, join(import.meta.dir, 'rpc.ts'), method, JSON.stringify(params),
+    ], { env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit' });
+    const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+    assert.equal(exitCode, 0, output);
+    return JSON.parse(output).reply;
+  };
+  const archive = (sessionId: string) => rpc('rpc:session.archive', { sessionId, confirmed: true });
+  const terminal: Record<string, string> = {};
+  for (const key of ['clean', 'dirty', 'local-tag', 'active-peer', 'open-card', 'unreachable', 'pr-merged', 'pr-closed', 'pr-open']) {
     const id = crypto.randomUUID();
     const tree = await manager.createWorktree({ sessionId: id, repoPath: source });
     assert(tree);
@@ -58,23 +71,64 @@ try {
       git(directory, 'commit', '-q', '--allow-empty', '-m', 'local only');
       git(directory, 'tag', 'local-only');
     }
-    const child = Bun.spawn([
-      process.execPath, join(import.meta.dir, 'rpc.ts'), 'rpc:session.archive',
-      JSON.stringify({ sessionId: id, confirmed: true }),
-    ], { env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit' });
-    const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
-    assert.equal(exitCode, 0, output);
-    const { reply } = JSON.parse(output);
-    assert.equal(reply.success, true, output);
+    if (key.startsWith('pr-')) {
+      const ref = { adapter: 'hyperneo', id };
+      const state = key === 'pr-open' ? 'waiting_review' : key.slice(3);
+      const raw = app.db.getDatabase();
+      recordWorkerStarted(raw, ref, { startedBy: 'proof', machine: hostname(), folder: directory, harness: 'hyperneo' });
+      raw.prepare(`INSERT INTO pack_coding_pr_ledger
+        (repo, number, title, branch, head, state, state_since, closed_at, owner, read_at)
+        VALUES ('synthetic/work', ?, ?, ?, ?, ?, 1, ?, ?, 1)`)
+        .run(Object.keys(terminal).length + 1, key, tree.branch, git(directory, 'rev-parse', 'HEAD'),
+          state, key === 'pr-open' ? null : 1, JSON.stringify(ref));
+      terminal[key] = directory;
+      continue;
+    }
+    if (key === 'open-card') {
+      const todos = new NeoAskTodoRepository(app.db.getDatabase());
+      const ask = todos.openAsk({ id: 'cleanup-proof', sessionId: `neo:${crypto.randomUUID()}`,
+        projectId: null, originMessageId: null, title: 'Review work', request: 'Review work', createdAt: Date.now() });
+      todos.addTodo('cleanup-proof-card', ask.id, { title: 'Review', doneWhen: 'Reviewed',
+        instruction: `Review the results in ${directory}`, named: null, check: null }, Date.now());
+    }
+    if (key === 'unreachable') git(source, 'remote', 'rename', 'origin', 'unreachable');
+    const reply = await archive(id);
+    assert.equal(reply.success, true, JSON.stringify(reply));
     evidence[key] = { archive: reply.success, status: (await app.db.getSession(id))?.status, exists: existsSync(directory) };
+    assert.equal(reply.worktree?.removed, key === 'clean');
+    if (key === 'dirty') {
+      unlinkSync(join(directory, 'draft.txt'));
+      const retry = await archive(id);
+      evidence.marked = { exists: existsSync(directory), reason: retry.worktree?.reason };
+      assert.match(retry.worktree?.reason, /previously marked/i);
+    }
+    if (key === 'unreachable') {
+      assert.match(reply.worktree?.reason, /could not verify/i);
+      git(source, 'remote', 'rename', 'unreachable', 'origin');
+      const retry = await archive(id);
+      evidence.retry = { removed: retry.worktree?.removed, exists: existsSync(directory) };
+    }
   }
   assert.deepEqual(evidence, {
     clean: { archive: true, status: 'archived', exists: false },
     dirty: { archive: true, status: 'archived', exists: true },
+    marked: { exists: true, reason: 'Previously marked as kept unsaved work; kept.' },
     'local-tag': { archive: true, status: 'archived', exists: true },
     'active-peer': { archive: true, status: 'archived', exists: true },
+    'open-card': { archive: true, status: 'archived', exists: true },
+    unreachable: { archive: true, status: 'archived', exists: true },
+    retry: { removed: true, exists: false },
   });
-  console.log('PASS: one clean published worktree removed, three protected worktrees retained after session.archive.');
+  const sweep = await rpc('work.cleanup.sweep', {});
+  evidence.sweep = sweep;
+  const removed = new Set(sweep.removed.map(({ directory }: { directory: string }) => directory));
+  assert.equal(removed.has(terminal['pr-merged']), true, JSON.stringify(sweep));
+  assert.equal(removed.has(terminal['pr-closed']), true, JSON.stringify(sweep));
+  assert.equal(existsSync(terminal['pr-merged']), false);
+  assert.equal(existsSync(terminal['pr-closed']), false);
+  assert.equal(existsSync(terminal['pr-open']), true);
+  console.log('PASS: four published worktrees removed across archive, retry, merge and close. Five protected worktrees remain.');
+
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
   writeFileSync(join(run, 'evidence/archived-worktree-cleanup.json'), JSON.stringify(evidence, null, 2));

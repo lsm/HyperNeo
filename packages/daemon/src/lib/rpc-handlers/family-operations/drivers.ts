@@ -34,8 +34,6 @@ import {
 } from '../../drivers/cursor-desktop-discovery.ts';
 import { gitWorktreeProject } from '../../drivers/worktree-project.ts';
 import { resolveNewSessionModel } from '../../session/new-session-model.ts';
-import { cleanupOwnedWorktree } from '../../drivers/work-placement.ts';
-import { getWorktreeBaseDir } from '../../worktree-path-utils.ts';
 import { releaseWorkerSandbox } from '../../drivers/worker-sandbox.ts';
 import { sessionSdkPath } from '../../session/sdk-path.ts';
 import { sdkPendingRemoval } from '../../../storage/repositories/sdk-message-transactions.ts';
@@ -338,21 +336,12 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
       const processing = sessionManager.getCachedSession(ref.id)?.getProcessingState().status;
       if (processing && !['idle', 'interrupted'].includes(processing))
         return reject('busy', 'The HyperNeo session still has a live turn.');
-      const project = session.worktree ? undefined : session.metadata?.executionProjectPath;
-      const cleanupPrepared = async () =>
-        project && session.workspacePath
-          ? cleanupOwnedWorktree(session.workspacePath, [getWorktreeBaseDir(project)])
-          : undefined;
       if (session.status === 'archived') {
         await releaseWorkerSandbox(sessionSdkPath(session));
-        const worktree = session.worktree
-          ? await sessionManager.cleanupArchivedWorktree(ref.id)
-          : await cleanupPrepared();
+        const worktree = await sessionManager.cleanupArchivedWorktree(ref.id);
         return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
       }
-      const worktree =
-        (await sessionManager.archiveSessionResources(ref.id, 'work_archive')) ??
-        (await cleanupPrepared());
+      const worktree = await sessionManager.archiveSessionResources(ref.id, 'work_archive');
       return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
     },
     unarchive: async (ref) => {

@@ -192,6 +192,7 @@ export interface ArchiveSessionResponse {
   requiresConfirmation?: boolean;
   commitStatus?: WorktreeCommitStatus;
   commitsRemoved?: number;
+  worktree?: NonNullable<SessionMetadata['worktreeCleanup']>;
   reason?: 'has_clones' | 'owns_goals' | 'agent_primary_session';
   clones?: CloneSummary[];
   agentName?: string;

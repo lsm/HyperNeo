@@ -1,3 +1,4 @@
+import type { WorktreeProtection } from './work-placement.ts';
 import { WorkerIdentitySchema } from './worker-identity-schema.ts';
 import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import { z } from 'zod';
@@ -475,6 +476,10 @@ export interface WorkAdapter {
     context: WorkCallContext
   ) => Promise<Result<{ compacted: boolean }>>;
   readonly cacheUntil?: (ref: WorkRef) => Promise<number | null>;
-  readonly archive?: (ref: WorkRef, admit: ArchiveAdmission) => Promise<Result<WorkArchived>>;
+  readonly archive?: (
+    ref: WorkRef,
+    admit: ArchiveAdmission,
+    protection?: WorktreeProtection
+  ) => Promise<Result<WorkArchived>>;
   readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }

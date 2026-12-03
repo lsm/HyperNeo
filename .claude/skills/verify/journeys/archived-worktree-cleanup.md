@@ -7,8 +7,10 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   .claude/skills/verify/archived-worktree-cleanup.ts
 ```
 
-The helper launches an isolated daemon and archives sessions through the real
-owner WebSocket RPC. It creates four synthetic worktrees with a local bare
-origin. The clean published worktree disappears. The worktrees with a draft,
-a local-only tagged commit, or another open session stay. The receipt records
-each RPC result and whether the worktree still exists.
+The helper launches an isolated daemon and uses the real owner WebSocket
+`session.archive` and `work.cleanup.sweep` RPCs. It creates nine synthetic
+worktrees with a local bare origin and seeds local ledger observations for
+merged, closed and open PRs. Four published worktrees are reclaimed across
+archive, retry after failed Git verification, merge and close. A saved keep
+marker, a local-only tagged commit, a second open session, an open card and an open PR each
+preserve a worktree. The receipt records the RPC results and folder presence.

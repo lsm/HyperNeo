@@ -57,10 +57,12 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
   const { db, jobQueue, jobProcessor, sessionManager, config } = context.deps;
   const invoke = (name: string, input: Record<string, unknown>) =>
     invokeOperation(sessionManager.getOperationRegistry(), name, input, caller);
-  const readOwners = (refs?: WorkRef[], folder?: string) =>
-    refs
-      ? db.gateway.call(workCleanupReads, 'owners', refs, folder)
-      : db.gateway.call(workCleanupReads, 'owners');
+  const readOwners = (refs?: WorkRef[], folder?: string, finished?: readonly WorkRef[]) =>
+    db.gateway.call(workCleanupReads, 'owners', refs, folder, finished);
+  const readFinished = async () =>
+    (
+      await Promise.all(context.neoPacks().map((pack) => pack.finishedWorktreeOwners?.() ?? []))
+    ).flat();
   type Owners = Awaited<ReturnType<typeof readOwners>>;
   const resolveOwners = async (
     owners: Owners,
@@ -105,6 +107,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     const todos = new Map<string, string[]>();
     const statuses = new Map<string, ReturnType<typeof invoke>>();
     let initial: Awaited<ReturnType<typeof resolveOwners>> = [];
+    let finished: WorkRef[] = [];
     const read = new Set<string>();
     const evidenceRoot = join(data, 'work', 'evidence');
     const worktrees = new Map<string, string[]>();
@@ -172,7 +175,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
               [
                 ...(await readOwners(
                   matched.map(({ ref }) => ref),
-                  folder
+                  folder,
+                  matched.some(({ owner }) => owner.kind === 'finished_worker')
+                    ? await readFinished()
+                    : finished
                 )),
                 ...bound.flatMap(({ ref, todoId, state }) =>
                   ref
@@ -214,7 +220,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     };
     return {
       list: async () => {
-        const owned = await resolveOwners(await readOwners(), statuses);
+        finished = await readFinished();
+        const owned = await resolveOwners(
+          await readOwners(undefined, undefined, finished),
+          statuses
+        );
         initial = owned;
         const repos = [...new Set(owned.flatMap((row) => (row.repo ? [row.repo] : [])))];
         const shared = [
@@ -233,7 +243,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           ...copilot,
           ...shared.slice(1),
         ];
-        const folders = (await Promise.all(roots.map(list))).flat();
+        const folders = [
+          ...(await Promise.all(roots.map(list))).flat(),
+          ...owned
+            .filter(
+              ({ owner, path }) => owner.kind === 'finished_worker' && path && existsSync(path)
+            )
+            .flatMap(({ path }) => (path ? [path] : [])),
+        ];
         for (const path of [
           ...folders,
           ...owned.flatMap((row) => (row.path ? [row.path] : [])),
@@ -274,6 +291,29 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         }
         const ref = refs.get(folder);
         if (!ref) return { keep: 'unknown' };
+        if (
+          ref.adapter !== 'hyperneo' &&
+          initial.some(({ owner, path }) => path === folder && owner.kind === 'finished_worker') &&
+          !(await readFinished()).some(
+            (owner) => owner.adapter === ref.adapter && owner.id === ref.id
+          )
+        ) {
+          const outcome = await invoke('work.status', { ref });
+          const status =
+            outcome.kind === 'completed'
+              ? z.object({ ok: z.literal(true), value: WorkSummarySchema }).safeParse(outcome.value)
+              : null;
+          if (!status?.success || status.data.value.archived !== true) return { keep: 'live' };
+        }
+        const session = ref.adapter === 'hyperneo' ? sessionManager.getSessionFromDB(ref.id) : null;
+        if (
+          session?.status === 'archived' &&
+          session.metadata.worktreeCleanup?.removed === false &&
+          (todos.get(folder)?.length ?? 0) === 0
+        ) {
+          const receipt = await sessionManager.cleanupArchivedWorktree(ref.id);
+          return receipt?.removed ? true : { keep: receipt?.reason ?? 'archive_kept' };
+        }
         return releaseWorkCleanup(
           folder,
           todos.get(folder) ?? [],

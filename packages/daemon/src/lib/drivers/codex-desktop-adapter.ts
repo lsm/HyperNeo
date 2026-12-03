@@ -86,7 +86,12 @@ import {
   workInput,
 } from './work-messages.ts';
 import { reject } from './work-operations.ts';
-import { cleanupOwnedWorktree, type GitCheckout, prepareWorkerFolder } from './work-placement.ts';
+import {
+  cleanupOwnedWorktree,
+  type GitCheckout,
+  prepareWorkerFolder,
+  type WorktreeProtection,
+} from './work-placement.ts';
 import { gitWorktreeProject } from './worktree-project.ts';
 import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 
@@ -1809,12 +1814,13 @@ function admitCodexArchive(
 
 async function archiveCodexThread(
   detail: CodexThreadDetail,
-  deps: CodexDesktopAdapterDeps
+  deps: CodexDesktopAdapterDeps,
+  protection?: WorktreeProtection
 ): Promise<Result<WorkArchived>> {
   const { id, folder, archived } = detail.thread;
   if (archived) {
     await releaseWorkerSandbox(folder);
-    const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir]);
+    const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
     return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
   }
   const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
@@ -1826,27 +1832,32 @@ async function archiveCodexThread(
       throw error;
     }
     await releaseWorkerSandbox(folder);
-    const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir]);
+    const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
     return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
   });
 }
 
 const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
-  .input(['ref', 'admit', 'deps'])
+  .input(['ref', 'admit', 'deps', 'protection'])
   .pipe(requireCodexThread, ['ref', 'deps'], 'result:archive')
   .pipe(requireCodexArchiveIdle, 'archive', 'result:archive')
   .pipe(admitCodexArchive, ['archive', 'admit'], 'result:archive')
   .pipe(
-    async (detail: CodexThreadDetail, deps: CodexDesktopAdapterDeps) => ({
-      value: await archiveCodexThread(detail, deps),
+    async (
+      detail: CodexThreadDetail,
+      deps: CodexDesktopAdapterDeps,
+      protection?: WorktreeProtection
+    ) => ({
+      value: await archiveCodexThread(detail, deps, protection),
     }),
-    ['archive', 'deps'],
+    ['archive', 'deps', 'protection'],
     'result:archive'
   )
   .endAsync('archive') as (
   ref: WorkRef,
   admit: ArchiveAdmission,
-  deps: CodexDesktopAdapterDeps
+  deps: CodexDesktopAdapterDeps,
+  protection?: WorktreeProtection
 ) => Promise<Result<WorkArchived>>;
 
 async function restoreCodexThread(
@@ -1956,7 +1967,7 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       const at = 'reason' in found ? 0 : found.value.thread.updatedAt;
       return at ? at + CODEX_CACHE_MS : null;
     },
-    archive: (ref, admit) => runCodexArchive(ref, admit, deps),
+    archive: (ref, admit, protection) => runCodexArchive(ref, admit, deps, protection),
     unarchive: (ref) => runCodexUnarchive(ref, deps),
   };
 }

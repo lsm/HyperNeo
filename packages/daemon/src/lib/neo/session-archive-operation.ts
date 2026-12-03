@@ -1,3 +1,4 @@
+import { protectWorktree, recordWorktreeKeep } from '../work-cleanup/protection.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { Logger } from '../logger.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -116,11 +117,14 @@ async function archiveSession(
       deps.remote
     );
   try {
-    const result = await route.local(ref, () =>
-      admitSessionArchive(ref, caller, deps.db, started, approved)
+    const result = await route.local(
+      ref,
+      () => admitSessionArchive(ref, caller, deps.db, started, approved),
+      protectWorktree(deps.db, ref)
     );
     if (result.ok) {
       try {
+        if (ref.adapter !== 'hyperneo') await recordWorktreeKeep(deps.db, result.value.worktree);
         await gatewayFor(raw).call(
           workStartedSessionWrites,
           'recordArchived',

@@ -163,6 +163,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   tracker?: NeoTrackerAdapter;
   linkExists?(url: string): Promise<boolean | null>;
   sweep?(now: number): Promise<void>;
+  finishedWorktreeOwners?(): Promise<readonly WorkRef[]>;
   attention?: {
     kinds: readonly NeoAttentionKind[];
     scan?(

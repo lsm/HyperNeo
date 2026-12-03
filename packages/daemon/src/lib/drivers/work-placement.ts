@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { readdir, readFile, readlink, rm } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { type SimpleGit, simpleGit } from 'simple-git';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
@@ -85,38 +85,43 @@ export const WORKTREE_UNSAVED = [
   'The clone has a stash or another worktree; kept.',
 ] as const;
 export const WORKTREE_SUBMODULES = 'Submodule worktrees require manual verification; kept.';
-type Facts = { dirty: boolean; unpushed: string; submodules: boolean };
+export const WORKTREE_REFERENCED = 'An open session or card references the worktree; kept.';
+export const WORKTREE_MARKED = 'Previously marked as kept unsaved work; kept.';
+const WORKTREE_OUTSIDE_ROOT = 'The worktree is outside its managed root; kept.';
+const WORKTREE_CHANGED = 'The checkout changed while it was checked; kept.';
+type CleanupFacts = {
+  dirty: boolean;
+  pushed: boolean;
+  submodules: boolean;
+  otherCloneState: boolean;
+  inUse: boolean;
+  protectedReason?: string;
+};
 export async function workerWorktreeHasSubmodules(directory: string): Promise<boolean> {
   return (await simpleGit(directory).raw(['submodule', 'status', '--recursive'])).trim() !== '';
 }
-const cleanupPlan = (superpipe({})('worker-worktree-cleanup') as PipelineAPI)
-  .input(['facts'])
-  .pipe(
-    (facts: Facts) =>
-      facts.submodules ? { reason: { reason: WORKTREE_SUBMODULES } } : { value: true },
-    'facts',
-    'result:ready'
-  )
-  .pipe(
-    (facts: Facts) => (facts.dirty ? { reason: { reason: WORKTREE_UNSAVED[0] } } : { value: true }),
-    'facts',
-    'result:ready'
-  )
-  .pipe(
-    (facts: Facts) =>
-      facts.unpushed === '0' ? { value: true } : { reason: { reason: WORKTREE_UNSAVED[1] } },
-    'facts',
-    'result:ready'
-  )
-  .end('ready') as (facts: Facts) => true | { reason: string };
+
+export function planOwnedWorktreeCleanup(
+  facts: CleanupFacts
+): { value: true } | { reason: string } {
+  if (facts.protectedReason) return { reason: facts.protectedReason };
+  if (facts.otherCloneState) return { reason: WORKTREE_UNSAVED[2] };
+  if (facts.submodules) return { reason: WORKTREE_SUBMODULES };
+  if (facts.dirty) return { reason: WORKTREE_UNSAVED[0] };
+  if (!facts.pushed) return { reason: WORKTREE_UNSAVED[1] };
+  if (facts.inUse) return { reason: WORKTREE_IN_USE };
+  return { value: true };
+}
 
 export const WORKTREE_UNVERIFIED = 'Could not verify or remove the worktree; kept';
 export const worktreeUnverified = (error: unknown) =>
   `${WORKTREE_UNVERIFIED}: ${error instanceof Error ? error.message : String(error)}`;
-export const worktreeKeptUnsaved = (reason: string) =>
+export const worktreeKeepMarker = (reason: string) =>
   (WORKTREE_UNSAVED as readonly string[]).includes(reason) ||
   reason === WORKTREE_SUBMODULES ||
-  reason.startsWith(WORKTREE_UNVERIFIED);
+  reason === WORKTREE_MARKED;
+export const worktreeKeptUnsaved = (reason: string) =>
+  worktreeKeepMarker(reason) || reason.startsWith(WORKTREE_UNVERIFIED);
 
 export const WORKTREE_IN_USE =
   'A running process is inside the worktree, or the process check failed; kept.';
@@ -181,19 +186,6 @@ export async function folderInUse(directory: string): Promise<boolean> {
   return stdout.split('\n').some((line) => line.startsWith('n') && inside(line.slice(1)));
 }
 
-export function branchesHeldElsewhere(porcelain: string, own: string): string[] {
-  return porcelain
-    .split('\n\n')
-    .map((block) => block.split('\n'))
-    .filter((lines) => {
-      const path = lines.find((line) => line.startsWith('worktree '))?.slice(9);
-      return !!path && existsSync(path) && realpathSync(path) !== own;
-    })
-    .flatMap((lines) =>
-      lines.filter((line) => line.startsWith('branch ')).map((line) => line.slice(7))
-    );
-}
-
 async function fetchCanonicalBranches(git: SimpleGit, own: string): Promise<void> {
   const source = (await readFile(join(own, 'hyperneo-source-checkout'), 'utf8')).trim();
   if (!isAbsolute(source)) throw new Error('The clone names no source checkout.');
@@ -222,96 +214,178 @@ async function cloneState(git: SimpleGit): Promise<string> {
   );
 }
 
+const inside = (root: string, directory: string) => {
+  const path = relative(root, directory);
+  return path !== '' && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+};
+
+async function headIsPushed(git: SimpleGit, head: string): Promise<boolean> {
+  await git.raw(['fetch', '--quiet', '--prune', '--no-tags', '--no-write-fetch-head', 'origin']);
+  const advertised = new Set(
+    (await git.raw(['ls-remote', 'origin', 'refs/heads/*', 'refs/tags/*']))
+      .split('\n')
+      .map((line) => line.split('\t')[0])
+  );
+  if (advertised.has(head)) return true;
+  const contained = await git.raw([
+    'for-each-ref',
+    '--contains',
+    head,
+    '--format=%(objectname) %(*objectname)',
+  ]);
+  return contained.split(/\s+/).some((oid) => oid !== '' && advertised.has(oid));
+}
+
+export type WorktreeProtection = (directory: string) => Promise<string | undefined>;
+type CleanupOptions = { protection?: WorktreeProtection; branch?: string };
+
+const kept = (directory: string, reason: string): Cleanup => ({
+  directory,
+  removed: false,
+  reason,
+});
+
+async function readCleanupFacts(
+  directory: string,
+  roots: readonly string[],
+  options: CleanupOptions
+) {
+  const protectedReason = await options.protection?.(directory);
+  if (protectedReason) return { reason: kept(directory, protectedReason) };
+  if (!existsSync(directory)) return { reason: await finishCleanup(directory) };
+
+  const canonical = realpathSync(directory);
+  if (
+    !roots.some(
+      (root) =>
+        existsSync(root) &&
+        !lstatSync(root).isSymbolicLink() &&
+        inside(realpathSync(root), canonical)
+    )
+  )
+    return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
+
+  const git = simpleGit(canonical);
+  if (realpathSync((await git.revparse(['--show-toplevel'])).trim()) !== canonical)
+    return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
+  const common = (await git.revparse(['--path-format=absolute', '--git-common-dir'])).trim();
+  const own = (await git.revparse(['--path-format=absolute', '--git-dir'])).trim();
+  const clone = common === own;
+  if (clone && !existsSync(join(own, 'hyperneo-source-checkout')))
+    return { reason: kept(directory, 'The folder is not a linked worker worktree; kept.') };
+  const head = (await git.revparse(['HEAD'])).trim();
+  const branch = (await git.raw(['branch', '--show-current'])).trim();
+  if (clone) await fetchCanonicalBranches(git, own);
+  const state = clone ? await cloneState(git) : '';
+  const [status, pushed, submodules, stash, worktrees] = await Promise.all([
+    git.raw(['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none']),
+    clone
+      ? git
+          .raw([
+            'rev-list',
+            '--count',
+            'HEAD',
+            '--branches',
+            '--tags',
+            '--not',
+            '--glob=refs/hyperneo-check/*',
+          ])
+          .then((count) => count.trim() === '0')
+      : headIsPushed(git, head),
+    workerWorktreeHasSubmodules(canonical),
+    clone ? git.raw(['stash', 'list']) : '',
+    clone ? git.raw(['worktree', 'list', '--porcelain']) : '',
+  ]);
+  const inUse = await folderInUse(canonical).catch(() => true);
+  return {
+    value: {
+      git,
+      clone,
+      common,
+      canonical,
+      head,
+      branch,
+      state,
+      facts: {
+        dirty: status.trim() !== '',
+        pushed,
+        submodules,
+        inUse,
+        otherCloneState: !!stash.trim() || (worktrees.match(/^worktree /gm)?.length ?? 0) > 1,
+      },
+    },
+  };
+}
+
+async function finishCleanup(directory: string): Promise<Cleanup> {
+  await releaseRemovedWorkerFolders(directory);
+  return { directory, removed: true };
+}
+
+type CheckedWorktree = NonNullable<Awaited<ReturnType<typeof readCleanupFacts>>['value']>;
+async function removeCheckedWorktree(
+  directory: string,
+  checked: CheckedWorktree,
+  { protection, branch }: CleanupOptions
+): Promise<Cleanup> {
+  const reason = await protection?.(directory);
+  if (reason) return kept(directory, reason);
+  const { canonical, git, clone, state, common, head } = checked;
+  if (realpathSync(directory) !== canonical) return kept(directory, WORKTREE_CHANGED);
+  if (await folderInUse(canonical).catch(() => true)) return kept(directory, WORKTREE_IN_USE);
+  if (clone) {
+    if ((await cloneState(git)) !== state) return kept(directory, WORKTREE_CHANGED);
+    await rm(canonical, { recursive: true, force: true });
+  } else {
+    if ((await git.revparse(['HEAD'])).trim() !== head) return kept(directory, WORKTREE_CHANGED);
+    const worktreeGit = simpleGit(dirname(canonical));
+    const args = ['--git-dir', common, 'worktree'];
+    const unlocked = await worktreeGit.raw([...args, 'unlock', canonical]).then(
+      () => true,
+      () => false
+    );
+    try {
+      await worktreeGit.raw([...args, 'remove', canonical]);
+    } catch (error) {
+      if (unlocked) await worktreeGit.raw([...args, 'lock', canonical]).catch(() => {});
+      throw error;
+    }
+    if (branch && branch === checked.branch && branch.startsWith('session/'))
+      await worktreeGit
+        .raw(['--git-dir', common, 'branch', '-d', '--', branch])
+        .catch((error) => log.warn('Could not drop the published session branch:', error));
+  }
+  return finishCleanup(directory);
+}
+
+const runOwnedWorktreeCleanup = (superpipe({})('worker-worktree-cleanup') as PipelineAPI)
+  .input(['directory', 'roots', 'options'])
+  .pipe(readCleanupFacts, ['directory', 'roots', 'options'], 'result:outcome')
+  .pipe(
+    (checked: CheckedWorktree, directory: string) => {
+      const plan = planOwnedWorktreeCleanup(checked.facts);
+      return 'reason' in plan ? { reason: kept(directory, plan.reason) } : { value: checked };
+    },
+    ['outcome', 'directory'],
+    'result:outcome'
+  )
+  .pipe(removeCheckedWorktree, ['directory', 'outcome', 'options'], 'outcome')
+  .endAsync('outcome') as (
+  directory: string,
+  roots: readonly string[],
+  options: CleanupOptions
+) => Promise<Cleanup>;
+
 export async function cleanupOwnedWorktree(
   directory: string,
-  roots: readonly string[]
+  roots: readonly string[],
+  options: CleanupOptions = {}
 ): Promise<Cleanup | undefined> {
-  if (
-    !isAbsolute(directory) ||
-    !roots.some((root) => {
-      const path = relative(resolve(root), resolve(directory));
-      return (
-        path !== '' &&
-        path !== '..' &&
-        !path.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) &&
-        !isAbsolute(path)
-      );
-    })
-  )
+  if (!isAbsolute(directory) || !roots.some((root) => inside(resolve(root), resolve(directory))))
     return undefined;
-  if (!existsSync(directory)) {
-    await releaseRemovedWorkerFolders(directory);
-    return { directory, removed: true };
-  }
   try {
-    const git = simpleGit(directory);
-    const common = (await git.revparse(['--path-format=absolute', '--git-common-dir'])).trim();
-    const own = (await git.revparse(['--path-format=absolute', '--git-dir'])).trim();
-    const clone = common === own;
-    if (clone && !existsSync(join(own, 'hyperneo-source-checkout')))
-      return {
-        directory,
-        removed: false,
-        reason: 'The folder is not a linked worker worktree; kept.',
-      };
-    if (clone) await fetchCanonicalBranches(git, own);
-    const state = clone ? await cloneState(git) : '';
-    const [status, unpushed, submodules, stash, worktrees] = await Promise.all([
-      git.status(['--ignore-submodules=none']),
-      git.raw(
-        clone
-          ? [
-              'rev-list',
-              '--count',
-              'HEAD',
-              '--branches',
-              '--tags',
-              '--not',
-              '--glob=refs/hyperneo-check/*',
-            ]
-          : [
-              'rev-list',
-              '--count',
-              'HEAD',
-              '--not',
-              '--remotes',
-              '--tags',
-              ...branchesHeldElsewhere(
-                await git.raw(['worktree', 'list', '--porcelain']),
-                realpathSync(directory)
-              ),
-            ]
-      ),
-      workerWorktreeHasSubmodules(directory),
-      clone ? git.raw(['stash', 'list']) : '',
-      clone ? git.raw(['worktree', 'list', '--porcelain']) : '',
-    ]);
-    if (stash.trim() || (worktrees.match(/^worktree /gm)?.length ?? 0) > 1)
-      return {
-        directory,
-        removed: false,
-        reason: WORKTREE_UNSAVED[2],
-      };
-    const plan = cleanupPlan({ dirty: !status.isClean(), unpushed: unpushed.trim(), submodules });
-    if (plan !== true) return { directory, removed: false, reason: plan.reason };
-    if (await folderInUse(directory).catch(() => true))
-      return { directory, removed: false, reason: WORKTREE_IN_USE };
-    if (clone && (await cloneState(git)) !== state)
-      return { directory, removed: false, reason: 'The clone changed while it was checked; kept.' };
-    if (clone) await rm(directory, { recursive: true, force: true });
-    else {
-      const worktreeGit = simpleGit(dirname(directory));
-      const args = ['--git-dir', common, 'worktree'];
-      await worktreeGit.raw([...args, 'unlock', directory]).catch(() => {});
-      await worktreeGit.raw([...args, 'remove', directory]);
-    }
-    await releaseRemovedWorkerFolders(directory);
-    return { directory, removed: true };
+    return await runOwnedWorktreeCleanup(directory, roots, options);
   } catch (error) {
-    return {
-      directory,
-      removed: false,
-      reason: worktreeUnverified(error),
-    };
+    return kept(directory, worktreeUnverified(error));
   }
 }

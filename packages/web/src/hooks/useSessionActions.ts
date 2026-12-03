@@ -140,7 +140,7 @@ export function useSessionActions({
           });
         } else if (result.success) {
           setCloneChoiceDialog(null);
-          toast.success('Session archived successfully');
+          toast.success(result.worktree?.reason ?? 'Session archived successfully');
           const response = await listSessions();
           sessionsSignal.value = response.sessions;
         }
@@ -175,7 +175,7 @@ export function useSessionActions({
         toast.error(GOAL_CHILD_MESSAGE);
         setArchiveConfirmDialog(null);
       } else if (result.success) {
-        toast.success(`Session archived (${result.commitsRemoved} commits removed)`);
+        toast.success(result.worktree?.reason ?? 'Session archived successfully');
         setArchiveConfirmDialog(null);
         const response = await listSessions();
         sessionsSignal.value = response.sessions;

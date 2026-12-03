@@ -1,3 +1,7 @@
+import { worktreeKeepMarker } from '../../lib/drivers/work-placement.ts';
+import { realpathSync } from 'node:fs';
+import { hostname } from 'node:os';
+import { relative, isAbsolute, sep } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import type { WorkOwner } from '../../lib/work-cleanup/plan.ts';
@@ -45,7 +49,8 @@ class WorkCleanupRepository {
 
   owners(
     refs?: readonly WorkRef[],
-    folder?: string
+    folder?: string,
+    finished: readonly WorkRef[] = []
   ): {
     ref: WorkRef;
     owner: WorkOwner;
@@ -111,8 +116,28 @@ class WorkCleanupRepository {
       path: string;
       repo: string | null;
     }[];
+    const settled = this.db
+      .prepare(`SELECT adapter, id, folder FROM work_started_sessions w
+      WHERE kind = 'worker' AND machine = ?1 AND folder IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM json_each(?2) current
+        WHERE json_extract(current.value, '$.adapter') = w.adapter AND json_extract(current.value, '$.id') = w.id)
+      AND (archived_at IS NOT NULL OR EXISTS (SELECT 1 FROM json_each(?3) f
+        WHERE json_extract(f.value, '$.adapter') = w.adapter AND json_extract(f.value, '$.id') = w.id))`)
+      .all(hostname(), JSON.stringify(owned.map(({ ref }) => ref)), JSON.stringify(finished)) as {
+      adapter: string;
+      id: string;
+      folder: string;
+    }[];
+    for (const row of settled) if (row.adapter === 'hyperneo') workers.add(row.id);
     return [
       ...owned,
+      ...settled.map(({ adapter, id, folder }) => ({
+        ref: { adapter, id },
+        owner: { kind: 'finished_worker' as const },
+        path: folder,
+        repo: null,
+        todoId: null,
+      })),
       ...sessions
         .filter((session) => !workers.has(session.id))
         .map((session) => ({
@@ -154,6 +179,76 @@ class WorkCleanupRepository {
       .flatMap((row) => Object.values(row as Record<string, unknown>))
       .filter((value) => typeof value === 'string');
     return paths.filter((path) => stored.some((value) => mentionsFolder(value, path)));
+  }
+
+  protection(directory: string, ref: WorkRef): 'unowned' | 'referenced' | 'marked' | undefined {
+    const canonical = (path: string) => {
+      try {
+        return realpathSync(path);
+      } catch {
+        return path;
+      }
+    };
+    const root = canonical(directory);
+    const within = (path: string | null) => {
+      if (!path) return false;
+      const child = relative(root, canonical(path));
+      return child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child);
+    };
+    const native = this.db
+      .prepare(`SELECT adapter, id, folder, archived_at AS archivedAt
+      FROM work_started_sessions WHERE kind = 'worker' AND machine = ? AND folder IS NOT NULL`)
+      .all(hostname()) as {
+      adapter: string;
+      id: string;
+      folder: string;
+      archivedAt: number | null;
+    }[];
+    const own = (row: { adapter: string; id: string }) =>
+      row.adapter === ref.adapter && row.id === ref.id;
+    if (
+      ref.adapter !== 'hyperneo' &&
+      !native.some((row) => own(row) && canonical(row.folder) === root)
+    )
+      return 'unowned';
+    if (
+      this.db
+        .prepare('SELECT 1 FROM work_cleanup_gone WHERE key IN (?, ?)')
+        .get(`keep:${directory}`, `keep:${root}`)
+    )
+      return 'marked';
+
+    const prior = this.db
+      .prepare(`SELECT json_extract(value_json, '$.value.worktree.reason') AS reason
+      FROM pack_facts WHERE pack = 'core' AND key = 'released'
+      AND json_extract(value_json, '$.value.worktree.directory') IN (?, ?)
+      UNION ALL SELECT json_extract(metadata, '$.worktreeCleanup.reason')
+      FROM sessions WHERE json_extract(metadata, '$.worktreeCleanup.directory') IN (?, ?)`)
+      .all(directory, root, directory, root) as { reason: string | null }[];
+    if (prior.some(({ reason }) => reason && worktreeKeepMarker(reason))) return 'marked';
+    const sessions = this.db
+      .prepare(`SELECT id, workspace_path AS workspace, worktree_path AS tree
+      FROM sessions WHERE status != 'archived'`)
+      .all() as {
+      id: string;
+      workspace: string | null;
+      tree: string | null;
+    }[];
+    if (
+      native.some((row) => !own(row) && row.archivedAt === null && within(row.folder)) ||
+      sessions.some(
+        (row) =>
+          !own({ adapter: 'hyperneo', id: row.id }) && (within(row.workspace) || within(row.tree))
+      ) ||
+      this.referenced([directory, root]).length ||
+      this.liveBindings().some((row) => row.ref && own(row.ref)) ||
+      this.db
+        .prepare(`SELECT 1 FROM neo_questions WHERE state = 'open'
+        AND json_extract(source_session_json, '$.adapter') = ?
+        AND json_extract(source_session_json, '$.id') = ? LIMIT 1`)
+        .get(ref.adapter, ref.id)
+    )
+      return 'referenced';
   }
 
   workerFolders(): string[] {
@@ -204,7 +299,7 @@ export const workCleanupReads = defineRepositoryOp(
   'work.cleanup.reads',
   'read',
   WorkCleanupRepository,
-  ['owners', 'liveBindings', 'evidence', 'referenced', 'workerFolders', 'gone']
+  ['owners', 'liveBindings', 'evidence', 'referenced', 'protection', 'workerFolders', 'gone']
 );
 
 export const workCleanupWrites = defineRepositoryOp(
