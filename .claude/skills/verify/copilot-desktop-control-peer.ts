@@ -225,7 +225,7 @@ export async function verifyCopilotDesktopControl(
     const sessionMode = modeLimited ? 'plan' : 'autopilot';
     assert.deepEqual(peer.kickoffSettings, { sessionMode, permissionMode });
     assert.equal(started.value.permissionMode, permissionLimited ? 'assisted' : managedDefaults ? 'default' : permissionOverride ?? 'bypassPermissions');
-    const status = await rpc<Result<WorkDetail & { startupNotice?: string }>>('work.status', { ref });
+    const status = await rpc<Result<WorkDetail>>('work.status', { ref });
     assert(status.ok, JSON.stringify(status));
     assert.equal(status.value.startupNotice, managedDefaults
       ? 'Copilot Desktop autopilot and Approve all are not available for this session. Running in plan with manual approvals.'

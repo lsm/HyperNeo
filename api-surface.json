@@ -64614,6 +64614,9 @@
                     ],
                     "type": "object"
                   },
+                  "startupNotice": {
+                    "type": "string"
+                  },
                   "status": {
                     "enum": [
                       "queued",

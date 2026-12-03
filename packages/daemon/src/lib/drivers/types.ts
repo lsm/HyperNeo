@@ -274,6 +274,7 @@ export const WorkTurnQuestionSchema = z.object({
 export type WorkTurnQuestion = z.infer<typeof WorkTurnQuestionSchema>;
 
 export const WorkDetailSchema = WorkSummarySchema.extend({
+  startupNotice: z.string().optional(),
   turnEnds: z.array(WorkTurnEndSchema).optional(),
   inputEvidence: WorkInputEvidenceSchema.optional(),
   startReceipt: WorkInputReceiptSchema.optional(),

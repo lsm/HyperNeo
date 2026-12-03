@@ -64,7 +64,8 @@ request with Approve all and accepts a retry with Assisted approvals.
 `control-managed-defaults` refuses both approval overrides and autopilot,
 so the first prompt runs in plan with manual approvals. In each policy case,
 check the first prompt's effective settings and the single startup notice
-from `work.status`. Each run observes exactly one kickoff.
+from `work.status`. Each run observes exactly one kickoff. CI runs these cases
+alongside the default and manual cases.
 
 These startup runs omit the Neo todo reuse check. If the `control` run blocks
 the next todo on missing model and effort, record that result separately.

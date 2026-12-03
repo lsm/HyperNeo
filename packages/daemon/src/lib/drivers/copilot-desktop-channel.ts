@@ -105,7 +105,8 @@ export function callCopilotDesktop<T>(
   endpoint: Endpoint,
   request: CopilotDesktopFrame,
   accept: (frame: CopilotDesktopFrame) => T | undefined,
-  timeoutMs = 15_000
+  timeoutMs = 15_000,
+  acceptRefusal?: (frame: CopilotDesktopFrame) => T | undefined
 ): Promise<Result<T>> {
   if (!ownsListener(endpoint.port, endpoint.pid))
     return Promise.resolve(
@@ -165,7 +166,12 @@ export function callCopilotDesktop<T>(
             frame.data.request_id === request.request_id &&
             (frame.data.session_id === undefined || frame.data.session_id === request.session_id)
           ) {
-            finish(reject('not_delivered', 'Copilot Desktop refused the operation.'));
+            const refusal = acceptRefusal?.(frame.data);
+            finish(
+              refusal === undefined
+                ? reject('not_delivered', 'Copilot Desktop refused the operation.')
+                : { ok: true, value: refusal }
+            );
           } else unreachable();
           return;
         }
