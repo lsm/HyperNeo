@@ -1,9 +1,11 @@
-import type { NeoPlanCheck } from '@hyperneo/shared/types/neo-ask';
+import type { NeoPlanCheck, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
+import { neoGoalStepId } from '../../lib/neo/goal-sink.ts';
 import { livePlanSteps, samePlanSteps } from '../../lib/neo/todo-follow-up.ts';
 import type { NeoRemaining, NeoRemainingReport } from '../../lib/neo/todo-remaining.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { GoalStepRows } from './goal-step-worker.ts';
 import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
 import { readTodoRoles } from './work-started-sessions-worker.ts';
 import { WorkDeliveryInputRepository } from './work-delivery-input-repository.ts';
@@ -34,13 +36,21 @@ class NeoPlanCheckWorker {
 
   remaining(todoId: string) {
     const row = this.db
-      .prepare(`SELECT t.remaining_json AS json, i.outcome FROM neo_todos t
+      .prepare(`SELECT t.remaining_json AS json, t.check_json AS checkJson, i.outcome FROM neo_todos t
         LEFT JOIN work_delivery_inputs i ON i.id = json_extract(t.remaining_json, '$.asked.input')
         WHERE t.id = ?`)
-      .get(todoId) as { json: string | null; outcome: string | null } | null;
+      .get(todoId) as {
+      json: string | null;
+      checkJson: string | null;
+      outcome: string | null;
+    } | null;
     if (!row) return null;
     const outcome = row.outcome ? (JSON.parse(row.outcome) as { failure?: string }) : null;
+    const check: NeoTodoCheck | null = row.checkJson ? JSON.parse(row.checkJson) : null;
+    const stepId = neoGoalStepId({ check });
+    const handoff = stepId ? new GoalStepRows(this.db).filedHandoff(stepId, todoId) : null;
     return {
+      ...(handoff?.outcome === 'done' ? { confirmed: true } : {}),
       remaining: row.json ? (JSON.parse(row.json) as NeoRemaining) : null,
       doer: this.doer(todoId)?.ref ?? null,
       input: outcome && { failure: outcome.failure ?? null },

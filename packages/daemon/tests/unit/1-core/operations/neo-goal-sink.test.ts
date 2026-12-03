@@ -138,10 +138,14 @@ describe('goal.step.handoff', () => {
       const todo = store.getTodo(taken.ref)!;
       const handoff = 'The pricing page shows the monthly price.';
       const file = (sessionId: string, outcome: 'done' | 'failed') =>
-        invoke('goal.step.handoff', { stepId: 's1', outcome, handoff }, {
-          source: 'mcp',
-          sessionId,
-        });
+        invoke(
+          'goal.step.handoff',
+          { stepId: 's1', outcome, handoff },
+          {
+            source: 'mcp',
+            sessionId,
+          }
+        );
 
       expect(await core.todos!.check(todo)).toEqual({ done: false, evidence: null });
       expect(await file('other-worker', 'done')).toMatchObject({
@@ -152,7 +156,11 @@ describe('goal.step.handoff', () => {
         kind: 'completed',
         value: { accepted: true },
       });
-      expect(await core.todos!.check(todo)).toEqual({ done: false, evidence: null, failed: handoff });
+      expect(await core.todos!.check(todo)).toEqual({
+        done: false,
+        evidence: null,
+        failed: handoff,
+      });
       expect(await file(ref.id, 'done')).toMatchObject({
         kind: 'completed',
         value: { accepted: true },
