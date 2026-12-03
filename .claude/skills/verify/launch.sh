@@ -3,7 +3,17 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 owner_identity() {
-  ps -p "$1" -o stat= -o lstart= | awk '$1 !~ /^Z/ { $1=""; print }'
+  if [[ "$OSTYPE" == linux* ]]; then
+    local stat fields
+    { stat=$(<"/proc/$1/stat"); } 2>/dev/null || return 1
+    # Skip the parenthesized command name. Field 22 is the start tick since boot.
+    read -r -a fields <<< "${stat##*) }"
+    [[ "${fields[0]:-Z}" != Z && -n "${fields[19]:-}" ]] || return 1
+    printf '%s\n' "${fields[19]}"
+  else
+    # macOS formats the stored kernel start time. Use a fixed timezone and locale.
+    TZ=UTC0 LC_ALL=C ps -p "$1" -o stat= -o lstart= | awk '$1 !~ /^Z/ { $1=""; print }'
+  fi
 }
 
 if [ "${1:-}" = --watch-owner ]; then

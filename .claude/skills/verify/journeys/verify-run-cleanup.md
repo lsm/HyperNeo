@@ -13,7 +13,9 @@ and checks readiness with `doctor.sh`. Success, failure, SIGTERM and SIGINT
 yield exit codes 0, 42, 143 and 130, with zero live processes in the service
 and watchdog groups and no remaining run directory.
 
-SIGKILL yields exit 137. The watchdog stops both service groups and clears the
+Before sending SIGKILL, the check changes the timezone used by the process
+probe and confirms the daemon and mock still answer. SIGKILL then yields exit
+137. The watchdog stops both service groups and clears the
 PID files. The check removes the run directory after checking it. The age case
 sets a 20-second limit and confirms both groups exit while the owner is alive.
 The check keeps its logs outside the disposable run.
