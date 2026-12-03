@@ -118,7 +118,8 @@ export type NeoTodoPatch = Partial<
     | 'named'
     | 'approvedAt'
     | 'approvalQuestionId'
-  > & { producesFollowUp: boolean }
+    | 'producesFollowUp'
+  >
 >;
 
 const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
@@ -1055,7 +1056,7 @@ export class NeoAskTodoRepository {
               : (key === 'hold' || key === 'wait') && patch[key]
                 ? JSON.stringify(patch[key])
                 : key === 'producesFollowUp'
-                  ? Number(patch[key])
+                  ? Number(patch[key] === true)
                   : (patch[key] ?? null)
           ),
           Math.max(

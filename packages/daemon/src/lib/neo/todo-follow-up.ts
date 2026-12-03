@@ -88,7 +88,7 @@ export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJud
     judgement.state === 'done' &&
     judgement.completesStandalonePlan
   )
-    return { producesFollowUp: false as const };
+    return { standalone: true as const };
   return facts ? { reason: neoPlanRefusal(facts) } : {};
 }
 
