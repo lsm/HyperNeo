@@ -146,14 +146,19 @@ describe('archive removes the worker work folders', () => {
     return { run, parent, workers, folder, places: locationsWithLegacyEvidence(folder), sibling };
   }
 
-  test('a locked clean worktree and its disposable work folders are removed', async () => {
-    const { parent, workers, folder, places, sibling } = setup('removed');
+  test('a locked clean worktree is removed', async () => {
+    const { parent, workers, folder } = setup('locked');
     parent.git('worktree', 'lock', folder);
+    expect(await cleanupOwnedWorktree(folder, [workers])).toMatchObject({ removed: true });
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  test('a removed worktree takes its builds, scratch and gh-config folders with it', async () => {
+    const { workers, folder, places, sibling } = setup('removed');
     expect(await cleanupOwnedWorktree(folder, [workers])).toEqual({
       directory: folder,
       removed: true,
     });
-    expect(existsSync(folder)).toBe(false);
     expect(existsSync(places.builds)).toBe(false);
     expect(existsSync(places.scratch)).toBe(false);
     expect(existsSync(places.ghConfig)).toBe(false);
