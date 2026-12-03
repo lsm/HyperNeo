@@ -99,7 +99,7 @@ function world(verb: 'start' | 'send' = 'start') {
   const sessions = new NeoTodoSessionRepository(db);
   const calls: string[] = [];
   const events: string[] = [];
-  const driver = { limitedUntil: undefined as number | undefined };
+  const driver = { limitedUntil: undefined as number | undefined, unreadable: false };
   const gateway = gatewayFor(db);
   const runner = createNeoTodoRunner({
     limits: () => ({ running: 99, perGroup: 99 }),
@@ -108,6 +108,8 @@ function world(verb: 'start' | 'send' = 'start') {
     sessions,
     invoke: async (_caller, name) => {
       const limited = driver.limitedUntil !== undefined && driver.limitedUntil > Date.now();
+      if (name === 'work.adapters' && driver.unreadable)
+        return { kind: 'failed', message: 'daemon unreachable' } as OperationOutcome;
       if (name === 'work.adapters')
         return completed({
           ok: true,
@@ -257,6 +259,21 @@ describe('a todo whose worker hits a usage limit', () => {
     w.reset();
     await w.refresh();
     expect(w.calls).toEqual(['work.start', 'work.start', 'work.start']);
+    expect(w.read().state).toBe('doing');
+  });
+
+  test('a limit wait past its reset stays put while driver health cannot be read', async () => {
+    const w = (current = world());
+    w.driver.limitedUntil = Date.now() + 3_600_000;
+    await w.runner.start(w.id);
+    w.reset();
+    w.driver.unreadable = true;
+    await w.refresh();
+    expect(w.read()).toMatchObject({ blockedBy: 'waiting', wait: { driverLimit: 'start' } });
+
+    w.driver.unreadable = false;
+    await w.refresh();
+    expect(w.calls).toEqual(['work.start', 'work.start']);
     expect(w.read().state).toBe('doing');
   });
 
