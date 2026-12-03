@@ -73,7 +73,8 @@ exact words beside the answer.
 ## Button-only
 
 The daemon derives it from facts the card already records, never from a
-caller's flag. A card is button-only when:
+caller's flag. Everything below marked new is work this design adds; the
+rest exists today. A card is button-only when:
 
 - it is a work proposal or relayed-session decision
   (`isHumanWorkDecision`): no recorded fact says whether that work moves
@@ -82,24 +83,27 @@ caller's flag. A card is button-only when:
 - it archives sessions (`archive` set) or saves a home file (`confirm` set);
 - it applies rules or settings (a `neo_rule_proposals` or
   `neo_pack_preference_proposals` row for the card) or creates the coding
-  home repository (the coding pack opens that card with
-  `cause = 'button-only'`, and its reader requires a button answer, so a
-  card opened before the change cannot apply from chat);
+  home repository. New: the coding pack (`packs/coding/home/github.ts`)
+  opens that card with `cause = 'button-only'`, and its reader, which
+  checks only `answeredByHuman` and `humanPickedApply` today, also
+  requires `answeredBy = 'button'`, so a card opened before the change
+  cannot apply from chat;
 - it resolves a home sync conflict (Keep local or Use remote installs a
   version and pushes the merge to origin) or sets up Codex (migrates the
   host configuration, may enable remote control, restarts Codex Desktop).
-  Their openers (`home/conflicts.ts`, `codex-setup-question.ts`) set
-  `cause = 'button-only'`, and their readers (`requireHomeChoice`,
-  `codexSetupQuestion.answer`) require `answeredBy = 'button'`, so cards
-  already open and chat answers already recorded cannot apply either;
-- it has `cause = 'button-only'`, which `neo.question.ask` sets when Neo
-  passes `buttonOnly: true`. A caller can only add the restriction.
-  `buttonOnly` is refused on a plan sign-off, whose cause
-  (`NEO_PLAN_SIGNOFF`) its completion and retirement guards read.
+  New: their openers (`home/conflicts.ts`, `codex-setup-question.ts`),
+  which set no cause today, set `cause = 'button-only'`, and their readers
+  (`requireHomeChoice`, `codexSetupQuestion.answer`), which accept any
+  human answer today, require `answeredBy = 'button'`, so cards already
+  open and chat answers already recorded cannot apply either;
+- it has `cause = 'button-only'`. New: `neo.question.ask` gains
+  `buttonOnly: true` (not in `AskKinds` today), which sets that cause; a
+  caller can only add the restriction. The sign-off branch refuses
+  `buttonOnly` on a plan sign-off, whose cause (`NEO_PLAN_SIGNOFF`) its
+  completion and retirement guards read.
 
 On other cards, an answer that removes work (`Remove` on a daemon card,
-`Remove these` on a removed-prerequisite card) is button-only too, as is
-`yes` on a goal confirm card (below).
+`Remove these` on a removed-prerequisite card) is button-only too.
 Everything else is reversible and proceeds from chat: start, resume, retry,
 keep waiting, mark done, continue, a plan sign-off, any Neo question.
 `neo.question.retire` keeps refusing proposals.
@@ -107,10 +111,9 @@ keep waiting, mark done, continue, a plan sign-off, any Neo question.
 ## Goal confirm
 
 The goal confirm card of the goal final standard design (#12250, not yet
-merged, `cause = NEO_GOAL_CONFIRM`) is in the button-only set for `yes`:
-`recordReply` with `yes` on it returns `button_required`, so only the
-button completes a goal. A typed reply can record a `no` with its words, or
-leave the card open.
+merged, `cause = NEO_GOAL_CONFIRM`) is not an exception. It follows the
+general rule like every other card: Neo judges a chat reply, `recordReply`
+records `yes` or `no` with the words, and Neo echoes it.
 
 ## What the human sees
 
