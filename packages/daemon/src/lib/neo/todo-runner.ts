@@ -18,6 +18,7 @@ import { neoTodoPrerequisiteRefusal, neoTodoStartRefusal } from './todo-start-ga
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import { neoTodoMutations } from '../../storage/repositories/neo-todo-mutation-commit.ts';
 import { neoTodoRunnerWrites } from '../../storage/repositories/neo-todo-runner-state.ts';
+import { parseNeoWorkerBlocker } from './worker-blocker.ts';
 import { neoPlanCheckWrites } from '../../storage/repositories/neo-plan-check-worker.ts';
 import { neoSyncedWorkers, neoWorkerStatusDue } from './worker-status-gate.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -1243,14 +1244,28 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     });
     if (!receipt.ok || !('startNext' in receipt)) return;
     deps.changed();
-    if (result.merged)
+    if (!result.merged) return;
+    const released = `Todo (${id}) stopped waiting ${'url' in result ? `after ${result.url} ${result.event ?? 'merged'}` : 'at its review time'}.`;
+    let continued = false;
+    try {
+      if (wait.resumeWorker && receipt.todo.blockedBy === 'worker') {
+        const sent = await proceed(id, `${released} Continue the todo where you left off.`);
+        continued = 'sent' in sent;
+      }
+    } finally {
       await note(
         'todo.wait_ended',
         todo,
         wait.since,
-        `Todo (${id}) stopped waiting ${'url' in result ? `after ${result.url} ${result.event ?? 'merged'}` : 'at its review time'}.${receipt.todo.startedAt === null ? '' : ' Please continue its worker.'}`,
+        released +
+          (continued
+            ? ' The daemon requested a continuation.'
+            : receipt.todo.startedAt === null
+              ? ''
+              : ' Please continue its worker.'),
         { since: wait.since }
       );
+    }
   };
 
   const observe = async (id: string, outcome: OperationOutcome, ref: WorkRef) => {
@@ -1326,11 +1341,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         : temporalDispatch;
       if (!['doing', 'blocked'].includes(todo.state)) continue;
       if (dispatch && turn === turns.reduce((last, item) => (item.at >= last.at ? item : last))) {
-        const receipt = (await deps.write(neoTodoRunnerWrites, {
-          method: 'blocker',
-          args: [todo, ref, dispatch.id, turn, Date.now()],
-        })) as ReturnType<InstanceType<typeof neoTodoRunnerWrites.Repository>['blocker']>;
-        if (receipt.changed) deps.changed();
+        const blocker = parseNeoWorkerBlocker(turn.message, deps.packs(), id);
+        if (blocker) {
+          const receipt = (await deps.write(neoTodoRunnerWrites, {
+            method: 'blocker',
+            args: [todo, ref, dispatch.id, turn, Date.now(), blocker],
+          })) as ReturnType<InstanceType<typeof neoTodoRunnerWrites.Repository>['blocker']>;
+          if (receipt.changed) deps.changed();
+        }
       }
       const notice = dispatch && 'todoId' in dispatch && dispatch.todoId === null;
       if (dispatch && (notice || !('todoId' in dispatch) || dispatch.todoId === id)) {

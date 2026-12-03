@@ -92,6 +92,7 @@ try {
   await service.refreshDriverWork();
   assert.equal(service.todos.getTodo(prWait)?.blockedBy, 'waiting');
   assert.equal(service.todos.listQuestions('pr-wait').length, 0);
+  assert.equal(service.todoSessions.readNudge(prWait)?.nudges, 0);
   assert.equal(continuation().length, 0);
   merged.add(urls[1]);
   await service.refreshDriverWork();
@@ -99,7 +100,7 @@ try {
   assert.equal(service.todos.getTodo(prWait)?.wait, undefined);
   assert.equal(continuation().length, 1);
   assert.match(continuation()[0].message ?? '', /merged/i);
-  report.mergeReleased = { continuations: continuation().length };
+  report.mergeReleased = { nudgesBeforeMerge: 0, continuations: continuation().length };
   report.afterDeadline={todo:service.todos.getTodo('todo-needs_human'),nudge:service.todoSessions.readNudge('todo-needs_human'),questions:service.todos.listQuestions('needs_human')};
   assert.equal(service.todos.listQuestions('needs_human').filter(q=>q.state==='open').length,priorQuestion?1:0);
   humanQuestion=service.todos.listQuestions('needs_human').find(q=>q.state==='open')??service.todos.askQuestion('neo-worker-question','needs_human',{text:'Approve the synthetic work?',kind:'reply',options:null,multiple:false,noLabel:null,yesLabel:null,todoId:'todo-needs_human',document:null},Date.now());
@@ -123,5 +124,6 @@ try {
  assert.equal(service.todos.listQuestions('needs_human').filter(q=>q.state==='open').length,0);
  report.afterAnswer={todo:after,routes:service.todos.questionAnswers.list(humanQuestion.id)};
  report.passed=true;
+ console.log(`PASS: ${(report.cases as unknown[]).length} worker reports, 0 PR-wait nudges, 1 continuation`);
 } catch(error){report.error=String(error);throw error;}
 finally{ws.close();await service.dispose();await app.cleanup();report.resourcesClosed=true;writeFileSync(join(run,'evidence/blocker-lines.json'),JSON.stringify(report,null,2));}

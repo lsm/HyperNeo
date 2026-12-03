@@ -36,6 +36,7 @@ import {
 } from './driver-work.ts';
 import { type NeoInputReads, noNeoInputReads, resolveNeoInputAsk } from './input-ask.ts';
 import {
+  neoAcceptsTodoWait,
   neoTodoRepository,
   type NeoPack,
   type NeoTodoPolicyScope,
@@ -363,6 +364,7 @@ type EditPlan = Omit<z.infer<typeof Edit>, 'hold' | 'wait'> & {
   until?: NeoTodoCheck;
   reviewAt?: number;
   driverLimit?: 'continue' | 'start';
+  resumeWorker?: true;
   waitResult?: { since: number; failure?: { url: string; reason: string } };
 };
 
@@ -565,6 +567,7 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
                   ? { reviewAt: input.reviewAt ?? since + 7 * 24 * 3_600_000 }
                   : {}),
                 ...(input.driverLimit ? { driverLimit: input.driverLimit } : {}),
+                ...(input.resumeWorker ? { resumeWorker: true } : {}),
               },
               blockedReason: input.wait,
               nextAction: 'It resumes when the wait ends.',
@@ -1004,10 +1007,7 @@ export function createNeoTodoOperations(
           input.until === undefined ? undefined : TodoCheck.strict().safeParse(input.until);
         if (
           condition &&
-          (!condition.success ||
-            !packs()
-              .find((pack) => pack.id === condition.data.pack)
-              ?.todos?.wait?.accepts(condition.data, input.todoId))
+          (!condition.success || !neoAcceptsTodoWait(packs(), condition.data, input.todoId))
         )
           return fail('unsupported_until: use a supported wait condition with valid parameters.');
         const now = Date.now();

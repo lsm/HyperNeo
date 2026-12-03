@@ -1,4 +1,4 @@
-import { recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
+import { type NeoWorkerBlocker, recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { recoverNeoTodoStart } from './neo-todo-start-recovery.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -241,9 +241,19 @@ class NeoTodoRunnerState {
     ref: WorkRef,
     dispatchId: string,
     turn: { id: string; at: number; message: string },
-    now: number
+    now: number,
+    blocker: NeoWorkerBlocker
   ) {
-    const result = recordWorkerBlocker(this.store, this.sessions, todo, ref, dispatchId, turn, now);
+    const result = recordWorkerBlocker(
+      this.store,
+      this.sessions,
+      todo,
+      ref,
+      dispatchId,
+      turn,
+      now,
+      blocker
+    );
     return { todo: result, changed: this.changed };
   }
   recover(id: string, now: number) {

@@ -3790,8 +3790,10 @@ describe('worker final-line blockers', () => {
     const h = setup(false);
     const url = 'https://github.com/example/work/pull/1';
     const condition = { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } };
+    const clock = vi.spyOn(Date, 'now');
     let merged = false;
     h.packs[0].todos!.wait = {
+      fromWorkerReport: (reason) => (reason === url ? condition : null),
       accepts: (until) => JSON.stringify(until) === JSON.stringify(condition),
       read: async () => (merged ? { url, merged: true } : null),
     };
@@ -3800,6 +3802,7 @@ describe('worker final-line blockers', () => {
       const { id } = h.add(condition);
       await h.runner.start(id);
       const at = h.sessions.inputs.list(id)[0].acceptedAt + 100;
+      clock.mockReturnValue(at + 1);
       h.setStatus({
         ok: true,
         value: {
@@ -3816,6 +3819,7 @@ describe('worker final-line blockers', () => {
       });
       expect(sends()).toHaveLength(0);
       merged = true;
+      clock.mockReturnValue(at + 1000);
       await h.runner.refresh(() => {});
       await h.runner.refresh(() => {});
       expect(h.store.getTodo(id)).toMatchObject({ state: 'doing', blockedBy: null });
@@ -3826,6 +3830,7 @@ describe('worker final-line blockers', () => {
         message: expect.stringContaining(url),
       });
     } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });
