@@ -60204,6 +60204,146 @@
     {
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "bucket": {
+            "default": "day",
+            "enum": [
+              "hour",
+              "day",
+              "week",
+              "month"
+            ],
+            "type": "string"
+          },
+          "from": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "groupBy": {
+            "default": "source",
+            "enum": [
+              "source",
+              "model",
+              "attribution"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "name": "usage.query",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "rows": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "bucket": {
+                  "type": "string"
+                },
+                "cacheHitRate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "cacheRead": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "cacheWrite": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "calls": {
+                  "type": "number"
+                },
+                "compactions": {
+                  "type": "number"
+                },
+                "contextMedian": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "contextP90": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "group": {
+                  "type": "string"
+                },
+                "output": {
+                  "type": "number"
+                },
+                "reasoning": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "uncachedInput": {
+                  "type": "number"
+                },
+                "weightedInput": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "bucket",
+                "group",
+                "calls",
+                "uncachedInput",
+                "cacheWrite",
+                "cacheRead",
+                "output",
+                "reasoning",
+                "cacheHitRate",
+                "contextMedian",
+                "contextP90",
+                "compactions",
+                "weightedInput"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "unavailable"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {},
         "type": "object"
       },
