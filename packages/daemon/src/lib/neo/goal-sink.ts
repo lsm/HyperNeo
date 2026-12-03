@@ -118,7 +118,8 @@ export function reopenNeoGoalStep(db: Database, todo: NeoTodo): GoalStepReopenRe
     (db.prepare('SELECT status FROM neo_goals WHERE id = ?').get(step.goalId) as {
       status: string;
     } | null);
-  if (!step || !goal || goal.status === 'completed' || goal.status === 'archived')
+  if (!step || !goal) return { reason: 'not_found: the goal step or its goal no longer exists.' };
+  if (goal.status === 'completed' || goal.status === 'archived')
     return { reason: 'goal_completed: this goal has finished.' };
   const keepStatus = step.status === 'open' && !settledAs(todo);
   const filed = rows.filedHandoff(stepId);
