@@ -8,6 +8,7 @@ import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { SettingsRepository } from '../../../../src/storage/repositories/settings-repository.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const NOW = 1_000_000;
@@ -88,7 +89,7 @@ describe('planLimitedTodo', () => {
 const completed = (value: unknown): OperationOutcome =>
   ({ kind: 'completed', value }) as OperationOutcome;
 
-function world(verb: 'start' | 'send' = 'start') {
+function world(verb: 'start' | 'send' = 'start', daemon?: string) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -99,8 +100,16 @@ function world(verb: 'start' | 'send' = 'start') {
   const sessions = new NeoTodoSessionRepository(db);
   const calls: string[] = [];
   const events: string[] = [];
+  const settings = new SettingsRepository(db);
+  let limitedUntil: number | undefined;
   const driver = {
-    limitedUntil: undefined as number | undefined,
+    get limitedUntil() {
+      return limitedUntil;
+    },
+    set limitedUntil(until: number | undefined) {
+      limitedUntil = until;
+      settings.updateGlobalSettings({ driverHealth: { hyperneo: health(until) } });
+    },
     unreadable: false,
     refuseSend: false,
     status: undefined as string | undefined,
@@ -191,7 +200,12 @@ function world(verb: 'start' | 'send' = 'start') {
       : {
           verb: 'start',
           adapter: 'hyperneo',
-          place: { machine: 'laptop', name: 'repo', folder: '/repo' },
+          place: {
+            machine: 'laptop',
+            name: 'repo',
+            folder: '/repo',
+            ...(daemon ? { daemon } : {}),
+          },
         }
   );
   const read = () => store.getTodo(todo.id) as NeoTodo;
@@ -278,8 +292,8 @@ describe('a todo whose worker hits a usage limit', () => {
     expect(w.read().state).toBe('doing');
   });
 
-  test('a limit wait past its reset stays put while driver health cannot be read', async () => {
-    const w = (current = world());
+  test("a limit wait past its reset stays put while a remote worker's health cannot be read", async () => {
+    const w = (current = world('start', 'remote'));
     w.driver.limitedUntil = Date.now() + 3_600_000;
     await w.runner.start(w.id);
     w.reset();

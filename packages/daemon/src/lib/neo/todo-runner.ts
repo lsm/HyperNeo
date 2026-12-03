@@ -34,6 +34,8 @@ import {
   WorkAdaptersResultSchema,
 } from '../drivers/work-operations.ts';
 import { planLimitedTodo } from './todo-limit.ts';
+import type { DriverHealth } from '@hyperneo/shared/types/settings';
+import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import {
@@ -1902,7 +1904,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   };
 
   const readDriverHealth = async (ask: NeoAsk, daemon: string | undefined) => {
-    const outcome = await deps.invoke(caller(ask), 'work.adapters', daemon ? { daemon } : {});
+    if (!daemon) {
+      const local = (await deps.write(globalSettingsWrites, {
+        method: 'readDriverHealth',
+        args: [],
+      })) as Record<string, DriverHealth>;
+      return new Map(Object.entries(local));
+    }
+    const outcome = await deps.invoke(caller(ask), 'work.adapters', { daemon });
     const reply = outcome.kind === 'completed' && WorkAdaptersResultSchema.safeParse(outcome.value);
     return reply && reply.success && reply.data.ok
       ? new Map(reply.data.value.map((adapter) => [adapter.id, adapter.health]))
@@ -1957,14 +1966,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     todoId: string,
     health: (ask: NeoAsk, daemon?: string) => ReturnType<typeof readDriverHealth>
   ) => {
-    const { todo, ask, ref, target } = read(todoId);
-    if (!todo) return;
+    const todo = store.getTodo(todoId);
+    if (!todo || (todo.state !== 'doing' && !todo.wait?.driverLimit)) return;
+    const ask = store.getAsk(todo.askId);
+    const ref = sessions.readRef(todoId);
+    const target = sessions.get(todoId);
     const worker =
       ref ??
       (target?.verb === 'send' ? target.ref : undefined) ??
       (target?.verb === 'start' ? { adapter: target.adapter, daemon: target.place?.daemon } : null);
-    const watched = todo.state === 'doing' || todo.wait?.driverLimit;
-    if (!ask || !worker || !watched) return;
+    if (!ask || !worker) return;
     const { adapter, daemon } = worker;
     const drivers = await health(ask, daemon);
     if (!drivers) return;
