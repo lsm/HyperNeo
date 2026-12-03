@@ -238,7 +238,7 @@ describe('sweepCodingPrs', () => {
 });
 
 describe('planCodingPrNudge', () => {
-  test('uses the same 20 minute interval for every actionable state', () => {
+  test('keeps review, running CI, and inactive PR states quiet', () => {
     const row = (state: string, minutes: number) =>
       planCodingPrNudge(
         {
