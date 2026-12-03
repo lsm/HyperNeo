@@ -78,10 +78,16 @@ const Fields = {
 };
 
 const Planner = z
-  .object({ provider: z.string().min(1), model: z.string().min(1), effort: z.string().min(1) })
+  .object(
+    { provider: z.string().min(1), model: z.string().min(1), effort: z.string().min(1) },
+    { error: (issue) => (issue.input === undefined ? 'Planner is required' : undefined) }
+  )
   .strict();
 const GoalSinkSchema = z
-  .object({ id: z.string().min(1), settings: z.record(z.string(), z.unknown()) })
+  .object(
+    { id: z.string().min(1), settings: z.record(z.string(), z.unknown()) },
+    { error: (issue) => (issue.input === undefined ? 'Sink is required' : undefined) }
+  )
   .strict();
 
 const Create = z
@@ -94,18 +100,11 @@ const Create = z
       .min(1)
       .optional()
       .describe('Open ask that created the goal; its review cards appear there.'),
-    planner: Planner.optional().describe(
-      'Provider, model and effort for the goal’s round sessions. A goal with a planner runs in rounds.'
-    ),
-    sink: GoalSinkSchema.optional().describe(
+    planner: Planner.describe('Provider, model and effort for the goal’s round sessions.'),
+    sink: GoalSinkSchema.describe(
       'Where the goal’s steps go, e.g. { id: "neo.todo", settings: { target } }.'
     ),
-    ownSession: z
-      .boolean()
-      .default(false)
-      .describe(
-        'Start a dedicated session that owns the goal and runs its wakes; it reports reviews to the creating session.'
-      ),
+    ownSession: z.boolean().default(false).describe('Start a dedicated session to own the goal.'),
   })
   .strict();
 const Get = z.object({ ...Owner, goalId: z.string().min(1) }).strict();
@@ -424,7 +423,7 @@ export function createSessionGoalOperations({
     defineOperation({
       name: 'goal.session.create',
       description:
-        'Create a goal. Give a planner (provider, model, effort) and a sink so the goal runs in rounds; a goal without a planner never runs. Give metrics or a written doneTest. askId links the open ask the goal works through.',
+        'Create a goal. A planner (provider, model, effort) and a sink are required so the goal runs in rounds. Give metrics or a written doneTest. askId links the open ask the goal works through.',
       policy: OWNER_WRITE_POLICY,
       inputSchema: Create,
       resultSchema: GoalResult,

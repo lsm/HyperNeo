@@ -19,11 +19,13 @@ function rpc(name, input) {
 }
 const root = rpc('neo.open', {}).sessionId;
 const plain = rpc('goal.session.create', {
+  planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} },
   ownerSessionId: root,
   title: 'Plain Neo goal',
   doneTest: 'Done',
 });
 const own = rpc('goal.session.create', {
+  planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} },
   ownerSessionId: root,
   title: 'Parental control: close must-have gaps',
   doneTest: 'Every must-have gap is closed',

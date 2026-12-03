@@ -5,8 +5,9 @@ cd "$(dirname "$0")/../../.."
 ROOT=$(sqlite3 -readonly "$RUN/data/daemon.db" "SELECT session_id FROM neo_session_bindings WHERE kind = 'neo' AND concern_id IS NULL")
 [ -n "$ROOT" ] || { echo "open root Neo first: rpc.ts neo.open '{}'"; exit 1; }
 rpc() { bun .claude/skills/verify/rpc.ts "$@"; }
-rpc goal.session.create "{\"ownerSessionId\":\"$ROOT\",\"title\":\"Grow OAP\"}" > "$RUN/evidence/goal-refused.json"
-rpc goal.session.create "{\"ownerSessionId\":\"$ROOT\",\"title\":\"Grow OAP\",\"doneTest\":\"Three outside projects run an OAP adapter\",\"mandateRef\":\"mandate.md#oap-adoption\"}" > "$RUN/evidence/goal-create.json"
+ROUND_SETTINGS='"planner":{"provider":"anthropic","model":"sonnet","effort":"off"},"sink":{"id":"neo.todo","settings":{}}'
+rpc goal.session.create "{\"ownerSessionId\":\"$ROOT\",\"title\":\"Grow OAP\",$ROUND_SETTINGS}" > "$RUN/evidence/goal-refused.json"
+rpc goal.session.create "{\"ownerSessionId\":\"$ROOT\",\"title\":\"Grow OAP\",$ROUND_SETTINGS,\"doneTest\":\"Three outside projects run an OAP adapter\",\"mandateRef\":\"mandate.md#oap-adoption\"}" > "$RUN/evidence/goal-create.json"
 GOAL=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['reply']['goal']['id'])" "$RUN/evidence/goal-create.json")
 rpc goal.session.update "{\"ownerSessionId\":\"$ROOT\",\"goalId\":\"$GOAL\",\"progress\":40}" > "$RUN/evidence/goal-update.json"
 rpc goal.session.list "{\"ownerSessionId\":\"$ROOT\"}" > "$RUN/evidence/goal-list.json"

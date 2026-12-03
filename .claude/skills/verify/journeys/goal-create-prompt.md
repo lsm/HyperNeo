@@ -14,6 +14,7 @@ daemon with a fresh HOME/data/DB and a loopback ephemeral port. Root Neo opens a
 ask and makes that call with its own session's provider, model and thinking
 level. No provider or model is called.
 
+- Omitting either setting returns a field-specific error and creates no goal.
 - The goal keeps the planner and the sink, and the ask is linked to the goal.
 - The goal opens round 1 and its place is `think` or `thinking`.
 
