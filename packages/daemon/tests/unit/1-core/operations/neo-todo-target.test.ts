@@ -120,6 +120,7 @@ function fixture(
         askId: 'ask',
         title: 'Running todo',
         check: pendingTodoCheck,
+        instruction: 'Finish the running work.',
         target: { verb: 'bind', ref },
       },
     });

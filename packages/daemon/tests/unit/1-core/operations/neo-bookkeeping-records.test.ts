@@ -188,6 +188,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
             plan: false,
             after: [],
             check: pendingTodoCheck,
+            instruction: 'Do the step.',
             askId: h.ask.id,
             todoId: h.todo.id,
             title: 'Extra',

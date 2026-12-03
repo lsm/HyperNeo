@@ -55,7 +55,7 @@ function setup(language?: 'en' | 'zh-Hans') {
           if (refuse.value) return;
           for (const ask of store.listOpenAsks())
             for (const todo of store.listTodos(ask.id))
-              if (todo.state === 'todo' && todo.instruction) {
+              if (todo.state === 'todo' && sessions.get(todo.id)) {
                 started.push(todo.id);
                 store.updateTodo(todo, { state: 'doing' }, 2);
               }
@@ -146,6 +146,7 @@ const opening = {
       after: [],
       check: pendingTodoCheck,
       title: 'Deploy',
+      instruction: 'Do the step.',
       doneWhen: 'Both daemons run it',
     },
   ],
@@ -435,6 +436,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       plan: false,
       after: [],
       title: 'Recorded work',
+      instruction: 'Do the step.',
       check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic' } },
       named: { repository: 'synthetic/one' },
     };
@@ -487,6 +489,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
             plan: false,
             after: [],
             title: 'Repeated',
+            instruction: 'Do the step.',
             check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic' } },
             named: { repository: 'synthetic/one' },
           },
@@ -505,6 +508,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
             plan: false,
             after: [],
             title: 'New sibling',
+            instruction: 'Do the step.',
             check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic' } },
             named: { repository: 'synthetic/two' },
           },
@@ -556,6 +560,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
             after: [],
             check: pendingTodoCheck,
             title: 'Write the plan',
+            instruction: 'Do the step.',
             doneWhen: 'Written',
             producesFollowUp: true,
           },
@@ -635,6 +640,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
             after: [],
             check: pendingTodoCheck,
             title: 'Implement the chosen option',
+            instruction: 'Do the step.',
             doneWhen: 'PR merged',
           },
         ],
@@ -679,6 +685,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
               after: [],
               check: pendingTodoCheck,
               title: 'Deploy after implementation',
+              instruction: 'Do the step.',
               doneWhen: 'Build readback matches',
             },
           ],
@@ -767,7 +774,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     );
   });
   test('a legacy ask keeps its todos on retry and starts the ones with work', async () => {
-    const { legacyCall: call, started } = setup();
+    const { legacyCall: call, started, sessions } = setup();
     const first = await call('neo.ask.propose', opening, turn('m1'));
     if (!first.ok) throw new Error(first.reason);
     expect(first.ask).toMatchObject({
@@ -776,7 +783,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       originMessageId: null,
       status: 'open',
     });
-    expect(first.todos.map((todo) => [todo.title, todo.instruction !== null])).toEqual([
+    expect(first.todos.map((todo) => [todo.title, !!sessions.get(todo.id)])).toEqual([
       ['Fix it', true],
       ['Deploy', false],
     ]);

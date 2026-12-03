@@ -134,7 +134,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       return {
         ok: true,
         todo,
-        ...(todo.instruction ? { start: todo.id } : {}),
+        ...(draft.target && draft.target.verb !== 'bind' ? { start: todo.id } : {}),
         ...(draft.records ? { records: draft.records } : {}),
       };
     },

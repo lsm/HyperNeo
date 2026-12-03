@@ -325,7 +325,7 @@ export async function recordNeoTodo(
   const added = draft.target
     ? recordNeoTodoTarget(todos, sessions, inserted, draft.target, now)
     : inserted;
-  if (added.instruction) await controls.advance();
+  if (draft.target && draft.target.verb !== 'bind') await controls.advance();
   return { ok: true, todo: todos.getTodo(added.id) ?? added, ...records };
 }
 

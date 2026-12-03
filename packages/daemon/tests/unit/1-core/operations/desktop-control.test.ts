@@ -197,7 +197,7 @@ const draft = {
   title: 'Book it',
   doneWhen: 'Booked',
   check: pendingTodoCheck,
-  instruction: null,
+  instruction: 'Book it.',
   plan: false,
   after: [],
   named: { desktopControl: true },

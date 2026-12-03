@@ -25629,16 +25629,8 @@
                   "type": "object"
                 },
                 "instruction": {
-                  "anyOf": [
-                    {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null
+                  "minLength": 1,
+                  "type": "string"
                 },
                 "named": {
                   "anyOf": [
@@ -25903,6 +25895,7 @@
               "required": [
                 "title",
                 "check",
+                "instruction",
                 "plan",
                 "after"
               ],
@@ -44472,16 +44465,8 @@
             "type": "string"
           },
           "instruction": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "minLength": 1,
+            "type": "string"
           },
           "named": {
             "anyOf": [
@@ -44764,6 +44749,7 @@
         "required": [
           "title",
           "check",
+          "instruction",
           "plan",
           "after"
         ],

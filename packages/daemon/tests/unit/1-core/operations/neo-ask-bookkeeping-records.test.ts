@@ -386,7 +386,15 @@ describe('todo and ask bookkeeping records through MCP', () => {
         sourcePlan: null,
         title: h.ask.title,
         request: 'Follow-up',
-        todos: [{ plan: false, after: [], title: 'New task', check: pendingTodoCheck }],
+        todos: [
+          {
+            plan: false,
+            after: [],
+            title: 'New task',
+            instruction: 'Do the step.',
+            check: pendingTodoCheck,
+          },
+        ],
       });
       expect(result).toMatchObject({
         ok: true,
