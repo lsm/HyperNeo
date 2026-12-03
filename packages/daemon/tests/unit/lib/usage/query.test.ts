@@ -55,7 +55,7 @@ const desktop: WorkAdapter = {
   find: () => [],
   usageSource: {
     source: 'claude',
-    sessionIds: async (ids) => new Map(ids.map((id) => [id, `cli-${id}`])),
+    sessionIds: async (ids) => new Map(ids.map((id) => [id, [`cli-${id}`]])),
   },
 };
 const codex: WorkAdapter = {

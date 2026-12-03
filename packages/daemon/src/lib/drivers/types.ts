@@ -404,7 +404,9 @@ export interface WorkSessionFact {
 
 export interface WorkUsageSource {
   readonly source: UsageSourceId;
-  readonly sessionIds?: (refIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+  readonly sessionIds?: (
+    refIds: readonly string[]
+  ) => Promise<ReadonlyMap<string, readonly string[]>>;
 }
 
 export interface WorkAdapter {

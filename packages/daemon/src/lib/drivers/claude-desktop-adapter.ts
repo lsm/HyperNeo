@@ -1853,7 +1853,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         return new Map(
           (await loadClaudeDesktopRecords(deps, cache)).flatMap((record) =>
             wanted.has(record.sessionId) && record.cliSessionId
-              ? [[record.sessionId, record.cliSessionId] as const]
+              ? [[record.sessionId, [record.cliSessionId]] as const]
               : []
           )
         );

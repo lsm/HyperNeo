@@ -47,11 +47,11 @@ async function attribute(range: UsageRange, adapters: readonly UsageAdapter[]) {
     if (!usage || !work.length) continue;
     const ids = await usage.sessionIds?.(work.map((row) => row.id));
     for (const row of work) {
-      const sessionId = ids ? ids.get(row.id) : row.id;
-      if (!sessionId) continue;
-      const key = sessionKey(usage.source, sessionId);
       const label = row.todoId ? `todo:${row.todoId}` : `worker:${adapter.id}`;
-      claims.set(key, [...(claims.get(key) ?? []), { since: row.since, label }]);
+      for (const sessionId of ids ? (ids.get(row.id) ?? []) : [row.id]) {
+        const key = sessionKey(usage.source, sessionId);
+        claims.set(key, [...(claims.get(key) ?? []), { since: row.since, label }]);
+      }
     }
   }
   return (row: { source: string; sessionId: string; at: string }) => {

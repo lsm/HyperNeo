@@ -64,19 +64,33 @@ export const writeUsageChunk = defineDbOp({
   },
 });
 
+function parseMetadata(text: string) {
+  try {
+    return JSON.parse(text) as { pastSdkSessionIds?: string[] };
+  } catch {
+    return undefined;
+  }
+}
+
 type UsageCallRow = Omit<UsageCall, 'ref'> & { source: UsageSourceId };
 
 class UsageLedgerReads {
   constructor(private readonly db: Database) {}
 
-  sdkSessionIds(ids: readonly string[]): Map<string, string> {
+  sdkSessionIds(ids: readonly string[]): Map<string, string[]> {
     const rows = this.db
       .prepare(
-        `SELECT id, sdk_session_id AS sdk FROM sessions
-         WHERE sdk_session_id IS NOT NULL AND id IN (SELECT value FROM json_each(?))`
+        `SELECT id, sdk_session_id AS sdkSessionId, metadata FROM sessions
+         WHERE id IN (SELECT value FROM json_each(?))`
       )
-      .all(JSON.stringify(ids)) as { id: string; sdk: string }[];
-    return new Map(rows.map((row) => [row.id, row.sdk]));
+      .all(JSON.stringify(ids)) as { id: string; sdkSessionId: string | null; metadata: string }[];
+    return new Map(
+      rows.map((row) => {
+        const past = parseMetadata(row.metadata)?.pastSdkSessionIds ?? [];
+        const all = [row.sdkSessionId, ...past].filter((id): id is string => !!id);
+        return [row.id, [...new Set(all)]];
+      })
+    );
   }
 
   neoSdkSessionIds(): string[] {
@@ -84,7 +98,7 @@ class UsageLedgerReads {
       id: string;
     }[];
     const ids = neo.flatMap((row) => [row.id, frontSessionId(row.id.slice(4))]);
-    return [...this.sdkSessionIds(ids).values()];
+    return [...this.sdkSessionIds(ids).values()].flat();
   }
 
   range(from: string, to: string) {
