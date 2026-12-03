@@ -28,6 +28,14 @@ until Neo records the words). Two prompt sentences change with it:
 `neo.question.ask.md` stops saying the card "accepts replies by number",
 and `neo.question.retire.md` lists the daemon cards as unretirable.
 
+It also ends the rule-save citation path. `neo.rule.save` from Neo passes
+only when `readNeoRuleApproval` (`neo-rule-answer.ts`) finds a chat answer
+that picked apply, which can no longer exist. A button apply already saves
+the rules (`applyNeoRuleAnswer`), so the citation path and its `messageId`
+input are deleted, `neo.rule.save` stays a local-user call, and
+`neo.rule.save.md` tells Neo to use `neo.rule.ask` and let the human press
+Apply.
+
 ## The chat path
 
 1. **Intake records nothing.** `planNeoChatCardAnswer`,
