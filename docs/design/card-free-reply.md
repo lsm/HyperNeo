@@ -8,107 +8,108 @@ pressing a button, the daemon decides today with a string rule
 
 - On a reply or yes/no card, any words are recorded as the answer. A
   question back ("which teams?") closes the card as if it answered it.
-- On a choice card, words that are not an option or its number leave the
-  card open. Neo sees the message, but nothing asks it to judge the words,
-  so a card the human already answered in words keeps waiting on them.
+- On a choice card, an option or its number is recorded; other words leave
+  the card open, and nothing asks Neo to judge them.
+- An option typed in chat fires the same effects as the button: it applies
+  a rule or setting, marks a todo done, removes todos.
 
-Neo judges the words instead; a yes that grants authority or ends
-something stays on the human's button.
+Neo judges the words instead, and only the button picks an option.
 
-## Button-only cards
+## The rule
 
-A card is button-only when its yes approves work, applies a change or ends
-something. One predicate, `needsButton(question)` next to
-`isHumanWorkDecision` in `lib/neo/proposal.ts`, reads facts the card already
-has:
-
-- a work proposal or relayed-session proposal (`isHumanWorkDecision`);
-- a plan sign-off (`cause = NEO_PLAN_SIGNOFF`);
-- a home proposal (`confirm` set) or a session archive card (`archive` set);
-- a daemon apply card: rule changes, pack settings and the coding pack's
-  home repository. `applyOrKeepCard` and the settings `choiceCard` in
-  `preference-questions.ts` open them with `cause = 'apply'` (an existing
-  column, no migration);
-- a goal confirm card (`cause = NEO_GOAL_CONFIRM`, from the goal final
-  standard design).
-
-On a button-only card a yes comes only from the button
-(`neo.question.answer`, local user). A no may come from chat and carries the
-human's own words. Every other card is ordinary.
+A chat reply never picks an option and never says `yes`. Every effect the
+daemon runs on an answer (proposal approval, plan sign-off, home save,
+archive, rule and setting apply, the coding home repository, daemon card
+actions such as Mark done or Remove, removed-prerequisite removal, goal
+completion) matches an exact option or `yes`, so none of them can fire from
+chat. This holds for cards already open, with no backfill and no list of
+card kinds to maintain. It replaces point 5 of [card kinds](card-kinds.md):
+"1" in chat no longer picks; the human presses the button.
 
 ## The chat path
 
-1. **Exact picks stay immediate.** On an ordinary choice card, a reply that
-   is an option or its number is recorded at intake as today. Nothing else
-   is recorded at intake: `planNeoChatCardAnswer` loses its free-text arm and
-   the relayed-card (`routed`) arm, and `recordNeoReplyAnswer` skips
-   button-only cards (today it skips only `isHumanWorkDecision`). So "1" in
-   chat no longer applies a rule or setting; it goes to Neo like other words.
-2. **Neo gets the words with the card id.** Unchanged: the message already
-   reaches Neo as `<human-message id=… question=…>` with the card text.
-3. **Neo decides.** `root.md` gains one rule: when a human message quotes an
+1. **Intake records nothing.** `planNeoChatCardAnswer`,
+   `recordNeoReplyAnswer` and its "The card is still open" notice are
+   deleted. The message reaches Neo as today, as
+   `<human-message id=… question=…>` with the card text.
+2. **Neo decides.** `root.md` gains one rule: when a human message quotes an
    open card, decide whether the words answer it.
-   - They answer it or give a direction: call `neo.question.recordReply`.
-   - They make it unnecessary: `neo.question.retire`, quoting the words.
+   - They answer it or give a direction: `neo.question.recordReply`.
+   - They make it unnecessary: `neo.question.retire`, quoting the words. If
+     retire is refused (a work decision, a plan sign-off, a card a todo
+     waits on), leave the card open and tell the human.
    - They ask something back or are unrelated: answer the human and leave
      the card open.
-   - On a button-only card the words say yes: leave it open and tell the
-     human to press the card's button.
-4. **`neo.question.recordReply {questionId, messageId, declined?}`**, one new
+   - They pick an option or say yes: leave the card open and tell the human
+     to press its button.
+3. **`neo.question.recordReply {questionId, messageId, declined?}`**, one new
    operation and one pipeline. Gates, first failure wins:
    - the caller is the Neo session that owns the card's ask;
    - the card is open and not held;
    - `messageId` is a stored human message in that conversation that quotes
      this card; the answer is that message's text, read by the daemon, so
      Neo cannot change the words;
-   - on a button-only card: `declined` must be true, and the words must not
-     be an option, an option's number or `yes` (trimmed, any case); else
-     `button_required: only the human's button says yes on this card`.
+   - the words are not an option, an option's number or `yes` (trimmed, any
+     case); else `button_required: only the card's button picks an option`;
+   - on a yes/no card, `declined` must be true: the words are recorded as
+     its no, so Neo states that it read them as a no.
 
-   It records the words as the answer with `answeredBy = 'chat'` through
-   `answerQuestionWithPlanGuard`, the same write a chat pick uses. Whatever
-   waits on the card (a todo's worker through the answer delivery, a goal
-   round through `goal.answer`) reads those words. Every reader that applies
-   or approves compares the answer to its apply option or `yes`, so a
-   recorded no never applies. The goal final standard reads a confirm
-   answer as yes only when it is `yes` from the button, else as a no with
-   these words.
+   It writes through `answerQuestionWithPlanGuard` with
+   `answeredBy = 'chat'`. Whatever waits on the card (a todo's worker
+   through the answer delivery, Neo for a daemon card) reads the words.
+
+## Decline effects
+
+The answer writer (`answerQuestion` in `neo-ask-todo-repository.ts`)
+decides a work proposal's effects from the fact, not the text:
+
+- a proposal answered `no`, or answered from chat, drops the ask;
+- held goal steps are queued only for a button answer that is not `no`.
+
+Today a chat decline such as "no, wait for the audit" would keep the ask
+open and queue the held steps.
+
+## Goal confirm
+
+The goal final standard admits a confirm `yes` only through this rule:
+`goal.answer` takes a confirm `yes` only from Neo's card job, whose payload
+(`queueNeoGoalAnswer`) gains the card's `answeredBy`, and only when that is
+`button`. Any other confirm answer, from the job or from the local user
+calling `goal.answer` directly, is a no carrying its words. A direct `yes`
+from the local user is refused `button_required`.
 
 ## What the human sees
 
 - Words that answer: the card leaves the open list and its answered-card
-  record shows (below).
-- Words that do not: the card stays open, and Neo's chat reply answers the
-  question or says the button is needed. The daemon adds no notice of its
-  own, so the text is in Neo's reply language; clients get no new strings.
-  The English "The card is still open" notice stays only for plan-guard
-  refusals of an exact pick.
+  record shows.
+- Words that do not: the card stays open, and Neo's reply says why, in the
+  human's language. Clients get no new strings; refusals go to Neo only.
 
 ## Answered-card records
 
-No change to the record design. A Neo-recorded reply is an ordinary row with
-`answeredBy = 'chat'`. The shared formatter already shows an answer that is
-not an option, `yes` or `no` as the typed text, so a decline shows the
-human's words, never "Confirm" or "Cancel". The line sits at the time of the
-record call, just after the human's message.
+No change to the record design. The record line sits at the time of the
+`recordReply` call, so it may follow messages sent after the reply. The
+formatter shows free words as typed; a plain `no` on a yes/no card shows
+the card's no label, as a button no does.
 
 ## Acceptance tests
 
-Tests call the named operation or the intake pipeline.
+Tests call the intake pipeline or the named operation.
 
-1. Intake: a free reply to a reply card or a choice card leaves it open; an
-   option number on an ordinary choice card still records it.
-2. Intake: "1" on a rule apply card leaves it open and applies nothing.
-3. `recordReply` on a choice card with a quoting message records the
-   message's exact text; the waiting todo's next turn sees those words.
+1. Intake: "1", an option's text or free words on any card leave it open.
+2. `recordReply` on a choice card records the message's exact text; the
+   waiting todo's next turn sees those words.
+3. `recordReply` with "1" or an option on a `human_step` card, an open rule
+   card, an open setting card, the home repository card and a home proposal
+   is `button_required`; no todo is marked done, nothing is applied.
 4. `recordReply` with a `messageId` that does not quote the card, or from
    another session, is refused; the card stays open.
-5. `recordReply` on a work proposal with "yes, do it" and no `declined` is
-   `button_required`; with `declined` it can only record a no. Either way
-   the ask stays unaccepted.
-6. `recordReply` with `declined` on a goal confirm card and "no, it still
-   lacks X" records those words; the next round reads a no.
-7. `recordReply` on a home proposal with words equal to its option is
-   `button_required`.
-8. Neo eval: a quoted "which teams?" on a reply card leaves it open and Neo
+5. `recordReply` on a work proposal: "yes, do it" is `button_required`;
+   "no, wait for the audit" with `declined` drops the ask and queues no
+   held step; without `declined` it is refused.
+6. Goal confirm: a button `yes` completes; a typed `yes` is
+   `button_required`; a direct `goal.answer` `yes` from the local user is
+   refused; "no, it still lacks X" with `declined` reaches the next round as
+   a no with those words.
+7. Neo eval: a quoted "which teams?" on a reply card leaves it open and Neo
    answers the question.
