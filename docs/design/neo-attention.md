@@ -50,8 +50,7 @@ The superpipe:
 | `turn.report` notice (no todo) | digest, latest per worker | same | none | a newer report |
 | `turn.report` failed / needs_you | wake | todo, cards | via `todo.neo_step` / `todo.stalled` | todo leaves state |
 | `turn.report` focused status | drop ("status only, focused") | ask.focusedSession | — | — |
-| `todo.done` | drop as its own item; raises `ask.finished` when it was the last open todo | ask todos | — | — |
-| `ask.finished` (all todos finished) | wake once per finish | ask, todos | 24 h | ask settled or a todo added |
+| `todo.done` | drop as its own item | — | — | — |
 | `todo.blocked` waiting on a human card | drop ("covered by card") | `neoTodoAwaitsHuman`, covering card | — | — |
 | `todo.blocked` other (needs-human without card, environment, check) | digest once per blocker revision | todo blocker, cards | 4 h, 24 h, then stop | blocker changes or clears |
 | `todo.blocked` by `failure` | reason `failed` of `todo.neo_step`, not its own item | — | — | — |
@@ -68,7 +67,7 @@ The superpipe:
 | `coding.merge_failing` | wake after 3 failed attempts on one head, as today (`CODING_DAEMON_MERGE_MAX_ATTEMPTS`) | `pack_coding_daemon_merge_failures` | 4 h | merged or head changes |
 | `coding.pr_event` (later; from Neo's PR topic subscriptions): a merge or close outside a todo | digest, to the candidate asks | the event; asks with a todo PR in that repo; owner's *active* todo | none | retires as soon as it is told |
 | `coding.idle_with_open_pr` (new) | digest | todo live status, PR ledger state and `state_since` | 4 h | worker running, PR state changes, merged |
-| `todo.follow_up_missing` (new, core; subject: the ask) | wake. Raised when a todo flagged `producesFollowUp` (set by Neo on `neo.todo.add`) is done and no non-removed todo follows it in its ask. The ask may not settle `done` while the item is open (`dropped` stays allowed). | that ask's todos by position and their `producesFollowUp` flag | 1 h, 4 h, 24 h | a non-removed todo exists after the flagged todo; ask settled or dropped |
+| `neo.turn_list` | one wake listing waiting steps, finished asks that need settlement, and finished todos that need follow-up | recorded step owners, finished asks, and follow-up gaps | 30 min; one human card after a day | the step moves, the ask settles or gets a new todo, or a dependent follow-up is added |
 | `coding.pr_unowned`, `coding.pr_sweep` escalation | wake | ledger | existing | owner assigned / PR closed |
 
 Linking a PR outside a todo to an ask (for `coding.pr_event`) uses, in order:

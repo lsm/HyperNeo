@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
-import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
+import { createNeoAttentionSweep, neoTurnListOf } from '../../../../src/lib/neo/attention/sweep.ts';
+import type { NeoTurnEntry } from '../../../../src/lib/neo/attention/turn-list.ts';
 import {
   NEO_PAUSE,
   NEO_RETRIES_EXHAUSTED,
@@ -125,6 +126,62 @@ describe('the Neo attention sweep', () => {
     });
   });
   afterEach(() => db.close());
+
+  describe('neoTurnListOf', () => {
+    const finished: NeoTurnEntry = {
+      id: 'ask-1',
+      askId: 'ask-1',
+      title: 'Cache layer',
+      reason: 'ask_finished',
+      since: T0 + HOUR,
+    };
+    const gap: NeoTurnEntry = {
+      id: 'plan',
+      askId: 'ask-1',
+      title: 'Ship it',
+      reason: 'follow_up_missing',
+      since: T0,
+    };
+    test.each<[string, boolean, boolean, boolean, NeoTurnEntry[]]>([
+      ['no finished ask or follow-up gap', false, false, false, []],
+      ['finished ask waiting for settlement', true, false, false, [finished]],
+      ['follow-up gap while other work remains', false, true, false, [gap]],
+      ['follow-up gap takes precedence over settlement', true, true, false, [gap]],
+      ['a dependent todo closes the gap', false, true, true, []],
+    ])('%s', (_name, allFinished, producesFollowUp, hasDependent, expected) => {
+      const ask = store.getAsk('ask-1')!;
+      const plan = {
+        ...add('plan', { producesFollowUp }),
+        state: 'done' as const,
+        finishedAt: T0,
+        updatedAt: T0 + HOUR,
+      };
+      const family = allFinished
+        ? [plan]
+        : [plan, add('build', { dependsOn: hasDependent ? [plan.id] : [] })];
+      expect(
+        neoTurnListOf(
+          [],
+          {
+            cards: [],
+            followUpAsks: [{ ask, family }],
+            finishedAsks: allFinished
+              ? [
+                  {
+                    id: ask.id,
+                    title: ask.title,
+                    since: T0 + HOUR,
+                    updatedAt: T0 + HOUR,
+                    sessionId: ROOT,
+                  },
+                ]
+              : [],
+          },
+          T0 + 3 * HOUR
+        )
+      ).toEqual(expected);
+    });
+  });
 
   test('a failed todo with an idle worker is one message to Neo', async () => {
     failed(started(add('todo-1'), 'done'));

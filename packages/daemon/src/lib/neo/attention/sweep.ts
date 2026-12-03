@@ -180,37 +180,36 @@ export function createNeoAttentionSweep(deps: {
       ['facts', 'scanned'],
       'events'
     )
+    .pipe(neoTurnListOf, ['steps', 'facts', 'now'], 'turnList')
     .pipe(
-      async (events: NeoAttentionEvent[], now: number) => {
+      (list: NeoTurnEntry[], steps: NeoStepRow[], now: number) =>
+        planNeoTurnEscalation(
+          list.map((entry) => ({
+            ...entry,
+            since: Math.max(
+              entry.since,
+              steps.find((step) => step.todo.id === entry.id)?.todo.updatedAt ?? 0
+            ),
+          })),
+          new Set(),
+          now
+        ),
+      ['turnList', 'steps', 'now'],
+      'due'
+    )
+    .pipe(
+      async (
+        events: NeoAttentionEvent[],
+        list: NeoTurnEntry[],
+        due: NeoTurnEntry[],
+        now: number
+      ) => {
         for (const event of events)
           await deps.tell(event, now).catch((error) => deps.failed(event, error));
-      },
-      ['events', 'now'],
-      'told'
-    )
-    .pipe(
-      (steps: NeoStepRow[], facts: Facts, now: number) => {
-        const list = neoTurnListOf(steps, facts, now);
-        if (!turns || !list.length) return list;
-        const back = list.map((entry) => {
-          const row = steps.find((step) => step.todo.id === entry.id);
-          return {
-            ...entry,
-            since: Math.max(entry.since, row?.todo.updatedAt ?? 0),
-          };
-        });
-        const due = planNeoTurnEscalation(back, new Set(), now);
-        const opened = due.length ? turns.opened(due) : new Set<string>();
-        const late = new Set(planNeoTurnEscalation(due, opened, now).map((entry) => entry.id));
-        for (const entry of list) if (late.has(entry.id)) turns.escalate(entry, now);
-        return list;
-      },
-      ['steps', 'facts', 'now'],
-      'turnList'
-    )
-    .pipe(
-      async (list: NeoTurnEntry[], now: number) => {
         if (!turns || !list.length) return;
+        const opened = due.length ? turns.opened(due) : new Set<string>();
+        const late = new Set(due.filter(({ id }) => !opened.has(id)).map(({ id }) => id));
+        for (const entry of list) if (late.has(entry.id)) turns.escalate(entry, now);
         if (planNeoTurnList(list, await turns.lastShownAt(), now, 'beat') === 'none') return;
         const event: NeoAttentionEvent = {
           kind: 'neo.turn_list',
@@ -221,7 +220,7 @@ export function createNeoAttentionSweep(deps: {
         const outcome = await deps.tell(event, now).catch((error) => deps.failed(event, error));
         if (outcome && typeof outcome === 'object' && 'told' in outcome) await turns.markShown(now);
       },
-      ['turnList', 'now'],
+      ['events', 'turnList', 'due', 'now'],
       'beat'
     )
     .endAsync('beat') as (now: number) => Promise<void>;
