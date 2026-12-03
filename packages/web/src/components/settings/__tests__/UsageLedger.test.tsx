@@ -107,5 +107,5 @@ test('a failed query shows its reason', async () => {
   request.mockRejectedValue(new Error('Unknown read DB op'));
   render(<UsageLedger />);
   await act(async () => {});
-  expect(screen.getByRole('alert').textContent).toContain('Unknown read DB op');
+  expect((await screen.findByRole('alert')).textContent).toContain('Unknown read DB op');
 });
