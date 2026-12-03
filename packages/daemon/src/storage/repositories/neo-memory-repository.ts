@@ -19,7 +19,7 @@ const splitQuery = (superpipe({})('memory.injection.splitQuery') as PipelineAPI)
     (segments: Intl.Segments, maxChunks: number) => {
       const chunks: string[] = [];
       for (const { segment } of segments) {
-        const prefix = embeddingPrefix.exec(segment)?.[0];
+        const prefix = segment.match(embeddingPrefix)?.[0];
         if (!prefix) continue;
         chunks.push(prefix.trimEnd());
         if (chunks.length === maxChunks) break;
