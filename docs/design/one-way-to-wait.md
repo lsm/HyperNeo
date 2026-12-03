@@ -275,6 +275,18 @@ lost while the card is open:
   structured turn question only for a `doing` or `blocked/worker` step. It
   now also accepts a card wait, so a worker asking a question while the
   card is open still reaches Neo (`noteNeedsYou`, `:1077-1086`).
+- `claimNeedsYou` (`storage/repositories/neo-todo-session-repository.ts:238-247`)
+  handles a plain `needs_you` status with no turn question. It accepts
+  only `doing` or `blocked/worker`, and now also a card wait.
+- The final-line blocker's scope gate (`worker-blocker.ts:53-54`) refuses
+  `held` and `waiting`. It now refuses `held` and condition waits only. A
+  card wait passes, so a worker's `Blocked (…)` line while its card is open
+  still saves its report and nudge record (rule 3).
+- The work queue's `running` set (`queueFacts`,
+  `storage/repositories/neo-todo-session-repository.ts:318-320`) holds only
+  `doing` steps. It now also holds a started card wait. Otherwise the
+  queue's total and per-group counts miss a live worker, and another step
+  could start on the same worker or past the limit.
 - The `awaitingReports` sweep (`todo-runner.ts:2027-2035`) settles only
   `doing` steps and sends every other step to the turn-report candidates.
   It now settles a card wait too.
@@ -304,6 +316,10 @@ lost while the card is open:
   is saved, the step stays a card wait, and Neo is told as for a `doing`
   step.
 - A worker fails while its card is open: the step is `blocked/failure`.
+- While its card is open, a worker's plain `needs_you` status is noted to
+  Neo once, and its `Blocked (needs_human)` line saves its report.
+- A started step waiting on a card still counts in the queue's `running`
+  set, so no other step starts on its worker.
 - A started worker has a synced status that does not change again. Its
   card opens or closes while its settle is in flight, so the transition is
   refused. The next sweep settles it.
@@ -369,6 +385,9 @@ in the same slice as their site.
 | `todo-runner.ts:1110-1116` settle `transition`                                 | refuses unless `doing`; same-`updatedAt` check                | also a card wait; check kept (rule 3)                               | 4b    |
 | `todo-runner.ts:1118-1121` `returnReport`                                      | notes unless `doing` with a check                             | a card wait counts as `doing` (rule 3)                              | 4b    |
 | `todo-runner.ts:1063-1072` `noteTurnQuestion`                                  | only `doing` or `blocked/worker`                              | also a card wait (rule 3)                                           | 4b    |
+| `neo-todo-session-repository.ts:238-247` `claimNeedsYou`                       | only `doing` or `blocked/worker`                              | also a card wait (rule 3)                                           | 4b    |
+| `worker-blocker.ts:53-54` scope gate                                           | refuses `held` and `waiting`                                  | refuses `held` and condition waits (rule 3)                         | 4b    |
+| `neo-todo-session-repository.ts:318-320` `queueFacts` `running`                | only `doing`                                                  | `doing` or a started card wait (rule 3)                             | 4b    |
 | `todo-state.ts:77-185` rule 1 exits                                            | —                                                             | a card wait may become `failure` (rule 1)                           | 4b    |
 | `todo-runner.ts:146-148` `isNeoTodoStartable`                                  | `todo` or `blocked/question`                                  | `todo`                                                              | 4b    |
 | `todo-state.ts:77-185` `decideTodoState`                                       | keeps `needs-human` (`:80-103`); sets `question` (`:144-157`) | both branches go; rule 1 added                                      | 4b    |
