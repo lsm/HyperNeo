@@ -136,6 +136,16 @@ describe('the Neo turn list beat and one-day card', () => {
     expect(cards().map((card) => card.state)).toEqual(['retired']);
   });
 
+  test.each([
+    ['started', { state: 'doing', startedAt: T0 + DAY + MINUTE }],
+    ['finished', { state: 'done', finishedAt: T0 + DAY + MINUTE }],
+  ] as const)('a carded step that Neo %s closes its card', async (_name, change) => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    store.updateTodo(store.getTodo('todo-1')!, change, T0 + DAY + MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['retired']);
+  });
+
   test('a step under an open card leaves the list', async () => {
     add('todo-1');
     add('todo-2', 'Other step', T0 + DAY);
