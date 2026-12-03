@@ -94,16 +94,23 @@ card with a new cause, `NEO_GOAL_CONFIRM`:
   does for `NEO_PLAN_SIGNOFF`, so a yes always answers the card that
   shows its own round's `observed`. A later `met` reading asks a new
   confirm question bound to its own round.
-- The card is button-only under the free-reply design (#12271,
-  `card-free-reply.md`): `recordNeoReplyAnswer` skips it at intake, and
-  Neo may record only a no with the human's words
-  (`neo.question.recordReply {declined: true}`). The gate is enforced
-  where both paths meet: `answerQuestion` already receives `by: 'button' |
-'chat'`, and `queueNeoGoalAnswer` carries it in the job payload as
-  `answeredBy`. `goal.answer` records a confirm answer as yes only when it
-  is `yes` with `answeredBy = 'button'`; anything else, a typed `yes`
-  included, is recorded as a no with the words. This holds on `dev` even
-  before #12271 lands.
+- The card follows the free-reply rule of #12271 (`card-free-reply.md`): a
+  reply that clearly answers it counts, whether by button or in chat.
+  Neo judges a chat reply and records it with the record operation, which
+  stores the quoting message's own words; typed text is never turned
+  into the opposite meaning. A clear `yes` confirms, a no carries the
+  words, and a question back leaves the card open while Neo answers it.
+- Provenance: `answerQuestion` already receives `by: 'button' | 'chat'`;
+  `queueNeoGoalAnswer` carries it as `answeredBy`, plus, for chat, the
+  human's `messageId` and Neo's reading (`yes` or `no`). `goal.answer`
+  stores them in the answer event (`decision`, `words`, `answeredBy`,
+  `messageId`). `complete` needs `decision = 'yes'`. The yes refers to
+  its card, since the record operation admits only a message that quotes
+  that card, and the card stays bound to its round's `observed`.
+- Until #12271 is built, intake records no confirm answer from chat at all
+  (`recordNeoReplyAnswer` skips `NEO_GOAL_CONFIRM`, as it already skips
+  `isHumanWorkDecision`), so a typed reply can never close the card with
+  the opposite meaning; the button answers it meanwhile.
 
 A `complete` may cite only a `yes` to the goal's latest confirm question.
 A newer confirm question (a newer `met` reading), a `no`, any `settle`,
@@ -190,7 +197,7 @@ into Neo and add a second identity for the same work.
 | Pipeline                                        | Change                                                                                                                                                                                                                                                            |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it or setting `completed`                                                                                                                                                                     |
-| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer comes from Neo's card job only, yes only by button                                                                                                                                               |
+| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer comes from Neo's card job only, with its provenance                                                                                                                                              |
 | `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round; `ask` marks its question `standard` on a goal with no `doneTest`, else `confirm` with its `round_id` on a `met` reading |
 | `goal-place` / new `goal.wake` job              | `placeOf` reads `waitUntil` and `now`; the job re-runs `goal-place` at `until`                                                                                                                                                                                    |
 | `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                                                                                                                                                     |
@@ -208,7 +215,8 @@ One migration adds `goal_rounds.measure`, `goal_rounds.wait_until`,
 keep null. In `lib/neo`: the goal card handler (`goal-sink.ts`) opens a
 yes/no `NEO_GOAL_CONFIRM` card for a `confirm` question,
 `question-operations.ts` refuses replacing it, `queueNeoGoalAnswer`
-carries `answeredBy`, and `todo-runner.ts` calls the reopen write before
+carries `answeredBy`, `messageId` and the reading, `intake.ts` skips the
+confirm card, and `todo-runner.ts` calls the reopen write before
 it continues a goal-step todo.
 
 ## Acceptance tests
@@ -229,11 +237,13 @@ Tests call the named operation; 11 is an isolated-daemon run.
    citing a `yes` when a settle landed while its card was open; and a
    valid `yes` with a different `observed`. `goal.answer {answer: 'yes'}`
    on a confirm question from a Neo session, a plain session or the local
-   RPC returns `human_only`. On `dev`, a typed chat `yes` answers the
-   card with `answeredBy = 'chat'` and reaches the goal as a no. Only
-   after #12271 lands (a dependency of these two cases): a typed `yes`
-   leaves the card open, and a no recorded by `neo.question.recordReply`
-   reaches the goal as a no with the human's words.
+   RPC returns `human_only`. Before #12271: a typed reply to the confirm
+   card leaves it open and records nothing. After #12271 (a dependency of
+   these cases): a clear typed `yes` recorded by Neo reaches the goal as
+   `decision = 'yes'` with `answeredBy = 'chat'`, its `messageId` and
+   words; "no, it still lacks X" arrives as a no with those words; "which
+   teams?" leaves the card open; a message that does not quote the card
+   is refused.
    `goal.session.update {status: 'completed'}` on a planner
    goal returns `complete_via_round`; replacing an open confirm card
    returns `human_decision_required`.
@@ -254,9 +264,10 @@ Tests call the named operation; 11 is an isolated-daemon run.
    `unmeasured_settle`, with 11 is accepted; after the yes, `complete`
    citing it is accepted, so one ask suffices.
 6. Met, confirmed: a round reads `met` and `ask` is accepted; Neo opens a
-   yes/no card; answering it yes on the card reaches `goal.answer` through
-   Neo's answer job and starts a round, whose `complete` citing that
-   answer's seq is accepted.
+   yes/no card; a yes by button (or, after #12271, a clear typed yes Neo
+   records) reaches `goal.answer` through Neo's answer job with its
+   provenance and starts a round, whose `complete` citing that answer's
+   seq is accepted.
 7. A repeated `complete` on the same round returns `round_closed`, and a
    repeated report at the same revision writes no second settle event, so
    one settle never completes a goal twice.
@@ -282,6 +293,6 @@ Tests call the named operation; 11 is an isolated-daemon run.
     a planner, Neo's todo sink and a `doneTest`; a step settles `done` with
     a handoff stating the reading; the next round starts on its own, shows
     the settle's seq, reads `met` and asks citing it; the human answers
-    yes on the card; the next round's brief shows the yes and the asking
+    yes on the card (the answer event shows `answeredBy = 'button'`); the next round's brief shows the yes and the asking
     round's `from` with the settle; it completes citing both, and the
     goal reads back `completed` with that reading on its last round.
