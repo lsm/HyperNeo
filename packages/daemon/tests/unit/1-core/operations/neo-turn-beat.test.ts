@@ -120,57 +120,42 @@ describe('the Neo turn list beat and one-day card', () => {
     await sweep(T0 + DAY);
     expect(cards()).toEqual([
       {
-        text: 'Neo has not moved "Ship it" (todo-1) for a day: it has no instruction. What should happen to it?',
-        todos: ['todo-1'],
+        text: 'Neo has not moved "Ship it" for a day: it has no instruction. What should happen to it?',
+        todos: [],
         state: 'open',
       },
     ]);
-    const [card] = store.listQuestions('ask-1');
-    store.answerQuestion(card, 'Leave it for now', 'chat', T0 + DAY + MINUTE);
+    store.answerQuestion(store.listQuestions('ask-1')[0], 'Leave it', 'chat', T0 + DAY + MINUTE);
     await sweep(T0 + 3 * DAY);
     expect(cards()).toHaveLength(1);
   });
 
-  test('removing a carded step closes its card', async () => {
+  test("the card does not park the step: it stays on Neo's list and Neo can move it", async () => {
     add('todo-1');
     await sweep(T0 + DAY);
-    store.updateTodo(store.getTodo('todo-1')!, { state: 'removed' }, T0 + DAY + MINUTE);
-    expect(cards().map((card) => card.state)).toEqual(['retired']);
+    await sweep(T0 + DAY + 30 * MINUTE);
+    expect(lists().at(-1)).toContain('(todo-1)');
+    expect(store.getTodo('todo-1')).toMatchObject({ state: 'todo', blockedBy: null });
+    store.updateTodo(store.getTodo('todo-1')!, { instruction: 'Go.' }, T0 + DAY + 31 * MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['open']);
   });
 
   test.each([
-    ['started', { state: 'doing', startedAt: T0 + DAY + MINUTE }],
-    ['finished', { state: 'done', finishedAt: T0 + DAY + MINUTE }],
-  ] as const)('a carded step that Neo %s closes its card', async (_name, change) => {
+    ['removed', { state: 'removed' }],
+    ['done', { state: 'done', finishedAt: T0 + DAY + MINUTE }],
+  ] as const)('a carded step that is %s closes its card', async (_name, change) => {
     add('todo-1');
     await sweep(T0 + DAY);
     store.updateTodo(store.getTodo('todo-1')!, change, T0 + DAY + MINUTE);
     expect(cards().map((card) => card.state)).toEqual(['retired']);
   });
 
-  test('a running step whose worker went idle keeps its card while others change', async () => {
-    const ref = { adapter: 'hyperneo', id: 'worker-1' };
+  test('a card Neo retires is never reopened for the same step', async () => {
     add('todo-1');
-    sessions.create('todo-1', { verb: 'send', ref });
-    sessions.recordRef('todo-1', ref, T0);
-    store.updateTodo(store.getTodo('todo-1')!, { state: 'doing', startedAt: T0 }, T0);
-    sessions.recordNudge('todo-1', { since: T0, nudges: 0, live: 'done' });
-    add('todo-2', 'Other step', T0 + DAY);
     await sweep(T0 + DAY);
-    expect(cards().map((card) => card.todos)).toEqual([['todo-1']]);
-    store.updateTodo(store.getTodo('todo-2')!, { instruction: 'Go.' }, T0 + DAY + MINUTE);
-    expect(cards().map((card) => card.state)).toEqual(['open']);
-    store.updateTodo(
-      store.getTodo('todo-1')!,
-      {
-        state: 'blocked',
-        blockedBy: 'question',
-        blockedReason: 'Waiting for the human to answer.',
-        nextAction: 'Answer the question.',
-      },
-      T0 + DAY + 2 * MINUTE
-    );
-    expect(cards().map((card) => card.state)).toEqual(['open']);
+    store.retireQuestion(store.listQuestions('ask-1')[0], 'Neo took it', null, T0 + DAY + MINUTE);
+    await sweep(T0 + 3 * DAY);
+    expect(cards().map((card) => card.state)).toEqual(['retired']);
   });
 
   test('a step back with Neo after its card was answered waits a day from the answer', async () => {
@@ -191,13 +176,9 @@ describe('the Neo turn list beat and one-day card', () => {
     );
     store.answerQuestion(store.getQuestion('neo-card')!, 'Redis', 'chat', T0 + 2 * DAY);
     await sweep(T0 + 2 * DAY + 5 * MINUTE);
-    expect(cards().filter((card) => card.state === 'open')).toEqual([]);
+    expect(cards()).toHaveLength(1);
     await sweep(T0 + 3 * DAY);
-    expect(
-      cards()
-        .filter((card) => card.state === 'open')
-        .map((card) => card.todos)
-    ).toEqual([['todo-1']]);
+    expect(cards()).toHaveLength(2);
   });
 
   test('a step back with Neo after its hold was released waits a day from the release', async () => {
@@ -211,72 +192,6 @@ describe('the Neo turn list beat and one-day card', () => {
     await sweep(T0 + 2 * DAY + 5 * MINUTE);
     expect(cards()).toEqual([]);
     await sweep(T0 + 3 * DAY);
-    expect(cards().map((card) => card.todos)).toEqual([['todo-1']]);
-  });
-
-  test('a step that moved on and came back can be carded again a day later', async () => {
-    add('todo-1');
-    await sweep(T0 + DAY);
-    const started = store.updateTodo(
-      store.getTodo('todo-1')!,
-      { state: 'doing', startedAt: T0 + DAY + MINUTE },
-      T0 + DAY + MINUTE
-    );
-    store.updateTodo(
-      started,
-      { state: 'blocked', blockedBy: 'failure', blockedReason: 'CI failed.' },
-      T0 + DAY + 2 * MINUTE
-    );
-    await sweep(T0 + DAY + 5 * MINUTE);
-    expect(cards().map((card) => card.state)).toEqual(['retired']);
-    await sweep(T0 + 2 * DAY + 5 * MINUTE);
-    expect(cards().map((card) => card.state)).toEqual(['retired', 'open']);
-  });
-
-  test('Neo writing the missing instruction closes the card', async () => {
-    add('todo-1');
-    await sweep(T0 + DAY);
-    store.updateTodo(store.getTodo('todo-1')!, { instruction: 'Go.' }, T0 + DAY + MINUTE);
-    expect(cards().map((card) => card.state)).toEqual(['retired']);
-  });
-
-  test('an answered card is the only card its step gets', async () => {
-    add('todo-1');
-    await sweep(T0 + DAY);
-    store.answerQuestion(store.listQuestions('ask-1')[0], 'Retry it', 'chat', T0 + DAY + MINUTE);
-    store.updateTodo(
-      store.getTodo('todo-1')!,
-      { state: 'blocked', blockedBy: 'failure', blockedReason: 'CI failed.' },
-      T0 + DAY + 2 * MINUTE
-    );
-    await sweep(T0 + DAY + 5 * MINUTE);
-    expect(cards().map((card) => card.state)).toEqual(['answered']);
-    await sweep(T0 + 3 * DAY);
-    expect(cards().map((card) => card.state)).toEqual(['answered']);
-  });
-
-  test('a card Neo retires is not reopened until a day after it opened', async () => {
-    add('todo-1');
-    await sweep(T0 + DAY);
-    store.retireQuestion(
-      store.listQuestions('ask-1')[0],
-      'Neo took it back',
-      null,
-      T0 + DAY + MINUTE
-    );
-    await sweep(T0 + DAY + 5 * MINUTE);
-    expect(cards().map((card) => card.state)).toEqual(['retired']);
-    await sweep(T0 + 2 * DAY);
-    expect(cards().map((card) => card.state)).toEqual(['retired', 'open']);
-  });
-
-  test('a step under an open card leaves the list', async () => {
-    add('todo-1');
-    add('todo-2', 'Other step', T0 + DAY);
-    await sweep(T0 + DAY);
-    expect(cards().map((card) => card.todos)).toEqual([['todo-1']]);
-    expect(lists()).toHaveLength(1);
-    expect(lists()[0]).not.toContain('todo-1');
-    expect(lists()[0]).toContain('(todo-2)');
+    expect(cards()).toHaveLength(1);
   });
 });
