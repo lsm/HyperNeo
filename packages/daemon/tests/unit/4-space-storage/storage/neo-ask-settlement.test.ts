@@ -252,7 +252,7 @@ describe('Data-only atomic ask settlement', () => {
     });
     expect(changes).toEqual([]);
   });
-  test('explicit parent settlement leaves historical child work and cards open', async () => {
+  test('parent settlement releases its own card wait and preserves the child card', async () => {
     emptiedParent();
     store.askQuestion(
       'child-card',
@@ -268,14 +268,20 @@ describe('Data-only atomic ask settlement', () => {
       },
       5
     );
-    const before = snapshot().children;
+    const childCard = store.getQuestion('child-card');
+    expect(store.getTodo('second')).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
     expect(await settle()).toMatchObject({
       ok: true,
       ask: { status: 'done', outcome: 'Closed by the human' },
       todos: [],
       refs: [],
     });
-    expect(snapshot().children).toEqual(before);
+    expect(store.getAsk('child')?.status).toBe('open');
+    expect(store.getQuestion('child-card')).toEqual(childCard);
+    expect(store.getTodo('first')).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
+    const sibling = store.getTodo('second');
+    expect(sibling).toMatchObject({ state: 'todo', blockedBy: null });
+    expect(sibling?.wait).toBeUndefined();
     expect(store.getQuestion('card')?.state).toBe('retired');
     store.retireQuestion(store.getQuestion('child-card')!, 'Neo decided per the human', null, 12);
     const released = await store.recompute(
@@ -285,8 +291,8 @@ describe('Data-only atomic ask settlement', () => {
       { state: 'no_opinion' },
       async () => {}
     );
-    expect(released.blockedBy).not.toBe('needs-human');
-    expect(['todo', 'doing']).toContain(released.state);
+    expect(released).toMatchObject({ state: 'todo', blockedBy: null });
+    expect(released.wait).toBeUndefined();
   });
   test('a pending child answer survives parent settlement and the child can resume', async () => {
     emptiedParent();
