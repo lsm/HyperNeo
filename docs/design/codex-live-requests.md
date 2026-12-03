@@ -57,6 +57,12 @@ socket that produced it, and is fresh only while that socket is current.
   sample. While subscribed, `turn/started` sets the turn and a later edge
   keeps it until `turn/completed`. Any other edge clears the live fact's turn
   and marks the thread for reconciliation.
+- **Clearance:** an edge that drops the waiting flags never makes the fact
+  "not waiting" on its own. Codex broadcasts edges after releasing its status
+  lock, so an older clear can arrive after a newer wait. A clear marks the
+  thread for reconciliation, and only a resume sent after it arrived can
+  report "not waiting". A waiting edge applies at once, because it errs toward
+  `needs_you`.
 - **Terminal turns:** turn ids a resume response or `turn/completed` reported
   as completed, interrupted or failed. A turn never leaves that state, so
   these are kept even when a newer edge fences the response's status.
@@ -80,18 +86,22 @@ the scheduler slice handles both of its reads. The rule runs in the adapter's
 
 `sessions()` and the Codex `find` listing read no rollout, so they are
 approximate. They report `needs_you` when the thread's latest fresh live fact
-is waiting, and the base status otherwise. `lastActivityAt` is the later of
-the thread time and the observer's change stamp, which strictly increases. A
-change from the observer or a rollout write therefore changes the session row
-and the watcher's fingerprint, and the next direct `status` read decides.
+is waiting or marked for reconciliation, and the base status otherwise. When
+an observer change alters what a thread reports, its `lastActivityAt` becomes
+one more than the value last published for it, or the thread time if that is
+later. That changes the session row and the watcher's fingerprint. Rollout
+writes reach these listings only through the thread time in Codex's SQLite
+state. Listing changes are prompts for a direct `status` read, not a
+guaranteed notice. The direct read decides.
 
 ## `waitingFor`
 
 On a `needs_you` read, `waitingFor` is the newest recorded prompt for `T`, or
 "Codex is waiting for you in the app.", cut to 200 characters after it is
 built. Prompts are recorded only for the thread's current attach generation,
-after its resume response and while no detach is pending. A detach, a new
-attach or a socket drop clears them. The generic text shows until replay
+after its resume response and while no detach is pending.
+`serverRequest/resolved` removes the matching request id. A detach, a new
+attach or a socket drop clears them all. The generic text shows until replay
 refills them. Prompts without a turn id never count.
 
 `requestUserInput` shows its questions, with only the `header` when
@@ -125,11 +135,13 @@ the deadline, the observer aborts and stops waiting for recovery.
   attach generation. Reconciliation ends only when the thread has a fresh live
   fact or a fresh terminal turn for its rollout turn. Until then it is retried
   (1 s, doubling, capped at 60 s), after a failed call or a fenced response.
-  A resume that times out may still subscribe on the server, so the observer
-  closes the socket and reconnects.
 - **Detach:** `thread/unsubscribe` runs in the same queue once the thread is
   neither waiting nor marked. It carries its generation and is skipped if a
   newer attach has happened.
+- **Ambiguous timeout:** a resume or unsubscribe that times out may still take
+  effect on the server later. The observer then closes the socket and
+  reconnects. The server drops every subscription of the old connection, and
+  the connect reconciliation starts clean.
 - **Drop:** every fact becomes stale and prompts are cleared. Reconnect uses
   the same backoff.
 
@@ -140,7 +152,9 @@ Server requests use integer ids, so a prompt can resolve one of the daemon's
 own calls with `undefined`. Messages that have both `method` and `id` go to a
 request listener instead.
 
-Tests: a fenced resume whose terminal turn still applies; a waiting edge while
+Tests: two overlapping prompts where the newer one resolves first; an older
+clear arriving after a newer wait; an unsubscribe timeout;
+a fenced resume whose terminal turn still applies; a waiting edge while
 the rollout moved to a new turn; an unknown rollout; an idle edge, then
 interrupted turn evidence; a 300-character command; a prompt arriving during a
 pending detach; a wait that starts during a socket drop; a resume timeout; an
