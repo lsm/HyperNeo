@@ -1,3 +1,4 @@
+import { neoTurnContext } from '../neo/turn-context.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
 import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoPlanContextHooks } from './neo-plan-hook.ts';
@@ -1304,7 +1305,8 @@ export class QueryOptionsBuilder {
         hooks,
         neoPlanContextHooks(
           (withUnanswered) => todos.read('planContext', withUnanswered),
-          (query) => memories.search(query, 3)
+          (query) => memories.search(query, 3),
+          neoTurnContext(this.ctx.db!)
         )
       );
       const timeoutHook = createNeoBashTimeoutHook();

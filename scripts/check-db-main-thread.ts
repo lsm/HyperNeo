@@ -40,6 +40,7 @@ const workers = new Set([
   'storage/repositories/goal-round-worker.ts',
   'storage/repositories/pairing-request-repository.ts',
   'storage/repositories/neo-tracker-mirror.ts',
+  'storage/repositories/neo-turn-list-worker.ts',
   'storage/repositories/agent-memory-embed-worker.ts',
   'storage/sdk-message-body-admission-worker.ts',
   'storage/sdk-message-body-backup-worker.ts',

@@ -1,3 +1,9 @@
+import { neoTurnList } from './attention/turn-list.ts';
+import {
+  neoTurnLastShown,
+  neoTurnMarkShown,
+} from '../../storage/repositories/neo-turn-list-worker.ts';
+import { registerNeoTurnContext } from './turn-context.ts';
 import { getAvailableModels } from '../model-service.ts';
 import { chooseLine } from './pack-selection.ts';
 import {
@@ -140,7 +146,7 @@ import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
 import type { NeoPack, NeoPackBrief, NeoPackRuntime } from './pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
 import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
-import { neoHumanQueue } from './human-queue.ts';
+import { neoHumanQueue, neoStepPlace } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
 import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
 import { neoAskPlanGap } from './todo-follow-up.ts';
@@ -1685,6 +1691,52 @@ export class NeoService {
         runLagPhase('neo:packs:eligibility_read', () => this.db.getGlobalSettings?.().neo),
         this.defaultPacks
       ),
+    });
+  }
+
+  registerTurnContext() {
+    registerNeoTurnContext(this.db, {
+      now: Date.now,
+      read: async (now) => {
+        const facts = await this.todoSessions.read('neoStepFacts');
+        const steps = await readNeoSteps(
+          facts,
+          {
+            packs: () => this.installedPacks(),
+            limits: () => ({
+              ...neoTodoLimits(this.db.getGlobalSettings?.().neo),
+              hold: this.diskHold,
+            }),
+          },
+          now
+        ).catch((error) => {
+          this.log.warn('Neo turn list pack waits failed', error);
+          return null;
+        });
+        if (!steps) return [];
+        const owners = new Map(
+          steps.flatMap(({ todo, facts: stepFacts }) => {
+            const cards = facts.cards.filter((card) => card.todos.includes(todo.id));
+            const parked = cards.length > 0 && cards.every((card) => card.heldAt !== null);
+            const place = neoStepPlace({ ...stepFacts, todo, parked });
+            return place.state === 'working' && place.mover === 'neo'
+              ? [
+                  [
+                    todo.id,
+                    { owner: 'neo' as const, reason: place.reason, since: place.since },
+                  ] as const,
+                ]
+              : [];
+          })
+        );
+        return neoTurnList(
+          steps.map((row) => row.todo),
+          owners,
+          now
+        );
+      },
+      lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
+      markShown: (at) => this.runDbOp(neoTurnMarkShown, at),
     });
   }
 
