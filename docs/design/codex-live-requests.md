@@ -15,8 +15,22 @@ answers in Codex. The daemon never answers these requests.
 
 **Builds on #12294 and #12299, and lands after both merge.** #12294 adds
 `answerInApp` questions, the native-prompt relay card, todo wait and card
-retirement. #12299 adds `turnQuestion` to the Codex status. This design adds
-no Neo, prompt, schema or configuration change on top of them.
+retirement. #12299 adds `turnQuestion` to the Codex status. Scheduled delivery
+needs the compatibility fix below before the live producer is enabled.
+
+## Live and ended-turn questions
+
+`answerInApp: true` means the turn is still blocked in its native app.
+Questions without that flag keep the ended-turn behavior, where a reply can
+start a new turn. #12294 updates the work schema and Neo's relay, todo wait
+and worker status readers for that distinction.
+
+`session-schedule-delivery.ts` still maps every `needs_you` with a
+`turnQuestion` to `done`. Before wiring the Codex producer, restrict that
+conversion to questions without `answerInApp`. For native prompts, preserve
+`needs_you` so the existing scheduler gate skips ordinary wakes. The explicit
+`alwaysFire` policy is unchanged. Keep this fix in a separate prerequisite
+slice and cover both question kinds through scheduled delivery.
 
 ## What the app-server gives us (Codex 0.173)
 
@@ -135,9 +149,9 @@ rules. It is applied once on each read path:
   Every prompt change gets a new stamp, later than any value saved before, so
   sync always writes the row and notifies Neo. Equal rollout times cannot hide
   a replacement.
-- In the adapter's `status` wrapper, after the compaction `running` override.
-  It is not a step inside `runCodexStatus`, because the wrapper writes over the
-  pipeline's status.
+- In the adapter's `status` wrapper. Await `runCodexStatus`, compute the base
+  result including the compaction `running` override, then apply
+  `codexLivePrompt` to the successful result before returning it.
 
 The socket, subscriptions and sync scheduling stay at the edges of these paths
 ([ADR 0004](../adr/0004-superpipe-pipelines.md)).
