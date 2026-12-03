@@ -129,6 +129,13 @@ describe('the Neo turn list beat and one-day card', () => {
     expect(cards()).toHaveLength(1);
   });
 
+  test('removing a carded step closes its card', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    store.updateTodo(store.getTodo('todo-1')!, { state: 'removed' }, T0 + DAY + MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['retired']);
+  });
+
   test('a step under an open card leaves the list', async () => {
     add('todo-1');
     add('todo-2', 'Other step', T0 + DAY);
