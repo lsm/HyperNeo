@@ -124,7 +124,10 @@ a granted app) to a button approval is a separate change (#12304). What
 the worker reads keeps the human's own words: for a chat answer,
 `neoQuestionAnsweredNote` gives "The human replied in chat to <card>:
 <words> (read as <answer>)" instead of "The human answered", so a misread
-never reaches the worker as a clean decision.
+never reaches the worker as a clean decision. A chat answer stored before
+the change has no provenance words; its note says "The human replied in
+chat to <card>; it was recorded as <answer>", never quoting the stored
+option as their words.
 
 **Every effect reader checks the button too.** Refusing `recordReply` is
 not enough: a chat answer stored before the change, or retried later,
@@ -136,17 +139,29 @@ today `button` or `chat`), and `applyPackPreferenceAnswer` and
 `pack.preferences.applyAnswer` (`pack-preference-answer.ts`, today `button`
 or `chat`). Proposal acceptance and archive approval already do.
 
-Two effects outlive their card, so they are checked where they resume:
+Two effects outlive their card, so they are checked wherever they resume.
 
-- Codex setup persists `decision: 'approved'` before it changes the host
-  (`codex-setup.ts`). New: the `approved` branch re-reads its card and,
-  unless it was answered by button, resets to `asked` with a new card
-  instead of applying.
-- A protected home edit is committed with a `Neo-Confirmed-By: question
-<id>` trailer and may stay local when its push fails
-  (`packs/coding/home/repository.ts`). New: before any push, the
-  publication gate reads each outgoing commit's trailer and refuses the
-  push unless that card was answered by button, naming the commit.
+**Codex setup** (`codex-setup.ts`) persists its decision and card id, and
+today writes `enabled` and `decision: 'approved'` before the host change
+finishes. New: one check, `setupApprovedByButton(state)`, reads the
+persisted card and passes only a card answered by button. It runs at
+every resume point:
+
+- `approved` branch of the check loop: fails → reset to `asked` with a new
+  card instead of applying;
+- `asked` branch: a card that is retired or missing → reset to `asked`
+  with a new card, so setup never waits on a closed card;
+- `login()` at startup, which today resumes any `enabled` state before the
+  check loop runs: fails → do not set the environment or start the bridge;
+  the check loop then asks again.
+
+**Home publication** (`packs/coding/home/repository.ts`). A protected edit
+carries `Neo-Confirmed-By: question <id>` and a conflict resolution
+carries `Neo-Conflict-Choice: question <id>` (`apply-choice.ts`); either
+may stay local when its push fails. New: before every home push, the
+publication gate reads both trailers on each outgoing commit and refuses
+the push unless each named card was answered by button, naming the
+commit.
 
 On other cards, an answer that removes work (`Remove` on a daemon card,
 `Remove these` on a removed-prerequisite card) is button-only too, at
@@ -210,9 +225,12 @@ Tests call the intake pipeline or the named operation.
    still works. The ordinary card still accepts chat. A daemon card whose
    `Remove` was stored from chat before the change, with its action still
    pending, removes nothing on the next refresh; a chat `Remove these`
-   removes no todo. A persisted `approved` Codex setup backed by a chat
-   card asks again instead of applying; an outgoing protected commit
-   confirmed by chat blocks the next document push. `neo.question.retire` on
+   removes no todo. Codex setup backed by a chat card, persisted as
+   `approved` (also at startup `login()`), or as `asked` with a retired
+   card, asks again with a new card and changes nothing; an outgoing
+   protected commit or conflict resolution confirmed by chat, left local
+   by a failed push, blocks the next document push. A legacy chat answer
+   with no provenance reaches its worker as a chat reply, unquoted. `neo.question.retire` on
    the Codex setup card and the other button-only cards is refused; the
    card stays open for its button. A worker-bound card
    answered by chat delivers the words, marked as a chat reply.
