@@ -1067,7 +1067,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       const full = (sessions: Record<string, Record<string, unknown>>) => {
         helpers();
         write(record('rc', { title: 'neo-helper', cwd: '/Users/test', ...held }));
-        write(record('wake', { title: 'desktop-wake', cwd: '/Users/test', ...held }));
+        live.find((session) => session.sessionId === 'cli-wake')!.status = 'busy';
         for (const [id, fields] of Object.entries(sessions)) {
           write(record(id, { ...held, ...fields }));
           live.push({ sessionId: `cli-${id}`, status: 'idle', pid: 10, owner: 'desktop' });

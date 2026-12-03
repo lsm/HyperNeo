@@ -38,21 +38,21 @@ A target still running a headless turn must be refused without any helper
 message; never send `desktop-wake` to it, since Desktop would start a second
 process on the same transcript.
 
-## A live helper is reused whatever its first message
+## A healthy live helper is reused whatever its first message
 
-The driver uses any live, unarchived `neo-helper` or `desktop-wake` as it is,
-even if its first message is an older brief, and creates one only when none
-exists. Each request message carries its full instruction, so an older brief
-does not matter. At Desktop's process cap a new helper cannot open, so
-replacing a live one would stall every archive. Read-only check of what the
-driver would do on this Mac, without opening or messaging any session:
+The driver reuses a live, unarchived `neo-helper` or an unpinned
+`desktop-wake`. It skips wake helpers with Remote Control on. If a wake
+request reaches the helper but the target still has no Desktop owner, the
+driver retires the helper and tries once with a fresh one. See the
+[wake recovery journey](claude-desktop-wake-recovery.md) for the isolated
+daemon proof. Read-only check of what the driver would select on this Mac:
 
 ```bash
 bun .claude/skills/verify/claude-desktop-helper-pick.ts [sessionsDir]
 ```
 
-Expect `action=reuse-live` for each title with a live helper, `reopen` when
-only stopped ones exist, and `create` only when there is none. The unit proof
+Expect `action=reuse-live` for each title with an eligible live helper,
+`reopen` when only eligible stopped ones exist, and `create` otherwise. The unit proof
 is `prepared with an older brief is reused` in
 `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
 
