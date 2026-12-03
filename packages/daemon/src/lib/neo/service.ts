@@ -1613,7 +1613,6 @@ export class NeoService {
       (caller, name, input) =>
         invokeOperation(this.sessions.getOperationRegistry(), name, input, caller),
       this.deliverForward.bind(this),
-      this.todoRunner.recompute,
       warn
     )(questionId).catch(warn);
     if (questionId) await this.todoRunner.advance().catch(warn);

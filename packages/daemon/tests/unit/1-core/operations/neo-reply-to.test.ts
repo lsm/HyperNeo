@@ -398,6 +398,34 @@ describe('neo.message.send replyTo', () => {
     expect(store.getTodo('next')?.state).toBe('removed');
   });
 
+  test('continuing without a removed prerequisite leaves a second card in control of the wait', async () => {
+    removedPrerequisiteCard();
+    store.askQuestion(
+      'other',
+      'ask',
+      {
+        text: 'Which destination?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos: ['next'],
+      },
+      2
+    );
+    await send(crypto.randomUUID(), '1', { kind: 'question', id: 'removed' });
+    expect(store.getQuestion('removed')).toMatchObject({ state: 'answered' });
+    expect(store.getTodo('next')).toMatchObject({
+      dependsOn: [],
+      state: 'blocked',
+      blockedBy: 'waiting',
+      wait: { since: 1 },
+    });
+    await send(crypto.randomUUID(), 'Staging', { kind: 'question', id: 'other' });
+    expect(store.getTodo('next')).toMatchObject({ state: 'todo', blockedBy: null });
+  });
+
   test('a refused chat pick publishes why the card is still open', async () => {
     removedPrerequisiteCard(true);
     const requestId = crypto.randomUUID();
@@ -550,7 +578,6 @@ describe('neo.message.send replyTo', () => {
         held: false,
         prerequisites: [],
         answerPending: false,
-        cardClosedAt: null,
         failedAt: null,
         worker: { status: 'idle', since: 3 },
         packWaiting: false,

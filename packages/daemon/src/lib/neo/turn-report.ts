@@ -1,3 +1,4 @@
+import { parseNeoWorkerBlocker } from './worker-blocker.ts';
 import { neoSafeSessionLink } from '../../storage/repositories/neo-todo-session-repository.ts';
 import {
   isSilentNeoTurn,
@@ -91,7 +92,6 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
       ask: NeoAsk,
       todo: NeoTodo,
       dispatchId: string,
-      observation: { facts?: NeoTurnReportFacts },
       ref: WorkRef,
       live: Live,
       turn: Turn,
@@ -118,14 +118,14 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
         worker,
         live?.waitingFor ? `Waiting for: ${live.waitingFor}` : '',
         message || 'worker ended its turn with no reply',
-        !statusOnly && !turn.notice && observation.facts?.blockedBy === 'needs-human'
+        !statusOnly && !turn.notice && parseNeoWorkerBlocker(turn.message)?.kind === 'needs-human'
           ? 'If you can answer this, reply to the worker and continue the todo; if only the human can decide, use neo.question.ask with kind relay for a worker question waiting on this todo, otherwise ask them with neo.question.ask (a choice with one option to confirm or several to choose, or a reply) linked to this todo.'
           : '',
       ]
         .filter(Boolean)
         .join('\n\n');
     },
-    ['ask', 'todo', 'dispatchId', 'observation', 'ref', 'live', 'turn', 'statusOnly'],
+    ['ask', 'todo', 'dispatchId', 'ref', 'live', 'turn', 'statusOnly'],
     'text'
   )
   .pipe(

@@ -7,7 +7,12 @@ import { workerSandboxOn } from '../drivers/worker-sandbox.ts';
 import { gitWorktreeProject } from '../drivers/worktree-project.ts';
 import { withWorkerDeliveryId, withWorkerProvenance } from '../drivers/worker-provenance.ts';
 import { createWorkQueue } from '../work-queue/sweep.ts';
-import { NEO_TODO_FAILURE_NEXT, neoQuestionCoversTodo, neoTodoAwaitsHuman } from './todo-state.ts';
+import {
+  isNeoCardWait,
+  isNeoTodoWorking,
+  NEO_TODO_FAILURE_NEXT,
+  neoQuestionCoversTodo,
+} from './todo-state.ts';
 import { neoStartRetryDue } from './daemon-cards.ts';
 import { neoTodoPrerequisiteRefusal, neoTodoStartRefusal } from './todo-start-gate.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
@@ -144,7 +149,7 @@ export function neoTodoCard(todo: NeoTodo, ask: NeoAsk, workerRules?: string): N
 }
 
 export function isNeoTodoStartable(todo: NeoTodo): boolean {
-  return todo.state === 'todo' || (todo.state === 'blocked' && todo.blockedBy === 'question');
+  return todo.state === 'todo';
 }
 
 export function requireNeoTodoStartable(read: {
@@ -302,7 +307,12 @@ export function planNeoTodoCheck(
   if (!result || todo.state === 'done') return null;
   if (result.done && !result.failed)
     return { state: 'done', evidence: result.evidence, finishedAt: now };
-  if (neoTodoFailed(todo) || todo.blockedBy === 'held' || todo.blockedBy === 'waiting') return null;
+  if (
+    neoTodoFailed(todo) ||
+    todo.blockedBy === 'held' ||
+    (todo.blockedBy === 'waiting' && !isNeoCardWait(todo))
+  )
+    return null;
   if (result.failed) return planNeoTodoFailure(todo, result.failed);
   if (result.blocked)
     return todo.state === 'blocked' && todo.blockedBy !== 'check'
@@ -316,25 +326,30 @@ export function neoTodoNote(todo: NeoTodo): string {
     return `Todo "${todo.title}" is done: ${todo.evidence}`;
   if (todo.state === 'done')
     return `Todo "${todo.title}" reported and is done:\n${todo.report ?? ''}`;
-  if (todo.state === 'doing')
+  if (isNeoTodoWorking(todo))
     return `Todo "${todo.title}" reported, and nothing checks it: record evidence for "${todo.doneWhen}"; closing it without a passed outcome check leaves it blocked, never done.\nIts report:\n${todo.report ?? ''}`;
   return `Todo "${todo.title}" is blocked: ${todo.blockedReason ?? ''}\nNext: ${
     todo.nextAction ?? ''
   }\nIts last report:\n${todo.report ?? '(none)'}`;
 }
 
-export function neoTodoStateEvent(todo: NeoTodo): NeoAttentionEvent | null {
-  if (neoTodoFailed(todo)) return null;
+export function neoTodoStateEvent(todo: NeoTodo, wasCardWait = false): NeoAttentionEvent | null {
+  const failed = neoTodoFailed(todo);
+  if (failed && !wasCardWait) return null;
+  const cardWaitProgress = isNeoCardWait(todo) || (failed && wasCardWait);
   return {
     kind:
       todo.state === 'done'
         ? 'todo.done'
-        : todo.state === 'blocked'
+        : todo.state === 'blocked' && !cardWaitProgress
           ? 'todo.blocked'
           : 'turn.report',
     subject: { type: 'todo', id: todo.id },
     since: todo.updatedAt,
-    facts: { text: neoTodoNote(todo) },
+    facts: {
+      text: neoTodoNote(todo),
+      ...(cardWaitProgress && { cardWaitProgress, blocked: failed }),
+    },
   };
 }
 
@@ -347,8 +362,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     facts: Record<string, unknown> = {}
   ) =>
     deps.attend({ kind, subject: { type: 'todo', id: todo.id }, since, facts: { ...facts, text } });
-  const noteState = async (todo: NeoTodo) => {
-    const event = neoTodoStateEvent(todo);
+  const noteState = async (todo: NeoTodo, wasCardWait = false) => {
+    const event = neoTodoStateEvent(todo, wasCardWait);
     if (event) await deps.attend(event);
   };
   const statusSeen = new Map<string, string>();
@@ -485,7 +500,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const finish = async (todo: NeoTodo, ask: NeoAsk, patch: NeoTodoPatch | null, now: number) => {
     if (!patch) return todo;
     const next = await recompute(todo, patch, now);
-    if (next.state === 'done' || next.state === 'blocked') await noteState(next);
+    if (next.state === 'done' || next.state === 'blocked')
+      await noteState(next, isNeoCardWait(todo));
     return next;
   };
 
@@ -1060,8 +1076,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     lastInputAt: number | null
   ) => {
     const todo = store.getTodo(todoId);
-    const followed =
-      todo?.state === 'doing' || (todo?.state === 'blocked' && todo.blockedBy === 'worker');
+    const followed = todo && (isNeoTodoWorking(todo) || todo.blockedBy === 'worker');
     const facts = {
       noted: sessions.readNudge(todoId)?.turnQuestion,
       anchor: sessions.readStartedAt(todoId) ?? sessions.readSent(todoId)?.inputBefore ?? 0,
@@ -1070,6 +1085,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (!followed || !neoTurnQuestionDue(question, facts, Date.now())) return;
     await note('turn.report', todo, question.at, neoTodoTurnQuestionNote(todo, question), {
       question: true,
+      ...(isNeoCardWait(todo) && { cardWaitProgress: true }),
     });
     await sessions.write('stageTurnQuestion', todoId, question, Date.now());
   };
@@ -1082,10 +1098,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const now = Date.now();
     const todo = await sessions.write('claimNeedsYou', todoId, now);
     if (!todo) return;
-    await note('turn.report', todo, now, neoTodoNeedsYouNote(todo, live));
+    await note('turn.report', todo, now, neoTodoNeedsYouNote(todo, live), {
+      ...(isNeoCardWait(todo) && { cardWaitProgress: true }),
+    });
   };
 
-  const settleDeps = (ask: NeoAsk): NeoDriverSettleDeps => ({
+  const settleDeps = (
+    ask: NeoAsk,
+    wasCardWait: boolean,
+    refuse: () => void
+  ): NeoDriverSettleDeps => ({
     readStartedAt: (id) => sessions.readStartedAt(id),
     readSent: (id) => {
       const todo = store.getTodo(id);
@@ -1109,7 +1131,15 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     forgetActivity: () => {},
     transition: (card, settled) => {
       const todo = store.getTodo(card.id);
-      if (!todo || todo.state !== 'doing' || todo.updatedAt !== card.updatedAt) return null;
+      if (
+        !todo ||
+        !isNeoTodoWorking(todo) ||
+        todo.updatedAt !== card.updatedAt ||
+        isNeoCardWait(todo) !== wasCardWait
+      ) {
+        refuse();
+        return null;
+      }
       const now = Date.now();
       const patch = planNeoTodoSettled(todo, settled);
       return patch ? neoTodoCard(store.updateTodo(todo, patch, now), ask) : null;
@@ -1117,14 +1147,23 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     anchorFollow: (id, at) => sessions.recordFollowAnchor(id, at),
     returnReport: async (card) => {
       const todo = store.getTodo(card.id);
-      if (todo && (todo.state !== 'doing' || !todo.check)) await noteState(todo);
+      if (todo && (!isNeoTodoWorking(todo) || !todo.check)) await noteState(todo, wasCardWait);
     },
   });
 
   const settle = async (todoId: string, ref: WorkRef) => {
     const todo = store.getTodo(todoId);
     const ask = todo ? store.getAsk(todo.askId) : null;
-    if (todo && ask) await settleNeoDriverWork(settleDeps(ask), neoTodoCard(todo, ask), ref);
+    let refused = false;
+    if (todo && ask)
+      await settleNeoDriverWork(
+        settleDeps(ask, isNeoCardWait(todo), () => {
+          refused = true;
+        }),
+        neoTodoCard(todo, ask),
+        ref
+      );
+    return !refused;
   };
 
   const check = async (todo: NeoTodo, now: number) => {
@@ -1156,7 +1195,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         (next.state !== live.state || next.blockedReason !== live.blockedReason) &&
         ['done', 'blocked'].includes(next.state)
       )
-        await noteState(next);
+        await noteState(next, isNeoCardWait(live));
     }
     deps.changed();
   };
@@ -1308,45 +1347,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ...(prior?.live ? { live: prior.live } : {}),
     });
   };
-  const awaitsHuman = (todo: NeoTodo) => neoTodoAwaitsHuman(todo, store.todoCards(todo));
-  const waitOnHuman = (superpipe({})('neo.todo.wait-on-human') as PipelineAPI)
-    .input(['todo', 'now'])
-    .pipe(
-      (listed: NeoTodo) => {
-        const todo = store.getTodo(listed.id) ?? listed;
-        const waits =
-          todo.startedAt !== null &&
-          ['doing', 'blocked'].includes(todo.state) &&
-          [null, 'question', 'stalled'].includes(todo.blockedBy);
-        return waits ? { value: todo } : { reason: null };
-      },
-      'todo',
-      'result:todo'
-    )
-    .pipe(
-      (todo: NeoTodo, now: number) => {
-        const waiting = awaitsHuman(todo);
-        if (waiting || todo.blockedBy === 'question') restartLadder(todo.id, now);
-        const change =
-          todo.blockedBy === 'question'
-            ? !waiting && { state: 'doing' as const }
-            : waiting &&
-              (todo.blockedBy === 'stalled' || sessions.workerIdle(todo.id)) && {
-                state: 'blocked' as const,
-                blockedBy: 'question' as const,
-                blockedReason: 'Waiting for the human to answer.',
-                nextAction: 'Answer the question.',
-              };
-        if (!change) return { value: todo };
-        const next = store.updateTodo(todo, change, now);
-        deps.changed();
-        return { value: next };
-      },
-      ['todo', 'now'],
-      'result:todo'
-    )
-    .endAsync('todo') as (todo: NeoTodo, now: number) => Promise<NeoTodo | null>;
-
   const follow = (superpipe({})('neo-todo-follow') as PipelineAPI)
     .input(['todo', 'now'])
     .pipe(
@@ -1356,7 +1356,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         return ((todo.state === 'doing' && todo.report) ||
           (todo.state === 'blocked' &&
             todo.blockedBy !== 'held' &&
-            todo.blockedBy !== 'waiting')) &&
+            (todo.blockedBy !== 'waiting' || isNeoCardWait(todo)))) &&
           ref &&
           ask?.status === 'open'
           ? { value: { ref, ask } }
@@ -1379,7 +1379,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (live && todo.state === 'blocked')
           await sessions.write('noteWorkerStatus', todo.id, target.ref, live.status, now);
         if (
-          todo.blockedBy === 'needs-human' &&
+          isNeoCardWait(todo) &&
           neoTurnQuestionGone(sessions.readNudge(todo.id)?.turnQuestion, live) &&
           !store.questionAnswers.pending().some((route) => route.todoId === todo.id)
         ) {
@@ -1387,11 +1387,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             if (card.state === 'open' && card.todoId === todo.id)
               store.retireQuestion(card, 'The worker moved on from this question.', null, now);
           restartLadder(todo.id, now);
-          store.updateTodo(todo, { state: 'doing' }, now);
           deps.changed();
           return;
         }
-        if (todo.state === 'blocked' && !['worker', 'stalled'].includes(todo.blockedBy ?? ''))
+        if (!isNeoTodoWorking(todo) && !['worker', 'stalled'].includes(todo.blockedBy ?? ''))
           return;
         await sessions.write(
           'recordProgress',
@@ -1402,6 +1401,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         await noteNeedsYou(todo.id, outcome);
         if (
           todo.state === 'blocked' &&
+          !isNeoCardWait(todo) &&
           (live?.status === 'running' ||
             (live && live.status !== 'queued' && live.lastActivityAt > todo.updatedAt) ||
             sessions.doingTodoOn(target.ref, todo.updatedAt))
@@ -2021,12 +2021,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         const key = `${kind}:${todoId}`;
         const fact = synced.get(neoWorkerKey(ref) ?? '');
         if (!neoWorkerStatusDue(fact, statusSeen.get(key))) return;
-        await read();
-        if (fact) statusSeen.set(key, fact);
+        if ((await read()) !== false && fact) statusSeen.set(key, fact);
       };
       for (const { todoId, ref } of await sessions.read('awaitingReports')) {
         const todo = store.getTodo(todoId);
-        if (todo?.state === 'doing') {
+        if (todo && isNeoTodoWorking(todo)) {
           const landing = sessions.readStartedAt(todoId) === null;
           await (landing
             ? settle(todoId, ref)
@@ -2045,9 +2044,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         ).catch((error) => warn('Worker human turn report pending', error));
       }
       for (const todo of await store.read('listCheckable')) {
-        await waitOnHuman(todo, Date.now()).catch((error) =>
-          warn('Todo human wait pending', error)
-        );
         const followed = sessions.readRef(todo.id);
         await (followed
           ? whenChanged('follow', todo.id, followed, () => follow(todo, Date.now()))

@@ -290,7 +290,7 @@ test.each(['dead', 'expired', 'cleaned'] as const)(
       expect(recovered).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
       expect(recovered).not.toEqual(first);
       expect(service.todos.listQuestions('ask')).toHaveLength(0);
-      expect(service.todos.getTodo('todo')?.blockedBy).toBe('needs-human');
+      expect(service.todos.getTodo('todo')?.state).toBe('doing');
       expect(jobs.listActiveByPayload('mailbox', { 'to.sessionId': 'neo' })).toHaveLength(1);
       expect(await send(input)).toEqual(recovered);
       const second = jobs.listActiveByPayload('mailbox', { 'to.sessionId': 'neo' })[0];
@@ -378,8 +378,8 @@ test('quiet worker blockers reach Neo, not a card, with one durable wake across 
     expect(first).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
     expect(service.todos.listQuestions('ask')).toHaveLength(0);
     expect(service.todos.getTodo('todo')).toMatchObject({
-      state: 'blocked',
-      blockedBy: 'needs-human',
+      state: 'doing',
+      blockedBy: null,
     });
     const repeats = await Promise.all(
       Array.from({ length: 8 }, () => send({ ...input, text: 'Repeated blocker' }))
@@ -407,7 +407,10 @@ test('only Neo turns a worker question into a card, in its own words, keeping th
   try {
     await send(input);
     expect(service.todos.listQuestions('ask')).toEqual([]);
-    expect(service.todos.getTodo('todo')?.nextAction).toContain('relay the question');
+    expect(service.todos.getTodo('todo')).toMatchObject({
+      state: 'doing',
+      report: 'Original blocker report',
+    });
     const wake = db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': 'neo' });
     expect(JSON.stringify(wake)).toContain('neo.question.ask with kind relay');
     const words = { todoId: 'todo', title: 'Deploy where?', options: ['Staging', 'Production'] };
@@ -424,12 +427,16 @@ test('only Neo turns a worker question into a card, in its own words, keeping th
   }
 });
 
-test('a staged question tells a zh-Hans human the next step in Chinese', async () => {
+test('a worker question in the configured locale reaches Neo', async () => {
   const { db, service, send } = await setup();
   try {
     db.updateGlobalSettings({ language: 'zh-Hans' });
-    await send({ ...input, question: { ...input.question, language: 'zh-Hans' } });
-    expect(service.todos.getTodo('todo')?.nextAction).toBe('Neo 需要回复工人,或把问题转给人。');
+    await send({
+      ...input,
+      question: { ...input.question, language: 'zh-Hans' },
+    });
+    const wake = db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': 'neo' });
+    expect(JSON.stringify(wake)).toContain(input.question.title);
   } finally {
     service.dispose();
     db.close();
@@ -633,7 +640,7 @@ test('an old open card is reused and a failed wake rolls the new card and hold b
     );
     expect(await send(input)).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
     expect(service.todos.listQuestions('ask').map((q) => q.id)).toEqual([old.id]);
-    expect(service.todos.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(service.todos.getTodo('todo')?.blockedBy).toBe('waiting');
     expect(
       db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': 'neo' })
     ).toHaveLength(1);
@@ -672,7 +679,8 @@ test('a hold arriving during the runner status lookup prevents a stale reminder'
             service.todos.getTodo('todo')!,
             {
               state: 'blocked',
-              blockedBy: 'needs-human',
+              blockedBy: 'waiting',
+              wait: { since: 2 },
               blockedReason: 'Choose',
               nextAction: 'Answer',
             },
@@ -700,7 +708,7 @@ test('a hold arriving during the runner status lookup prevents a stale reminder'
     await runner.refresh((message, error) => {
       throw new Error(`${message}: ${error}`);
     });
-    expect(service.todos.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(service.todos.getTodo('todo')?.blockedBy).toBe('waiting');
     expect(sends).toEqual([]);
   } finally {
     service.dispose();

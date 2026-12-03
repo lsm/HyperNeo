@@ -163,17 +163,16 @@ const humanStep = (todo: Covered, family: readonly Covered[]) =>
   );
 
 const covers: Record<Cause, (todo: Covered, family: readonly Covered[]) => boolean> = {
-  [NEO_WORKER_BLOCKER]: (todo) => blockedBy(todo, 'needs-human', 'question'),
+  [NEO_WORKER_BLOCKER]: (todo) => blockedBy(todo, 'waiting'),
   [NEO_RETRIES_EXHAUSTED]: (todo) => blockedBy(todo, 'failure'),
   [NEO_CHECK_OVERDUE]: (todo) =>
-    !!todo.check && (todo.state === 'todo' || blockedBy(todo, 'question')),
+    !!todo.check && (todo.state === 'todo' || blockedBy(todo, 'waiting')),
   [NEO_HUMAN_STEP]: (todo, family) =>
-    humanStep(todo, family) && (todo.state === 'todo' || blockedBy(todo, 'question')),
+    humanStep(todo, family) && (todo.state === 'todo' || blockedBy(todo, 'waiting')),
   [NEO_HOLD]: (todo) =>
-    todo.startedAt === null && (todo.state === 'todo' || blockedBy(todo, 'question')),
+    todo.startedAt === null && (todo.state === 'todo' || blockedBy(todo, 'waiting')),
   [NEO_PAUSE]: (todo) =>
-    todo.startedAt !== null &&
-    (todo.state === 'doing' || blockedBy(todo, 'question', 'needs-human')),
+    todo.startedAt !== null && (todo.state === 'doing' || blockedBy(todo, 'waiting')),
 };
 
 export const neoDaemonCardCovers = (
@@ -207,7 +206,6 @@ export function planNeoDaemonCardPrune(
       : question.text,
     state: kept.length ? ('open' as const) : ('retired' as const),
     retiredReason: kept.length ? null : 'nothing left to decide',
-    released: [],
   };
 }
 

@@ -22,7 +22,6 @@ const facts = (change: Partial<NeoStepPlaceFacts> = {}): NeoStepPlaceFacts => ({
   held: false,
   prerequisites: [],
   answerPending: false,
-  cardClosedAt: null,
   failedAt: null,
   worker: null,
   packWaiting: false,
@@ -103,13 +102,13 @@ describe('neoStepPlace', () => {
     ],
     [
       'an answer still being delivered',
-      facts({ todo: blocked('needs-human'), answerPending: true, worker: idle }),
+      facts({ todo: doing, answerPending: true, worker: idle }),
       { state: 'working', mover: 'daemon' },
     ],
     [
       'a question with no card',
-      facts({ todo: blocked('question'), cardClosedAt: 70, worker: idle }),
-      { state: 'working', mover: 'neo', reason: 'unanswered', since: 70 },
+      facts({ todo: doing, worker: idle }),
+      { state: 'working', mover: 'neo', reason: 'idle_worker', since: 50 },
     ],
     [
       'a worker whose state is unknown',

@@ -36,8 +36,6 @@ const NEO_STEP: Record<NeoStepReason, (detail: string) => string> = {
     `it failed${detail && `: ${detail}`}. Continue it with new direction, start a fresh worker, or remove it.`,
   prerequisite_gone: () =>
     'a prerequisite failed or was removed. Continue it without that step, replace the step, or remove it.',
-  unanswered: () =>
-    'it waits on an answer and no card is open. Answer its worker, or ask the human with neo.question.ask.',
   no_worker: () =>
     'it is ready and the daemon cannot start it. Do it yourself, give it a target with neo.todo.edit, or remove it.',
   work_missing: () =>
@@ -145,7 +143,8 @@ export function decideNeoAttention(
 ): NeoAttentionDecision {
   const kind = kinds.find((item) => item.id === event.kind);
   if (!kind) return { reason: `unknown kind ${event.kind}` };
-  if (known.covered) return { reason: 'covered by card' };
+  if (known.covered && !(kind.id === 'turn.report' && event.facts.cardWaitProgress === true))
+    return { reason: 'covered by card' };
   if (kind.latestOnly && (known.latestReportAt ?? 0) > event.since)
     return { reason: 'superseded by a newer report' };
   const verdict = kind.decide(event, known);

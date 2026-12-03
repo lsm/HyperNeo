@@ -142,18 +142,25 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
     ['store', 'sessions', 'id'],
     'facts'
   )
-  .pipe(requireNeoTodoStartable, 'facts', 'result:outcome')
   .pipe(
-    (store: NeoAskTodoRepository, plan: Start, trackerHold: string | null) => {
-      const reason = neoTodoStartRefusal(
-        plan.todo,
-        store.listFamilyTodos(plan.ask.id),
-        store.gateQuestions(plan.ask),
-        trackerHold
-      );
-      return reason ? { reason: { ok: false as const, reason } } : { value: plan };
+    (
+      store: NeoAskTodoRepository,
+      facts: Parameters<typeof requireNeoTodoStartable>[0],
+      trackerHold: string | null
+    ) => {
+      const { todo, ask } = facts;
+      const reason =
+        todo &&
+        ask?.status === 'open' &&
+        neoTodoStartRefusal(
+          todo,
+          store.listFamilyTodos(ask.id),
+          store.gateQuestions(ask),
+          trackerHold
+        );
+      return reason ? { reason: { ok: false as const, reason } } : requireNeoTodoStartable(facts);
     },
-    ['store', 'outcome', 'trackerHold'],
+    ['store', 'facts', 'trackerHold'],
     'result:outcome'
   )
   .pipe(

@@ -221,7 +221,8 @@ describe('ordered ask progression from facts', () => {
       f.store.getTodo('first')!,
       {
         state: 'blocked',
-        blockedBy: 'needs-human',
+        blockedBy: 'waiting',
+        wait: { since: 2 },
         blockedReason: 'Old question',
         nextAction: 'Answer',
       },

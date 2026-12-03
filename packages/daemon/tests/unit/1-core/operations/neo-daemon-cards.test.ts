@@ -86,7 +86,7 @@ describe('planNeoDaemonCardPrune', () => {
     const check = { pack: 'core', kind: 'evidence', params: {} };
     expect(planNeoDaemonCardPrune(overdue, [failed('check', 'todo', null, check)])).toBeNull();
     expect(
-      planNeoDaemonCardPrune(overdue, [failed('check', 'blocked', 'question', check)])
+      planNeoDaemonCardPrune(overdue, [failed('check', 'blocked', 'waiting', check)])
     ).toBeNull();
     expect(planNeoDaemonCardPrune(overdue, [failed('check', 'done', null, check)])).toMatchObject({
       state: 'retired',
@@ -392,7 +392,6 @@ describe('daemon cards in the store', () => {
       async (_session, key, note) => {
         told.push({ key, note });
       },
-      async (todo) => todo,
       () => {}
     );
     await deliver(overdue.id);
@@ -420,7 +419,6 @@ describe('daemon cards in the store', () => {
         return { kind: 'completed', value: { ok: true } };
       },
       async () => {},
-      async (todo) => todo,
       () => {}
     );
     await deliver();
@@ -441,7 +439,6 @@ describe('daemon cards in the store', () => {
         return { kind: 'completed', value: { ok: true } };
       },
       async () => {},
-      async (todo) => todo,
       () => {}
     );
     await deliver();
@@ -463,7 +460,6 @@ describe('daemon cards in the store', () => {
       async (_session, key) => {
         told.push(key);
       },
-      async (todo) => todo,
       () => {}
     )(overdue.id);
     expect(told).toEqual([]);
@@ -487,7 +483,6 @@ describe('daemon cards in the store', () => {
           return { kind: 'completed', value: { ok: true } };
         },
         async () => {},
-        async (todo) => todo,
         () => {}
       );
     const answering = deliver()(overdue.id);
@@ -512,7 +507,6 @@ describe('daemon cards in the store', () => {
         return { kind: 'completed', value: { ok: true } } as never;
       },
       async () => {},
-      async (todo) => todo,
       () => {}
     );
     await deliver(overdue.id);

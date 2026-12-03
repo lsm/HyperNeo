@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 
 const [port, directory, phase] = process.argv.slice(2);
-assert(port && port !== '8399' && directory && ['before', 'topic-before', 'layout-before', 'after', 'short-topics', 'late-reference', 'waiting-only', 'phone-parity'].includes(phase));
+assert(port && port !== '8399' && directory && ['before', 'topic-before', 'layout-before', 'after', 'short-topics', 'late-reference', 'waiting-only', 'phone-parity', 'card-wait'].includes(phase));
 const run = resolve(directory);
 const evidence = join(run, 'evidence');
 const base = `http://127.0.0.1:${port}`;
@@ -16,6 +16,24 @@ const pair = JSON.parse(execFileSync('bun', [
 const { chromium } = createRequire(import.meta.url)(process.env.VERIFY_PLAYWRIGHT || 'playwright');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.VERIFY_BROWSER });
 const observations = [];
+async function checkCardWait(context, theme) {
+  const page = await context.newPage();
+  await page.goto(`${base}/neo`);
+  const queue = page.locator('[data-human-queue]');
+  await queue.getByRole('button', { name: 'Waiting on you 1', exact: true }).click();
+  const ask = queue.locator('[data-queue-ask="running"]');
+  await ask.getByText('Publish this deployment?', { exact: true }).waitFor();
+  await ask.getByText('Publish the deployment', { exact: true }).waitFor();
+  const agree = ask.getByRole('button', { name: 'Agree', exact: true }).and(page.locator(':enabled'));
+  await agree.waitFor();
+  await page.screenshot({ path: join(evidence, `card-wait-you-${theme}.png`), animations: 'disabled' });
+  await agree.click();
+  await queue.getByRole('button', { name: 'Working 1', exact: true }).click();
+  await ask.getByText('Publish the deployment', { exact: true }).waitFor();
+  assert.equal(await ask.getByText('Publish this deployment?', { exact: true }).count(), 0);
+  await page.screenshot({ path: join(evidence, `card-wait-working-${theme}.png`), animations: 'disabled' });
+  observations.push({ theme, before: 'you', after: 'working' });
+}
 async function checkLateReference(context) {
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -212,12 +230,17 @@ try {
   const storageState = await pairing.storageState();
   await pairing.close();
   const themes = phase === 'short-topics' ? [process.env.VERIFY_THEME ?? 'light'] :
-    phase === 'late-reference' ? ['light'] : ['light', 'dark'];
+    ['late-reference', 'card-wait'].includes(phase) ? ['light'] : ['light', 'dark'];
   for (const theme of themes) {
     assert(['light', 'dark'].includes(theme));
     const context = await browser.newContext({ storageState, viewport: { width: 1440, height: 900 }, colorScheme: theme, locale: ['short-topics', 'phone-parity'].includes(phase) ? 'zh-CN' : 'en-US' });
     await context.route('**/*', (route) => route.request().url().startsWith(base) ? route.continue() : route.abort());
     await context.addInitScript((value) => localStorage.setItem('theme', value), theme);
+    if (phase === 'card-wait') {
+      await checkCardWait(context, theme);
+      await context.close();
+      continue;
+    }
     if (phase === 'late-reference') {
       await checkLateReference(context);
       await context.close();
@@ -435,4 +458,4 @@ if (phase === 'topic-before') {
     assert.deepEqual(savedTopic, { state: 'In progress 1', badgeDisabled: false });
   assert.fail(`${observations.length} themes: the saved topic silently narrowed In progress to 1`);
 }
-console.log(`PASS: ${observations.length} themes, ${phase === 'late-reference' ? 'late queue reference selects Held and receives focus' : phase === 'waiting-only' ? 'Waiting on you lists only waiting cards; All work keeps recent outcomes' : phase === 'short-topics' ? 'localized topic chips, overflow and grouped queue cards' : phase === 'phone-parity' ? 'phone tab counts, unfinished todo count and older outcomes' : 'state and topic filters, Hold and Take back, and centered attachment hover'}`);
+console.log(`PASS: ${observations.length} themes, ${phase === 'card-wait' ? 'answering moves the step from Waiting on you to Working' : phase === 'late-reference' ? 'late queue reference selects Held and receives focus' : phase === 'waiting-only' ? 'Waiting on you lists only waiting cards; All work keeps recent outcomes' : phase === 'short-topics' ? 'localized topic chips, overflow and grouped queue cards' : phase === 'phone-parity' ? 'phone tab counts, unfinished todo count and older outcomes' : 'state and topic filters, Hold and Take back, and centered attachment hover'}`);

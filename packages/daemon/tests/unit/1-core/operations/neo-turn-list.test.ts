@@ -77,7 +77,7 @@ describe('renderNeoTurnList', () => {
       renderNeoTurnList(
         [
           entry('a', NOW - 2 * DAY - 3 * HOUR, { title: 'Ship it', reason: 'failed' }),
-          entry('b', NOW - 5 * HOUR, { title: 'Ask Bo', reason: 'unanswered' }),
+          entry('b', NOW - 5 * HOUR, { title: 'Ask Bo', reason: 'idle_worker' }),
           entry('c', NOW - 12 * MINUTE, { title: 'Write docs' }),
         ],
         NOW
@@ -86,7 +86,7 @@ describe('renderNeoTurnList', () => {
       [
         'Steps waiting on your next move (3):',
         '- Todo "Ship it" (a): it failed; waiting 2d.',
-        '- Todo "Ask Bo" (b): it waits on an answer and no card is open; waiting 5h.',
+        '- Todo "Ask Bo" (b): its worker is idle and nothing is pending; waiting 5h.',
         '- Todo "Write docs" (c): it is ready and the daemon cannot start it; waiting 12m; new.',
       ].join('\n')
     );

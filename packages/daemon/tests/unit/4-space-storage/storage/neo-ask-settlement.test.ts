@@ -252,13 +252,8 @@ describe('Data-only atomic ask settlement', () => {
     });
     expect(changes).toEqual([]);
   });
-  test('explicit parent settlement leaves historical child work and needs-human cards open', async () => {
+  test('explicit parent settlement leaves historical child work and cards open', async () => {
     emptiedParent();
-    store.updateTodo(
-      store.getTodo('first')!,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Answer the card' },
-      5
-    );
     store.askQuestion(
       'child-card',
       'child',
@@ -293,13 +288,8 @@ describe('Data-only atomic ask settlement', () => {
     expect(released.blockedBy).not.toBe('needs-human');
     expect(['todo', 'doing']).toContain(released.state);
   });
-  test('a pending child answer still holds needs-human work after the parent settles', async () => {
+  test('a pending child answer survives parent settlement and the child can resume', async () => {
     emptiedParent();
-    store.updateTodo(
-      store.getTodo('first')!,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Answer pending' },
-      5
-    );
     const card = store.askQuestion(
       'answer',
       'child',
@@ -328,16 +318,17 @@ describe('Data-only atomic ask settlement', () => {
       { state: 'no_opinion' },
       async () => {}
     );
-    expect(held).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+    expect(held).toMatchObject({ state: 'todo', blockedBy: null });
+    expect(store.questionAnswers.pending(card.id)).toHaveLength(1);
     expect(store.getQuestion(card.id)?.state).toBe('answered');
   });
 
   test.each(['done', 'dropped'] as const)(
-    '%s preserves or explicitly ends a needs-human hold',
+    '%s preserves or explicitly ends a card wait',
     async (status) => {
       store.updateTodo(
         store.getTodo('first')!,
-        { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Waiting' },
+        { state: 'blocked', blockedBy: 'waiting', blockedReason: 'Waiting', wait: { since: 3 } },
         3
       );
       const before = snapshot();

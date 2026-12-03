@@ -45,6 +45,18 @@ test('20707c94: an unlinked stale facts card retires and releases the todo it bl
     );
     store.updateTodo(worker, { state: 'done' }, 2);
     writeFileSync(check.params.path, 'Bot APPROVED 16:08Z, five seconds before the card.');
+    const waiting = store.addTodo(
+      'waiting',
+      'ask',
+      {
+        title: 'Qlark #78: bot-approve and merge',
+        doneWhen: 'Merged',
+        check: null,
+        instruction: null,
+        named: null,
+      },
+      3
+    );
     const operation = createNeoQuestionOperations(store, async () => {}).find(
       (op) => op.name === 'neo.question.ask'
     )!;
@@ -60,23 +72,6 @@ test('20707c94: an unlinked stale facts card retires and releases the todo it bl
     )) as { ok: boolean; question: { id: string; todoId?: string } };
     expect(receipt.ok).toBe(true);
     expect(receipt.question.todoId).toBeUndefined();
-    const waiting = store.addTodo(
-      'waiting',
-      'ask',
-      {
-        title: 'Qlark #78: bot-approve and merge',
-        doneWhen: 'Merged',
-        check: null,
-        instruction: null,
-        named: null,
-      },
-      3
-    );
-    store.updateTodo(
-      waiting,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Waiting on stale card' },
-      3
-    );
     await service.sweepPacks();
     expect(store.getQuestion(receipt.question.id)).toMatchObject({
       state: 'retired',
@@ -264,13 +259,12 @@ test('failed reads preserve the card and its hold, and the next successful sweep
   const f = fixture();
   try {
     const card = await f.ask({ retireWhen: f.check });
-    f.store.updateTodo(f.todo, { state: 'blocked', blockedBy: 'needs-human' }, 2);
     f.during(async () => {
       throw new Error('Read failed');
     });
     await expect(f.retire(card.question, null, 4)).rejects.toThrow('Read failed');
     expect(f.store.getQuestion(card.question.id)?.state).toBe('open');
-    expect(f.store.getTodo(f.todo.id)?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo(f.todo.id)?.blockedBy).toBe('waiting');
     expect(f.notes).toEqual([]);
     f.during(async () => {});
     await f.retire(card.question, null, 5);
@@ -316,6 +310,7 @@ test('two simultaneous sweeps retire and notify once, while another open card ke
       card.question.askId,
       {
         text: 'Other human choice',
+        todos: [f.todo.id],
         kind: 'reply',
         options: null,
         multiple: false,
@@ -324,10 +319,9 @@ test('two simultaneous sweeps retire and notify once, while another open card ke
       },
       1
     );
-    f.store.updateTodo(f.todo, { state: 'blocked', blockedBy: 'needs-human' }, 2);
     await Promise.all([f.retire(card.question, null, 4), f.retire(card.question, null, 4)]);
     expect(f.notes).toHaveLength(1);
-    expect(f.store.getTodo(f.todo.id)?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo(f.todo.id)?.blockedBy).toBe('waiting');
   } finally {
     f.db.close();
   }
@@ -337,13 +331,12 @@ test('a failed hold release rolls back retirement and sends no notice', async ()
   const f = fixture();
   try {
     const card = await f.ask({ retireWhen: f.check });
-    f.store.updateTodo(f.todo, { state: 'blocked', blockedBy: 'needs-human' }, 2);
     f.db.exec(
       "CREATE TRIGGER fail_release BEFORE UPDATE ON neo_todos BEGIN SELECT RAISE(ABORT, 'release failed'); END"
     );
     await expect(f.retire(card.question, null, 4)).rejects.toThrow('release failed');
     expect(f.store.getQuestion(card.question.id)?.state).toBe('open');
-    expect(f.store.getTodo(f.todo.id)?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo(f.todo.id)?.blockedBy).toBe('waiting');
     expect(f.notes).toEqual([]);
   } finally {
     f.db.close();
@@ -529,13 +522,12 @@ test('a rejected notice enqueue preserves the open card and its hold for the nex
   const f = fixture();
   try {
     const card = await f.ask({ retireWhen: f.check });
-    f.store.updateTodo(f.todo, { state: 'blocked', blockedBy: 'needs-human' }, 2);
     f.db.exec(
       "CREATE TRIGGER fail_notice BEFORE INSERT ON job_queue WHEN NEW.queue = 'mailbox' BEGIN SELECT RAISE(ABORT, 'notice enqueue failed'); END"
     );
     await expect(f.retire(card.question, null, 4)).rejects.toThrow('notice enqueue failed');
     expect(f.store.getQuestion(card.question.id)?.state).toBe('open');
-    expect(f.store.getTodo(f.todo.id)?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo(f.todo.id)?.blockedBy).toBe('waiting');
     expect(f.notes).toEqual([]);
     f.db.exec('DROP TRIGGER fail_notice');
     expect(await f.retire(card.question, null, 5)).toMatchObject({ state: 'retired' });

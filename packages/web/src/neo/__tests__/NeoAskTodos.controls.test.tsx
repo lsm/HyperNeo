@@ -227,9 +227,9 @@ describe('neoTodoHoldable', () => {
   it('matches the states the daemon holds or pauses', () => {
     const at = (patch: Partial<NeoTodoEntry>) => neoTodoHoldable(todo('t', patch));
     expect(at({})).toBe(true);
-    expect(at({ state: 'blocked', blockedBy: 'question' })).toBe(true);
+    expect(at({ state: 'blocked', blockedBy: 'waiting' })).toBe(true);
     expect(at({ state: 'doing', startedAt: 2 })).toBe(true);
-    expect(at({ state: 'blocked', blockedBy: 'needs-human', startedAt: 2 })).toBe(true);
+    expect(at({ state: 'blocked', blockedBy: 'waiting', startedAt: 2 })).toBe(true);
     expect(at({ state: 'blocked', blockedBy: 'failure', startedAt: 2 })).toBe(false);
     expect(at({ state: 'blocked', blockedBy: 'worker', startedAt: 2 })).toBe(false);
     expect(at({ state: 'blocked', blockedBy: 'check' })).toBe(false);

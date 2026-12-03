@@ -115,13 +115,9 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
       args: Input,
       changes: ChangeRecorder
     ): Outcome => {
-      const committed = todos.commitState(
-        plan.todo.id,
-        plan.patch,
-        args.now,
-        { state: 'no_opinion' },
-        args.input.kind === 'done'
-      );
+      const committed = todos.commitState(plan.todo.id, plan.patch, args.now, {
+        state: 'no_opinion',
+      });
       for (const { todo, patch } of plan.removal?.writes ?? [])
         todos.updateTodo(todo, patch, args.now);
       if (args.input.kind === 'edit' && args.input.target)

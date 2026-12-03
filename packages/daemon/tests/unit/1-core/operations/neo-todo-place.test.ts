@@ -5,7 +5,7 @@ import { planNeoBlockCards } from '../../../../src/lib/neo/block-cards.ts';
 import { neoTodoStartRefusal } from '../../../../src/lib/neo/todo-start-gate.ts';
 import {
   NEO_TODO_STALLED_CARD_TAIL,
-  neoTodoAwaitsHuman,
+  neoTodoCovered,
   neoTodoPlace,
 } from '../../../../src/lib/neo/todo-state.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
@@ -44,8 +44,8 @@ describe('neoTodoPlace', () => {
       step('todo'),
       step('doing', { startedAt: 5 }),
       step('blocked', { blockedBy: 'check', startedAt: 5 }),
-      step('blocked', { blockedBy: 'question' }),
-      step('blocked', { blockedBy: 'question', startedAt: 5 }),
+      step('blocked', { blockedBy: 'waiting' }),
+      step('blocked', { blockedBy: 'waiting', startedAt: 5 }),
       step('done', { startedAt: 5 }),
       step('removed'),
     ];
@@ -57,7 +57,7 @@ describe('neoTodoPlace', () => {
       null,
     ]);
     expect(places([card('answered', ['step']), card('open', ['other']), card('open', [])])).toEqual(
-      ['queued', 'running', null, 'queued', 'running', null, null]
+      ['queued', 'running', null, null, null, null, null]
     );
   });
 });
@@ -269,7 +269,7 @@ describe('projectNeoAskEntries', () => {
           store.listFamilyTodos('child'),
           store.gateQuestions(child)
         )?.split(':')[0],
-        awaits: neoTodoAwaitsHuman(step, store.todoCards(step)),
+        awaits: neoTodoCovered(step, store.todoCards(step)),
         queued: sessions.queueFacts().candidates.map((candidate) => candidate.id),
       };
     };
@@ -283,7 +283,7 @@ describe('projectNeoAskEntries', () => {
       awaits: true,
       queued: [],
     });
-    expect(store.updateTodo(store.getTodo('step')!, {}, 3).blockedBy).toBe('question');
+    expect(store.updateTodo(store.getTodo('step')!, {}, 3).blockedBy).toBe('waiting');
     store.answerQuestion(store.getQuestion('card')!, 'The next one', 'button', 4);
     expect(read()).toEqual({
       section: 'doing',

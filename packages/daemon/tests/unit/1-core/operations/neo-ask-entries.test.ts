@@ -186,7 +186,7 @@ describe('neoTodoStatusLine', () => {
       coded('Waiting for its result', 'todo.waitingResult')
     );
     expect(
-      neoTodoStatusLine(todo({ ...blocked, blockedBy: 'needs-human' }), [], null).status
+      neoTodoStatusLine(todo({ ...blocked, blockedBy: 'waiting' }), [], null).status
     ).toContain('check_unmet');
   });
 
@@ -255,7 +255,7 @@ describe('neoAskEntryState', () => {
 
   test('an ask whose open cards are all held is not waiting', () => {
     const held = { state: 'open', heldAt: 5, todos: ['t'] } as NeoQuestion;
-    const blocked = todo({ state: 'blocked', blockedBy: 'question' });
+    const blocked = todo({ state: 'blocked', blockedBy: 'waiting' });
     expect(neoAskEntryState(ask(), [blocked], [held])).toBe('doing');
     expect(neoAskEntryState(ask(), [todo({})], [held])).toBe('todo');
     const restored = { state: 'open', heldAt: null, todos: ['t'] } as NeoQuestion;
@@ -714,7 +714,7 @@ describe('neoWorkCounts', () => {
       id: 't',
       askId: 'a',
       state: 'blocked',
-      blockedBy: 'question',
+      blockedBy: 'waiting',
       startedAt: null,
     } as const;
     const card = { askId: 'a', state: 'open' as const, todos: ['t'] };
@@ -781,31 +781,27 @@ describe('neoWorkCounts', () => {
         );
     };
     ask('two-cards', null, 2);
-    ask('carded', 'needs-human', 1, 'carded-t');
-    ask('needs-neo', 'needs-human', 0);
+    ask('carded', null, 1, 'carded-t');
+    ask('needs-neo', null, 0);
     ask('stalled', 'stalled', 0);
     ask('environment', 'environment', 0);
     ask('stalled-carded', 'stalled', 1, 'stalled-carded-t', `T${NEO_TODO_STALLED_CARD_TAIL}`);
     ask('held', 'held', 0);
     ask('check', 'check', 0);
     ask('running', null, 0);
-    ask('settled', 'needs-human', 1);
+    ask('settled', null, 1);
     store.addTodo('other-todo', 'carded', { ...draft, title: 'Other' }, 1);
-    store.updateTodo(
-      store.getTodo('other-todo')!,
-      { state: 'blocked', blockedBy: 'needs-human' },
-      2
-    );
+    store.updateTodo(store.getTodo('other-todo')!, { state: 'doing' }, 2);
     store.settleAsk(store.getAsk('settled')!, 'dropped', 'Not needed', 3);
     const { openWork } = store.snapshot(undefined, 1, true);
     expect(neoWorkCounts(openWork.todos, openWork.questions, openWork.awaitingNeo)).toEqual({
       needsYou: 3,
-      neoUnhandled: 4,
+      neoUnhandled: 2,
     });
     const scoped = store.snapshot('another-project', 1, true).openWork;
     expect(neoWorkCounts(scoped.todos, scoped.questions, scoped.awaitingNeo)).toEqual({
       needsYou: 3,
-      neoUnhandled: 4,
+      neoUnhandled: 2,
     });
   });
 });

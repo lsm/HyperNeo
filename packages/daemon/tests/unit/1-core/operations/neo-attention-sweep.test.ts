@@ -345,12 +345,7 @@ describe('the Neo attention sweep', () => {
   });
 
   test('tracked work that was never approved still wakes Neo on the ladder when its worker is blocked', async () => {
-    const todo = started(add('tracked', { approvedAt: null, instruction: null }), 'done');
-    store.updateTodo(
-      todo,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Which host?' },
-      T0
-    );
+    started(add('tracked', { approvedAt: null, instruction: 'Review the host choice.' }), 'done');
     const sent: number[] = [];
     for (let minutes = 0; minutes <= 25 * 60; minutes += 30) {
       const before = wakes().length;
@@ -358,7 +353,7 @@ describe('the Neo attention sweep', () => {
       if (wakes().length > before) sent.push(minutes / 60);
     }
     expect(sent).toEqual([0, 1, 4, 24]);
-    expect(wakes()[0]).toContain('it waits on an answer and no card is open');
+    expect(wakes()[0]).toContain('its worker is idle and nothing is pending');
   });
 
   test('a second failure starts its own ladder', async () => {

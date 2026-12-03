@@ -2,7 +2,7 @@ import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { NeoStepRead } from '../../lib/neo/attention/sweep.ts';
 import { hasPendingTodoDecision } from '../../lib/neo/proposal.ts';
 import { neoTodoWaitReason } from '../../lib/neo/todo-start-gate.ts';
-import { neoTodoCovered } from '../../lib/neo/todo-state.ts';
+import { isNeoCardWait, isNeoTodoWorking, neoTodoCovered } from '../../lib/neo/todo-state.ts';
 import { NeoTurnReportReceipts } from '../../lib/neo/turn-report-receipts.ts';
 import {
   advanceFollowThrough,
@@ -211,7 +211,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       ...(prior?.redispatched ? { redispatched: true } : {}),
       ...(prior?.live ? { live: prior.live } : {}),
     });
-    if (todo.blockedBy === 'needs-human')
+    if (isNeoCardWait(todo))
       for (const card of store.listQuestions(todo.askId))
         if (card.state === 'open' && card.todoId === todoId)
           store.retireQuestion(card, 'Neo sent the worker on.', null, now);
@@ -238,8 +238,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   claimNeedsYou(todoId: string, now: number) {
     const since = this.readNeedsYouSince(todoId);
     const todo = new NeoAskTodoRepository(this.db).getTodo(todoId);
-    const followed =
-      todo?.state === 'doing' || (todo?.state === 'blocked' && todo.blockedBy === 'worker');
+    const followed = todo && (isNeoTodoWorking(todo) || todo.blockedBy === 'worker');
     if (since !== null || !todo || !followed) return null;
     this.recordNeedsYouSince(todoId, now);
     return todo;
@@ -317,7 +316,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   queueFacts(trackerHolds: Record<string, string | null> = {}, open = this.openAskFacts()) {
     const { asks } = open;
     const running = open.todos.flatMap((todo) => {
-      if (todo.state !== 'doing') return [];
+      if (todo.state !== 'doing' && !(todo.startedAt !== null && isNeoCardWait(todo))) return [];
       const target = open.target(todo.id);
       const ref = open.ref(todo.id);
       const live = open.nudge(todo.id)?.live;
@@ -337,7 +336,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       return open
         .plan(ask)
         .flatMap((next) =>
-          (next.state === 'todo' || (next.state === 'blocked' && next.blockedBy === 'question')) &&
+          next.state === 'todo' &&
           next.startedAt === null &&
           !neoTodoWaitReason(next, family, asked, next.instruction ? trackerHolds[next.id] : null)
             ? [{ ask, next, target: open.target(next.id) }]
@@ -375,7 +374,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const open = this.openAskFacts();
     const { store } = open;
     const { candidates, running, unworked } = this.queueFacts({}, open);
-    const pending = new Set(store.questionAnswers.pending().map((route) => route.todoId));
+    const pending = new Set(
+      store.questionAnswers
+        .pending()
+        .flatMap((route) => (route.receipt === null ? [route.todoId] : []))
+    );
     const failedAt = (todo: NeoTodo) =>
       todo.state === 'blocked' && todo.blockedBy === 'failure' ? todo.updatedAt : null;
     const asks = open.asks.map((ask) => ({
@@ -385,9 +388,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     }));
     const step = (todo: NeoTodo, family: NeoTodo[], cards: NeoQuestion[]): NeoStepRead => {
       const nudge = open.nudge(todo.id);
-      const answered = cards.flatMap((card) =>
-        card.state === 'answered' && card.todos.includes(todo.id) ? (card.answeredAt ?? []) : []
-      );
       return {
         todo,
         facts: {
@@ -408,7 +408,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
             )
           ),
           answerPending: pending.has(todo.id),
-          cardClosedAt: answered.length ? Math.max(...answered) : null,
           failedAt: failedAt(todo),
           worker: open.ref(todo.id)
             ? {
@@ -468,11 +467,14 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     move: boolean
   ) {
     const context = this.nudgeContext(todoId);
+    const prior = this.readNudge(todoId);
+    const blocker = prior?.blockerReport;
     if (
       !context ||
       context.todo.updatedAt !== updatedAt ||
       JSON.stringify(context.ref) !== JSON.stringify(ref) ||
       live.status === 'queued' ||
+      (blocker?.triagedAt !== undefined && blocker.at >= live.lastActivityAt) ||
       neoTodoCovered(context.todo, new NeoAskTodoRepository(this.db).todoCards(context.todo))
     )
       return null;
@@ -481,7 +483,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       live.lastReplyAt ?? live.lastActivityAt
     );
     const { incident, plan, next } = advanceFollowThrough(
-      this.readNudge(todoId),
+      prior,
       { since, live: live.status, idle: ['done', 'stopped'].includes(live.status) },
       now,
       { ...context.follow, move }
@@ -509,10 +511,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   markWorkerUnusable(ref: WorkRef): void {
     markWorkUnusable(this.db, ref);
-  }
-
-  workerIdle(todoId: string): boolean {
-    return ['done', 'stopped', 'failed', 'needs_you'].includes(this.readNudge(todoId)?.live ?? '');
   }
 
   readNudge(todoId: string): FollowThroughIncident | null {

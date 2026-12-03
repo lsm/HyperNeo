@@ -143,7 +143,6 @@ test('keeps the plan when a pack cannot determine step waiting', async () => {
               held: false,
               prerequisites: [],
               answerPending: false,
-              cardClosedAt: null,
               failedAt: null,
               worker: null,
               packWaiting: false,

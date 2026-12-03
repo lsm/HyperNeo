@@ -18,9 +18,8 @@ export const neoTodoHoldable = (
 ) =>
   !todo.statusCodes?.some((code) => code.code === 'todo.held') &&
   (todo.startedAt === null
-    ? todo.state === 'todo' || (todo.state === 'blocked' && todo.blockedBy === 'question')
-    : todo.state === 'doing' ||
-      (todo.state === 'blocked' && ['question', 'needs-human'].includes(todo.blockedBy ?? '')));
+    ? todo.state === 'todo' || (todo.state === 'blocked' && todo.blockedBy === 'waiting')
+    : todo.state === 'doing' || (todo.state === 'blocked' && todo.blockedBy === 'waiting'));
 
 export function neoTodoControlCall(
   todo: Pick<NeoTodo, 'id' | 'startedAt'>,

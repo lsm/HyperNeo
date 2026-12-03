@@ -200,16 +200,15 @@ describe('neoHumanQueue', () => {
     ]);
   });
 
-  test('an uncovered blocked todo is in progress with the owner nextStepOwner gives', () => {
-    const blocked = { ...todo('t1', 'blocked'), blockedBy: 'question' as const };
+  test('a resumed todo is in progress with the owner nextStepOwner gives', () => {
+    const resumed = todo('t1', 'doing');
     const facts = {
-      todo: { ...blocked, createdAt: 1, approvedAt: 1, startedAt: 2, finishedAt: null },
+      todo: { ...resumed, createdAt: 1, approvedAt: 1, startedAt: 2, finishedAt: null },
       target: true,
       covered: false,
       held: false,
       prerequisites: [],
       answerPending: false,
-      cardClosedAt: 3,
       failedAt: null,
       worker: null,
       packWaiting: false,
@@ -219,7 +218,7 @@ describe('neoHumanQueue', () => {
     const owner = { ...nextStepOwner(facts), place: neoStepPlace({ ...facts, parked: false }) };
     const queue = neoHumanQueue({
       questions: [card('q1', ['t1'], { state: 'answered' })],
-      todos: [blocked],
+      todos: [resumed],
       owners: new Map([['t1', owner]]),
     });
     expect(queue.items).toEqual([
