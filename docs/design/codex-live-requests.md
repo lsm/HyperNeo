@@ -24,7 +24,7 @@ behavior.
 ## Prerequisite: callers that must tolerate `busy`
 
 Today Codex `status` never refuses an existing thread. This design adds a
-`busy` refusal, so one slice lands first to make three callers tolerate it.
+`busy` refusal, so one slice lands first to make its callers tolerate it.
 
 **Scheduler.** `session-schedule-delivery.ts` has two `work.status` reads: the
 wake preflight and the saved-receipt check inside external delivery. Its
@@ -45,19 +45,27 @@ up with the same query the todo-target lookup uses: `work.find` with the full
 adapter, daemon and id. Test link and follow on a `busy` thread that is beyond
 the per-folder listing limit, and on a ref from a paired daemon.
 
-**Work start reuse.** `reuseIdleWorker` reads the assigned worker's status
-twice before `work.start` falls back to a new worker:
+**Assigned worker (work start and todo queue).** A `busy` refusal means the
+worker exists and is live, but its state is unconfirmed. Wherever these paths
+read the todo's assigned worker, `busy` counts as `running`, and the known ref
+is kept:
 
-- Cross-adapter reuse returns any refusal other than `not_found` and
-  `not_open` as the start result. On `busy`, it switches to the assigned
-  worker's adapter, as it does for a successful read.
-- The candidate loop skips a worker whose status cannot be read. On `busy`, it
-  treats the worker as live and not done. For the todo's prior worker, it
-  queues the input with `todoWorker.wait` and returns `worker_busy`, as for a
-  running worker. Other candidates are skipped.
+- `reuseIdleWorker`, cross-adapter reuse: switch to the assigned worker's
+  adapter instead of returning the refusal as the start result.
+- `reuseIdleWorker`, missing-prior read (a worker beyond the listing cap): add
+  the known ref as a `running` candidate instead of dropping it.
+- `reuseIdleWorker`, busy-role probe: set the busy role instead of falling
+  back to the listed status.
+- `reuseIdleWorker`, candidate loop: for the prior worker, queue the input
+  with `todoWorker.wait` and return `worker_busy`.
+- Todo queue, `readBusyWorkers`: count a `busy` refusal as busy, so the queued
+  send is held until a read confirms the worker.
 
-The assigned worker and its pending input are kept, and Neo's existing
-`worker_busy` handling applies. Test both reads on a `busy` assigned worker.
+The synced session row says `running` for an unconfirmed thread (see below),
+so the queue's `syncedLive` read holds it too. Tests: cross-adapter and
+same-adapter starts with the assigned worker missing from the listing,
+listed as `needs_you`, and refusing `busy`; and a queued send that stays held
+while the worker refuses `busy`.
 
 The other `work.status` callers already treat a refusal as no reading:
 
@@ -116,14 +124,19 @@ raw recency. For a thread whose rollout is not `closed`, the first match wins:
    reconciliation pending: `running`.
 5. Otherwise: `busy`, and the thread is marked for reconciliation.
 
-`busy` is a rejection. The prerequisite slice changes the three callers that
+`busy` is a rejection. The prerequisite slice changes the callers that
 did not tolerate it. The rule runs in the `status` wrapper, after it awaits
 `runCodexStatus` and applies the compaction `running` override. It is not a
 step inside the pipeline, so compaction cannot overwrite it.
 
 `sessions()` and the Codex `find` listing read no rollout, so they are
 approximate. They report `needs_you` when the thread's latest fresh live fact
-is waiting or marked for reconciliation, and the base status otherwise. When
+is waiting, whether settled or provisional. They report `running` when the
+thread is marked for reconciliation. Otherwise they report the base status.
+The todo queue reads these rows first,
+so an unconfirmed thread holds queued input. A thread that is affirmatively
+waiting reads `needs_you`. As for any `needs_you` worker, the queue may then
+deliver queued input, which `work.send` queues in Codex. When
 an observer change alters what a thread reports, its `lastActivityAt` becomes
 one more than the value last published for it, or the thread time if that is
 later. That changes the session row and the watcher's fingerprint. Rollout
