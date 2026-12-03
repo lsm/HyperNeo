@@ -29,6 +29,7 @@ const CreatedSession = z.object({
   workspace_id: Id,
   model: z.string().nullish(),
   reasoning_effort: z.string().nullish(),
+  effective_permission_mode: z.string().nullish(),
 });
 const QueueSnapshot = z.object({ items: Queue });
 const Removal = z.object({ outcome: z.object({ changed: z.boolean() }), snapshot: QueueSnapshot });
@@ -131,6 +132,17 @@ export function createCopilotDesktopControl(
           'Copilot Desktop did not confirm which startup protocol it supports. No session was created.',
           true
         );
+      const permission = request.permissionMode ?? 'bypassPermissions';
+      if (
+        (!modern && request.permissionMode) ||
+        (permission !== 'default' && permission !== 'bypassPermissions')
+      )
+        return reject(
+          'unsupported',
+          'Copilot Desktop cannot apply the chosen permission mode.',
+          true
+        );
+      const permissionMode = permission === 'default' ? 'manual' : 'allow-all';
       const repositoryRequest = randomUUID();
       const framePrefix = modern ? 'repository' : 'project';
       const repository = await runStart(
@@ -171,6 +183,7 @@ export function createCopilotDesktopControl(
           cwd: workspace.displayPath,
           model: settings.model,
           reasoning_effort: settings.effort,
+          ...(modern && { permission_mode: permissionMode }),
         },
         (frame) =>
           frame.type === 'session_created' && frame.request_id === sessionRequest
@@ -183,7 +196,11 @@ export function createCopilotDesktopControl(
         model: started.value.model ?? undefined,
         effort: started.value.reasoning_effort ?? undefined,
       });
-      if (!confirmed.ok || started.value.workspace_id !== workspace.id)
+      if (
+        !confirmed.ok ||
+        started.value.workspace_id !== workspace.id ||
+        (modern && started.value.effective_permission_mode !== permissionMode)
+      )
         return reject(
           'unreachable',
           `Copilot Desktop created session ${id}, but did not confirm the requested settings or workspace. No prompt was sent. Do not replay.`
@@ -195,6 +212,20 @@ export function createCopilotDesktopControl(
         session.folder !== canonical
       )
         return reject('unreachable', 'Copilot Desktop did not confirm the new session.');
+      if (modern) {
+        const mode = await runStart(
+          { type: 'set_session_mode', session_id: id, mode: 'autopilot' },
+          (frame) =>
+            frame.type === 'session_mode_result' && frame.session_id === id
+              ? frame.mode === 'autopilot'
+              : undefined
+        );
+        if (!mode.ok || !mode.value)
+          return reject(
+            'unreachable',
+            `Copilot Desktop created session ${id}, but did not confirm autopilot. No prompt was sent. Do not replay.`
+          );
+      }
       const sent = await submit(deps.summarize(session).ref, request.message, 'enqueue');
       if (!sent.ok) return { ...sent, notSent: undefined };
       const receipt = sent.value.receipt!;
@@ -215,6 +246,7 @@ export function createCopilotDesktopControl(
               ok: true,
               value: {
                 ...deps.summarize(session),
+                ...(modern && { permissionMode: permission }),
                 receipt,
               },
             };

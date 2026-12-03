@@ -51,7 +51,14 @@ authenticated Desktop peer. `control` uses the App 1.5 repository protocol.
 protocol with a project-list reply. Check the probe happens before either creation command.
 Start work through HyperNeo with a model and effort.
 Check an App settings mismatch prevents the initial prompt, and the accepted
-settings come back from the stored session. Submit and withdraw one queued message, stop
+settings come back from the stored session. Use `control-defaults` to verify the
+first prompt reaches the App 1.5 peer in autopilot with Approve all. Repeat with `control-manual`
+to select `permissionMode: default` explicitly and verify the first prompt runs
+in autopilot with manual approvals. App 1.5 applies permissions in `create_session`
+and confirms the session mode with `set_session_mode` before prompt delivery.
+These startup runs omit the Neo todo reuse check. If the `control` run blocks
+the next todo on missing model and effort, record that result separately.
+Submit and withdraw one queued message, stop
 the initial turn, send a follow-up, read its reply with the receipt, then
 rename and archive the same work. In dual mode, a fresh Auto start must use
 the Desktop peer and an Auto follow-up must reuse its available CLI worker.

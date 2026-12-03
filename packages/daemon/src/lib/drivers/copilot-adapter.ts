@@ -684,15 +684,11 @@ export function createCopilotAdapter(
       return effect();
     }, ref.id);
   const startPreferred: NonNullable<W.WorkAdapter['start']> = async (request, context) => {
-    if (request.copilotClient === 'cli') return start(request);
-    if (request.permissionMode)
-      return request.copilotClient === 'desktop'
-        ? reject(
-            'unsupported',
-            'Copilot Desktop cannot start work in a chosen permission mode.',
-            true
-          )
-        : start(request);
+    if (
+      request.copilotClient === 'cli' ||
+      (request.permissionMode && request.copilotClient !== 'desktop')
+    )
+      return start(request);
     if (deps.desktop?.capabilities.includes('start') && deps.desktop.start) {
       const result = await deps.desktop.start(request, context);
       if (
@@ -703,6 +699,12 @@ export function createCopilotAdapter(
       )
         return result;
     }
+    if (request.copilotClient === 'desktop' && request.permissionMode)
+      return reject(
+        'unsupported',
+        'Copilot Desktop cannot apply the chosen permission mode.',
+        true
+      );
     if (request.copilotClient === 'desktop')
       return reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true);
     return start(request);
