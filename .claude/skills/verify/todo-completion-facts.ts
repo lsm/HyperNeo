@@ -25,7 +25,7 @@ fs.appendFileSync(root+'/evidence/gh.log', JSON.stringify(args)+'\\n');
 if (args[0] === 'pr' && args[1] === 'view') {
   const url = args.find(x => x.startsWith('https://'));
   if (!url || !url.startsWith('https://github.com/synthetic/facts/pull/')) process.exit(2);
-  const closed = url.endsWith('/9') || url.endsWith('/10') || url.endsWith('/11');
+  const closed = url.endsWith('/9') || url.endsWith('/11');
   process.stdout.write(JSON.stringify({ url, state: closed ? 'CLOSED' : url.endsWith('/6') ? 'OPEN' : 'MERGED', headRefOid: 'a'.repeat(40),
     mergeCommit: closed ? null : { oid: 'b'.repeat(40) }, reviews: [], statusCheckRollup: [], createdAt: url.endsWith('/102') ? '2026-10-20T00:01:00Z' : '2026-10-20T00:00:00Z', closedAt: '2026-10-21T00:00:00Z', mergedAt: closed ? null : '2026-10-21T00:00:00Z' }));
 } else if (args[0] === 'api' && args[1] === 'graphql' && args.includes('o=synthetic') && args.includes('n=facts')) {
@@ -162,7 +162,9 @@ try {
   }
   await refresh();
   assert.deepEqual(cases.filter(item => item.done).map(item => store.getTodo(item.id)), observed.filter(item => cases.find(entry => entry.id === item.id)!.done).map(item => item.todo));
-  console.log(process.argv.includes('named')
+  console.log(process.argv.includes('plan')
+    ? 'PASS: merged plan todo completed and its ask settled without dependent steps; exit_code=0'
+    : process.argv.includes('named')
     ? `PASS: named_pr_todos=${cases.length} incidental_unknown_prs=1 owned_replacements=1 public_rpc_done=${cases.length} repeat_refresh_stable=1 exit_code=0`
     : 'PASS: scheduled refresh and real RPC show passed checks as done despite old gates, while a legacy done+failed result remains failed.');
 } catch (error) { evidence.push({ error: String(error) }); throw error; }

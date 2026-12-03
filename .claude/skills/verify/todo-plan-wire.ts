@@ -45,7 +45,7 @@ try {
   };
   const check = { pack: 'core', kind: 'evidence', params: { path: join(folder, 'plan.md') } };
   const add = (title: string, after: string[], plan?: true) =>
-    call('neo.todo.add', { askId: 'ask', title, check, plan: false, after, ...(plan ? { plan } : {}) });
+    call('neo.todo.add', { askId: 'ask', title, instruction: title, check, plan: false, after, ...(plan ? { plan } : {}) });
   const refuse = async (label: string, result: ReturnType<typeof call>, reason: string) => {
     const reply = await result;
     observed[label] = reply;
@@ -163,7 +163,7 @@ try {
   observed.settled = settled;
   assert(settled.ok, JSON.stringify(settled));
   store.openAsk({ id: 'abandoned', projectId: null, sessionId: owner, originMessageId: null, title: 'Abandoned plan', sourcePlan: null, request: 'Synthetic request', createdAt: 1 });
-  const abandoned = await call('neo.todo.add', { askId: 'abandoned', title: 'Plan abandoned work', check, after: [], plan: true });
+  const abandoned = await call('neo.todo.add', { askId: 'abandoned', title: 'Plan abandoned work', instruction: 'Write the plan', check, after: [], plan: true });
   assert(abandoned.ok, JSON.stringify(abandoned));
   const dropped = await call('neo.ask.settle', { askId: 'abandoned', status: 'dropped', outcome: 'Abandoned' });
   observed.dropped = dropped;
