@@ -674,6 +674,21 @@ describe('createCursorStart permission questions', () => {
     expect(peer.created).toHaveBeenCalledOnce();
   });
 
+  it('allows the held request on an approval relayed by neo.todo.continue', async () => {
+    ask(5);
+    await fixture.driver.send(ref, 'Worker delivery: 0c7d\napprove');
+    expect(peer.respond).toHaveBeenCalledWith(5, allowed);
+  });
+
+  it.each(['1 (Allow)', '1 (Yes)', '1 (Approved)', '1 (Allow once)'])(
+    'allows the held request when the card answer is %s',
+    async (choice) => {
+      ask(5);
+      await fixture.driver.send(ref, answered(choice));
+      expect(peer.respond).toHaveBeenCalledWith(5, allowed);
+    }
+  );
+
   it('cancels the held request on any other answer', async () => {
     ask(5);
     await fixture.driver.send(ref, answered('2 (deny)'));
