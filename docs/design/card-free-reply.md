@@ -41,7 +41,8 @@ exact words beside the answer.
    choice card, `yes` or `no` on a yes/no card, and absent on a reply card,
    whose answer is the words. Gates, first failure wins:
    - the caller is the Neo session that owns the card's ask;
-   - the card is open and not held;
+   - the card is open and the human has not put it aside (`heldAt` unset;
+     a hold card, cause `hold`, still takes Start);
    - the card, or this answer, is not button-only (below):
      `button_required`;
    - `messageId` is a stored human message in that conversation that quotes
@@ -52,7 +53,7 @@ exact words beside the answer.
    It writes with `answeredBy = 'chat'` through
    `answerQuestionWithPlanGuard`, which gains the provenance argument
    `answerQuestion` already takes and re-checks inside the write that the
-   card is open and not held. Effects run as for the button. The daemon
+   card is open and `heldAt` is unset. Effects run as for the button. The daemon
    copies the message text into the existing `answer_provenance_json`
    (`NeoAnswerProvenance`: `words`, `via: 'neo-chat'`, `where` = the
    message id); Neo cannot change the words. The operation's result carries
@@ -73,8 +74,17 @@ caller's flag. A card is button-only when:
   home repository (the coding pack opens that card with
   `cause = 'button-only'`, and its reader requires a button answer, so a
   card opened before the change cannot apply from chat);
+- it resolves a home sync conflict (Keep local or Use remote installs a
+  version and pushes the merge to origin) or sets up Codex (migrates the
+  host configuration, may enable remote control, restarts Codex Desktop).
+  Their openers (`home/conflicts.ts`, `codex-setup-question.ts`) set
+  `cause = 'button-only'`, and their readers (`requireHomeChoice`,
+  `codexSetupQuestion.answer`) require `answeredBy = 'button'`, so cards
+  already open and chat answers already recorded cannot apply either;
 - it has `cause = 'button-only'`, which `neo.question.ask` sets when Neo
   passes `buttonOnly: true`. A caller can only add the restriction.
+  `buttonOnly` is refused on a plan sign-off, whose cause
+  (`NEO_PLAN_SIGNOFF`) its completion and retirement guards read.
 
 On other cards, an answer that removes work (`Remove` on a daemon card,
 `Remove these` on a removed-prerequisite card) is button-only too, as is
@@ -111,9 +121,12 @@ Tests call the intake pipeline or the named operation.
 4. A reply card recorded without `answer` stores the words as the answer.
 5. `button_required` for any answer on a new and a legacy work proposal, a
    relayed decision, an archive card, a home proposal, a rule card, a
-   setting card, the home repository card and a `buttonOnly` Neo card, and
-   for `Remove` on a hold card; card and ask stay open, nothing is queued
-   or applied; the button still works.
+   setting card, the home repository card, a home conflict card, the Codex
+   setup card and a `buttonOnly` Neo card, and for `Remove` on a hold card;
+   card and ask stay open, nothing is queued or applied; the button still
+   works. A home conflict or Codex setup card already answered by chat
+   before the change: `neo.home.save` refuses it and Codex setup is not
+   approved.
 6. A `messageId` that does not quote this card, another session, a held
    card, or an answer not among the card's options is refused; the card
    stays open.
