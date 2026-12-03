@@ -189,6 +189,7 @@ describe('the session door', () => {
       'device.reset_human',
       'device.unpaired.list',
       'device.would_refuse.list',
+      'usage.query',
     ]);
     for (const name of [...OPERATION_NAMES, 'system.health', 'unknown.operation']) {
       if (allowed.has(name)) continue;

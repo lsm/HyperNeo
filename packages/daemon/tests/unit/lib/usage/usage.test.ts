@@ -496,3 +496,27 @@ describe('one ledger across drivers', () => {
     expect(month.bucket).toBe('2026-12-01T00:00:00.000Z');
   });
 });
+
+describe('call times', () => {
+  it('stores every time as millisecond UTC ISO so ranges compare as text', () => {
+    const claude = parseClaudeUsage(
+      claudeAssistant({
+        session: 's',
+        messageId: 'm',
+        requestId: 'r',
+        at: '2026-12-01T05:00:01-05:00',
+        input: 1,
+        cacheWrite: 0,
+        cacheRead: 0,
+        output: 1,
+      })
+    );
+    const codex = readCodex([
+      CODEX_ROLLOUT[0],
+      CODEX_ROLLOUT[1],
+      codexTokenCount('2026-12-01T10:00:01Z', 10, { input_tokens: 9, output_tokens: 1 }),
+    ]);
+    expect(claude?.kind === 'call' && claude.call.at).toBe('2026-12-01T10:00:01.000Z');
+    expect(callsOf(codex).map((call) => call.at)).toEqual(['2026-12-01T10:00:01.000Z']);
+  });
+});

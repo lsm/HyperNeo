@@ -90,6 +90,40 @@ describe('hyperneo send, question and build', () => {
     expect(planSessionCommand(['build', 'extra'], 'worker-1')).toHaveProperty('reason');
   });
 
+  test('usage reads the last 7 days by day and source unless flags say otherwise', () => {
+    const now = Date.parse('2026-12-02T12:00:00.000Z');
+    expect(planSessionCommand(['usage'], 'cli', now)).toEqual({
+      value: {
+        name: 'usage.query',
+        input: {
+          from: '2026-11-25T12:00:00.000Z',
+          to: '2026-12-02T12:00:00.000Z',
+          bucket: 'day',
+          groupBy: 'source',
+        },
+      },
+    });
+    expect(
+      planSessionCommand(
+        ['usage', '--from', '2026-12-01T00:00:00Z', '--bucket', 'hour', '--by', 'attribution'],
+        'cli',
+        now
+      )
+    ).toEqual({
+      value: {
+        name: 'usage.query',
+        input: {
+          from: '2026-12-01T00:00:00Z',
+          to: '2026-12-02T12:00:00.000Z',
+          bucket: 'hour',
+          groupBy: 'attribution',
+        },
+      },
+    });
+    expect(planSessionCommand(['usage', '--by'], 'cli', now)).toHaveProperty('reason');
+    expect(planSessionCommand(['usage', '--days', '3'], 'cli', now)).toHaveProperty('reason');
+  });
+
   test('reserve-restart requests the local restart reservation without extra arguments', () => {
     expect(planSessionCommand(['reserve-restart'], 'cli')).toEqual({
       value: { name: 'system.restart.reserve', input: {} },
