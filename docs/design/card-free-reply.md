@@ -109,9 +109,11 @@ Tests call the intake pipeline or the named operation.
 2. `recordReply` on a choice card records the message's exact text; the
    waiting todo's next turn sees those words, and on a worker-bound card
    the answer delivery still sends them to that worker.
-3. "1", an option or `yes` on an open rule, setting, home repository or
-   home proposal card is `button_required`; nothing is applied. Other words
-   close a rule card and drop its card ask with those words.
+3. "1" or an option on an open rule, setting, home repository or home
+   proposal card, or `yes` on the one-option home proposal, is
+   `button_required`; nothing is applied. On the two-option rule card `yes`
+   is free words: it closes the card, applies nothing and drops its card
+   ask with those words.
 4. Any words on a hold or `human_step` card are `button_required`; the held
    todo stays held and is not dispatched until Start is pressed.
 5. A `messageId` that does not quote the card, or another session, is
