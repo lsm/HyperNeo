@@ -22,14 +22,14 @@ describe('Neo goal guidance', () => {
       'answeredByHuman',
     ])
       expect(NEO_ROOT_PROMPT).toContain(text);
-    for (const stale of ['900000', 'nudgeEvery']) expect(NEO_ROOT_PROMPT).not.toContain(stale);
+    for (const stale of ['900000', 'nudgeEvery', 'reviewCadence', 'ownSession:true'])
+      expect(NEO_ROOT_PROMPT).not.toContain(stale);
   });
-  test('keeps the short root and gives only scheduled goal wakes a one-line closing label', () => {
+  test('keeps the short root and tells Neo how to end its turns', () => {
     expect(NEO_ROOT_PROMPT.trim().split(/\s+/).length).toBeLessThan(350);
     expect(NEO_ROOT_PROMPT).not.toContain('goal.journal');
-    expect(neoPrompt([])).toContain('one plain-text summary line');
-    expect(neoPrompt([])).toContain('On other turns');
-    expect(neoPrompt([])).toContain('End every other turn with exactly "No response requested."');
+    expect(neoPrompt([])).not.toContain('scheduled goal wake');
+    expect(neoPrompt([])).toContain('End each turn with exactly "No response requested."');
   });
   test.each([false, true])(
     'no longer tells Neo to write next steps for a goal, packs: %s',
