@@ -77,7 +77,8 @@ caller's flag. A card is button-only when:
   passes `buttonOnly: true`. A caller can only add the restriction.
 
 On other cards, an answer that removes work (`Remove` on a daemon card,
-`Remove these` on a removed-prerequisite card) is button-only too.
+`Remove these` on a removed-prerequisite card) is button-only too, as is
+`yes` on a goal confirm card (below).
 Everything else is reversible and proceeds from chat: start, resume, retry,
 keep waiting, mark done, continue, a plan sign-off, any Neo question.
 `neo.question.retire` keeps refusing proposals.
@@ -85,7 +86,10 @@ keep waiting, mark done, continue, a plan sign-off, any Neo question.
 ## Goal confirm
 
 The goal confirm card of the goal final standard design (#12250, not yet
-merged) keeps its own completion safeguard; this design does not change it.
+merged, `cause = NEO_GOAL_CONFIRM`) is in the button-only set for `yes`:
+`recordReply` with `yes` on it returns `button_required`, so only the
+button completes a goal. A typed reply can record a `no` with its words, or
+leave the card open.
 
 ## What the human sees
 
