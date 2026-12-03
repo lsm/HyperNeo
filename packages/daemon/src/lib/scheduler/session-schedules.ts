@@ -19,7 +19,6 @@ export interface ScheduleSource {
   alwaysFire?: boolean;
   label?(id: string): string | null;
   dailyRunLimit?(id: string): number | null;
-  /** 'not_due' skips this check and keeps the schedule; null closes it as source_gone. */
   facts(
     id: string
   ): Promise<{ digest: string; summary: string; commit?: () => void } | 'not_due' | null>;

@@ -28,7 +28,6 @@ function asksAfter(deps: MemoryReviewDeps, conversation: string, cursor: number)
   }
 }
 
-/** The cursor is the last reviewed ask sequence, ending the schedule row's readable note. */
 export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
   const row = (id: string) => deps.scheduler.repo.getBySource(MEMORY_REVIEW_SOURCE, id);
   return {
@@ -61,7 +60,6 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
   };
 }
 
-/** One review schedule per Neo session; a new one starts after the latest ask, not the backlog. */
 export function ensureMemoryReview(
   deps: MemoryReviewDeps,
   sessionId: string | undefined,
