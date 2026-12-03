@@ -6,6 +6,7 @@ import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
+import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import {
   CODING_ATTENTION_KINDS,
@@ -13,6 +14,7 @@ import {
 } from '../../../../src/lib/neo/packs/coding/attention.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { CodingTodoPrRepository } from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -116,6 +118,7 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
       failed: (_event, error) => {
         throw error;
       },
+      turns: neoTurnEffects(store, gatewayFor(db).run.bind(gatewayFor(db))),
     });
   });
   afterEach(() => db.close());
@@ -133,26 +136,20 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
     ledger('waiting_human', T0);
     await sweep(T0 + HOUR);
     expect(told('neo_notes')).toEqual([]);
-    expect(told('mailbox')).toEqual([
-      expect.stringContaining('Todo "Ship it" (todo-1) needs your next step'),
-    ]);
+    expect(told('mailbox')).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1):')]);
   });
 
   test('a pull request whose nudges are spent goes back to Neo', async () => {
     ledger('failing', T0);
     db.prepare('UPDATE pack_coding_pr_ledger SET nudges = 3').run();
     await sweep(T0 + HOUR);
-    expect(told('mailbox')).toEqual([
-      expect.stringContaining('Todo "Ship it" (todo-1) needs your next step'),
-    ]);
+    expect(told('mailbox')).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1):')]);
   });
 
   test('a pull request the ledger does not track goes back to Neo', async () => {
     db.prepare('DELETE FROM pack_coding_pr_ledger').run();
     await sweep(T0 + HOUR);
-    expect(told('mailbox')).toEqual([
-      expect.stringContaining('Todo "Ship it" (todo-1) needs your next step'),
-    ]);
+    expect(told('mailbox')).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1):')]);
   });
 
   test('a running worker is no message', async () => {

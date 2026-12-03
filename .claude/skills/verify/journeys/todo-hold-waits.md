@@ -22,10 +22,11 @@ and a todo's own check can still finish it. A pending read cannot end a
 replacement wait. The operation refuses a wait with no end, invalid conditions
 and invalid review times.
 
-A closed PR wakes Neo with its URL; the wake text and timing stay stable after
-a title edit, with one wake per rung. A wait with a condition wakes Neo at its
-review time; a time-only wait ends then. A human hold refuses a wait and never
-wakes Neo, even a month later.
+A closed PR is recorded on the failed wait. Neo's waiting list includes the
+failed wait even when the todo has never been approved. A title edit appears
+on the next 30-minute list. An unapproved wait with a condition also appears
+when its review is due. A time-only wait ends then. A human hold refuses a
+wait and never wakes Neo, even a month later.
 
 Observe `todo-hold-waits.json`, `proof.log` and `run-status.json` in the evidence
 directory. The helper does not use a real PR, provider, worker or browser.

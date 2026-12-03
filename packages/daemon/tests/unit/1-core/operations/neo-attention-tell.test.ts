@@ -13,10 +13,10 @@ import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbo
 const HOUR = 3_600_000;
 const ROOT = 'neo:root';
 const step = (change: Partial<NeoAttentionEvent> = {}): NeoAttentionEvent => ({
-  kind: 'todo.neo_step',
-  subject: { type: 'todo', id: 'todo-1' },
+  kind: 'todo.follow_up_missing',
+  subject: { type: 'ask', id: 'ask-1' },
   since: 1_000,
-  facts: { title: 'Ship it', reason: 'no_worker' },
+  facts: { title: 'Ship it', todoId: 'todo-1', askTitle: 'Cache layer' },
   ...change,
 });
 
@@ -53,8 +53,10 @@ describe('neo.attention.tell', () => {
     expect(await tell(step(), 1_000 + HOUR)).toMatchObject({ told: 'wake', step: 1 });
     await tell(step(), 1_000 + HOUR + 1);
     expect(wakes()).toBe(2);
-    expect(JSON.parse(mailbox.jobsByQueue('mailbox')[0].payload).message.message.content).toBe(
-      'Todo "Ship it" (todo-1) needs your next step: it is ready and the daemon cannot start it. Do it yourself, give it a target with neo.todo.edit, or remove it.'
+    expect(
+      JSON.parse(mailbox.jobsByQueue('mailbox')[0].payload).message.message.content
+    ).toStartWith(
+      'Todo "Ship it" (todo-1) in ask "Cache layer" (ask-1) finished and produces follow-up work'
     );
   });
 
@@ -67,14 +69,14 @@ describe('neo.attention.tell', () => {
     expect(wakes()).toBe(2);
   });
 
-  test('an unchanged Neo step is sent once each at 24 h, 48 h and 72 h, never twice within a day', async () => {
+  test('an unchanged event is sent once at its last rung and not again', async () => {
     const sent: number[] = [];
     for (let hour = 24; hour < 96; hour++) {
       const before = wakes();
       await tell(step(), 1_000 + hour * HOUR);
       if (wakes() > before) sent.push(hour);
     }
-    expect(sent).toEqual([24, 48, 72]);
+    expect(sent).toEqual([24]);
   });
 
   test('a digest item is held once and wakes nobody', async () => {
@@ -89,14 +91,18 @@ describe('neo.attention.tell', () => {
   test('a drop delivers nothing and is logged with its reason', async () => {
     known = { covered: true, latestReportAt: null };
     expect(await tell(step(), 1_000)).toEqual({ dropped: 'covered by card' });
-    expect([wakes(), digests(), dropped]).toEqual([0, 0, ['todo.neo_step: covered by card']]);
+    expect([wakes(), digests(), dropped]).toEqual([
+      0,
+      0,
+      ['todo.follow_up_missing: covered by card'],
+    ]);
   });
 
   test('a real change in what Neo would be told is a new message on the same step', async () => {
-    const failed = (detail: string) =>
-      step({ facts: { title: 'Ship it', reason: 'failed', detail } });
-    const first = await tell(failed('CI keeps failing'), 1_000);
-    const second = await tell(failed('The worker stopped'), 1_000);
+    const named = (title: string) =>
+      step({ facts: { title, todoId: 'todo-1', askTitle: 'Cache layer' } });
+    const first = await tell(named('Write the plan'), 1_000);
+    const second = await tell(named('Write the design'), 1_000);
     expect(first).toMatchObject({ told: 'wake', step: 0 });
     expect(second).toMatchObject({ told: 'wake', step: 0 });
     expect(wakes()).toBe(2);

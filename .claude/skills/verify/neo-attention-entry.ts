@@ -54,10 +54,10 @@ try {
     dropped: (event, reason) => drops.push(`${event.kind}: ${reason}`),
   });
   const step: NeoAttentionEvent = {
-    kind: 'todo.neo_step',
-    subject: { type: 'todo', id: 'synthetic-todo' },
+    kind: 'todo.follow_up_missing',
+    subject: { type: 'ask', id: 'synthetic-ask' },
     since: 1_000,
-    facts: { title: 'Synthetic step', reason: 'no_worker' },
+    facts: { title: 'Synthetic step', todoId: 'synthetic-todo', askTitle: 'Synthetic ask' },
   };
   const blocked: NeoAttentionEvent = {
     ...step,
@@ -81,9 +81,9 @@ try {
   writeFileSync(join(run, 'evidence/neo-attention-entry.json'), JSON.stringify(evidence, null, 2));
   console.log(JSON.stringify({ wakes: wakes.length, digests: digests.length, drops }));
   assert.equal(wakes.length, 2, 'step 0 and the 1 h rung each reach the mailbox once');
-  assert(wakes.every((text) => text.startsWith('Todo "Synthetic step" (synthetic-todo) needs your next step')));
+  assert(wakes.every((text) => text.startsWith('Todo "Synthetic step" (synthetic-todo) in ask "Synthetic ask" (synthetic-ask) finished')));
   assert.deepEqual(digests, ['Todo "Synthetic step" is blocked: synthetic reason.']);
-  assert.deepEqual(drops, ['todo.neo_step: covered by card']);
+  assert.deepEqual(drops, ['todo.follow_up_missing: covered by card']);
   console.log('PASS');
 } finally {
   await app.cleanup();
