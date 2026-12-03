@@ -18,12 +18,15 @@ a reading can say is met or not (`5 teams use it weekly`, `p95 under
 200 ms on the release build`). Metrics stay as context, not as a second
 standard.
 
-- `goal.session.create` and `goal.session.update` refuse a planner goal
-  whose `doneTest` would be missing or empty (`done_test_required`), even
-  when it has metrics. Goals without a planner keep today's rule.
+- `goal.session.create` refuses a planner goal with no `doneTest`
+  (`done_test_required`), even when it has metrics. `goal.session.update`
+  refuses only a patch that clears `doneTest` on a planner goal; patches
+  that do not touch it, such as the Goals UI's status-only pause, resume
+  and stop, pass. Goals without a planner keep today's rule.
 - A migrated planner goal with no `doneTest` can only request one: its
-  rounds admit only `ask` (`no_standard` otherwise) until the owner
-  records it with `goal.session.update`.
+  rounds admit only `ask` (`no_standard` otherwise). Answering that goal's
+  question with `goal.answer` also records the answer as its `doneTest`,
+  through the same write as an edit, so the next round can measure.
 - The standard changes only through `goal.session.update`, which already
   bumps the revision and writes an `edit` event, so a round that read the
   old standard is refused with `goal_changed`.
@@ -113,7 +116,8 @@ format in a later design.
 
 | Pipeline                                        | Change                                                                                                                                   |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `goal.session.create` / `update`                | `requireGoalDoneTest` needs `doneTest` when the goal has a planner                                                                       |
+| `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it                                                                   |
+| `goal.answer`                                   | on a planner goal with no `doneTest`, the answer becomes its `doneTest`                                                                  |
 | `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round |
 | `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                            |
 | `goal.step.brief`                               | the preamble sentence above                                                                                                              |
@@ -130,7 +134,9 @@ Tests call the named operation; 9 is an isolated-daemon run.
 
 1. `goal.session.create` with a planner and metrics but no `doneTest`,
    and `goal.session.update {doneTest: null}` on a planner goal with
-   metrics, both return `done_test_required`.
+   metrics, both return `done_test_required`; `goal.session.update
+{status: 'paused'}` on a migrated planner goal with no `doneTest` is
+   accepted.
 2. `goal.round.complete` with verdict `near` returns `not_met`, and the
    goal stays active.
 3. `goal.round.step` with verdict `met` returns `met_must_complete`.
@@ -147,8 +153,8 @@ Tests call the named operation; 9 is an isolated-daemon run.
    the next round's brief shows that round's `observed` and `verdict`, and
    the `complete` event's detail is `{roundId}`.
 8. A migrated planner goal with no `doneTest`: `step` returns
-   `no_standard`, `ask` is accepted, and after `goal.session.update` sets
-   a `doneTest` the next round may `step`.
+   `no_standard`, `ask` is accepted, `goal.answer` on that question sets
+   the goal's `doneTest` to the answer, and the next round may `step`.
 9. Isolated daemon, extending the goal step handoff journey: create a
    goal with a planner, Neo's todo sink and a `doneTest`; a step settles
    `done` with a handoff that states the reading; the next round starts on
