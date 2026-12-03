@@ -11,7 +11,7 @@ import { neoDerivedId } from './derived-id.ts';
 import {
   NEO_DAEMON_CAUSES,
   neoDaemonCardChoice,
-  neoDaemonCardCovers,
+  neoDaemonCardActionRelevant,
   planNeoDaemonCardActions,
 } from './daemon-cards.ts';
 import { neoQuestionAnsweredNote } from './question-operations.ts';
@@ -214,7 +214,7 @@ export function createNeoQuestionAnswerDelivery(
           : null;
       if (
         reason &&
-        neoDaemonCardCovers(
+        neoDaemonCardActionRelevant(
           card.cause,
           store.getTodo(todo.id) ?? todo,
           store.listFamilyTodos(todo.askId)

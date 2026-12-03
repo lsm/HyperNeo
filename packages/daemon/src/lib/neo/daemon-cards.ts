@@ -171,11 +171,11 @@ const covers: Record<Cause, (todo: Covered, family: readonly Covered[]) => boole
   [NEO_PAUSE]: (todo) => todo.startedAt !== null && (todo.state === 'doing' || isNeoCardWait(todo)),
 };
 
-export const neoDaemonCardCovers = (
+export const neoDaemonCardActionRelevant = (
   cause: string | null | undefined,
   todo: Covered,
   family: readonly Covered[]
-) => isCause(cause) && covers[cause](todo, family);
+) => isCause(cause) && (cause === NEO_WORKER_BLOCKER ? live(todo) : covers[cause](todo, family));
 
 export function planNeoDaemonCardPrune(
   question: Pick<NeoQuestion, 'cause' | 'todos' | 'text'>,
