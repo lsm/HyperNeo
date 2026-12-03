@@ -95,13 +95,14 @@ card with a new cause, `NEO_GOAL_CONFIRM`:
   shows its own round's `observed`. A later `met` reading asks a new
   confirm question bound to its own round.
 - The yes is the human's own check, so it comes only from the card's
-  button. The daemon derives this from the card's cause, as #12271 does
-  for its button-only proposals: `neo.question.recordReply` on a
+  button: `neo.question.recordReply` (#12271, head `a4eec355`) on a
   `NEO_GOAL_CONFIRM` card returns `button_required` for `yes`. A typed
-  reply is recorded only as a `no` with the human's words (passing
-  #12271's word check), or left open as a question while Neo answers;
-  it never confirms. This is the one place this design is stricter than
-  #12271's free-reply rule.
+  reply is either recorded as a `no` with its exact words or leaves the
+  card open while Neo answers. For that no the daemon checks only that the
+  caller owns the card's ask, the card is open and not held, and the
+  quoted message references the card, and it copies the words into
+  `answer_provenance_json`. A typed reply never confirms; this is the one
+  place this design is stricter than #12271's free-reply rule.
 - `answerQuestion` already receives `by: 'button' | 'chat'`;
   `queueNeoGoalAnswer` carries it as `answeredBy`, with the words of a
   typed no. `goal.answer` records a confirm answer as yes only when it is
