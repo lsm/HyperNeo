@@ -713,7 +713,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       }
     }
     if (!('ref' in result) && result.reason === 'usage_limited' && result.retryAt) {
-      await waitForLimit(todo.id, result.retryAt, result.failure.replace(/^usage_limited: /, ''));
+      await waitForLimit(
+        todo.id,
+        result.retryAt,
+        result.failure.replace(/^usage_limited: /, ''),
+        'start'
+      );
       return { ok: true as const, todo: store.getTodo(todo.id) ?? todo };
     }
     if (!('ref' in result) && !result.reason) sessions.recordStartInterrupted(todo.id);
@@ -1879,13 +1884,18 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     return { ok: true as const, todo: store.getTodo(todo.id)!, sent: { delivered: true } };
   };
 
-  const waitForLimit = async (todoId: string, until: number, reason: string) => {
+  const waitForLimit = async (
+    todoId: string,
+    until: number,
+    reason: string,
+    resume: 'continue' | 'start'
+  ) => {
     const input = {
       kind: 'edit' as const,
       todoId,
       wait: reason,
       reviewAt: until,
-      driverLimit: true as const,
+      driverLimit: resume,
     };
     await deps.write(neoTodoMutations, { input, now: Date.now() });
     deps.changed();
@@ -1899,12 +1909,17 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       : null;
   };
 
-  const resumeLimited = async (todo: NeoTodo, ask: NeoAsk, since: number) => {
+  const resumeLimited = async (
+    todo: NeoTodo,
+    ask: NeoAsk,
+    since: number,
+    resume: 'continue' | 'start'
+  ) => {
     const input = { kind: 'edit' as const, todoId: todo.id, wait: null, waitResult: { since } };
     const receipt = await deps.write(neoTodoMutations, { input, now: Date.now() });
     if (!receipt.ok || !('startNext' in receipt)) return;
     deps.changed();
-    const started = sessions.readRef(todo.id) !== null;
+    const started = resume === 'continue' && sessions.readRef(todo.id) !== null;
     if (!started)
       store.updateTodo(
         receipt.todo,
@@ -1948,8 +1963,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const drivers = await health(ask, daemon);
     if (!drivers) return;
     const step = planLimitedTodo(todo, drivers.get(adapter), Date.now());
-    if (step.kind === 'wait') await waitForLimit(todo.id, step.until, step.reason);
-    if (step.kind === 'resume') await resumeLimited(todo, ask, todo.wait!.since);
+    const resume = todo.wait?.driverLimit ?? 'continue';
+    if (step.kind === 'wait') await waitForLimit(todo.id, step.until, step.reason, resume);
+    if (step.kind === 'resume') await resumeLimited(todo, ask, todo.wait!.since, resume);
   };
 
   const retry = async (todoId: string, automatic = false, message?: string) => {
