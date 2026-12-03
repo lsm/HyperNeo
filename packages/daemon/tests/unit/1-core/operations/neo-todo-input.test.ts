@@ -68,6 +68,7 @@ test('new todo inputs require a check and expose no free-text completion input',
     plan: false,
     after: [],
     title: 'Verify',
+    instruction: 'Verify the file.',
     check,
     doneWhen: 'Ignore this',
   });
@@ -81,6 +82,7 @@ test('add derives completion text and rejects unsupported check packs and kinds'
     after: [],
     askId: 'ask',
     title: 'Verify',
+    instruction: 'Verify the file.',
     check,
   });
   expect(added).toMatchObject({
@@ -97,6 +99,7 @@ test('add derives completion text and rejects unsupported check packs and kinds'
         after: [],
         askId: 'ask',
         title: 'Invalid',
+        instruction: 'Verify the file.',
         check: invalid,
       })
     ).toMatchObject({ ok: false });

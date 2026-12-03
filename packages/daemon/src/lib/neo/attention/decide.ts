@@ -41,7 +41,7 @@ const NEO_STEP: Record<NeoStepReason, (detail: string) => string> = {
   no_worker: () =>
     'it is ready and the daemon cannot start it. Do it yourself, give it a target with neo.todo.edit, or remove it.',
   work_missing: () =>
-    'it has no instruction, so nobody was told to do it. Give it one with neo.todo.edit, or remove it.',
+    'it has no instruction, so nobody was told to do it. If it has not started, give it one with neo.todo.edit; if it has, continue it with what to finish, mark it done, or remove it.',
   environment: () =>
     'its worker hit an environment blocker. Read it with neo.todo.read, fix it and continue the worker, or remove it.',
   stalled: () => 'no fresh worker could take it. Continue it, start a fresh worker, or remove it.',

@@ -97,6 +97,7 @@ function setup() {
     (await addOp.execute(
       addOp.inputSchema.parse({
         title: 'Fix the two Open buttons',
+        instruction: 'Fix both buttons.',
         check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'q' } },
         plan: false,
         after: [],

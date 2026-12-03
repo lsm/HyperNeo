@@ -104,6 +104,7 @@ describe('Neo as one session', () => {
       invokeOperation(createOperationRegistry(createNeoOperations(service)), name, input, as);
     const todo = {
       title: 'Fix header',
+      instruction: 'Fix the header.',
       check: { pack: 'core', kind: 'evidence', params: { path: '/synthetic/pending' } },
     };
     const added = await invoke(
