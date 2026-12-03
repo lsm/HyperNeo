@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -215,6 +216,45 @@ try {
       { key: 'squash-with-retained-pr-ref', removed: true, reason: null, exists: false, branch: '' },
     ],
   });
+  const stalledId = crypto.randomUUID();
+  const stalledCheckout = await manager.createWorktree({ sessionId: stalledId, repoPath: source });
+  assert(stalledCheckout);
+  await app.db.createSession({
+    ...session,
+    id: stalledId,
+    workspacePath: stalledCheckout.worktreePath,
+    worktree: stalledCheckout,
+  });
+  let requests = 0;
+  const stalled = createServer(() => {
+    requests++;
+  });
+  await new Promise<void>((done) => stalled.listen(0, '127.0.0.1', done));
+  const address = stalled.address();
+  assert(address && typeof address === 'object');
+  git(source, 'remote', 'set-url', 'origin', `http://127.0.0.1:${address.port}/git`);
+  const stopStall = setTimeout(() => stalled.closeAllConnections(), 18_000);
+  const startedAt = Date.now();
+  try {
+    const receipt = await archive(stalledId);
+    const elapsedMs = Date.now() - startedAt;
+    evidence.stalledRemote = {
+      elapsedMs,
+      requests,
+      removed: receipt.worktree?.removed,
+      reason: receipt.worktree?.reason,
+    };
+    assert.equal(receipt.success, true);
+    assert.equal(receipt.worktree?.removed, false);
+    assert.match(receipt.worktree?.reason, /abort/i);
+    assert(requests > 0 && elapsedMs < 16_000, JSON.stringify(evidence.stalledRemote));
+    assert(existsSync(stalledCheckout.worktreePath));
+    console.log(`PASS: stalled remote returned in ${elapsedMs} ms and kept its checkout.`);
+  } finally {
+    clearTimeout(stopStall);
+    stalled.closeAllConnections();
+    stalled.close();
+  }
   console.log('PASS: six published worktrees removed. A previously marked missing checkout was cleared. Both reopened workers stayed active, and the plain session archived without a worktree receipt.');
 
 } finally {

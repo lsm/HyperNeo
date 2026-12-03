@@ -12,6 +12,7 @@ import { releaseWorkerWorkFolders } from './worker-sandbox.ts';
 
 const log = new Logger('work-placement');
 const execFileAsync = promisify(execFile);
+const REMOTE_VERIFICATION_TIMEOUT_MS = 10_000;
 
 export async function releaseRemovedWorkerFolders(directory: string) {
   await releaseWorkerWorkFolders(directory).catch((error) =>
@@ -186,6 +187,13 @@ export async function folderInUse(directory: string): Promise<boolean> {
   return stdout.split('\n').some((line) => line.startsWith('n') && inside(line.slice(1)));
 }
 
+function remoteVerificationGit(directory: string): SimpleGit {
+  return simpleGit({
+    baseDir: directory,
+    abort: AbortSignal.timeout(REMOTE_VERIFICATION_TIMEOUT_MS),
+  }).env({ ...process.env, GIT_TERMINAL_PROMPT: '0' });
+}
+
 async function fetchCanonicalBranches(git: SimpleGit, own: string): Promise<void> {
   const source = (await readFile(join(own, 'hyperneo-source-checkout'), 'utf8')).trim();
   if (!isAbsolute(source)) throw new Error('The clone names no source checkout.');
@@ -247,7 +255,8 @@ async function remoteContainsHead(git: SimpleGit, remote: string, head: string):
   return contained.split(/\s+/).some((oid) => advertised.has(oid));
 }
 
-async function headIsPushed(git: SimpleGit, head: string): Promise<boolean> {
+async function headIsPushed(directory: string, head: string): Promise<boolean> {
+  const git = remoteVerificationGit(directory);
   const remotes = (await git.raw(['remote'])).trim().split('\n').filter(Boolean);
   if (!remotes.length) throw new Error('No Git remote is configured.');
 
@@ -303,7 +312,7 @@ async function readCleanupFacts(
     return { reason: kept(directory, 'The folder is not a linked worker worktree; kept.') };
   const head = (await git.revparse(['HEAD'])).trim();
   const branch = (await git.raw(['branch', '--show-current'])).trim();
-  if (clone) await fetchCanonicalBranches(git, own);
+  if (clone) await fetchCanonicalBranches(remoteVerificationGit(canonical), own);
   const state = clone ? await cloneState(git) : '';
   const [status, pushed, submodules, stash, worktrees] = await Promise.all([
     git.raw(['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none']),
@@ -319,7 +328,7 @@ async function readCleanupFacts(
             '--glob=refs/hyperneo-check/*',
           ])
           .then((count) => count.trim() === '0')
-      : headIsPushed(git, head),
+      : headIsPushed(canonical, head),
     workerWorktreeHasSubmodules(canonical),
     clone ? git.raw(['stash', 'list']) : '',
     clone ? git.raw(['worktree', 'list', '--porcelain']) : '',

@@ -13,3 +13,7 @@ database and a local bare Git origin. Each start retains the source project as
 its place and records its linked worktree as the execution directory. The archive
 operation removes both worktrees and leaves the source checkout. The receipt
 records the start provenance, archive outcome and worktree presence.
+
+The helper also runs the cleanup sweep against a reopened Codex Desktop worker
+with a terminal PR. The checkout remains until the synthetic native record
+is explicitly archived again.

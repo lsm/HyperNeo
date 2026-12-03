@@ -103,7 +103,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
   ): WorkCleanupDependencies => {
     const errors = new Set<string>();
     const list = (root: string) => children(root, errors);
-    const refs = new Map<string, WorkRef>();
+    const selected = new Map<string, { ref: WorkRef; owner: WorkOwner }>();
     const todos = new Map<string, string[]>();
     const statuses = new Map<string, ReturnType<typeof invoke>>();
     let initial: Awaited<ReturnType<typeof resolveOwners>> = [];
@@ -208,7 +208,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       read.add(folder);
       const row = owners.find(isLive) ?? owners[0];
       if (!row) return { owner: null, inUse: false, unsaved: false };
-      refs.set(folder, row.ref);
+      selected.set(folder, row);
       todos.set(
         folder,
         owners.flatMap(({ todoId }) => (todoId ? [todoId] : []))
@@ -289,15 +289,17 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             await db.gateway.call(workCleanupWrites, 'forgetGone', [basename(folder)]);
           return true;
         }
-        const ref = refs.get(folder);
-        if (!ref) return { keep: 'unknown' };
+        const worker = selected.get(folder);
+        if (!worker) return { keep: 'unknown' };
+        const { ref, owner } = worker;
         const session = ref.adapter === 'hyperneo' ? sessionManager.getSessionFromDB(ref.id) : null;
         if (
           session?.status !== 'archived' &&
-          initial.some(({ owner, path }) => path === folder && owner.kind === 'finished_worker') &&
-          !(await readFinished()).some(
-            (owner) => owner.adapter === ref.adapter && owner.id === ref.id
-          )
+          owner.kind === 'finished_worker' &&
+          (owner.wasArchived ||
+            !(await readFinished()).some(
+              (finished) => finished.adapter === ref.adapter && finished.id === ref.id
+            ))
         ) {
           if (ref.adapter === 'hyperneo') return { keep: 'live' };
           const outcome = await invoke('work.status', { ref });

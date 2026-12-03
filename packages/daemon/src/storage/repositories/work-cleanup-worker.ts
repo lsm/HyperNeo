@@ -117,7 +117,7 @@ class WorkCleanupRepository {
       repo: string | null;
     }[];
     const settled = this.db
-      .prepare(`SELECT adapter, id, folder FROM work_started_sessions w
+      .prepare(`SELECT adapter, id, folder, archived_at IS NOT NULL AS wasArchived FROM work_started_sessions w
       WHERE kind = 'worker' AND machine = ?1 AND folder IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM json_each(?2) current
         WHERE json_extract(current.value, '$.adapter') = w.adapter AND json_extract(current.value, '$.id') = w.id)
@@ -129,13 +129,14 @@ class WorkCleanupRepository {
       adapter: string;
       id: string;
       folder: string;
+      wasArchived: number;
     }[];
     for (const row of settled) if (row.adapter === 'hyperneo') workers.add(row.id);
     return [
       ...owned,
-      ...settled.map(({ adapter, id, folder }) => ({
+      ...settled.map(({ adapter, id, folder, wasArchived }) => ({
         ref: { adapter, id },
-        owner: { kind: 'finished_worker' as const },
+        owner: { kind: 'finished_worker' as const, wasArchived: wasArchived === 1 },
         path: folder,
         repo: null,
         todoId: null,

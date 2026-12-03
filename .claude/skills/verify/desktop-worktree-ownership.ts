@@ -13,6 +13,9 @@ import {
 } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createWorkVerbOperations } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
 import { createNeoSessionArchiveOperation } from '../../../packages/daemon/src/lib/neo/session-archive-operation.ts';
+import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
+import type { FamilyOperationContext } from '../../../packages/daemon/src/lib/rpc-handlers/family-operations/context.ts';
+import { createWorkCleanupRuntime } from '../../../packages/daemon/src/lib/work-cleanup/runtime.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
@@ -67,6 +70,8 @@ const codexServer = async () => ({
         .run(codexDirectory, Date.now(), codexRollout);
       return { thread: { id: 'codex-proof' }, model: 'proof-model', reasoningEffort: 'medium' };
     }
+    if (method === 'thread/archive')
+      codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(String(params.threadId));
     return {};
   },
   close: async () => {},
@@ -146,18 +151,17 @@ const claude = createClaudeDesktopAdapter({
   },
   sleep: async () => {},
 });
-const app = await createDaemonApp({
-  config: {
-    ...getConfig({
-      host: '127.0.0.1',
-      port: 0,
-      dbPath: join(run, 'data/daemon.db'),
-      workspaceRoot: process.env.HOME!,
-    }),
-    disableGoalProcessing: true,
-  },
-  verbose: false,
-});
+const config = {
+  ...getConfig({
+    host: '127.0.0.1',
+    port: 0,
+    dbPath: join(run, 'data/daemon.db'),
+    workspaceRoot: process.env.HOME!,
+  }),
+  disableGoalProcessing: true,
+};
+const app = await createDaemonApp({ config, verbose: false });
+const sweepEvidence: Record<string, unknown> = {};
 const evidence: Array<{
   adapter: string;
   directory: string;
@@ -180,7 +184,8 @@ try {
       >
     ) => app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ...args),
   };
-  const start = createWorkVerbOperations(deps).find(({ name }) => name === 'work.start')!;
+  const verbs = createWorkVerbOperations(deps);
+  const start = verbs.find(({ name }) => name === 'work.start')!;
   const archive = createNeoSessionArchiveOperation({ ...deps, db: app.db });
   const caller = { source: 'rpc', principal: 'local' } as const;
   for (const adapter of adapters()) {
@@ -226,6 +231,34 @@ try {
     );
     assert.equal(row.exists, false);
   }
+  const ref = { adapter: codex.id, id: 'codex-proof' };
+  git(source, 'worktree', 'add', '--quiet', '--detach', codexDirectory, 'HEAD');
+  codexDb.prepare('UPDATE threads SET archived = 0 WHERE id = ?').run(ref.id);
+  const registry = createOperationRegistry([...verbs, archive]);
+  const runtime = createWorkCleanupRuntime({
+    deps: {
+      db: app.db,
+      config,
+      jobProcessor: { register: () => {} },
+      sessionManager: { getOperationRegistry: () => registry },
+    },
+    neoPacks: () => [{ finishedWorktreeOwners: async () => [ref] }],
+  } as unknown as FamilyOperationContext);
+  const swept = await runtime.execute({}, caller);
+  sweepEvidence.reopened = { swept, exists: existsSync(codexDirectory) };
+  assert(existsSync(codexDirectory), JSON.stringify(sweepEvidence));
+  assert.deepEqual(codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(ref.id), {
+    archived: 0,
+  });
+
+  codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(ref.id);
+  const retry = await runtime.execute({}, caller);
+  sweepEvidence.archived = { retry, exists: existsSync(codexDirectory) };
+  assert(!existsSync(codexDirectory), JSON.stringify(sweepEvidence));
+  console.log(
+    'PASS: the sweep kept the reopened Desktop worker with a terminal PR and reclaimed its checkout after an explicit archive.'
+  );
+
   assert(existsSync(source));
   console.log(
     'PASS: two Desktop starts persisted their worktree paths, both archives removed the worktrees, and the source checkout remained.'
@@ -235,6 +268,10 @@ try {
   writeFileSync(
     join(run, 'evidence/desktop-worktree-ownership.json'),
     JSON.stringify(evidence, null, 2)
+  );
+  writeFileSync(
+    join(run, 'evidence/desktop-reopened-worker.json'),
+    JSON.stringify(sweepEvidence, null, 2)
   );
   codexDb.close();
   await app.cleanup();

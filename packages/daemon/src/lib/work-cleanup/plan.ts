@@ -3,7 +3,7 @@ import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 export type WorkOwner =
   | { kind: 'todo'; state: NeoTodo['state']; boundToLiveTodo: boolean }
   | { kind: 'session'; archived: boolean }
-  | { kind: 'finished_worker' }
+  | { kind: 'finished_worker'; wasArchived: boolean }
   | { kind: 'worktree'; present: boolean };
 
 export type WorkFolderFacts = {
