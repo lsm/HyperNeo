@@ -219,9 +219,9 @@ export function createNeoAttentionSweep(deps: {
             since: Math.max(entry.since, row?.todo.updatedAt ?? 0, row?.facts.cardClosedAt ?? 0),
           };
         });
-        const late = new Set(
-          planNeoTurnEscalation(back, turns.opened(list), now).map((entry) => entry.id)
-        );
+        const due = planNeoTurnEscalation(back, new Set(), now);
+        const opened = due.length ? turns.opened(due) : new Set<string>();
+        const late = new Set(planNeoTurnEscalation(due, opened, now).map((entry) => entry.id));
         for (const entry of list) if (late.has(entry.id)) turns.escalate(entry, now);
         return list;
       },
