@@ -43,6 +43,9 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
   }
   let active = false;
   let kickoff = true;
+  let sessionMode = 'interactive';
+  let permissionMode = 'manual';
+  let kickoffSettings: { sessionMode: string; permissionMode: string } | undefined;
   let path: string;
   let title: string;
   const startCommand = legacy ? 'create_project_from_path' : 'create_repository_from_path';
@@ -75,6 +78,8 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
       case 'create_session':
         assert.equal(message.workspace_id, workspace);
         assert.equal(message.cwd, path);
+        permissionMode = message.permission_mode ?? 'manual';
+        sessionMode = 'interactive';
         if (message.reasoning_effort === 'high') {
           db.prepare("INSERT INTO sessions VALUES (?, ?, ?, 0, 0, NULL, 'local', 0, ?, ?)").run(
             ref.id, title, new Date().toISOString(), message.model, message.reasoning_effort
@@ -83,7 +88,11 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
             workspace, ref.id, project, title
           );
         }
-        return reply('session_created', { workspace_id: workspace, model: message.model, reasoning_effort: 'high' });
+        return reply('session_created', { workspace_id: workspace, model: message.model, reasoning_effort: 'high', ...(!legacy && { effective_permission_mode: permissionMode }) });
+      case 'set_session_mode':
+        assert(!legacy);
+        sessionMode = message.mode;
+        return reply('session_mode_result', { mode: sessionMode });
       case 'send_message': {
         assert.equal(message.session_id, ref.id);
         if (message.mode === 'immediate') {
@@ -95,6 +104,7 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
         assert.equal(message.mode, 'enqueue');
         if (kickoff) {
           kickoff = false;
+          kickoffSettings = { sessionMode, permissionMode };
           active = true;
           db.prepare('UPDATE sessions SET is_running = 1 WHERE id = ?').run(ref.id);
           journal('user.message', { messageId: 'kickoff', interactionId: 'kickoff', content: message.prompt });
@@ -153,6 +163,7 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
     startCommand,
     messages,
     ref,
+    get kickoffSettings() { return kickoffSettings; },
     async close() {
       for (const client of server.clients) client.terminate();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -190,6 +201,10 @@ export async function verifyCopilotDesktopControl(
   assert.equal(started.value.model, request.model);
   assert.equal(started.value.effort, request.effort);
   assert.equal(started.value.receipt?.inputId, 'kickoff');
+  if (peer.startCommand === 'create_repository_from_path') {
+    assert.deepEqual(peer.kickoffSettings, { sessionMode: 'autopilot', permissionMode: 'allow-all' });
+    console.log('PASS first Desktop prompt ran in autopilot with Approve all.');
+  }
   const steered = await rpc<Result<WorkDelivery>>('work.send', { ref, message: 'Adjust focus', mode: 'steer' });
   assert(steered.ok && steered.value.receipt && !steered.value.delivered, JSON.stringify(steered));
   assert.equal(steered.value.unconfirmed, undefined, 'The App already acknowledged the input');
