@@ -2344,7 +2344,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
 
     await handler!({ sessionId: 's1', level: 'think16k' }, {});
 
-    expect(adoptNeoPick).toHaveBeenCalledWith('s1');
+    expect(adoptNeoPick).toHaveBeenCalledWith('s1', undefined);
   });
 
   it('re-persists the stored fields but none of them reach the SDK options', async () => {
