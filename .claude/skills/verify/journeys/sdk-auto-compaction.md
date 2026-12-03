@@ -35,10 +35,13 @@ The daemon and worker cases cover explicit compaction. In the daemon case,
 disable SDK auto-compaction and report usage above the configured daemon budget.
 In the worker case, complete one turn below budget and call the HyperNeo worker
 compaction adapter on the idle session. Hold the model's summary response while
-a follow-up is sent via RPC. Each case must send the 2,000-token guidance to
-the model, record one manual compact boundary in message history, and then
-deliver the follow-up to the model. The loopback model returns a fixed summary,
-so the run measures delivery of the guidance and the boundary.
+a follow-up is sent via RPC. Read history while the response is held to confirm
+it has no manual compact boundary. Release the response after subscribing to
+the session's SDK message deltas. Wait for both the manual boundary delta and
+the follow-up model request before reading history again. Each case must send
+the 2,000-token guidance to the model and record exactly one manual boundary.
+The loopback model returns a fixed summary, so the run measures delivery of
+the guidance and the boundary.
 
 Evidence: evidence/sdk-auto-compaction-{ordinary,neo,side,opus1m,opus-native,neo45,daemon,worker}.json contains actual model requests, tool
 receipts, SDK messages, built compaction settings and durable input rows;
