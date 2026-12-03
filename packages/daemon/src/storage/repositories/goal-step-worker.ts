@@ -162,7 +162,7 @@ export class GoalStepRows {
     return this.get(id);
   }
 
-  restoreReopen({ step, filed, revision }: GoalStepReopen): void {
+  restoreReopen({ step, filed, revision }: GoalStepReopen): boolean {
     const restored = this.db
       .prepare(
         `UPDATE goal_steps SET status = ?, working = ?, note = ?, outcome = ?, handoff = ?,
@@ -180,6 +180,7 @@ export class GoalStepRows {
         revision
       );
     if (restored.changes) queueGoalPlace(this.db, step.goalId);
+    return restored.changes > 0;
   }
 
   saveStatus(id: string, status: GoalStepStatus, by: string): GoalStep | null {

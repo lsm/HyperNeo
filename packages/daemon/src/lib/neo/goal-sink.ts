@@ -106,6 +106,13 @@ export function planNeoGoalStepReport(
   return { stepId, revision, ...now };
 }
 
+function bumpTodoReportRevision(db: Database, todoId: string): number {
+  const { revision } = db
+    .prepare('UPDATE neo_todos SET revision = revision + 1 WHERE id = ? RETURNING revision')
+    .get(todoId) as { revision: number };
+  return revision;
+}
+
 export type GoalStepReopenResult = { value: GoalStepReopen | null } | { reason: string };
 
 export function reopenNeoGoalStep(db: Database, todo: NeoTodo): GoalStepReopenResult {
@@ -123,9 +130,7 @@ export function reopenNeoGoalStep(db: Database, todo: NeoTodo): GoalStepReopenRe
     return { reason: 'goal_completed: this goal has finished.' };
   const keepStatus = step.status === 'open' && !settledAs(todo);
   const filed = rows.filedHandoff(stepId);
-  const { revision } = db
-    .prepare('UPDATE neo_todos SET revision = revision + 1 WHERE id = ? RETURNING revision')
-    .get(todo.id) as { revision: number };
+  const revision = bumpTodoReportRevision(db, todo.id);
   const reopened = rows.saveStatus(
     stepId,
     {
@@ -140,6 +145,38 @@ export function reopenNeoGoalStep(db: Database, todo: NeoTodo): GoalStepReopenRe
     'neo'
   );
   return { value: reopened ? { step, filed, revision } : null };
+}
+
+export function restoreNeoGoalStep(
+  db: Database,
+  reopen: GoalStepReopen,
+  todo: NeoTodo | null,
+  now: number
+): void {
+  const rows = new GoalStepRows(db);
+  const { step } = reopen;
+  if (
+    !rows.restoreReopen(reopen) ||
+    step.status !== 'open' ||
+    !todo ||
+    neoGoalStepId(todo) !== step.id
+  )
+    return;
+  const outcome = settledAs(todo);
+  if (!outcome) return;
+  rows.saveStatus(
+    step.id,
+    {
+      status: 'settled',
+      working: false,
+      note: '',
+      outcome,
+      handoff: rows.filedHandoff(step.id)?.handoff ?? todoHandoff(todo),
+      reportRevision: bumpTodoReportRevision(db, todo.id),
+      settledAt: now,
+    },
+    'neo'
+  );
 }
 
 export function queueNeoGoalStepReport(

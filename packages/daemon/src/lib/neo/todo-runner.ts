@@ -1894,7 +1894,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (!accepted && reopened.value)
           await deps.write(neoTodoRunnerWrites, {
             method: 'restoreGoalStep',
-            args: [reopened.value],
+            args: [todo.id, reopened.value, Date.now()],
           });
       }
     } finally {
