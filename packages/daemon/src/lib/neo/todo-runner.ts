@@ -1982,7 +1982,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const { adapter, daemon } = worker;
     const drivers = await health(ask, daemon);
     if (!drivers) return;
-    const step = planLimitedTodo(todo, drivers.get(adapter), Date.now());
+    const idle = ['done', 'stopped', 'failed'].includes(sessions.readNudge(todoId)?.live ?? '');
+    const step = planLimitedTodo(todo, drivers.get(adapter), Date.now(), idle);
     const resume = todo.wait?.driverLimit ?? 'continue';
     if (step.kind === 'wait') await waitForLimit(todo.id, step.until, step.reason, resume);
     if (step.kind === 'resume') await resumeLimited(todo, ask, todo.wait!.since, resume);

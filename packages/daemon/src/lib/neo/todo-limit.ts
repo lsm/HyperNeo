@@ -9,7 +9,8 @@ export type LimitedTodoStep =
 export function planLimitedTodo(
   todo: Pick<NeoTodo, 'state' | 'blockedBy' | 'wait'>,
   health: DriverHealth | undefined,
-  now: number
+  now: number,
+  workerIdle: boolean
 ): LimitedTodoStep {
   const until = health?.limitedUntil;
   const limited = until !== undefined && until > now;
@@ -18,7 +19,9 @@ export function planLimitedTodo(
     if (!limited) return { kind: 'resume' };
     return until > (wait.reviewAt ?? 0) ? { kind: 'wait', until, reason: health!.reason } : NONE;
   }
-  return todo.state === 'doing' && limited ? { kind: 'wait', until, reason: health!.reason } : NONE;
+  return todo.state === 'doing' && workerIdle && limited
+    ? { kind: 'wait', until, reason: health!.reason }
+    : NONE;
 }
 
 const NONE: LimitedTodoStep = { kind: 'none' };

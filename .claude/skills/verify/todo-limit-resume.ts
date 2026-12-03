@@ -203,6 +203,7 @@ try {
   await service.todoRunner.start('queued');
   clock++;
   await refresh();
+  await refresh();
   for (const id of ['running', 'queued']) {
     const todo = await read(id);
     assert.equal(todo.blockedBy, 'waiting', `${id} waits for the reset: ${JSON.stringify(todo)}`);

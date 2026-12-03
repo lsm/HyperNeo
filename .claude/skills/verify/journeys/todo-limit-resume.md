@@ -16,8 +16,8 @@ the production todo refresh and Neo attention sweeps on a fake clock.
 
 Pass, in `proof.log` and `todo-limit-resume.json`:
 
-- A running todo on the limited driver, and a todo whose start the limit
-  refused, both show `blockedBy: waiting` with a wait that ends at the reset.
+- A running todo on the limited driver, once its worker reports its turn
+  `done`, and a todo whose start the limit refused, both show `blockedBy: waiting` with a wait that ends at the reset.
   Neither is `failure`, and an hour of attention sweeps adds no Neo wake.
 - After the reset, one refresh queues the daemon's own continue ("usage limit
   has reset") to the running worker in `work_delivery_inputs`, and starts the
