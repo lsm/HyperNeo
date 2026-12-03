@@ -97,17 +97,18 @@ rest exists today. A card is button-only when:
   which the coding pack implements with that row;
 - it resolves a home sync conflict (Keep local or Use remote installs a
   version and pushes the merge to origin): its id is the
-  `homeConflictQuestionId` of the revisions in its document, the binding
-  `requireHomeChoice` already checks;
+  `homeConflictQuestionId` of the home root and the revisions in its
+  document, the binding `requireHomeChoice` already checks;
 - it sets up Codex (migrates the host configuration, may enable remote
   control, restarts Codex Desktop): its ask id is
   `neoDerivedId('codex-setup:' + question.id)`, as `codexSetupQuestion.open`
   derives it;
 - it has `cause = 'button-only'`. New: `neo.question.ask` gains
   `buttonOnly: true` (not in `AskKinds` today), which sets that cause; a
-  caller can only add the restriction. The sign-off branch refuses
+  caller can only add the restriction. `neo.question.ask` refuses
   `buttonOnly` on a plan sign-off, whose cause (`NEO_PLAN_SIGNOFF`) its
-  completion and retirement guards read.
+  completion and retirement guards read, and on a `reply` card, which has
+  no button and would become unanswerable.
 
 These are facts each card has recorded since it opened, so a card already
 open at the upgrade is refused by `recordReply` exactly like a new one; no
@@ -224,7 +225,8 @@ Tests call the intake pipeline or the named operation.
 5. `button_required` for any answer on a new and a legacy work proposal, a
    relayed decision, an archive card, a home proposal, a rule card, a
    setting card, the home repository card, a home conflict card, the Codex
-   setup card and a `buttonOnly` Neo card, and for `Remove` on a hold card;
+   setup card and a `buttonOnly` Neo card (which `neo.question.ask`
+   refuses on a reply card), and for `Remove` on a hold card;
    card and ask stay open, nothing is queued or applied; the button still
    works. A home conflict, home proposal, rule, setting or Codex setup card
    already answered by chat before the change: `neo.home.save`,
