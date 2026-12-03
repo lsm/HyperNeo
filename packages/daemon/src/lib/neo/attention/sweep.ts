@@ -92,8 +92,12 @@ export function neoTurnListOf(
   cards: Facts['cards'],
   now: number
 ): NeoTurnEntry[] {
+  const eligible = steps.filter(
+    ({ todo }) =>
+      todo.approvedAt !== null || todo.startedAt !== null || todo.blockedBy === 'waiting'
+  );
   const owners = new Map(
-    [...neoStepOwners(steps, cards)].flatMap(([id, { place }]) =>
+    [...neoStepOwners(eligible, cards)].flatMap(([id, { place }]) =>
       place.state === 'working' && place.mover === 'neo'
         ? [[id, { owner: 'neo' as const, reason: place.reason, since: place.since }] as const]
         : []
@@ -106,10 +110,10 @@ export function neoTurnListOf(
   );
 }
 
-function planNeoSweepEvents(
-  steps: readonly NeoStepRow[],
-  { followUpAsks, unapproved }: Pick<Facts, 'followUpAsks' | 'unapproved'>
-): NeoAttentionEvent[] {
+function planNeoSweepEvents({
+  followUpAsks,
+  unapproved,
+}: Pick<Facts, 'followUpAsks' | 'unapproved'>): NeoAttentionEvent[] {
   const followUps: NeoAttentionEvent[] = [];
   for (const { ask, family } of followUpAsks) {
     const gap = neoAskPlanGap(ask.id, family);
@@ -123,39 +127,6 @@ function planNeoSweepEvents(
     });
   }
   return [
-    ...steps.flatMap((row) => {
-      const next = owner(row);
-      return next.owner === 'neo' && (row.todo.approvedAt !== null || row.todo.startedAt !== null)
-        ? [
-            {
-              kind: 'todo.neo_step',
-              subject: { type: 'todo', id: row.todo.id },
-              since: next.since,
-              facts:
-                row.todo.blockedBy === 'waiting' && row.todo.wait
-                  ? {
-                      waitSince: row.todo.wait.since,
-                      reason: next.reason,
-                      detail: row.todo.wait.failed
-                        ? `${row.todo.blockedReason} (${row.todo.wait.failed.url} ${row.todo.wait.failed.reason})`
-                        : row.todo.blockedReason,
-                    }
-                  : {
-                      title: row.todo.title,
-                      reason: next.reason,
-                      requestFrom: row.todo.named?.requestFrom,
-                      detail:
-                        next.reason === 'failed'
-                          ? (row.todo.blockedReason ?? row.todo.reason ?? '').replace(
-                              /[.。\s]+$/,
-                              ''
-                            )
-                          : '',
-                    },
-            },
-          ]
-        : [];
-    }),
     ...followUps,
     ...unapproved.map((todo) => ({
       kind: 'todo.unworked',
@@ -193,11 +164,11 @@ export function createNeoAttentionSweep(deps: {
       'scanned'
     )
     .pipe(
-      (steps: NeoStepRow[], facts: Facts, scanned: readonly NeoAttentionEvent[]) => [
-        ...planNeoSweepEvents(steps, facts),
+      (facts: Facts, scanned: readonly NeoAttentionEvent[]) => [
+        ...planNeoSweepEvents(facts),
         ...scanned,
       ],
-      ['steps', 'facts', 'scanned'],
+      ['facts', 'scanned'],
       'events'
     )
     .pipe(

@@ -12,7 +12,9 @@ import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
+import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoDraft,
@@ -106,6 +108,7 @@ describe('the Neo attention sweep', () => {
       failed: (_event, error) => {
         throw error;
       },
+      turns: neoTurnEffects(store, gatewayFor(db).run.bind(gatewayFor(db))),
     });
   });
   afterEach(() => db.close());
@@ -115,7 +118,7 @@ describe('the Neo attention sweep', () => {
     await sweep(T0);
     await sweep(T0 + 5 * 60_000);
     expect(wakes()).toEqual([
-      'Todo "Ship it" (todo-1) needs your next step: it failed: CI keeps failing. Continue it with new direction, start a fresh worker, or remove it.',
+      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it failed; waiting 0m; new.',
     ]);
   });
 
@@ -124,7 +127,7 @@ describe('the Neo attention sweep', () => {
     add('todo-1', { dependsOn: ['first'] });
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Todo "Ship it" (todo-1) needs your next step: it is ready and the daemon cannot start it. Do it yourself, give it a target with neo.todo.edit, or remove it.',
+      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it is ready and the daemon cannot start it; waiting 0m; new.',
     ]);
   });
 
@@ -163,7 +166,7 @@ describe('the Neo attention sweep', () => {
     started(add('todo-1'), 'stopped');
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Todo "Ship it" (todo-1) needs your next step: its worker is idle and nothing is pending. Continue it, mark it done, or remove it.',
+      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): its worker is idle and nothing is pending; waiting 0m; new.',
     ]);
   });
 
@@ -240,35 +243,24 @@ describe('the Neo attention sweep', () => {
     expect([wakes(), digests()]).toEqual([[], []]);
   });
 
-  test('an unchanged Neo-owned todo still wakes after the last ladder step', async () => {
-    failed(started(add('todo-1'), 'done'));
-    const sent: number[] = [];
-    for (let minutes = 0; minutes <= 73 * 60; minutes += 30) {
-      const before = wakes().length;
-      await sweep(T0 + minutes * 60_000);
-      if (wakes().length > before) sent.push(minutes / 60);
-    }
-    expect(sent).toEqual([0, 1, 4, 24, 48, 72]);
-  });
-
-  test('a check-only todo with no instruction wakes Neo at once, then on the ladder', async () => {
+  test('a check-only todo with no instruction is on Neo’s list at once, then every 30 minutes', async () => {
     add('todo-1', {
       instruction: null,
       check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://x/pull/1'] } },
     });
     const sent: number[] = [];
-    for (let minutes = 0; minutes <= 49 * 60; minutes += 30) {
+    for (let minutes = 0; minutes <= 2 * 60; minutes += 10) {
       const before = wakes().length;
       await sweep(T0 + minutes * 60_000);
       if (wakes().length > before) sent.push(minutes / 60);
     }
-    expect(sent).toEqual([0, 1, 4, 24, 48]);
+    expect(sent).toEqual([0, 0.5, 1, 1.5, 2]);
     expect(wakes()[0]).toBe(
-      'Todo "Ship it" (todo-1) needs your next step: it has no instruction, so nobody was told to do it. If it has not started, give it one with neo.todo.edit; if it has, continue it with what to finish, mark it done, or remove it.'
+      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it has no instruction; waiting 0m; new.'
     );
   });
 
-  test('a check-only todo whose pull request is still open wakes Neo at once, not the pack', async () => {
+  test('a check-only todo whose pull request is still open is on Neo’s list at once, not the pack’s', async () => {
     packs = [
       {
         id: 'coding',
@@ -280,16 +272,14 @@ describe('the Neo attention sweep', () => {
       check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://x/pull/1'] } },
     });
     const sent: number[] = [];
-    for (let minutes = 0; minutes <= 49 * 60; minutes += 30) {
-      const before = wakes().length;
-      await sweep(T0 + minutes * 60_000);
-      if (wakes().length > before) sent.push(minutes / 60);
-    }
-    expect(sent).toEqual([0, 1, 4, 24, 48]);
+    await sweep(T0);
+    expect(wakes()).toEqual([
+      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it has no instruction; waiting 0m; new.',
+    ]);
   });
 
   test.each([
-    ['still Neo’s after the card closes', 'failed', 'answer', [0, 1, 1, 2]],
+    ['still Neo’s after the card closes', 'failed', 'answer', [0, 1, 2, 3]],
     ['resumed by its worker', 'running', 'answer', [0, 0, 0, 0]],
     ['still covered by another open card', 'failed', 'covered', [0, 0, 0, 0]],
     ['under a card the human holds', 'failed', 'held', [0, 0, 0, 0]],
@@ -344,26 +334,12 @@ describe('the Neo attention sweep', () => {
     expect(told).toEqual([...expected]);
   });
 
-  test('tracked work that was never approved still wakes Neo on the ladder when its worker is blocked', async () => {
+  test('tracked work that was never approved stays on Neo’s list when its worker is idle', async () => {
     started(add('tracked', { approvedAt: null, instruction: 'Review the host choice.' }), 'done');
-    const sent: number[] = [];
-    for (let minutes = 0; minutes <= 25 * 60; minutes += 30) {
-      const before = wakes().length;
-      await sweep(T0 + minutes * 60_000);
-      if (wakes().length > before) sent.push(minutes / 60);
-    }
-    expect(sent).toEqual([0, 1, 4, 24]);
-    expect(wakes()[0]).toContain('its worker is idle and nothing is pending');
-  });
-
-  test('a second failure starts its own ladder', async () => {
-    const todo = failed(started(add('todo-1'), 'done'));
-    await sweep(T0 + 5 * HOUR);
-    failed(store.updateTodo(todo, { state: 'doing' }, T0 + 5 * HOUR), T0 + 6 * HOUR);
-    await sweep(T0 + 6 * HOUR);
-    await sweep(T0 + 6 * HOUR + 30 * 60_000);
-    await sweep(T0 + 7 * HOUR);
-    expect(wakes()).toHaveLength(3);
+    await sweep(T0);
+    expect(wakes()).toEqual([
+      'Steps waiting on your next move (1):\n- Todo "Ship it" (tracked): its worker is idle and nothing is pending; waiting 0m; new.',
+    ]);
   });
 
   test('a finished todo that produces follow-up work with nothing after it wakes Neo on the ladder', async () => {

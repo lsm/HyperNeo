@@ -24,6 +24,5 @@ with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
 - a started step whose worker went idle gets its card at one day, and the real
   todo runner does not park it on that card.
 
-The per-step `todo.neo_step` wakes still arrive beside the list until that
-kind is removed; this proof ignores them. It does not show a model turn
-consuming the list.
+No per-step wake arrives beside the list. This proof does not show a model
+turn consuming the list.
