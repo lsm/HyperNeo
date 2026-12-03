@@ -11,17 +11,20 @@ cleanup() {
   fi
   if [ -f "$EVIDENCE/ready" ]; then
     read -r daemon mock < "$EVIDENCE/ready"
-    # Clean up the baseline leak too. These PIDs came from this fresh run.
-    kill -TERM "$daemon" "$mock" 2>/dev/null || true
-  elif [ -f "$EVIDENCE/run" ]; then
+    "$HERE/stop.sh" --group "$daemon"
+    "$HERE/stop.sh" --group "$mock"
+  fi
+  if [ -f "$EVIDENCE/run" ]; then
     "$HERE/stop.sh" "$(cat "$EVIDENCE/run")"
   fi
   echo "proof output: $EVIDENCE"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 result=0
-for mode in success failure term int; do
+for mode in success failure term int kill; do
   rm -f "$EVIDENCE/ready" "$EVIDENCE/run"
   read -r daemon_port mock_port <<< "$(bun -e '
     const servers = [1, 2].map(() => Bun.serve({hostname: "127.0.0.1", port: 0, fetch: () => new Response()}));
@@ -38,6 +41,7 @@ for mode in success failure term int; do
       case "$4" in
         failure) exit 42 ;;
         term|int) exec sleep 300 ;;
+        kill) kill -KILL "$VERIFY_RUN_OWNER" ;;
       esac
     ' bash "$HERE" "$EVIDENCE" "$daemon_port" "$mode" > "$EVIDENCE/$mode.log" 2>&1 &
   runner=$!
@@ -59,11 +63,13 @@ for mode in success failure term int; do
   fi
   read -r daemon mock < "$EVIDENCE/ready"
   run=$(cat "$EVIDENCE/run")
-  survivors=0
-  for pid in "$daemon" "$mock"; do
-    if ps -p "$pid" -o stat= | awk '$1 !~ /^Z/ {live=1} END {exit !live}'; then
-      survivors=$((survivors + 1))
-    fi
+  for _ in $(seq 1 40); do
+    survivors=$(ps -axo pgid=,stat= | awk -v daemon="$daemon" -v mock="$mock" '
+      ($1 == daemon || $1 == mock) && $2 !~ /^Z/ {live++}
+      END {print live+0}
+    ')
+    if [ "$survivors" = 0 ] || [ "$mode" != kill ]; then break; fi
+    sleep 0.25
   done
   run_dirs=0
   if [ -d "$run" ]; then run_dirs=1; fi
@@ -73,12 +79,19 @@ for mode in success failure term int; do
     failure) expected=42 ;;
     term) expected=143 ;;
     int) expected=130 ;;
+    kill) expected=137 ;;
   esac
-  if [ "$status" != "$expected" ] || [ "$survivors" != 0 ] || [ "$run_dirs" != 0 ]; then
+  expected_dirs=0
+  if [ "$mode" = kill ]; then expected_dirs=1; fi
+  if [ "$status" != "$expected" ] || [ "$survivors" != 0 ] || [ "$run_dirs" != "$expected_dirs" ]; then
     result=1
   fi
-  if [ "$survivors" != 0 ]; then
-    kill -TERM "$daemon" "$mock" 2>/dev/null || true
+  if [ "$run_dirs" != 0 ]; then
+    "$HERE/stop.sh" "$run"
+    rm -rf "$run"
+  elif [ "$survivors" != 0 ]; then
+    "$HERE/stop.sh" --group "$daemon"
+    "$HERE/stop.sh" --group "$mock"
   fi
   rm -f "$EVIDENCE/ready" "$EVIDENCE/run"
 done
