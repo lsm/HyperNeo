@@ -15,8 +15,8 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import type { NeoPack } from './pack-contract.ts';
-import { neoRemovedPrerequisiteCodes } from './todo-removal.ts';
-import { neoDaemonCardCodes, neoTodoHeldBy } from './daemon-cards.ts';
+import { neoTodoHeldBy } from './daemon-cards.ts';
+import { neoQuestionCodes } from './answered-cards.ts';
 import {
   NeoStatusCodesSchema,
   neoStatusLine,
@@ -268,8 +268,7 @@ export function projectNeoAskEntries(
           return {
             ...question,
             optionLabels: neoOptionLabels(question.options),
-            ...neoRemovedPrerequisiteCodes(question, allTodos),
-            ...neoDaemonCardCodes(question, allTodos),
+            ...neoQuestionCodes(question, allTodos),
           };
         return question;
       }),

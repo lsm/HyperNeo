@@ -32991,6 +32991,133 @@
           {
             "additionalProperties": false,
             "properties": {
+              "answeredCards": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "answeredAt": {
+                      "type": "number"
+                    },
+                    "answeredBy": {
+                      "enum": [
+                        "button",
+                        "chat"
+                      ],
+                      "type": "string"
+                    },
+                    "askId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "yesno",
+                        "choice",
+                        "reply",
+                        "start"
+                      ],
+                      "type": "string"
+                    },
+                    "more": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "noLabel": {
+                      "type": "string"
+                    },
+                    "picked": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "params": {
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "params"
+                            ],
+                            "type": "object"
+                          },
+                          "index": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 5,
+                      "type": "array"
+                    },
+                    "questionId": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "textCodes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "yesLabel": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "questionId",
+                    "askId",
+                    "answeredAt",
+                    "answeredBy",
+                    "kind",
+                    "text",
+                    "picked",
+                    "more"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
               "conversationId": {
                 "type": [
                   "string",
@@ -34106,6 +34233,9 @@
                     "doneCount": {
                       "type": "number"
                     },
+                    "inConversation": {
+                      "type": "boolean"
+                    },
                     "questions": {
                       "items": {
                         "additionalProperties": false,
@@ -35056,7 +35186,8 @@
                     "state",
                     "todos",
                     "doneCount",
-                    "questions"
+                    "questions",
+                    "inConversation"
                   ],
                   "type": "object"
                 },
@@ -41889,6 +42020,133 @@
           {
             "additionalProperties": false,
             "properties": {
+              "answeredCards": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "answeredAt": {
+                      "type": "number"
+                    },
+                    "answeredBy": {
+                      "enum": [
+                        "button",
+                        "chat"
+                      ],
+                      "type": "string"
+                    },
+                    "askId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "yesno",
+                        "choice",
+                        "reply",
+                        "start"
+                      ],
+                      "type": "string"
+                    },
+                    "more": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "noLabel": {
+                      "type": "string"
+                    },
+                    "picked": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "params": {
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "params"
+                            ],
+                            "type": "object"
+                          },
+                          "index": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 5,
+                      "type": "array"
+                    },
+                    "questionId": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "textCodes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "yesLabel": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "questionId",
+                    "askId",
+                    "answeredAt",
+                    "answeredBy",
+                    "kind",
+                    "text",
+                    "picked",
+                    "more"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
               "conversationId": {
                 "type": [
                   "string",
@@ -43004,6 +43262,9 @@
                     "doneCount": {
                       "type": "number"
                     },
+                    "inConversation": {
+                      "type": "boolean"
+                    },
                     "questions": {
                       "items": {
                         "additionalProperties": false,
@@ -43954,7 +44215,8 @@
                     "state",
                     "todos",
                     "doneCount",
-                    "questions"
+                    "questions",
+                    "inConversation"
                   ],
                   "type": "object"
                 },
