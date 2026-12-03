@@ -392,7 +392,7 @@ export function recordNeoReplyAnswer(
       words,
       store.questionAnswers.list(reply.question.id).length > 0
     );
-    if ('reason' in plan) return { ...receipt, answerRefusal: plan.reason };
+    if ('reason' in plan) return receipt;
     const answer = store.answerQuestionWithPlanGuard(
       reply.question,
       plan.value,
