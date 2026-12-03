@@ -108,14 +108,14 @@ rest exists today. A card is button-only when:
   `buttonOnly: true` (not in `AskKinds` today), which sets that cause; a
   caller can only add the restriction. The sign-off branch refuses
   `buttonOnly` on a plan sign-off, whose cause (`NEO_PLAN_SIGNOFF`) its
-  completion and retirement guards read;
-- a worker asks for an approval that pays, commits or sends outside. New:
-  the worker question (`WorkerQuestion`) gains the same `buttonOnly`, and
-  the delegation pack's instructions tell workers to set it for those
-  approvals and to act on payment, commitment or outside-send only when
-  the delivered answer says it came from the button. The answer delivery
-  (`question-answer-delivery.ts`) states `by button` or `in chat: <words>`
-  in the note it sends the worker.
+  completion and retirement guards read.
+
+A card bound to a worker's question keeps today's behaviour: intake
+already records chat words on it and delivers them to the worker
+(`routed` in `planNeoChatCardAnswer`), and `recordReply` does the same.
+Binding a worker's own effects (payment, account changes, outside sends in
+a granted app) to a button approval is a separate change; this design
+neither widens nor narrows what a worker receives.
 
 **Every effect reader checks the button too.** Refusing `recordReply` is
 not enough: a chat answer stored before the change, or retried later,
@@ -128,7 +128,15 @@ today `button` or `chat`), and `applyPackPreferenceAnswer` and
 or `chat`). Proposal acceptance and archive approval already do.
 
 On other cards, an answer that removes work (`Remove` on a daemon card,
-`Remove these` on a removed-prerequisite card) is button-only too.
+`Remove these` on a removed-prerequisite card) is button-only too, at
+both ends. New: `recordReply` refuses it, and the effects require
+`answeredBy = 'button'`: `planNeoDaemonCardActions` (`daemon-cards.ts`)
+plans no `neo.todo.remove` for a chat `Remove`, and
+`planNeoRemovedPrerequisiteAnswer` (run inside
+`answerQuestionWithPlanGuard`) writes no removal for a chat
+`Remove these`. A chat `Remove` stored by today's intake before the change
+then removes nothing on the next refresh. Start and the other answers are
+unchanged.
 Everything else is reversible and proceeds from chat: start, resume, retry,
 keep waiting, mark done, continue, a plan sign-off, any Neo question.
 `neo.question.retire` keeps refusing proposals.
@@ -169,8 +177,10 @@ Tests call the intake pipeline or the named operation.
    works. A home conflict, home proposal, rule, setting or Codex setup card
    already answered by chat before the change: `neo.home.save`,
    `neo.rule.applyAnswer` and `pack.preferences.applyAnswer` refuse it,
-   and Codex setup is not approved. A worker's `buttonOnly` question
-   answered by button delivers `by button`; its chat words are refused.
+   and Codex setup is not approved. A daemon card whose `Remove` was
+   stored from chat before the change, with its action still pending,
+   removes nothing on the next refresh; a chat `Remove these` removes no
+   todo.
 6. A `messageId` that does not quote this card, another session, a card
    the human set aside, or an answer not among the card's options is
    refused; the card stays open. The button still answers a set-aside card.
