@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { NeoStepOwner } from '../../../../src/lib/neo/attention/owner.ts';
+import type { NeoStepOwner, NeoStepReason } from '../../../../src/lib/neo/attention/owner.ts';
 import {
   NEO_TURN_LIST_BUDGET,
   type NeoTurnEntry,
@@ -15,12 +15,15 @@ const DAY = 24 * HOUR;
 const NOW = 10 * DAY;
 
 const step = (id: string, title = `Step ${id}`) => ({ id, title });
-const entry = (id: string, since: number, change: Partial<NeoTurnEntry> = {}): NeoTurnEntry => ({
+const entry = (
+  id: string,
+  since: number,
+  { title = `Step ${id}`, reason = 'no_worker' }: { title?: string; reason?: NeoStepReason } = {}
+): NeoTurnEntry => ({
   id,
-  title: `Step ${id}`,
-  reason: 'no_worker',
+  title,
+  reason,
   since,
-  ...change,
 });
 
 describe('neoTurnList', () => {
