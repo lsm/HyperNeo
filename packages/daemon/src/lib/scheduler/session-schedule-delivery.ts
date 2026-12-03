@@ -127,7 +127,12 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
             neoWakeEvent: true,
           },
         }),
-        { scheduleId: schedule.id, sourceKind: schedule.sourceKind, sourceId: schedule.sourceId }
+        {
+          scheduleId: schedule.id,
+          sourceKind: schedule.sourceKind,
+          sourceId: schedule.sourceId,
+          title: schedule.note,
+        }
       );
       if (sent === 'target_gone') return sent;
     },

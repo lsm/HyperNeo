@@ -107,7 +107,7 @@ export class SessionScheduleRepository {
   recordWake(
     sessionId: string,
     messageId: string,
-    metadata: { scheduleId: string; sourceKind: string; sourceId: string },
+    metadata: { scheduleId: string; sourceKind: string; sourceId: string; title?: string | null },
     firedAt: number
   ): void {
     this.db.run(

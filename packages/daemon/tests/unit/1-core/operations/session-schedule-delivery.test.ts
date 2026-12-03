@@ -98,6 +98,7 @@ describe('createScheduleDelivery', () => {
       scheduleId: row.id,
       sourceKind: 'reminder',
       sourceId: 'release',
+      title: 'Check release',
     });
   });
 });

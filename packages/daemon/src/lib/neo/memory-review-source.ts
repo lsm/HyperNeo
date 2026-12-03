@@ -7,7 +7,7 @@ export const MEMORY_REVIEW_SOURCE = 'memory_review';
 const CHECK_EVERY_MS = 15 * 60_000;
 const PAGE = 100;
 const LABEL = 'Neo memory review';
-const note = (cursor: number) => `${LABEL} through ask ${cursor}`;
+const note = (cursor: number) => `${LABEL} after ask ${cursor}`;
 const cursorOf = (text: string | null) => Number((text ?? '').match(/(\d+)$/)?.[1] ?? 0);
 
 export interface MemoryReviewDeps {
