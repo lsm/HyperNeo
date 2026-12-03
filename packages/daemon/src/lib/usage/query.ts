@@ -66,7 +66,12 @@ export const queryUsage = (superpipe({})('usage.query') as PipelineAPI)
   .input(['db', 'adapters', 'query'])
   .pipe(
     (db: Database, query: UsageQuery) =>
-      gatewayFor(db).call(usageLedgerReads, 'range', query.from, query.to),
+      gatewayFor(db).call(
+        usageLedgerReads,
+        'range',
+        new Date(query.from).toISOString(),
+        new Date(query.to).toISOString()
+      ),
     ['db', 'query'],
     'range'
   )
