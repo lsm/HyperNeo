@@ -702,7 +702,15 @@ export function createCodingTodoPack(
         return { state: 'no_opinion' };
       const result = checked(todo, facts);
       if (result?.failed) return { state: 'failed', reason: result.failed };
-      return result?.done ? { state: 'done', evidence: result.evidence } : { state: 'no_opinion' };
+      return result?.done
+        ? {
+            state: 'done',
+            evidence: result.evidence,
+            ...(todo.plan && todo.check.kind === 'pr_merged'
+              ? { completesStandalonePlan: true as const }
+              : {}),
+          }
+        : { state: 'no_opinion' };
     },
     schema: createCodingPackTables,
     check: async (todo, context) => {
