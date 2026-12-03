@@ -60,12 +60,12 @@ const invoke = async <T>(name: string, input: Record<string, unknown>) => {
   }
 };
 const replyTo = { kind: 'question', id: 'layout' };
-const reply = (content: string) =>
+const reply = (content: string, questionId = replyTo.id) =>
   invoke<{ ok: boolean; requestId: string }>('neo.message.send', {
     sessionId: root,
     requestId: crypto.randomUUID(),
     content,
-    replyTo,
+    replyTo: { ...replyTo, id: questionId },
   });
 const notices = async () => {
   const page = await invoke<{ ok: boolean; items: { fullText: string }[] }>(
@@ -128,6 +128,27 @@ try {
   evidence.afterPick = { card: store.getQuestion('layout'), notices: await notices() };
   assert.deepEqual(store.getQuestion('layout')?.answer, ['Cards'], 'a number picks the option');
   assert.deepEqual(evidence.afterPick.notices, [], 'a pick publishes no still-open notice');
+
+  const draft = { doneWhen: 'Observed', check: null, instruction: null, named: null };
+  store.addTodo('plan', 'layout-ask', { ...draft, title: 'Plan', plan: true }, 4);
+  const gone = store.addTodo('gone', 'layout-ask', { ...draft, title: 'Gone' }, 4);
+  store.addTodo('step', 'layout-ask', { ...draft, title: 'Only plan step', dependsOn: ['plan', 'gone'] }, 4);
+  store.updateTodo(gone, { state: 'removed' }, 5);
+  store.askQuestion('removed', 'layout-ask', {
+    text: 'Continue without the removed prerequisite, or remove the step?',
+    kind: 'choice', options: ['Continue', 'Remove these'], multiple: false,
+    noLabel: null, yesLabel: null, todos: ['gone', 'step'], cause: 'removed_prerequisite',
+  }, 6);
+  const refused = await reply('2', 'removed');
+  const card = store.getQuestion('removed');
+  const step = store.getTodo('step');
+  evidence.afterRefusal = { receipt: refused, card, step, notices: await notices() };
+  assert.equal(refused.ok, true);
+  assert.equal(card?.state, 'open', 'the plan guard leaves the card open');
+  assert.notEqual(step?.state, 'removed', 'the plan retains its only step');
+  assert.deepEqual(evidence.afterRefusal.notices, [
+    'The card is still open. plan_steps_missing: Add the plan steps as dependent todos.',
+  ], 'a refused pick publishes the plan guard reason');
   console.log(`PASS chat reply keeps choice open; ${run}/evidence/chat-reply-keeps-choice-open.json`);
 } finally {
   await app.cleanup();

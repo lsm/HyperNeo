@@ -367,10 +367,12 @@ describe('neo.message.send replyTo', () => {
     expect(store.getQuestion('q1')?.state).toBe('open');
   });
 
-  test('a number reply to a removed-prerequisite card applies its decision', async () => {
+  const removedPrerequisiteCard = (keepPlanSteps = false) => {
     const draft = { doneWhen: 'Observed', check: null, instruction: null, named: null };
     const gone = store.addTodo('gone', 'ask', { ...draft, title: 'Gone', dependsOn: [] }, 1);
-    store.addTodo('next', 'ask', { ...draft, title: 'Next', dependsOn: ['gone'] }, 1);
+    if (keepPlanSteps) store.addTodo('plan', 'ask', { ...draft, title: 'Plan', plan: true }, 1);
+    const dependsOn = keepPlanSteps ? ['gone', 'plan'] : ['gone'];
+    store.addTodo('next', 'ask', { ...draft, title: 'Next', dependsOn }, 1);
     store.updateTodo(gone, { state: 'removed' }, 1);
     store.askQuestion(
       'removed',
@@ -382,14 +384,31 @@ describe('neo.message.send replyTo', () => {
         multiple: false,
         noLabel: null,
         yesLabel: null,
-        todos: ['next'],
+        todos: ['gone', 'next'],
         cause: 'removed_prerequisite',
       },
       1
     );
+  };
+
+  test('a number reply to a removed-prerequisite card applies its decision', async () => {
+    removedPrerequisiteCard();
     await send(crypto.randomUUID(), '2', { kind: 'question', id: 'removed' });
     expect(store.getQuestion('removed')).toMatchObject({ answer: ['Remove these'] });
     expect(store.getTodo('next')?.state).toBe('removed');
+  });
+
+  test('a refused chat pick publishes why the card is still open', async () => {
+    removedPrerequisiteCard(true);
+    const requestId = crypto.randomUUID();
+    await send(requestId, '2', { kind: 'question', id: 'removed' });
+    await send(requestId, '2', { kind: 'question', id: 'removed' });
+    expect(store.getQuestion('removed')).toMatchObject({ state: 'open', answer: null });
+    expect(store.getTodo('next')?.state).not.toBe('removed');
+    expect(prompt(requestId).words).toBe('2');
+    expect(notices()).toEqual([
+      'The card is still open. plan_steps_missing: Add the plan steps as dependent todos.',
+    ]);
   });
 
   test('a number reply to a choice question answers with that option, like a tap', async () => {
