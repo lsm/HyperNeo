@@ -7,7 +7,7 @@ import {
   worktreeUnverified,
 } from '../drivers/work-placement.ts';
 import { protectWorktree } from '../work-cleanup/protection.ts';
-import { getWorktreeBaseDir } from '../worktree-path-utils.ts';
+import { lookupWorktreeBaseDir } from '../worktree-path-utils.ts';
 import { releaseWorkerSandbox } from '../drivers/worker-sandbox.ts';
 import type { SessionToolProfile } from '@hyperneo/shared/types/session-tool-choice';
 import { TITLE_GENERATION_PROMPT } from '@hyperneo/prompts';
@@ -675,18 +675,21 @@ export class SessionLifecycle {
     if (!project || !directory) return undefined;
     const receipt = await cleanupOwnedWorktree(
       directory,
-      [getWorktreeBaseDir(project), join(getDataDir(), 'worktrees')],
+      [lookupWorktreeBaseDir(project), join(getDataDir(), 'worktrees')],
       {
         branch: worktree?.branch,
         protection: protectWorktree(this.db, { adapter: 'hyperneo', id: session.id }),
       }
     );
     return (
-      receipt ?? {
-        directory,
-        removed: false,
-        reason: 'The worktree is outside its project root; kept.',
-      }
+      receipt ??
+      (worktree
+        ? {
+            directory,
+            removed: false,
+            reason: 'The worktree is outside its project root; kept.',
+          }
+        : undefined)
     );
   }
 

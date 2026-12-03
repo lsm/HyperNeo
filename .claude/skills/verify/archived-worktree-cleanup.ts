@@ -5,8 +5,9 @@ import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { getProjectShortKey } from '../../../packages/daemon/src/lib/worktree-path-utils.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
-import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { recordWorkerStarted, recordWorkArchived } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -49,23 +50,51 @@ try {
   };
   const archive = (sessionId: string) => rpc('rpc:session.archive', { sessionId, confirmed: true });
   const terminal: Record<string, string> = {};
-  for (const key of ['clean', 'dirty', 'local-tag', 'active-peer', 'open-card', 'unreachable', 'pr-merged', 'pr-closed', 'pr-open']) {
+  const session = {
+    title: 'Archive proof',
+    createdAt: now,
+    lastActiveAt: now,
+    status: 'active' as const,
+    config: { model: 'claude-sonnet-4-5-20250929' as const, maxTokens: 8192, temperature: 1 },
+    metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+  };
+  const plain = join(run, 'plain-session');
+  mkdirSync(plain);
+  const plainId = crypto.randomUUID();
+  await app.db.createSession({ ...session, id: plainId, workspacePath: plain,
+    metadata: { ...session.metadata, executionProjectPath: plain } });
+  const plainArchive = await archive(plainId);
+  const plainStored = await app.db.getSession(plainId);
+  const plainRoot = join(run, 'data/projects', getProjectShortKey(plain));
+  const plainResult = {
+    success: plainArchive.success, status: plainStored?.status,
+    receipt: plainArchive.worktree ?? null,
+    storedReceipt: plainStored?.metadata.worktreeCleanup ?? null,
+    workspaceExists: existsSync(plain), projectRootExists: existsSync(plainRoot),
+  };
+  let reopened: { id: string; directory: string } | undefined;
+  for (const key of ['clean', 'dirty', 'local-tag', 'active-peer', 'open-card', 'unreachable', 'pr-merged', 'pr-closed', 'pr-open', 'reopened']) {
     const id = crypto.randomUUID();
     const tree = await manager.createWorktree({ sessionId: id, repoPath: source });
     assert(tree);
     const directory = tree.worktreePath;
-    const session = {
-      title: 'Archive ' + key,
-      workspacePath: directory,
-      createdAt: now,
-      lastActiveAt: now,
-      status: 'active' as const,
-      config: { model: 'claude-sonnet-4-5-20250929' as const, maxTokens: 8192, temperature: 1 },
-      metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
-    };
-    await app.db.createSession({ ...session, id, worktree: tree });
+    await app.db.createSession({ ...session, id, workspacePath: directory, worktree: tree });
+    if (key === 'reopened') {
+      const ref = { adapter: 'hyperneo', id };
+      const raw = app.db.getDatabase();
+      recordWorkerStarted(raw, ref, { startedBy: 'proof', machine: hostname(), folder: directory, harness: 'hyperneo' });
+      git(source, 'remote', 'rename', 'origin', 'unreachable');
+      const archived = await archive(id);
+      assert.equal(archived.worktree?.removed, false);
+      recordWorkArchived(raw, ref, 'Proof archive');
+      git(source, 'remote', 'rename', 'unreachable', 'origin');
+      const restore = await rpc('rpc:session.unarchive', { sessionId: id });
+      assert.equal(restore.success, true, JSON.stringify(restore));
+      reopened = { id, directory };
+      continue;
+    }
     if (key === 'active-peer')
-      await app.db.createSession({ ...session, id: crypto.randomUUID() });
+      await app.db.createSession({ ...session, id: crypto.randomUUID(), workspacePath: directory });
     if (key === 'dirty') writeFileSync(join(directory, 'draft.txt'), 'preserve this draft');
     if (key === 'local-tag') {
       git(directory, 'commit', '-q', '--allow-empty', '-m', 'local only');
@@ -127,7 +156,17 @@ try {
   assert.equal(existsSync(terminal['pr-merged']), false);
   assert.equal(existsSync(terminal['pr-closed']), false);
   assert.equal(existsSync(terminal['pr-open']), true);
-  console.log('PASS: four published worktrees removed across archive, retry, merge and close. Five protected worktrees remain.');
+  assert(reopened);
+  evidence.reopened = { status: (await app.db.getSession(reopened.id))?.status, exists: existsSync(reopened.directory) };
+  evidence.plain = plainResult;
+  assert.deepEqual({ reopened: evidence.reopened, plain: plainResult }, {
+    reopened: { status: 'active', exists: true },
+    plain: {
+      success: true, status: 'archived', receipt: null, storedReceipt: null,
+      workspaceExists: true, projectRootExists: false,
+    },
+  });
+  console.log('PASS: four published worktrees removed and six protected worktrees retained. The reopened worker stayed active, and the plain session archived without a worktree receipt.');
 
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });

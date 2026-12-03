@@ -291,13 +291,15 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         }
         const ref = refs.get(folder);
         if (!ref) return { keep: 'unknown' };
+        const session = ref.adapter === 'hyperneo' ? sessionManager.getSessionFromDB(ref.id) : null;
         if (
-          ref.adapter !== 'hyperneo' &&
+          session?.status !== 'archived' &&
           initial.some(({ owner, path }) => path === folder && owner.kind === 'finished_worker') &&
           !(await readFinished()).some(
             (owner) => owner.adapter === ref.adapter && owner.id === ref.id
           )
         ) {
+          if (ref.adapter === 'hyperneo') return { keep: 'live' };
           const outcome = await invoke('work.status', { ref });
           const status =
             outcome.kind === 'completed'
@@ -305,7 +307,6 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
               : null;
           if (!status?.success || status.data.value.archived !== true) return { keep: 'live' };
         }
-        const session = ref.adapter === 'hyperneo' ? sessionManager.getSessionFromDB(ref.id) : null;
         if (
           session?.status === 'archived' &&
           session.metadata.worktreeCleanup?.removed === false &&

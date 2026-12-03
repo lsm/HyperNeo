@@ -121,7 +121,9 @@ class WorkCleanupRepository {
       WHERE kind = 'worker' AND machine = ?1 AND folder IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM json_each(?2) current
         WHERE json_extract(current.value, '$.adapter') = w.adapter AND json_extract(current.value, '$.id') = w.id)
-      AND (archived_at IS NOT NULL OR EXISTS (SELECT 1 FROM json_each(?3) f
+      AND ((archived_at IS NOT NULL AND (w.adapter <> 'hyperneo' OR EXISTS (
+          SELECT 1 FROM sessions s WHERE s.id = w.id AND s.status = 'archived'
+        ))) OR EXISTS (SELECT 1 FROM json_each(?3) f
         WHERE json_extract(f.value, '$.adapter') = w.adapter AND json_extract(f.value, '$.id') = w.id))`)
       .all(hostname(), JSON.stringify(owned.map(({ ref }) => ref)), JSON.stringify(finished)) as {
       adapter: string;
