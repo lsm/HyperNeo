@@ -137,11 +137,9 @@ describe('goal.round.brief', () => {
       );
       expect(brief).toContain('- Step old (done): Pricing page shipped.');
       expect(brief).toContain('- Step mail: waiting for replies');
-      expect(brief).toContain('- Step call (failed): Nobody answered the phone.');
-      expect(brief).toContain('Three users pay.');
       const changed = brief.slice(brief.indexOf('Changed since round 2 began'));
-      expect(changed).toContain('- Step call (failed): Nobody answered the phone.');
-      expect(changed).toContain('Three users pay.');
+      expect(changed).toContain('\n#5 Step call (failed): Nobody answered the phone.');
+      expect(changed).toContain('\n#6 Goal edited by daemon: {"summary":"Three users pay."}');
       expect(changed).not.toContain('Pricing page shipped.');
       expect(changed).not.toContain('Two pay now.');
       expect(read.revision).toBe(4);
