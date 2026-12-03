@@ -69,6 +69,23 @@ const step = (app: ReturnType<typeof render>, title: string) =>
   fireEvent.click(app.getByRole('button', { name: `Step actions: ${title}` }));
 
 describe('NeoAskTodos step controls', () => {
+  it.each([
+    ['Hold', null, { since: 1, reviewAt: 2 }],
+    [
+      'Pause',
+      1,
+      { since: 1, until: { pack: 'core', kind: 'todo_done', params: { todoId: 'other' } } },
+    ],
+  ] as const)('omits %s for an independent wait', (action, startedAt, wait) => {
+    const waiting = todo('wait', { state: 'blocked', blockedBy: 'waiting', startedAt, wait });
+    const app = render(
+      <NeoAskTodos entry={entry({ todos: [waiting] })} onAnswer={vi.fn()} onControl={vi.fn()} />
+    );
+    step(app, 'Todo wait');
+    expect(app.getByRole('menu')).toBeTruthy();
+    expect(app.queryByRole('menuitem', { name: action })).toBeNull();
+  });
+
   it('Done, Pause, priority and Cancel on a running step each call its control', async () => {
     const running = todo('run', { state: 'doing', startedAt: 2, status: 'Working' });
     const onControl = vi.fn(async () => {});
@@ -227,9 +244,11 @@ describe('neoTodoHoldable', () => {
   it('matches the states the daemon holds or pauses', () => {
     const at = (patch: Partial<NeoTodoEntry>) => neoTodoHoldable(todo('t', patch));
     expect(at({})).toBe(true);
-    expect(at({ state: 'blocked', blockedBy: 'waiting' })).toBe(true);
+    expect(at({ state: 'blocked', blockedBy: 'waiting', wait: { since: 1 } })).toBe(true);
     expect(at({ state: 'doing', startedAt: 2 })).toBe(true);
-    expect(at({ state: 'blocked', blockedBy: 'waiting', startedAt: 2 })).toBe(true);
+    expect(at({ state: 'blocked', blockedBy: 'waiting', startedAt: 2, wait: { since: 3 } })).toBe(
+      true
+    );
     expect(at({ state: 'blocked', blockedBy: 'failure', startedAt: 2 })).toBe(false);
     expect(at({ state: 'blocked', blockedBy: 'worker', startedAt: 2 })).toBe(false);
     expect(at({ state: 'blocked', blockedBy: 'check' })).toBe(false);

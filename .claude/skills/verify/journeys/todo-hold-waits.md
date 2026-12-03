@@ -27,5 +27,8 @@ a title edit, with one wake per rung. A wait with a condition wakes Neo at its
 review time; a time-only wait ends then. A human hold refuses a wait and never
 wakes Neo, even a month later.
 
+Both started and unstarted steps with a condition wait refuse a hold or pause
+decision card. The existing wait still ends when its condition passes.
+
 Observe `todo-hold-waits.json`, `proof.log` and `run-status.json` in the evidence
 directory. The helper does not use a real PR, provider, worker or browser.
