@@ -35,7 +35,8 @@ function projectPrompt(event: CopilotJournalEvent) {
   if (event.checkpoint) return;
   const { type, data } = event;
   if (
-    ['abort', 'session.error', 'session.idle', 'session.shutdown', 'session.resume'].includes(type)
+    (type === 'session.idle' && data.aborted) ||
+    ['abort', 'session.error', 'session.shutdown', 'session.resume'].includes(type)
   )
     return { clear: true };
   if (type === 'tool.execution_complete' && data.toolCallId)

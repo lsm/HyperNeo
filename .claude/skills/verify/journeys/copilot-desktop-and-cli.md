@@ -108,7 +108,9 @@ by Copilot Desktop 1.5. Keep only Bun and system directories on PATH, set
 `TMPDIR=/private/tmp` on macOS, and use the same proof wrapper.
 
 The fixture starts an `ask_user` tool call and later requests a tool approval.
-Each changes only the journal after kickoff. Adapter sync and Neo driver refresh
+A normal `session.idle` arrives while the approval is pending. The approval
+must stay open until its matching completion. Both prompts change only the
+journal after kickoff. Adapter sync and Neo driver refresh
 must expose `needs_you` and the prompt through `work.status`, wake Neo once,
 and accept its relay. Read the open card through `neo.question.get` and verify
 the Copilot link, the todo's card wait and the proposed choices in the report.
