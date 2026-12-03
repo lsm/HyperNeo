@@ -680,6 +680,20 @@ describe('createCursorStart permission questions', () => {
     expect(peer.respond).toHaveBeenCalledWith(5, allowed);
   });
 
+  it('allows the held request on an approval that carries Neo reply instructions', async () => {
+    ask(5);
+    await fixture.driver.send(
+      ref,
+      withReplyLine(
+        'Worker delivery: 0c7d\napprove',
+        'session:neo%3Aroot',
+        'cli',
+        'cursor-cli:cursor-1'
+      )
+    );
+    expect(peer.respond).toHaveBeenCalledWith(5, allowed);
+  });
+
   it.each(['1 (Allow)', '1 (Yes)', '1 (Approved)', '1 (Allow once)'])(
     'allows the held request when the card answer is %s',
     async (choice) => {
