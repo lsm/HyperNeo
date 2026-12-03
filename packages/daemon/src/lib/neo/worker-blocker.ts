@@ -9,7 +9,7 @@ import type { WorkRef } from '../drivers/types.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { neoAcceptsTodoWait, type NeoPack } from './pack-contract.ts';
 import { planNeoTodoEdit, requireNeoHoldCardClear } from './todo-operations.ts';
-import { isNeoCardWait, isNeoTodoStalledCard } from './todo-state.ts';
+import { isNeoCardWait, isNeoFocusedWorker, isNeoTodoStalledCard } from './todo-state.ts';
 
 type Turn = { id: string; at: number; message: string };
 export type NeoWorkerBlocker =
@@ -53,7 +53,6 @@ export const recordWorkerBlocker = (superpipe({})('neo.worker-final-blocker') as
         input = sessions.inputs.list(expected.id).at(-1);
       const prior = sessions.readNudge(expected.id)?.blockerReport;
       const key = neoDerivedId(JSON.stringify([dispatchId, turn.id, turn.message]));
-      const focused = ask?.focusedSession;
       return todo &&
         ask?.status === 'open' &&
         todo.updatedAt === expected.updatedAt &&
@@ -65,11 +64,7 @@ export const recordWorkerBlocker = (superpipe({})('neo.worker-final-blocker') as
         current.daemon === ref.daemon &&
         input?.id === dispatchId &&
         input.acceptedAt <= turn.at &&
-        !(
-          focused?.adapter === ref.adapter &&
-          focused.id === ref.id &&
-          focused.daemon === ref.daemon
-        ) &&
+        !isNeoFocusedWorker(ask, ref) &&
         prior?.id !== key &&
         !(prior?.dispatchId === dispatchId && prior.at > turn.at)
         ? { value: { todo, key } }
