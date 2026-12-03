@@ -294,6 +294,14 @@ After the synthetic list reports a newer `updatedAt` with the review on the head
 the next sweep reads fresh facts and merges once. Facts outside the list
 (review threads) are still refreshed after ten minutes.
 
+Run `merge-status-settles` with the same wrapper to reproduce a PR whose ledger
+is already approved and green while GitHub still reports `BLOCKED`. Run again
+with the additional `unknown` argument for `UNKNOWN` merge status with a
+`MERGEABLE` conflict check. The first sweep must hold. Change only GitHub's merge
+status to `CLEAN` and advance one five-minute sweep. The daemon must run one
+SHA-pinned squash, confirm it and preserve preferences even though the head,
+ledger state and update timestamp are unchanged.
+
 Add `label-invalidation-race` to pause a synthetic GitHub label read, remove the
 label through the real human-merge operation, then release the stale read. The
 next sweep must merge immediately rather than caching that stale sign-off hold.
