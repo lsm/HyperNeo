@@ -6,6 +6,7 @@ import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 
@@ -60,12 +61,15 @@ try {
   const db = app.db.getDatabase();
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({ id: 'ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Stale facts', request: 'Let facts retire a card', createdAt: Date.now() });
+  const at = Date.now();
+  store.openAsk({ id: 'ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Stale facts', request: 'Let facts retire a card', createdAt: at });
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'facts.txt') } };
-  const previous = store.addTodo('previous', 'ask', { title: 'Previous worker task', doneWhen: 'Reported', check, instruction: null, named: null }, 1);
-  store.updateTodo(previous, { state: 'done' }, 2);
-  const waiting = store.addTodo('waiting', 'ask', { title: 'Continue after the obsolete question', doneWhen: 'Observed', check: { ...check, params: { path: join(run, 'later.txt') } }, instruction: null, named: null }, 3);
-  ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+  const previous = store.addTodo('previous', 'ask', { title: 'Previous worker task', doneWhen: 'Reported', check, instruction: null, named: null }, at);
+  store.updateTodo(previous, { state: 'done' }, at + 1);
+  const waiting = store.addTodo('waiting', 'ask', { title: 'Continue after the obsolete question', doneWhen: 'Observed', check: { ...check, params: { path: join(run, 'later.txt') } }, instruction: null, named: null }, at + 2);
+  ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`, {
+    headers: { authorization: `Bearer ${await readLocalCredential()}` },
+  } as unknown as string[]);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket open failed')); });
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);
@@ -80,21 +84,21 @@ try {
     assert.match(refused.reason!, /^check_(required|refused|unsupported):/);
   }
   assert.equal(store.listQuestions('ask').length, 0);
-  const warned = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Pack warning must reach the caller', retireWhen: { pack: 'coding', kind: 'pr_merged', params: {} } });
+  const warned = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Which pull request should we check?', retireWhen: { pack: 'coding', kind: 'pr_merged', params: {} } });
   assert(warned.ok && warned.question);
   assert(warned.records?.some(record => record.startsWith('pr_merged_needs_urls:')));
   assert.equal(warned.question.todoId, undefined);
   const cleanedWarning = await rpc('neo.question.retire', { questionId: warned.question.id, reason: 'Synthetic warning receipt verified; no pending question remains.' });
   assert.equal(cleanedWarning.ok, true);
   receipts.push({ warned, cleanedWarning });
-  const uncheckedTodo = store.addTodo('legacy-unchecked', 'ask', { title: 'Legacy unchecked work', doneWhen: 'Old condition', check: null, instruction: null, named: null }, 3);
+  const uncheckedTodo = store.addTodo('legacy-unchecked', 'ask', { title: 'Legacy unchecked work', doneWhen: 'Old condition', check: null, instruction: null, named: null }, at + 2);
   const unchecked = await rpc('neo.question.ask', { askId: 'ask', todoId: uncheckedTodo.id, kind: 'reply', text: 'Legacy linked card' });
   assert.equal(unchecked.ok, false);
   assert.match(unchecked.reason!, /retire_when_required/);
   const staleLink = await rpc('neo.question.ask', { askId: 'ask', todoId: previous.id, kind: 'reply', text: 'Old worker question' });
   assert.equal(staleLink.ok, false);
   assert.match(staleLink.reason!, /retire_when_required/);
-  const created = await rpc('neo.question.ask', { askId: 'ask', todoId: previous.id, kind: 'reply', text: 'The prerequisite is unavailable', retireWhen: check });
+  const created = await rpc('neo.question.ask', { askId: 'ask', todoId: previous.id, kind: 'reply', text: 'When will the prerequisite be available?', retireWhen: check });
   assert(created.ok && created.question, JSON.stringify(created));
   assert(!created.question.todoId);
   assert.deepEqual(created.question.retireWhen, check);
@@ -124,7 +128,7 @@ try {
   assert(line.startsWith(`Retired question ${created.question.id}: `));
   await service.sweepPacks();
   assert.equal(notices().length, 1);
-  const retry = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Notice must survive enqueue failure', retireWhen: check });
+  const retry = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Is the prerequisite ready now?', retireWhen: check });
   assert(retry.ok && retry.question);
   db.exec("CREATE TRIGGER fail_notice BEFORE INSERT ON job_queue WHEN NEW.queue = 'mailbox' BEGIN SELECT RAISE(ABORT, 'notice enqueue failed'); END");
   await service.sweepPacks();
