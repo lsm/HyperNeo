@@ -24,5 +24,15 @@ transcript parsing still run through the real adapter. The worker must produce
 a follow-up reply after the human answer, not merely accept an inbox frame.
 
 A held inbox writes the actual queue-operation enqueue shape so an accepted
-reply clears the old question before consumption. The scheduled reminder case
-uses the real schedule delivery and fire pipeline and observes the next worker reply.
+reply clears the old question before consumption. The inbox cases run the durable
+worker input processor and wait for the native socket to receive each answer.
+
+The scheduled reminder uses the native CLI relay. After the schedule fires, the
+case runs the durable worker input processor and reads the worker's next reply
+through `work.status`.
+
+The Claude Code cases use a CLI-owned registration and no Desktop record. They
+check the structured question through work.status, Neo's wake, the source-linked
+card and todo wait, and retirement after an answer in the CLI transcript. A
+separate live permission wait surfaces its reason, refuses a normal continuation,
+and clears the reason when the native status changes to busy.

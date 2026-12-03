@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
@@ -6,6 +6,8 @@ import {
   createCopilotDesktopAdapter,
   type CopilotDesktopSession,
 } from '../../../../src/lib/drivers/copilot-desktop-adapter.ts';
+
+import * as observations from '../../../../src/lib/drivers/copilot-observations.ts';
 
 const session: CopilotDesktopSession = {
   id: 'session-1',
@@ -84,6 +86,55 @@ describe('createCopilotDesktopAdapter', () => {
       });
       await expect(adapter.readTurns?.('unowned', undefined, 0, 0)).resolves.toBeNull();
     } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('shares the status projection until the journal changes and attributes each receipt', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'copilot-desktop-cache-'));
+    const readJournal = vi.spyOn(observations, 'readCopilotJournal');
+    try {
+      const directory = join(home, '.copilot', 'session-state', session.id);
+      mkdirSync(directory, { recursive: true });
+      const file = join(directory, 'events.jsonl');
+      const event = (type: string, data: object) =>
+        JSON.stringify({ type, data, timestamp: session.updatedAt }) + '\n';
+      writeFileSync(
+        file,
+        event('user.message', { messageId: 'kickoff', content: 'Prepare release' }) +
+          event('tool.execution_start', {
+            toolName: 'ask_user',
+            toolCallId: 'question',
+            arguments: { question: 'Which destination?' },
+          })
+      );
+      const adapter = createCopilotDesktopAdapter(async () => [session], 'host', home);
+      const ref = { adapter: 'copilot-cli', id: session.id };
+      const receipt = { executionId: session.id, inputId: 'kickoff' };
+      expect(await adapter.sessions?.()).toMatchObject([{ status: 'needs_you' }]);
+      await expect(adapter.status?.(ref, 0, receipt)).resolves.toMatchObject({
+        ok: true,
+        value: {
+          status: 'needs_you',
+          inputEvidence: { receipt, state: 'observed' },
+          recentInputs: [{ inputId: 'kickoff', human: false }],
+        },
+      });
+      await expect(adapter.status?.(ref, 0)).resolves.toMatchObject({
+        ok: true,
+        value: { status: 'needs_you', recentInputs: [{ inputId: 'kickoff', human: true }] },
+      });
+      expect(readJournal).toHaveBeenCalledTimes(1);
+
+      appendFileSync(file, event('tool.execution_complete', { toolCallId: 'question' }));
+      await expect(adapter.status?.(ref)).resolves.toMatchObject({
+        ok: true,
+        value: { status: 'running' },
+      });
+      expect(await adapter.sessions?.()).toMatchObject([{ status: 'running' }]);
+      expect(readJournal).toHaveBeenCalledTimes(2);
+    } finally {
+      readJournal.mockRestore();
       rmSync(home, { recursive: true, force: true });
     }
   });
