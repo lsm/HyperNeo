@@ -29,6 +29,7 @@ const workers = new Set([
   'storage/repositories/worker-ownership-read-worker.ts',
   'storage/repositories/worker-ownership-write-worker.ts',
   'storage/repositories/work-cleanup-worker.ts',
+  'storage/repositories/usage-ledger-worker.ts',
   'storage/repositories/work-started-sessions-worker.ts',
   'storage/repositories/work-turn-todo-worker.ts',
   'storage/repositories/neo-peer-repository.ts',
