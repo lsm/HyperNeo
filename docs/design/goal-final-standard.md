@@ -143,16 +143,17 @@ lacks today), so the human confirms, and the goal ends on, a state no step
 can still change. A step that reopens later settles again and supersedes
 the yes as above.
 
-A reopen must be visible before its work resumes. Today a todo write only
-queues its step report (`queueNeoGoalStepReport`), so a continued todo
-could run while the step still reads settled and `complete` commits.
-Neo's todo sink therefore applies a report that reopens a settled step
-synchronously, through `GoalStepRows.saveStatus` in the same transaction
-as the todo write; other reports stay queued. SQLite orders the two
-writes: if the reopen commits first, `complete` sees the open step and
-returns `steps_open`; if `complete` commits first, the reopen finds the
-goal not active and refuses, so the continue fails with `goal_completed`
-and the todo does not run.
+A reopen must be visible before its work resumes. Today the step report
+is only queued (`queueNeoGoalStepReport`), and continuing a failed todo
+with a saved worker sends or queues the follow-up before any todo write
+(`todo-runner.ts`, `retry` → `proceed`). So the guard runs first: at the
+top of `retry` and `proceed`, before input is queued or sent, a goal-step
+todo calls one write in Neo's todo sink that checks the goal is active,
+reopens the step through `GoalStepRows.saveStatus`, and bumps the todo's
+`revision` so an older queued settle cannot undo the reopen. SQLite
+orders it against `complete`: if the reopen commits first, `complete`
+returns `steps_open`; if `complete` commits first, the reopen is refused
+and the continue returns `goal_completed` with nothing sent.
 
 **Slow readings.** Today `wait` needs an open step, and a goal with none
 goes straight back to `think` (`goal-round-admit.ts`), so a reading that
@@ -201,8 +202,8 @@ One migration adds `goal_rounds.measure`, `goal_rounds.wait_until`,
 keep null. In `lib/neo`: the goal card handler (`goal-sink.ts`) opens a
 yes/no `NEO_GOAL_CONFIRM` card for a `confirm` question,
 `question-operations.ts` refuses replacing it, `queueNeoGoalAnswer`
-carries `answeredBy`, and `queueNeoGoalStepReport` applies a reopen in the
-todo write.
+carries `answeredBy`, and `todo-runner.ts` calls the reopen write before
+it continues a goal-step todo.
 
 ## Acceptance tests
 
@@ -234,10 +235,10 @@ Tests call the named operation; 11 is an isolated-daemon run.
    `complete` without that settle returns `unmeasured_settle` (it wins
    over `met_needs_confirm`); citing it returns `met_needs_confirm`, as it
    does when the settle lands after the yes but before that round starts.
-   Race: after a confirmed yes, continuing the step's failed todo commits
-   while `complete` is pending; `complete` returns `steps_open`. In the
-   other order, `complete` commits and the continue returns
-   `goal_completed`, with the todo not started.
+   Race, with a failed step todo that has a saved worker: after a
+   confirmed yes, if its continue commits first, `complete` returns
+   `steps_open`; if `complete` commits first, the continue returns
+   `goal_completed` and the worker gets zero sends.
 6. Met, confirmed: a round reads `met` and `ask` is accepted; Neo opens a
    yes/no card; answering it yes on the card reaches `goal.answer` through
    Neo's answer job and starts a round, whose `complete` citing that
