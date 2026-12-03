@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv[2]);
@@ -106,7 +107,16 @@ try {
     clock = at + minutes * MINUTE;
     await service!.sweepPacks();
     await service!.sweepPacks();
-    const seen = { name, minutes, lists: lists(), cards: cards() };
+    const seen = {
+      name,
+      minutes,
+      lists: lists(),
+      cards: cards(),
+      finishedCards: ['finished-ask', 'follow-up-ask'].map((askId) => ({
+        askId,
+        cards: todos.listQuestions(askId).map(({ text, state }) => ({ text, state })),
+      })),
+    };
     (evidence.checks as unknown[]).push(seen);
     return seen;
   };
@@ -206,6 +216,11 @@ try {
   seen = await sweep('finished asks at three hours', finishedMinute + 180);
   assert.match(seen.lists.at(-1)!, /Ask "finished-ask".*neo.ask.settle.*waiting 3h/);
   assert.match(seen.lists.at(-1)!, /Todo "follow-up-ask-step".*neo.todo.add.*waiting 3h/);
+  assert(
+    messages().filter((text) => !text.startsWith('Steps waiting on your next move'))
+      .every((text) => !text.includes('finished-ask') && !text.includes('follow-up-ask')),
+    'neither entry sends a standalone reminder'
+  );
   const repeated = await sweep('finished asks 30 minutes later', finishedMinute + 210);
   assert.equal(repeated.lists.length, seen.lists.length + 1);
   assert.match(repeated.lists.at(-1)!, /Ask "finished-ask"/);
@@ -217,10 +232,28 @@ try {
   await sweep('finished asks at one day', finishedMinute + DAY / MINUTE);
   assert.equal(askCards().length, 1);
   assert.equal(followUpCards().length, 1);
+  assert.match(askCards()[0]!.text, /"finished-ask".*all todos are finished/);
+  assert.match(followUpCards()[0]!.text, /"follow-up-ask-step".*no follow-up todo/);
+  for (const [askId, card] of [
+    ['finished-ask', askCards()[0]!],
+    ['follow-up-ask', followUpCards()[0]!],
+  ] as const) {
+    const receipt = await invokeOperation(
+      app.sessionManager.getOperationRegistry(),
+      'neo.ask.read',
+      { askId },
+      { source: 'rpc', principal: 'local' }
+    );
+    assert.equal(receipt.kind, 'completed');
+    const result = receipt.value as { entry: { questions: { id: string; state: string }[] } };
+    assert.equal(result.entry.questions.find(({ id }) => id === card.id)?.state, 'open');
+  }
   todos.answerQuestion(askCards()[0]!, 'Leave it with Neo', 'chat', clock);
-  await sweep('finished asks after two days', finishedMinute + (2 * DAY) / MINUTE);
+  seen = await sweep('finished asks after two days', finishedMinute + (2 * DAY) / MINUTE);
   assert.equal(askCards().length, 1);
   assert.equal(followUpCards().length, 1);
+  assert.match(seen.lists.at(-1)!, /Ask "finished-ask"/);
+  assert.match(seen.lists.at(-1)!, /Todo "follow-up-ask-step"/);
 
   todos.settleAsk(todos.getAsk('finished-ask')!, 'done', 'Observed', clock);
   todos.addTodo(
@@ -241,6 +274,7 @@ try {
     finishedMinute + (2 * DAY) / MINUTE + 30
   );
   assert.doesNotMatch(seen.lists.at(-1)!, /Ask "finished-ask"|Todo "follow-up-ask-step"/);
+  assert.equal(followUpCards()[0]?.state, 'retired');
   evidence.passed = true;
   console.log('PASS');
 } catch (error) {

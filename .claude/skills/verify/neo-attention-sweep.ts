@@ -154,8 +154,8 @@ try {
   for (const id of ['covered-step', 'queued-step', 'waiting-step', 'failed-step'])
     todos.updateTodo(todos.getTodo(id)!, { state: 'removed', reason: 'Synthetic' }, clock);
   const fourth = await sweep('the plan step is last and nothing follows it', 5);
-  assert.equal(fourth.wakes.length, 1, 'the missing follow-up keeps its own wake');
-  assert(fourth.wakes[0]!.includes('"plan-step" (plan-step) in ask "Synthetic ask" (ask) finished'));
+  assert.equal(fourth.wakes.length, 0, 'the missing follow-up has no standalone wake');
+  assert(fourth.lists[0]!.includes(`${entry('plan-step')}it has no follow-up todo`));
   const stopped = 'synthetic-stopped-worker';
   db.prepare(
     'INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)'

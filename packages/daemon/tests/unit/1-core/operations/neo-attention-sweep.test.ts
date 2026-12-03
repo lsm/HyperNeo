@@ -79,6 +79,19 @@ describe('the Neo attention sweep', () => {
     createTables(db);
     store = new NeoAskTodoRepository(db);
     sessions = new NeoTodoSessionRepository(db);
+    db.prepare(
+      'INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)'
+    ).run(
+      ROOT,
+      'Neo',
+      'general',
+      '/synthetic',
+      new Date(T0).toISOString(),
+      new Date(T0).toISOString(),
+      'active',
+      '{}',
+      '{}'
+    );
     store.openAsk({
       id: 'ask-1',
       title: 'Cache layer',
@@ -342,7 +355,7 @@ describe('the Neo attention sweep', () => {
     ]);
   });
 
-  test('a finished todo that produces follow-up work with nothing after it wakes Neo on the ladder', async () => {
+  test('a finished todo that produces follow-up work stays on the recurring list', async () => {
     const plan = add('todo-plan', { title: 'Write the plan', producesFollowUp: true });
     sessions.create(plan.id, { verb: 'start', adapter: 'hyperneo' } as never);
     await sweep(T0);
@@ -350,20 +363,27 @@ describe('the Neo attention sweep', () => {
     store.updateTodo(plan, { state: 'done', finishedAt: T0 }, T0);
     await sweep(T0);
     await sweep(T0 + 30 * 60_000);
-    expect(wakes()).toEqual([
-      'Todo "Write the plan" (todo-plan) in ask "Cache layer" (ask-1) finished and produces follow-up work, but no todo follows it. Add the follow-up todos it calls for with neo.todo.add after:["todo-plan"]; the ask cannot settle done until one exists.',
-    ]);
-    await sweep(T0 + HOUR);
     expect(wakes()).toHaveLength(2);
+    expect(
+      wakes().every((text) =>
+        text.includes(
+          'Todo "Write the plan" (todo-plan): it has no follow-up todo, add the follow-up with neo.todo.add'
+        )
+      )
+    ).toBe(true);
     add('todo-build', { title: 'Build it', approvedAt: null, dependsOn: ['todo-plan'] });
     await sweep(T0 + 4 * HOUR);
     expect(wakes()).toHaveLength(2);
   });
 
-  test('a finished last todo without the marker raises nothing', async () => {
+  test('a finished ask is listed until settled', async () => {
     store.updateTodo(add('todo-1'), { state: 'done', finishedAt: T0 }, T0);
     await sweep(T0);
-    expect(wakes()).toEqual([]);
+    expect(wakes()).toHaveLength(1);
+    expect(wakes()[0]).toContain('Ask "Cache layer" (ask-1): all todos are finished');
+    store.settleAsk(store.getAsk('ask-1')!, 'done', 'Shipped', T0);
+    await sweep(T0 + HOUR);
+    expect(wakes()).toHaveLength(1);
   });
 
   test('a settled ask raises nothing', async () => {

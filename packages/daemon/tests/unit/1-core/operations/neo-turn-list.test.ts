@@ -102,7 +102,7 @@ describe('renderNeoTurnList', () => {
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(NEO_TURN_LIST_BUDGET);
     expect(lines[0]).toBe('Steps waiting on your next move (200):');
     expect(shown).toBeGreaterThan(0);
-    expect(lines.at(-1)).toBe(`${200 - shown} more not shown; read each with neo.todo.read.`);
+    expect(lines.at(-1)).toBe(`${200 - shown} more not shown.`);
   });
 });
 

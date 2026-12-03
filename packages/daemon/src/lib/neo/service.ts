@@ -1747,7 +1747,7 @@ export class NeoService {
           this.log.warn('Neo turn list pack waits failed', error);
           return null;
         });
-        return steps ? neoTurnListOf(steps, facts.cards, now) : [];
+        return steps ? neoTurnListOf(steps, facts, now) : [];
       },
       lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
       markShown: (at) => this.runDbOp(neoTurnMarkShown, at),

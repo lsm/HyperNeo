@@ -55,7 +55,6 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
     render: carried,
     decide: always({ drop: 'a finished todo is told with its ask' }),
   },
-  { id: 'ask.finished', render: carried, decide: always('wake'), ladder: [DAY] },
   { id: 'todo.blocked', render: carried, decide: always('digest'), ladder: [4 * HOUR, DAY] },
   {
     id: 'todo.unworked',
@@ -76,15 +75,6 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
     id: 'work.disk',
     render: carried,
     decide: ({ facts }) => (facts.level === 'floor' ? 'wake' : 'digest'),
-  },
-  {
-    id: 'todo.follow_up_missing',
-    decide: always('wake'),
-    ladder: [HOUR, 4 * HOUR, DAY],
-    render: ({ subject, facts }) =>
-      typeof facts.reason === 'string' && facts.reason.startsWith('plan_steps_missing:')
-        ? `Plan "${facts.title}" (${facts.todoId}) in ask "${facts.askTitle}" (${subject.id}) has no live steps. Add them with neo.todo.add after:["${facts.todoId}"] before settling done.`
-        : `Todo "${facts.title}" (${facts.todoId}) in ask "${facts.askTitle}" (${subject.id}) finished and produces follow-up work, but no todo follows it. Add the follow-up todos it calls for with neo.todo.add after:["${facts.todoId}"]; the ask cannot settle done until one exists.`,
   },
 ];
 
@@ -116,15 +106,6 @@ export function renderNeoAttention(
   kinds: readonly NeoAttentionKind[]
 ): string {
   return kinds.find((item) => item.id === event.kind)?.render(event) ?? '';
-}
-
-export function neoAttentionUuids(
-  event: NeoAttentionEvent,
-  kinds: readonly NeoAttentionKind[]
-): string[] {
-  const text = renderNeoAttention(event, kinds);
-  const rungs = kinds.find((item) => item.id === event.kind)?.ladder?.length ?? 0;
-  return Array.from({ length: rungs + 1 }, (_, step) => neoAttentionUuid(event, step, text));
 }
 
 export const neoAttentionUuid = (event: NeoAttentionEvent, step: number, text: string) =>

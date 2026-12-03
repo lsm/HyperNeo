@@ -2,9 +2,8 @@ import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoStepOwner, NeoStepReason } from './owner.ts';
 
 export type NeoTurnEntry = Pick<NeoTodo, 'id' | 'title'> & {
-  reason: NeoStepReason;
   since: number;
-};
+} & ({ reason: NeoStepReason } | { reason: 'ask_finished' | 'follow_up_missing'; askId: string });
 export type NeoTurnListSource = 'compact' | 'prompt' | 'beat';
 
 const MINUTE = 60_000;
@@ -13,7 +12,7 @@ const DAY = 24 * HOUR;
 const SHOW_EVERY = 30 * MINUTE;
 export const NEO_TURN_LIST_BUDGET = 4_096;
 
-export const NEO_TURN_REASONS: Record<NeoStepReason, string> = {
+export const NEO_TURN_REASONS: Record<NeoTurnEntry['reason'], string> = {
   failed: 'it failed',
   prerequisite_gone: 'a prerequisite failed or was removed',
   no_worker: 'it is ready and the daemon cannot start it',
@@ -25,20 +24,24 @@ export const NEO_TURN_REASONS: Record<NeoStepReason, string> = {
   idle_worker: 'its worker is idle and nothing is pending',
   wait_failed: 'its wait condition failed',
   wait_review: 'its wait is due for review',
+  ask_finished: 'all todos are finished',
+  follow_up_missing: 'it has no follow-up todo',
 };
 
 export function neoTurnList(
   steps: readonly Pick<NeoTodo, 'id' | 'title'>[],
   owners: ReadonlyMap<string, NeoStepOwner>,
-  _now: number
+  _now: number,
+  askEntries: readonly NeoTurnEntry[] = []
 ): NeoTurnEntry[] {
   return steps
-    .flatMap((step) => {
+    .flatMap((step): NeoTurnEntry[] => {
       const next = owners.get(step.id);
       return next?.owner === 'neo'
         ? [{ id: step.id, title: step.title, reason: next.reason, since: next.since }]
         : [];
     })
+    .concat(askEntries)
     .sort((a, b) => a.since - b.since || a.id.localeCompare(b.id));
 }
 
@@ -65,7 +68,7 @@ function waited(ms: number): string {
   return `${Math.max(0, Math.floor(ms / MINUTE))}m`;
 }
 
-const overflowLine = (more: number) => `${more} more not shown; read each with neo.todo.read.`;
+const overflowLine = (more: number) => `${more} more not shown.`;
 const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
 
 export function renderNeoTurnList(list: readonly NeoTurnEntry[], now: number): string {
@@ -73,7 +76,14 @@ export function renderNeoTurnList(list: readonly NeoTurnEntry[], now: number): s
   let used = bytes(kept[0]);
   for (const [index, item] of list.entries()) {
     const age = now - item.since;
-    const line = `- Todo "${item.title}" (${item.id}): ${NEO_TURN_REASONS[item.reason]}; waiting ${waited(age)}${age < SHOW_EVERY ? '; new' : ''}.`;
+    const label = item.reason === 'ask_finished' ? 'Ask' : 'Todo';
+    const action =
+      item.reason === 'ask_finished'
+        ? ', write the outcome with neo.ask.settle or add the next todo'
+        : item.reason === 'follow_up_missing'
+          ? `, add the follow-up with neo.todo.add after:[${JSON.stringify(item.id)}]`
+          : '';
+    const line = `- ${label} "${item.title}" (${item.id}): ${NEO_TURN_REASONS[item.reason]}${action}; waiting ${waited(age)}${age < SHOW_EVERY ? '; new' : ''}.`;
     const more = list.length - index - 1;
     const reserve = more ? 1 + bytes(overflowLine(more)) : 0;
     if (used + 1 + bytes(line) + reserve > NEO_TURN_LIST_BUDGET) {

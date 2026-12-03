@@ -22,7 +22,11 @@ with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
 - after the human answers every card, a later sweep opens a card only for the
   step that newly reached one day, never a second card for the same step;
 - a started step whose worker went idle gets its card at one day, and the real
-  todo runner does not park it on that card.
+  todo runner does not park it on that card;
+- three hours after completion, an open finished ask and a finished todo
+  missing its follow-up appear on the same list. Both return 30 minutes later,
+  each gets one card after a day, and settlement or adding the dependent todo
+  clears the corresponding entry.
 
 No per-step wake arrives beside the list. This proof does not show a model
 turn consuming the list.

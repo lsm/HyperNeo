@@ -461,6 +461,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
           family.some((todo) => todo.askId === ask.id && todo.state === 'done')
         )
         .map(({ ask, family }) => ({ ask, family })),
+      finishedAsks: store.listStalledAsks(null, false, 'finished'),
       steps: asks.flatMap(({ ask, family, cards }) =>
         family
           .filter((todo) => todo.askId === ask.id && LIVE_TODO_STATES.includes(todo.state))

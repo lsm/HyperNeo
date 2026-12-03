@@ -1,3 +1,4 @@
+import { NEO_ASK_TURN_OVERDUE } from '../../lib/neo/daemon-cards.ts';
 import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import {
   NEO_REMOVED_PREREQUISITE,
@@ -805,29 +806,31 @@ export class NeoAskTodoRepository {
   }
 
   listStalledAsks(
-    before: number,
+    before: number | null,
     includeBlocked = true,
-    wakeFinishedNow = false
+    kind: 'any' | 'idle' | 'finished' = 'any'
   ): {
     id: string;
     sessionId: string;
     title: string;
     since: number;
     updatedAt: number;
-    finished: number;
   }[] {
     return this.db
-      .prepare(`SELECT id, session_id AS sessionId, title, ${ASK_ALL_DONE} AS finished, updated_at AS updatedAt,
-      COALESCE((SELECT MAX(updated_at) FROM neo_todos WHERE ask_id = neo_asks.id), updated_at) AS since
+      .prepare(`SELECT id, session_id AS sessionId, title, updated_at AS updatedAt,
+      COALESCE((SELECT MAX(COALESCE(finished_at, updated_at)) FROM neo_todos
+                WHERE ask_id = neo_asks.id AND state = 'done'), updated_at) AS since
       FROM neo_asks WHERE status = 'open'
       AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id = neo_asks.session_id AND sessions.status = 'active')
       AND NOT EXISTS (SELECT 1 FROM neo_goals WHERE neo_goals.id = neo_asks.goal_id AND neo_goals.status IN ('active', 'paused'))
       AND NOT EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state IN ('todo', 'doing'))
       AND NOT EXISTS (SELECT 1 FROM neo_questions WHERE ask_id = neo_asks.id AND state = 'open'
-        AND NOT ${NEO_ADVISORY_QUESTION('neo_questions')})
+        AND NOT ${NEO_ADVISORY_QUESTION('neo_questions')}
+        AND (?3 != 'finished' OR cause IS NOT ('${NEO_ASK_TURN_OVERDUE}' || neo_asks.id)))
       AND (?2 OR NOT EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state = 'blocked'))
-      AND (updated_at <= ?1 OR (?3 AND ${ASK_ALL_DONE}))`)
-      .all(before, includeBlocked ? 1 : 0, wakeFinishedNow ? 1 : 0) as ReturnType<
+      AND (?1 IS NULL OR updated_at <= ?1)
+      AND (?3 = 'any' OR ${ASK_ALL_DONE} = (?3 = 'finished'))`)
+      .all(before, includeBlocked ? 1 : 0, kind) as ReturnType<
       NeoAskTodoRepository['listStalledAsks']
     >;
   }
