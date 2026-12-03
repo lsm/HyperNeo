@@ -427,7 +427,7 @@ function codexAskQuestion(payload: Record<string, unknown>, at: number) {
 }
 
 function answeredAsks(text: string): string[] {
-  const body = CODEX_ASK_REPLY.exec(text)?.[1];
+  const body = text.match(CODEX_ASK_REPLY)?.[1];
   if (!body) return [];
   try {
     return (JSON.parse(body) as { questionItemId?: unknown }[]).flatMap((item) => {
