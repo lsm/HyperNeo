@@ -1,6 +1,6 @@
 import { livePlanSteps, NEO_PLAN_SIGNOFF, samePlanSteps } from './todo-follow-up.ts';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { planNeoDaemonCardPrune } from './daemon-cards.ts';
+import { NEO_TURN_OVERDUE, planNeoDaemonCardPrune } from './daemon-cards.ts';
 import { NEO_REMOVED_PREREQUISITE } from './todo-removal.ts';
 import {
   NEO_TODO_NOT_READY,
@@ -93,6 +93,13 @@ export function planNeoQuestionPrune(
     )
   )
     return { value: { retire: 'nothing left to decide' } };
+  if (
+    question.cause === NEO_TURN_OVERDUE &&
+    !family.some(
+      (todo) => question.todos.includes(todo.id) && ['todo', 'blocked'].includes(todo.state)
+    )
+  )
+    return { value: { retire: 'the step moved on' } };
   const daemonCard = planNeoDaemonCardPrune(question, family);
   if (daemonCard) return { value: daemonCard };
   return { reason: 'unchanged' };

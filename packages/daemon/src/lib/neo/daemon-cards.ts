@@ -9,6 +9,7 @@ export const NEO_CHECK_OVERDUE = 'check_overdue';
 export const NEO_HUMAN_STEP = 'human_step';
 export const NEO_HOLD = 'hold';
 export const NEO_PAUSE = 'pause';
+export const NEO_TURN_OVERDUE = 'neo_turn_overdue';
 export const NEO_AUTOMATIC_RETRIES = 2;
 export const NEO_CHECK_DEADLINE_MS = 24 * 60 * 60 * 1000;
 

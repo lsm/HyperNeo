@@ -4,10 +4,9 @@ import {
   neoTurnLastShown,
   neoTurnMarkShown,
 } from '../../../storage/repositories/neo-turn-list-worker.ts';
+import { NEO_TURN_OVERDUE } from '../daemon-cards.ts';
 import { openHumanCard } from '../human-card.ts';
 import { NEO_TURN_REASONS, type NeoTurnEntry } from './turn-list.ts';
-
-export const NEO_TURN_OVERDUE = 'neo_turn_overdue';
 
 export type NeoTurnEffects = {
   lastShownAt(): Promise<number | null>;
