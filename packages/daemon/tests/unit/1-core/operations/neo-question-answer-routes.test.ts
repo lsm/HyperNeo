@@ -136,6 +136,9 @@ test('upgrade recovers held historical answers once without changing their prove
   try {
     f.store.answerQuestion(f.question, 'Use preview', 'chat', 3);
     f.db.exec('UPDATE neo_questions SET worker_answers_json = NULL');
+    f.db.exec(
+      "UPDATE neo_todos SET state = 'blocked', blocked_by = 'needs-human' WHERE id = 'todo'"
+    );
     runMigration457(f.db);
     runMigration457(f.db);
     const [route] = f.store.questionAnswers.pending();
@@ -156,7 +159,7 @@ test('upgrade recovers held historical answers once without changing their prove
       answerDelivery: [{ state: 'accepted', receipt: 'stored-receipt' }],
     });
     expect(f.store.questionAnswers.pending()).toHaveLength(0);
-    expect(f.store.getTodo('todo')?.state).toBe('doing');
+    expect(f.store.getTodo('todo')).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
   } finally {
     f.db.close();
   }

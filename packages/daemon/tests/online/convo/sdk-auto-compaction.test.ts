@@ -382,19 +382,23 @@ test.each([
         await wait(() => held, 'held manual summary request');
         await send(markers[0]);
         release();
+        const manualBoundaries = () =>
+          messages.filter(
+            (message) =>
+              message.type === 'system' &&
+              message.subtype === 'compact_boundary' &&
+              message.compact_metadata.trigger === 'manual'
+          );
         await wait(async () => {
           messages = (
             await hub.request<{ sdkMessages: SDKMessage[] }>('message.sdkMessages', { sessionId })
           ).sdkMessages;
-          return requests.some((r) => r.active && JSON.stringify(r.body).includes(markers[0]));
-        }, 'queued input reaching the model');
-        const boundaries = messages.filter(
-          (message) =>
-            message.type === 'system' &&
-            message.subtype === 'compact_boundary' &&
-            message.compact_metadata.trigger === 'manual'
-        );
-        expect(boundaries).toHaveLength(1);
+          return (
+            manualBoundaries().length > 0 &&
+            requests.some((r) => r.active && JSON.stringify(r.body).includes(markers[0]))
+          );
+        }, 'manual compaction boundary and queued input reaching the model');
+        expect(manualBoundaries()).toHaveLength(1);
         expect(summaryCalls).toBe(1);
         if (workerResult)
           expect(await workerResult).toEqual({ ok: true, value: { compacted: true } });

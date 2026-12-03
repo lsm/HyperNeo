@@ -1423,7 +1423,7 @@ export class NeoAskTodoRepository {
     })();
   }
 
-  private retireQuestions(askId: string, now: number): NeoQuestion[] {
+  retireQuestions(askId: string, now: number): NeoQuestion[] {
     return this.inTransaction(() => {
       const open = this.listQuestions(askId).filter((question) => question.state === 'open');
       this.db

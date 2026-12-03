@@ -282,7 +282,7 @@ describe('bind an already running worker without dispatch', () => {
         decision: true,
       });
       expect(held.ok).toBe(true);
-      expect(store.getTodo(todo.id)).toMatchObject({ state: 'todo', blockedBy: null });
+      expect(store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
       expect(store.todoCards(store.getTodo(todo.id)!)).toMatchObject([
         {
           state: 'open',

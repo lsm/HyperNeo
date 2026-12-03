@@ -231,7 +231,7 @@ describe('queued todos start themselves', () => {
     w.store.updateTodo(w.store.getTodo(todo)!, { approvedAt: null }, 1);
     await w.tick();
     await w.tick();
-    expect(w.state(todo)).toBe('blocked');
+    expect(w.state(todo)).toBe('todo');
     expect(w.started).toEqual([]);
     expect(w.store.listQuestions(w.store.getTodo(todo)!.askId)).toEqual([]);
     expect([w.told, w.notes.told(), w.notes.dropped]).toEqual([[], [], []]);

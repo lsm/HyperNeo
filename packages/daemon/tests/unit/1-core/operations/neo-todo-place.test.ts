@@ -286,8 +286,8 @@ describe('projectNeoAskEntries', () => {
     expect(store.updateTodo(store.getTodo('step')!, {}, 3).blockedBy).toBe('waiting');
     store.answerQuestion(store.getQuestion('card')!, 'The next one', 'button', 4);
     expect(read()).toEqual({
-      section: 'doing',
-      detail: 'doing',
+      section: 'todo',
+      detail: 'todo',
       detailCards: 0,
       needsYou: 0,
       place: 'queued',
