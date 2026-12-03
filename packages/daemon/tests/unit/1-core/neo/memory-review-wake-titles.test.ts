@@ -1,0 +1,94 @@
+import type { SDKMessage } from '@hyperneo/shared/sdk';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import {
+  ensureMemoryReview,
+  memoryReviewSource,
+} from '../../../../src/lib/neo/memory-review-source';
+import { createOperationRegistry } from '../../../../src/lib/operations/registry';
+import { createScheduleDelivery } from '../../../../src/lib/scheduler/session-schedule-delivery';
+import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire';
+import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
+import { NeoConversationAskRepository } from '../../../../src/storage/repositories/neo-conversation-ask-repository';
+import { NeoConversationWakeRepository } from '../../../../src/storage/repositories/neo-conversation-wake-repository';
+import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
+import { createTestDb, createTestSession } from '../../../helpers/database';
+
+const conversation = crypto.randomUUID();
+const neo = `neo:${conversation}`;
+let db: Awaited<ReturnType<typeof createTestDb>>;
+let clock: ReturnType<typeof spyOn>;
+let now = Date.now();
+
+beforeEach(async () => {
+  db = await createTestDb();
+  await db.createSession(createTestSession(neo));
+  clock = spyOn(Date, 'now').mockImplementation(() => now);
+});
+afterEach(() => {
+  clock.mockRestore();
+  db.close();
+});
+
+test('each memory review wake keeps the title it was delivered with', async () => {
+  const raw = db.getDatabase();
+  const scheduler = new SessionScheduler(raw, db.getJobQueueRepo());
+  const asks = new NeoConversationAskRepository(raw);
+  const deps = {
+    scheduler,
+    asks,
+    conversationId: () => conversation,
+    memories: async () => [],
+    rules: () => [],
+  };
+  scheduler.registerSource(memoryReviewSource(deps));
+  ensureMemoryReview(deps, neo, now);
+  const delivery = createScheduleDelivery(db, () => createOperationRegistry([]));
+  const fire = createSessionScheduleFire({
+    scheduler,
+    status: delivery.status,
+    deliver: delivery.deliver,
+  });
+  const sdk = new SDKMessageRepository(raw);
+  let sent = 0;
+  const review = async () => {
+    for (let i = 0; i < 20; i++) {
+      const requestId = crypto.randomUUID();
+      expect(
+        asks.append({
+          conversationId: conversation,
+          requestId,
+          askOrigin: { sessionId: neo, messageId: requestId },
+          content: `Ask ${++sent}`,
+        }).accepted
+      ).toBe(true);
+    }
+    const row = scheduler.repo.getBySource('memory_review', neo)!;
+    now = row.nextRunAt!;
+    expect(await fire(db.getJobQueueRepo().getJob(row.pendingJobId!)!)).toEqual({
+      outcome: 'fired',
+    });
+    const messageId = scheduler.repo.get(row.id)!.lastMessageId!;
+    sdk.saveUserMessage(
+      neo,
+      {
+        type: 'user',
+        uuid: messageId,
+        message: { role: 'user', content: 'Memory review' },
+        inputKind: 'system',
+      } as SDKMessage,
+      'enqueued',
+      'system'
+    );
+    sdk.markDeliveryConsumedByUuids(neo, [messageId]);
+    return messageId;
+  };
+
+  const first = await review();
+  const second = await review();
+  const wakes = new NeoConversationWakeRepository(raw);
+  expect(wakes.get(conversation, first)?.title).toBe('Neo memory review after ask 0');
+  expect(wakes.get(conversation, second)?.title).toBe('Neo memory review after ask 20');
+  expect(scheduler.repo.getBySource('memory_review', neo)?.note).toBe(
+    'Neo memory review after ask 40'
+  );
+});
