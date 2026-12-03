@@ -117,6 +117,26 @@ describe('NeoMemoryRepository', () => {
     expect(await repo.search('pull request', 3)).toEqual([]);
   });
 
+  test('injection recalls a memory from its closest sentence among the first four', async () => {
+    const db = new Database(':memory:');
+    runMigration542(db);
+    runMigration543(db);
+    const vectors = new NeoMemoryRepository(gatewayFor(db), () => ({
+      model: 'sentences',
+      dimensions: 2,
+      embedQuery: (text) =>
+        new Float32Array(text === '测试！' ? [1, 0] : text === '海洋。' ? [0, 1] : [-1, 0]),
+      embedPassage: (text) => new Float32Array(text.startsWith('ci') ? [1, 0] : [0, 1]),
+    }));
+    await vectors.save({ key: 'ci', content: 'Build checks run remotely.' });
+    await vectors.save({ key: 'sea', content: 'Meet by the coast.' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const message = '鸟类。测试！软件？雨季。海洋。';
+    expect((await vectors.searchForInjection(message, 3, 300)).map((m) => m.key)).toEqual(['ci']);
+    expect(await vectors.search(message, 3)).toEqual([]);
+  });
+
   test('injection search answers from keywords when the vector arm is slow', async () => {
     const db = new Database(':memory:');
     runMigration542(db);
