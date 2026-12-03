@@ -125,6 +125,7 @@ const DriverReplySchema = z.discriminatedUnion('ok', [
     ok: z.literal(false),
     reason: z.string(),
     detail: z.string(),
+    retryAt: z.number().optional(),
     clientMessageId: z.string().min(1).optional(),
     notSent: z.literal(true).optional(),
   }),
@@ -214,7 +215,13 @@ export function readDriverOutcome(
       receipt?: WorkDelivery['receipt'];
       delivery?: WorkDelivery;
     }
-  | { failure: string; reason?: string; clientMessageId?: string; notSent?: true } {
+  | {
+      failure: string;
+      reason?: string;
+      retryAt?: number;
+      clientMessageId?: string;
+      notSent?: true;
+    } {
   if (outcome.kind === 'failed') return { failure: outcome.message };
   const reply = DriverReplySchema.safeParse(outcome.value);
   if (!reply.success) return { failure: 'The work operation returned an unusable reply.' };
@@ -222,6 +229,7 @@ export function readDriverOutcome(
     return {
       failure: `${reply.data.reason}: ${reply.data.detail}`,
       reason: reply.data.reason,
+      ...(reply.data.retryAt !== undefined ? { retryAt: reply.data.retryAt } : {}),
       ...(reply.data.clientMessageId ? { clientMessageId: reply.data.clientMessageId } : {}),
       ...(reply.data.notSent ? { notSent: true as const } : {}),
     };

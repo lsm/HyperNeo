@@ -146,6 +146,7 @@ export const WorkRejectionSchema = z.enum([
   'not_open',
   'not_delivered',
   'claude_cli_login_expired',
+  'usage_limited',
   'unreachable',
   'invalid_place',
   'busy',
@@ -162,6 +163,10 @@ export function workResultSchema<Value extends z.ZodType>(value: Value) {
       ok: z.literal(false),
       reason: WorkRejectionSchema,
       detail: z.string(),
+      retryAt: z
+        .number()
+        .optional()
+        .describe('When usage_limited, the instant the provider limit resets.'),
       uncertainDesktopInputId: z
         .string()
         .min(1)
@@ -308,6 +313,7 @@ export type Rejected = {
   ok: false;
   reason: WorkRejection;
   detail: string;
+  retryAt?: number;
   notSent?: true;
   uncertainDesktopInputId?: string;
   clientMessageId?: string;

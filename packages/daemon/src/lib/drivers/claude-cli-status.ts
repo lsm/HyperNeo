@@ -3,6 +3,7 @@ import {
   probeLiveClaudeSessions,
   readClaudeInputEvidence,
   readClaudeTranscript,
+  recordTranscriptLimit,
   type ClaudeLiveSession,
   type ClaudeTranscriptState,
 } from './claude-desktop-adapter.ts';
@@ -11,12 +12,14 @@ import { requireClaudeCliOwner } from './claude-session-owner.ts';
 import type { Rejected, Result, WorkDelivery, WorkDetail, WorkRef, WorkStatus } from './types.ts';
 import { reject } from './work-operations.ts';
 import { withExchange } from './work-messages.ts';
+import type { DriverLimitRecorder } from './driver-limit.ts';
 
 interface ClaudeCliStatusDeps {
   machine: string;
   projectsDir: string;
   liveSessions(): Promise<readonly ClaudeLiveSession[]>;
   folder(sessionId: string): Promise<string | null>;
+  usageLimited?: DriverLimitRecorder;
 }
 
 type LiveWork = { session: ClaudeLiveSession; status: WorkStatus };
@@ -93,6 +96,11 @@ export const readClaudeCliStatus = (superpipe({})('read-claude-cli-status') as P
   .pipe(requireClaudeCliStatus, ['ref', 'outcome'], 'result:outcome')
   .pipe((live: LiveWork) => live, 'outcome', 'live')
   .pipe(readCliSource, ['ref', 'since', 'receipt', 'deps'], 'source')
+  .pipe(
+    (source: Source, deps: ClaudeCliStatusDeps) => recordTranscriptLimit(source.transcript, deps),
+    ['source', 'deps'],
+    'limitRecorded'
+  )
   .pipe(describeCliWork, ['ref', 'live', 'source', 'deps'], 'outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
