@@ -76,7 +76,7 @@ try {
     socket.addEventListener('error', () => reject(new Error('RPC connection failed')), { once: true });
   });
   const ref = { adapter: 'claude-desktop', id: `local_${target}` };
-  const rpc = <T>(name: string) =>
+  const rpc = <T>(name: string, work = ref) =>
     new Promise<T>((resolve, reject) => {
       const id = crypto.randomUUID();
       const timer = setTimeout(() => reject(new Error(`${name} timed out`)), 180_000);
@@ -97,7 +97,7 @@ try {
         sessionId: 'global',
         version: '1.0.0',
         timestamp: new Date().toISOString(),
-        data: { name, input: { ref } },
+      data: { name, input: { ref: work } },
       }));
     });
   const before = await rpc<Result<WorkDetail>>('work.status');
@@ -118,6 +118,19 @@ try {
   assert.deepEqual(events.filter((event) => event.kind === 'native-send').map((event) => event.helper), [replacements[0].id]);
   assert(!events.some((event) => event.kind === 'relay' && event.helper === pinned));
   console.log('Wake refusals: 1. Fresh helpers: 1. Confirmed forwards: 1. Remote Control: on.');
+  const headless = seed('Worker resumed outside Desktop', 'Competing headless start', 'stopped');
+  writeFileSync(join(evidence, 'fault'), 'wake-headless');
+  const refused = await rpc<Result<{ delivered: boolean }>>('work.remoteControl', {
+    ...ref,
+    id: `local_${headless}`,
+  });
+  assert(!refused.ok && refused.reason === 'not_delivered', JSON.stringify(refused));
+  assert.match(refused.detail, /outside Claude Desktop/);
+  const helperRecord = JSON.parse(
+    readFileSync(join(scope, `local_${replacements[0].id}.json`), 'utf8')
+  );
+  assert(!helperRecord.isArchived, 'A headless start must leave the healthy wake helper available');
+  console.log('Competing headless starts: 1. Healthy helpers archived: 0.');
 } finally {
   socket.close();
   await app.cleanup();

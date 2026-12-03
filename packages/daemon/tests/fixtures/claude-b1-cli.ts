@@ -50,7 +50,7 @@ const append = (s: Session, entry: Record<string, unknown>) =>
   );
 const log = (entry: Record<string, unknown>) =>
   appendFileSync(join(evidence, 'native-events.jsonl'), `${JSON.stringify(entry)}\n`);
-const registerDesktop = (s: Session) => {
+const registerNativeSession = (s: Session, entrypoint = 'claude-desktop') => {
   const registrations = join(home, '.claude/sessions');
   mkdirSync(registrations, { recursive: true });
   writeFileSync(
@@ -59,7 +59,7 @@ const registerDesktop = (s: Session) => {
       sessionId: s.id,
       pid: s.pid,
       procStart: 1,
-      entrypoint: 'claude-desktop',
+      entrypoint,
       version: '2.1.302',
       peerProtocol: 1,
       peerFeatures: ['notify_idle'],
@@ -128,7 +128,7 @@ if (process.argv.includes('--bg')) {
       permissionMode: s.permissionMode,
     })
   );
-  registerDesktop(s);
+  registerNativeSession(s);
   save();
   log({ kind: 'import', id: s.id, mode: s.permissionMode });
 } else if (process.argv.includes('--session-id')) {
@@ -256,7 +256,8 @@ if (process.argv.includes('--bg')) {
       text.split('<native_forward_request>\n')[1].split('\n</native_forward_request>')[0]
     );
     const target = sessions.find((s) => `local_${s.id}` === request.session_id)!;
-    if (fault() === 'wake-recovery') {
+    const wakeFault = fault();
+    if (wakeFault === 'wake-recovery' || wakeFault === 'wake-headless') {
       const prepared = readFileSync(transcript(helper), 'utf8');
       if (prepared.includes('Refusing wake fixture')) {
         append(helper, {
@@ -267,7 +268,7 @@ if (process.argv.includes('--bg')) {
         process.exit(0);
       }
       target.pid ||= 9000 + sessions.indexOf(target);
-      registerDesktop(target);
+      registerNativeSession(target, wakeFault === 'wake-headless' ? 'sdk-cli' : 'claude-desktop');
     }
     if (fault() === 'refused') {
       process.stderr.write('Native send_message refused');
