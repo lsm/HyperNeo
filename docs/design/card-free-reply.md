@@ -160,7 +160,12 @@ then removes nothing on the next refresh. Start and the other answers are
 unchanged.
 Everything else is reversible and proceeds from chat: start, resume, retry,
 keep waiting, mark done, continue, a plan sign-off, any Neo question.
-`neo.question.retire` keeps refusing proposals.
+`neo.question.retire` refuses every button-only card with the same
+predicate (`human_decision_required`; today it refuses only work decisions
+and plan sign-offs), so chat can close none of them. Without this, Neo
+retiring the Codex setup card would strand setup: `codexSetupQuestion.open`
+skips a card that exists and `answer` reads only an answered one, so the
+persisted `asked` decision would wait forever.
 
 ## Goal confirm
 
@@ -207,7 +212,9 @@ Tests call the intake pipeline or the named operation.
    pending, removes nothing on the next refresh; a chat `Remove these`
    removes no todo. A persisted `approved` Codex setup backed by a chat
    card asks again instead of applying; an outgoing protected commit
-   confirmed by chat blocks the next document push. A worker-bound card
+   confirmed by chat blocks the next document push. `neo.question.retire` on
+   the Codex setup card and the other button-only cards is refused; the
+   card stays open for its button. A worker-bound card
    answered by chat delivers the words, marked as a chat reply.
 6. A `messageId` that does not quote this card, another session, a card
    the human set aside, or an answer not among the card's options is
