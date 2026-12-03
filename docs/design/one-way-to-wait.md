@@ -53,7 +53,7 @@ A step can wait on several things, and resumes only when all have ended:
 One pure rule makes every write respect them (rule 1). A hold or a
 condition wait written over a card wait replaces it, which is safe: when
 the hold or condition ends, rule 1 puts the step back to a card wait if a
-card is still open. This keeps the signed four-states storage: `held` and
+card is still open. This keeps the four-states storage: `held` and
 `waiting` stay as they are, and only `question` and `needs-human` go.
 
 The [direction note](#what-the-direction-note-asked-that-this-design-does-not-do)
@@ -260,6 +260,23 @@ wait by rule 2, so its own `state: 'doing'` write goes. `follow` today skips
 `held` and condition waits, so it keeps following a worker whose step
 waits on a card.
 
+Today a card does not stop a running worker's step from being `doing`
+(`waitOnHuman` flips it only once the worker is idle). After 4b the step is
+a card wait at once. Two runner readers treat a card wait as `doing`, so
+progress and reports from a worker that keeps running are not lost while
+the card is open:
+
+- `follow`'s early return (`todo-runner.ts:1394-1395`) skips `blocked`
+  steps except `worker` and `stalled`. It now also lets a card wait
+  through. It records progress, notes `needs_you` and writes the report
+  (`:1396-1428`). Those writes ask for `state: 'doing'`, and rule 1 keeps
+  the step a card wait while the card is open.
+- The `awaitingReports` sweep (`todo-runner.ts:2027-2035`) settles only
+  `doing` steps and sends every other step to the turn-report candidates.
+  It now settles a card wait too, so a worker that finishes while its card
+  is open is settled as it is today. A passing check still closes the step,
+  because rule 1 never blocks `done`.
+
 ### 4. The human answers by free chat
 
 - **Reply quoting the card:** answered as today with `answeredBy: 'chat'`
@@ -314,6 +331,8 @@ in the same slice as their site.
 | `neo-todo-session-repository.ts:400-411` owner facts                           | feeds `answerPending` and `cardClosedAt`                      | feeds `answerPending` only                                          | 4b    |
 | `todo-runner.ts:1311-1348` `waitOnHuman`, called at `:2055`                    | flips `doing` ⇄ `blocked/question`                            | deleted; rule 1 does it at write time                               | 4b    |
 | `todo-runner.ts:1356-1361`, `:1381-1393` `follow`                              | skips `waiting`; retires the card of a `needs-human` step     | follows card waits; retires on a card wait (rule 3)                 | 4b    |
+| `todo-runner.ts:1394-1395` `follow` progress and report                        | returns for `blocked` except `worker`/`stalled`               | also passes a card wait (rule 3)                                    | 4b    |
+| `todo-runner.ts:2027-2035` `awaitingReports` settle                            | settles only `doing`                                          | settles `doing` or a card wait (rule 3)                             | 4b    |
 | `todo-runner.ts:146-148` `isNeoTodoStartable`                                  | `todo` or `blocked/question`                                  | `todo`                                                              | 4b    |
 | `todo-state.ts:77-185` `decideTodoState`                                       | keeps `needs-human` (`:80-103`); sets `question` (`:144-157`) | both branches go; rule 1 added                                      | 4b    |
 | `todo-state.ts:41-50` `neoTodoPlace`                                           | treats `blocked/question` as queued or running                | that case goes                                                      | 4b    |
@@ -501,7 +520,7 @@ assumed in advance.
 
 The note above this design asked for the human's hold to become a wait, for
 hold and pause cards to go, and for `neoTodoCovered` and the `human` owner
-to stop existing. The signed four-states design keeps `blockedBy: 'held'`
+to stop existing. The four-states design keeps `blockedBy: 'held'`
 (its storage table), keeps Waiting on the human as tier 1 read from open
 cards, and does not touch hold or pause cards, so slice 4 keeps all three.
 `neoTodoCovered` stays in three roles. It is a display fact, the input to
