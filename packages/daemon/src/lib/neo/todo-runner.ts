@@ -1932,6 +1932,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const receipt = await deps.write(neoTodoMutations, { input, now: Date.now() });
     if (!receipt.ok || !('startNext' in receipt)) return;
     deps.changed();
+    if (isNeoCardWait(receipt.todo)) return;
     const started = resume === 'continue' && sessions.readRef(todo.id) !== null;
     if (!started)
       store.updateTodo(
