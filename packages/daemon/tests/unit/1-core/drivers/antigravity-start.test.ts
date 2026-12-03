@@ -260,6 +260,16 @@ describe('createAntigravityStart permission questions', () => {
     expect(peer.created).toHaveBeenCalledOnce();
   });
 
+  it('keeps the request held for a scheduled wake and refuses to steer', async () => {
+    ask(5);
+    expect(
+      await driver.send(ref, '<daemon-note kind="scheduled_wake">\nCheck CI\n</daemon-note>')
+    ).toMatchObject({ ok: false, reason: 'busy', notSent: true });
+    expect(await driver.steer(ref, 'Also do X')).toMatchObject({ ok: false, reason: 'busy' });
+    expect(peer.respond).not.toHaveBeenCalled();
+    expect(await driver.status(ref)).toMatchObject({ value: { status: 'needs_you' } });
+  });
+
   it('cancels the held request on any other answer', async () => {
     ask(5);
     await driver.send(ref, 'The human answered "Approve the command?": 2 (deny).');

@@ -689,6 +689,31 @@ describe('createCursorStart permission questions', () => {
     }
   );
 
+  it('keeps the request held when a scheduled wake arrives', async () => {
+    ask(5);
+    expect(
+      await fixture.driver.send(
+        ref,
+        '<daemon-note kind="scheduled_wake">\nCheck CI\n</daemon-note>'
+      )
+    ).toMatchObject({ ok: false, reason: 'busy', notSent: true });
+    expect(peer.respond).not.toHaveBeenCalled();
+    expect(await fixture.driver.status(ref)).toMatchObject({ value: { status: 'needs_you' } });
+  });
+
+  it('refuses to steer while a request is held', async () => {
+    ask(5);
+    expect(await fixture.driver.steer(ref, 'Also do X')).toMatchObject({
+      ok: false,
+      reason: 'busy',
+    });
+    expect(peer.request).not.toHaveBeenCalledWith(
+      'session/prompt',
+      expect.objectContaining({ prompt: [{ type: 'text', text: 'Also do X' }] }),
+      expect.anything()
+    );
+  });
+
   it('cancels the held request on any other answer', async () => {
     ask(5);
     await fixture.driver.send(ref, answered('2 (deny)'));
