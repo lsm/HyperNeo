@@ -1,3 +1,60 @@
+import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { WorkRef, WorkStatus } from '../drivers/types.ts';
+import {
+  advanceFollowThrough,
+  type FollowThroughIncident,
+  preserveFollowThroughStatus,
+} from '../work-queue/follow-through.ts';
+import { isNeoFocusedWorker, neoTodoCovered } from './todo-state.ts';
+
+type NudgeWorker = {
+  todo: Pick<NeoTodo, 'state'>;
+  ask: Pick<NeoAsk, 'status' | 'focusedSession'>;
+  ref: WorkRef;
+};
+
+type NudgeFacts = NudgeWorker & {
+  todo: Pick<NeoTodo, 'id' | 'state' | 'instruction' | 'startedAt' | 'createdAt'>;
+  ask: Pick<NeoAsk, 'status' | 'focusedSession' | 'originMessageId'>;
+  verb: string | undefined;
+  prior: FollowThroughIncident | null;
+  cards: readonly Pick<NeoQuestion, 'state' | 'todos'>[];
+};
+
+export function canNudgeWorker({ todo, ask, ref }: NudgeWorker): boolean {
+  return todo.state === 'doing' && ask.status === 'open' && !isNeoFocusedWorker(ask, ref);
+}
+
+export function decideNeoTodoNudge(
+  facts: NudgeFacts,
+  live: { status: WorkStatus; lastActivityAt: number; lastReplyAt?: number },
+  now: number,
+  move: boolean
+) {
+  const { todo, ask, verb, cards, prior } = facts;
+  const blocker = prior?.blockerReport;
+  if (
+    !canNudgeWorker(facts) ||
+    live.status === 'queued' ||
+    (blocker?.triagedAt !== undefined && blocker.at >= live.lastActivityAt) ||
+    neoTodoCovered(todo, cards)
+  )
+    return null;
+  const since = Math.max(todo.startedAt ?? todo.createdAt, live.lastReplyAt ?? live.lastActivityAt);
+  const follow = {
+    remind: !ask.originMessageId?.startsWith('neo-track:'),
+    redispatch: !!todo.instruction && verb === 'start',
+    move,
+  };
+  const { incident, plan, next } = advanceFollowThrough(
+    prior,
+    { since, live: live.status, idle: ['done', 'stopped'].includes(live.status) },
+    now,
+    follow
+  );
+  return { follow, incident, plan, next: preserveFollowThroughStatus(next, prior) };
+}
+
 export const NUDGE_STEPS = 3;
 
 export function planNudge(incident: { since: number; nudges: number }, now: number) {
