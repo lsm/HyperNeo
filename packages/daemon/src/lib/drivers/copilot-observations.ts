@@ -203,13 +203,18 @@ export function readCopilotObservations(
   return copilotObservations(readCopilotInputs(file, id, inputs, known), since);
 }
 
-export function copilotObservations(observations: State['inputs'], since?: number) {
+export function copilotObservations(
+  observations: State['inputs'],
+  since?: number,
+  receiptInputId?: string
+) {
   const recentInputs: WorkInput[] = [];
   const turnEnds: NonNullable<WorkDetail['turnEnds']> = [];
   for (const [inputId, input] of Object.entries(observations)) {
     if (input.state !== 'observed' || input.at === undefined || !Number.isFinite(input.at))
       continue;
-    const entry = workInput(input.at, input.text ?? '', input.human, inputId);
+    const human = inputId === receiptInputId ? false : input.human;
+    const entry = workInput(input.at, input.text ?? '', human, inputId);
     if (entry) recentInputs.push(entry);
     if (since !== undefined && input.endedAt !== undefined && input.endedAt > since)
       turnEnds.push({

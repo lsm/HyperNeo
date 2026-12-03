@@ -150,13 +150,14 @@ try {
     event('user.message', { messageId: 'kickoff', interactionId: 'fixture', content: 'Prepare release' }, 1);
     event('tool.execution_start', { toolName: 'ask_user', toolCallId: 'choice', arguments: { question, choices: options } }, 2);
     const status = () => rpc<Result<WorkDetail>>('work.status', { ref, since: at });
-    const runJob = async (queue: string, payload: object) => {
-      const job = app.jobQueue.enqueue({ queue, payload, runAt: Date.now() });
+    const waitJob = async (id: string) => {
       const deadline = Date.now() + 12_000;
-      while (app.jobQueue.getJob(job.id)?.status !== 'completed' && Date.now() < deadline)
+      while (app.jobQueue.getJob(id)?.status !== 'completed' && Date.now() < deadline)
         await Bun.sleep(50);
-      assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed', queue);
+      assert.equal(app.jobQueue.getJob(id)?.status, 'completed', id);
     };
+    const runJob = (queue: string, payload: object) =>
+      waitJob(app.jobQueue.enqueue({ queue, payload, runAt: Date.now() }).id);
     const refresh = async () => {
       await runJob('work.sessions.sync.adapter', { adapter });
       await runJob('neo.work.driver.refresh', { scope: 'neo' });
@@ -193,6 +194,20 @@ try {
     assert.equal(asks.getTodo(todo.id)?.blockedBy, 'waiting');
     const refused = await neo('neo.todo.continue', { todoId: todo.id, message: 'Use Staging.' });
     assert.match(JSON.stringify(refused), /needs_you/);
+    const reminder = await rpc<{ ok: boolean; schedule: { id: string; pendingJobId: string } }>(
+      'schedule.session.create', {
+        target: ref, note: 'Check the release', cadence: { kind: 'once', at: Date.now() + 1000 },
+      },
+    );
+    assert(reminder.ok && reminder.schedule.pendingJobId, JSON.stringify(reminder));
+    await waitJob(reminder.schedule.pendingJobId);
+    const reminderRuns = await rpc<{ ok: boolean; runs: { outcome: string; messageId: string | null }[] }>(
+      'schedule.session.runs', { scheduleId: reminder.schedule.id },
+    );
+    assert(reminderRuns.ok);
+    assert.equal(reminderRuns.runs.length, 1);
+    assert.equal(reminderRuns.runs[0].outcome, 'skipped_needs_you');
+    assert.equal(reminderRuns.runs[0].messageId, null);
     await refresh();
     assert.equal(asks.listQuestions('question-ask').filter((card) => card.state === 'open').length, 1);
     assert.equal(wakes().length, 1);
@@ -232,7 +247,7 @@ try {
     const finished = await status();
     assert(finished.ok && finished.value.turnEnds?.some((turn) => turn.message === 'Release prepared.'));
     writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
-      ...evidence, wakes: wakes(), publicCard, refused, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, finished,
+      ...evidence, wakes: wakes(), publicCard, refused, reminderRuns, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, finished,
     }, null, 2));
   } else if (peer) {
     const folder = join(run, 'forced-cli');

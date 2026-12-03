@@ -126,7 +126,8 @@ must expose `needs_you` and the prompt through `work.status`, wake Neo once,
 and accept its relay. Read the open card through `neo.question.get` and verify
 the Copilot link, the todo's card wait and the proposed choices in the report.
 The card directs the human to answer on the native prompt. Continuing the todo
-as ordinary chat must be refused while the prompt is open. A matching
+as ordinary chat must be refused while the prompt is open. A due session
+reminder must report `skipped_needs_you` without a delivery. A matching
 `tool.execution_complete` or `permission.completed` must clear the status and
 retire the card. No real app session or model credential is used. The proof
 uses the real daemon RPC and mailbox with a scripted Neo tool invocation.
