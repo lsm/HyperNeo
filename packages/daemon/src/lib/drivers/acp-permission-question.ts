@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { replyMessageBodyLength } from '../messaging/session-reply.ts';
 import type { WorkDetail, WorkTurnQuestion } from './types.ts';
 
 const PermissionRequest = z.object({
@@ -15,6 +16,7 @@ const DELIVERY_LINES = /^(?:(?:\[worker-answer:[^\]\n]*\]|Worker delivery: [^\n]
 const ANSWERED = /^(?:The human answered|Neo resolved) "[\s\S]*": /;
 const APPROVE = /^(?:\d+ \()?(?:approved?|allow|yes)\b/i;
 const DECISION = /^(?:approved?|allow|yes|deny|denied|reject|no|cancel)\.?$/i;
+const PERMISSION_QUESTION = 'permission:';
 export const ACP_PERMISSION_CANCELLED = { outcome: { outcome: 'cancelled' } };
 
 export type AcpPermissionAsk = { allowId: string; question: WorkTurnQuestion };
@@ -34,7 +36,7 @@ export function acpPermissionAsk(
   return {
     allowId: allow.optionId,
     question: {
-      id: `permission:${at}:${rpcId}`,
+      id: `${PERMISSION_QUESTION}${at}:${rpcId}`,
       at,
       text: `The agent asks permission: ${title ?? kind ?? 'a tool call'}.${input} Its choices: ${choices}. Answer approve to allow it once or deny to cancel it.`,
       actions: ['approve', 'deny'],
@@ -45,7 +47,7 @@ export function acpPermissionAsk(
 export const ACP_PERMISSION_HELD = 'A permission request is waiting for an approve or deny answer.';
 
 export function acpPermissionDecision(message: string): 'approve' | 'deny' | null {
-  const body = message.trim().replace(DELIVERY_LINES, '');
+  const body = message.slice(0, replyMessageBodyLength(message)).trim().replace(DELIVERY_LINES, '');
   const answer = body.replace(ANSWERED, '');
   if (answer === body && !DECISION.test(body)) return null;
   return APPROVE.test(answer) ? 'approve' : 'deny';
@@ -92,3 +94,6 @@ export class AcpPermissionHolds {
     for (const entry of held) entry.respond(ACP_PERMISSION_CANCELLED);
   }
 }
+
+export const isAcpPermissionQuestion = (question: Pick<WorkTurnQuestion, 'id'>) =>
+  question.id.startsWith(PERMISSION_QUESTION);
