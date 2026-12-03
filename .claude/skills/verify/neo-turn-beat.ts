@@ -173,6 +173,74 @@ try {
   assert.notEqual(todos.getTodo('idle-step')?.blockedBy, 'question', 'the runner does not park it');
   await sweep('after the runner ran', (3 * DAY) / MINUTE + 3);
   assert.equal(idleCard(), 'open', 'the card stays open for the human');
+
+  const finishedAt = clock;
+  for (const id of ['finished-ask', 'follow-up-ask']) {
+    todos.openAsk({
+      id,
+      sessionId: root,
+      projectId: null,
+      originMessageId: null,
+      title: id,
+      request: 'Synthetic work',
+      createdAt: finishedAt,
+    });
+    const todo = todos.addTodo(
+      `${id}-step`,
+      id,
+      {
+        title: `${id}-step`,
+        doneWhen: 'Observed',
+        check: null,
+        named: null,
+        instruction: null,
+        producesFollowUp: id === 'follow-up-ask',
+      },
+      finishedAt
+    );
+    todos.updateTodo(todo, { state: 'done', finishedAt }, finishedAt);
+  }
+  const finishedMinute = (finishedAt - at) / MINUTE;
+  const askCards = () => todos.listQuestions('finished-ask');
+  const followUpCards = () => todos.listQuestions('follow-up-ask');
+  seen = await sweep('finished asks at three hours', finishedMinute + 180);
+  assert.match(seen.lists.at(-1)!, /Ask "finished-ask".*neo.ask.settle.*waiting 3h/);
+  assert.match(seen.lists.at(-1)!, /Todo "follow-up-ask-step".*neo.todo.add.*waiting 3h/);
+  const repeated = await sweep('finished asks 30 minutes later', finishedMinute + 210);
+  assert.equal(repeated.lists.length, seen.lists.length + 1);
+  assert.match(repeated.lists.at(-1)!, /Ask "finished-ask"/);
+  assert.match(repeated.lists.at(-1)!, /Todo "follow-up-ask-step"/);
+
+  await sweep('finished asks just before one day', finishedMinute + DAY / MINUTE - 1);
+  assert.equal(askCards().length, 0);
+  assert.equal(followUpCards().length, 0);
+  await sweep('finished asks at one day', finishedMinute + DAY / MINUTE);
+  assert.equal(askCards().length, 1);
+  assert.equal(followUpCards().length, 1);
+  todos.answerQuestion(askCards()[0]!, 'Leave it with Neo', 'chat', clock);
+  await sweep('finished asks after two days', finishedMinute + (2 * DAY) / MINUTE);
+  assert.equal(askCards().length, 1);
+  assert.equal(followUpCards().length, 1);
+
+  todos.settleAsk(todos.getAsk('finished-ask')!, 'done', 'Observed', clock);
+  todos.addTodo(
+    'follow-up',
+    'follow-up-ask',
+    {
+      title: 'Follow up',
+      doneWhen: 'Observed',
+      check: null,
+      named: null,
+      instruction: null,
+      dependsOn: ['follow-up-ask-step'],
+    },
+    clock
+  );
+  seen = await sweep(
+    'settlement and follow-up clear the entries',
+    finishedMinute + (2 * DAY) / MINUTE + 30
+  );
+  assert.doesNotMatch(seen.lists.at(-1)!, /Ask "finished-ask"|Todo "follow-up-ask-step"/);
   evidence.passed = true;
   console.log('PASS');
 } catch (error) {
