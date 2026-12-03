@@ -41309,6 +41309,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -41318,6 +41319,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -41725,6 +41730,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -41734,6 +41740,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -60667,6 +60677,9 @@
                           },
                           "type": "object"
                         },
+                        "limitedUntil": {
+                          "type": "number"
+                        },
                         "reason": {
                           "type": "string"
                         },
@@ -60802,6 +60815,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -60811,6 +60825,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -61625,6 +61643,9 @@
                       },
                       "type": "object"
                     },
+                    "limitedUntil": {
+                      "type": "number"
+                    },
                     "reason": {
                       "type": "string"
                     },
@@ -61974,6 +61995,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -61983,6 +62005,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -62373,6 +62399,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -62382,6 +62409,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -62578,6 +62609,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -62587,6 +62619,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -62706,6 +62742,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -62715,6 +62752,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -62846,6 +62887,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -62855,6 +62897,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -63089,6 +63135,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -63098,6 +63145,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -63814,6 +63865,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -63823,6 +63875,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -64559,6 +64615,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -64568,6 +64625,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -64687,6 +64748,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -64696,6 +64758,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -64880,6 +64946,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -64889,6 +64956,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
@@ -65028,6 +65099,7 @@
                   "not_open",
                   "not_delivered",
                   "claude_cli_login_expired",
+                  "usage_limited",
                   "unreachable",
                   "invalid_place",
                   "busy",
@@ -65037,6 +65109,10 @@
                   "todo_required"
                 ],
                 "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
               },
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
