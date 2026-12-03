@@ -127,6 +127,30 @@ try{
    assert.equal(mergeCalls().length, 1, 'In-flight stale facts must not overwrite explicit invalidation');
    evidence.inFlightInvalidationPreserved = true;
    evidence.verified = true;
+ } else if (process.argv.includes('merge-status-settles')) {
+   rejectSignoff = false;
+   const updatedAt = '2026-11-16T12:00:00Z';
+   const heldStatus = process.argv.includes('unknown') ? 'UNKNOWN' : 'BLOCKED';
+   publish({ labels: [[]], pr: { ...pr, mergeStateStatus: heldStatus }, updatedAt, zeroRequired: true });
+   await runSweep();
+   assert.equal(ledger.list()[0].state, 'approved_green');
+   assert.equal(mergeCalls().length, 0, 'GitHub has not cleared the PR for merge');
+   assert(holds.some(text => text.includes('github_merge_not_ready')));
+
+   deliver = false;
+   publish({ labels: [[]], updatedAt, zeroRequired: true });
+   tick += 5 * 60_000 - 61_000;
+   await runSweep();
+   assert.deepEqual(mergeCalls(), [['pr', 'merge', url, '--squash', '--match-head-commit', head]],
+     `${heldStatus} → CLEAN must merge at the next sweep even when updatedAt is unchanged`);
+   assert.equal((await ledger.write('daemonMerge', { kind: 'list' }))[0]?.mergeCommit, 'c'.repeat(40));
+   deliver = true;
+   await runSweep();
+   assert.equal(mergeCalls().length, 1);
+   assert.deepEqual(await rpc('pack.preferences.list', {}), preferences);
+   evidence.heldStatus = heldStatus;
+   evidence.mergeCommands = mergeCalls();
+   evidence.verified = true;
  } else if (process.argv.includes('unchanged-pr')) {
    rejectSignoff = false;
    const reads = () => readFileSync(join(run, 'evidence/gh.jsonl'), 'utf8').split('\n').filter(Boolean).length;
