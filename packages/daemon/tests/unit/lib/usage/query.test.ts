@@ -92,7 +92,7 @@ describe('usage.query', () => {
     started('hyperneo', 'hn-1', 'todo-a');
     started('claude-desktop', 'local_1', 'todo-b');
     started('codex-desktop', 'rollout-1', null);
-    const hyperneo = createHyperneoAdapter({ db: () => db } as never);
+    const hyperneo = createHyperneoAdapter({ db: () => db, sessions: {} } as never);
 
     const result = await queryUsage(db, [hyperneo, desktop, codex, copilot], {
       from: '2026-12-01T00:00:00.000Z',
