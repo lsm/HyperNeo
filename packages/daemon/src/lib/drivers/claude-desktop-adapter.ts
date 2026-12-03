@@ -1811,6 +1811,7 @@ export async function startClaudeSession(
       ...toClaudeWork(imported.value, new Map(), deps.machine),
       ...withClaudeIdentity(await readClaudeTranscript(location, deps)),
       place: { machine: deps.machine, folder, name: request.place.name },
+      ...workExecutionLocation(imported.value.cwd, deps.machine),
       status: 'queued',
     },
   };

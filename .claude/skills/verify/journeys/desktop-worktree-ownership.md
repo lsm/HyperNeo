@@ -1,0 +1,15 @@
+# Desktop worker starts record the worktree that archive removes
+
+Use the isolated metadata-only setup in [SKILL.md](../SKILL.md).
+
+```bash
+bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
+  .claude/skills/verify/desktop-worktree-ownership.ts
+```
+
+The helper runs the production start and archive operations and the Codex and
+Claude Desktop adapters using synthetic native responses, an isolated daemon
+database and a local bare Git origin. Each start retains the source project as
+its place and records its linked worktree as the execution directory. The archive
+operation removes both worktrees and leaves the source checkout. The receipt
+records the start provenance, archive outcome and worktree presence.

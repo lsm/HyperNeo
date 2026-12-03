@@ -1621,6 +1621,7 @@ export async function startCodexThread(
           ref: { adapter: 'codex-desktop', id: threadId },
           title: sessionTitle,
           place: { machine: deps.machine, folder, name: request.place.name },
+          ...workExecutionLocation(workFolder.cwd, deps.machine),
           status: 'running',
           lastActivityAt: deps.now(),
           link: `codex://threads/${threadId}`,
