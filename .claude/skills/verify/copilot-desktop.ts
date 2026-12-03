@@ -24,9 +24,9 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const startupModes = ['control-defaults', 'control-manual'];
 const desktopOnlyControl = ['control', 'compact-failure', 'compact-refused', ...startupModes];
-assert(['desktop', 'cli', 'both', 'cli-failure', 'both-control', ...desktopOnlyControl].includes(mode));
+assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
-const cli = !['desktop', ...desktopOnlyControl].includes(mode);
+const cli = !['desktop', 'questions', ...desktopOnlyControl].includes(mode);
 const desktop = mode !== 'cli';
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 if (cli) {
@@ -117,7 +117,78 @@ try {
   assert.deepEqual(listed[0].copilotClients, [...(peer ? ['desktop'] : []), ...(cli ? ['cli'] : [])]);
   assert.equal(listed[0].capabilities.includes('start'), cli || !!peer);
   assert.equal(listed[0].capabilities.includes('steer'), cli || !!peer);
-  if (peer) {
+  if (mode === 'questions') {
+    const ref = { adapter, id: copilotSession };
+    const at = Date.now() - 180_000;
+    const file = join(home, '.copilot/session-state', ref.id, 'events.jsonl');
+    const event = (type: string, data: object, n: number) =>
+      appendFileSync(file, JSON.stringify({ type, data, timestamp: new Date(at + n).toISOString() }) + '\n');
+    const appDb = new Database(state);
+    try {
+      appDb.prepare('UPDATE sessions SET is_running = 1, updated_at = ? WHERE id = ?')
+        .run(new Date(at + 2).toISOString(), ref.id);
+    } finally {
+      appDb.close();
+    }
+    const { sessionId } = await rpc<{ sessionId: string }>('neo.open', {});
+    const db = app.db.getDatabase();
+    const asks = new NeoAskTodoRepository(db);
+    const workers = new NeoTodoSessionRepository(db);
+    asks.openAsk({ id: 'question-ask', sessionId, projectId: null, originMessageId: null,
+      title: 'Choose fixture destination', request: 'Prepare the release', createdAt: at });
+    const todo = asks.addTodo('question-todo', 'question-ask', {
+      title: 'Prepare release', doneWhen: 'Ready', check: null, instruction: 'Prepare release', named: null,
+    }, at);
+    workers.create(todo.id, { verb: 'adopt', ref });
+    workers.recordRef(todo.id, ref, at);
+    asks.updateTodo(todo, { state: 'doing', report: 'Started', startedAt: at }, at);
+
+    const question = 'Which destination should I use?';
+    const options = ['Staging', 'Production'];
+    event('user.message', { messageId: 'kickoff', interactionId: 'fixture', content: 'Prepare release' }, 1);
+    event('tool.execution_start', { toolName: 'ask_user', toolCallId: 'choice', arguments: { question, choices: options } }, 2);
+    const status = () => rpc<Result<WorkDetail>>('work.status', { ref, since: at });
+    const refresh = async () => {
+      const job = app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
+      const deadline = Date.now() + 12_000;
+      while (app.jobQueue.getJob(job.id)?.status !== 'completed' && Date.now() < deadline)
+        await Bun.sleep(50);
+      assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed', 'driver refresh completed');
+    };
+    const pending = await status();
+    await refresh();
+    const staged = workers.readNudge(todo.id)?.workerQuestion;
+    const neo = (name: string, input: object) =>
+      invokeOperation(app.sessionManager.getOperationRegistry(), name, input, { source: 'mcp', role: 'neo', sessionId });
+    const relay = await neo('neo.question.ask', { kind: 'relay', todoId: todo.id, text: question, options });
+    const cards = asks.listQuestions('question-ask').filter((card) => card.state === 'open');
+    const evidence = { pending, staged, relay, cards };
+    mkdirSync(join(run, 'evidence'), { recursive: true });
+    writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
+    assert(pending.ok && pending.value.status === 'needs_you', JSON.stringify(evidence));
+    assert.equal(pending.value.turnQuestion?.text, question);
+    assert.deepEqual(pending.value.turnQuestion?.actions, options);
+    assert.equal(staged?.title, question);
+    assert.deepEqual(staged?.options, options);
+    assert.equal(cards.length, 1);
+    assert.deepEqual(cards[0].options, options);
+    await refresh();
+    assert.equal(asks.listQuestions('question-ask').filter((card) => card.state === 'open').length, 1);
+
+    event('tool.execution_complete', { toolCallId: 'choice', result: { content: 'Staging' } }, 3);
+    const answered = await status();
+    assert(answered.ok && answered.value.status === 'running' && !answered.value.turnQuestion);
+    event('permission.requested', {
+      requestId: 'approval', permissionRequest: { kind: 'shell', intention: 'Inspect release files' },
+    }, 4);
+    const approval = await status();
+    assert(approval.ok && approval.value.status === 'needs_you' && !approval.value.turnQuestion);
+    assert.match(approval.value.waitingFor ?? '', /Inspect release files/);
+    event('permission.completed', { requestId: 'approval', result: { kind: 'denied' } }, 5);
+    const settled = await status();
+    assert(settled.ok && settled.value.status === 'running' && !settled.value.waitingFor);
+    writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ ...evidence, answered, approval, settled }, null, 2));
+  } else if (peer) {
     const folder = join(run, 'forced-cli');
     mkdirSync(folder);
     const messageCount = peer.messages.length;
