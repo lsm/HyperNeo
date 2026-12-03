@@ -16,6 +16,7 @@ export interface MemoryReviewDeps {
   conversationId(): string | null;
   memories(): Promise<ReviewMemory[]>;
   rules(): string[];
+  isClosed(sessionId: string): boolean;
 }
 
 function asksAfter(deps: MemoryReviewDeps, conversation: string, cursor: number) {
@@ -65,7 +66,10 @@ export function ensureMemoryReview(
   sessionId: string | undefined,
   now = Date.now()
 ): void {
-  if (!sessionId || deps.scheduler.repo.getBySource(MEMORY_REVIEW_SOURCE, sessionId)) return;
+  if (!sessionId || deps.isClosed(sessionId)) return;
+  const existing = deps.scheduler.repo.getBySource(MEMORY_REVIEW_SOURCE, sessionId);
+  if (existing && existing.status !== 'done') return;
+  if (existing) deps.scheduler.delete(existing);
   const conversation = deps.conversationId();
   const latest = conversation ? deps.asks.list(conversation, 0, 1, Number.MAX_SAFE_INTEGER) : null;
   deps.scheduler.create(
@@ -73,7 +77,7 @@ export function ensureMemoryReview(
       target: { adapter: 'hyperneo', id: sessionId },
       sourceKind: MEMORY_REVIEW_SOURCE,
       sourceId: sessionId,
-      note: note(latest?.[0]?.sequence ?? 0),
+      note: existing?.note ?? note(latest?.[0]?.sequence ?? 0),
       cadence: { kind: 'every', everyMs: CHECK_EVERY_MS },
       nudgeEvery: 1,
       createdBySession: null,

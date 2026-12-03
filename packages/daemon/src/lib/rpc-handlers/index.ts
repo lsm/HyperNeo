@@ -16,6 +16,7 @@ import { neoFolderPath } from '../neo/folder.ts';
 import { homedir } from 'node:os';
 import { SessionScheduler } from '../scheduler/session-schedules.ts';
 import { ensureMemoryReview, memoryReviewSource } from '../neo/memory-review-source.ts';
+import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import { createSessionScheduleOperations } from '../scheduler/operations.ts';
 import { claudeInboxName } from '../drivers/claude-inbox.ts';
@@ -495,6 +496,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
     conversationId: () => neoService.repo.conversationId(),
     memories: () => neoMemories.list(),
     rules: () => neoService.standingRules(),
+    isClosed: (id: string) => {
+      const session = deps.sessionManager.getSessionFromDB(id);
+      return !!session && sessionUnavailable(session.status);
+    },
   };
   sessionScheduler.registerSource(memoryReviewSource(memoryReview));
   deps.reactiveDb.on('change:neo_session_messages', () => neoService.notifyChanged());

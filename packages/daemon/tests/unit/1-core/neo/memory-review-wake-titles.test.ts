@@ -29,7 +29,7 @@ afterEach(() => {
   db.close();
 });
 
-test('each memory review wake keeps the title it was delivered with', async () => {
+function setup() {
   const raw = db.getDatabase();
   const scheduler = new SessionScheduler(raw, db.getJobQueueRepo());
   const asks = new NeoConversationAskRepository(raw);
@@ -39,6 +39,7 @@ test('each memory review wake keeps the title it was delivered with', async () =
     conversationId: () => conversation,
     memories: async () => [],
     rules: () => [],
+    isClosed: (id: string) => db.getSession(id)?.status === 'archived',
   };
   scheduler.registerSource(memoryReviewSource(deps));
   ensureMemoryReview(deps, neo, now);
@@ -48,6 +49,16 @@ test('each memory review wake keeps the title it was delivered with', async () =
     status: delivery.status,
     deliver: delivery.deliver,
   });
+  const due = async () => {
+    const row = scheduler.repo.getBySource('memory_review', neo)!;
+    now = row.nextRunAt!;
+    return fire(db.getJobQueueRepo().getJob(row.pendingJobId!)!);
+  };
+  return { raw, scheduler, asks, deps, due };
+}
+
+test('each memory review wake keeps the title it was delivered with', async () => {
+  const { raw, scheduler, asks, due } = setup();
   const sdk = new SDKMessageRepository(raw);
   let sent = 0;
   const review = async () => {
@@ -62,12 +73,8 @@ test('each memory review wake keeps the title it was delivered with', async () =
         }).accepted
       ).toBe(true);
     }
-    const row = scheduler.repo.getBySource('memory_review', neo)!;
-    now = row.nextRunAt!;
-    expect(await fire(db.getJobQueueRepo().getJob(row.pendingJobId!)!)).toEqual({
-      outcome: 'fired',
-    });
-    const messageId = scheduler.repo.get(row.id)!.lastMessageId!;
+    expect(await due()).toEqual({ outcome: 'fired' });
+    const messageId = scheduler.repo.getBySource('memory_review', neo)!.lastMessageId!;
     sdk.saveUserMessage(
       neo,
       {
@@ -92,4 +99,20 @@ test('each memory review wake keeps the title it was delivered with', async () =
   expect(scheduler.repo.getBySource('memory_review', neo)?.note).toBe(
     'Neo memory review after ask 40'
   );
+});
+
+test('the review schedule comes back with its cursor after root Neo is archived and reopened', async () => {
+  const { scheduler, deps, due } = setup();
+  const before = scheduler.repo.getBySource('memory_review', neo)!;
+  await db.updateSession(neo, { status: 'archived' });
+  expect(await due()).toEqual({ outcome: 'target_gone' });
+  expect(scheduler.repo.getBySource('memory_review', neo)?.status).toBe('done');
+  ensureMemoryReview(deps, neo, now);
+  expect(scheduler.repo.getBySource('memory_review', neo)?.status).toBe('done');
+  await db.updateSession(neo, { status: 'active' });
+  ensureMemoryReview(deps, neo, now);
+  const after = scheduler.repo.getBySource('memory_review', neo)!;
+  expect(after).toMatchObject({ status: 'active', note: before.note });
+  expect(after.pendingJobId).not.toBeNull();
+  expect(await due()).toEqual({ outcome: 'skipped_not_due' });
 });
