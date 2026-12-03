@@ -70,6 +70,7 @@ import type {
   WorkArchived,
   WorkUnarchived,
   WorkTurnFact,
+  WorkTurnQuestion,
   WorkWithdrawal,
 } from './types.ts';
 import {
@@ -99,6 +100,13 @@ const START_RECEIPT_TRIES = 10;
 const START_RECEIPT_WAIT_MS = 200;
 const TURN_MARKERS = new Set(['task_started', 'task_complete', 'turn_aborted']);
 const CODEX_ASK_TOOL = 'request_user_input_async';
+const CODEX_ASK_REPLY =
+  /^<send_user_message_question_reply>([\s\S]*)<\/send_user_message_question_reply>$/;
+const CodexAsk = z.object({
+  questions: z
+    .array(z.object({ title: z.string().trim().min(1), options: z.array(z.string()).optional() }))
+    .min(1),
+});
 
 export interface CodexRootRow {
   projectId?: string;
@@ -174,6 +182,7 @@ export interface CodexTurnState {
   turnEnds?: WorkDetail['turnEnds'];
   marker: string | null;
   outcome?: 'asked' | 'errored';
+  question?: WorkTurnQuestion;
   reply: string | null;
   replyAt?: number;
   inputs?: WorkInput[];
@@ -398,31 +407,75 @@ function withReplyAt(state: CodexTurnState, replyAt: number | undefined): CodexT
   return state.reply !== null && replyAt !== undefined ? { ...state, replyAt } : state;
 }
 
-function completedTurnAsked(lines: readonly string[], end: number): boolean {
+function codexAskQuestion(payload: Record<string, unknown>, at: number) {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(String(payload.arguments));
+  } catch {
+    return {};
+  }
+  const parsed = CodexAsk.safeParse(raw);
+  if (!parsed.success || typeof payload.call_id !== 'string') return {};
+  const { questions } = parsed.data;
+  const question: WorkTurnQuestion = {
+    id: payload.call_id,
+    at,
+    text: questions.map((item) => item.title).join('\n'),
+    actions: questions.length === 1 ? (questions[0].options ?? []) : [],
+  };
+  return { question };
+}
+
+function answeredAsks(text: string): string[] {
+  const body = CODEX_ASK_REPLY.exec(text)?.[1];
+  if (!body) return [];
+  try {
+    return (JSON.parse(body) as { questionItemId?: unknown }[]).flatMap((item) => {
+      const key: unknown = JSON.parse(String(item.questionItemId));
+      return Array.isArray(key) && typeof key[1] === 'string' ? [key[1]] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+function completedTurnAsked(
+  lines: readonly string[],
+  end: number
+): Pick<CodexTurnState, 'outcome' | 'question'> {
+  const answered = new Set<string>();
   for (let index = end - 1; index >= 0; index--) {
     const entry = parseLine(lines[index]);
     const payload = entry?.payload ?? {};
-    if (entry?.type === 'event_msg' && TURN_MARKERS.has(String(payload.type))) return false;
+    if (entry?.type === 'event_msg' && TURN_MARKERS.has(String(payload.type))) return {};
     if (entry?.type !== 'response_item') continue;
-    if (payload.type === 'function_call' && payload.name === CODEX_ASK_TOOL) return true;
+    if (payload.type === 'function_call' && payload.name === CODEX_ASK_TOOL) {
+      if (answered.has(String(payload.call_id))) continue;
+      return {
+        outcome: 'asked',
+        ...codexAskQuestion(payload, workEntryTime(entry.timestamp) ?? 0),
+      };
+    }
     const asked = messageText(payload, 'user');
-    if (asked !== null && !INJECTED_INPUT.test(asked)) return false;
+    if (asked === null) continue;
+    for (const id of answeredAsks(asked)) answered.add(id);
+    if (!INJECTED_INPUT.test(asked)) return {};
   }
-  return false;
+  return {};
 }
 
 function completedTurnOutcome(
   payload: Record<string, unknown>,
   lines: readonly string[],
   index: number
-): Pick<CodexTurnState, 'outcome'> {
+): Pick<CodexTurnState, 'outcome' | 'question'> {
   if (payload.type !== 'task_complete') return {};
   if (payload.error) return { outcome: 'errored' };
-  return completedTurnAsked(lines, index) ? { outcome: 'asked' } : {};
+  return completedTurnAsked(lines, index);
 }
 
 export function codexTurnState(lines: readonly string[]): CodexTurnState {
-  let end: Pick<CodexTurnState, 'marker' | 'outcome'> | null = null;
+  let end: Pick<CodexTurnState, 'marker' | 'outcome' | 'question'> | null = null;
   const said: string[] = [];
   let replyAt: number | undefined;
   for (let index = lines.length - 1; index >= 0; index--) {
@@ -712,6 +765,8 @@ export async function describeCodexThread(
   const { thread, roots } = detail;
   const folder = await codexProjectFolder(thread.folder, roots, deps.worktreesDir);
   const root = roots.find((candidate) => candidate.folder === folder);
+  const status = turnStatus(thread, state, deps.now());
+  const question = status === 'needs_you' ? state.question : undefined;
   return {
     ok: true,
     value: {
@@ -719,7 +774,8 @@ export async function describeCodexThread(
       title: thread.title,
       place: { machine: deps.machine, folder, name: root?.name || basename(folder) || folder },
       ...workExecutionLocation(thread.folder, deps.machine),
-      status: turnStatus(thread, state, deps.now()),
+      status,
+      ...(question ? { waitingFor: question.text.slice(0, 200), turnQuestion: question } : {}),
       ...(thread.archived ? { archived: true } : {}),
       ...(state.model ? { model: state.model } : {}),
       ...(state.effort ? { effort: state.effort } : {}),
