@@ -48,6 +48,11 @@ describe('the attention decision', () => {
       { value: { action: 'wake', step: 0 } },
     ],
     [
+      'a report on a todo waiting out a usage limit is a digest item',
+      event('turn.report', { status: 'done', todoState: 'blocked', limitWait: true }),
+      { value: { action: 'digest', step: 0 } },
+    ],
+    [
       'a failed report wakes',
       event('turn.report', { status: 'failed' }),
       { value: { action: 'wake', step: 0 } },

@@ -152,6 +152,7 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
           status: live?.status,
           question: !!live?.turnQuestion,
           todoState: turn.notice ? undefined : todo.state,
+          limitWait: !turn.notice && todo.blockedBy === 'waiting' && !!todo.wait?.driverLimit,
           focused: statusOnly,
         },
       });

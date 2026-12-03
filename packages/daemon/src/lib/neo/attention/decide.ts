@@ -68,7 +68,7 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
       ['failed', 'needs_you'].includes(String(facts.status)) ||
       facts.question ||
       facts.blocked ||
-      facts.todoState === 'blocked'
+      (facts.todoState === 'blocked' && !facts.limitWait)
         ? 'wake'
         : facts.focused
           ? { drop: 'status only, focused' }

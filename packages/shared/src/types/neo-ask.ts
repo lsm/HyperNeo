@@ -90,6 +90,7 @@ export interface NeoTodoWait {
   until?: NeoTodoCheck;
   reviewAt?: number;
   failed?: { at: number; url: string; reason: string };
+  driverLimit?: 'continue' | 'start';
 }
 
 export const isNeoCardWait = (todo: Pick<NeoTodo, 'blockedBy' | 'wait'>) =>
