@@ -18,7 +18,9 @@ reading can call met or not (`5 teams use it weekly`). Metrics are context.
   (`done_test_required`), even when it has metrics. `goal.session.update`
   refuses only a patch that clears `doneTest` on a planner goal; patches
   that do not touch it, such as the Goals UI's status-only pause, resume
-  and stop, pass. Goals without a planner keep today's rule.
+  and stop, pass. It also refuses setting a planner goal's status to
+  `completed` (`complete_via_round`): only `goal.round.complete` ends one.
+  Goals without a planner keep today's rule.
 - A migrated planner goal with no `doneTest` can only request one: its
   rounds admit only `ask` (`no_standard` otherwise), stored as the goal's
   standard question (`goal_questions.purpose = 'standard'`). Only its
@@ -75,11 +77,17 @@ The four actions stay; only `complete` changes its input
 A goal never completes on the planner's judgment alone. A `met` round can
 only `ask`, stored as a confirm question (`purpose = 'confirm'`,
 `round_id` = the asking round) and carded by Neo as yes/no, so its answer
-event (with its `questionId`) says exactly `yes` or `no`. The yes confirms
-that round's reading as of its `event_cursor`, and nothing later. `goal.answer`
-refuses a confirm answer from an agent session caller
-(`isAgentSessionCaller`, `human_only`): only Neo's card-answer job or the
-human's own RPC can confirm.
+event (with its `questionId`) says exactly `yes` or `no`. The card shows
+the asking round's stored `measure.observed`, and `complete` must carry
+that same `observed`; the yes confirms it as of that round's
+`event_cursor`.
+
+`goal.answer` admits a confirm answer only from the local user's RPC
+(`isLocalUser`) or Neo's card-answer job (`internal`, role `neo`, no
+session); every other caller gets `human_only`. On a yes/no card, Neo's
+chat-reply path (`planNeoChatCardAnswer`) takes only `yes` or `no`, as
+the card gate does; any other reply gets the existing "answer on the
+card" reason, so it neither consumes the card nor counts.
 
 A `complete` may cite only a `yes` to the goal's latest confirm question.
 A newer confirm question (a newer `met` reading), a `no`, or any `settle`
@@ -103,8 +111,8 @@ cursor) and its latest confirm question; `act` re-runs it in the write:
   `event_cursor` is missing from `from`; the round re-reads the brief,
   which shows it, and decides again;
 - `met_needs_confirm`: verdict `met` on `step` or `wait`; or `complete`
-  whose `from` lacks a `yes` to the latest confirm question, or when it
-  is superseded as above;
+  whose `from` lacks a `yes` to the latest confirm question, whose
+  `observed` differs from the confirmed one, or when it is superseded;
 - `bad_measure`: a `from` seq this goal does not have, or an empty `from`
   with a verdict other than `unknown`;
 - `no_standard`: any action but `ask` on a goal with no `doneTest`.
@@ -121,8 +129,8 @@ format in a later design.
 
 | Pipeline                                        | Change                                                                                                                                                                                                                                                            |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it                                                                                                                                                                                            |
-| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer must be `yes` or `no`, never from an agent session                                                                                                                                               |
+| `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it or setting `completed`                                                                                                                                                                     |
+| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer must be `yes` or `no`, from the local user or Neo's card job only                                                                                                                                |
 | `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round; `ask` marks its question `standard` on a goal with no `doneTest`, else `confirm` with its `round_id` on a `met` reading |
 | `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                                                                                                                                                     |
 | `goal.step.brief`                               | the preamble sentence above; event lines carry their seq (shared `eventLines`)                                                                                                                                                                                    |
@@ -134,8 +142,10 @@ steps with their own done-when; when the brief shows no done-when, ask
 the human for it and nothing else, since the answer becomes it.
 
 One migration adds `goal_rounds.measure`, `goal_questions.purpose` and
-`goal_questions.round_id`; existing rows keep null. Neo's goal card handler (`lib/neo/goal-sink.ts`)
-opens a yes/no card for a `confirm` question instead of a reply card.
+`goal_questions.round_id`; existing rows keep null. Neo's goal card
+handler (`lib/neo/goal-sink.ts`) opens a yes/no card for a `confirm`
+question, and `planNeoChatCardAnswer` (`lib/neo/intake.ts`) takes only
+yes or no on yes/no cards.
 
 ## Acceptance tests
 
@@ -150,9 +160,12 @@ Tests call the named operation; 10 is an isolated-daemon run.
 3. `met_needs_confirm` for: verdict `met` on `step`; `complete` citing
    only a settle; citing a `no`; citing an old `yes` after a newer confirm
    was answered `no`; citing a `yes` after an `edit` of `doneTest`; and
-   citing a `yes` when a settle landed while its card was open. A Neo
-   session's `goal.answer {answer: 'yes'}` on a confirm question returns
-   `human_only`.
+   citing a `yes` when a settle landed while its card was open; and a
+   valid `yes` with a different `observed`. `goal.answer {answer: 'yes'}`
+   on a confirm question from a Neo session or a plain session returns
+   `human_only`; `goal.session.update {status: 'completed'}` on a planner
+   goal returns `complete_via_round`; a chat reply "which teams?" leaves
+   the confirm card open.
 4. Goals A and B both have seq 1, and only B has seq 5. A's `ask` with
    verdict `met` returns `bad_measure` for `from: [5]` or `from: []`, and
    is accepted with `from: [1]`.
