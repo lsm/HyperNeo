@@ -193,10 +193,10 @@ describe('the Neo turn list beat and one-day card', () => {
     add('todo-1');
     const held = store.updateTodo(
       store.getTodo('todo-1')!,
-      { state: 'blocked', blockedBy: 'held', hold: { heldAt: T0 + MINUTE } },
+      { state: 'blocked', blockedBy: 'held' },
       T0 + MINUTE
     );
-    store.updateTodo(held, { state: 'todo', blockedBy: null, hold: null }, T0 + 2 * DAY);
+    store.updateTodo(held, { state: 'todo', blockedBy: null }, T0 + 2 * DAY);
     await sweep(T0 + 2 * DAY + 5 * MINUTE);
     expect(cards()).toEqual([]);
     await sweep(T0 + 3 * DAY);
