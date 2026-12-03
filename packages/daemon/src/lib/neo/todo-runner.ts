@@ -1178,7 +1178,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const refreshWait = async (id: string) => {
     const todo = store.getCheckable(id);
     const wait = todo?.wait;
-    if (todo?.blockedBy !== 'waiting' || !wait) return;
+    if (todo?.blockedBy !== 'waiting' || !wait || wait.driverLimit) return;
     const condition = wait.until;
     const due = wait.reviewAt !== undefined && Date.now() >= wait.reviewAt;
     const result = condition
@@ -1949,10 +1949,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   };
 
   const followLimit = async (
-    todo: NeoTodo,
+    todoId: string,
     health: (ask: NeoAsk, daemon?: string) => ReturnType<typeof readDriverHealth>
   ) => {
-    const { ask, ref, target } = read(todo.id);
+    const { todo, ask, ref, target } = read(todoId);
+    if (!todo) return;
     const worker =
       ref ??
       (target?.verb === 'send' ? target.ref : undefined) ??
@@ -2149,7 +2150,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         return healthByDaemon.get(key)!;
       };
       for (const listed of await store.read('listCheckable')) {
-        await followLimit(listed, health).catch((error) => warn('Todo limit wait pending', error));
+        await followLimit(listed.id, health).catch((error) =>
+          warn('Todo limit wait pending', error)
+        );
         const todo = store.getTodo(listed.id) ?? listed;
         await waitOnHuman(todo, Date.now()).catch((error) =>
           warn('Todo human wait pending', error)
