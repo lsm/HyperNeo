@@ -71,8 +71,9 @@ try {
   await Promise.all([refresh(), refresh()]);
   await sweep();
   assert.deepEqual(allCards(), []);
-  assert.deepEqual(wakes('first-todo'), []);
-  step('check-only step: no card and no wake while the daemon polls its check', allCards());
+  assert.equal(wakes('first-todo').length, 1);
+  assert(wakes('first-todo')[0]!.includes('(first-todo): it has no instruction;'));
+  step('check-only step: no card; it is on Neo’s list once as having no instruction', { cards: allCards(), lists: wakes('first-todo') });
 
   service!.todos.addTodo('legacy-todo', 'checks', { title: 'Old card step', doneWhen: 'Done', check: evidenceCheck, instruction: null, named: null, dependsOn: [] }, start);
   const legacy = openHumanCard(service!.todos, 'legacy-card', 'checks', { ...neoDaemonCardDraft(NEO_HUMAN_STEP, [service!.todos.getTodo('legacy-todo')!]), todoId: 'legacy-todo' }, clock);
@@ -93,6 +94,7 @@ try {
   assert.equal(retries, 2);
   assert.deepEqual(allCards().filter((card) => card.cause !== 'human_step'), []);
   assert.equal(service!.todos.getTodo(failing)?.blockedBy, 'failure');
+  clock += 30 * 60_000;
   await sweep();
   const failed = wakes(failing);
   step('failed start: two automatic retries, no card, then one wake to Neo', { retries, todo: service!.todos.getTodo(failing), wakes: failed });
@@ -161,10 +163,12 @@ try {
   await refresh(); await refresh();
   await settle('done-step', 'done');
   await settle('removed-step', 'removed');
+  clock += 30 * 60_000;
   await sweep(); await sweep();
   const closed = { counts: counts(), cards: Object.fromEntries([['still-neo', stillNeo], ['held-step', heldCard], ['covered-step', coveredCard]].map(([id, card]) => [id, service!.todos.getQuestion((card as { id: string }).id)?.state])), rows: Object.fromEntries(['continue-step', 'drop-step'].map((id) => [id, [service!.todos.getTodo(id)?.state, service!.todos.getTodo(id)?.dependsOn]])) };
-  step('cards closed: only the todo still Neo’s wakes, once, though the sweep ran four times', closed);
-  assert.deepEqual(closed.counts, { 'still-neo': 1, 'done-step': 0, 'removed-step': 0, 'covered-step': 0, 'held-step': 0, 'continue-step': 0, 'drop-step': 0 });
+  step('cards closed: the failed todo and the continued check-only step are on one list, once, though the sweep ran four times', closed);
+  assert.deepEqual(closed.counts, { 'still-neo': 1, 'done-step': 0, 'removed-step': 0, 'covered-step': 0, 'held-step': 0, 'continue-step': 1, 'drop-step': 0 });
+  assert(wakes('continue-step')[0]!.includes('(continue-step): it has no instruction;'), 'the continued check-only step is Neo’s to give an instruction');
   assert.deepEqual(closed.rows, { 'continue-step': ['todo', []], 'drop-step': ['removed', ['gone-b']] });
   assert.equal(service!.todos.getQuestion(heldCard.id)?.state, 'open');
   assert.equal(service!.todos.getTodo('covered-step')?.blockedBy, 'failure', 'it is still failed, and Neo’s own card still covers it');
@@ -175,7 +179,7 @@ try {
   clock = failedAt + 24 * hour;
   await sweep();
   assert.equal(wakes('still-neo').length, 3);
-  assert(!allCards().some((card) => card.cause.includes('still-neo')), 'no one-day card: it has been Neo’s again only since the card closed');
+  assert(!allCards().some((card) => card.cause?.includes('still-neo')), 'no one-day card: it has been Neo’s again only since the card closed');
   step('the still-Neo todo stays on the list each time it is shown', counts());
   evidence.passed = true;
   console.log('PASS: on the real daemon a ready check-only step, a twice-failed start and an ignored blocker open no card and reach Neo instead; a daemon card open from before still has its answer carried out.');

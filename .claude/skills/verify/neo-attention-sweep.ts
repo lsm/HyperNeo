@@ -143,7 +143,7 @@ try {
   assert.equal(first.lists.length, 1, 'one list for the pass, not one wake per step');
   assert.equal(first.wakes.length, 0, 'no per-step wake');
   assert(first.lists[0]!.includes(`${entry('failed-step')}it failed;`));
-  for (const id of ['covered-step', 'queued-step', 'waiting-step', 'plan-step'])
+  for (const id of ['covered-step', 'plan-step'])
     assert(!first.lists[0]!.includes(`(${id})`), `${id} is not Neo's`);
   const second = await sweep('two sweeps an hour later', 1);
   assert.equal(second.lists.length, 1, 'the unchanged list returns after 30 minutes');

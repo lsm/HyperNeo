@@ -16,8 +16,8 @@ clock. Observe `neo-attention-sweep.json` and the mailbox queue it reads:
 - a failed todo with an idle worker and no card is one line, "it failed", on
   one "Steps waiting on your next move" list, with no per-step wake; the
   unchanged list returns an hour later;
-- a failed todo under an open card, a todo with a start target, and a todo
-  waiting on an unfinished prerequisite are not on the list;
+- a failed todo under an open card and a finished plan step are not on the
+  list;
 - once the failed todo is done it leaves the list;
 - a finished todo marked `producesFollowUp` with nothing after it is still
   its own `todo.follow_up_missing` wake;

@@ -10,8 +10,8 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 
 On a real daemon, driving its Neo refresh and attention sweep:
 
-- A check-only todo with nothing unfinished before it gets no card and no wake
-  while the daemon polls its check.
+- A check-only todo with nothing unfinished before it gets no card; it is on
+  Neo's list once as "it has no instruction".
 - A daemon card left open from before (a human-step card) still works: the human
   answers Mark done on the human door (`neo.question.answer`) and, after a
   restart, the daemon carries it out.
@@ -21,9 +21,10 @@ On a real daemon, driving its Neo refresh and attention sweep:
 - A worker blocker (seeded as the final-line blocker leaves it, with a stopped
   worker) that Neo leaves for two hours gets no card; it is on Neo's
   list as "it waits on an answer and no card is open".
-- After old daemon cards are answered, only the todo still Neo's is on the
-  list, and it stays there each time the list is shown, with no one-day card
-  while it has been Neo's again for less than a day.
+- After old daemon cards are answered, only the failed todo still Neo's and
+  the continued check-only step ("it has no instruction") are on the list.
+  The failed todo stays there each time the list is shown, with no one-day
+  card while it has been Neo's again for less than a day.
 
 Evidence is `result.json` and `proof.log`. This proves the stored rows and the
 lists queued for Neo, not how Neo words its turn.
