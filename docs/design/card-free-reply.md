@@ -7,7 +7,9 @@ decides today (`planNeoChatCardAnswer`, `lib/neo/intake.ts`). Any words
 answer a reply or yes/no card, so a question back ("which teams?") closes
 it. On a choice card an option or its number fires the button's effects
 (apply a rule, mark a todo done); other words leave it open and nothing asks
-Neo to judge them. Instead, Neo judges the words and only the button picks
+Neo to judge them. Work proposals and relayed-session work decisions
+(`isHumanWorkDecision`) are skipped at intake, so any words leave them
+open. Instead, Neo judges the words and only the button picks
 an option.
 
 ## The rule
@@ -36,13 +38,17 @@ point 5 of [card kinds](card-kinds.md): "1" in chat no longer picks.
    operation and pipeline. Gates, first failure wins:
    - the caller is the Neo session that owns the card's ask;
    - the card is open and not held;
-   - it is not a control card: a daemon card (`cause` in `daemon-cards.ts`:
-     hold, pause, human step, worker blocker, retries, overdue check), a
-     removed-prerequisite card or a plan sign-off. Closing one releases the
-     todo's card wait (`applyCardWait`), so "keep it on hold until Friday"
-     would let a held todo start. `button_required`; Neo may act with its
-     own todo tools. `neo.question.retire` refuses these too
-     (`human_decision_required`, beside the proposal and sign-off check);
+   - it is not a button-only card: a work proposal or relayed-session work
+     decision (`isHumanWorkDecision`), a daemon card (`cause` in
+     `daemon-cards.ts`: hold, pause, human step, worker blocker, retries,
+     overdue check), a removed-prerequisite card or a plan sign-off. Closing
+     one releases or settles work (`applyCardWait` returns a waiting todo
+     to the queue; a proposal answer settles the ask and queues held goal
+     steps), so "keep it on hold until Friday" could start work.
+     `button_required`; Neo tells the human to press the button, or acts
+     with its own todo tools. `neo.question.retire` refuses these too
+     (`human_decision_required`; today it refuses only work decisions and
+     sign-offs);
    - `messageId` is a stored human message in that conversation that quotes
      this card; the daemon reads its text as the answer, so Neo cannot
      change the words;
@@ -55,12 +61,7 @@ point 5 of [card kinds](card-kinds.md): "1" in chat no longer picks.
    It writes through `answerQuestionWithPlanGuard` with
    `answeredBy = 'chat'`; whatever waits on the card reads the words.
 
-## Decline effects
-
-`answerQuestion` (`neo-ask-todo-repository.ts`) keys proposal effects on
-the fact, not the text: a proposal answered `no` or from chat drops the
-ask; held goal steps are queued only for a button answer that is not `no`.
-Today "no, wait for the audit" would keep the ask and queue the steps.
+## Completion checks
 
 `core.human_confirmed` (`core-todo-checks.ts`) passes today on any human
 answer. A chat answer now passes it only on a reply card, whose words are
@@ -95,10 +96,10 @@ Tests call the intake pipeline or the named operation.
    todo stays held and is not dispatched until Start is pressed.
 5. A `messageId` that does not quote the card, or another session, is
    refused; the card stays open.
-6. Work proposal: `yes` is `button_required` with either flag; "yes, do it"
-   or "no, wait for the audit" without `declined` is `declined_required`,
-   and card and ask stay open; with `declined` either records a no, drops
-   the ask and queues no held step.
+6. Work proposal with a held goal step, and a relayed-session decision on
+   an adopted todo: "yes, do it" or "no, wait for the audit", with either
+   flag, is `button_required`; the card and ask stay open, no goal step is
+   queued, the todo keeps waiting and its worker gets nothing.
 7. Goal confirm: a button `yes` completes; a typed `yes` is
    `button_required`; a direct `goal.answer` is `human_only`; "no, it still
    lacks X" with `declined` reaches the next round as a no with the words.
