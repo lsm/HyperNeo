@@ -87,7 +87,7 @@ describe('renderNeoTurnList', () => {
         'Steps waiting on your next move (3):',
         '- Todo "Ship it" (a): it failed; waiting 2d.',
         '- Todo "Ask Bo" (b): it waits on an answer and no card is open; waiting 5h.',
-        '- Todo "Write docs" (c): its prerequisites are done and it has no instruction or worker; waiting 12m; new.',
+        '- Todo "Write docs" (c): it is ready and the daemon cannot start it; waiting 12m; new.',
       ].join('\n')
     );
   });

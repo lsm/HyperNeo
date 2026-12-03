@@ -19,7 +19,16 @@ export interface ScheduleSource {
   alwaysFire?: boolean;
   label?(id: string): string | null;
   dailyRunLimit?(id: string): number | null;
-  facts(id: string): Promise<{ digest: string; summary: string; commit?: () => void } | null>;
+  facts(id: string): Promise<
+    | {
+        digest: string;
+        summary: string;
+        commit?: () => void;
+        note?: string;
+      }
+    | 'not_due'
+    | null
+  >;
   message(
     id: string,
     change: { summary: string; nudge: boolean }
@@ -87,7 +96,7 @@ export class SessionScheduler {
     const source = this.source(schedule.sourceKind);
     if (!source) throw new Error(`Unregistered schedule source: ${schedule.sourceKind}`);
     const facts = await source.facts(schedule.sourceId);
-    if (!facts) return null;
+    if (!facts || facts === 'not_due') return facts;
     const progress = this.repo.progressKey(schedule);
     return progress
       ? {
@@ -122,7 +131,7 @@ export class SessionScheduler {
         row: SessionSchedule;
         facts: Awaited<ReturnType<SessionScheduler['facts']>>;
       }) => {
-        if (!facts || facts.digest === row.factsDigest) return false;
+        if (!facts || facts === 'not_due' || facts.digest === row.factsDigest) return false;
         return this.db.transaction(() => {
           const current = this.repo.get(row.id);
           if (
@@ -202,7 +211,8 @@ export class SessionScheduler {
     digest = schedule.factsDigest,
     messageId = schedule.lastMessageId,
     now = Date.now(),
-    commit?: () => void
+    commit?: () => void,
+    note?: string
   ): boolean {
     return this.db.transaction(() => {
       if (outcome !== 'progress')
@@ -212,7 +222,16 @@ export class SessionScheduler {
           messageId !== schedule.lastMessageId ? messageId : null,
           now
         );
-      if (!this.repo.recordOutcome(schedule, outcome, digest, messageId)) return false;
+      if (
+        !this.repo.recordOutcome(
+          schedule,
+          outcome,
+          digest,
+          messageId,
+          outcome === 'fired' ? (note ?? null) : null
+        )
+      )
+        return false;
       if (outcome === 'fired' || outcome === 'skipped_unchanged') commit?.();
       const once = schedule.cadence.kind === 'once';
       const settled =

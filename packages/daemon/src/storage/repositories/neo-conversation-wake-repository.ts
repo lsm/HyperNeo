@@ -65,7 +65,7 @@ export class NeoConversationWakeRepository {
     const source = JSON.parse(input.metadata) as Pick<
       NeoConversationWake,
       'scheduleId' | 'sourceKind' | 'sourceId'
-    > & { legacyInputs?: string[] };
+    > & { legacyInputs?: string[]; title?: string | null };
     const goal = this.db
       .prepare('SELECT title FROM neo_goals WHERE id = ? AND owner_session_id = ?')
       .get(source.sourceKind === 'goal' ? source.sourceId : null, `neo:${conversationId}`) as {
@@ -116,7 +116,7 @@ export class NeoConversationWakeRepository {
       scheduleId: source.scheduleId,
       sourceKind: source.sourceKind,
       sourceId: source.sourceId,
-      title: goal?.title ?? schedule?.note ?? 'Scheduled check-in',
+      title: goal?.title ?? source.title ?? schedule?.note ?? 'Scheduled check-in',
       firedAt: input.firedAt,
       settledAt: end ? Date.parse(end.timestamp) : null,
       summary:

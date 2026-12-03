@@ -9,7 +9,9 @@ const facts = (change: Partial<NeoStepFacts> = {}): NeoStepFacts => ({
     approvedAt: 20,
     startedAt: null,
     finishedAt: null,
+    instruction: 'Do the step.',
   },
+  target: true,
   covered: false,
   held: false,
   prerequisites: [],
@@ -29,7 +31,6 @@ const blocked = (blockedBy: NeoStepFacts['todo']['blockedBy']) => ({
   blockedBy,
 });
 const idle = { status: 'idle' as const, since: 50 };
-const DAY = 24 * 3_600_000;
 const checked = {
   ...facts().todo,
   instruction: null,
@@ -117,27 +118,61 @@ describe('nextStepOwner', () => {
       { owner: 'neo', reason: 'no_worker', since: 80 },
     ],
     [
-      'a check with no instruction before its deadline',
-      facts({ todo: checked, now: 10 + DAY - 1 }),
-      { owner: 'daemon' },
+      'a check-only step is Neo’s turn at once, even when its pack check is not met',
+      facts({ todo: checked, packWaiting: true }),
+      { owner: 'neo', reason: 'work_missing', since: 20 },
     ],
     [
-      'a check with no instruction once its deadline passed',
-      facts({ todo: checked, now: 10 + DAY }),
-      { owner: 'neo', reason: 'check_overdue', since: 10 + DAY },
-    ],
-    [
-      'a check whose prerequisite finished later counts its deadline from that finish',
+      'an instruction and no target is Neo’s own step, even when its pack check is not met',
       facts({
-        todo: checked,
+        target: false,
+        packWaiting: true,
         prerequisites: [{ state: 'done', finishedAt: 80 }],
-        now: 80 + DAY - 1,
       }),
-      { owner: 'daemon' },
+      { owner: 'neo', reason: 'no_worker', since: 80 },
     ],
+    [
+      'a bind with no instruction is Working while its session runs',
+      facts({ todo: { ...doing, instruction: null }, worker: { status: 'running', since: 50 } }),
+      { owner: 'worker' },
+    ],
+    [
+      'a bind with no instruction is Neo’s turn once its session is idle, even with a pack wait',
+      facts({ todo: { ...doing, instruction: null }, worker: idle, packWaiting: true }),
+      { owner: 'neo', reason: 'work_missing', since: 50 },
+    ],
+    [
+      'a step with no instruction still waits on its unfinished prerequisite',
+      facts({ todo: checked, prerequisites: [{ state: 'doing', finishedAt: null }] }),
+      { owner: 'prerequisite' },
+    ],
+    [
+      'a step with no instruction that the human set aside stays set aside',
+      facts({ todo: checked, held: true }),
+      { owner: 'nobody' },
+    ],
+    ...(['environment', 'stalled', 'worker', 'check'] as const).flatMap(
+      (blocker): [string, NeoStepFacts, ReturnType<typeof nextStepOwner>][] => [
+        [
+          `blocked by ${blocker} with an idle worker is Neo’s turn, even with a pack wait`,
+          facts({ todo: blocked(blocker), worker: idle, packWaiting: true }),
+          { owner: 'neo', reason: blocker, since: 50 },
+        ],
+        [
+          `blocked by ${blocker} with no worker is Neo’s turn`,
+          facts({ todo: blocked(blocker), start: 'ready' }),
+          { owner: 'neo', reason: blocker, since: 30 },
+        ],
+        [
+          `blocked by ${blocker} with a running worker is Working with that worker`,
+          facts({ todo: blocked(blocker), worker: { status: 'running', since: 50 } }),
+          { owner: 'worker' },
+        ],
+      ]
+    ),
     [
       'a check with an instruction and no start target is still Neo’s to start',
-      facts({ todo: { ...checked, instruction: 'Merge it.' }, now: 10 + DAY - 1 }),
+      facts({ todo: { ...checked, instruction: 'Merge it.' }, target: false }),
       { owner: 'neo', reason: 'no_worker', since: 20 },
     ],
     [

@@ -175,6 +175,7 @@ import { embedQueryOrNull } from '../../../storage/vector-similarity.ts';
 import { matchModelIdOrName, usableModels } from '../../usable-models.ts';
 import { planWorkPlacement, type GitCheckout } from '../../drivers/work-placement.ts';
 import { resolveHyperneoThinking } from '../../drivers/start-configuration.ts';
+import { createUsageQueryOperation } from '../../usage/query.ts';
 
 const WORK_CHAT_LIMIT = 200;
 const log = new Logger('work-operations');
@@ -1223,6 +1224,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   return [
     createFindWorkOperation(deps),
     createWorkActivityReadOperation(db),
+    createUsageQueryOperation(db, currentAdapters),
     createWorkCleanupRuntime(context),
     health.operation,
     ...createWorkVerbOperations({ ...deps, queueInput: workerInputs.accept }),

@@ -121,10 +121,10 @@ describe('the Neo attention sweep', () => {
 
   test('a todo with no start target after its prerequisite finished wakes Neo', async () => {
     store.updateTodo(add('first'), { state: 'done', finishedAt: T0 }, T0);
-    add('todo-1', { instruction: null, dependsOn: ['first'] });
+    add('todo-1', { dependsOn: ['first'] });
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Todo "Ship it" (todo-1) needs your next step: its prerequisites are done and it has no instruction or worker. Write the instruction and start it, or remove it.',
+      'Todo "Ship it" (todo-1) needs your next step: it is ready and the daemon cannot start it. Do it yourself, give it a target with neo.todo.edit, or remove it.',
     ]);
   });
 
@@ -251,7 +251,7 @@ describe('the Neo attention sweep', () => {
     expect(sent).toEqual([0, 1, 4, 24, 48, 72]);
   });
 
-  test('a check-only todo is the daemon’s until its deadline, then wakes Neo on the ladder', async () => {
+  test('a check-only todo with no instruction wakes Neo at once, then on the ladder', async () => {
     add('todo-1', {
       instruction: null,
       check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://x/pull/1'] } },
@@ -262,13 +262,13 @@ describe('the Neo attention sweep', () => {
       await sweep(T0 + minutes * 60_000);
       if (wakes().length > before) sent.push(minutes / 60);
     }
-    expect(sent).toEqual([24, 25, 28, 48]);
+    expect(sent).toEqual([0, 1, 4, 24, 48]);
     expect(wakes()[0]).toBe(
-      'Todo "Ship it" (todo-1) needs your next step: its check has not passed for 24 hours. Ask whoever it waits on, mark it done, or remove it.'
+      'Todo "Ship it" (todo-1) needs your next step: it has no instruction, so nobody was told to do it. If it has not started, give it one with neo.todo.edit; if it has, continue it with what to finish, mark it done, or remove it.'
     );
   });
 
-  test('an overdue check whose pull request is still open wakes Neo, not the pack', async () => {
+  test('a check-only todo whose pull request is still open wakes Neo at once, not the pack', async () => {
     packs = [
       {
         id: 'coding',
@@ -285,7 +285,7 @@ describe('the Neo attention sweep', () => {
       await sweep(T0 + minutes * 60_000);
       if (wakes().length > before) sent.push(minutes / 60);
     }
-    expect(sent).toEqual([24, 25, 28, 48]);
+    expect(sent).toEqual([0, 1, 4, 24, 48]);
   });
 
   test.each([

@@ -261,7 +261,11 @@ describe('neo.session.track', () => {
     const [ask] = service.todos.listOpenAsks();
     expect(ask).toMatchObject({ sessionId: 'neo:root', title: 'Quiet-model research' });
     const [todo] = service.todos.listTodos(ask.id);
-    expect(todo).toMatchObject({ state: 'doing', instruction: null, startedAt: tapped });
+    expect(todo).toMatchObject({
+      state: 'doing',
+      instruction: expect.stringContaining('through'),
+      startedAt: tapped,
+    });
     expect(service.todoSessions.readRef(todo.id)).toEqual(ref);
     expect(await service.followedCardRefs(tapped)).toEqual([ref]);
     status = { status: 'done', lastActivityAt: tapped - 1 };

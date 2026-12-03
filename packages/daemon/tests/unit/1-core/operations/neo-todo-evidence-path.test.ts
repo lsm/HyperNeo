@@ -117,6 +117,7 @@ function setup(repository: string | null, seedPeer = true) {
           after: [],
           askId: 'ask',
           title: 'Prove it',
+          instruction: 'Do the step.',
           check: { pack: 'core', kind: 'evidence', params },
         }),
         owner
@@ -187,7 +188,13 @@ describe('neo.todo.add evidence paths', () => {
       sourcePlan: null,
       request: 'New work',
       todos: [
-        { plan: false, after: [], title: 'First', check: evidence({ path: '/visible/result.md' }) },
+        {
+          plan: false,
+          after: [],
+          title: 'First',
+          instruction: 'Do the step.',
+          check: evidence({ path: '/visible/result.md' }),
+        },
         {
           plan: false,
           after: [],

@@ -17,7 +17,7 @@ class MailboxAdmissionRepository {
 
   enqueueScheduled(
     entry: MailboxEntry,
-    metadata: { scheduleId: string; sourceKind: string; sourceId: string }
+    metadata: { scheduleId: string; sourceKind: string; sourceId: string; title: string | null }
   ): 'target_gone' | 'duplicate' | 'enqueued' {
     if (entry.to.kind !== 'session' || !entry.messageUuid)
       throw new Error('Scheduled wake requires a session and message identity');

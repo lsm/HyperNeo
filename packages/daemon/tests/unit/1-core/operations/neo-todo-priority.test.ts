@@ -39,6 +39,7 @@ describe('todo priority', () => {
         plan: false,
         after: [],
         title: 'Rows',
+        instruction: 'Build the rows.',
         check: { pack: 'core', kind: 'evidence', params: {} },
       });
       expect(parsed.priority).toBe('normal');

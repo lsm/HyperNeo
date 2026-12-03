@@ -1,5 +1,4 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { NEO_CHECK_DEADLINE_MS } from '../daemon-cards.ts';
 
 type Step = Pick<NeoTodo, 'state'> & { blockedBy?: NeoTodo['blockedBy'] };
 
@@ -14,6 +13,7 @@ export type NeoStepFacts = {
   cardClosedAt: number | null;
   failedAt: number | null;
   worker: { status: 'running' | 'queued' | 'idle' | 'unknown'; since: number } | null;
+  target: boolean;
   packWaiting: boolean;
   start: 'held' | 'ready' | null;
   now: number;
@@ -24,10 +24,14 @@ export type NeoStepReason =
   | 'prerequisite_gone'
   | 'unanswered'
   | 'no_worker'
-  | 'check_overdue'
+  | 'work_missing'
+  | NeoAttentionBlocker
   | 'idle_worker'
   | 'wait_failed'
   | 'wait_review';
+
+const ATTENTION_BLOCKERS = ['environment', 'stalled', 'worker', 'check'] as const;
+type NeoAttentionBlocker = (typeof ATTENTION_BLOCKERS)[number];
 
 export type NeoStepOwner =
   | { owner: 'human' | 'nobody' | 'prerequisite' | 'daemon' | 'worker' | 'pack' }
@@ -69,13 +73,13 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
       : neo('unanswered', facts.cardClosedAt ?? worker?.since ?? began);
   if (worker?.status === 'unknown') return { owner: 'daemon' };
   if (worker?.status === 'running' || worker?.status === 'queued') return { owner: 'worker' };
+  const readyAt = latest(began, worker?.since, ...prerequisites.map((item) => item.finishedAt));
+  if (!todo.instruction?.trim()) return neo('work_missing', readyAt);
+  if (!facts.target) return neo('no_worker', readyAt);
+  const blocker = ATTENTION_BLOCKERS.find((item) => item === todo.blockedBy);
+  if (todo.state === 'blocked' && blocker) return neo(blocker, readyAt);
   if (facts.packWaiting) return { owner: 'pack' };
   if (worker) return neo('idle_worker', worker.since);
   if (facts.start) return { owner: 'daemon' };
-  const ready = prerequisites.map((item) => item.finishedAt);
-  if (todo.check && !todo.instruction?.trim()) {
-    const deadline = latest(todo.createdAt, ...ready) + NEO_CHECK_DEADLINE_MS;
-    return facts.now < deadline ? { owner: 'daemon' } : neo('check_overdue', deadline);
-  }
-  return neo('no_worker', latest(began, ...ready));
+  return neo('no_worker', readyAt);
 }

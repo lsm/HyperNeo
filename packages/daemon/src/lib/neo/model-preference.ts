@@ -123,13 +123,22 @@ export function planNeoAlignment(
   return model || thinking ? { model, thinking } : null;
 }
 
-export function preferenceLimited(
+export const isNeoPreferenceLimited = (superpipe({})('neo.preferences.limit') as PipelineAPI)
+  .input(['preference', 'modelLimits', 'now'])
+  .pipe(
+    (
+      preference: NeoModelPreference,
+      modelLimits: Readonly<Record<string, ModelLimit>> | undefined
+    ) => modelLimits?.[`${preference.provider}/${preference.model}`]?.until ?? 0,
+    ['preference', 'modelLimits'],
+    'until'
+  )
+  .pipe((until: number, now: number) => until > now, ['until', 'now'], 'limited')
+  .end('limited') as (
   preference: NeoModelPreference,
   modelLimits: Readonly<Record<string, ModelLimit>> | undefined,
   now: number
-): boolean {
-  return (modelLimits?.[`${preference.provider}/${preference.model}`]?.until ?? 0) > now;
-}
+) => boolean;
 
 export function planPreferredReturn(
   config: RuntimeConfig,

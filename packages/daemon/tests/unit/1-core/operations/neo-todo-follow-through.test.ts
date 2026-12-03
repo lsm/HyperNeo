@@ -220,7 +220,7 @@ describe('blocked worker attention on refresh', () => {
 
     expect(w.sessions.readNudge(todo.id)?.live).toBe(status);
     expect(w.todo(todo.id)).toEqual(blocked);
-    expect(step()).toMatchObject(owner === 'neo' ? { owner, reason: 'idle_worker' } : { owner });
+    expect(step()).toMatchObject(owner === 'neo' ? { owner, reason: blockedBy } : { owner });
     if (blockedBy === 'held') expect(w.sessions.readNudge(todo.id)).toMatchObject(running);
   });
 });

@@ -12,8 +12,9 @@ because only Neo may write. SQL-seeded rows have no vector until the English sea
 the background fill; the embedder queue runs those passages before the next query. A Chinese `memory.search` must find the English memory through the
 vector arm and an unrelated Chinese query must return nothing. The daemon loads the real
 multilingual model; set `VERIFY_MODEL_CACHE` to an existing `cache/transformers` directory to
-copy it instead of downloading about 280 MB. It then sends a Chinese human Neo message and
-waits for a `result` row.
+copy it instead of downloading about 280 MB. It then sends a human Neo message with
+English keywords and waits for the model request to carry the injected memory. Those
+keywords can match even when the injection hook uses its 300 ms budget and falls back to BM25.
 PASS means the model request carried `Memories that may apply` with the matching entry and
 not the unrelated one. Worker-report skipping is covered by `neo-plan-hook.test.ts`, not by
 this script.

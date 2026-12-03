@@ -45,7 +45,7 @@ export function recordNeoRequestTodo(
       doneWhen: `Neo replied to session ${input.sender} and closed this todo.`,
       check: null,
       named: { requestFrom: input.sender },
-      instruction: null,
+      instruction: `Answer session ${input.sender}: close this todo with neo.todo.done or neo.todo.remove and a reason; the daemon sends that reason to the requester.`,
       approvedAt: input.now,
       dependsOn: [],
     },

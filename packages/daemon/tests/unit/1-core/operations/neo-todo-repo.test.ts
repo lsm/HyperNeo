@@ -23,7 +23,7 @@ const draft = {
   title: 'Fix it',
   doneWhen: 'Merged',
   check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic' } },
-  instruction: null,
+  instruction: 'Fix it.',
   named: null,
 };
 const recordedRepo = (db: Database, todoId: string) =>
@@ -234,7 +234,7 @@ describe('neo.ask.propose repo', () => {
                 kind: 'pr_merged',
                 params: { urls: ['https://github.com/example/repo/pull/1'] },
               },
-              instruction: verb === 'send' ? 'Do the work' : null,
+              instruction: 'Do the work',
               target: { verb, ref: { adapter: 'hyperneo', id: 'worker' } },
             },
           ],

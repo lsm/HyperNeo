@@ -80,7 +80,13 @@ const track = (superpipe({})('neo.session.track-commit') as PipelineAPI)
       const initial = store.addTodo(
         input.todoId,
         ask.id,
-        { title: done, doneWhen: done, check: null, instruction: null, named: null },
+        {
+          title: done,
+          doneWhen: done,
+          check: null,
+          instruction: `See ${notice.title} through: the session finishes its work.`,
+          named: null,
+        },
         now
       );
       sessions.create(initial.id, { verb: 'adopt', ref: notice.ref });

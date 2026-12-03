@@ -21,6 +21,7 @@ type Delivery = {
   digest: string | null;
   text: string;
   commit?: () => void;
+  note?: string;
 };
 type Gate<T> = { value: T } | { reason: Outcome };
 
@@ -92,6 +93,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         }
         const facts = await scheduler.facts(schedule);
         if (!facts) return finish(schedule, 'source_gone');
+        if (facts === 'not_due') return finish(schedule, 'skipped_not_due');
         const nudge = facts.digest === schedule.factsDigest;
         if (nudge && limit === null && !source.alwaysFire) {
           const quiet = { ...schedule, dueCount: schedule.dueCount + 1 };
@@ -105,6 +107,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             outcome: 'fired',
             digest: facts.digest,
             commit: facts.commit,
+            note: facts.note,
             text,
           },
         };
@@ -113,7 +116,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
       'result:run'
     )
     .pipe(
-      async ({ schedule, outcome, digest, text, commit }: Delivery): Promise<Outcome> => {
+      async ({ schedule, outcome, digest, text, commit, note }: Delivery): Promise<Outcome> => {
         const current = scheduler.repo.get(schedule.id);
         if (current?.status !== 'active' || current.pendingJobId !== schedule.pendingJobId)
           return { outcome: 'superseded' };
@@ -134,7 +137,15 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
               : 'superseded',
           };
         return {
-          outcome: scheduler.finishRun(schedule, outcome, digest, messageId, Date.now(), commit)
+          outcome: scheduler.finishRun(
+            schedule,
+            outcome,
+            digest,
+            messageId,
+            Date.now(),
+            commit,
+            note
+          )
             ? outcome
             : 'superseded',
         };

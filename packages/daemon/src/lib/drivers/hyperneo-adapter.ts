@@ -13,6 +13,8 @@ import { workExecutionLocation } from './execution-location.ts';
 import { basename, join, resolve, sep } from 'node:path';
 import type { WorkspaceHistoryEntry } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import { usageLedgerReads } from '../../storage/repositories/usage-ledger-worker.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
 import type { MailboxHandoffOutcome } from '../mailbox/handoff.ts';
@@ -935,6 +937,10 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
   return {
     id: 'hyperneo',
     identity: { configurable: true },
+    usageSource: {
+      source: 'claude',
+      sessionIds: (ids) => gatewayFor(deps.db()).call(usageLedgerReads, 'sdkSessionIds', ids),
+    },
     supportsStartPreparation: !!deps.prepareExecution,
     permissionModes: HYPERNEO_PERMISSION_MODES,
     capabilities: [

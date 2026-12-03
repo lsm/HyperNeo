@@ -98,10 +98,13 @@ export type NeoTodoWorkerRead = (
 
 const TodoPriority = z.enum(['low', 'normal', 'high', 'urgent']);
 
+const WORK_MISSING =
+  'work_missing: every todo needs an instruction: what its worker, or Neo for a step with no target, must do.';
+
 const TodoDraft = z.object({
   title: Text,
   check: TodoCheck,
-  instruction: Text.nullable().default(null),
+  instruction: z.string({ error: WORK_MISSING }).trim().min(1, { error: WORK_MISSING }),
   target: NeoTodoAddTargetSchema.optional(),
   named: z
     .record(z.string(), z.unknown())
@@ -134,20 +137,7 @@ const TodoDraft = z.object({
     ),
 });
 
-function refineNeoTodoDraft(
-  input: Pick<z.infer<typeof TodoDraft>, 'instruction' | 'target'>,
-  context: z.RefinementCtx
-): void {
-  const message =
-    input.target?.verb === 'bind'
-      ? input.instruction &&
-        'A bind target attaches work that is already running; leave instruction out.'
-      : !input.instruction !== !input.target &&
-        'A todo with an instruction needs a target, and a target needs an instruction.';
-  if (message) context.addIssue({ code: 'custom', message });
-}
-
-export const NeoTodoDraftSchema = TodoDraft.superRefine(refineNeoTodoDraft);
+export const NeoTodoDraftSchema = TodoDraft;
 
 const Add = TodoDraft.extend({
   askId: Text.optional().describe(
@@ -175,7 +165,6 @@ const Add = TodoDraft.extend({
       'Required. Ids of the todos in this ask this one waits for. [] means it waits for nothing. The daemon starts it once everything it waits for is done.'
     ),
 }).superRefine((input, context) => {
-  refineNeoTodoDraft(input, context);
   if (!input.askId && !input.input)
     context.addIssue({
       code: 'custom',
@@ -336,7 +325,7 @@ export async function recordNeoTodo(
   const added = draft.target
     ? recordNeoTodoTarget(todos, sessions, inserted, draft.target, now)
     : inserted;
-  if (added.instruction) await controls.advance();
+  if (draft.target && draft.target.verb !== 'bind') await controls.advance();
   return { ok: true, todo: todos.getTodo(added.id) ?? added, ...records };
 }
 
@@ -520,15 +509,13 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     const { url, reason } = observed.failure;
     return { value: { todo, patch: { wait: { ...todo.wait, failed: { url, reason, at: now } } } } };
   }
-  if (!input.instruction !== !input.target)
-    return fail('work_incomplete: give a todo work with instruction and target together.');
+  if (input.target && !input.instruction)
+    return fail('work_incomplete: a target needs an instruction in the same edit.');
   if (
     input.instruction &&
-    (todo.startedAt !== null || todo.instruction || !(isNeoTodoStartable(todo) || held || waiting))
+    (todo.startedAt !== null || !(isNeoTodoStartable(todo) || held || waiting))
   )
-    return fail(
-      'has_work: only a todo that has not started and has no instruction yet can be given work.'
-    );
+    return fail('has_work: only a todo that has not started can be given new work.');
   if ((input.hold !== undefined || input.wait !== undefined) && (input.done || input.artifacts))
     return fail('hold_with_done: hold, wait or release a todo separately from ticking it done.');
   if (

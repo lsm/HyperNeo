@@ -26,7 +26,7 @@ const app = await createDaemonApp({
 });
 const evidence: Record<string, unknown> = {};
 
-const invoke = async (name: string, input: Record<string, unknown>) => {
+const invoke = async <T>(name: string, input: Record<string, unknown>) => {
   assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
   const ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
   await new Promise<void>((done, fail) => {
@@ -34,7 +34,7 @@ const invoke = async (name: string, input: Record<string, unknown>) => {
     ws.onerror = () => fail(new Error('socket failed'));
   });
   try {
-    return await new Promise<unknown>((done, fail) => {
+    return await new Promise<T>((done, fail) => {
       const id = crypto.randomUUID();
       const timeout = setTimeout(() => fail(new Error(`${name} timeout`)), 10000);
       ws.onmessage = (event) => {
@@ -59,17 +59,22 @@ const invoke = async (name: string, input: Record<string, unknown>) => {
     ws.close();
   }
 };
-const reply = (content: string) =>
-  invoke('neo.message.send', {
+const replyTo = { kind: 'question', id: 'layout' };
+const reply = (content: string, questionId = replyTo.id) =>
+  invoke<{ ok: boolean; requestId: string }>('neo.message.send', {
     sessionId: root,
     requestId: crypto.randomUUID(),
     content,
-    replyTo: { kind: 'question', id: 'layout' },
+    replyTo: { ...replyTo, id: questionId },
   });
-const notices = async () =>
-  JSON.stringify(await invoke('neo.publication.read', { conversationId })).match(
-    /The card is still open\.[^"]*/g
-  ) ?? [];
+const notices = async () => {
+  const page = await invoke<{ ok: boolean; items: { fullText: string }[] }>(
+    'neo.publication.read',
+    { conversationId }
+  );
+  assert.equal(page.ok, true);
+  return page.items.map((item) => item.fullText);
+};
 
 try {
   await app.jobProcessor.stop();
@@ -97,20 +102,53 @@ try {
     return nextStepOwner({ ...row.facts, todo: row.todo, worker: { status: 'idle', since: 4 }, now: Date.now() });
   };
 
-  evidence.remark = await reply('I need to look at both on my phone first');
-  evidence.afterRemark = { card: store.getQuestion('layout'), owner: owner(), notices: await notices() };
+  const words = 'I need to look at both on my phone first';
+  const remark = await reply(words);
+  evidence.remark = remark;
+  assert.equal(remark.ok, true);
+  const history = await invoke<{
+    ok: boolean;
+    items: { role: string; ask?: { requestId: string; content: unknown; replyTo?: typeof replyTo } }[];
+  }>('neo.conversation.read', { conversationId });
+  assert.equal(history.ok, true);
+  const saved = history.items.find(({ role, ask }) => role === 'human' && ask?.requestId === remark.requestId)?.ask;
+  evidence.afterRemark = { card: store.getQuestion('layout'), owner: owner(), saved, notices: await notices() };
   assert.equal(store.getQuestion('layout')?.state, 'open', 'a remark leaves the card open');
   assert.deepEqual(owner(), { owner: 'human' }, 'the open card keeps the human as owner');
-  assert.equal((await notices()).length, 1, 'the remark publishes the still-open notice');
+  assert.deepEqual(saved?.content, [{ type: 'text', text: words }], 'chat history contains the remark');
+  assert.equal(saved?.replyTo?.kind, replyTo.kind);
+  assert.equal(saved?.replyTo?.id, replyTo.id);
+  assert.deepEqual(evidence.afterRemark.notices, [], 'the remark publishes no still-open notice');
 
   evidence.invalid = await reply('3');
   assert.equal(store.getQuestion('layout')?.state, 'open', 'an option number the card lacks leaves it open');
-  assert.equal((await notices()).length, 2, 'the invalid number publishes the notice');
+  assert.deepEqual(await notices(), [], 'the invalid number publishes no still-open notice');
 
   evidence.pick = await reply('2');
   evidence.afterPick = { card: store.getQuestion('layout'), notices: await notices() };
   assert.deepEqual(store.getQuestion('layout')?.answer, ['Cards'], 'a number picks the option');
-  assert.equal((await notices()).length, 2, 'a pick publishes no notice');
+  assert.deepEqual(evidence.afterPick.notices, [], 'a pick publishes no still-open notice');
+
+  const draft = { doneWhen: 'Observed', check: null, instruction: null, named: null };
+  store.addTodo('plan', 'layout-ask', { ...draft, title: 'Plan', plan: true }, 4);
+  const gone = store.addTodo('gone', 'layout-ask', { ...draft, title: 'Gone' }, 4);
+  store.addTodo('step', 'layout-ask', { ...draft, title: 'Only plan step', dependsOn: ['plan', 'gone'] }, 4);
+  store.updateTodo(gone, { state: 'removed' }, 5);
+  store.askQuestion('removed', 'layout-ask', {
+    text: 'Continue without the removed prerequisite, or remove the step?',
+    kind: 'choice', options: ['Continue', 'Remove these'], multiple: false,
+    noLabel: null, yesLabel: null, todos: ['gone', 'step'], cause: 'removed_prerequisite',
+  }, 6);
+  const refused = await reply('2', 'removed');
+  const card = store.getQuestion('removed');
+  const step = store.getTodo('step');
+  evidence.afterRefusal = { receipt: refused, card, step, notices: await notices() };
+  assert.equal(refused.ok, true);
+  assert.equal(card?.state, 'open', 'the plan guard leaves the card open');
+  assert.notEqual(step?.state, 'removed', 'the plan retains its only step');
+  assert.deepEqual(evidence.afterRefusal.notices, [
+    'The card is still open. plan_steps_missing: Add the plan steps as dependent todos.',
+  ], 'a refused pick publishes the plan guard reason');
   console.log(`PASS chat reply keeps choice open; ${run}/evidence/chat-reply-keeps-choice-open.json`);
 } finally {
   await app.cleanup();

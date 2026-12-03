@@ -10,7 +10,7 @@ const draft = {
   after: [],
   title: 'Synthetic work',
   check: { pack: 'core', kind: 'evidence', params: {} },
-  instruction: null,
+  instruction: 'Do the work.',
   named: null,
   target: { verb: 'send' as const, ref },
   start: false,

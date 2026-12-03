@@ -425,6 +425,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                 ),
               }
             : null,
+          target: !!open.target(todo.id),
           packWaiting: false,
           start: candidates.some((item) => item.id === todo.id) ? 'ready' : null,
         },
