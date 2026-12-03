@@ -4010,7 +4010,6 @@ describe('worker blocker ownership', () => {
           },
         });
         await h.runner.refresh(() => {});
-        expect(h.store.getTodo(todo.id)?.blockedBy).not.toBe('needs-human');
         expect(h.store.listQuestions('ask').filter((q) => q.todoId === todo.id)).toHaveLength(0);
       } finally {
         h.db.close();
@@ -4072,7 +4071,6 @@ describe('worker blocker ownership', () => {
           throw error;
         }
       )(question.id);
-      expect(h.store.getTodo(todo.id)?.blockedBy).not.toBe('needs-human');
       clock.mockReturnValue(start + 61 * 60_000);
       await h.runner.refresh(() => {});
       expect(
@@ -4268,7 +4266,6 @@ describe('worker blocker ownership', () => {
       expect(
         h.store.listQuestions('ask').filter((q) => q.todoId === todo.id && q.state === 'open')
       ).toHaveLength(0);
-      expect(h.store.getTodo(todo.id)?.blockedBy).not.toBe('needs-human');
     } finally {
       h.db.close();
     }

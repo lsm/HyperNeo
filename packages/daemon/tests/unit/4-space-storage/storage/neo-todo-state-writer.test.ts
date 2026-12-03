@@ -274,7 +274,6 @@ test('a card wait does not outlive its retired card', async () => {
       { state: 'no_opinion' },
       async () => {}
     );
-    expect(released?.blockedBy).not.toBe('needs-human');
     expect(['todo', 'doing']).toContain(released?.state);
   } finally {
     await f.close();

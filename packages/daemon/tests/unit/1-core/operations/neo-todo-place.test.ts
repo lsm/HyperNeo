@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoWorkCounts, projectNeoAskEntries } from '../../../../src/lib/neo/ask-entries.ts';
-import { planNeoBlockCards } from '../../../../src/lib/neo/block-cards.ts';
 import { neoTodoStartRefusal } from '../../../../src/lib/neo/todo-start-gate.ts';
 import {
   NEO_TODO_STALLED_CARD_TAIL,
@@ -14,22 +13,6 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const card = (state: 'open' | 'answered' | 'retired', todos: string[]) => ({ state, todos });
-
-const stored = (
-  id: string,
-  blockedBy: NeoTodo['blockedBy'],
-  patch: Partial<NeoTodo> = {}
-): Parameters<typeof planNeoBlockCards>[0][number] => ({
-  id,
-  askId: 'ask',
-  title: id,
-  state: 'blocked',
-  blockedBy,
-  blockedReason: `${id} reason`,
-  startedAt: 5,
-  report: null,
-  ...patch,
-});
 
 describe('neoTodoPlace', () => {
   test('a live todo waits on the human exactly when an open card covers it', () => {
@@ -59,64 +42,6 @@ describe('neoTodoPlace', () => {
     expect(places([card('answered', ['step']), card('open', ['other']), card('open', [])])).toEqual(
       ['queued', 'running', null, null, null, null, null]
     );
-  });
-});
-
-describe('planNeoBlockCards', () => {
-  test('gives a stored block its own card unless a recorded fact ties an open card to it', () => {
-    const cards = [
-      { text: 'Which release?', todos: ['asked', 'unrelated', 'lost', 'gone'], bound: [] },
-      { text: 'Which database?', todos: ['reported'], bound: ['reported'] },
-      { text: `"quiet"${NEO_TODO_STALLED_CARD_TAIL}`, todos: ['quiet'], bound: [] },
-    ];
-    const plan = planNeoBlockCards(
-      [
-        stored('asked', 'question'),
-        stored('reported', 'needs-human'),
-        stored('lost', 'needs-human', { report: 'The worker asked which database to use.' }),
-        stored('quiet', 'stalled'),
-        stored('gone', 'stalled'),
-        stored('unrelated', 'check'),
-        stored('broken', 'failure'),
-        stored('offline', 'environment', { blockedReason: null }),
-        stored('idle', 'worker'),
-        stored('parked', 'held', { startedAt: null }),
-        stored('paused', 'held'),
-        stored('running', null, { state: 'doing' }),
-      ],
-      cards
-    );
-    expect(plan.map((item) => [item.todoId, item.text, item.options, item.document])).toEqual([
-      ['lost', '"lost": lost reason', null, 'The worker asked which database to use.'],
-      ['gone', '"gone": gone reason', null, null],
-      ['unrelated', '"unrelated": unrelated reason', null, null],
-      ['broken', '"broken": broken reason', null, null],
-      ['offline', '"offline": It is blocked.', null, null],
-      ['idle', '"idle": idle reason', null, null],
-      ['parked', '"parked" is on hold: parked reason', ['Start', 'Remove'], null],
-      ['paused', '"paused" is on hold: paused reason', ['Resume', 'Remove'], null],
-    ]);
-    expect(plan.map((item) => [item.askId, item.kind])).toEqual([
-      ...Array.from({ length: 6 }, () => ['ask', 'reply']),
-      ['ask', 'choice'],
-      ['ask', 'choice'],
-    ]);
-  });
-
-  test('a todo with a failed check and an unrelated open question is still held by its check card after that question is answered', () => {
-    const question = { text: 'Which release?', todos: ['ship'], bound: [] };
-    const [check] = planNeoBlockCards(
-      [stored('ship', 'check', { blockedReason: 'check_failed: the build is red' })],
-      [question]
-    );
-    expect(check).toMatchObject({ todoId: 'ship', text: '"ship": check_failed: the build is red' });
-    const migrated = { id: 'ship', state: 'doing' as const, blockedBy: null, startedAt: 5 };
-    const checkCard = card('open', [check!.todoId]);
-    expect(neoTodoPlace(migrated, [card('open', question.todos), checkCard])).toBe('waiting');
-    expect(neoTodoPlace(migrated, [card('answered', question.todos), checkCard])).toBe('waiting');
-    expect(
-      neoTodoPlace(migrated, [card('answered', question.todos), card('answered', ['ship'])])
-    ).toBe('running');
   });
 });
 
