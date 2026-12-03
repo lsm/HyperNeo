@@ -6,8 +6,10 @@ When the human quotes an open card in chat and types words, a string rule
 decides today (`planNeoChatCardAnswer`, `lib/neo/intake.ts`). Any words
 answer a reply or yes/no card, so a question back ("which teams?") closes
 it. On a choice card an option or its number fires the button's effects
-(apply a rule, mark a todo done); other words leave it open and nothing asks
-Neo to judge them. Work proposals and relayed-session work decisions
+(apply a rule, mark a todo done). Other words are recorded on a choice card
+bound to a worker's question (the answer route), and go to that worker;
+on any other choice card they leave it open and nothing asks Neo to judge
+them. Work proposals and relayed-session work decisions
 (`isHumanWorkDecision`) are skipped at intake, so any words leave them
 open. Instead, Neo judges the words and only the button picks
 an option.
@@ -43,8 +45,8 @@ point 5 of [card kinds](card-kinds.md): "1" in chat no longer picks.
      `daemon-cards.ts`: hold, pause, human step, worker blocker, retries,
      overdue check), a removed-prerequisite card or a plan sign-off. Closing
      one releases or settles work (`applyCardWait` returns a waiting todo
-     to the queue; a proposal answer settles the ask and queues held goal
-     steps), so "keep it on hold until Friday" could start work.
+     to the queue; a proposal yes keeps the ask open and queues held goal steps
+     directly; a no drops the ask, whose `settleAsk` queues them too), so "keep it on hold until Friday" could start work.
      `button_required`; Neo tells the human to press the button, or acts
      with its own todo tools. `neo.question.retire` refuses these too
      (`human_decision_required`; today it refuses only work decisions and
@@ -89,7 +91,8 @@ Tests call the intake pipeline or the named operation.
 
 1. Intake: "1", an option's text or free words on any card leave it open.
 2. `recordReply` on a choice card records the message's exact text; the
-   waiting todo's next turn sees those words.
+   waiting todo's next turn sees those words, and on a worker-bound card
+   the answer delivery still sends them to that worker.
 3. "1" or an option on an open rule, setting, home repository or home
    proposal card is `button_required`; nothing is applied.
 4. Any words on a hold or `human_step` card are `button_required`; the held
