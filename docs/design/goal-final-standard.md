@@ -110,6 +110,13 @@ answer}`, `answer` being `yes` or `no` by the words' meaning; a longer
   event. `complete` needs a `yes`. The yes refers to its card, since
   `recordReply` admits only a message that quotes or replies to that card,
   and the card stays bound to its round's `observed`.
+- Completion safeguard: a chat yes counts for completion only when its
+  stored words pass #12271's word check (a leading affirmative, else
+  `answer_unclear` and the card stays open while Neo asks), and never when
+  the message also negates or quotes: "no", "not", "don't" or "not yet" as
+  words anywhere, or a quoted refusal. The word check reads only the
+  leading word, so "yes, but not yet" is recorded; `complete` then fails
+  with `met_needs_confirm`, and the next round asks again.
 - Until #12271 is built, intake records no confirm answer from chat
   (`recordNeoReplyAnswer` skips `NEO_GOAL_CONFIRM`, as it already skips
   `isHumanWorkDecision`), so a typed reply can never close the card with
@@ -143,7 +150,8 @@ cursor) and its latest confirm question; `act` re-runs it in the write:
 - `met_needs_confirm`: verdict `met` on `step`, or on `wait` with no step
   open (a met reading cannot defer the confirm); or `complete` whose
   `from` lacks a `yes` to the latest confirm question, whose
-  `observed` differs from the confirmed one, or when it is superseded;
+  `observed` differs from the confirmed one, whose chat words fail the
+  completion safeguard, or when it is superseded;
 - `bad_measure`: a `from` seq this goal does not have, or an empty `from`
   with a verdict other than `unknown`;
 - `no_standard`: any action but `ask` on a goal with no `doneTest`;
@@ -247,6 +255,10 @@ Tests call the named operation; 11 is an isolated-daemon run.
    and those exact words in its provenance; "no, it still lacks X"
    recorded as `no` arrives as a no with its words; "which teams?" leaves
    the card open; a message that does not quote the card is refused.
+   "No, it still lacks X" sent with `answer: 'yes'` is refused by the
+   word check (`answer_unclear`), the card stays open and completion stays
+   blocked; a recorded yes whose stored words are "yes, but not yet" or
+   quote a refusal fails `complete` with `met_needs_confirm`.
    `goal.session.update {status: 'completed'}` on a planner
    goal returns `complete_via_round`; replacing an open confirm card
    returns `human_decision_required`.
