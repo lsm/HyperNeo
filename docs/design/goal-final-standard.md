@@ -70,8 +70,8 @@ week (step "count users" handoff)`.
   the same number on another goal never matches. Any existing seq of this
   goal is valid, including the settle at the round's own cursor that woke
   it. `from` may be empty only with `unknown`.
-- Every event line in the round brief, first read or re-read, starts with
-  its seq (`#12`), so the round can cite what it read.
+- Every event line, rendered by the shared `eventLines` in the round and
+  step briefs, starts with its seq (`#12`), so the round can cite it.
 - `goal_rounds` gains one column, `measure` (JSON). The `complete` event's
   detail becomes `{roundId}`, so the reading is recorded once, on the
   round.
@@ -122,11 +122,12 @@ format in a later design.
 | `goal.answer`                                   | the answer to a `standard` question on a goal with no `doneTest` sets it                                                                                                                                   |
 | `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round; `ask` on a goal with no `doneTest` marks its question `standard` |
 | `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                                                                                              |
-| `goal.step.brief`                               | the preamble sentence above                                                                                                                                                                                |
+| `goal.step.brief`                               | the preamble sentence above; event lines carry their seq (shared `eventLines`)                                                                                                                             |
 
 `goals/round.md` gains: state the reading of the done-when in every
 action; complete only when it is met; when it is far, hand off smaller
-steps with their own done-when.
+steps with their own done-when; when the brief shows no done-when, ask
+the human for it and nothing else, since the answer becomes it.
 
 One migration adds `goal_rounds.measure` and `goal_questions.standard`;
 existing rows keep null and 0.
