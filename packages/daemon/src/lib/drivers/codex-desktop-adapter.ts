@@ -1889,6 +1889,7 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
   };
   return {
     id: 'codex-desktop',
+    usageSource: { source: 'codex' },
     identity: { fixedProvider: 'openai', configurable: true },
     supportsStartPreparation: !!deps.prepareExecution,
     permissionModes: NEO_WORKER_PERMISSION_MODES,

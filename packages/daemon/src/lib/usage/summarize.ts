@@ -1,6 +1,7 @@
 import type { UsageCall, UsageCompaction, UsageSourceId } from './calls.ts';
 
 export type UsageRow = UsageCall & { source: UsageSourceId; attribution: string | null };
+type SummaryCall = Omit<UsageRow, 'ref'>;
 export type UsageCompactionRow = UsageCompaction & {
   source: UsageSourceId;
   attribution: string | null;
@@ -52,7 +53,7 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 function summarizeGroup(
   bucket: string,
   group: string,
-  calls: UsageRow[],
+  calls: SummaryCall[],
   compactions: number
 ): UsageSummaryRow {
   const cacheWrite = sumReported(calls.map((call) => call.cacheWrite));
@@ -81,7 +82,7 @@ function summarizeGroup(
 }
 
 export function summarizeUsage(
-  calls: UsageRow[],
+  calls: SummaryCall[],
   options: { bucket: UsageBucket; groupBy: UsageGroupBy; compactions?: UsageCompactionRow[] }
 ): UsageSummaryRow[] {
   const { bucket, groupBy } = options;
@@ -107,7 +108,7 @@ export function summarizeUsage(
 
   const groups = new Map<
     string,
-    { bucket: string; group: string; calls: UsageRow[]; compactions: number }
+    { bucket: string; group: string; calls: SummaryCall[]; compactions: number }
   >();
   const entry = (at: string, group: string) => {
     const start = bucketStart(at, bucket);

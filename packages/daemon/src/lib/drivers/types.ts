@@ -6,6 +6,7 @@ import type { WorkTurn } from '../../storage/work-turns.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import type { OperationCaller } from '../operations/registry.ts';
+import type { UsageSourceId } from '../usage/calls.ts';
 
 export const WorkStatusSchema = z.enum([
   'queued',
@@ -401,6 +402,13 @@ export interface WorkSessionFact {
   lastActivityAt: number;
 }
 
+export interface WorkUsageSource {
+  readonly source: UsageSourceId;
+  readonly sessionIds?: (
+    refIds: readonly string[]
+  ) => Promise<ReadonlyMap<string, readonly string[]>>;
+}
+
 export interface WorkAdapter {
   readonly id: string;
   readonly copilotClients?: readonly z.infer<typeof CopilotClientSchema>[];
@@ -413,6 +421,7 @@ export interface WorkAdapter {
     z.infer<typeof workStartConfiguration.schema> & { provider?: string }
   > | null>;
   readonly identity?: AdapterIdentity;
+  readonly usageSource?: WorkUsageSource;
   readonly supportsStartPreparation?: boolean;
   readonly permissionModes?: readonly NeoWorkerPermissionMode[];
   find(query: FindQuery): PlaceGroup[] | Promise<PlaceGroup[]>;

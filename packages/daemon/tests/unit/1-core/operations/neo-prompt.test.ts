@@ -44,6 +44,14 @@ describe('root Neo system prompt', () => {
       "Before assigning work to a model, call invoke settings.provider.usage with that model's provider. If any window has used at or above limit, choose a worker on another provider or wait until its resetAt, and say which; if resetAt is null, say the reset time is unknown. not_supported or an error means unknown: assign as usual."
     );
   });
+  test('tells Neo to read token usage through usage.query', () => {
+    expect(neoPrompt([])).toContain(
+      'To report token usage, call invoke usage.query with from and to as ISO times, bucket hour, day, week or month, and groupBy source, model or attribution.'
+    );
+    expect(neoPrompt([])).toContain(
+      'Drivers listed in unavailable have no usage source: say their usage is unknown, never 0. A null cacheHitRate means the model did not report cache.'
+    );
+  });
   test('tells Neo to answer a worker question itself before asking the human', () => {
     expect(NEO_ROOT_TURN_END).toContain(
       'Answer it yourself when the plan, saved rules or your authority settle it. Otherwise use neo.question.ask with kind relay.'
