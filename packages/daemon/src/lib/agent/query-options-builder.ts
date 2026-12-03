@@ -1305,7 +1305,7 @@ export class QueryOptionsBuilder {
         hooks,
         neoPlanContextHooks(
           (withUnanswered) => todos.read('planContext', withUnanswered),
-          (query) => memories.search(query, 3),
+          (query) => memories.searchForInjection(query, 3, 300),
           neoTurnContext(this.ctx.db!)
         )
       );

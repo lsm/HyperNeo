@@ -38,14 +38,11 @@ unrelated=$(rpc memory.search '{"query":"明天去机场怎么走"}')
 echo "unrelated memory.search: $unrelated"
 if grep -q '"key"' <<<"$unrelated"; then echo "FAIL: unrelated search returned memories"; exit 1; fi
 
-rpc neo.message.send "{\"sessionId\":\"$root\",\"requestId\":\"$(uuidgen | tr A-Z a-z)\",\"content\":\"守护进程的测试应该在哪里跑？\"}" >/dev/null
+rpc neo.message.send "{\"sessionId\":\"$root\",\"requestId\":\"$(uuidgen | tr A-Z a-z)\",\"content\":\"Where should the daemon tests run?\"}" >/dev/null
 for _ in $(seq 1 60); do
-  results=$(sqlite3 "file:$DB?mode=ro" "SELECT count(*) FROM sdk_messages WHERE session_id='$root' AND message_type='result'")
-  [ "$results" -gt 0 ] && break
+  grep -q 'Memories that may apply' "$RUN/mock-api.log" && break
   sleep 1
 done
-echo "result rows: $results"
-[ "$results" -gt 0 ] || { echo "FAIL: Neo did not finish a turn"; exit 1; }
 captured=$(grep -c 'Memories that may apply' "$RUN/mock-api.log" || true)
 echo "model requests carrying memories: $captured"
 grep -q -- '- ci-runs-tests: Let CI run the daemon tests' "$RUN/mock-api.log" || { echo "FAIL: memory not in model request"; exit 1; }

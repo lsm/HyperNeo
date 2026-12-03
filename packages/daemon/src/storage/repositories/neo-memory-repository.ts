@@ -36,6 +36,22 @@ export class NeoMemoryRepository {
   async search(query: string, limit: number): Promise<NeoMemory[]> {
     const fts = await this.gateway.call(neoMemoryReads, 'search', query, limit);
     const vector = await this.searchVector(query, limit);
+    return this.fuseResults(fts, vector, limit);
+  }
+
+  async searchForInjection(query: string, limit: number, budgetMs: number): Promise<NeoMemory[]> {
+    const fts = await this.gateway.call(neoMemoryReads, 'search', query, limit);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), budgetMs);
+    });
+    const vector = await Promise.race([this.searchVector(query, limit), deadline]).finally(() => {
+      clearTimeout(timer);
+    });
+    return vector === null ? fts : this.fuseResults(fts, vector, limit);
+  }
+
+  private fuseResults(fts: NeoMemory[], vector: NeoMemory[], limit: number): NeoMemory[] {
     const scores = new Map<string, { memory: NeoMemory; score: number }>();
     for (const hits of [fts, vector])
       hits.forEach((memory, index) => {
