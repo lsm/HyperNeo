@@ -299,14 +299,12 @@ export async function cleanupOwnedWorktree(
     if (clone && (await cloneState(git)) !== state)
       return { directory, removed: false, reason: 'The clone changed while it was checked; kept.' };
     if (clone) await rm(directory, { recursive: true, force: true });
-    else
-      await simpleGit(dirname(directory)).raw([
-        '--git-dir',
-        common,
-        'worktree',
-        'remove',
-        directory,
-      ]);
+    else {
+      const worktreeGit = simpleGit(dirname(directory));
+      const args = ['--git-dir', common, 'worktree'];
+      await worktreeGit.raw([...args, 'unlock', directory]).catch(() => {});
+      await worktreeGit.raw([...args, 'remove', directory]);
+    }
     await releaseRemovedWorkerFolders(directory);
     return { directory, removed: true };
   } catch (error) {
