@@ -149,7 +149,10 @@ state without them. A completed setup (no `questionId`) and a manual one
 (enabled without a card) are not pending and start as today.
 
 New: one check, `pendingSetupApproved(state)`, passes any state that is
-not pending, and a pending one only if its card was answered by button.
+not pending, and a pending one only if its card was answered by button
+with `Set up Codex`. A decline is terminal: `Keep current setup` (button)
+writes `decision: 'declined'` with `enabled: false`, where today it keeps
+the `enabled` it found, so no path can resume a partial setup after it.
 It guards all three paths that can resume a pending setup:
 
 - the check loop: a failing `approved` state resets to `asked` with a new
@@ -236,7 +239,10 @@ Tests call the intake pipeline or the named operation.
    removes no todo. A pending Codex setup backed by a chat card, persisted
    as `approved` or as `asked` with a retired card, asks again with a new
    card and changes nothing through the check loop, `login()` or a direct
-   `recover()`; a completed and a manual setup still start at login; an outgoing
+   `recover()`; a completed and a manual setup still start at login. A
+   chat-backed partial setup re-asked and declined by button with `Keep
+current setup` is left disabled: a later `login()` or `recover()`
+   starts nothing; an outgoing
    protected commit or conflict resolution confirmed by chat, left local
    by a failed push, blocks the next document push. A legacy chat answer
    with no provenance reaches its worker as a chat reply, unquoted. `neo.question.retire` on
