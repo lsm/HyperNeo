@@ -116,4 +116,22 @@ describe('NeoMemoryRepository', () => {
     expect(await repo.read('pr-size')).toBeNull();
     expect(await repo.search('pull request', 3)).toEqual([]);
   });
+
+  test('injection search answers from keywords when the vector arm is slow', async () => {
+    const db = new Database(':memory:');
+    runMigration542(db);
+    runMigration543(db);
+    const slow = new NeoMemoryRepository(gatewayFor(db), () => ({
+      model: 'stuck',
+      dimensions: 4,
+      embedQuery: () => new Promise<Float32Array>(() => {}),
+      embedPassage: () => new Promise<Float32Array>(() => {}),
+    }));
+    await slow.save({ key: 'ci-runs-tests', content: 'Let CI run the daemon tests.' });
+    const started = Date.now();
+    expect(
+      (await slow.searchForInjection('where do daemon tests run', 3, 50)).map((m) => m.key)
+    ).toEqual(['ci-runs-tests']);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
 });
