@@ -162,6 +162,47 @@ describe('the Neo turn list beat and one-day card', () => {
     expect(cards().map((card) => card.state)).toEqual(['open']);
   });
 
+  test('a step back with Neo after its card was answered waits a day from the answer', async () => {
+    add('todo-1');
+    store.askQuestion(
+      'neo-card',
+      'ask-1',
+      {
+        text: 'Which cache?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos: ['todo-1'],
+      },
+      T0 + MINUTE
+    );
+    store.answerQuestion(store.getQuestion('neo-card')!, 'Redis', 'chat', T0 + 2 * DAY);
+    await sweep(T0 + 2 * DAY + 5 * MINUTE);
+    expect(cards().filter((card) => card.state === 'open')).toEqual([]);
+    await sweep(T0 + 3 * DAY);
+    expect(
+      cards()
+        .filter((card) => card.state === 'open')
+        .map((card) => card.todos)
+    ).toEqual([['todo-1']]);
+  });
+
+  test('a step back with Neo after its hold was released waits a day from the release', async () => {
+    add('todo-1');
+    const held = store.updateTodo(
+      store.getTodo('todo-1')!,
+      { state: 'blocked', blockedBy: 'held', hold: { heldAt: T0 + MINUTE } },
+      T0 + MINUTE
+    );
+    store.updateTodo(held, { state: 'todo', blockedBy: null, hold: null }, T0 + 2 * DAY);
+    await sweep(T0 + 2 * DAY + 5 * MINUTE);
+    expect(cards()).toEqual([]);
+    await sweep(T0 + 3 * DAY);
+    expect(cards().map((card) => card.todos)).toEqual([['todo-1']]);
+  });
+
   test('a step under an open card leaves the list', async () => {
     add('todo-1');
     add('todo-2', 'Other step', T0 + DAY);
