@@ -16,7 +16,10 @@ export VERIFY_PORT=19396 VERIFY_MOCK_PORT=19395
     trap - EXIT
     .claude/skills/verify/stop.sh "$RUN" || code=1
     printf "exitCode=%s\n" "$code" > "$RUN/evidence/status.txt"
-    cp -R "$RUN/evidence" "$VERIFY_EVIDENCE" || touch "$RUN/.preserve-run"
+    if ! cp -R "$RUN/evidence" "$VERIFY_EVIDENCE"; then
+      touch "$RUN/.preserve-run"
+      exit 74
+    fi
     exit "$code"
   }
   trap finish EXIT

@@ -7,6 +7,7 @@ import { ownerPathLabels } from '../../lib/owner-path-label.ts';
 import { resolvedTheme } from '../../lib/theme.ts';
 import { CopyButton } from '../ui/CopyButton.tsx';
 import { MermaidFigureToolbar, getMermaidForTheme } from './MermaidViewer.tsx';
+import { attachArtifactMermaidDiagrams } from './artifact-mermaid.ts';
 import { decideMarkdownImage, isAllowedMarkdownUrl } from './markdown-image.ts';
 import { LruCache } from '../../lib/lru-cache.ts';
 import { decideArtifactImage, decideArtifactLink } from '../../lib/artifact-link-policy.ts';
@@ -472,6 +473,8 @@ export default function MarkdownRenderer({
 
     let mermaidCancelled = false;
     const mermaidMounts: Array<HTMLElement> = [];
+    const stopArtifactMermaid =
+      artifactLinks && !bare ? attachArtifactMermaidDiagrams(container, theme) : undefined;
     if (!artifactLinks && !bare)
       renderMermaidBlocks(containerRef.current, mermaidMounts, () => mermaidCancelled).catch(
         () => undefined
@@ -504,6 +507,7 @@ export default function MarkdownRenderer({
       mermaidMounts.forEach((mount) => {
         render(null, mount);
       });
+      stopArtifactMermaid?.();
       mermaidCancelled = true;
     };
   }, [html, theme, artifactLinks, demoteLinks, bare, referenceKey, labels]);

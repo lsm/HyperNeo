@@ -1,0 +1,104 @@
+import bundleUrl from 'mermaid/dist/mermaid.min.js?url';
+import frameHtml from './artifact-mermaid-frame.html?raw';
+
+const maxTextSize = 50_000;
+const maxFrames = 8;
+const maxHeight = 4096;
+const renderTimeout = 10_000;
+let bundlePromise: Promise<string> | undefined;
+
+type FrameMessage =
+  | { kind: 'mermaid-ready' | 'mermaid-error' }
+  | { kind: 'mermaid-size'; height: number };
+
+function loadBundle() {
+  bundlePromise ??= fetch(bundleUrl, { redirect: 'error' })
+    .then((response) => {
+      if (!response.ok) throw new Error('Mermaid renderer unavailable');
+      return response.text();
+    })
+    .catch((error: unknown) => {
+      bundlePromise = undefined;
+      throw error;
+    });
+  return bundlePromise;
+}
+
+function mountDiagram(wrapper: HTMLElement, source: string, bundle: string, theme: string) {
+  const frame = document.createElement('iframe');
+  frame.title = 'Mermaid diagram';
+  frame.sandbox.add('allow-scripts');
+  frame.referrerPolicy = 'no-referrer';
+  frame.inert = true;
+  frame.style.cssText = 'display:block;width:100%;border:0;height:1px;visibility:hidden';
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+  frame.srcdoc = frameHtml.replaceAll('MERMAID_NONCE', nonce);
+
+  const timeout = window.setTimeout(cleanup, renderTimeout);
+  function cleanup() {
+    window.clearTimeout(timeout);
+    window.removeEventListener('message', receive);
+    frame.remove();
+    wrapper.hidden = false;
+  }
+
+  function receive(event: MessageEvent<FrameMessage | null>) {
+    if (event.source !== frame.contentWindow || event.origin !== 'null') return;
+    const message = event.data;
+    switch (message?.kind) {
+      case 'mermaid-ready':
+        frame.contentWindow?.postMessage(
+          { kind: 'render-mermaid', bundle, source, theme, maxTextSize },
+          '*'
+        );
+        break;
+      case 'mermaid-error':
+        cleanup();
+        break;
+      case 'mermaid-size': {
+        const { height } = message;
+        if (!Number.isInteger(height) || height <= 0 || height > maxHeight) {
+          cleanup();
+          return;
+        }
+        window.clearTimeout(timeout);
+        frame.style.height = `${height}px`;
+        frame.style.visibility = 'visible';
+        wrapper.hidden = true;
+        break;
+      }
+    }
+  }
+
+  window.addEventListener('message', receive);
+  wrapper.after(frame);
+  return cleanup;
+}
+
+export function attachArtifactMermaidDiagrams(container: HTMLElement, theme: string) {
+  const candidates: Array<{ source: string; wrapper: HTMLElement }> = [];
+  for (const block of container.querySelectorAll('pre code.language-mermaid')) {
+    const source = block.textContent ?? '';
+    const wrapper = block.closest<HTMLElement>('.code-block-wrapper');
+    if (wrapper && source.length <= maxTextSize) candidates.push({ source, wrapper });
+    if (candidates.length === maxFrames) break;
+  }
+  if (candidates.length === 0) return;
+
+  let cancelled = false;
+  const cleanups: Array<() => void> = [];
+  loadBundle()
+    .then((bundle) => {
+      if (cancelled) return;
+      for (const { source, wrapper } of candidates) {
+        cleanups.push(mountDiagram(wrapper, source, bundle, theme));
+      }
+    })
+    .catch(() => undefined);
+  return () => {
+    cancelled = true;
+    for (const cleanup of cleanups) cleanup();
+  };
+}

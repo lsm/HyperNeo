@@ -15,6 +15,10 @@ declare module '*.html?raw' {
   const content: string;
   export default content;
 }
+declare module '*.js?url' {
+  const url: string;
+  export default url;
+}
 declare module '*.tsx?raw' {
   const content: string;
   export default content;

@@ -75,6 +75,7 @@ try {
     pairCode: (pair.value ?? pair).code,
   });
   for (const width of [1280, 390]) {
+    const initialViolationCount = evidence.violations.length;
     const context = await browser.newContext({ storageState, viewport: { width, height: 900 } });
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
@@ -126,9 +127,10 @@ try {
     await page.locator('pre code.language-mermaid').filter({ hasText: 'A[Size limit]' }).waitFor();
     await page.waitForFunction(() => document.querySelectorAll('iframe[title="Mermaid diagram"]').length === 1);
     assert.deepEqual(evidence.requests, []);
-    assert(evidence.violations.some((entry) => entry.includes('img-src') && entry.endsWith('/poster.png')));
-    assert(evidence.violations.some((entry) => entry.includes('img-src') && entry.endsWith('/image.png')));
-    assert(evidence.violations.some((entry) => entry.includes('media-src') && entry.endsWith('/video.mp4')));
+    const violations = evidence.violations.slice(initialViolationCount);
+    assert(violations.some((entry) => entry.includes('img-src') && entry.endsWith('/poster.png')));
+    assert(violations.some((entry) => entry.includes('img-src') && entry.endsWith('/image.png')));
+    assert(violations.some((entry) => entry.includes('media-src') && entry.endsWith('/video.mp4')));
     await page.screenshot({ path: join(run, 'evidence', `mermaid-preview-${width}.png`) });
     await page.getByRole('button', { name: 'Source', exact: true }).click();
     assert.equal(await diagrams.count(), 0);
