@@ -24,6 +24,7 @@ test('20707c94: an unlinked stale facts card retires and releases the todo it bl
     new InternalEventBus<DaemonInternalEventMap>()
   );
   const notes = () => retiredNotices(db.getDatabase());
+  const at = Date.now();
   service.packs = () => [];
   try {
     const store = service.todos;
@@ -34,16 +35,16 @@ test('20707c94: an unlinked stale facts card retires and releases the todo it bl
       originMessageId: null,
       title: 'Qlark #78',
       request: 'Bot-approve and merge',
-      createdAt: 1,
+      createdAt: at,
     });
     const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'approved.txt') } };
     const worker = store.addTodo(
       'worker',
       'ask',
       { title: 'Worker report', doneWhen: 'Reported', instruction: null, named: null, check },
-      1
+      at
     );
-    store.updateTodo(worker, { state: 'done' }, 2);
+    store.updateTodo(worker, { state: 'done' }, at + 1);
     writeFileSync(check.params.path, 'Bot APPROVED 16:08Z, five seconds before the card.');
     const waiting = store.addTodo(
       'waiting',
@@ -55,7 +56,7 @@ test('20707c94: an unlinked stale facts card retires and releases the todo it bl
         instruction: null,
         named: null,
       },
-      3
+      at + 2
     );
     const operation = createNeoQuestionOperations(store, async () => {}).find(
       (op) => op.name === 'neo.question.ask'
@@ -72,6 +73,7 @@ test('20707c94: an unlinked stale facts card retires and releases the todo it bl
     )) as { ok: boolean; question: { id: string; todoId?: string } };
     expect(receipt.ok).toBe(true);
     expect(receipt.question.todoId).toBeUndefined();
+    expect(store.getTodo(waiting.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
     await service.sweepPacks();
     expect(store.getQuestion(receipt.question.id)).toMatchObject({
       state: 'retired',

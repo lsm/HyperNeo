@@ -126,7 +126,9 @@ try {
               AND json_extract(payload, '$.to.sessionId') = ? ORDER BY created_at, rowid`
         )
         .all(root) as { text: string }[]
-    ).map((row) => String(row.text));
+    )
+      .map((row) => String(row.text))
+      .filter((text) => !text.startsWith('Steps waiting on your next move'));
   const sweep = async (name: string, hours: number) => {
     clock = at + hours * HOUR;
     await service!.sweepPacks();

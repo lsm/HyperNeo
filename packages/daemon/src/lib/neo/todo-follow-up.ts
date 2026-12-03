@@ -1,5 +1,5 @@
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import type { NeoTodoPack } from './pack-contract.ts';
+import type { NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
 
 export const NEO_PLAN_SIGNOFF = 'plan-signoff';
 
@@ -59,7 +59,10 @@ export function neoPlanRefusal(
     if (steps.length || !todo.producesFollowUp || todo.state !== 'done') return null;
     return `follow_up_missing: todo "${todo.title}" (${todo.id}) produces follow-up work and no todo follows it. Add each follow-up with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done, or settle dropped.`;
   }
-  if (!steps.length) return 'plan_steps_missing: Add the plan steps as dependent todos.';
+  if (!steps.length)
+    return todo.state === 'done' && !todo.producesFollowUp
+      ? null
+      : 'plan_steps_missing: Add the plan steps as dependent todos.';
   if (through === 'steps' || todo.state === 'done') return null;
   if (!currentPlanCheck(todo, steps)) return 'plan_check_missing: Check the current plan steps.';
   if (through === 'check') return null;
@@ -76,6 +79,17 @@ export function neoPlanRefusal(
     );
   });
   return signed ? null : 'plan_signoff_missing: Ask the human to sign off on the current steps.';
+}
+
+export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJudgement) {
+  if (
+    facts?.plan &&
+    !facts.steps.length &&
+    judgement.state === 'done' &&
+    judgement.completesStandalonePlan
+  )
+    return { standalone: true as const };
+  return facts ? { reason: neoPlanRefusal(facts) } : {};
 }
 
 type PlanFactPacks = readonly { todos?: Pick<NeoTodoPack, 'planFacts'> }[];

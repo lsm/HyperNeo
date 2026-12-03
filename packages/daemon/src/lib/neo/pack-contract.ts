@@ -27,7 +27,7 @@ export interface NeoTodoCheckResult {
 }
 
 export type NeoTodoJudgement =
-  | { state: 'done'; evidence: string | null }
+  | { state: 'done'; evidence: string | null; completesStandalonePlan?: true }
   | { state: 'failed'; reason: string }
   | { state: 'blocked'; reason: string }
   | { state: 'no_opinion' };

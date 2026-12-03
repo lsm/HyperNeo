@@ -118,6 +118,7 @@ export type NeoTodoPatch = Partial<
     | 'named'
     | 'approvedAt'
     | 'approvalQuestionId'
+    | 'producesFollowUp'
   >
 >;
 
@@ -144,6 +145,7 @@ const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
   dependsOn: 'depends_on',
   instruction: 'instruction',
   named: 'named',
+  producesFollowUp: 'produces_follow_up',
 };
 
 const ASK_SELECT = `SELECT id, goal_id AS goalId, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,
@@ -1038,7 +1040,9 @@ export class NeoAskTodoRepository {
               ? JSON.stringify(patch[key] ?? null)
               : (key === 'hold' || key === 'wait') && patch[key]
                 ? JSON.stringify(patch[key])
-                : (patch[key] ?? null)
+                : key === 'producesFollowUp'
+                  ? Number(patch[key] === true)
+                  : (patch[key] ?? null)
           ),
           Math.max(
             now,

@@ -1,4 +1,3 @@
-import { neoTurnList } from './attention/turn-list.ts';
 import {
   neoTurnLastShown,
   neoTurnMarkShown,
@@ -145,8 +144,14 @@ import {
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
 import type { NeoPack, NeoPackBrief, NeoPackRuntime } from './pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
-import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
-import { neoHumanQueue, neoStepPlace } from './human-queue.ts';
+import {
+  createNeoAttentionSweep,
+  neoStepOwners,
+  neoTurnListOf,
+  readNeoSteps,
+} from './attention/sweep.ts';
+import { neoTurnEffects } from './attention/turn-beat.ts';
+import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
 import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
 import { neoAskPlanGap } from './todo-follow-up.ts';
@@ -448,6 +453,7 @@ export class NeoService {
       })),
       failed: (event, error) =>
         this.log.warn(`Attention ${event.kind} ${event.subject.id} pending`, error),
+      turns: neoTurnEffects(this.todos, this.runDbOp),
     });
     const runtime = composePacks(this);
     this.builtinPacks = runtime.packs;
@@ -1729,27 +1735,7 @@ export class NeoService {
           this.log.warn('Neo turn list pack waits failed', error);
           return null;
         });
-        if (!steps) return [];
-        const owners = new Map(
-          steps.flatMap(({ todo, facts: stepFacts }) => {
-            const cards = facts.cards.filter((card) => card.todos.includes(todo.id));
-            const parked = cards.length > 0 && cards.every((card) => card.heldAt !== null);
-            const place = neoStepPlace({ ...stepFacts, todo, parked });
-            return place.state === 'working' && place.mover === 'neo'
-              ? [
-                  [
-                    todo.id,
-                    { owner: 'neo' as const, reason: place.reason, since: place.since },
-                  ] as const,
-                ]
-              : [];
-          })
-        );
-        return neoTurnList(
-          steps.map((row) => row.todo),
-          owners,
-          now
-        );
+        return steps ? neoTurnListOf(steps, facts.cards, now) : [];
       },
       lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
       markShown: (at) => this.runDbOp(neoTurnMarkShown, at),
