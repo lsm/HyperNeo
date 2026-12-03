@@ -6,8 +6,6 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
-// Ten steps wait on Neo: the real sweep sends one list per 30 minutes, and a
-// step still waiting after a day opens one human card.
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
