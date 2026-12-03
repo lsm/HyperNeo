@@ -106,8 +106,9 @@ card with a new cause, `NEO_GOAL_CONFIRM`:
   before #12271 lands.
 
 A `complete` may cite only a `yes` to the goal's latest confirm question.
-A newer confirm question (a newer `met` reading), a `no`, or any `settle`
-or `edit` event above that anchor, including one that lands
+A newer confirm question (a newer `met` reading), a `no`, any `settle`,
+or an `edit` whose detail changes `doneTest` (status-only edits such as
+pause and resume do not), above that anchor, including one that lands
 while the card is open, supersedes it: the next round reads `near` or
 `far` and continues, or reads `met` again and asks again.
 
@@ -149,7 +150,8 @@ the yes as above.
 A reopen must be visible before its work resumes: `retry` → `proceed` in
 `todo-runner.ts` sends or queues a saved worker's follow-up before any
 todo write. So both first call one write in Neo's todo sink that checks
-the goal is active, reopens the step (`GoalStepRows.saveStatus`) and bumps
+the goal is not `completed` or `archived` (a paused goal's step still
+reopens), reopens the step (`GoalStepRows.saveStatus`) and bumps
 the todo's `revision`, fencing older queued settles. If it commits first,
 `complete` gets `steps_open`; otherwise the continue returns
 `goal_completed` with nothing sent.
@@ -222,7 +224,8 @@ Tests call the named operation; 11 is an isolated-daemon run.
 3. `met_needs_confirm` for: verdict `met` on `step`, or on `wait` with no
    step open; `complete` citing
    only a settle; citing a `no`; citing an old `yes` after a newer confirm
-   was answered `no`; citing a `yes` after an `edit` of `doneTest`; and
+   was answered `no`; citing a `yes` after an `edit` of `doneTest` (a
+   pause then resume leaves the yes valid); and
    citing a `yes` when a settle landed while its card was open; and a
    valid `yes` with a different `observed`. `goal.answer {answer: 'yes'}`
    on a confirm question from a Neo session, a plain session or the local
