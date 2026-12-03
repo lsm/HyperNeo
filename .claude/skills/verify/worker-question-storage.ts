@@ -8,6 +8,7 @@ import { NeoRepository } from '../../../packages/daemon/src/storage/repositories
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { createNeoWorkerQuestionWriter } from '../../../packages/daemon/src/lib/neo/question-operations.ts';
+import { waitForSdkBodyCopy } from './wait-for-sdk-body-copy.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -20,6 +21,11 @@ writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n');
 chmodSync(join(run, 'bin/gh'), 0o700);
 process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
 const config = getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') });
+async function ready(app: Awaited<ReturnType<typeof createDaemonApp>>) {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  await waitForSdkBodyCopy(app.db.getDatabase());
+}
 let app = await createDaemonApp({ config, verbose: false });
 const receipts: unknown[] = [];
 async function rpc(name: string, input: unknown) {
@@ -33,7 +39,7 @@ async function rpc(name: string, input: unknown) {
   return result.reply.value ?? result.reply;
 }
 try {
-  await app.spaceRuntimeService.ready();
+  await ready(app);
   const db = app.db.getDatabase();
   for (const id of ['synthetic-neo', 'synthetic-worker'])
     db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, ?, ?, '2026-10-25T00:00:00Z', '2026-10-25T00:00:00Z', 'active', '{}', '{}')`).run(id, id, join(run, 'workspace'));
@@ -69,32 +75,32 @@ try {
   const entry = snapshot.todoAsks.find((e: { ask: { id: string } }) => e.ask.id === todo.askId);
   assert(entry, JSON.stringify(snapshot));
   assert.equal(entry.questions.filter((q: { todoId: string; state: string }) => q.todoId === todo.id && q.state === 'open').length, 2);
-  assert.equal(entry.todos.find((t: { id: string }) => t.id === todo.id).blockedBy, 'needs-human');
+  assert.equal(entry.todos.find((t: { id: string }) => t.id === todo.id).blockedBy, 'waiting');
   await app.cleanup();
   app = await createDaemonApp({ config, verbose: false });
-  await app.spaceRuntimeService.ready();
+  await ready(app);
   const restored = new NeoAskTodoRepository(app.db.getDatabase());
   restored.updateTodo(restored.getTodo(todo.id)!, { state: 'doing', report: 'Routine activity' }, 9);
-  assert.equal(restored.getTodo(todo.id)?.blockedBy, 'needs-human');
+  assert.equal(restored.getTodo(todo.id)?.blockedBy, 'waiting');
   assert.equal(restored.getTodo(todo.id)?.state, 'blocked');
   const after = await rpc('neo.question.get', { questionId: first.question.id });
   assert.equal(after.question.state, 'open');
   assert.deepEqual(after.question.sourceSession, source);
   restored.answerQuestion(restored.getQuestion(first.question.id)!, [report.options[0]], 'button', 11);
   restored.updateTodo(restored.getTodo(todo.id)!, { state: 'doing' }, 12);
-  assert.equal(restored.getTodo(todo.id)?.blockedBy, 'needs-human');
+  assert.equal(restored.getTodo(todo.id)?.blockedBy, 'waiting');
   await app.cleanup();
   app = await createDaemonApp({ config, verbose: false });
-  await app.spaceRuntimeService.ready();
+  await ready(app);
   const answered = await rpc('neo.question.get', { questionId: first.question.id });
   assert.equal(answered.question.state, 'answered');
   assert.deepEqual(answered.question.answer, [report.options[0]]);
   assert.equal(answered.answeredByHuman, true);
   const hold = new NeoAskTodoRepository(app.db.getDatabase()).getTodo(todo.id);
   assert.equal(hold?.state, 'blocked');
-  assert.equal(hold?.blockedBy, 'needs-human');
+  assert.equal(hold?.blockedBy, 'waiting');
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts, refused, repeats: repeats.length, hold, restartRetained: true, persistedAnswerWithoutDelivery: true }, null, 2));
-  console.log('PASS: RPC card/source, repeat reuse and a second open card on the same todo; restart retains needs-human even after an answer is stored without delivery');
+  console.log('PASS: RPC card/source, repeat reuse and a second open card on the same todo; restart retains the card wait even after an answer is stored without delivery');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/cleanup.json'), JSON.stringify({ stopped: true }));

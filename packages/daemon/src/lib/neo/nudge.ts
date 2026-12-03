@@ -36,6 +36,7 @@ export function decideNeoTodoNudge(
   if (
     !canNudgeWorker(facts) ||
     live.status === 'queued' ||
+    live.status === 'needs_you' ||
     (blocker?.triagedAt !== undefined && blocker.at >= live.lastActivityAt) ||
     neoTodoCovered(todo, cards)
   )
