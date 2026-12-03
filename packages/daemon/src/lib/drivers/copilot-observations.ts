@@ -3,6 +3,7 @@ import type { SessionEvent } from '@github/copilot-sdk';
 import { z } from 'zod';
 import { readCopilotHistory, type CopilotJournalEvent } from './copilot-history.ts';
 import { projectCopilotEvent } from './copilot-worker.ts';
+import { copilotPermissionPrompt } from './copilot-prompts.ts';
 import { recentWorkInputs, workInput, TURN_REPLIES } from './work-messages.ts';
 import { readTurnUrls } from '../../storage/hyperneo-turn-facts-read.ts';
 import { reject } from './work-operations.ts';
@@ -29,7 +30,6 @@ const AskUser = z.object({
   question: z.string().trim().min(1),
   choices: z.array(z.string()).optional(),
 });
-const PermissionPrompt = z.object({ intention: z.string().trim().min(1) });
 
 function projectPrompt(event: CopilotJournalEvent) {
   if (event.checkpoint) return;
@@ -60,17 +60,16 @@ function projectPrompt(event: CopilotJournalEvent) {
       };
   }
   if (type === 'permission.requested' && data.requestId && !data.resolvedByHook) {
-    const parsed = PermissionPrompt.safeParse(data.promptRequest ?? data.permissionRequest);
-    const waitingFor = parsed.success ? parsed.data.intention.slice(0, 200) : 'tool approval';
+    const { text, waitingFor } = copilotPermissionPrompt(
+      data.promptRequest ?? data.permissionRequest
+    );
     return {
       prompt: {
         waitingFor,
         turnQuestion: {
           id: `permission:${data.requestId}`,
           at,
-          text: parsed.success
-            ? `Copilot approval requested: ${waitingFor}`
-            : 'Review the Copilot approval request.',
+          text,
           actions: [],
           answerInApp: true,
         },
@@ -91,14 +90,7 @@ export function readCopilotJournal(
     const change = projectPrompt(event);
     if (change?.clear) pending.clear();
     if (change?.prompt) pending.set(change.prompt.turnQuestion.id, change.prompt);
-    if (
-      change?.remove &&
-      pending.delete(change.remove) &&
-      event.type === 'permission.completed' &&
-      state.status === 'needs_you' &&
-      !Array.from(pending.values()).some((prompt) => prompt.waitingFor)
-    )
-      state.status = 'running';
+    if (change?.remove) pending.delete(change.remove);
     if (event.type === 'permission.requested' && event.data.resolvedByHook) return;
     const inputId = event.type === 'user.message' ? event.data.messageId : undefined;
     if (

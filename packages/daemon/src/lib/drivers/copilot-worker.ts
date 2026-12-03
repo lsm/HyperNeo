@@ -8,6 +8,7 @@ import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { isReplyCommand } from './reply-command-permission.ts';
 import type { WorkDelivery } from './types.ts';
+import { projectCopilotPrompts } from './copilot-prompts.ts';
 export class CopilotModelUnavailableError extends Error {}
 export class CopilotEffortUnavailableError extends Error {}
 export class CopilotPermissionModeError extends Error {}
@@ -29,6 +30,7 @@ type InputState = {
 type WorkerState = {
   status: 'queued' | 'running' | 'needs_you' | 'done' | 'failed' | 'stopped' | 'unreachable';
   inputs: Record<string, InputState>;
+  prompts?: ReturnType<typeof projectCopilotPrompts>;
 };
 type Session = Awaited<ReturnType<CopilotClient['createSession']>>;
 export interface CopilotWorkerConfig {
@@ -58,7 +60,19 @@ const sendsReply = (request: unknown) =>
 
 function projectEvent(state: WorkerState, event: SessionEvent): WorkerState {
   const next = structuredClone(state);
-  if (event.agentId && event.type !== 'permission.requested') return next;
+  if (!['failed', 'stopped', 'done'].includes(next.status)) {
+    const autoApproved =
+      event.type === 'permission.requested' && sendsReply(event.data.permissionRequest);
+    const prompts = projectCopilotPrompts(next.prompts ?? [], event, autoApproved);
+    if (prompts.length) {
+      next.prompts = prompts;
+      next.status = 'needs_you';
+    } else if (next.prompts?.length) {
+      delete next.prompts;
+      next.status = 'running';
+    }
+  }
+  if (event.agentId) return next;
   switch (event.type) {
     case 'user.message': {
       const { messageId, interactionId } = event.data;
@@ -118,8 +132,9 @@ function projectEvent(state: WorkerState, event: SessionEvent): WorkerState {
           : 'running';
       }
       break;
-    case 'permission.requested':
-      if (!sendsReply(event.data.permissionRequest)) next.status = 'needs_you';
+    case 'abort':
+    case 'session.shutdown':
+      if (!['done', 'failed'].includes(next.status)) next.status = 'stopped';
       break;
     case 'session.error':
       next.status = 'failed';
@@ -253,9 +268,9 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
       workingDirectory: config.cwd,
       model: config.model,
       reasoningEffort: effort,
-      availableTools: ['bash'],
+      availableTools: ['bash', 'ask_user'],
       onPermissionRequest: (request: unknown) =>
-        sendsReply(request) ? { kind: 'approve-once' as const } : { kind: 'reject' as const },
+        sendsReply(request) ? { kind: 'approve-once' as const } : { kind: 'no-result' as const },
     };
     session = await bounded(
       config.resume
@@ -316,7 +331,16 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
           'assistant.message',
           'session.idle',
           'session.error',
+          'session.resume',
+          'session.shutdown',
+          'abort',
+          'tool.execution_complete',
           'permission.requested',
+          'permission.completed',
+          'user_input.requested',
+          'user_input.completed',
+          'elicitation.requested',
+          'elicitation.completed',
         ].includes(event.type)
       )
         return;
@@ -324,6 +348,8 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
       else if (pending.length < 512) pending.push(event);
       else state.status = 'unreachable';
     });
+    for (const eventType of ['user_input.requested', 'elicitation.requested'])
+      await bounded(session.rpc.eventLog.registerInterest({ eventType }), timeoutMs);
   } catch (error) {
     await close().catch((cleanup) => {
       if (error instanceof Error)
@@ -342,7 +368,6 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
       mode: 'enqueue' | 'immediate' = 'enqueue'
     ): Promise<WorkInputReceipt> {
       requireOpen();
-      if (state.status === 'needs_you') throw new Error('Copilot worker is awaiting permission');
       if (submitting + Object.values(state.inputs).filter((input) => !input.outcome).length >= 64)
         throw new Error('Copilot worker has 64 unsettled inputs');
       if (['done', 'failed', 'stopped'].includes(state.status)) state.status = 'queued';

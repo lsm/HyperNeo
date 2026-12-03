@@ -39,8 +39,8 @@ metadata; the fixture impersonates that version. A real pair has not been run in
 this slice. Other versions fail before creating a session. Models require an exact
 runtime catalog ID; no default/effort is inferred. Preparation packs, strict steering, history and owned find overlay remain unwired.
 Terminal resume and send/queue are covered by copilot-owned-input-delivery.md.
-All tools are unavailable and permission callbacks reject: this slice grants no
-coding-tool access. Ownership JSON lives beside the daemon DB, never in Copilot's
+The runtime exposes the shell and ask-user tools. Shell permissions stay pending
+except for the scoped worker reply command. Ownership JSON lives beside the daemon DB, never in Copilot's
 own stores; it preserves IDs and read snapshots, not permission grants. A restart
 cannot recover unfinished work; an explicit follow-up may resume a recorded terminal session. No claim covers real app visibility, arbitrary child
 process containment or a failed OS-level shutdown.

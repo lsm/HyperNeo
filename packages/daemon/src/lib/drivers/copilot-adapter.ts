@@ -300,6 +300,10 @@ export function createCopilotAdapter(
         (!live.has(work.ref.id) && !['done', 'failed', 'stopped'].includes(snapshot.status)))
     )
       return unavailable();
+    const turnQuestion =
+      !record.archived && snapshot.status === 'needs_you'
+        ? snapshot.prompts?.at(-1)?.question
+        : undefined;
     return {
       ok: true,
       value: {
@@ -334,8 +338,7 @@ export function createCopilotAdapter(
                   replyAvailability: input.replyAvailability,
                 }
             : undefined,
-        waitingFor:
-          !record.archived && snapshot.status === 'needs_you' ? 'Permission denied.' : undefined,
+        ...(turnQuestion ? { waitingFor: turnQuestion.text, turnQuestion } : {}),
       },
     };
   };
@@ -353,8 +356,6 @@ export function createCopilotAdapter(
     if (record.archived) return { reason: reject('not_open', 'Copilot work is archived.') };
     if (closed || record.pendingSubmission || record.snapshot.status === 'unreachable')
       return { reason: unavailable() };
-    if (record.snapshot.status === 'needs_you')
-      return { reason: reject('busy', 'Copilot is awaiting permission; follow-up refused.') };
     if (
       !live.has(record.work.ref.id) &&
       !['done', 'failed', 'stopped'].includes(record.snapshot.status)

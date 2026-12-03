@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { join } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -18,10 +21,12 @@ const peer = join(run, 'bin/copilot');
 const fixture = new URL('../../../packages/daemon/tests/fixtures/copilot-sdk.ts', import.meta.url).pathname;
 mkdirSync(workspace);
 mkdirSync(join(run, 'evidence'));
+writeFileSync(join(run, 'home/copilot-list.json'), '[]');
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 writeFileSync(peer, `#!/usr/bin/env bun\nprocess.argv.push('--production-version'); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 process.env.COPILOT_CLI_PATH = peer;
 process.chdir(run);
+globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
 const app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), disableWorktrees: true }, verbose: false });
 const hub = new MessageHub({ defaultSessionId: 'global' });
 const transport = new WebSocketClientTransport({
@@ -29,6 +34,9 @@ const transport = new WebSocketClientTransport({
 });
 hub.registerTransport(transport);
 const observations: unknown[] = [];
+let journal = '';
+let wakes = 0;
+let verified = false;
 const rpc = async <T>(name: string, input: object) => {
   const response = await hub.request<T>('operation.invoke', { name, input });
   observations.push({ name, response });
@@ -42,8 +50,29 @@ try {
   });
   assert(started.ok, JSON.stringify(started));
   const { ref, receipt } = started.value;
+  const { sessionId } = await rpc<{ sessionId: string }>('neo.open', {});
+  const asks = new NeoAskTodoRepository(app.db.getDatabase());
+  const sessions = new NeoTodoSessionRepository(app.db.getDatabase());
+  const at = Date.now() - 10;
+  const askId = 'fixture-ask';
+  asks.openAsk({ id: askId, sessionId, projectId: null, originMessageId: null,
+    title: 'Rollout decisions', request: 'Prepare the rollout', createdAt: at });
+  const todo = asks.addTodo('fixture-todo', askId, {
+    title: 'Prepare the rollout', doneWhen: 'Ready', check: null, instruction: 'Prepare the rollout', named: null,
+  }, at);
+  sessions.create(todo.id, { verb: 'adopt', ref });
+  sessions.recordRef(todo.id, ref, at);
+  asks.updateTodo(todo, { state: 'doing', report: 'Started', startedAt: at }, at);
+  const refresh = async () => {
+    const { id } = app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
+    const deadline = Date.now() + 5000;
+    while (app.jobQueue.getJob(id)?.status !== 'completed' && Date.now() < deadline) await Bun.sleep(30);
+    assert.equal(app.jobQueue.getJob(id)?.status, 'completed');
+  };
   const events = (...entries: { type: string; data: object }[]) =>
     writeFileSync(join(workspace, 'question-events.json'), JSON.stringify(entries));
+  const promptWakes = () => app.jobQueue.listJobs({ queue: 'mailbox' })
+    .filter(({ payload }) => JSON.stringify(payload).includes('paused on a native prompt'));
   const status = async () => {
     const result = await rpc<Result<WorkDetail>>('work.status', { ref, receipt });
     assert(result.ok, JSON.stringify(result));
@@ -71,13 +100,38 @@ try {
     assert.deepEqual(pending.turnQuestion && {
       id: pending.turnQuestion.id, text: pending.turnQuestion.text, actions: pending.turnQuestion.actions,
     }, { id: `${kind}:${requestId}`, text, actions });
+    await refresh();
+    assert.equal(promptWakes().length, ++wakes);
+    const staged = sessions.readNudge(todo.id)?.workerQuestion;
+    assert.equal(staged?.title, text);
+    assert.deepEqual(staged?.options, actions);
+    const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+      { kind: 'relay', todoId: todo.id, text, options: actions }, { source: 'mcp', role: 'neo', sessionId });
+    const card = asks.listQuestions(askId).find((entry) => entry.state === 'open');
+    assert(card, JSON.stringify(relay));
+    const publicCard = await rpc<{ question: { state: string }; answerDelivery: unknown[] }>('neo.question.get', { questionId: card.id });
+    assert.equal(publicCard.question.state, 'open');
+    assert.deepEqual(publicCard.answerDelivery, []);
+    assert.deepEqual(card.options, ['I answered in the app']);
     const accepted = await rpc<Result<unknown>>('work.send', { ref, message: 'queued' });
     assert(accepted.ok, JSON.stringify(accepted));
     events({ type: `${kind}.completed`, data: { requestId } });
     const recovered = await status();
     assert.equal(recovered.status, 'running');
     assert.equal(recovered.turnQuestion, undefined);
+    await refresh();
+    const retired = await rpc<typeof publicCard>('neo.question.get', { questionId: card.id });
+    assert.equal(retired.question.state, 'retired');
   }
+  events(
+    { type: 'user_input.requested', data: { requestId: 'first', toolCallId: 'finished-tool', question: 'First question' } },
+    { type: 'elicitation.requested', data: { requestId: 'first', message: 'Second question' } },
+    { type: 'user_input.completed', data: { requestId: 'missing' } },
+    { type: 'elicitation.completed', data: { requestId: 'first', result: { action: 'cancel' } } },
+  );
+  assert.equal((await status()).turnQuestion?.id, 'user_input:first');
+  events({ type: 'tool.execution_complete', data: { toolCallId: 'finished-tool', result: {} } });
+  assert.equal((await status()).status, 'running');
   events(
     { type: 'user_input.requested', data: { requestId: 'aborted', question: 'Still there?' } },
     { type: 'session.idle', data: { aborted: true } },
@@ -85,16 +139,22 @@ try {
   const aborted = await status();
   assert.equal(aborted.status, 'stopped');
   assert.equal(aborted.turnQuestion, undefined);
+  journal = readFileSync(join(run, 'data/copilot-workers', ref.id, 'session-state', ref.id, 'events.jsonl'), 'utf8');
+  verified = true;
 } finally {
   await transport.close();
   await app.cleanup();
   const trace = join(workspace, 'calls.jsonl');
   const calls = existsSync(trace) ? readFileSync(trace, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
-  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ rpcCount: observations.length, observations, calls }, null, 2));
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ rpcCount: observations.length, wakes, observations, calls }, null, 2));
   assert(calls.every((call) => !call.secretPresent));
   for (const pid of new Set<number>(calls.map((call) => call.pid)))
     assert.throws(() => process.kill(pid, 0), /ESRCH/);
-  if (observations.length > 3)
+  if (verified) {
+    writeFileSync(join(run, 'evidence/events.jsonl'), journal);
+    assert.deepEqual(calls.filter((call) => call.method === 'session.eventLog.registerInterest').map((call) => call.params.eventType),
+      ['user_input.requested', 'elicitation.requested']);
     assert.equal(calls.filter((call) => call.method === 'session.permissions.handlePendingPermissionRequest').length, 0);
+  }
 }
-console.log(`Observed ${observations.length} RPC replies across three prompt lifecycles and abort.`);
+console.log(`Observed ${observations.length} RPC replies, ${wakes} Neo wakes, and ${journal.trim().split('\n').length} fixture journal events.`);

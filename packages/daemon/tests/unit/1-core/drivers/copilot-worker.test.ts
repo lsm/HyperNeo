@@ -264,7 +264,7 @@ describe('Copilot worker construction', () => {
     expect(calls.find((c) => c.method === 'session.create').params).toMatchObject({
       sessionId: cfg.sessionId,
       model: cfg.model,
-      availableTools: ['bash'],
+      availableTools: ['bash', 'ask_user'],
     });
     expect(calls[0].secretPresent).toBe(false);
   });
