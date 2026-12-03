@@ -113,8 +113,7 @@ card with a new cause, `NEO_GOAL_CONFIRM`:
   `reply: 'yes' | 'no' | 'unclear'`, the round's own reading of those
   words, and only `yes` passes. Any other reading, or none, fails closed with
   `met_needs_confirm`, and the round asks again with a new card. A button
-  yes needs no `reply`. No word table is involved; the residual risk is
-  two separate sessions misreading the same quoted refusal as a yes.
+  yes needs no `reply`. No word table is involved (residual risk below).
 - Until #12271 is built, intake records no confirm answer from chat
   (`recordNeoReplyAnswer` skips `NEO_GOAL_CONFIRM`, as it already skips
   `isHumanWorkDecision`), so a typed reply never closes the card.
@@ -125,6 +124,15 @@ or an `edit` whose detail changes `doneTest` (status-only edits such as
 pause and resume do not), above that anchor, including one that lands
 while the card is open, supersedes it: the next round reads `near` or
 `far` and continues, or reads `met` again and asks again.
+
+**Residual risk.** A typed yes completes on two independent judgment
+reads of the human's words, Neo's and the completing round's. If both
+misread the same refusal as a yes, the gate admits it: it checks the
+round's `reply`, since sessions judge meaning and no gate reads words.
+Neo echoes every recorded answer with its words in its next reply
+(#12271), so a misread shows at once, and the human can always use the
+button instead of typing. The human chose typed-yes counting over
+button-only on 2026-12-03.
 
 | Verdict   | Allowed actions                                          | Meaning                                                       |
 | --------- | -------------------------------------------------------- | ------------------------------------------------------------- |
@@ -257,7 +265,9 @@ Tests call the named operation; 11 is an isolated-daemon run.
    words; the next round's brief shows the words without the yes;
    `complete` citing it with `reply: 'no'`, `'unclear'` or no `reply`
    returns `met_needs_confirm` and the goal stays active; that round's
-   `ask` opens a new confirm card.
+   `ask` opens a new confirm card. If the round instead supplies
+   `reply: 'yes'` for those same words, `complete` is accepted and the
+   goal completes: the residual risk above, codified as designed.
    `goal.session.update {status: 'completed'}` on a planner
    goal returns `complete_via_round`; replacing an open confirm card
    returns `human_decision_required`.
