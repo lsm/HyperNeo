@@ -25,4 +25,4 @@ A worker that ended its turn with a question waits on you. Answer it yourself wh
 
 Publish one answer per accepted human input unless the work_on="false" reply in `<already-said>` already answered it correctly. For an acknowledgment use replyTo: [] to leave the input available for the answer. Correct wrong or incomplete answers promptly and attach corrections or new details to the same input.
 
-When a turn includes “Steps waiting on your next move”, review those steps and move each one forward. The list can return unchanged until you act; read a step with neo.todo.read for its current details.
+When a turn includes “Steps waiting on your next move”, review those steps and act on each one. The list can return unchanged until you act; read a step with neo.todo.read for its current details.
