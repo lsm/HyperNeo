@@ -14,8 +14,8 @@ import {
 } from './cursor-configuration.ts';
 import {
   ACP_PERMISSION_HELD,
-  acpPermissionAnswerable,
   acpPermissionAsk,
+  acpPermissionDecision,
   AcpPermissionHolds,
   withPermissionQuestion,
 } from './acp-permission-question.ts';
@@ -561,8 +561,9 @@ export function createCursorStart(
 
   const answerHeld = (ref: WorkRef, message: string): Result<WorkDelivery> | null => {
     if (ref.adapter !== adapter || !holds.head(ref.id)) return null;
-    if (!acpPermissionAnswerable(message)) return reject('busy', ACP_PERMISSION_HELD, true);
-    holds.answer(ref.id, message);
+    const decision = acpPermissionDecision(message);
+    if (!decision) return reject('busy', ACP_PERMISSION_HELD, true);
+    holds.answer(ref.id, decision === 'approve');
     showHold(ref.id);
     return { ok: true, value: { delivered: true } };
   };

@@ -11,8 +11,10 @@ const PermissionRequest = z.object({
     z.object({ optionId: z.string(), name: z.string().nullish(), kind: z.string() })
   ),
 });
-const ANSWER_FRAME =
-  /^(?:(?:\[worker-answer:[^\]\n]*\]|Worker delivery: [^\n]*)\n)*(?:(?:The human answered|Neo resolved) "[\s\S]*": )?/;
+const DELIVERY_LINES = /^(?:(?:\[worker-answer:[^\]\n]*\]|Worker delivery: [^\n]*)\n)*/;
+const ANSWERED = /^(?:The human answered|Neo resolved) "[\s\S]*": /;
+const APPROVE = /^(?:\d+ \()?(?:approved?|allow|yes)\b/i;
+const DECISION = /^(?:approved?|allow|yes|deny|denied|reject|no|cancel)\.?$/i;
 export const ACP_PERMISSION_CANCELLED = { outcome: { outcome: 'cancelled' } };
 
 export type AcpPermissionAsk = { allowId: string; question: WorkTurnQuestion };
@@ -34,7 +36,7 @@ export function acpPermissionAsk(
     question: {
       id: `permission:${at}:${rpcId}`,
       at,
-      text: `The agent asks permission: ${title ?? kind ?? 'a tool call'}.${input} Its choices: ${choices}. Answer approve to allow it once; any other answer cancels it.`,
+      text: `The agent asks permission: ${title ?? kind ?? 'a tool call'}.${input} Its choices: ${choices}. Answer approve to allow it once or deny to cancel it.`,
       actions: ['approve', 'deny'],
     },
   };
@@ -42,14 +44,11 @@ export function acpPermissionAsk(
 
 export const ACP_PERMISSION_HELD = 'A permission request is waiting for an approve or deny answer.';
 
-export const acpPermissionAnswerable = (message: string) =>
-  !message.trimStart().startsWith('<daemon-note');
-
-export function acpPermissionOutcome(ask: Pick<AcpPermissionAsk, 'allowId'>, message: string) {
-  const answer = message.trim().replace(ANSWER_FRAME, '');
-  return /^(?:\d+ \()?(?:approved?|allow|yes)\b/i.test(answer)
-    ? { outcome: { outcome: 'selected', optionId: ask.allowId } }
-    : ACP_PERMISSION_CANCELLED;
+export function acpPermissionDecision(message: string): 'approve' | 'deny' | null {
+  const body = message.trim().replace(DELIVERY_LINES, '');
+  const answer = body.replace(ANSWERED, '');
+  if (answer === body && !DECISION.test(body)) return null;
+  return APPROVE.test(answer) ? 'approve' : 'deny';
 }
 
 export function withPermissionQuestion(work: WorkDetail, ask?: AcpPermissionAsk): WorkDetail {
@@ -74,12 +73,16 @@ export class AcpPermissionHolds {
     return this.held.get(sessionId)?.[0];
   }
 
-  answer(sessionId: string, message: string): boolean {
+  answer(sessionId: string, approve: boolean): boolean {
     const [first, ...rest] = this.held.get(sessionId) ?? [];
     if (!first) return false;
     if (rest.length) this.held.set(sessionId, rest);
     else this.held.delete(sessionId);
-    first.respond(acpPermissionOutcome(first, message));
+    first.respond(
+      approve
+        ? { outcome: { outcome: 'selected', optionId: first.allowId } }
+        : ACP_PERMISSION_CANCELLED
+    );
     return true;
   }
 
