@@ -3786,6 +3786,55 @@ describe('failed todo retry in place', () => {
 });
 
 describe('worker final-line blockers', () => {
+  test('continues the assigned worker when its reported PR merges', async () => {
+    const h = setup(false);
+    const url = 'https://github.com/example/work/pull/1';
+    const condition = { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } };
+    const clock = vi.spyOn(Date, 'now');
+    let merged = false;
+    h.packs[0].todos!.wait = {
+      fromWorkerReport: (reason) => (reason === url ? condition : null),
+      accepts: (until) => JSON.stringify(until) === JSON.stringify(condition),
+      read: async () => (merged ? { url, merged: true } : null),
+    };
+    const sends = () => h.calls.filter((call) => call.name === 'work.send');
+    try {
+      const { id } = h.add(condition);
+      await h.runner.start(id);
+      const at = h.sessions.inputs.list(id)[0].acceptedAt + 100;
+      clock.mockReturnValue(at + 1);
+      h.setStatus({
+        ok: true,
+        value: {
+          status: 'done',
+          lastActivityAt: at,
+          turnEnds: [{ id: 'wait-for-pr', at, message: `Blocked (waiting): ${url}` }],
+        },
+      });
+      await h.runner.refresh(() => {});
+      expect(h.store.getTodo(id)).toMatchObject({
+        state: 'blocked',
+        blockedBy: 'waiting',
+        wait: { until: condition },
+      });
+      expect(sends()).toHaveLength(0);
+      merged = true;
+      clock.mockReturnValue(at + 1000);
+      await h.runner.refresh(() => {});
+      await h.runner.refresh(() => {});
+      expect(h.store.getTodo(id)).toMatchObject({ state: 'doing', blockedBy: null });
+      expect(sends()).toHaveLength(1);
+      expect(sends()[0].input).toMatchObject({
+        ref,
+        todoId: id,
+        message: expect.stringContaining(url),
+      });
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
   test.each(['needs_human', 'environment'] as const)(
     'routes %s to its todo without nudging the worker',
     async (kind) => {
@@ -3920,6 +3969,8 @@ describe('worker final-line blockers', () => {
     'Blocked (needs-human): Approval',
     'Blocked (environment):',
     'Blocked (environment):   ',
+    'Blocked (waiting): the other step',
+    'Blocked (waiting): https://github.com/example/work/issues/1',
     'Ordinary report',
   ])('leaves non-contract prose unchanged: %s', async (message) => {
     const h = setup(false);

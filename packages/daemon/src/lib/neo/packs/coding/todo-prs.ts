@@ -15,6 +15,7 @@ import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import { codingLinkIsComment } from './link-exists.ts';
 import { codingPrKey } from './pr-key.ts';
+import { readTurnUrls } from '../../../../storage/hyperneo-turn-facts-read.ts';
 import { codingPrStillChased } from './pr-sweep.ts';
 import { codingCanonicalRepo } from './watched-repos.ts';
 import { CodingTurnPrRepository, readCodingTurnFacts } from './turn-prs.ts';
@@ -673,6 +674,10 @@ export function createCodingTodoPack(
   return {
     readFacts,
     wait: {
+      fromWorkerReport: (reason) => {
+        const urls = [...new Set(readTurnUrls([reason]).flatMap((url) => codingPrKey(url) ?? []))];
+        return urls.length ? { pack: 'coding', kind: 'pr_merged', params: { urls } } : null;
+      },
       accepts: (condition) => codingWaitUrls(condition) !== null,
       read: async (condition) => {
         const urls = codingWaitUrls(condition);
