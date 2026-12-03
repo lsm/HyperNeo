@@ -426,6 +426,7 @@ describe('one ledger across drivers', () => {
         output: 45 + 400 + 43,
         reasoning: 41,
         cacheHitRate: 21_200 / (6 + 21_000 + 21_200),
+        cacheInput: 6 + 21_000 + 21_200,
         contextMedian: 20_602,
         contextP90: 21_604,
         compactions: 1,
@@ -441,6 +442,7 @@ describe('one ledger across drivers', () => {
         output: 852,
         reasoning: 27,
         cacheHitRate: 14_440 / (14_708 + 14_440),
+        cacheInput: 14_708 + 14_440,
         contextMedian: 6_000,
         contextP90: 23_148,
         compactions: 1,
@@ -457,7 +459,12 @@ describe('one ledger across drivers', () => {
       bucket: 'day',
       groupBy: 'model',
     });
-    expect(onlyBridged[0]).toMatchObject({ cacheWrite: null, cacheRead: null, cacheHitRate: null });
+    expect(onlyBridged[0]).toMatchObject({
+      cacheWrite: null,
+      cacheRead: null,
+      cacheHitRate: null,
+      cacheInput: null,
+    });
   });
 
   it('groups by attribution, calling a session that joins to nothing the human’s', () => {

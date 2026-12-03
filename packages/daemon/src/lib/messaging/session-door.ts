@@ -28,6 +28,7 @@ const DOOR_OPERATIONS = new Set([
   'device.reset_human',
   'device.unpaired.list',
   'device.would_refuse.list',
+  'usage.query',
 ]);
 const MAX_BODY_BYTES = 256 * 1024;
 const CLAUDE_CODE_PREFIX = 'claude-code:';
@@ -53,10 +54,11 @@ export function planSessionDoorCall(
       reason: `not_allowed: the session door runs only ${[...DOOR_OPERATIONS].join(', ')}.`,
     };
   const { from: _from, ...rest } = (input ?? {}) as Record<string, unknown>;
+  const kept = name === 'message.send' ? rest : (input ?? {});
   return {
     value: {
       name,
-      input: rest,
+      input: kept,
       caller: {
         source: 'mcp',
         principal: SESSION_DOOR_PRINCIPAL,

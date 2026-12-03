@@ -60245,6 +60245,12 @@
                     "null"
                   ]
                 },
+                "cacheInput": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
                 "cacheRead": {
                   "type": [
                     "number",
@@ -60304,6 +60310,7 @@
                 "output",
                 "reasoning",
                 "cacheHitRate",
+                "cacheInput",
                 "contextMedian",
                 "contextP90",
                 "compactions",

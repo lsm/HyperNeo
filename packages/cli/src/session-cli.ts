@@ -46,9 +46,11 @@ export function takeSendFrom(args: string[]): { args: string[]; from: string | n
 
 export function planSessionCommand(
   args: string[],
-  sender: string
+  sender: string,
+  now = Date.now()
 ): { value: { name: string; input: unknown } } | { reason: string } {
   const [command, target, ...rest] = args;
+  if (command === 'usage') return planUsageCommand(args.slice(1), now);
   if (command === 'send' && (target === '--from' || rest.includes('--from')))
     return { reason: SESSION_CLI_USAGE };
   if (command === 'send' && target && rest[0] === '--kind') {
@@ -93,6 +95,42 @@ export function planSessionCommand(
   if (command === 'question' && target && !rest.length)
     return { value: { name: 'neo.question.get', input: { questionId: target } } };
   return { reason: SESSION_CLI_USAGE };
+}
+
+const USAGE_FLAGS: Record<string, (value: string) => boolean> = {
+  '--from': (value) => !Number.isNaN(Date.parse(value)),
+  '--to': (value) => !Number.isNaN(Date.parse(value)),
+  '--days': (value) => /^\d{1,5}$/.test(value) && Number(value) > 0,
+  '--bucket': (value) => ['hour', 'day', 'week', 'month'].includes(value),
+  '--by': (value) => ['source', 'model', 'attribution'].includes(value),
+};
+
+function planUsageCommand(
+  args: string[],
+  now: number
+): { value: { name: string; input: unknown } } | { reason: string } {
+  const flags: Record<string, string> = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const [flag, value] = [args[i], args[i + 1]];
+    if (!value || !Object.hasOwn(USAGE_FLAGS, flag) || !USAGE_FLAGS[flag](value))
+      return { reason: SESSION_CLI_USAGE };
+    flags[flag] = value;
+  }
+  const to = flags['--to'] ? Date.parse(flags['--to']) : now;
+  const from = flags['--from']
+    ? Date.parse(flags['--from'])
+    : to - Number(flags['--days'] ?? 7) * 86_400_000;
+  return {
+    value: {
+      name: 'usage.query',
+      input: {
+        from: new Date(from).toISOString(),
+        to: new Date(to).toISOString(),
+        bucket: flags['--bucket'] ?? 'day',
+        groupBy: flags['--by'] ?? 'source',
+      },
+    },
+  };
 }
 
 function planPairCommand(
@@ -161,7 +199,9 @@ export async function runSessionCommand(args: string[], env: Env = process.env):
   const sender =
     explicit.from ??
     resolveSender(env) ??
-    (['pair', 'devices', 'reserve-restart', 'codex-setup'].includes(args[0]) ? 'cli' : null);
+    (['pair', 'devices', 'reserve-restart', 'codex-setup', 'usage'].includes(args[0])
+      ? 'cli'
+      : null);
   if (!sender) {
     console.error(
       'hyperneo send: no sender. Pass --from <session-id>, or run it inside a HyperNeo, Codex, Claude Code, Copilot or Cursor session (HYPERNEO_SESSION_ID, CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, COPILOT_AGENT_SESSION_ID or CURSOR_CONVERSATION_ID).'

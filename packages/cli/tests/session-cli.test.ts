@@ -211,3 +211,61 @@ test('relay is not a session command', () => {
   ])
     expect(planSessionCommand(args, 's')).toHaveProperty('reason');
 });
+
+describe('hyperneo usage', () => {
+  const now = Date.parse('2026-12-02T12:00:00.000Z');
+  test('defaults to the last 7 days by day and source', () => {
+    expect(planSessionCommand(['usage'], 'cli', now)).toEqual({
+      value: {
+        name: 'usage.query',
+        input: {
+          from: '2026-11-25T12:00:00.000Z',
+          to: '2026-12-02T12:00:00.000Z',
+          bucket: 'day',
+          groupBy: 'source',
+        },
+      },
+    });
+  });
+  test('passes range, bucket and split to usage.query', () => {
+    expect(
+      planSessionCommand(
+        [
+          'usage',
+          '--from',
+          '2026-12-01T00:00:00Z',
+          '--to',
+          '2026-12-02T00:00:00Z',
+          '--bucket',
+          'hour',
+          '--by',
+          'attribution',
+        ],
+        'cli',
+        now
+      )
+    ).toEqual({
+      value: {
+        name: 'usage.query',
+        input: {
+          from: '2026-12-01T00:00:00.000Z',
+          to: '2026-12-02T00:00:00.000Z',
+          bucket: 'hour',
+          groupBy: 'attribution',
+        },
+      },
+    });
+    expect(planSessionCommand(['usage', '--days', '1'], 'cli', now)).toMatchObject({
+      value: { input: { from: '2026-12-01T12:00:00.000Z' } },
+    });
+  });
+  test('an unknown flag, bucket or date is a usage error', () => {
+    expect(planSessionCommand(['usage', '--bucket', 'year'], 'cli', now)).toHaveProperty('reason');
+    expect(planSessionCommand(['usage', '--by', 'driver'], 'cli', now)).toHaveProperty('reason');
+    expect(planSessionCommand(['usage', '--from', 'soon'], 'cli', now)).toHaveProperty('reason');
+    expect(planSessionCommand(['usage', '--days'], 'cli', now)).toHaveProperty('reason');
+    for (const days of ['Infinity', '1e9', '0', '-1', 'abc'])
+      expect(planSessionCommand(['usage', '--days', days], 'cli', now)).toHaveProperty('reason');
+    expect(planSessionCommand(['usage', '--verbose'], 'cli', now)).toHaveProperty('reason');
+  });
+});

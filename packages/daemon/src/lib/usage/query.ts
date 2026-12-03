@@ -122,6 +122,7 @@ const SummaryRow = z.object({
   output: z.number(),
   reasoning: z.number().nullable(),
   cacheHitRate: z.number().nullable(),
+  cacheInput: z.number().nullable(),
   contextMedian: z.number().nullable(),
   contextP90: z.number().nullable(),
   compactions: z.number(),
@@ -135,7 +136,7 @@ export function createUsageQueryOperation(
   return defineOperation({
     name: 'usage.query',
     description:
-      'Summarize model calls counted from each runtime’s own store, each call once, over [from, to) in hour, day, week or month buckets, grouped by source, model or attribution (todo:<id>, worker:<adapter>, neo, or human for a session no record claims). cacheWrite, cacheRead, reasoning and cacheHitRate are null when not reported. unavailable lists drivers with no usage source; their usage is unknown, not 0.',
+      'Summarize model calls counted from each runtime’s own store, each call once, over [from, to) in hour, day, week or month buckets, grouped by source, model or attribution (todo:<id>, worker:<adapter>, neo, or human for a session no record claims). cacheWrite, cacheRead, reasoning, cacheHitRate and cacheInput are null when not reported. unavailable lists drivers with no usage source; their usage is unknown, not 0.',
     inputSchema: UsageQueryInput,
     resultSchema: z.object({
       rows: z.array(SummaryRow),

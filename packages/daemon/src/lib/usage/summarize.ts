@@ -20,6 +20,7 @@ export interface UsageSummaryRow {
   output: number;
   reasoning: number | null;
   cacheHitRate: number | null;
+  cacheInput: number | null;
   contextMedian: number | null;
   contextP90: number | null;
   compactions: number;
@@ -74,6 +75,7 @@ function summarizeGroup(
     output: sum(calls.map((call) => call.output)),
     reasoning: sumReported(calls.map((call) => call.reasoning)),
     cacheHitRate: withCache.length && cacheInput ? (cacheRead ?? 0) / cacheInput : null,
+    cacheInput: withCache.length ? cacheInput : null,
     contextMedian: percentile(context, 0.5),
     contextP90: percentile(context, 0.9),
     compactions,
