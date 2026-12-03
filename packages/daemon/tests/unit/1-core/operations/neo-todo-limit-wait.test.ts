@@ -82,7 +82,11 @@ describe('planLimitedTodo', () => {
       { kind: 'none' },
     ],
   ] as const)('%s', (_name, todo, driver, now, expected) => {
-    expect(planLimitedTodo(todo, driver, now)).toEqual(expected);
+    expect(planLimitedTodo(todo, driver, now, true)).toEqual(expected);
+  });
+
+  test('a running todo whose worker is still mid-turn is left to finish it', () => {
+    expect(planLimitedTodo(step({}), health(NOW + 60), NOW, false)).toEqual({ kind: 'none' });
   });
 });
 
@@ -147,7 +151,10 @@ function world(verb: 'start' | 'send' = 'start', daemon?: string) {
                 detail: LIMIT,
                 retryAt: driver.limitedUntil ?? Date.now() + 60_000,
               }
-            : { ok: true, value: { ref: { adapter: 'hyperneo', id: 'w-1' } } }
+            : {
+                ok: true,
+                value: { ref: { adapter: 'hyperneo', id: 'w-1', ...(daemon ? { daemon } : {}) } },
+              }
         );
       }
       if (name === 'work.status' && driver.status)
@@ -240,12 +247,24 @@ afterEach(() => {
 });
 
 describe('a todo whose worker hits a usage limit', () => {
+  test('a worker still in its turn is not parked when the driver is limited', async () => {
+    const w = (current = world());
+    await w.runner.start(w.id);
+    w.driver.status = 'running';
+    w.driver.limitedUntil = Date.now() + 3_600_000;
+    await w.refresh();
+    await w.refresh();
+    expect(w.read().state).toBe('doing');
+  });
+
   test('waits for the reset without waking Neo, then the daemon continues its worker', async () => {
     const w = (current = world());
     await w.runner.start(w.id);
     expect(w.read().state).toBe('doing');
+    w.driver.status = 'done';
     w.driver.limitedUntil = Date.now() + 3_600_000;
 
+    await w.refresh();
     await w.refresh();
     expect(w.read()).toMatchObject({
       state: 'blocked',
@@ -336,8 +355,11 @@ describe('a todo whose worker hits a usage limit', () => {
   test('a worker waiting on the human at the reset is left for the human, not failed', async () => {
     const w = (current = world());
     await w.runner.start(w.id);
+    w.driver.status = 'done';
     w.driver.limitedUntil = Date.now() + 3_600_000;
     await w.refresh();
+    await w.refresh();
+    expect(w.read().blockedBy).toBe('waiting');
     w.reset();
     w.driver.status = 'needs_you';
     await w.refresh();
@@ -346,11 +368,14 @@ describe('a todo whose worker hits a usage limit', () => {
     expect(w.events).toContain('todo.wait_ended');
   });
 
-  test('a continue the limit refuses again at the reset waits again', async () => {
-    const w = (current = world());
+  test("a remote worker's continue the limit refuses again at the reset waits again", async () => {
+    const w = (current = world('start', 'remote'));
     await w.runner.start(w.id);
+    w.driver.status = 'done';
     w.driver.limitedUntil = Date.now() + 3_600_000;
     await w.refresh();
+    await w.refresh();
+    expect(w.read().blockedBy).toBe('waiting');
     w.reset();
     w.driver.refuseSend = true;
     await w.refresh();
