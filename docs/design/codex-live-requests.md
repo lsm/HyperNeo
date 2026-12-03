@@ -57,12 +57,15 @@ socket that produced it, and is fresh only while that socket is current.
   sample. While subscribed, `turn/started` sets the turn and a later edge
   keeps it until `turn/completed`. Any other edge clears the live fact's turn
   and marks the thread for reconciliation.
-- **Clearance:** an edge that drops the waiting flags never makes the fact
-  "not waiting" on its own. Codex broadcasts edges after releasing its status
-  lock, so an older clear can arrive after a newer wait. A clear marks the
-  thread for reconciliation, and only a resume sent after it arrived can
-  report "not waiting". A waiting edge applies at once, because it errs toward
-  `needs_you`.
+- **Edges are provisional:** Codex sends each status edge from its own task
+  after releasing its status lock, so edges can arrive in either order. An
+  older clear can follow a newer wait, and an older wait can follow a clear
+  and the resume that confirmed it. Every edge that disagrees with the last
+  resume snapshot therefore marks the thread for reconciliation. Until that
+  check completes, a waiting edge reads `needs_you` and a clear reads `busy`.
+  Only a resume sent after the latest edge arrived settles the waiting flags.
+  Once edges stop, the next such resume decides, so no edge order leaves a
+  lasting `needs_you` or `running`.
 - **Terminal turns:** turn ids a resume response or `turn/completed` reported
   as completed, interrupted or failed. A turn never leaves that state, so
   these are kept even when a newer edge fences the response's status.
@@ -76,8 +79,9 @@ raw recency. For a thread whose rollout is not `closed`, the first match wins:
 
 1. Rollout `unknown`: `busy`.
 2. `T` is a fresh terminal turn: `done`.
-3. Fresh live fact for `T`, waiting: `needs_you`.
-4. Fresh live fact for `T`, not waiting: `running`.
+3. Fresh live fact for `T`, waiting, settled or provisional: `needs_you`.
+4. Fresh live fact for `T`, not waiting, settled by a resume with no
+   reconciliation pending: `running`.
 5. Otherwise: `busy`, and the thread is marked for reconciliation.
 
 `busy` is a rejection. Callers already treat a failed read as no reading, and
@@ -153,7 +157,8 @@ own calls with `undefined`. Messages that have both `method` and `id` go to a
 request listener instead.
 
 Tests: two overlapping prompts where the newer one resolves first; an older
-clear arriving after a newer wait; an unsubscribe timeout;
+clear arriving after a newer wait; an older wait arriving after a clear and
+its confirming resume; an unsubscribe timeout;
 a fenced resume whose terminal turn still applies; a waiting edge while
 the rollout moved to a new turn; an unknown rollout; an idle edge, then
 interrupted turn evidence; a 300-character command; a prompt arriving during a
