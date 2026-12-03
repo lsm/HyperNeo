@@ -714,15 +714,17 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         return { ok: true as const, todo: waiting };
       }
     }
-    if (!('ref' in result) && result.reason === 'usage_limited' && result.retryAt) {
-      await waitForLimit(
+    const limitWait =
+      !('ref' in result) &&
+      result.reason === 'usage_limited' &&
+      !!result.retryAt &&
+      (await waitForLimit(
         todo.id,
         result.retryAt,
         result.failure.replace(/^usage_limited: /, ''),
         'start'
-      );
-      return { ok: true as const, todo: store.getTodo(todo.id) ?? todo };
-    }
+      ));
+    if (limitWait) return { ok: true as const, todo: store.getTodo(todo.id) ?? todo };
     if (!('ref' in result) && !result.reason) sessions.recordStartInterrupted(todo.id);
     if (!('ref' in result) && result.reason !== 'needs_you')
       return startFailed(todo, ask, result.failure);
@@ -1899,8 +1901,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       reviewAt: until,
       driverLimit: resume,
     };
-    await deps.write(neoTodoMutations, { input, now: Date.now() });
-    deps.changed();
+    const receipt = await deps.write(neoTodoMutations, { input, now: Date.now() });
+    if (receipt.ok) deps.changed();
+    return receipt.ok;
   };
 
   const readDriverHealth = async (ask: NeoAsk, daemon: string | undefined) => {
