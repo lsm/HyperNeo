@@ -697,6 +697,24 @@ describe('neo.preferences.set', () => {
     });
   });
 
+  test('keeps the saved preference when the explicit session pick is unavailable', async () => {
+    const preference = { model: 'claude-opus', provider: 'anthropic', thinkingLevel: 'off' };
+    await invoke('neo.preferences.set', preference);
+    const root = db.getSession('neo:root')!;
+    await db.updateSession('neo:root', {
+      config: {
+        ...root.config,
+        model: 'deepseek-v4-flash',
+        provider: 'deepseek',
+        thinkingLevel: 'think16k',
+      },
+    });
+
+    await service.adoptSessionPick('neo:root', { model: 'gone', provider: 'deepseek' });
+
+    expect(await invoke('neo.snapshot', {})).toMatchObject({ value: { preferences: preference } });
+  });
+
   test('a session-view thinking change keeps root Neo on its fallback while the preferred model is limited', async () => {
     await invoke('neo.preferences.set', {
       model: 'claude-opus',

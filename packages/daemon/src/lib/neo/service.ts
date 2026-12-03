@@ -129,11 +129,11 @@ import { neoFolderPath, neoUserFolder } from './folder.ts';
 import { openNeoDefaultSession } from './inbox.ts';
 import {
   effectiveNeoPreference,
+  isNeoPreferenceLimited,
   neoCompactPercentFor,
   planNeoAlignment,
   planPreferredReturn,
   preferenceFromSession,
-  preferenceLimited,
   requireNeoPreferenceModel,
 } from './model-preference.ts';
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
@@ -639,7 +639,7 @@ export class NeoService {
     if (
       session &&
       previous !== saved.thinkingLevel &&
-      preferenceLimited(saved, session.metadata.modelLimits, Date.now())
+      isNeoPreferenceLimited(saved, session.metadata.modelLimits, Date.now())
     )
       await this.sessions.updateSession(root.sessionId, {
         config: { ...session.config, thinkingLevel: saved.thinkingLevel },
@@ -651,19 +651,36 @@ export class NeoService {
     return saved;
   }
 
-  async adoptSessionPick(sessionId: string, pick?: { model: string; provider: string }) {
-    const session =
-      this.repo.defaultBinding()?.sessionId === sessionId && this.db.getSession(sessionId);
-    if (!session) return;
-    const input = preferenceFromSession(
-      session,
-      this.db.getGlobalSettings().neo?.preferences,
-      pick
-    );
-    const admitted =
-      input && requireNeoPreferenceModel(input, { models: getAvailableModels('global') });
-    if (admitted && 'value' in admitted) await this.saveModelPreference(admitted.value);
-  }
+  readonly adoptSessionPick = (superpipe({})('neo.preferences.adoptSessionPick') as PipelineAPI)
+    .input(['sessionId', 'pick'])
+    .pipe(
+      (sessionId: string, pick: Parameters<typeof preferenceFromSession>[2]) => {
+        const session =
+          this.repo.defaultBinding()?.sessionId === sessionId && this.db.getSession(sessionId);
+        if (!session) return { reason: 'not_root_session' };
+        const preference = preferenceFromSession(
+          session,
+          this.db.getGlobalSettings().neo?.preferences,
+          pick
+        );
+        return preference ? { value: preference } : { reason: 'no_model_preference' };
+      },
+      ['sessionId', 'pick'],
+      'result:admission'
+    )
+    .pipe(() => ({ models: getAvailableModels('global') }), 'admission', 'catalog')
+    .pipe(requireNeoPreferenceModel, ['admission', 'catalog'], 'result:admission')
+    .pipe(
+      async (preference: NeoModelPreference) => {
+        await this.saveModelPreference(preference);
+      },
+      'admission',
+      'done'
+    )
+    .endAsync('done') as (
+    sessionId: string,
+    pick?: { model: string; provider: string }
+  ) => Promise<void>;
 
   private async applyCompactPercent(
     sessionId: string,
@@ -713,7 +730,7 @@ export class NeoService {
     const stored = this.db.getSession(sessionId);
     const plan = preference && stored ? planNeoAlignment(stored.config, preference) : null;
     if (!preference || !plan) return;
-    if (plan.model && preferenceLimited(preference, stored?.metadata.modelLimits, Date.now()))
+    if (plan.model && isNeoPreferenceLimited(preference, stored?.metadata.modelLimits, Date.now()))
       return 'deferred';
     const live = await this.sessions.getSessionForControl(sessionId);
     if (!live) return 'deferred';
