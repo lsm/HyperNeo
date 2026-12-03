@@ -83,7 +83,7 @@ function bucketLabel(bucket: string, size: (typeof BUCKETS)[number]) {
   if (size === 'hour')
     return at.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric' });
   if (size === 'month')
-    return at.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+    return at.toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' });
   return at.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 

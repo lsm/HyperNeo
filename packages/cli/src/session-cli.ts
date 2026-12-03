@@ -100,7 +100,7 @@ export function planSessionCommand(
 const USAGE_FLAGS: Record<string, (value: string) => boolean> = {
   '--from': (value) => !Number.isNaN(Date.parse(value)),
   '--to': (value) => !Number.isNaN(Date.parse(value)),
-  '--days': (value) => Number(value) > 0,
+  '--days': (value) => /^\d{1,5}$/.test(value) && Number(value) > 0,
   '--bucket': (value) => ['hour', 'day', 'week', 'month'].includes(value),
   '--by': (value) => ['source', 'model', 'attribution'].includes(value),
 };
