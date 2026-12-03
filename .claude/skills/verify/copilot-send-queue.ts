@@ -117,8 +117,10 @@ try {
   }
   if (mode === 'unsafe' || mode === 'all') {
     const blocked = await start('permission');
-    const refused = await rpc('work.send', { ref: blocked.ref, message: 'never delivered' }) as { ok: boolean; reason: string };
-    assert.equal(refused.ok, false); assert.equal(refused.reason, 'busy');
+    assert.equal((await status(blocked)).status, 'needs_you');
+    const followUp = await deliver(blocked, 'queued');
+    assert.equal(followUp.delivered, false);
+    assert.equal((await status(blocked)).status, 'needs_you');
     const unfinished = await start('hold'); await restart();
     const count = calls().filter(call => call.method === 'session.send').length;
     const orphan = await rpc('work.send', { ref: unfinished.ref, message: 'do not replay' }) as { ok: boolean; reason: string };

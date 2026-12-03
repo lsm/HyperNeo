@@ -137,7 +137,7 @@ describe('Copilot worker construction', () => {
     }
   });
 
-  test('a denied child-agent permission remains visible as needs_you', async () => {
+  test('a child-agent permission request remains visible as needs_you', async () => {
     const worker = await openCopilotWorker(config());
     try {
       await worker.submit('permission-agent');
@@ -319,7 +319,7 @@ describe('Copilot worker construction', () => {
     expect(calls).not.toContain('session.create');
     expect(calls).toContain('runtime.shutdown');
   });
-  test('denies permissions without letting later idle hide the blocked state', async () => {
+  test('leaves permission pending through ordinary idle', async () => {
     const cfg = config();
     const worker = await openCopilotWorker(cfg);
     try {
@@ -329,7 +329,7 @@ describe('Copilot worker construction', () => {
         (v) => (v as { status: string }).status === 'needs_you'
       );
       const calls = readFileSync(join(cfg.cwd, 'calls.jsonl'), 'utf8');
-      expect(calls).toContain('"kind":"reject"');
+      expect(calls).not.toContain('"kind":"reject"');
     } finally {
       await worker.close();
     }
@@ -353,7 +353,7 @@ describe('Copilot worker construction', () => {
     }
   });
 
-  test('rejects a hyperneo send that chains another command', async () => {
+  test('leaves a chained command pending for approval', async () => {
     const cfg = config();
     const worker = await openCopilotWorker(cfg);
     try {
@@ -363,7 +363,7 @@ describe('Copilot worker construction', () => {
         (v) => (v as { status: string }).status === 'needs_you'
       );
       const calls = readFileSync(join(cfg.cwd, 'calls.jsonl'), 'utf8');
-      expect(calls).toContain('"kind":"reject"');
+      expect(calls).not.toContain('"kind":"reject"');
       expect(calls).not.toContain('"kind":"approve-once"');
     } finally {
       await worker.close();
@@ -371,22 +371,22 @@ describe('Copilot worker construction', () => {
   });
 
   for (const prompt of ['queued', 'hold'])
-    test(`refuses ${prompt} follow-up while permission-blocked without sending it`, async () => {
+    test(`accepts ${prompt} follow-up while a permission request is pending`, async () => {
       const cfg = config();
       const worker = await openCopilotWorker(cfg);
       try {
         const receipt = await worker.submit('permission');
         expect((await worker.snapshot()).status).toBe('needs_you');
-        await expect(worker.submit(prompt)).rejects.toThrow('permission');
+        const followUp = await worker.submit(prompt);
         const state = await worker.snapshot();
         expect(state.status).toBe('needs_you');
-        expect(Object.keys(state.inputs)).toEqual([receipt.inputId]);
+        expect(Object.keys(state.inputs)).toEqual([receipt.inputId, followUp.inputId]);
         expect(state.inputs[receipt.inputId].replyAvailability).toBe('incomplete');
         const calls = readFileSync(join(cfg.cwd, 'calls.jsonl'), 'utf8')
           .trim()
           .split('\n')
           .map((line) => JSON.parse(line));
-        expect(calls.filter((call) => call.method === 'session.send')).toHaveLength(1);
+        expect(calls.filter((call) => call.method === 'session.send')).toHaveLength(2);
       } finally {
         await worker.close();
       }
