@@ -362,6 +362,7 @@ type EditPlan = Omit<z.infer<typeof Edit>, 'hold' | 'wait'> & {
   wait?: string | null;
   until?: NeoTodoCheck;
   reviewAt?: number;
+  driverLimit?: true;
   waitResult?: { since: number; failure?: { url: string; reason: string } };
 };
 
@@ -573,6 +574,7 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
                 ...(input.reviewAt || input.until
                   ? { reviewAt: input.reviewAt ?? since + 7 * 24 * 3_600_000 }
                   : {}),
+                ...(input.driverLimit ? { driverLimit: true as const } : {}),
               },
               blockedReason: input.wait,
               nextAction: 'It resumes when the wait ends.',

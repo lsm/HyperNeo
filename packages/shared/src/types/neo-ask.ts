@@ -90,6 +90,7 @@ export interface NeoTodoWait {
   until?: NeoTodoCheck;
   reviewAt?: number;
   failed?: { at: number; url: string; reason: string };
+  driverLimit?: true;
 }
 
 export type NeoTodoState = 'todo' | 'doing' | 'blocked' | 'done' | 'removed';
