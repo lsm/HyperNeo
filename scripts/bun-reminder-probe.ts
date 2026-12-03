@@ -5,6 +5,7 @@ import { DatabaseCore } from '../packages/daemon/src/storage/database-core.ts';
 import { DbGateway } from '../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { createCodingPackTables } from '../packages/daemon/src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { codingTodoPrReads } from '../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
+import { decideNeoTodoNudge } from '../packages/daemon/src/lib/neo/nudge.ts';
 import {
   neoTodoSessionReads,
   neoTodoSessionWrites,
@@ -72,16 +73,21 @@ try {
   assert.equal(context?.todo.instruction, 'Continue synthetic work');
   evidence.reminderContext = true;
   const writer = gateway;
-  const claims = await Promise.all(
-    [1, 2].map(() =>
-      writer.call(neoTodoSessionWrites, 'claimNudge', id, ref, live, 1200001, 1, false)
-    )
-  );
+  const prepareClaim = async () => {
+    const facts = await writer.call(neoTodoSessionReads, 'nudgeFacts', id);
+    assert(facts);
+    const decision = decideNeoTodoNudge(facts, live, 1_200_001, false);
+    assert(decision);
+    assert.deepEqual(decision.plan, { kind: 'remind', nudges: 1 });
+    return () => writer.call(neoTodoSessionWrites, 'claimNudge', facts, decision.next);
+  };
+  const claim = await prepareClaim();
+  const claims = await Promise.all([claim(), claim()]);
   assert.equal(claims.filter(Boolean).length, 1);
-  assert.equal(claims.find(Boolean)?.plan.nudges, 1);
   evidence.singleReservation = true;
   await gateway.call(neoTodoSessionWrites, 'finishNudge', id, 1, 1, 0);
-  assert(await gateway.call(neoTodoSessionWrites, 'claimNudge', id, ref, live, 1200001, 1, false));
+  const releasedClaim = await prepareClaim();
+  assert(await releasedClaim());
   evidence.reservationReleased = true;
   db.prepare('UPDATE pack_facts SET value_json=? WHERE todo_id=? AND pack=? AND key=?').run(
     JSON.stringify({ since: 99, nudges: 0 }),

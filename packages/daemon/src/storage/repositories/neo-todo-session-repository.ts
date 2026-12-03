@@ -1,17 +1,13 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { NeoStepRead } from '../../lib/neo/attention/sweep.ts';
 import { hasPendingTodoDecision } from '../../lib/neo/proposal.ts';
 import { neoTodoWaitReason } from '../../lib/neo/todo-start-gate.ts';
-import {
-  isNeoCardWait,
-  isNeoFocusedWorker,
-  isNeoTodoWorking,
-  neoTodoCovered,
-} from '../../lib/neo/todo-state.ts';
+import { isNeoCardWait, isNeoTodoWorking, neoTodoCovered } from '../../lib/neo/todo-state.ts';
 import { NeoTurnReportReceipts } from '../../lib/neo/turn-report-receipts.ts';
 import {
-  advanceFollowThrough,
   type FollowThroughIncident,
+  preserveFollowThroughStatus,
 } from '../../lib/work-queue/follow-through.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import {
@@ -97,6 +93,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     method: 'nudgeContext',
     todoId: string
   ): Promise<ReturnType<NeoTodoSessionRepository['nudgeContext']>>;
+  read(
+    method: 'nudgeFacts',
+    todoId: string
+  ): Promise<ReturnType<NeoTodoSessionRepository['nudgeFacts']>>;
   read(
     method: 'stopContext',
     todoId: string
@@ -270,15 +270,16 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const ask = todo && store.getAsk(todo.askId),
       ref = this.readRef(todoId),
       verb = this.get(todoId)?.verb;
-    return todo?.state === 'doing' && ref && ask?.status === 'open' && !isNeoFocusedWorker(ask, ref)
+    return todo && ask && ref ? { todo, ask, ref, verb } : null;
+  }
+
+  nudgeFacts(todoId: string) {
+    const context = this.nudgeContext(todoId);
+    return context
       ? {
-          todo,
-          ask,
-          ref,
-          follow: {
-            remind: !ask.originMessageId?.startsWith('neo-track:'),
-            redispatch: !!todo.instruction && verb === 'start',
-          },
+          ...context,
+          cards: new NeoAskTodoRepository(this.db).todoCards(context.todo),
+          prior: this.readNudge(todoId),
         }
       : null;
   }
@@ -478,37 +479,13 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   }
 
   claimNudge(
-    todoId: string,
-    ref: WorkRef,
-    live: NonNullable<NeoDriverProgress['live']>,
-    now: number,
-    updatedAt: number,
-    move: boolean
-  ) {
-    const context = this.nudgeContext(todoId);
-    const prior = this.readNudge(todoId);
-    const blocker = prior?.blockerReport;
-    if (
-      !context ||
-      context.todo.updatedAt !== updatedAt ||
-      JSON.stringify(context.ref) !== JSON.stringify(ref) ||
-      live.status === 'queued' ||
-      (blocker?.triagedAt !== undefined && blocker.at >= live.lastActivityAt) ||
-      neoTodoCovered(context.todo, new NeoAskTodoRepository(this.db).todoCards(context.todo))
-    )
-      return null;
-    const since = Math.max(
-      context.todo.startedAt ?? context.todo.createdAt,
-      live.lastReplyAt ?? live.lastActivityAt
-    );
-    const { incident, plan, next } = advanceFollowThrough(
-      prior,
-      { since, live: live.status, idle: ['done', 'stopped'].includes(live.status) },
-      now,
-      { ...context.follow, move }
-    );
-    this.recordNudge(todoId, next);
-    return plan ? { ...context, incident, plan } : null;
+    expected: NonNullable<ReturnType<NeoTodoSessionRepository['nudgeFacts']>>,
+    next: FollowThroughIncident
+  ): boolean {
+    const todoId = expected.todo.id;
+    if (!isDeepStrictEqual(this.nudgeFacts(todoId), expected)) return false;
+    this.writeCoreFact(todoId, 'nudge', next);
+    return true;
   }
 
   finishNudge(todoId: string, since: number, expectedNudges: number, nudges: number): void {
@@ -550,15 +527,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   }
 
   recordNudge(todoId: string, incident: FollowThroughIncident): void {
-    const prior = this.readNudge(todoId);
-    const blockerReport = incident.blockerReport ?? prior?.blockerReport;
-    const liveSince =
-      incident.liveSince ?? (prior?.live === incident.live ? prior?.liveSince : undefined);
-    this.writeCoreFact(todoId, 'nudge', {
-      ...incident,
-      ...(blockerReport ? { blockerReport } : {}),
-      ...(liveSince !== undefined ? { liveSince } : {}),
-    });
+    this.writeCoreFact(
+      todoId,
+      'nudge',
+      preserveFollowThroughStatus(incident, this.readNudge(todoId))
+    );
   }
 
   private writeCoreFact(todoId: string, key: string, value: unknown): void {
@@ -985,6 +958,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'unrecordedStarts',
     'awaitingReports',
     'nudgeContext',
+    'nudgeFacts',
     'stopContext',
     'queueFacts',
     'neoStepFacts',
