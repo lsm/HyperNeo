@@ -24,7 +24,7 @@ behavior.
 ## Prerequisite: callers that must tolerate `busy`
 
 Today Codex `status` never refuses an existing thread. This design adds a
-`busy` refusal, so one slice lands first to make two callers tolerate it.
+`busy` refusal, so one slice lands first to make three callers tolerate it.
 
 **Scheduler.** `session-schedule-delivery.ts` has two `work.status` reads: the
 wake preflight and the saved-receipt check inside external delivery. Its
@@ -36,11 +36,28 @@ wake preflight and the saved-receipt check inside external delivery. Its
   This also covers `alwaysFire` sources, which skip the preflight gate.
 - Test a thread that turns `busy` between the two reads.
 
-**Session open.** `readNeoSessionSource` (`neo.session.open`, `link` and
-`follow`) reads `work.status` only for the title and link. It maps every
-refusal except `not_found` to `unavailable`. On `busy`, it reads that title and
-link from a `work.find` for the ref instead. The Codex listing never refuses.
-Test open, link and follow on a `busy` thread.
+**Session link and follow.** `readNeoSessionSource` (`neo.session.link` and
+`neo.session.follow`) reads `work.status` only for the title and link. It maps
+every refusal except `not_found` to `unavailable`. On `busy`, it looks the ref
+up with the same query the todo-target lookup uses: `work.find` with the full
+`ref.id` as `idPrefix`, `adapters: [ref.adapter]`, `includeClosed: true` and
+`localOnly` unless the ref names a daemon. It accepts only a row with the same
+adapter, daemon and id. Test link and follow on a `busy` thread that is beyond
+the per-folder listing limit, and on a ref from a paired daemon.
+
+**Work start reuse.** `reuseIdleWorker` reads the assigned worker's status
+twice before `work.start` falls back to a new worker:
+
+- Cross-adapter reuse returns any refusal other than `not_found` and
+  `not_open` as the start result. On `busy`, it switches to the assigned
+  worker's adapter, as it does for a successful read.
+- The candidate loop skips a worker whose status cannot be read. On `busy`, it
+  treats the worker as live and not done. For the todo's prior worker, it
+  queues the input with `todoWorker.wait` and returns `worker_busy`, as for a
+  running worker. Other candidates are skipped.
+
+The assigned worker and its pending input are kept, and Neo's existing
+`worker_busy` handling applies. Test both reads on a `busy` assigned worker.
 
 The other `work.status` callers already treat a refusal as no reading:
 
@@ -99,7 +116,7 @@ raw recency. For a thread whose rollout is not `closed`, the first match wins:
    reconciliation pending: `running`.
 5. Otherwise: `busy`, and the thread is marked for reconciliation.
 
-`busy` is a rejection. The prerequisite slice changes the two callers that
+`busy` is a rejection. The prerequisite slice changes the three callers that
 did not tolerate it. The rule runs in the `status` wrapper, after it awaits
 `runCodexStatus` and applies the compaction `running` override. It is not a
 step inside the pipeline, so compaction cannot overwrite it.
