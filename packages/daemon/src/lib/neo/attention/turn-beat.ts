@@ -46,6 +46,7 @@ export const neoTurnEffects = (store: NeoAskTodoRepository, run: RunDbOp): NeoTu
         noLabel: null,
         yesLabel: null,
         todos: [entry.id],
+        todoId: entry.id,
         cause: NEO_TURN_OVERDUE,
       },
       now
