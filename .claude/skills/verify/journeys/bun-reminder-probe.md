@@ -11,11 +11,12 @@ schema factory before reader commands. This proves parity after normal pack
 bootstrap. Startup write ownership remains outside this probe.
 
 Seed one synthetic doing todo with its instruction and a send target. Require
-the same instruction through nudgeContext, one reservation across two writer
-claims and nudges one. Release that reservation, then require a fresh claim.
+the same instruction through nudgeContext. Read nudgeFacts and plan the first
+reminder with decideNeoTodoNudge and move disabled for the send target. Submit
+the same facts and planned incident twice and require exactly one reservation.
+Release that reservation, then plan again from fresh facts and require a claim.
 Replace the synthetic incident with newer activity and complete the old claim.
-The complete newer incident must remain unchanged. Pass explicit false for the
-current claimNudge move argument, matching this send-target fixture's policy.
+The complete newer incident must remain unchanged.
 
 The cached waiting reader must return false for a missing todo, true for OPEN
 and false for CLOSED and MERGED. All cache data is synthetic. This exercises

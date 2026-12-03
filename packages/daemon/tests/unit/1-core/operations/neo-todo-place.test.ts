@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoWorkCounts, projectNeoAskEntries } from '../../../../src/lib/neo/ask-entries.ts';
 import { neoTodoStartRefusal } from '../../../../src/lib/neo/todo-start-gate.ts';
+import { decideNeoTodoNudge } from '../../../../src/lib/neo/nudge.ts';
 import {
   NEO_TODO_STALLED_CARD_TAIL,
   neoTodoCovered,
@@ -45,7 +46,7 @@ describe('neoTodoPlace', () => {
   });
 });
 
-describe('NeoTodoSessionRepository.claimNudge', () => {
+describe('todo place and nudge admission', () => {
   test('a started todo under an open stalled card waits in the list and is not nudged', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
@@ -95,17 +96,17 @@ describe('NeoTodoSessionRepository.claimNudge', () => {
     const read = () => {
       const step = store.getTodo('step')!;
       const snapshot = store.snapshot(undefined, 10, true);
+      const facts = sessions.nudgeFacts(step.id)!;
+      const nudge = decideNeoTodoNudge(
+        facts,
+        { status: 'stopped', lastActivityAt: 0 },
+        21 * 60_000,
+        true
+      );
       return {
         place: neoTodoPlace(step, store.todoCards(step)),
         section: projectNeoAskEntries(snapshot.asks, snapshot.facts, [])[0]?.state,
-        nudged: !!sessions.claimNudge(
-          'step',
-          ref,
-          { status: 'stopped', lastActivityAt: 0 },
-          21 * 60_000,
-          step.updatedAt,
-          true
-        ),
+        nudged: !!nudge?.plan && sessions.claimNudge(facts, nudge.next),
       };
     };
     expect(read()).toEqual({ place: 'waiting', section: 'waiting', nudged: false });

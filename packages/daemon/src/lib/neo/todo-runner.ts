@@ -72,7 +72,7 @@ import { type NeoDriverSettleDeps, settleNeoDriverWork } from './settle-driver-w
 import type { NeoAttentionEvent } from './attention/decide.ts';
 import { neoPackWaiting } from './attention/sweep.ts';
 import { sameNeoTodoCheck } from './todo-completion.ts';
-import { planNudge } from './nudge.ts';
+import { canNudgeWorker, decideNeoTodoNudge, planNudge } from './nudge.ts';
 import {
   isNeoTodoWorkerWait,
   neoReservedWorkerWait,
@@ -1481,7 +1481,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     )
     .endAsync('followed') as (todo: NeoTodo, now: number) => Promise<void>;
 
-  type NudgeClaim = NonNullable<ReturnType<typeof sessions.claimNudge>>;
+  type NudgeContext = NonNullable<ReturnType<typeof sessions.nudgeContext>>;
+  type NudgeFacts = NonNullable<ReturnType<typeof sessions.nudgeFacts>>;
+  type NudgeDecision = NonNullable<ReturnType<typeof decideNeoTodoNudge>>;
+  type NudgeClaim = Pick<NudgeContext, 'todo' | 'ask' | 'ref'> & {
+    incident: NudgeDecision['incident'];
+    plan: NonNullable<NudgeDecision['plan']>;
+  };
   const releaseNudge = async ({ todo, incident, plan }: NudgeClaim, error: unknown) => {
     await sessions.write('finishNudge', todo.id, incident.since, plan.nudges, incident.nudges);
     throw error;
@@ -1643,12 +1649,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (moved && 'stall' in moved) await stallTodo(claim, `${idle} ${moved.stall}`, now);
   };
 
-  type NudgeContext = NonNullable<ReturnType<typeof sessions.nudgeContext>>;
   const nudge = (superpipe({})('neo.todo.nudge') as PipelineAPI)
     .input(['todoId', 'now', 'mayMove'])
     .pipe((todoId: string) => sessions.read('nudgeContext', todoId), 'todoId', 'snapshot')
     .pipe(
-      (snapshot: NudgeContext | null) => (snapshot ? { value: snapshot } : { reason: null }),
+      (snapshot: NudgeContext | null) =>
+        snapshot && canNudgeWorker(snapshot) ? { value: snapshot } : { reason: null },
       'snapshot',
       'result:admission'
     )
@@ -1677,26 +1683,36 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     )
     .pipe((mayMove: () => Promise<boolean>) => mayMove(), 'mayMove', 'move')
     .pipe(
-      async (
+      (todoId: string, live: ReturnType<typeof readDriverLive>) =>
+        live && sessions.read('nudgeFacts', todoId),
+      ['todoId', 'live'],
+      'facts'
+    )
+    .pipe(
+      (
         context: NudgeContext,
+        facts: NudgeFacts | null,
         live: ReturnType<typeof readDriverLive>,
         now: number,
         move: boolean
       ) => {
-        const claim =
+        const decision =
+          facts &&
           live &&
-          (await sessions.write(
-            'claimNudge',
-            context.todo.id,
-            context.ref,
-            live,
-            now,
-            context.todo.updatedAt,
-            move
-          ));
-        return claim ? { value: claim } : { reason: null };
+          facts.todo.updatedAt === context.todo.updatedAt &&
+          JSON.stringify(facts.ref) === JSON.stringify(context.ref) &&
+          decideNeoTodoNudge(facts, live, now, move);
+        return decision ? { value: decision } : { reason: null };
       },
-      ['admission', 'live', 'now', 'move'],
+      ['admission', 'facts', 'live', 'now', 'move'],
+      'result:admission'
+    )
+    .pipe(
+      async (facts: NudgeFacts, { incident, plan, next }: NudgeDecision) =>
+        (await sessions.write('claimNudge', facts, next)) && plan
+          ? { value: { todo: facts.todo, ask: facts.ask, ref: facts.ref, incident, plan } }
+          : { reason: null },
+      ['facts', 'admission'],
       'result:admission'
     )
     .endAsync('admission') as (
