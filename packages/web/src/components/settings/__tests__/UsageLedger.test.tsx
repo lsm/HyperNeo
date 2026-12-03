@@ -109,3 +109,19 @@ test('a failed query shows its reason', async () => {
   await act(async () => {});
   expect((await screen.findByRole('alert')).textContent).toContain('Unknown read DB op');
 });
+
+test('month buckets are labelled by their UTC month in any time zone', async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  request.mockResolvedValue({ rows: [row('2026-12-01T00:00:00.000Z', 'claude')], unavailable: [] });
+  try {
+    render(<UsageLedger />);
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Bucket'), { target: { value: 'month' } });
+    await act(async () => {});
+    const buckets = screen.getByRole('table', { name: 'By bucket' });
+    expect(within(buckets).getByText('Dec 2026')).toBeTruthy();
+  } finally {
+    process.env.TZ = zone;
+  }
+});

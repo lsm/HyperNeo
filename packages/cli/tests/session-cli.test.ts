@@ -264,6 +264,8 @@ describe('hyperneo usage', () => {
     expect(planSessionCommand(['usage', '--by', 'driver'], 'cli', now)).toHaveProperty('reason');
     expect(planSessionCommand(['usage', '--from', 'soon'], 'cli', now)).toHaveProperty('reason');
     expect(planSessionCommand(['usage', '--days'], 'cli', now)).toHaveProperty('reason');
+    for (const days of ['Infinity', '1e9', '0', '-1', 'abc'])
+      expect(planSessionCommand(['usage', '--days', days], 'cli', now)).toHaveProperty('reason');
     expect(planSessionCommand(['usage', '--verbose'], 'cli', now)).toHaveProperty('reason');
   });
 });
