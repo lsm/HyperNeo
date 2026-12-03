@@ -96,7 +96,10 @@ export function planNeoQuestionPrune(
   if (
     question.cause === NEO_TURN_OVERDUE &&
     !family.some(
-      (todo) => question.todos.includes(todo.id) && ['todo', 'blocked'].includes(todo.state)
+      (todo) =>
+        question.todos.includes(todo.id) &&
+        !['done', 'removed'].includes(todo.state) &&
+        (todo.startedAt ?? 0) <= question.createdAt
     )
   )
     return { value: { retire: 'the step moved on' } };
