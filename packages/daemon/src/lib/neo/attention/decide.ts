@@ -96,6 +96,7 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
         : `Todo "${facts.title}" (${subject.id}) needs your next step: ${NEO_STEP[facts.reason as NeoStepReason](String(facts.detail ?? ''))}`;
     },
   },
+  { id: 'neo.turn_list', render: carried, decide: always('wake') },
   { id: 'todo.wait_ended', render: carried, decide: always('digest') },
   { id: 'todo.line_moved', render: carried, decide: always('digest') },
   { id: 'todo.stalled', render: carried, decide: always('wake'), ladder: [4 * HOUR] },
