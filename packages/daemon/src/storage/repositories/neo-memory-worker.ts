@@ -132,17 +132,18 @@ class NeoMemoryRows {
       .run(new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength), model, id, content);
   }
 
-  searchVector(query: Float32Array, model: string, limit: number): NeoMemory[] {
+  searchVector(queries: Float32Array[], model: string, limit: number): NeoMemory[] {
     const rows = this.db
       .prepare(`SELECT * FROM neo_memories WHERE embedding IS NOT NULL AND embedding_model = ?`)
       .all(model) as NeoMemoryVectorRow[];
     const ranked = rows
-      .map((row) => ({
-        row,
-        rank:
-          cosineSimilarity(query, new Float32Array(Uint8Array.from(row.embedding).buffer)) ??
-          Number.NEGATIVE_INFINITY,
-      }))
+      .map((row) => {
+        const vector = new Float32Array(Uint8Array.from(row.embedding).buffer);
+        const rank = Math.max(
+          ...queries.map((query) => cosineSimilarity(query, vector) ?? Number.NEGATIVE_INFINITY)
+        );
+        return { row, rank };
+      })
       .sort((a, b) => b.rank - a.rank || b.row.updated_at - a.row.updated_at);
     return admitVectorHits(ranked)
       .slice(0, limit)
