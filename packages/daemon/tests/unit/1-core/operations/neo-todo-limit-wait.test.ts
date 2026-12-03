@@ -99,14 +99,19 @@ function world(verb: 'start' | 'send' = 'start') {
   const sessions = new NeoTodoSessionRepository(db);
   const calls: string[] = [];
   const events: string[] = [];
-  const driver = { limitedUntil: undefined as number | undefined, unreadable: false };
+  const driver = {
+    limitedUntil: undefined as number | undefined,
+    unreadable: false,
+    refuseSend: false,
+    status: undefined as string | undefined,
+  };
   const gateway = gatewayFor(db);
   const runner = createNeoTodoRunner({
     limits: () => ({ running: 99, perGroup: 99 }),
     write: gateway.run.bind(gateway),
     store,
     sessions,
-    invoke: async (_caller, name) => {
+    invoke: async (_caller, name, input) => {
       const limited = driver.limitedUntil !== undefined && driver.limitedUntil > Date.now();
       if (name === 'work.adapters' && driver.unreadable)
         return { kind: 'failed', message: 'daemon unreachable' } as OperationOutcome;
@@ -124,16 +129,27 @@ function world(verb: 'start' | 'send' = 'start') {
       if (name === 'work.start' || name === 'work.send') {
         calls.push(name);
         return completed(
-          limited
+          limited || (name === 'work.send' && driver.refuseSend)
             ? {
                 ok: false,
                 reason: 'usage_limited',
                 detail: LIMIT,
-                retryAt: driver.limitedUntil,
+                retryAt: driver.limitedUntil ?? Date.now() + 60_000,
               }
             : { ok: true, value: { ref: { adapter: 'hyperneo', id: 'w-1' } } }
         );
       }
+      if (name === 'work.status' && driver.status)
+        return completed({
+          ok: true,
+          value: {
+            ref: input.ref,
+            title: 'worker',
+            place: { machine: 'laptop', name: 'repo', folder: '/repo' },
+            status: driver.status,
+            lastActivityAt: Date.now(),
+          },
+        });
       return completed({
         ok: true,
         value: { status: 'idle', lastActivityAt: Date.now() },
@@ -275,6 +291,31 @@ describe('a todo whose worker hits a usage limit', () => {
     await w.refresh();
     expect(w.calls).toEqual(['work.start', 'work.start']);
     expect(w.read().state).toBe('doing');
+  });
+
+  test('a worker waiting on the human at the reset is left for the human, not failed', async () => {
+    const w = (current = world());
+    await w.runner.start(w.id);
+    w.driver.limitedUntil = Date.now() + 3_600_000;
+    await w.refresh();
+    w.reset();
+    w.driver.status = 'needs_you';
+    await w.refresh();
+    expect(w.read().blockedBy).not.toBe('failure');
+    expect(w.read().blockedBy).not.toBe('waiting');
+    expect(w.events).toEqual(['todo.wait_ended']);
+  });
+
+  test('a continue the limit refuses again at the reset waits again', async () => {
+    const w = (current = world());
+    await w.runner.start(w.id);
+    w.driver.limitedUntil = Date.now() + 3_600_000;
+    await w.refresh();
+    w.reset();
+    w.driver.refuseSend = true;
+    await w.refresh();
+    expect(w.read()).toMatchObject({ blockedBy: 'waiting', wait: { driverLimit: 'continue' } });
+    expect(w.events).toEqual([]);
   });
 
   test('a send to its session refused by the limit waits, then sends again after the reset', async () => {
