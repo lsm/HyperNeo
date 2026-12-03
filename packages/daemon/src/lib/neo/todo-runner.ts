@@ -1,3 +1,4 @@
+import { neoGoalStepId } from './goal-sink.ts';
 import { todoEvidenceFile } from '../work-locations.ts';
 import type { NeoWorkerNameSource } from './worker-name.ts';
 import { Logger } from '../logger.ts';
@@ -1858,6 +1859,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     };
   };
 
+  const reopenGoalStep = async (todo: NeoTodo) =>
+    neoGoalStepId(todo)
+      ? ((await deps.write(neoTodoRunnerWrites, { method: 'reopenGoalStep', args: [todo.id] })) as
+          | string
+          | null)
+      : null;
+
   const proceed = async (todoId: string, message: string) => {
     const pending = read(todoId);
     const targetAdapter =
@@ -1875,6 +1883,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       !(pending.target?.verb === 'start' && pending.target.place?.daemon) &&
       !(pending.target?.verb === 'send' && pending.target.ref.daemon)
     ) {
+      const refused = await reopenGoalStep(pending.todo);
+      if (refused) return fail(refused).reason;
       const inputId = await deps.queueFollowUp(todoId, message, pending.ask.sessionId);
       return {
         ok: true as const,
@@ -1893,6 +1903,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       return fail(
         'needs_you: its session is waiting on the human; ask them to answer it there, then continue.'
       ).reason;
+    const refused = await reopenGoalStep(todo);
+    if (refused) return fail(refused).reason;
     if (deps.queueFollowUp && !ref.daemon && ref.adapter !== 'space') {
       const inputId = await deps.queueFollowUp(todoId, text, ask.sessionId, ref);
       return {
@@ -2027,6 +2039,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     else sessions.clearRetries(todoId);
     if (sessions.readRef(todoId))
       return proceed(todoId, message ?? gate.value.instruction ?? 'Retry this todo.');
+    const refused = await reopenGoalStep(gate.value);
+    if (refused) return fail(refused).reason;
     store.updateTodo(gate.value, { state: 'todo', startedAt: null, finishedAt: null }, Date.now());
     return start(todoId);
   };

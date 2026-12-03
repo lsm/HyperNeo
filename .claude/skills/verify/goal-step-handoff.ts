@@ -50,8 +50,9 @@ try {
   const goalId = result.goal.id;
 
   type Step = { id: string; sinkRef: string | null; status: string; outcome: string | null; handoff: string | null };
-  type Round = { number: number; sessionId: string | null; endedAt: number | null };
-  const state = () => rpc<{ steps: Step[]; rounds: Round[] }>('goal.state.get', { goalId });
+  type Round = { id: string; number: number; sessionId: string | null; endedAt: number | null; outcome: string; measure: unknown };
+  type Question = { text: string; purpose: string; roundId: string; answer: string | null };
+  const state = () => rpc<{ steps: Step[]; rounds: Round[]; questions: Question[]; place: string }>('goal.state.get', { goalId });
   const settled = await until(async () => {
     const current = await state();
     evidence.state = current;
@@ -67,10 +68,21 @@ try {
   const second = await until(async () => (await state()).rounds.find((round) => round.number === 2 && round.endedAt), 'No second round');
   const transcript = db.query('SELECT sdk_message FROM sdk_messages WHERE session_id = ?').all(second.sessionId) as { sdk_message: string }[];
   const prompt = transcript.find(({ sdk_message }) => sdk_message.includes('You are one round of a long-running goal.'));
-  assert(prompt?.sdk_message.includes(`Check the invoice (done): ${handoff}`), 'Round 2 did not read the handoff');
+  const seq = prompt?.sdk_message.match(/#(\d+) Check the invoice \(done\):/)?.[1];
+  assert(seq && prompt?.sdk_message.includes(handoff), 'Round 2 did not read the sequenced handoff');
+  assert.equal(second.outcome, 'ask');
+  assert.deepEqual(second.measure, { observed: handoff, verdict: 'met', from: [Number(seq)] });
+  const current = await state();
+  assert.equal(current.place, 'human');
+  assert.equal(current.questions.length, 1);
+  assert.deepEqual(
+    current.questions.map(({ text, purpose, roundId, answer }) => ({ text, purpose, roundId, answer })),
+    [{ text: 'Can you confirm that receipt R-42 shows the invoice was paid?', purpose: 'confirm', roundId: second.id, answer: null }],
+  );
   evidence.nextRound = second;
   evidence.nextPrompt = prompt;
-  console.log('PASS steps settled done=1; todos done=1; next-round prompts with handoff=1');
+  evidence.confirmation = current.questions[0];
+  console.log('PASS steps settled done=1; todos done=1; next-round prompts with sequenced handoff=1; measured confirmation requests=1');
 } finally {
   db.close();
   writeFileSync(join(run, 'evidence/goal-step-handoff.json'), JSON.stringify(evidence, null, 2));

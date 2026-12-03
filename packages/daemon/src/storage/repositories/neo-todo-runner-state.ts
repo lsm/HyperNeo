@@ -1,3 +1,4 @@
+import { reopenNeoGoalStep } from '../../lib/neo/goal-sink.ts';
 import { type NeoWorkerBlocker, recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { recoverNeoTodoStart } from './neo-todo-start-recovery.ts';
@@ -201,7 +202,7 @@ class NeoTodoRunnerState {
   private readonly doers: Doers;
   private changed = false;
   constructor(
-    db: Database,
+    private readonly db: Database,
     private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {
     const notify = (table: string) => {
@@ -256,6 +257,10 @@ class NeoTodoRunnerState {
     );
     return { todo: result, changed: this.changed };
   }
+  reopenGoalStep(id: string) {
+    const todo = this.store.getTodo(id);
+    return todo ? reopenNeoGoalStep(this.db, todo) : 'not_found: no such todo.';
+  }
   recover(id: string, now: number) {
     const recovery = recoverNeoTodoStart(this.store, this.sessions, id, now);
     if (recovery) this.changes?.notifyChange('neo_todo_sessions');
@@ -267,5 +272,5 @@ export const neoTodoRunnerWrites = defineRepositoryOp(
   'neo.todoRunnerWrites',
   'write',
   NeoTodoRunnerState,
-  ['recompute', 'claim', 'recover', 'blocker']
+  ['recompute', 'claim', 'recover', 'blocker', 'reopenGoalStep']
 );

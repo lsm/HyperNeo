@@ -106,6 +106,35 @@ export function planNeoGoalStepReport(
   return { stepId, revision, ...now };
 }
 
+export function reopenNeoGoalStep(db: Database, todo: NeoTodo): string | null {
+  const stepId = neoGoalStepId(todo);
+  if (!stepId) return null;
+  const goal = db
+    .prepare(
+      'SELECT g.status FROM goal_steps s JOIN neo_goals g ON g.id = s.goal_id WHERE s.id = ?'
+    )
+    .get(stepId) as { status: string } | null;
+  if (!goal || goal.status === 'completed' || goal.status === 'archived')
+    return 'goal_completed: this goal has finished.';
+  const row = db
+    .prepare('UPDATE neo_todos SET revision = revision + 1 WHERE id = ? RETURNING revision')
+    .get(todo.id) as { revision: number };
+  new GoalStepRows(db).saveStatus(
+    stepId,
+    {
+      status: 'open',
+      working: false,
+      note: '',
+      outcome: null,
+      handoff: null,
+      reportRevision: row.revision,
+      settledAt: null,
+    },
+    'neo'
+  );
+  return null;
+}
+
 export function queueNeoGoalStepReport(
   db: Database,
   before: NeoTodo | null,
@@ -176,6 +205,7 @@ export function planGoalCard(
 ): { value: CardPlan } | { reason: { skipped: string } } {
   const { question, card, goal, asks } = facts;
   if (!question || !goal) return { reason: { skipped: 'gone' } };
+  if (question.purpose === 'confirm') return { reason: { skipped: 'confirm_pending' } };
   if (goal.status === 'completed' || goal.status === 'archived')
     return { reason: { skipped: 'finished' } };
   if (question.answeredAt !== null) return { reason: { skipped: 'answered' } };

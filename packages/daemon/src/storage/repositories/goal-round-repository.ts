@@ -23,8 +23,8 @@ export class GoalRoundRepository {
     return this.gateway.call(goalRoundReads, 'eventsAfter', ...args);
   }
 
-  actFacts(roundId: string) {
-    return this.gateway.call(goalRoundReads, 'actFacts', roundId);
+  actFacts(...args: Parameters<GoalRoundRows['actFacts']>) {
+    return this.gateway.call(goalRoundReads, 'actFacts', ...args);
   }
 
   sink(goalId: string) {

@@ -56,13 +56,14 @@ try {
   const steps = () => db.prepare('SELECT id, title, status, sink_ref AS sinkRef, note, outcome FROM goal_steps WHERE goal_id = ? ORDER BY created_at, id').all(goalId) as Record<string, any>[];
   const draft = (title: string) => ({ title, doneWhen: `${title} is done`, instruction: `Do ${title}.`, plan: false });
 
+  const unknown = { observed: 'No current reading.', verdict: 'unknown', from: [] };
   const r1 = round();
   const { revision } = await brief(r1);
-  const idle = await roundCall('goal.round.wait', { roundId: r1, revision, note: 'Nothing to wait on.', summary: 'Three users pay.', reason: 'none' });
+  const idle = await roundCall('goal.round.wait', { roundId: r1, revision, note: 'Nothing to wait on.', summary: 'Three users pay.', reason: 'none', measure: unknown });
   assert(!idle.accepted && idle.reason.startsWith('nothing_open'), JSON.stringify(idle));
-  const handed = await roundCall('goal.round.step', { roundId: r1, revision, note: 'Price the plan first.', summary: 'Three users pay; pricing next.', steps: [draft('Price the paid plan')] });
+  const handed = await roundCall('goal.round.step', { roundId: r1, revision, note: 'Price the plan first.', summary: 'Three users pay; pricing next.', measure: unknown, steps: [draft('Price the paid plan')] });
   assert(handed.accepted, JSON.stringify(handed));
-  const again = await roundCall('goal.round.ask', { roundId: r1, revision, note: 'x', summary: 'x', question: 'x' });
+  const again = await roundCall('goal.round.ask', { roundId: r1, revision, note: 'x', summary: 'x', question: 'x', measure: unknown });
   assert(!again.accepted && again.reason.startsWith('round_closed'), JSON.stringify(again));
   const held = await until(() => steps()[0]?.note.startsWith('ask_not_accepted') && steps()[0], 'the held submit');
   assert.equal(held.sinkRef, null);
@@ -70,9 +71,9 @@ try {
 
   const r2 = round();
   const read2 = await brief(r2);
-  const stale = await roundCall('goal.round.step', { roundId: r2, revision: read2.revision - 1, note: 'x', summary: 'x', steps: [draft('Stale')] });
+  const stale = await roundCall('goal.round.step', { roundId: r2, revision: read2.revision - 1, note: 'x', summary: 'x', measure: unknown, steps: [draft('Stale')] });
   assert(!stale.accepted && stale.reason.startsWith('goal_changed'), JSON.stringify(stale));
-  const cap = await roundCall('goal.round.step', { roundId: r2, revision: read2.revision, note: 'x', summary: 'x', steps: [draft('A'), draft('B'), draft('C')] });
+  const cap = await roundCall('goal.round.step', { roundId: r2, revision: read2.revision, note: 'x', summary: 'x', measure: unknown, steps: [draft('A'), draft('B'), draft('C')] });
   assert(!cap.accepted && cap.reason.startsWith('too_many_open_steps'), JSON.stringify(cap));
   const answered = await call('neo.question.answer', { questionId: proposalQuestionId('goal-ask'), answer: 'yes' });
   evidence.answered = answered;
@@ -81,7 +82,7 @@ try {
   assert.equal(todo?.check?.params.stepId, taken.id);
   evidence.taken = { step: taken, todo: { id: todo?.id, title: todo?.title, check: todo?.check } };
 
-  const asked = await roundCall('goal.round.ask', { roundId: r2, revision: read2.revision, note: 'Which city?', summary: 'Three users pay; pricing is out.', question: 'Which city do we sell in first?' });
+  const asked = await roundCall('goal.round.ask', { roundId: r2, revision: read2.revision, note: 'Which city?', summary: 'Three users pay; pricing is out.', question: 'Which city do we sell in first?', measure: unknown });
   assert(asked.accepted, JSON.stringify(asked));
   evidence.questions = db.prepare('SELECT text, answered_at AS answeredAt FROM goal_questions WHERE goal_id = ?').all(goalId);
   assert.deepEqual(evidence.questions, [{ text: 'Which city do we sell in first?', answeredAt: null }]);
@@ -89,17 +90,17 @@ try {
   const r3 = round();
   const read3 = await brief(r3);
   assert(read3.brief.includes('Summary: Three users pay; pricing is out.') && read3.brief.includes('Round 2 (ask): Which city?'), read3.brief);
-  const done = await roundCall('goal.round.complete', { roundId: r3, revision: read3.revision, note: 'Ten invoices paid.', summary: 'Done.', evidence: 'Invoices 1-10.' });
-  assert(done.accepted, JSON.stringify(done));
+  const done = await roundCall('goal.round.complete', { roundId: r3, revision: read3.revision, note: 'Ten invoices paid.', summary: 'Done.', measure: { observed: 'Nine invoices paid.', verdict: 'near', from: [1] } });
+  assert(!done.accepted && done.reason.startsWith('not_met:'), JSON.stringify(done));
   const goal = await call('goal.session.get', { ownerSessionId: sessionId, goalId });
-  assert.equal(goal.goal.status, 'completed');
+  assert.equal(goal.goal.status, 'active');
   evidence.schedulesBefore = schedulesAtStart;
   evidence.schedulesAfter = schedules();
   assert.deepEqual(schedulesAtStart, [], 'the goal started with schedules');
-  assert.deepEqual(evidence.schedulesAfter, [], 'completion created a schedule');
+  assert.deepEqual(evidence.schedulesAfter, [], 'an action created a schedule');
   evidence.replies = { idle, handed, again, stale, cap, asked, done, brief: read3.brief };
   evidence.rounds = db.prepare('SELECT number, outcome, note FROM goal_rounds WHERE goal_id = ? ORDER BY number').all(goalId);
-  console.log(`PASS goal.round.* acted once per round and refused stale, over-cap and idle actions; the daemon's submit job held the step on the unanswered card and handed it to a todo after the human said yes; ask wrote a question and complete closed the goal. ${run}/evidence/goal-round-actions.json`);
+  console.log(`PASS goal.round.* acted once per round and refused stale, over-cap and idle actions; the daemon's submit job held the step on the unanswered card and handed it to a todo after the human said yes; ask wrote a question and a near reading could not complete the goal. ${run}/evidence/goal-round-actions.json`);
 } finally {
   writeFileSync(join(run, 'evidence/goal-round-actions.json'), JSON.stringify(evidence, null, 2));
   await transport?.close(); await app?.cleanup();

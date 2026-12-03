@@ -59,7 +59,7 @@ try {
   evidence.journal = await rpc('goal.journal.list', input);
   assert.equal(evidence.goal.goal.progress, 40);
   assert.equal(evidence.journal.entries.length, 10);
-  assert((await rpc('goal.session.update', { ...input, status: 'completed' })).accepted);
+  assert((await rpc('goal.session.update', { ...input, status: 'archived' })).accepted);
   assert((await rpc('goal.session.update', { ...input, status: 'active' })).accepted);
   evidence.beforeReopen = await rpc('goal.session.get', input);
   ws!.close(); await app!.cleanup(); app = undefined;
@@ -72,7 +72,7 @@ try {
   assert.deepEqual(evidence.reopened, evidence.beforeReopen);
   assert.equal(evidence.reopenedJournal.entries.length, 10);
   assert.deepEqual(evidence.foreignKeys, []);
-  console.log(`PASS: standalone goal, retained journal, completion and reopen, and daemon restart. ${run}/evidence/neo-standalone-goals.json`);
+  console.log(`PASS: standalone goal, retained journal, archive and reopen, and daemon restart. ${run}/evidence/neo-standalone-goals.json`);
 } finally {
   writeFileSync(join(run, 'evidence/neo-standalone-goals.json'), JSON.stringify(evidence, null, 2));
   ws?.close(); await app?.cleanup();

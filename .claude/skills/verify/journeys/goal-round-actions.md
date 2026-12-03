@@ -25,7 +25,7 @@ resolves to `goal_round`; the card answer goes over RPC:
 - `neo.question.answer` says yes on the ask's card. The re-run submit adds the
   step's todo, and the step stores the todo id as its sink ref.
 - `goal.round.ask` writes one unanswered `goal_questions` row. The next brief
-  shows the rewritten summary and the round's note, and `goal.round.complete`
-  closes the goal. The goal has no schedules before or after completion.
+  shows the rewritten summary and the round's note. A near reading gets
+  `not_met` from `goal.round.complete` and the goal stays active. No action creates a schedule.
 
 Inspect `goal-round-actions.json` for each reply, the rounds and the question.

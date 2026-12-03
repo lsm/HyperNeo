@@ -22,13 +22,14 @@ function nextBlock(body: Body) {
   }
   if (promptAt < 0) return { type: 'text', text: 'Noted.' };
   const prompt = JSON.stringify(messages[promptAt].content);
+  const [, roundId] = /roundId ([0-9a-f-]{36})/.exec(prompt) ?? [];
+  const [, revision] = /Revision: (\d+)/.exec(prompt) ?? [];
+  const unknown = { observed: 'No current reading.', verdict: 'unknown', from: [] };
   if (prompt.includes('Goal: Verify invoice handoff') && prompt.includes('This is round 1.')) {
     if (calledSince(promptAt, 'goal.round.step')) return { type: 'text', text: 'Handed the invoice fixture to the worker.' };
     if (!invoke) return search();
-    const [, roundId] = /roundId ([0-9a-f-]{36})/.exec(prompt) ?? [];
-    const [, revision] = /Revision: (\d+)/.exec(prompt) ?? [];
     return call('goal.round.step', {
-      roundId, revision: Number(revision), note: 'Check the invoice fixture.', summary: 'Waiting for the receipt.',
+      roundId, revision: Number(revision), note: 'Check the invoice fixture.', summary: 'Waiting for the receipt.', measure: unknown,
       steps: [{ title: 'Check the invoice', doneWhen: 'The invoice receipt is recorded', instruction: 'Run the invoice fixture.', plan: false }],
     });
   }
@@ -37,11 +38,18 @@ function nextBlock(body: Body) {
   if (called) return { type: 'text', text: 'Asked the human which city comes first.' };
   if (!invoke)
     return { type: 'tool_use', id: `toolu_${Date.now()}_search`, name: 'ToolSearch', input: { query: 'select:mcp__hyperneo-operations__invoke', max_results: 1 } };
-  const [, roundId] = /roundId ([0-9a-f-]{36})/.exec(prompt) ?? [];
-  const [, revision] = /Revision: (\d+)/.exec(prompt) ?? [];
+  if (prompt.includes('Goal: Verify invoice handoff')) {
+    const [, settleSeq] = /#(\d+) Check the invoice \(done\): Invoice fixture recorded receipt R-42\./.exec(prompt) ?? [];
+    if (!settleSeq) throw new Error('The next round did not receive the sequenced invoice handoff');
+    return call('goal.round.ask', {
+      roundId, revision: Number(revision), note: 'Receipt recorded.', summary: 'The invoice was paid.',
+      question: 'Can you confirm that receipt R-42 shows the invoice was paid?',
+      measure: { observed: 'Invoice fixture recorded receipt R-42.', verdict: 'met', from: [Number(settleSeq)] },
+    });
+  }
   return {
     type: 'tool_use', id: `toolu_${Date.now()}_ask`, name: invoke.name,
-    input: { name: 'goal.round.ask', input: { roundId, revision: Number(revision), note: 'Need the first city.', summary: 'Three users pay; the city is open.', question: 'Which city do we sell in first?' } },
+    input: { name: 'goal.round.ask', input: { roundId, revision: Number(revision), note: 'Need the first city.', summary: 'Three users pay; the city is open.', question: 'Which city do we sell in first?', measure: unknown } },
   };
 }
 

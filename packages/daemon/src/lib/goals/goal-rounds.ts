@@ -27,11 +27,12 @@ function stepLine(step: GoalStep): string {
 export function eventLines(events: readonly GoalEvent[], steps: readonly GoalStep[]): string[] {
   if (!events.length) return ['- Nothing.'];
   const titles = new Map(steps.map((step) => [step.id, step.title]));
-  return events.map(({ kind, by, detail }) => {
+  return events.map(({ seq, kind, by, detail }) => {
     if (kind === 'settle')
-      return `- ${titles.get(String(detail.stepId)) ?? detail.stepId} (${detail.outcome}): ${detail.handoff}`;
-    if (kind === 'answer') return `- The human answered "${detail.question}": ${detail.answer}`;
-    return `- Goal ${kind === 'edit' ? 'edited' : kind} by ${by}: ${JSON.stringify(detail)}`;
+      return `#${seq} ${titles.get(String(detail.stepId)) ?? detail.stepId} (${detail.outcome}): ${detail.handoff}`;
+    if (kind === 'answer')
+      return `#${seq} The human answered "${detail.question}": ${detail.answer}`;
+    return `#${seq} Goal ${kind === 'edit' ? 'edited' : kind} by ${by}: ${JSON.stringify(detail)}`;
   });
 }
 
@@ -62,6 +63,11 @@ export function buildRoundBrief(
     ...(recent.length
       ? recent.flatMap((earlier) => [
           `- Round ${earlier.number} (${earlier.outcome ?? 'running'}): ${earlier.note}`,
+          ...(earlier.measure
+            ? [
+                `  - Reading (${earlier.measure.verdict}, from [${earlier.measure.from.join(', ')}]): ${earlier.measure.observed}`,
+              ]
+            : []),
           ...steps
             .filter((step) => step.roundId === earlier.id)
             .map((step) => `  - ${stepLine(step)}`),
