@@ -3792,6 +3792,55 @@ describe('failed todo retry in place', () => {
   });
 });
 
+describe('continuing a working goal step', () => {
+  test('keeps its working status and note while sending the follow-up', async () => {
+    let checkDuringSend = async () => {};
+    const h = setup(null, ':memory:', async (name) => {
+      if (name === 'work.send') await checkDuringSend();
+    });
+    try {
+      const goals = new SessionGoalRepository(h.db);
+      const steps = new GoalStepRepository(h.db);
+      const goal = goals.create('neo', { title: 'Invoice', doneTest: 'Invoice paid.' }, 1);
+      const todo = h.add({ pack: 'core', kind: 'goal_step', params: { stepId: 's1' } });
+      await h.runner.start(todo.id);
+      await steps.create({
+        id: 's1',
+        goalId: goal.id,
+        title: 'Check',
+        doneWhen: 'Read receipt.',
+        instruction: 'Find receipt.',
+        createdAt: 1,
+      });
+      const { revision } = h.db
+        .prepare('SELECT revision FROM neo_todos WHERE id = ?')
+        .get(todo.id) as { revision: number };
+      const working = { status: 'open' as const, working: true, note: 'Checking the receipt.' };
+      await steps.saveStatus(
+        's1',
+        {
+          ...working,
+          outcome: null,
+          handoff: null,
+          reportRevision: revision,
+          settledAt: null,
+        },
+        'neo'
+      );
+      h.setStatus({ ok: true, value: { status: 'running', lastActivityAt: 2000 } });
+      checkDuringSend = async () => {
+        expect(await steps.get('s1')).toMatchObject({ ...working, reportRevision: revision + 1 });
+      };
+      expect(await h.runner.proceed(todo.id, 'Check the invoice number as well.')).toMatchObject({
+        ok: true,
+      });
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
 describe('retrying a goal step after confirmation', () => {
   test.each(['direct retry', 'queued retry', 'completion'])('%s commits first', async (first) => {
     let checkDuringSend = async () => {};

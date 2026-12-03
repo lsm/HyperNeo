@@ -109,13 +109,15 @@ export function planNeoGoalStepReport(
 export function reopenNeoGoalStep(db: Database, todo: NeoTodo): string | null {
   const stepId = neoGoalStepId(todo);
   if (!stepId) return null;
-  const goal = db
+  const step = db
     .prepare(
-      'SELECT g.status FROM goal_steps s JOIN neo_goals g ON g.id = s.goal_id WHERE s.id = ?'
+      `SELECT g.status AS goalStatus, s.status, s.working, s.note
+       FROM goal_steps s JOIN neo_goals g ON g.id = s.goal_id WHERE s.id = ?`
     )
-    .get(stepId) as { status: string } | null;
-  if (!goal || goal.status === 'completed' || goal.status === 'archived')
+    .get(stepId) as { goalStatus: string; status: string; working: number; note: string } | null;
+  if (!step || step.goalStatus === 'completed' || step.goalStatus === 'archived')
     return 'goal_completed: this goal has finished.';
+  const keepStatus = step.status === 'open' && !settledAs(todo);
   const row = db
     .prepare('UPDATE neo_todos SET revision = revision + 1 WHERE id = ? RETURNING revision')
     .get(todo.id) as { revision: number };
@@ -123,8 +125,8 @@ export function reopenNeoGoalStep(db: Database, todo: NeoTodo): string | null {
     stepId,
     {
       status: 'open',
-      working: false,
-      note: '',
+      working: keepStatus && step.working === 1,
+      note: keepStatus ? step.note : '',
       outcome: null,
       handoff: null,
       reportRevision: row.revision,
