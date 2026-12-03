@@ -120,8 +120,11 @@ A card bound to a worker's question keeps today's behaviour: intake
 already records chat words on it and delivers them to the worker
 (`routed` in `planNeoChatCardAnswer`), and `recordReply` does the same.
 Binding a worker's own effects (payment, account changes, outside sends in
-a granted app) to a button approval is a separate change; this design
-neither widens nor narrows what a worker receives.
+a granted app) to a button approval is a separate change (#12304). What
+the worker reads keeps the human's own words: for a chat answer,
+`neoQuestionAnsweredNote` gives "The human replied in chat to <card>:
+<words> (read as <answer>)" instead of "The human answered", so a misread
+never reaches the worker as a clean decision.
 
 **Every effect reader checks the button too.** Refusing `recordReply` is
 not enough: a chat answer stored before the change, or retried later,
@@ -132,6 +135,18 @@ requires `answeredBy = 'button'`, beside the reader checks above:
 today `button` or `chat`), and `applyPackPreferenceAnswer` and
 `pack.preferences.applyAnswer` (`pack-preference-answer.ts`, today `button`
 or `chat`). Proposal acceptance and archive approval already do.
+
+Two effects outlive their card, so they are checked where they resume:
+
+- Codex setup persists `decision: 'approved'` before it changes the host
+  (`codex-setup.ts`). New: the `approved` branch re-reads its card and,
+  unless it was answered by button, resets to `asked` with a new card
+  instead of applying.
+- A protected home edit is committed with a `Neo-Confirmed-By: question
+<id>` trailer and may stay local when its push fails
+  (`packs/coding/home/repository.ts`). New: before any push, the
+  publication gate reads each outgoing commit's trailer and refuses the
+  push unless that card was answered by button, naming the commit.
 
 On other cards, an answer that removes work (`Remove` on a daemon card,
 `Remove these` on a removed-prerequisite card) is button-only too, at
@@ -190,7 +205,10 @@ Tests call the intake pipeline or the named operation.
    still works. The ordinary card still accepts chat. A daemon card whose
    `Remove` was stored from chat before the change, with its action still
    pending, removes nothing on the next refresh; a chat `Remove these`
-   removes no todo.
+   removes no todo. A persisted `approved` Codex setup backed by a chat
+   card asks again instead of applying; an outgoing protected commit
+   confirmed by chat blocks the next document push. A worker-bound card
+   answered by chat delivers the words, marked as a chat reply.
 6. A `messageId` that does not quote this card, another session, a card
    the human set aside, or an answer not among the card's options is
    refused; the card stays open. The button still answers a set-aside card.
