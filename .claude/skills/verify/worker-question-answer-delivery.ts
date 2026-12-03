@@ -9,6 +9,8 @@ import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/r
 import { QueryOptionsBuilder } from '../../../packages/daemon/src/lib/agent/query-options-builder.ts';
 import { request } from 'node:http';
 import { sessionDoorPath } from '../../../packages/daemon/src/lib/messaging/session-door.ts';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -27,7 +29,7 @@ const model = Bun.serve({ hostname: '127.0.0.1', port: 8000, async fetch(request
   if (new URL(request.url).pathname !== '/v1/messages') return Response.json({ data: [], has_more: false });
   const body = await request.json();
   writeFileSync(join(run, `evidence/model-${++requests}.json`), JSON.stringify(body, null, 2));
-  if (JSON.stringify(body.system).includes('You are Neo, the human')) { modelTurns++; coordinatorBodies.push(JSON.stringify(body)); }
+  if (JSON.stringify(body.system).includes('You are Neo, talking with the human, coordinating work.')) { modelTurns++; coordinatorBodies.push(JSON.stringify(body)); }
   const start = { id: `msg_${requests}`, type: 'message', role: 'assistant', content: [], model: 'claude-sonnet-4-6', stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } };
   const events = [
     ['message_start', { type: 'message_start', message: start }],
@@ -58,7 +60,7 @@ async function rpc(name: string, input: unknown) {
 }
 async function workerSend(input: unknown) {
   const result = await new Promise<{ kind: string; value?: unknown }>((resolve, reject) => {
-    const call = request({ socketPath: sessionDoorPath(), path: '/', method: 'POST', agent: false, headers: { 'content-type': 'application/json', connection: 'close' } }, (response) => {
+    const call = request({ socketPath: sessionDoorPath(), path: '/', method: 'POST', agent: false, headers: { authorization: `Bearer ${readLocalCredential()}`, 'content-type': 'application/json', connection: 'close' } }, (response) => {
       let body = '';
       response.on('data', (chunk) => { body += chunk; });
       response.on('end', () => {
@@ -93,10 +95,19 @@ try {
   links.create(todo.id, { verb: 'start', adapter: 'hyperneo', place: { machine: 'test', name: 'Synthetic' } });
   links.recordRef(todo.id, ref, Date.now());
   store.updateTodo(todo, { state: 'doing', startedAt: Date.now() }, Date.now());
+  const neo = (name: string, input: unknown) =>
+    invokeOperation(app.sessionManager.getOperationRegistry(), name, input, {
+      source: 'mcp', role: 'neo', sessionId: root,
+    });
   const report = async (title: string) => {
-    const result = await workerSend({ to: root, kind: 'blocked', text: 'Need a decision', question: { todoId: todo.id, title, options: ['Staging', 'Production'], language: 'en' } });
+    const options = ['Staging', 'Production'];
+    const result = await workerSend({ to: root, kind: 'blocked', text: 'Need a decision', question: { todoId: todo.id, title, options, language: 'en' } });
     assert.equal(result.kind, 'accepted');
-    return store.listQuestions(todo.askId).find((question) => question.state === 'open')!;
+    const relay = await neo('neo.question.ask', { kind: 'relay', todoId: todo.id, text: title, options });
+    assert(relay.kind === 'completed' && (relay.value as { ok: boolean }).ok, JSON.stringify(relay));
+    const card = store.listQuestions(todo.askId).find((question) => question.state === 'open');
+    assert(card, 'Neo must relay the worker report as an open card');
+    return card;
   };
   const question = await report('Choose a destination');
   const answer = await rpc('neo.question.answer', { questionId: question.id, answer: ['Staging'] });
@@ -137,13 +148,18 @@ try {
   const failed = await rpc('neo.question.get', { questionId: failedQuestion.id });
   assert.equal(failed.answerDelivery[0].state, 'pending');
   assert.equal(store.getTodo(todo.id)?.blockedBy, 'needs-human');
+  await app.db.updateSession(ref.id, { status: 'active' });
   await app.cleanup();
   app = await createDaemonApp({ config, verbose: false });
   await app.spaceRuntimeService.ready();
   store = new NeoAskTodoRepository(app.db.getDatabase());
-  await app.db.updateSession(ref.id, { status: 'active' });
-  app.db.getDatabase().prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending'").run(Date.now());
   app.jobProcessor.start();
+  app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
+  const restartedLinks = new NeoTodoSessionRepository(app.db.getDatabase());
+  await until(() => restartedLinks.inputs.list(todo.id).some(({ message, outcome }) =>
+    message.includes(`The human answered "${failedQuestion.text}"`) && outcome && 'ref' in outcome
+  ), 'the recovered answer must obtain native admission');
+  app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
   await until(async () => (await rpc('neo.question.get', { questionId: failedQuestion.id })).answerDelivery[0].state === 'accepted', 'restart must retry the unavailable worker through the real refresh job');
   const recovered = await rpc('neo.question.get', { questionId: failedQuestion.id });
   await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, recovered.answerDelivery[0].receipt) === 'consumed', 'the recovered answer must reach the worker SDK');
@@ -157,8 +173,14 @@ try {
   assert.equal(store.getTodo(todo.id)?.state, 'doing');
   assert(coordinatorBodies.some((body) => body.includes('The human answered') && body.includes('Staging')));
   assert(coordinatorBodies.some((body) => body.includes('Use preview build 42.')));
+  const unanswered = await report('Choose a rollout window');
+  const continued = await neo('neo.todo.continue', { todoId: todo.id, message: 'Use the rollout window in the release plan.' });
+  assert(continued.kind === 'completed' && (continued.value as { ok: boolean }).ok, JSON.stringify(continued));
+  app.jobProcessor.start();
+  await until(async () => (await rpc('neo.question.get', { questionId: unanswered.id })).question.state === 'retired', 'continuing the worker must retire its unanswered card');
+  await app.jobProcessor.stop();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts, button, chat, failed, recovered, delivered, counts, hold: store.getTodo(todo.id), modelTurns, restartRetained: true }, null, 2));
-  console.log('PASS: button/chat answers consumed once by worker SDK; failed delivery stays held; restart retries and resumes; Neo sees answers');
+  console.log('PASS: button/chat answers consumed once by worker SDK; failed delivery stays held; restart retries and resumes; Neo sees answers; continue retires the unanswered card');
 } finally {
   const ownPort = app.server.port;
   await app.cleanup();
