@@ -10,6 +10,7 @@ export type { NeoMemory } from './neo-memory-worker.ts';
 const RRF_K = 60;
 const log = new Logger('neo-memory-repository');
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
+const embeddingPrefix = /(?:(?:[\p{Script=Latin}\p{N}]{1,3}|\S)\s*){1,100}/u;
 
 const splitQuery = (superpipe({})('memory.injection.splitQuery') as PipelineAPI)
   .input(['text', 'maxChunks'])
@@ -18,12 +19,10 @@ const splitQuery = (superpipe({})('memory.injection.splitQuery') as PipelineAPI)
     (segments: Intl.Segments, maxChunks: number) => {
       const chunks: string[] = [];
       for (const { segment } of segments) {
-        for (const [chunk] of segment.matchAll(
-          /(?:(?:[\p{Script=Latin}\p{N}]{1,3}|\S)\s*){1,100}/gu
-        )) {
-          chunks.push(chunk.trimEnd());
-          if (chunks.length === maxChunks) return chunks;
-        }
+        const prefix = embeddingPrefix.exec(segment)?.[0];
+        if (!prefix) continue;
+        chunks.push(prefix.trimEnd());
+        if (chunks.length === maxChunks) break;
       }
       return chunks;
     },
