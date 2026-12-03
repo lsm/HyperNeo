@@ -1,4 +1,4 @@
-import { runMigration558 } from './m558-neo-turn-list.ts';
+import { runMigration559 } from './m559-neo-turn-list.ts';
 import { runMigration528 } from './m528-retire-session-strategy.ts';
 import { runMigration529 } from './m529-work-start-record.ts';
 import { runMigration526 } from './m526-neo-front-failure-reason.ts';
@@ -1152,6 +1152,7 @@ export function runMigrations(
   run(migrationMarkerKey(556), () => runMigration556(db));
   run(migrationMarkerKey(557), () => runMigration557(db));
   run(migrationMarkerKey(558), () => runMigration558(db));
+  run(migrationMarkerKey(559), () => runMigration559(db));
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
 }
