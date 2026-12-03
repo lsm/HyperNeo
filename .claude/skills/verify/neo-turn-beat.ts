@@ -275,6 +275,35 @@ try {
   );
   assert.doesNotMatch(seen.lists.at(-1)!, /Ask "finished-ask"|Todo "follow-up-ask-step"/);
   assert.equal(followUpCards()[0]?.state, 'retired');
+
+  const removedAskId = 'ask-with-removed-step';
+  todos.openAsk({
+    id: removedAskId,
+    sessionId: root,
+    projectId: null,
+    originMessageId: null,
+    title: removedAskId,
+    request: 'Synthetic work',
+    createdAt: at,
+  });
+  const draft = {
+    title: 'Step',
+    doneWhen: 'Observed',
+    check: null,
+    named: null,
+    instruction: null,
+  };
+  const completed = todos.addTodo('old-done-step', removedAskId, draft, at);
+  todos.updateTodo(completed, { state: 'done', finishedAt: at }, at);
+  const remaining = todos.addTodo('last-live-step', removedAskId, draft, at);
+  const removalMinute = (clock - at) / MINUTE + 30;
+  clock = at + removalMinute * MINUTE;
+  todos.updateTodo(remaining, { state: 'removed', reason: 'No longer needed' }, clock);
+  seen = await sweep('a recent removal makes an old ask ready to settle', removalMinute);
+  assert.match(seen.lists.at(-1)!, /Ask "ask-with-removed-step".*waiting 0m; new/);
+  assert.equal(todos.listQuestions(removedAskId).length, 0);
+  await sweep('one day after removing the last live step', removalMinute + DAY / MINUTE);
+  assert.equal(todos.listQuestions(removedAskId).length, 1);
   evidence.passed = true;
   console.log('PASS');
 } catch (error) {
