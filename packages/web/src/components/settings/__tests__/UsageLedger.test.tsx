@@ -20,6 +20,7 @@ const row = (bucket: string, group: string, extra: Record<string, unknown> = {})
   contextP90: 90_000,
   compactions: 1,
   weightedInput: 1425,
+  cacheInput: 4100,
   ...extra,
 });
 
@@ -76,6 +77,7 @@ test('totals per group add every bucket, and unreported cache reads as not repor
         cacheWrite: null,
         cacheRead: null,
         cacheHitRate: null,
+        cacheInput: null,
         compactions: 0,
       }),
       row('2026-12-01T00:00:00.000Z', 'gpt', {
@@ -83,6 +85,7 @@ test('totals per group add every bucket, and unreported cache reads as not repor
         cacheWrite: null,
         cacheRead: 1000,
         cacheHitRate: 1000 / 6000,
+        cacheInput: 6000,
       }),
     ],
     unavailable: ['copilot-cli'],
@@ -124,4 +127,28 @@ test('month buckets are labelled by their UTC month in any time zone', async () 
   } finally {
     process.env.TZ = zone;
   }
+});
+
+test('a 0% bucket adds only its cache-reporting input to the total', async () => {
+  request.mockResolvedValue({
+    rows: [
+      row('2026-12-01T00:00:00.000Z', 'mixed', {
+        uncachedInput: 11_000,
+        cacheRead: 0,
+        cacheHitRate: 0,
+        cacheInput: 1000,
+      }),
+      row('2026-12-02T00:00:00.000Z', 'mixed', {
+        uncachedInput: 0,
+        cacheRead: 500,
+        cacheHitRate: 1,
+        cacheInput: 500,
+      }),
+    ],
+    unavailable: [],
+  });
+  render(<UsageLedger />);
+  await act(async () => {});
+  const totals = screen.getByRole('table', { name: 'Totals' });
+  expect(within(within(totals).getByRole('row', { name: /mixed/ })).getByText('33%')).toBeTruthy();
 });
