@@ -16,7 +16,6 @@ export const NEO_TURN_LIST_BUDGET = 4_096;
 export const NEO_TURN_REASONS: Record<NeoStepReason, string> = {
   failed: 'it failed',
   prerequisite_gone: 'a prerequisite failed or was removed',
-  unanswered: 'it waits on an answer and no card is open',
   no_worker: 'it is ready and the daemon cannot start it',
   work_missing: 'it has no instruction',
   environment: 'its worker hit an environment blocker',

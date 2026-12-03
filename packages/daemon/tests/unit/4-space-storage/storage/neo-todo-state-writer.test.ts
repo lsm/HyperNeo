@@ -42,11 +42,11 @@ function fixture(state: NeoTodo['state'] = 'doing', humanBlocked = false, askClo
   db.prepare(
     'UPDATE neo_todos SET state=?, started_at=2, report=?, blocked_by=?, blocked_reason=?, next_action=? WHERE id=?'
   ).run(
-    state,
+    humanBlocked ? 'doing' : state,
     'Complete report 🦊\n'.repeat(20_000),
-    humanBlocked ? 'needs-human' : null,
-    humanBlocked ? 'A human decision is required' : null,
-    humanBlocked ? 'Answer' : null,
+    null,
+    null,
+    null,
     'first'
   );
   store.askQuestion(
@@ -134,9 +134,9 @@ const cases: {
     next: null,
   },
   {
-    name: 'unchanged live work does not advance',
+    name: 'a card wait does not advance',
     judgement: { state: 'no_opinion' },
-    expected: 'doing',
+    expected: 'blocked',
     next: null,
   },
 ];
@@ -234,7 +234,7 @@ test.each(['unknown', 'deleted'] as const)(
   }
 );
 
-test('a needs-human block does not outlive its retired card', async () => {
+test('a card wait does not outlive its retired card', async () => {
   const f = fixture('blocked', true);
   try {
     f.store.retireQuestion(f.store.getQuestion('stale-start')!, 'superseded', null, 4);
@@ -265,7 +265,7 @@ test('a needs-human block does not outlive its retired card', async () => {
       async () => {}
     );
     expect(held?.state).toBe('blocked');
-    expect(held?.blockedBy).toBe('needs-human');
+    expect(held?.blockedBy).toBe('waiting');
     f.store.retireQuestion(f.store.getQuestion('card')!, 'Neo decided per the human', null, 12);
     const released = await f.store.recompute(
       f.store.getTodo('first')!,
@@ -281,7 +281,7 @@ test('a needs-human block does not outlive its retired card', async () => {
   }
 });
 
-test('a needs-human block waits out an undelivered answer', async () => {
+test('a pending answer survives after the card releases the step', async () => {
   const f = fixture('blocked', true);
   try {
     f.store.retireQuestion(f.store.getQuestion('stale-start')!, 'superseded', null, 4);
@@ -318,8 +318,8 @@ test('a needs-human block waits out an undelivered answer', async () => {
       { state: 'no_opinion' },
       async () => {}
     );
-    expect(held?.state).toBe('blocked');
-    expect(held?.blockedBy).toBe('needs-human');
+    expect(held).toMatchObject({ state: 'doing', blockedBy: null });
+    expect(f.store.questionAnswers.pending()).toHaveLength(1);
   } finally {
     await f.close();
   }

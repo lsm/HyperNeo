@@ -132,7 +132,6 @@ test('a HyperNeo worker holding two todos reports an answered turn only to that 
     sessions,
     invoke,
     async () => {},
-    runner.recompute,
     (error) => {
       throw error;
     }

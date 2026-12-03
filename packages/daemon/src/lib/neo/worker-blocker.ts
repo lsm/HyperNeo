@@ -4,28 +4,27 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { WorkRef } from '../drivers/types.ts';
 import { neoDerivedId } from './derived-id.ts';
-import { isNeoTodoStalledCard } from './todo-state.ts';
+import { isNeoCardWait, isNeoTodoStalledCard } from './todo-state.ts';
 
 type Turn = { id: string; at: number; message: string };
 type Blocker = { kind: 'needs-human' | 'environment'; reason: string };
+export function parseNeoWorkerBlocker(message: string): Blocker | null {
+  const match = message
+    .replace(/\r?\n$/, '')
+    .split(/\r?\n/)
+    .at(-1)
+    ?.match(/^Blocked \((needs_human|environment)\): (.+)$/);
+  return match?.[2].trim()
+    ? { kind: match[1] === 'needs_human' ? 'needs-human' : 'environment', reason: match[2].trim() }
+    : null;
+}
+
 export const recordWorkerBlocker = (superpipe({})('neo.worker-final-blocker') as PipelineAPI)
   .input(['store', 'sessions', 'expected', 'ref', 'dispatchId', 'turn', 'now'])
   .pipe(
-    (turn: Turn): { value: Blocker } | { reason: null } => {
-      const line =
-        turn.message
-          .replace(/\r?\n$/, '')
-          .split(/\r?\n/)
-          .at(-1) ?? '';
-      const match = line.match(/^Blocked \((needs_human|environment)\): (.+)$/);
-      return match?.[2].trim()
-        ? {
-            value: {
-              kind: match[1] === 'needs_human' ? 'needs-human' : 'environment',
-              reason: match[2].trim(),
-            },
-          }
-        : { reason: null };
+    (turn: Turn) => {
+      const blocker = parseNeoWorkerBlocker(turn.message);
+      return blocker ? { value: blocker } : { reason: null };
     },
     'turn',
     'result:blocker'
@@ -51,7 +50,7 @@ export const recordWorkerBlocker = (superpipe({})('neo.worker-final-blocker') as
         todo.updatedAt === expected.updatedAt &&
         ['doing', 'blocked'].includes(todo.state) &&
         todo.blockedBy !== 'held' &&
-        todo.blockedBy !== 'waiting' &&
+        (todo.blockedBy !== 'waiting' || isNeoCardWait(todo)) &&
         current?.adapter === ref.adapter &&
         current.id === ref.id &&
         current.daemon === ref.daemon &&
@@ -99,21 +98,21 @@ export const recordWorkerBlocker = (superpipe({})('neo.worker-final-blocker') as
       const result = store.updateTodo(
         todo,
         {
-          state: 'blocked',
-          blockedBy: blocker.kind,
-          blockedReason: blocker.reason,
-          nextAction:
-            blocker.kind === 'needs-human'
-              ? 'Neo must answer the worker or ask the human with options.'
-              : 'Resolve the environment failure, then retry or escalate.',
+          ...(blocker.kind === 'environment' && {
+            state: 'blocked',
+            blockedBy: 'environment',
+            blockedReason: blocker.reason,
+            nextAction: 'Resolve the environment failure, then retry or escalate.',
+          }),
           report: turn.message,
         },
         now
       );
       const prior = sessions.readNudge(todo.id)?.blockerReport;
       const unchanged =
+        blocker.kind === 'environment' &&
         todo.state === 'blocked' &&
-        todo.blockedBy === blocker.kind &&
+        todo.blockedBy === 'environment' &&
         todo.blockedReason === blocker.reason;
       sessions.recordNudge(todo.id, {
         ...(sessions.readNudge(todo.id) ?? { since: now, nudges: 0 }),

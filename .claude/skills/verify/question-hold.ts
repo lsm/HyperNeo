@@ -36,6 +36,7 @@ try {
   store.openAsk({ id: 'synthetic-ask', sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Choose a deployment', createdAt: 1 });
   const todo = store.addTodo('synthetic-todo', 'synthetic-ask', { title: 'Deploy', doneWhen: 'Deployed', instruction: 'Deploy it', check: null, named: null }, 1);
   const card = store.askQuestion('synthetic-card', 'synthetic-ask', { text: 'Where should it deploy?', kind: 'choice', options: ['Staging', 'Production'], multiple: false, noLabel: null, yesLabel: null, todoId: todo.id }, 2);
+  assert.deepEqual(store.getTodo(todo.id)?.wait, { since: 2 });
   const needsYou = async () => (await rpc('neo.snapshot', {})).needsYou;
   const askState = async () =>
     (await rpc('neo.snapshot', {})).todoAsks.find(
@@ -51,6 +52,9 @@ try {
   assert.equal((await hold(true)).question.heldAt, held.question.heldAt, 'holding again changes nothing');
   assert.equal(await needsYou(), 0, 'an ask whose only card is held does not need the human');
   assert.equal(await askState(), 'todo', 'an ask whose only card is held leaves the waiting list');
+  assert.deepEqual(store.getTodo(todo.id)?.wait, { since: 2 }, 'parking a card keeps the stored wait');
+  const parked = (await rpc('neo.snapshot', {})).humanQueue.items.find((item: { questionId?: string }) => item.questionId === card.id);
+  assert.equal(parked?.step, 'held');
   assert.equal((await rpc('neo.question.get', { questionId: card.id })).question.heldAt, held.question.heldAt);
   const back = await hold(false);
   assert.equal(back.question.heldAt, undefined);
@@ -63,6 +67,8 @@ try {
   assert.equal(answered.ok, true, JSON.stringify(answered));
   assert.equal(answered.question.state, 'answered');
   assert.equal(answered.question.heldAt, undefined, 'answering clears the hold');
+  assert.equal(store.getTodo(todo.id)?.state, 'todo');
+  assert.equal(store.getTodo(todo.id)?.wait, undefined);
   const refused = await hold(true);
   assert.equal(refused.ok, false);
   assert.match(refused.reason, /^question_closed:/);

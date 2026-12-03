@@ -334,16 +334,11 @@ describe('the Neo attention sweep', () => {
     expect(told).toEqual([...expected]);
   });
 
-  test('tracked work that was never approved is still on Neo’s list when its worker is blocked', async () => {
-    const todo = started(add('tracked', { approvedAt: null, instruction: null }), 'done');
-    store.updateTodo(
-      todo,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Which host?' },
-      T0
-    );
+  test('tracked work that was never approved stays on Neo’s list when its worker is idle', async () => {
+    started(add('tracked', { approvedAt: null, instruction: 'Review the host choice.' }), 'done');
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (tracked): it waits on an answer and no card is open; waiting 0m; new.',
+      'Steps waiting on your next move (1):\n- Todo "Ship it" (tracked): its worker is idle and nothing is pending; waiting 0m; new.',
     ]);
   });
 

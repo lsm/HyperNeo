@@ -101,7 +101,8 @@ export function decideNeoAttention(
 ): NeoAttentionDecision {
   const kind = kinds.find((item) => item.id === event.kind);
   if (!kind) return { reason: `unknown kind ${event.kind}` };
-  if (known.covered) return { reason: 'covered by card' };
+  if (known.covered && !(kind.id === 'turn.report' && event.facts.cardWaitProgress === true))
+    return { reason: 'covered by card' };
   if (kind.latestOnly && (known.latestReportAt ?? 0) > event.since)
     return { reason: 'superseded by a newer report' };
   const verdict = kind.decide(event, known);

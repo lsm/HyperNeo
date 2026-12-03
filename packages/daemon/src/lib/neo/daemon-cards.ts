@@ -1,7 +1,7 @@
 import type { NeoQuestion, NeoStatusCode, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoStatusLine } from './status-codes.ts';
-import { neoQuestionCoversTodo, neoTodoCovered } from './todo-state.ts';
+import { isNeoCardWait, neoQuestionCoversTodo, neoTodoCovered } from './todo-state.ts';
 
 export const NEO_WORKER_BLOCKER = 'worker_blocker';
 export const NEO_RETRIES_EXHAUSTED = 'retries_exhausted';
@@ -70,7 +70,7 @@ const TEXT_CODES: Record<Cause, keyof typeof DAEMON_EN> = {
 
 type Row = Pick<NeoTodo, 'id' | 'title' | 'state' | 'blockedReason' | 'updatedAt'>;
 type Covered = Row &
-  Pick<NeoTodo, 'blockedBy' | 'check' | 'startedAt'> &
+  Pick<NeoTodo, 'blockedBy' | 'check' | 'startedAt' | 'wait'> &
   Partial<Pick<NeoTodo, 'instruction' | 'dependsOn'>>;
 type Card = Pick<
   NeoQuestion,
@@ -154,9 +154,6 @@ export function neoDaemonCardCodes(
   };
 }
 
-const blockedBy = (todo: Covered, ...by: NeoTodo['blockedBy'][]) =>
-  todo.state === 'blocked' && by.includes(todo.blockedBy);
-
 const humanStep = (todo: Covered, family: readonly Covered[]) =>
   !!todo.check &&
   !todo.instruction?.trim() &&
@@ -165,24 +162,20 @@ const humanStep = (todo: Covered, family: readonly Covered[]) =>
   );
 
 const covers: Record<Cause, (todo: Covered, family: readonly Covered[]) => boolean> = {
-  [NEO_WORKER_BLOCKER]: (todo) => blockedBy(todo, 'needs-human', 'question'),
-  [NEO_RETRIES_EXHAUSTED]: (todo) => blockedBy(todo, 'failure'),
-  [NEO_CHECK_OVERDUE]: (todo) =>
-    !!todo.check && (todo.state === 'todo' || blockedBy(todo, 'question')),
+  [NEO_WORKER_BLOCKER]: isNeoCardWait,
+  [NEO_RETRIES_EXHAUSTED]: (todo) => todo.state === 'blocked' && todo.blockedBy === 'failure',
+  [NEO_CHECK_OVERDUE]: (todo) => !!todo.check && (todo.state === 'todo' || isNeoCardWait(todo)),
   [NEO_HUMAN_STEP]: (todo, family) =>
-    humanStep(todo, family) && (todo.state === 'todo' || blockedBy(todo, 'question')),
-  [NEO_HOLD]: (todo) =>
-    todo.startedAt === null && (todo.state === 'todo' || blockedBy(todo, 'question')),
-  [NEO_PAUSE]: (todo) =>
-    todo.startedAt !== null &&
-    (todo.state === 'doing' || blockedBy(todo, 'question', 'needs-human')),
+    humanStep(todo, family) && (todo.state === 'todo' || isNeoCardWait(todo)),
+  [NEO_HOLD]: (todo) => todo.startedAt === null && (todo.state === 'todo' || isNeoCardWait(todo)),
+  [NEO_PAUSE]: (todo) => todo.startedAt !== null && (todo.state === 'doing' || isNeoCardWait(todo)),
 };
 
-export const neoDaemonCardCovers = (
+export const neoDaemonCardActionRelevant = (
   cause: string | null | undefined,
   todo: Covered,
   family: readonly Covered[]
-) => isCause(cause) && covers[cause](todo, family);
+) => isCause(cause) && (cause === NEO_WORKER_BLOCKER ? live(todo) : covers[cause](todo, family));
 
 export function planNeoDaemonCardPrune(
   question: Pick<NeoQuestion, 'cause' | 'todos' | 'text'>,
@@ -209,7 +202,6 @@ export function planNeoDaemonCardPrune(
       : question.text,
     state: kept.length ? ('open' as const) : ('retired' as const),
     retiredReason: kept.length ? null : 'nothing left to decide',
-    released: [],
   };
 }
 

@@ -348,8 +348,38 @@ describe('a todo whose worker hits a usage limit', () => {
       );
     };
     await w.runner.start(w.id);
-    expect(w.read().blockedBy).not.toBe('waiting');
-    expect(w.read().state).not.toBe('doing');
+    expect(w.read()).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
+    expect(w.read().wait).toEqual({ since: expect.any(Number) });
+  });
+
+  test('a limit reset leaves a started step waiting for its open card', async () => {
+    const w = (current = world());
+    await w.runner.start(w.id);
+    w.driver.status = 'done';
+    w.driver.limitedUntil = Date.now() + 3_600_000;
+    await w.refresh();
+    await w.refresh();
+    expect(w.read().wait?.driverLimit).toBe('continue');
+    const card = w.store.askQuestion(
+      'decision',
+      'ask',
+      {
+        kind: 'reply',
+        text: 'Which route should the worker take?',
+        todoId: w.id,
+        options: null,
+        multiple: false,
+        yesLabel: null,
+        noLabel: null,
+      },
+      Date.now()
+    );
+    w.reset();
+    await w.refresh();
+    expect(w.store.getQuestion(card.id)?.state).toBe('open');
+    expect(w.read()).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
+    expect(w.read().wait).toEqual({ since: expect.any(Number) });
+    expect(w.calls).toEqual(['work.start']);
   });
 
   test('a worker waiting on the human at the reset is left for the human, not failed', async () => {

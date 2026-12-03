@@ -243,6 +243,29 @@ try {
   const digests = notices('neo_notes').filter((text) => text.includes('usage limit reset'));
   assert.equal(digests.length, 2, `one digest per resumed todo: ${JSON.stringify(digests)}`);
   evidence.resumed = { calls, continued, digests, running: await read('running') };
+  const cardedReset = clock + HOUR;
+  await saveHealth(cardedReset);
+  const waiting = todos.getTodo('running')!;
+  todos.updateTodo(waiting, {
+    state: 'blocked', blockedBy: 'waiting', blockedReason: 'Fixture usage limit',
+    wait: { since: clock, reviewAt: cardedReset, driverLimit: 'continue' },
+  }, clock);
+  assert.equal(todos.getTodo('running')?.wait?.reviewAt, cardedReset);
+  const card = todos.askQuestion('limit-card', 'ask-running', {
+    kind: 'reply', text: 'Which route should the worker take?', todoId: 'running',
+    options: null, multiple: false, noLabel: null, yesLabel: null,
+  }, clock);
+  clock = cardedReset + 1;
+  await refresh();
+  const carded = await read('running');
+  assert.equal(carded.blockedBy, 'waiting');
+  const cardWait = todos.getTodo('running')?.wait;
+  assert.deepEqual(cardWait, { since: clock });
+  const question = await rpc<{ question: { state: string } }>('neo.question.get', { questionId: card.id });
+  assert.equal(question.question.state, 'open');
+  const autoContinues = db.prepare("SELECT todo_id FROM work_delivery_inputs WHERE todo_id = 'running' AND message LIKE '%usage limit has reset%'").all();
+  assert.deepEqual(autoContinues, [{ todo_id: 'running' }]);
+  evidence.cardWait = { carded, cardWait, question, autoContinues };
   console.log(`PASS: ${calls.length} model calls, ${digests.length} digests, no Neo wake`);
 } catch (error) {
   evidence.error = String(error);

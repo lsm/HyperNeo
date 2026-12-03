@@ -1,36 +1,32 @@
-# Human card answers go directly to the worker and release its hold
+# A worker receives the human’s answer after the last wait ends
 
-Use SKILL.md's shared in-process SDK setup with
-`PROOF=.claude/skills/verify/worker-question-answer-delivery.ts`. Preflight port
-8000 only and obey the active disk limit. The helper owns an ephemeral-port
-daemon, synthetic HOME/data/DB, refusing GitHub stub and loopback Anthropic SSE
-model. It disables external registry MCP servers and the SDK sandbox for this
-transport fixture only; this does not prove OS sandbox enforcement.
+Use SKILL.md's `proof-run.sh` wrapper with
+`PROOF=.claude/skills/verify/worker-question-answer-delivery.ts` and no extra
+arguments. The daemon and loopback Anthropic SSE model use ephemeral ports. The
+helper uses synthetic HOME/data/DB, a refusing GitHub stub and a sandbox-disabled
+SDK transport fixture. It disables external registry MCP servers.
 
-The bound worker sends a blocked report through the real session door with the
-isolated daemon's enrolled local credential. Neo relays the report. Answer its card
-through `neo.question.answer` over WebSocket RPC. A daemon-queued input keeps the answer route pending and the todo held. Start
-the owned job processor, then require native admission and a driver refresh to
-accept the answer and release the hold. Observe the actual worker SDK consume
-that receipt. The metadata worker-input-delivery journey covers this sequence.
-Neo's model input must contain the answer in its durable context.
-Identify those requests by the root Neo system prompt, so worker requests cannot
-satisfy the coordinator-context assertion.
+The bound worker reports through the real session door with the isolated
+daemon's enrolled local credential. Relay the report and read the stored
+`blocked/waiting` step. Open a second card. Answer the relayed card over
+WebSocket RPC and check that the pending route has no receipt and the worker
+transcript has no answer. Answer the second card, read the step as `doing`, and
+run the driver refresh. The worker SDK consumes the deferred answer once. Neo's
+model input must contain the answer in its durable context.
 
-Create another card and reply through `neo.message.send` with a question quote,
-using a new requestId. The free-text answer must retain chat provenance, reach
-the worker SDK and release the hold without waiting for Neo to interpret it.
+Create another card and reply through `neo.message.send` with a question quote
+and a new requestId. The free-text answer retains chat provenance and reaches
+the worker SDK once the card closes.
 
-For failure recovery, create a third card, make only the fixture worker unavailable,
-then answer it. The answer stays pending and the todo stays needs-human. Restore
-the fixture worker before restarting the daemon so its job processor can admit
-the queued answer on startup. The real refresh job must confirm it and return doing.
-Replay the original chat request and a closed button answer: each of the three
-answer receipts must still identify exactly one consumed worker user-message row. Continue the worker
-with one more unanswered card and read the card back as retired.
+For restart recovery, defer another answer behind a second card, then close
+that card. Restart the daemon with an unclaimed pending answer and a saved
+refresh job. The job submits the answer and a refresh confirms the SDK receipt.
+Replay the original chat request and a closed button answer. Each of the three
+answer receipts identifies exactly one consumed worker user-message row.
+Continue the worker with one more unanswered card and read it back as retired.
 
 Inline dispatch is scoped to the answered question for both buttons and chat.
-An unrelated pending route must neither send nor be recomputed before this
+An unrelated pending route must neither send nor write to its step before this
 answer returns. The refresh job retains the full sweep for restart recovery.
 
 Use the metadata-only companion with
@@ -38,8 +34,7 @@ Use the metadata-only companion with
 proof-run.sh wrapper. It needs no model or fixed port. It seeds another pending
 HyperNeo route on a synthetic remote daemon and holds only that transport's
 response behind a controlled barrier. The real target answer RPC must return
-without starting that unrelated transport; the target remains pending until native admission while the other
-todo stays held. evidence/observed.json records which action happened first.
+without starting that unrelated transport; the target remains pending until native admission while the unrelated answer stays pending. evidence/observed.json records which action happened first.
 
 Use the same metadata-only wrapper with
 `PROOF=.claude/skills/verify/worker-question-answer-concurrency.ts` to overlap

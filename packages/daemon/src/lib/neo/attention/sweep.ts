@@ -187,7 +187,7 @@ export function createNeoAttentionSweep(deps: {
           const row = steps.find((step) => step.todo.id === entry.id);
           return {
             ...entry,
-            since: Math.max(entry.since, row?.todo.updatedAt ?? 0, row?.facts.cardClosedAt ?? 0),
+            since: Math.max(entry.since, row?.todo.updatedAt ?? 0),
           };
         });
         const due = planNeoTurnEscalation(back, new Set(), now);

@@ -85,13 +85,13 @@ test('worker card exposes one immutable answer route before and after an answer'
     expect(await f.read()).toMatchObject({
       answerDelivery: [{ answer: ['Staging'], answeredBy: 'button' }],
     });
-    expect(f.store.getTodo('todo')).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+    expect(f.store.getTodo('todo')).toMatchObject({ state: 'doing', blockedBy: null });
   } finally {
     f.db.close();
   }
 });
 
-test('delivery acknowledgement is retained without releasing the hold in this build slice', async () => {
+test('delivery acknowledgement is retained after the card releases the wait', async () => {
   const f = await fixture();
   try {
     f.store.answerQuestion(f.question, 'Use the preview environment', 'chat', 3);
@@ -105,7 +105,7 @@ test('delivery acknowledgement is retained without releasing the hold in this bu
       ],
     });
     expect(f.store.questionAnswers.pending()).toHaveLength(0);
-    expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo('todo')?.state).toBe('doing');
   } finally {
     f.db.close();
   }
@@ -136,6 +136,9 @@ test('upgrade recovers held historical answers once without changing their prove
   try {
     f.store.answerQuestion(f.question, 'Use preview', 'chat', 3);
     f.db.exec('UPDATE neo_questions SET worker_answers_json = NULL');
+    f.db.exec(
+      "UPDATE neo_todos SET state = 'blocked', blocked_by = 'needs-human' WHERE id = 'todo'"
+    );
     runMigration457(f.db);
     runMigration457(f.db);
     const [route] = f.store.questionAnswers.pending();
@@ -156,7 +159,7 @@ test('upgrade recovers held historical answers once without changing their prove
       answerDelivery: [{ state: 'accepted', receipt: 'stored-receipt' }],
     });
     expect(f.store.questionAnswers.pending()).toHaveLength(0);
-    expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo('todo')).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
   } finally {
     f.db.close();
   }
@@ -183,7 +186,7 @@ test('a worker card for a second todo opens beside the first card on the ask', a
   }
 });
 
-test('a failed route write rolls back the new card and its needs-human hold', async () => {
+test('a failed route write rolls back the new card and its wait', async () => {
   const f = await fixture();
   try {
     const todo = f.store.addTodo(
@@ -234,7 +237,7 @@ test('startup does not turn a later manual replacement into a worker report', as
     ).toMatchObject({ ok: true });
     const replacement = f.store.listQuestions('ask').find((q) => q.state === 'open')!;
     expect(await f.read(replacement.id)).toMatchObject({ answerDelivery: [] });
-    expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo('todo')?.blockedBy).toBe('waiting');
     runMigrations(f.db, () => {});
     createTables(f.db);
     expect(await f.read(replacement.id)).toMatchObject({ answerDelivery: [] });
@@ -393,12 +396,12 @@ test('competing delivery acknowledgements cannot replace an already accepted rec
   }
 });
 
-test('recompute releases a held todo only after the latest answer was accepted by its assigned worker', async () => {
+test('closing the card releases the todo before its answer is accepted', async () => {
   const f = await fixture();
   try {
     f.store.answerQuestion(f.question, ['Staging'], 'button', 3);
     f.store.updateTodo(f.store.getTodo('todo')!, { state: 'doing' }, 4);
-    expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo('todo')?.state).toBe('doing');
     const [route] = f.store.questionAnswers.pending();
     f.store.questionAnswers.accept(route.id, 'accepted-receipt', 5);
     await f.store.recompute(

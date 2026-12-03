@@ -69,3 +69,8 @@ Each 等待中 step reads its wait: Neo's reason, 等前一步完成 or 排队�
 `phone-parity-others-*.png`. The checklist card reads `2 个待办`, and
 显示更早的结果 under 所有工作 adds filed outcomes. Before the fix it exits 1 with
 等你 7.
+
+Use `card-wait` for a started step while a card names it. Open the card under
+Waiting on you, confirm it lists the deployment step, then answer with Agree.
+Working shows that same step and the card is gone. The paired browser
+captures `card-wait-you-light.png` and `card-wait-working-light.png`.

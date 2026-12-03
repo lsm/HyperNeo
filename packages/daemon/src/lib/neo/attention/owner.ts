@@ -10,7 +10,6 @@ export type NeoStepFacts = {
   held: boolean;
   prerequisites: readonly (Step & Pick<NeoTodo, 'finishedAt'> & { failedAt?: number | null })[];
   answerPending: boolean;
-  cardClosedAt: number | null;
   failedAt: number | null;
   worker: { status: 'running' | 'queued' | 'idle' | 'unknown'; since: number } | null;
   target: boolean;
@@ -22,7 +21,6 @@ export type NeoStepFacts = {
 export type NeoStepReason =
   | 'failed'
   | 'prerequisite_gone'
-  | 'unanswered'
   | 'no_worker'
   | 'work_missing'
   | NeoAttentionBlocker
@@ -67,10 +65,7 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
       latest(began, ...gone.map((item) => item.failedAt ?? item.finishedAt))
     );
   if (prerequisites.some((item) => !finished(item))) return { owner: 'prerequisite' };
-  if (todo.state === 'blocked' && ['question', 'needs-human'].includes(todo.blockedBy ?? ''))
-    return facts.answerPending
-      ? { owner: 'daemon' }
-      : neo('unanswered', facts.cardClosedAt ?? worker?.since ?? began);
+  if (facts.answerPending) return { owner: 'daemon' };
   if (worker?.status === 'unknown') return { owner: 'daemon' };
   if (worker?.status === 'running' || worker?.status === 'queued') return { owner: 'worker' };
   const readyAt = latest(began, worker?.since, ...prerequisites.map((item) => item.finishedAt));

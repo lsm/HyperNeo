@@ -182,6 +182,15 @@ try {
   todos.updateTodo(started, { state: 'doing', startedAt: at }, at);
   const waitStarted = await wait(started.id, { until: until(url(2)) });
   assert.equal(waitStarted.ok, true, waitStarted.reason);
+  for (const todoId of ['unstarted', started.id]) {
+    const decisionCard = await rpc<{ ok: boolean; reason?: string }>('neo.todo.hold', {
+      todoId,
+      decision: true,
+      reason: 'Start or remove this step?',
+    });
+    assert.equal(decisionCard.ok, false, 'a condition wait does not offer a hold or pause card');
+    assert.match(decisionCard.reason ?? '', /^not_holdable:/);
+  }
   pr(1, 'MERGED');
   pr(2, 'MERGED');
   clock++;

@@ -424,7 +424,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
       h.db.close();
     }
   });
-  test('refused done keeps a needs-human todo and its unanswered worker card', async () => {
+  test('refused done keeps a card-blocked todo and its unanswered worker card', async () => {
     const h = setup();
     try {
       const ref = { adapter: 'hyperneo', id: 'worker' };
@@ -457,7 +457,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
       });
       expect(h.store.getTodo(h.todo.id)).toMatchObject({
         state: 'blocked',
-        blockedBy: 'needs-human',
+        blockedBy: 'waiting',
       });
       const result = await h.call('neo.ask.settle', {
         askId: h.ask.id,
@@ -470,7 +470,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
       });
       expect(h.store.getTodo(h.todo.id)).toMatchObject({
         state: 'blocked',
-        blockedBy: 'needs-human',
+        blockedBy: 'waiting',
       });
       expect(h.store.getAsk(h.ask.id)?.status).toBe('open');
       expect(h.store.listQuestions(h.ask.id)).toMatchObject([

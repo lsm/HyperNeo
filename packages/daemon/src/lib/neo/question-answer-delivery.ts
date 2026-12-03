@@ -11,12 +11,13 @@ import { neoDerivedId } from './derived-id.ts';
 import {
   NEO_DAEMON_CAUSES,
   neoDaemonCardChoice,
-  neoDaemonCardCovers,
+  neoDaemonCardActionRelevant,
   planNeoDaemonCardActions,
 } from './daemon-cards.ts';
 import { neoQuestionAnsweredNote } from './question-operations.ts';
 import type { NeoService } from './service.ts';
-import type { NeoTodoRunner, NeoTodoRunnerDeps } from './todo-runner.ts';
+import { neoTodoCovered } from './todo-state.ts';
+import type { NeoTodoRunnerDeps } from './todo-runner.ts';
 
 type Route = ReturnType<NeoAskTodoRepository['questionAnswers']['pending']>[number];
 const Sent = z.object({ ok: z.literal(true), value: WorkDeliverySchema });
@@ -54,28 +55,28 @@ export function createNeoQuestionAnswerDelivery(
   sessions: NeoTodoSessionRepository,
   invoke: NeoTodoRunnerDeps['invoke'],
   tell: NeoService['deliverForward'],
-  resume: NeoTodoRunner['recompute'],
   warn: (error: unknown) => void
 ) {
+  const scope = (route: Route) => {
+    const todo = store.getTodo(route.todoId);
+    const ask = todo && store.getAsk(todo.askId);
+    const assigned = sessions.readRef(route.todoId);
+    const ref = route.sourceSession;
+    return todo &&
+      ['todo', 'doing', 'blocked'].includes(todo.state) &&
+      todo.blockedBy !== 'held' &&
+      todo.blockedBy !== 'waiting' &&
+      !neoTodoCovered(todo, store.todoCards(todo)) &&
+      ask?.status === 'open' &&
+      assigned?.adapter === ref.adapter &&
+      assigned.id === ref.id &&
+      assigned.daemon === ref.daemon
+      ? { value: { route, ask, ref } }
+      : { reason: false };
+  };
   const deliver = (superpipe({})('neo.question.deliverAnswer') as PipelineAPI)
     .input(['route'])
-    .pipe(
-      (route: Route) => {
-        const todo = store.getTodo(route.todoId);
-        const ask = todo && store.getAsk(todo.askId);
-        const assigned = sessions.readRef(route.todoId);
-        const ref = route.sourceSession;
-        return todo?.blockedBy === 'needs-human' &&
-          ask?.status === 'open' &&
-          assigned?.adapter === ref.adapter &&
-          assigned.id === ref.id &&
-          assigned.daemon === ref.daemon
-          ? { value: { route, ask, ref } }
-          : { reason: false };
-      },
-      'route',
-      'result:outcome'
-    )
+    .pipe(scope, 'route', 'result:outcome')
     .pipe(
       (plan: { route: Route; ask: { sessionId: string }; ref: Route['sourceSession'] }) => {
         const key = neoDerivedId(
@@ -123,6 +124,7 @@ export function createNeoQuestionAnswerDelivery(
             return store.questionAnswers.accept(route.id, key, Date.now(), key);
           }
         }
+        if ('reason' in scope(route)) return false;
         const claimed = store.questionAnswers.claim(route.id, key);
         let receipt: string | null = null;
         if (claimed || (ref.adapter === 'hyperneo' && !queued)) {
@@ -212,7 +214,7 @@ export function createNeoQuestionAnswerDelivery(
           : null;
       if (
         reason &&
-        neoDaemonCardCovers(
+        neoDaemonCardActionRelevant(
           card.cause,
           store.getTodo(todo.id) ?? todo,
           store.listFamilyTodos(todo.askId)
@@ -258,13 +260,10 @@ export function createNeoQuestionAnswerDelivery(
     store.markCardActionsApplied(card.id, Date.now());
   };
   return async (questionId?: string) => {
-    const todos = questionId
-      ? store.questionAnswers.list(questionId).map((route) => store.getTodo(route.todoId))
-      : store.listCheckable();
     const cards = questionId
       ? [store.getQuestion(questionId)]
       : [
-          ...todos.flatMap((todo) => (todo ? store.todoCards(todo) : [])),
+          ...store.listCheckable().flatMap((todo) => store.todoCards(todo)),
           ...store.unappliedArchiveCards(),
         ];
     const unapplied = new Map(
@@ -293,6 +292,5 @@ export function createNeoQuestionAnswerDelivery(
       else if (store.getTodo(route.todoId)?.state !== 'blocked')
         store.questionAnswers.accept(route.id, 'card-action', Date.now());
     }
-    for (const todo of todos) if (todo?.blockedBy === 'needs-human') await resume(todo).catch(warn);
   };
 }

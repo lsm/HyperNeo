@@ -201,7 +201,6 @@ describe('Neo archive cards', () => {
       new NeoTodoSessionRepository(db.getDatabase()),
       (caller, name, input) => invokeOperation(registry(), name, input, caller),
       tell as never,
-      (async () => {}) as never,
       (error) => {
         throw error;
       }
@@ -235,7 +234,6 @@ describe('Neo archive cards', () => {
       new NeoTodoSessionRepository(db.getDatabase()),
       (caller, name, input) => invokeOperation(registry(), name, input, caller),
       tell as never,
-      (async () => {}) as never,
       () => {}
     );
     await deliver(question!.id);
@@ -256,7 +254,6 @@ describe('Neo archive cards', () => {
       store,
       new NeoTodoSessionRepository(db.getDatabase()),
       (caller, name, input) => invokeOperation(registry(), name, input, caller),
-      (async () => {}) as never,
       (async () => {}) as never,
       (error) => {
         throw error;

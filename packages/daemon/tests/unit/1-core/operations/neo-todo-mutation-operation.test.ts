@@ -335,7 +335,7 @@ describe('Writer-backed todo operation activation', () => {
   test('hold opens a hold card; pausing a running todo stops its worker first', async () => {
     expect(
       await call('neo.todo.hold', { todoId: 'peer', reason: 'Human said wait.', decision: true })
-    ).toMatchObject({ ok: true, todo: { id: 'peer', state: 'todo' } });
+    ).toMatchObject({ ok: true, todo: { id: 'peer', state: 'blocked', blockedBy: 'waiting' } });
     expect(store.todoCards(store.getTodo('peer')!)).toMatchObject([
       {
         state: 'open',
@@ -360,7 +360,7 @@ describe('Writer-backed todo operation activation', () => {
       await call('neo.todo.hold', { todoId: 'first', reason: 'Pause it.', decision: true })
     ).toMatchObject({
       ok: true,
-      todo: { id: 'first', state: 'doing' },
+      todo: { id: 'first', state: 'blocked', blockedBy: 'waiting' },
     });
     expect(firstCards()).toMatchObject([
       { state: 'open', cause: 'pause', options: ['Resume', 'Remove'] },
@@ -428,7 +428,7 @@ describe('Writer-backed todo operation activation', () => {
         ok: false,
         reason: expect.stringContaining('already_waiting'),
       });
-      expect(store.getTodo('first')?.state).toBe('doing');
+      expect(store.getTodo('first')?.blockedBy).toBe('waiting');
       expect(store.getQuestion('decision')?.state).toBe('open');
       expect(order).toEqual(late ? ['stop'] : []);
     }
@@ -501,7 +501,7 @@ describe('Writer-backed todo operation activation', () => {
       reason:
         'card_unanswered: card late is still waiting for the human. Its session may have stopped; the todo is unchanged.',
     });
-    expect(store.getTodo('first')?.state).toBe('todo');
+    expect(store.getTodo('first')?.blockedBy).toBe('waiting');
     expect(store.getQuestion('late')?.state).toBe('open');
     expect(order).toEqual(['stop']);
   });
@@ -540,15 +540,15 @@ describe('Writer-backed todo operation activation', () => {
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 2 }, 2);
     store.updateTodo(
       store.getTodo('first')!,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Answer first' },
+      { state: 'blocked', blockedBy: 'waiting', wait: { since: 2 }, blockedReason: 'Answer first' },
       3
     );
-    expect(store.getTodo('first')).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+    expect(store.getTodo('first')).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
     expect(await call('neo.todo.done', { todoId: 'first', reason: 'No longer needed' })).toEqual({
       ok: false,
       reason: 'card_unanswered: card own is still waiting for the human.',
     });
-    expect(store.getTodo('first')).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+    expect(store.getTodo('first')).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
     expect(store.getQuestion('own')?.state).toBe('open');
     expect(store.getQuestion('shared')?.state).toBe('open');
     expect(order).toEqual([]);
@@ -581,7 +581,7 @@ describe('Writer-backed todo operation activation', () => {
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 2 }, 2);
     store.updateTodo(
       store.getTodo('first')!,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Answer first' },
+      { state: 'blocked', blockedBy: 'waiting', wait: { since: 2 }, blockedReason: 'Answer first' },
       3
     );
     expect(await call('neo.todo.done', { todoId: 'first' })).toMatchObject({

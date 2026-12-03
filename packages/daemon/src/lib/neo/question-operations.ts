@@ -98,20 +98,7 @@ export function stageNeoWorkerQuestion(
         ok: false,
         reason: 'report_assignment: choose a current todo assigned to this worker.',
       };
-    const blocked = store.updateTodo(
-      todo,
-      {
-        state: 'blocked',
-        blockedBy: 'needs-human',
-        blockedReason: question.title,
-        nextAction:
-          question.language === 'zh-Hans'
-            ? 'Neo 需要回复工人,或把问题转给人。'
-            : 'Neo must answer the worker or relay the question to the human.',
-        report: question.report,
-      },
-      now
-    );
+    const recorded = store.updateTodo(todo, { report: question.report }, now);
     const reportId = neoDerivedId(JSON.stringify([dispatchId, question.title, question.options]));
     sessions.recordNudge(todoId, {
       ...(sessions.readNudge(todoId) ?? { since: now, nudges: 0 }),
@@ -119,11 +106,11 @@ export function stageNeoWorkerQuestion(
         id: reportId,
         dispatchId,
         at: now,
-        triagedAt: blocked.updatedAt,
+        triagedAt: recorded.updatedAt,
       },
       workerQuestion: question,
     });
-    staged(blocked, question, reportId);
+    staged(recorded, question, reportId);
     return { ok: true };
   });
 }
@@ -236,18 +223,7 @@ export function createNeoWorkerQuestionWriter(
               },
               Date.now()
             );
-          store.updateTodo(
-            todo,
-            {
-              state: 'blocked',
-              blockedBy: 'needs-human',
-              blockedReason: card.text,
-              nextAction:
-                input.language === 'zh-Hans' ? '等待人工答复。' : 'Waiting for a human answer.',
-              report: input.report,
-            },
-            Date.now()
-          );
+          store.updateTodo(todo, { report: input.report }, Date.now());
           store.questionAnswers.bind(card.id, todo.id, source);
           stored(card);
           return card;
@@ -986,7 +962,7 @@ export function createNeoQuestionOperations(
           ['todo', 'doing', 'blocked'].includes(todo.state) &&
           !todo.instruction?.trim() &&
           !todo.check;
-        return (todo?.state === 'blocked' && todo.blockedBy === 'needs-human') || onlyThisCard
+        return onlyThisCard
           ? fail(
               'todo_waiting: this card is what its todo waits on. Settle the todo first: neo.todo.remove when it is no longer needed, neo.todo.continue to send its worker on, or neo.question.ask with replaces to ask differently. Finished work needs nothing: its passing check closes both.'
             )

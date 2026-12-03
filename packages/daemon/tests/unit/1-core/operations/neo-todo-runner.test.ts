@@ -74,6 +74,23 @@ const legacyBlockerCard = (
   return card;
 };
 
+function coverTodo(store: NeoAskTodoRepository, todo: NeoTodo, now = Date.now()) {
+  return store.askQuestion(
+    crypto.randomUUID(),
+    todo.askId,
+    {
+      text: 'Which scope should the worker use?',
+      kind: 'reply',
+      options: null,
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+      todos: [todo.id],
+    },
+    now
+  );
+}
+
 const ref = { adapter: 'hyperneo', id: 'worker-1' };
 const receipt = { executionId: ref.id, inputId: 'input-1' };
 const observed = (text: string, at: number) => ({
@@ -148,7 +165,12 @@ function setup(
   const attend = async (event: NeoAttentionEvent) => {
     beforeTell?.();
     events.push(event);
-    if ('latestAt' in event.facts || 'focused' in event.facts) return reports.attend(event);
+    if (
+      'latestAt' in event.facts ||
+      'focused' in event.facts ||
+      event.facts.cardWaitProgress === true
+    )
+      return reports.attend(event);
     told.push(String(event.facts.text));
     toldKeys.push(event.kind);
   };
@@ -872,7 +894,12 @@ describe('neo todo runner', () => {
       );
       h.store.updateTodo(
         h.store.getTodo(todo.id)!,
-        { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Awaiting approval' },
+        {
+          state: 'blocked',
+          blockedBy: 'waiting',
+          wait: { since: 2 },
+          blockedReason: 'Awaiting approval',
+        },
         Date.now()
       );
       await h.runner.proceed(todo.id, 'Carry on without approval.');
@@ -1866,7 +1893,8 @@ describe('neo todo runner', () => {
             h.store.getTodo(todo.id)!,
             {
               state: 'blocked',
-              blockedBy: 'needs-human',
+              blockedBy: 'waiting',
+              wait: { since: 2 },
               blockedReason: 'A new decision is required',
             },
             Date.now()
@@ -2021,7 +2049,7 @@ describe('neo todo runner', () => {
           todo,
           {
             state: 'blocked',
-            blockedBy: kind === 'environment' ? 'environment' : 'needs-human',
+            blockedBy: kind === 'environment' ? 'environment' : 'worker',
             blockedReason: 'Approval required',
           },
           2
@@ -2145,8 +2173,8 @@ describe('neo todo runner', () => {
         await h.runner.refresh(() => {});
         const content = message || 'worker ended its turn with no reply';
         expect(h.told.filter((note) => note.includes(content))).toEqual([]);
-        expect(h.reports.dropped).toEqual([`turn.report ${todo.id}: covered by card`]);
-        expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', report: null });
+        expect(h.reports.dropped).toContain(`turn.report ${todo.id}: covered by card`);
+        expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
         expect(h.store.getAsk('ask')).toMatchObject({ status: 'open', outcome: null });
       } finally {
         h.db.close();
@@ -2598,73 +2626,84 @@ describe('neoTurnQuestionGone', () => {
 describe('a todo session waiting on the human', () => {
   const warn = () => {};
 
-  test('tells Neo once with the link, holds sends, and clears when the session runs again', async () => {
-    const { runner, told, events, calls, add, setStatus } = setup();
-    const todo = add();
-    await runner.start(todo.id);
-    const waiting = {
-      ok: true,
-      value: {
-        status: 'needs_you',
-        lastActivityAt: 2_000,
-        waitingFor: 'permission prompt',
-        link: 'claude://claude.ai/epitaxy/local_x',
-      },
-    };
-    setStatus(waiting);
-    await runner.refresh(warn);
-    await runner.refresh(warn);
-    const notes = told.filter((note) => note.includes('waiting on the human'));
-    expect(notes).toEqual([
-      'Todo "Rows": its session is waiting on the human (permission prompt). Ask the human once to answer it there: claude://claude.ai/epitaxy/local_x. Do not send to it until it runs again.',
-    ]);
-    expect(events.at(-1)).toMatchObject({
-      kind: 'turn.report',
-      subject: { type: 'todo', id: todo.id },
-    });
-    expect(events.at(-1)?.facts).toEqual({ text: notes[0] });
-    const sends = calls.filter((call) => call.name === 'work.send').length;
-    expect(await runner.proceed(todo.id, 'next')).toEqual({
-      ok: false,
-      reason:
-        'needs_you: its session is waiting on the human; ask them to answer it there, then continue.',
-    });
-    expect(calls.filter((call) => call.name === 'work.send')).toHaveLength(sends);
-    setStatus({ ok: true, value: { status: 'running', lastActivityAt: 3_000 } });
-    await runner.refresh(warn);
-    setStatus(waiting);
-    await runner.refresh(warn);
-    expect(told.filter((note) => note.includes('waiting on the human'))).toHaveLength(2);
-  });
-
-  test('a question the worker ended its turn on goes to Neo, and Neo can answer it', async () => {
-    const { runner, told, events, calls, add, setStatus } = setup();
-    const todo = add();
-    await runner.start(todo.id);
-    setStatus({
-      ok: true,
-      value: {
-        status: 'needs_you',
-        lastActivityAt: 2_000,
-        waitingFor: 'Ship it?',
-        turnQuestion: {
-          id: 'tool-1',
-          at: Date.now() + 60_000,
-          text: 'Ship it?',
-          actions: ['Yes', 'Not now'],
+  test.each([false, true])(
+    'tells Neo once with the link, holds sends, and clears when the session runs again (card %s)',
+    async (covered) => {
+      const { store, runner, told, events, calls, add, setStatus } = setup();
+      const todo = add();
+      await runner.start(todo.id);
+      if (covered) coverTodo(store, todo);
+      const waiting = {
+        ok: true,
+        value: {
+          status: 'needs_you',
+          lastActivityAt: 2_000,
+          waitingFor: 'permission prompt',
+          link: 'claude://claude.ai/epitaxy/local_x',
         },
-        link: 'claude://claude.ai/epitaxy/local_x',
-      },
-    });
-    await runner.refresh(warn);
-    expect(told.filter((note) => note.includes('ended its turn'))).toEqual([
-      `Todo "Rows": its session ended its turn with a question: Ship it? Options: Yes; Not now. If the plan, saved rules or your authority settle it, answer with neo.todo.continue. If not, relay it with neo.question.ask {kind:relay,todoId:"${todo.id}",text,options}.`,
-    ]);
-    expect(events.at(-1)).toMatchObject({ kind: 'turn.report', facts: { question: true } });
-    const sends = calls.filter((call) => call.name === 'work.send').length;
-    expect(await runner.proceed(todo.id, 'Yes, ship it')).toMatchObject({ ok: true });
-    expect(calls.filter((call) => call.name === 'work.send')).toHaveLength(sends + 1);
-  });
+      };
+      setStatus(waiting);
+      await runner.refresh(warn);
+      await runner.refresh(warn);
+      const notes = told.filter((note) => note.includes('waiting on the human'));
+      expect(notes).toEqual([
+        'Todo "Rows": its session is waiting on the human (permission prompt). Ask the human once to answer it there: claude://claude.ai/epitaxy/local_x. Do not send to it until it runs again.',
+      ]);
+      expect(events.at(-1)).toMatchObject({
+        kind: 'turn.report',
+        subject: { type: 'todo', id: todo.id },
+      });
+      expect(events.at(-1)?.facts).toEqual({
+        text: notes[0],
+        ...(covered && { cardWaitProgress: true }),
+      });
+      const sends = calls.filter((call) => call.name === 'work.send').length;
+      expect(await runner.proceed(todo.id, 'next')).toEqual({
+        ok: false,
+        reason:
+          'needs_you: its session is waiting on the human; ask them to answer it there, then continue.',
+      });
+      expect(calls.filter((call) => call.name === 'work.send')).toHaveLength(sends);
+      setStatus({ ok: true, value: { status: 'running', lastActivityAt: 3_000 } });
+      await runner.refresh(warn);
+      setStatus(waiting);
+      await runner.refresh(warn);
+      expect(told.filter((note) => note.includes('waiting on the human'))).toHaveLength(2);
+    }
+  );
+
+  test.each([false, true])(
+    'a question the worker ended its turn on goes to Neo, and Neo can answer it (card %s)',
+    async (covered) => {
+      const { store, runner, told, events, calls, add, setStatus } = setup();
+      const todo = add();
+      await runner.start(todo.id);
+      if (covered) coverTodo(store, todo);
+      setStatus({
+        ok: true,
+        value: {
+          status: 'needs_you',
+          lastActivityAt: 2_000,
+          waitingFor: 'Ship it?',
+          turnQuestion: {
+            id: 'tool-1',
+            at: Date.now() + 60_000,
+            text: 'Ship it?',
+            actions: ['Yes', 'Not now'],
+          },
+          link: 'claude://claude.ai/epitaxy/local_x',
+        },
+      });
+      await runner.refresh(warn);
+      expect(told.filter((note) => note.includes('ended its turn'))).toEqual([
+        `Todo "Rows": its session ended its turn with a question: Ship it? Options: Yes; Not now. If the plan, saved rules or your authority settle it, answer with neo.todo.continue. If not, relay it with neo.question.ask {kind:relay,todoId:"${todo.id}",text,options}.`,
+      ]);
+      expect(events.at(-1)).toMatchObject({ kind: 'turn.report', facts: { question: true } });
+      const sends = calls.filter((call) => call.name === 'work.send').length;
+      expect(await runner.proceed(todo.id, 'Yes, ship it')).toMatchObject({ ok: true });
+      expect(calls.filter((call) => call.name === 'work.send')).toHaveLength(sends + 1);
+    }
+  );
 
   test('continue reads the session fresh, so a todo closed while it waited is not stuck', async () => {
     const { store, runner, add, setStatus } = setup();
@@ -3071,23 +3110,17 @@ describe('blocked todos', () => {
     expect(told.filter((note) => note.includes('nothing checks it'))).toHaveLength(2);
   });
 
-  test('a todo held by its start question still starts, and starting clears the hold', async () => {
+  test('start refuses an open card and succeeds once the last card closes', async () => {
     const { store, runner, add } = setup();
-    const todo = store.updateTodo(
-      add(),
-      {
-        state: 'blocked',
-        blockedBy: 'question',
-        blockedReason: 'Waiting for the human to start it.',
-      },
-      2
-    );
-    expect(await runner.start(todo.id)).toMatchObject({ ok: true });
-    expect(store.getTodo(todo.id)).toMatchObject({
-      state: 'doing',
-      blockedBy: null,
-      blockedReason: null,
+    const todo = add();
+    const card = coverTodo(store, todo);
+    expect(await runner.start(todo.id)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('question_open'),
     });
+    store.answerQuestion(card, 'Proceed', 'button', card.createdAt + 1);
+    expect(await runner.start(todo.id)).toMatchObject({ ok: true });
+    expect(store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
   });
 
   test('settling the ask removes a blocked todo with the rest', () => {
@@ -3772,9 +3805,9 @@ describe('worker final-line blockers', () => {
         });
         await h.runner.refresh(() => {});
         expect(h.store.getTodo(todo.id)).toMatchObject({
-          state: 'blocked',
-          blockedBy: kind === 'needs_human' ? 'needs-human' : 'environment',
-          blockedReason: 'Awaiting a synthetic prerequisite',
+          state: kind === 'needs_human' ? 'doing' : 'blocked',
+          blockedBy: kind === 'needs_human' ? null : 'environment',
+          blockedReason: kind === 'needs_human' ? null : 'Awaiting a synthetic prerequisite',
           report: message,
         });
         const questions = h.store
@@ -3869,7 +3902,7 @@ describe('worker final-line blockers', () => {
           .filter((q) => q.todoId === todo.id && q.state === 'open');
         expect(open).toHaveLength(action === 'question' ? 1 : 0);
         if (['edited', 'unchanged'].includes(action))
-          expect(h.store.getTodo(todo.id)?.blockedBy).toBe('needs-human');
+          expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
         expect(h.told.filter((note) => note.includes('still waits on'))).toHaveLength(0);
         expect(h.calls.filter((c) => c.name === 'work.send')).toHaveLength(0);
       } finally {
@@ -4024,7 +4057,10 @@ describe('worker blocker ownership', () => {
         },
       });
       await h.runner.refresh(() => {});
-      expect(h.store.getTodo(todo.id)?.blockedBy).toBe('needs-human');
+      expect(h.store.getTodo(todo.id)).toMatchObject({
+        blockedBy: 'waiting',
+        report: 'Blocked (needs_human): Prior approval',
+      });
       clock.mockReturnValue(start + 200);
       h.store.answerQuestion(question, 'Approved', 'chat', Date.now());
       await createNeoQuestionAnswerDelivery(
@@ -4032,7 +4068,6 @@ describe('worker blocker ownership', () => {
         h.sessions,
         async () => completed({ ok: true, value: { delivered: true } }),
         async () => {},
-        h.runner.recompute,
         (error) => {
           throw error;
         }
@@ -4080,7 +4115,6 @@ describe('worker blocker ownership', () => {
             return completed({ ok: true, value: { delivered: true } });
           },
           async () => {},
-          h.runner.recompute,
           (error) => {
             throw error;
           }
@@ -4135,7 +4169,6 @@ describe('worker blocker ownership', () => {
               return completed({ ok: true, value: { ok: true } });
             },
             async () => {},
-            h.runner.recompute,
             (error) => {
               throw error;
             }
@@ -4181,7 +4214,6 @@ describe('worker blocker ownership', () => {
         h.sessions,
         async () => completed({ kind: 'rejected', reason: 'Synthetic transport failure' }),
         async () => {},
-        h.runner.recompute,
         (error) => {
           throw error;
         }
@@ -4196,7 +4228,7 @@ describe('worker blocker ownership', () => {
       expect(
         h.store.listQuestions('ask').filter((q) => q.todoId === todo.id && q.state === 'answered')
       ).toHaveLength(1);
-      expect(h.store.getTodo(todo.id)?.blockedBy).toBe('needs-human');
+      expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
       expect(h.calls.filter((c) => c.name === 'work.send')).toHaveLength(0);
     } finally {
       clock.mockRestore();
@@ -4227,7 +4259,6 @@ describe('worker blocker ownership', () => {
         h.sessions,
         async () => completed({ ok: true, value: { delivered: true } }),
         async () => {},
-        h.runner.recompute,
         (error) => {
           throw error;
         }
@@ -4528,6 +4559,92 @@ describe('a todo for a busy worker', () => {
       h.setStatus({ ok: true, value: { status: 'needs_you', lastActivityAt: 1 } });
       await h.runner.refresh(() => {});
       expect(sends(h)).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe('worker progress under a card wait', () => {
+  const warn = (_message: string, error: unknown) => {
+    throw error;
+  };
+
+  test.each(['report', 'worker failure', 'check failure', 'check pass'] as const)(
+    'records a %s while the card stays open',
+    async (result) => {
+      const h = setup();
+      try {
+        const checked = result.startsWith('check');
+        const todo = h.add(checked ? { pack: 'coding', kind: 'pr_merged', params: {} } : null);
+        await h.runner.start(todo.id);
+        const card = coverTodo(h.store, todo);
+        const at = Date.now() + 100;
+        h.setStatus({
+          ok: true,
+          value: {
+            status: result === 'worker failure' ? 'failed' : 'done',
+            lastActivityAt: at,
+            lastReplyAt: at,
+            inputEvidence: observed('Worker report', at),
+          },
+        });
+        if (checked)
+          h.setResult(
+            result === 'check pass'
+              ? { done: true, evidence: 'Verified result' }
+              : { done: false, evidence: null, failed: 'Check refused the result' }
+          );
+        await h.runner.refresh(warn);
+        expect(h.store.getQuestion(card.id)?.state).toBe('open');
+        if (result === 'check pass')
+          expect(h.store.getTodo(todo.id)).toMatchObject({
+            state: 'done',
+            evidence: 'Verified result',
+          });
+        else
+          expect(h.store.getTodo(todo.id)).toMatchObject({
+            state: 'blocked',
+            blockedBy: result === 'report' ? 'waiting' : 'failure',
+            ...(result === 'worker failure'
+              ? { blockedReason: expect.stringContaining('Worker report') }
+              : { report: expect.stringContaining('Worker report') }),
+          });
+        if (result === 'report') expect(h.told.join()).toContain('nothing checks it');
+        if (result === 'check failure') expect(h.told.join()).toContain('Check refused the result');
+      } finally {
+        h.db.close();
+      }
+    }
+  );
+
+  test('retries a settle refused after a card opened even when the synced status stays the same', async () => {
+    let openDuringRead = false;
+    const h = setup(null, ':memory:', (name) => {
+      if (name !== 'work.status' || !openDuringRead) return;
+      openDuringRead = false;
+      const current = h.store.getTodo(todo.id)!;
+      coverTodo(h.store, current, current.updatedAt);
+    });
+    const todo = h.add();
+    try {
+      await h.runner.start(todo.id);
+      h.sessions.recordStartedAt(todo.id, 1000);
+      h.db
+        .prepare(
+          "INSERT INTO work_sessions (adapter, id, name, status, last_activity_at, updated_at) VALUES (?, ?, 'W', 'failed', 2000, 0)"
+        )
+        .run(ref.adapter, ref.id);
+      h.setStatus({ ok: false, reason: 'not_found', detail: 'Worker went away' });
+      openDuringRead = true;
+      await h.runner.refresh(warn);
+      expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
+      await h.runner.refresh(warn);
+      expect(h.store.getTodo(todo.id)).toMatchObject({
+        state: 'blocked',
+        blockedBy: 'failure',
+        blockedReason: expect.stringContaining('Worker went away'),
+      });
     } finally {
       h.db.close();
     }

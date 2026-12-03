@@ -11,7 +11,7 @@ const step = (id: string, change: Partial<NeoTodo> = {}) =>
     askId: 'ask',
     title: id,
     state: 'blocked',
-    blockedBy: 'question',
+    blockedBy: 'waiting',
     startedAt: null,
     approvedAt: null,
     dependsOn: [],

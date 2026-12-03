@@ -326,7 +326,7 @@ test('removing an admitted pending input does not freeze its stalled todo remind
   expect(notes()[1].deliveryMode).toBe('immediate');
 });
 
-test('environment blockers remind Neo with the reason while needs-human cards stay quiet', async () => {
+test('environment blockers remind Neo with the reason while card waits stay quiet', async () => {
   const environment = add('environment');
   service.todos.updateTodo(
     environment!,
@@ -336,7 +336,7 @@ test('environment blockers remind Neo with the reason while needs-human cards st
   const human = add('human');
   service.todos.updateTodo(
     human!,
-    { blockedBy: 'needs-human', blockedReason: 'Approval needed' },
+    { blockedBy: 'waiting', wait: { since: 2 }, blockedReason: 'Approval needed' },
     clock
   );
   clock += 2 * hour;

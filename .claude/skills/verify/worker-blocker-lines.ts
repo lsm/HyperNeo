@@ -48,13 +48,21 @@ try {
   await service.refreshDriverWork();
   const current=service.todos.getTodo(id),questions=service.todos.listQuestions(ask.id).filter(q=>q.todoId===id&&q.state==='open');
   (report.cases as unknown[]).push({kind,status,todo:current,questions});
-  if(kind!=='ordinary'){assert.equal(current?.blockedBy,kind==='needs_human'?'needs-human':'environment');assert.equal(questions.length,priorQuestion&&kind==='needs_human'?1:0);}
-  else assert.notEqual(current?.blockedBy,'needs-human');
+  assert(!['needs-human', 'question'].includes(current?.blockedBy ?? ''));
+  if (kind === 'environment') assert.equal(current?.blockedBy, 'environment');
+  if (kind === 'needs_human') {
+   assert.equal(current?.report, message);
+   assert.equal(current?.state, priorQuestion ? 'blocked' : 'doing');
+   assert.equal(current?.blockedBy, priorQuestion ? 'waiting' : null);
+  }
+  assert.equal(questions.length, priorQuestion && kind === 'needs_human' ? 1 : 0);
  }
  report.snapshot=await rpc('neo.snapshot',{});
- const jobs=app.db.getDatabase().prepare("SELECT payload FROM job_queue WHERE queue='mailbox'").all();
- report.neoWake=jobs;
- assert(JSON.stringify(jobs).includes('If you can answer this, reply to the worker'));
+ const jobs=app.db.getDatabase().prepare("SELECT payload FROM job_queue WHERE queue IN ('mailbox', 'neo_notes')").all();
+ report.neoNotices=jobs;
+ if (!priorQuestion) assert(JSON.stringify(jobs).includes('If you can answer this, reply to the worker'));
+ report.publicTodo=await rpc('neo.todo.read',{todoId:'todo-needs_human'});
+ assert(JSON.stringify(report.publicTodo).includes('Awaiting synthetic approval'));
  const originalNow=Date.now;
  const registry=app.sessionManager.getOperationRegistry();
  const refused=createOperationRegistry(registry.entries.map(entry=>['message.send','work.send'].includes(entry.name)?{...entry,execute:async()=>({kind:'rejected',reason:'Synthetic transport unavailable'})}:entry));
@@ -65,9 +73,11 @@ try {
   report.afterDeadline={todo:service.todos.getTodo('todo-needs_human'),nudge:service.todoSessions.readNudge('todo-needs_human'),questions:service.todos.listQuestions('needs_human')};
   assert.equal(service.todos.listQuestions('needs_human').filter(q=>q.state==='open').length,priorQuestion?1:0);
   humanQuestion=service.todos.listQuestions('needs_human').find(q=>q.state==='open')??service.todos.askQuestion('neo-worker-question','needs_human',{text:'Approve the synthetic work?',kind:'reply',options:null,multiple:false,noLabel:null,yesLabel:null,todoId:'todo-needs_human',document:null},Date.now());
+  assert.equal(service.todos.getTodo('todo-needs_human')?.blockedBy, 'waiting');
   if(!priorQuestion) service.todos.questionAnswers.bind(humanQuestion.id,'todo-needs_human',{...service.todoSessions.readRef('todo-needs_human')!,name:null,label:'Synthetic worker',provider:'hyperneo',link:null});
   app.sessionManager.setOperationRegistryProvider(()=>refused);
   report.answer=await rpc('neo.question.answer',{questionId:humanQuestion.id,answer:'Synthetic approval granted'});
+  assert.equal(service.todos.getTodo('todo-needs_human')?.state, 'doing');
   await service.refreshDriverWork();
   await service.refreshDriverWork();
   report.pendingAnswer=await rpc('neo.question.get',{questionId:humanQuestion.id});
@@ -79,10 +89,9 @@ try {
   await service.refreshDriverWork();
  } finally {app.sessionManager.setOperationRegistryProvider(()=>registry);Date.now=originalNow;}
  const after=service.todos.getTodo('todo-needs_human');
- assert.notEqual(after?.blockedBy,'needs-human');
+ assert.equal(after?.wait, undefined);
  assert.equal(service.todos.listQuestions('needs_human').filter(q=>q.state==='open').length,0);
  report.afterAnswer={todo:after,routes:service.todos.questionAnswers.list(humanQuestion.id)};
- assert(JSON.stringify(report.snapshot).includes('Awaiting synthetic approval'));
  report.passed=true;
 } catch(error){report.error=String(error);throw error;}
 finally{ws.close();await service.dispose();await app.cleanup();report.resourcesClosed=true;writeFileSync(join(run,'evidence/blocker-lines.json'),JSON.stringify(report,null,2));}

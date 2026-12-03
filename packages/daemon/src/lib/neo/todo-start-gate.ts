@@ -32,13 +32,13 @@ export function neoTodoWaitReason(
   questions: readonly NeoQuestion[],
   trackerHold: string | null = null
 ): string | null {
+  if (questions.some((question) => question.state === 'open' && question.todos.includes(todo.id)))
+    return NEO_TODO_QUESTION_OPEN;
   if (todo.blockedBy === 'held') return 'todo_held: the human set this todo aside.';
   if (todo.blockedBy === 'waiting')
     return `todo_waiting: it waits until ${todo.blockedReason ?? 'its wait ends'}.`;
   if (neoTodoPrerequisitesOpen(todo, family)) return NEO_TODO_NOT_READY;
-  return questions.some((question) => question.state === 'open' && question.todos.includes(todo.id))
-    ? NEO_TODO_QUESTION_OPEN
-    : trackerHold;
+  return trackerHold;
 }
 
 export const neoTodoStartRefusal = (
@@ -54,7 +54,7 @@ export const neoTodoStartRefusal = (
 export const neoTodoCancellationPending = (todo: NeoTodo, family: readonly NeoTodo[]) =>
   todo.startedAt === null &&
   (todo.state === 'todo' ||
-    (todo.state === 'blocked' && (todo.blockedBy === 'question' || todo.blockedBy === 'check'))) &&
+    (todo.state === 'blocked' && (todo.blockedBy === 'waiting' || todo.blockedBy === 'check'))) &&
   neoTodoCancelledDependencies(family, todo.id).length > 0;
 
 export type NeoQuestionPrune =
@@ -65,7 +65,6 @@ export type NeoQuestionPrune =
       text: string;
       state: NeoQuestion['state'];
       retiredReason: string | null;
-      released: NeoTodo[];
     };
 
 export function planNeoQuestionPrune(
