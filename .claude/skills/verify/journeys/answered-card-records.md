@@ -12,7 +12,9 @@ then quotes a reply card in chat. The snapshot shows all three answers in
 chronological order, including the child whose parent is off the ask page and
 the reused goal ask. A card from another conversation and an agent-resolved
 card are absent. It checks the open-card membership flags, the `neo.open`
-result, both paired human/relay request orders, and the Neo MCP result.
+result, both paired human/relay request orders, and the Neo MCP result. The
+first MCP read has a legacy Neo binding and no conversation row. It checks all
+six membership flags and confirms the read leaves that row unreserved.
 
 Pass requires wrapper exit 0. The evidence JSON records the observed answers
 and the membership flags.

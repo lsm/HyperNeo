@@ -55,7 +55,8 @@ try {
     status: 'active', config: { queryMode: 'manual' },
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
   });
-  new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
+  const neo = new NeoRepository(raw);
+  neo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const ask = raw.prepare(`INSERT INTO neo_asks (id, session_id, parent_id, title, request, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, '', ?, ?, ?)`);
   ask.run('parent', root, null, 'Old parent', 'done', 0, 0);
@@ -78,6 +79,28 @@ try {
   question.run('D', 'other-child', 'Other conversation?', 'yesno');
   question.run('agent', 'root', 'Resolved by Neo?', 'yesno');
   raw.exec(`UPDATE neo_questions SET state = 'retired', answer = '"yes"', answered_at = 1 WHERE id = 'agent'`);
+
+  const mcp = createOperationMcpHandler(
+    () => app.sessionManager.getOperationRegistry(),
+    () => ({ sessionId: root, role: 'neo' })
+  );
+  const readMcp = async (): Promise<NeoSnapshot> => {
+    const result = await mcp({ name: 'neo.snapshot', input: {} });
+    assert.equal(result.isError ?? false, false);
+    const block = result.content[0];
+    assert(block.type === 'text');
+    return JSON.parse(block.text) as NeoSnapshot;
+  };
+  assert.equal(neo.readConversationId(), null);
+  const legacy = await readMcp();
+  assert.equal(legacy.ok, true);
+  assert.equal(neo.readConversationId(), null, 'MCP must not reserve the conversation row');
+  const membershipIds = ['root', 'child', 'goal', 'worker', 'other', 'other-child'];
+  const membership = (view: NeoSnapshot) =>
+    Object.fromEntries(view.todoAsks!.map(({ ask, inConversation }) => [ask.id, inConversation]));
+  const expectedFlags = [true, true, true, true, false, false];
+  const legacyFlags = membership(legacy);
+  assert.deepEqual(membershipIds.map((id) => legacyFlags[id]), expectedFlags, 'MCP membership before the first RPC');
 
   const local = await connect();
   const human = await connect('human');
@@ -108,8 +131,8 @@ try {
   assert.deepEqual(view.answeredCards.map(({ questionId, answeredBy }) => [questionId, answeredBy]),
     [['A', 'button'], ['B', 'button'], ['C', 'chat']]);
   assert.equal(view.answeredCards[2]?.picked[0]?.value, 'Use the sample.');
-  const flags = Object.fromEntries(before.todoAsks!.map(({ ask, inConversation }) => [ask.id, inConversation]));
-  assert.deepEqual(['root', 'child', 'goal', 'worker', 'other', 'other-child'].map((id) => flags[id]), [true, true, true, true, false, false]);
+  const flags = membership(before);
+  assert.deepEqual(membershipIds.map((id) => flags[id]), expectedFlags);
   assert(!view.todoAsks?.some((entry) => entry.questions.some(({ id }) => ['A', 'B', 'C'].includes(id))));
   assert.deepEqual((await local<NeoSnapshot>('neo.open')).answeredCards, view.answeredCards);
   const gateway = app.db.gateway;
@@ -133,12 +156,7 @@ try {
   } finally {
     gateway.run = savedRun;
   }
-  const mcp = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: root, role: 'neo' }));
-  const result = await mcp({ name: 'neo.snapshot', input: {} });
-  assert.equal(result.isError ?? false, false);
-  const block = result.content[0];
-  assert(block.type === 'text');
-  assert(!('answeredCards' in JSON.parse(block.text)));
+  assert(!('answeredCards' in await readMcp()));
 
   raw.prepare(`INSERT INTO neo_todos (id, ask_id, position, title, done_when, created_at, updated_at)
     VALUES ('old-todo', 'parent', 0, 'Build sample', 'Observed', 1, 1)`).run();
@@ -191,8 +209,8 @@ try {
   }
   console.log(`Indexed 10,000 historical answers. Recent count: ${recent.length}. Total bytes: ${totalBytes}. Coded fixture bytes: ${fitBytes}.`);
   console.log('Observed 3 records: two button answers and one quoted chat reply');
-  console.log('Verified 6 membership flags, 2 shared RPC caller orders, and MCP omission');
-  writeFileSync(join(run, 'evidence/answered-card-records.json'), JSON.stringify({ answeredCards: view.answeredCards, flags, sharedReads, recentIds: expected, totalBytes, fitBytes, plan }, null, 2));
+  console.log('Verified 6 membership flags through RPC and headless MCP, 2 shared RPC caller orders, and MCP omission');
+  writeFileSync(join(run, 'evidence/answered-card-records.json'), JSON.stringify({ answeredCards: view.answeredCards, flags, legacyFlags, sharedReads, recentIds: expected, totalBytes, fitBytes, plan }, null, 2));
 } finally {
   for (const transport of transports) await transport.close();
   await app.cleanup();
