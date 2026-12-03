@@ -12,7 +12,7 @@ const PermissionRequest = z.object({
   ),
 });
 const ANSWER_FRAME =
-  /^(?:\[worker-answer:[^\]\n]*\]\n)?(?:(?:The human answered|Neo resolved) "[\s\S]*": )?/;
+  /^(?:(?:\[worker-answer:[^\]\n]*\]|Worker delivery: [^\n]*)\n)*(?:(?:The human answered|Neo resolved) "[\s\S]*": )?/;
 export const ACP_PERMISSION_CANCELLED = { outcome: { outcome: 'cancelled' } };
 
 export type AcpPermissionAsk = { allowId: string; question: WorkTurnQuestion };
@@ -42,7 +42,7 @@ export function acpPermissionAsk(
 
 export function acpPermissionOutcome(ask: Pick<AcpPermissionAsk, 'allowId'>, message: string) {
   const answer = message.trim().replace(ANSWER_FRAME, '');
-  return /^(?:\d+ \()?approve\b/i.test(answer)
+  return /^(?:\d+ \()?(?:approved?|allow|yes)\b/i.test(answer)
     ? { outcome: { outcome: 'selected', optionId: ask.allowId } }
     : ACP_PERMISSION_CANCELLED;
 }

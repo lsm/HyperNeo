@@ -64664,7 +64664,7 @@
                   },
                   "turnQuestion": {
                     "additionalProperties": false,
-                    "description": "The worker ended its turn on this question. It is idle, so a reply is a normal next turn.",
+                    "description": "The worker ended its turn on this question, or holds a permission request until answered. A reply is the next turn or settles the request.",
                     "properties": {
                       "actions": {
                         "items": {

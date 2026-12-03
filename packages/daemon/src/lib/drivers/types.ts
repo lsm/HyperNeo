@@ -281,7 +281,7 @@ export const WorkDetailSchema = WorkSummarySchema.extend({
   lastReplyAt: z.number().optional(),
   waitingFor: z.string().max(200).optional(),
   turnQuestion: WorkTurnQuestionSchema.optional().describe(
-    'The worker ended its turn on this question. It is idle, so a reply is a normal next turn.'
+    'The worker ended its turn on this question, or holds a permission request until answered. A reply is the next turn or settles the request.'
   ),
   recentInputs: z.array(WorkInputSchema).optional(),
   exchange: z.array(WorkExchangeEntrySchema).optional(),
