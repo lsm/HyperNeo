@@ -38,8 +38,10 @@ exact words beside the answer.
 
 3. **`neo.question.recordReply {questionId, messageId, answer?}`**, one new
    operation and pipeline. `answer` is an exact option (or options) of a
-   choice card, `yes` or `no` on a yes/no card, and absent on a reply card,
-   whose answer is the words. Gates, first failure wins:
+   choice card, `yes` or `no` on a yes/no card, and absent on a reply card
+   or on a choice card bound to a worker's question (an answer route), whose
+   answer is then the words, delivered to that worker as today. Gates, first
+   failure wins:
    - the caller is the Neo session that owns the card's ask;
    - the card is open and the human has not put it aside (`heldAt` unset;
      a hold card, cause `hold`, still takes Start);
@@ -48,16 +50,25 @@ exact words beside the answer.
    - `messageId` is a stored human message in that conversation that quotes
      or replies to this card;
    - `answer` is one of the card's real options or `yes`/`no` on a yes/no
-     card: `invalid_answer`.
+     card, or absent where words are allowed: `invalid_answer`.
 
    It writes with `answeredBy = 'chat'` through
    `answerQuestionWithPlanGuard`, which gains the provenance argument
-   `answerQuestion` already takes and re-checks inside the write that the
-   card is open and `heldAt` is unset. Effects run as for the button. The daemon
-   copies the message text into the existing `answer_provenance_json`
-   (`NeoAnswerProvenance`: `words`, `via: 'neo-chat'`, `where` = the
-   message id); Neo cannot change the words. The operation's result carries
-   the answer and words Neo echoes.
+   `answerQuestion` already takes and a `requireUnheld` flag that only
+   `recordReply` sets; with it the write re-checks that `heldAt` is unset.
+   The button (`neo.question.answer`) still answers a card the human set
+   aside. Effects run as for the button. The daemon copies the message text
+   into the existing `answer_provenance_json` (`NeoAnswerProvenance`:
+   `words` = the text, `via: 'neo-chat'`, `viaName: 'Neo'`, `where` = the
+   message id, `when` = its ISO time, `at` = its timestamp); Neo cannot
+   change the words. The operation's result carries the answer and words
+   Neo echoes.
+
+   Two readers of that column branch on `via = 'neo-chat'`: the settlement
+   query (`neo-ask-settlement.ts`) gives such an answer no note to wait for,
+   since Neo recorded it itself, so the ask still auto-settles;
+   and the Work card (`NeoAskTodos.tsx`) shows only the words, without the
+   "Relayed by" label, `where` or `when`.
 
 ## Button-only
 
@@ -118,7 +129,10 @@ Tests call the intake pipeline or the named operation.
    option, provenance holds the exact message text, the result carries both
    for the echo, and a worker-bound card still delivers to its worker.
 3. "Start it now" on a hold card, recorded as Start: the todo starts.
-4. A reply card recorded without `answer` stores the words as the answer.
+4. A reply card, and a choice card bound to a worker's question, recorded
+   without `answer` store the words as the answer; the worker gets them.
+   An ask whose last card was answered by `recordReply` auto-settles, and
+   its Work card shows the words without "Relayed by".
 5. `button_required` for any answer on a new and a legacy work proposal, a
    relayed decision, an archive card, a home proposal, a rule card, a
    setting card, the home repository card, a home conflict card, the Codex
@@ -127,8 +141,8 @@ Tests call the intake pipeline or the named operation.
    works. A home conflict or Codex setup card already answered by chat
    before the change: `neo.home.save` refuses it and Codex setup is not
    approved.
-6. A `messageId` that does not quote this card, another session, a held
-   card, or an answer not among the card's options is refused; the card
-   stays open.
+6. A `messageId` that does not quote this card, another session, a card
+   the human set aside, or an answer not among the card's options is
+   refused; the card stays open. The button still answers a set-aside card.
 7. Neo eval: a quoted "which teams?" leaves the card open and Neo answers;
    after a recorded answer Neo's reply echoes the answer and the words.
