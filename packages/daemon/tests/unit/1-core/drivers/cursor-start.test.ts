@@ -701,6 +701,14 @@ describe('createCursorStart permission questions', () => {
     expect(await fixture.driver.status(ref)).toMatchObject({ value: { status: 'needs_you' } });
   });
 
+  it('keeps the request held when an unrelated message arrives', async () => {
+    ask(5);
+    expect(
+      await fixture.driver.send(ref, 'Worker delivery: 0c7d\nPR #5 is failing CI; fix it.')
+    ).toMatchObject({ ok: false, reason: 'busy', notSent: true });
+    expect(peer.respond).not.toHaveBeenCalled();
+  });
+
   it('refuses to steer while a request is held', async () => {
     ask(5);
     expect(await fixture.driver.steer(ref, 'Also do X')).toMatchObject({
