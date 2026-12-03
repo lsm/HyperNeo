@@ -702,10 +702,24 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       .get(ref.adapter, ref.id) as { status: WorkStatus; lastActivityAt: number } | null;
   }
 
-  syncedActivity(): { adapter: string; id: string; status: string; at: number }[] {
+  syncedActivity(): {
+    adapter: string;
+    id: string;
+    status: string;
+    at: number;
+    pendingQuestionId: string | null;
+  }[] {
     return this.db
-      .prepare('SELECT adapter, id, status, last_activity_at AS at FROM work_sessions')
-      .all() as { adapter: string; id: string; status: string; at: number }[];
+      .prepare(
+        `SELECT w.adapter, w.id, w.status, w.last_activity_at AS at,
+           CASE WHEN json_valid(s.processing_state) THEN
+             CASE WHEN json_extract(s.processing_state, '$.status') = 'waiting_for_input'
+               THEN json_extract(s.processing_state, '$.pendingQuestion.toolUseId') END
+           END AS pendingQuestionId
+         FROM work_sessions w
+         LEFT JOIN sessions s ON w.adapter = 'hyperneo' AND w.id = s.id`
+      )
+      .all() as ReturnType<NeoTodoSessionRepository['syncedActivity']>;
   }
 
   workerName(ref: WorkRef): string | null {

@@ -30,6 +30,10 @@ const ref = { adapter: 'hyperneo', id: worker };
 const askId = 'native-question-ask';
 const todoId = 'native-question-todo';
 const labels = ['Preview', 'Staging'];
+const retryTimes = ['Today', 'Tomorrow'];
+const wakes = () => app.jobQueue.listJobs({ queue: 'mailbox' })
+  .map(({ payload }) => JSON.stringify(payload))
+  .filter((payload) => payload.includes('paused on a native prompt'));
 const evidence: Record<string, unknown> = {};
 
 async function rpc(method: string, input: unknown) {
@@ -81,7 +85,13 @@ try {
   const session = await app.sessionManager.getSessionAsync(worker, {}, false);
   assert(session);
   const hook = session.askUserQuestionHandler.createPreToolUseHook();
-  const openNative = (id: string, text: string) =>
+  const question = (text: string, choices: string[]) => ({
+    question: text,
+    header: 'Destination',
+    multiSelect: false,
+    options: choices.map((label) => ({ label, description: label })),
+  });
+  const openNative = (id: string, questions: ReturnType<typeof question>[]) =>
     hook({
       session_id: worker,
       transcript_path: join(workspace, 'transcript.jsonl'),
@@ -89,18 +99,28 @@ try {
       hook_event_name: 'PreToolUse',
       tool_name: 'AskUserQuestion',
       tool_use_id: id,
-      tool_input: { questions: [{ question: text, header: 'Destination', multiSelect: false, options: labels.map((label) => ({ label, description: label })) }] },
+      tool_input: { questions },
     }, id, { signal: new AbortController().signal });
 
-  async function relay(id: string, text: string) {
+  async function relay(
+    id: string,
+    title: string,
+    expected: { text: string; actions: string[]; labels: string[] },
+    wakeCount: number
+  ) {
     const native = await waitForState(id);
     const status = await rpc('work.status', { ref });
     evidence[id] = { nativeStatus: native.status, status: status.status, turnQuestion: status.turnQuestion ?? null };
     assert.equal(status.status, 'needs_you');
-    assert.deepEqual(status.turnQuestion, { id, at: native.pendingQuestion.askedAt, text, actions: labels, answerInApp: true });
+    assert.deepEqual(status.turnQuestion, {
+      id, at: native.pendingQuestion.askedAt, text: expected.text, actions: expected.actions, answerInApp: true,
+    });
     await service.refreshDriverWork();
+    const queued = wakes();
+    assert.equal(queued.length, wakeCount, JSON.stringify(queued));
+    assert(queued.some((wake) => wake.includes(title)), JSON.stringify(queued));
     const outcome = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
-      { kind: 'relay', todoId, text, options: labels },
+      { kind: 'relay', todoId, text: title, options: expected.actions },
       { source: 'mcp', role: 'neo', sessionId: root });
     assert.equal(outcome.kind, 'completed', JSON.stringify(outcome));
     const card = (outcome.value as { question?: { id: string } }).question;
@@ -108,11 +128,12 @@ try {
     const read = await rpc('neo.question.get', { questionId: card.id });
     assert.equal(read.question.state, 'open');
     assert.equal(read.question.sourceSession.id, worker);
-    for (const label of labels) assert(read.question.document.includes(label));
+    for (const label of expected.labels) assert(read.question.document.includes(label));
+    assert.deepEqual(read.answerDelivery, []);
     const snap = await rpc('neo.snapshot', {});
     const step = snap.todoAsks.find((entry: { ask: { id: string } }) => entry.ask.id === askId)?.todos[0];
     assert.equal(step?.blockedBy, 'waiting');
-    evidence[`${id}-card`] = { state: read.question.state, linked: true, blockedBy: step.blockedBy };
+    evidence[`${id}-card`] = { state: read.question.state, linked: true, blockedBy: step.blockedBy, wakes: queued.length };
     return card.id;
   }
 
@@ -127,16 +148,32 @@ try {
     return card.question.state;
   }
 
-  const first = openNative('native-first', 'Where should this run?');
-  const firstCard = await relay('native-first', 'Where should this run?');
-  const second = openNative('native-second', 'Where should the retry run?');
+  const firstTitle = 'Where should this run?';
+  const first = openNative('native-first', [question(firstTitle, labels)]);
+  const firstCard = await relay('native-first', firstTitle, {
+    text: firstTitle, actions: labels, labels,
+  }, 1);
+  const retryTitle = 'Where should the retry run?';
+  const second = openNative('native-second', [
+    question(retryTitle, labels),
+    question('When should it run?', retryTimes),
+  ]);
   await waitForState('native-second');
   assert.equal((await first).hookSpecificOutput?.permissionDecision, 'deny');
   evidence.replaced = await assertRetired(firstCard);
 
-  const secondCard = await relay('native-second', 'Where should the retry run?');
+  const secondCard = await relay('native-second', retryTitle, {
+    text: `${retryTitle}\n- Preview\n- Staging\n\nWhen should it run?\n- Today\n- Tomorrow`,
+    actions: [],
+    labels: [...labels, ...retryTimes],
+  }, 2);
   const answer = await rpc('rpc:question.respond', {
-    sessionId: worker, toolUseId: 'native-second', responses: [{ questionIndex: 0, selectedLabels: [labels[0]] }],
+    sessionId: worker,
+    toolUseId: 'native-second',
+    responses: [
+      { questionIndex: 0, selectedLabels: [labels[0]] },
+      { questionIndex: 1, selectedLabels: [retryTimes[0]] },
+    ],
   });
   assert.equal(answer.success, true);
   assert.equal((await second).hookSpecificOutput?.permissionDecision, 'allow');
