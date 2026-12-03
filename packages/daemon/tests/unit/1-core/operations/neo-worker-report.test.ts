@@ -33,6 +33,7 @@ import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
+import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -758,10 +759,11 @@ test('repeating a large ambiguous report shares one wake despite fresh published
   }
 });
 
-test('a question from a session with no open todo becomes a Neo todo that wakes Neo again at 1 h', async () => {
+test('a question from a session with no open todo appears on Neo’s recurring turn list', async () => {
   const { db, service, send } = await setup();
   const now = Date.now();
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  const gateway = gatewayFor(db.getDatabase());
   const sweep = createNeoAttentionSweep({
     sessions: service.todoSessions,
     packs: () => [],
@@ -780,6 +782,7 @@ test('a question from a session with no open todo becomes a Neo todo that wakes 
     failed: (_event, error) => {
       throw error;
     },
+    turns: neoTurnEffects(service.todos, gateway.run.bind(gateway)),
   });
   const wakes = () =>
     db
@@ -798,12 +801,15 @@ test('a question from a session with no open todo becomes a Neo todo that wakes 
     const [request] = service.todos.listTodos(asks[0].id);
     expect(request).toMatchObject({ title: 'Close the merged todo', state: 'todo' });
     expect(request.approvedAt).not.toBeNull();
-    await sweep(now + 30 * 60_000);
     const before = wakes().length;
+    await sweep(now + 30 * 60_000);
+    expect(wakes()).toHaveLength(before + 1);
+    expect(wakes().at(-1)).toContain('Steps waiting on your next move');
+    expect(wakes().at(-1)).toContain(`(${request.id}): it is ready and the daemon cannot start it`);
     await sweep(now + 60 * 60_000);
-    expect(wakes().length).toBe(before + 1);
-    expect(wakes().at(-1)).toContain('is a request from session stranger waiting for your answer');
-    expect(wakes().at(-1)).not.toContain('Write the instruction and start it');
+    expect(wakes()).toHaveLength(before + 2);
+    expect(wakes().at(-1)).toContain('Steps waiting on your next move');
+    expect(wakes().at(-1)).toContain(`(${request.id}): it is ready and the daemon cannot start it`);
     expect(
       await send({ to: 'neo', kind: 'question', text: 'Which region should I use?' }, 'worker')
     ).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });

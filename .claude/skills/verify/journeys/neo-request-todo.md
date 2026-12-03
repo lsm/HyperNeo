@@ -23,9 +23,8 @@ works no open todo. Observe `neo-request-todo.json` and the mailbox queue:
   internal requests;
 - the human's `neo.snapshot` (local RPC caller) lists the worked todo in
   `humanQueue` and never the request todo;
-- Neo does nothing; the real pack sweep (`NeoService.sweepPacks`) tells it about
-  that todo again at its 1 h rung, saying it is a request waiting for Neo's
-  answer, not "Write the instruction and start it";
+- Neo does nothing; the real pack sweep (`NeoService.sweepPacks`) includes the
+  request in one waiting list at 30 minutes and one more at one hour;
 - Neo closes it with the real `neo.todo.done`, which queues one
   `neo.request.reply` job; running that job (the job processor is stopped, so
   the helper runs it) delivers through `message.send`. The sender's mailbox

@@ -221,7 +221,7 @@ try {
         .all(root) as { text: string }[]
     )
       .map((row) => String(row.text))
-      .filter((text) => text.startsWith(`Todo "${title}"`));
+      .filter((text) => text.startsWith('Steps waiting on your next move'));
   const sweep = async (name: string, hours: number) => {
     clock = at + hours * HOUR;
     await service!.sweepPacks();
@@ -232,9 +232,11 @@ try {
   };
   const half = await sweep('Neo ignored it for 30 minutes', 0.5);
   const hour = await sweep('Neo still ignored it at 1 h', 1);
-  assert.equal(hour.length, half.length + 1, 'the request todo wakes Neo again at its 1 h rung');
-  assert.match(hour.at(-1)!, /is a request from session synthetic-requester waiting for your answer/);
-  assert.doesNotMatch(hour.at(-1)!, /Write the instruction and start it/);
+  assert.equal(half.length, 1, 'Neo gets one waiting list at 30 minutes');
+  assert.equal(hour.length, 2, 'Neo gets one more list after another 30 minutes');
+  const requestLine = `Todo "${title}" (${recorded!.id}): it is ready and the daemon cannot start it`;
+  assert.ok(half[0]!.includes(requestLine), 'the first list includes the request');
+  assert.ok(hour[1]!.includes(requestLine), 'the next list still includes the request');
   const mailbox = () =>
     (db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE queue = 'mailbox'").get() as { n: number }).n;
   const inbox = (sessionId: string) =>
@@ -377,6 +379,7 @@ try {
       askId: named,
       title: 'Add the synthetic label',
       check: { pack: 'core', kind: 'evidence', params: {} },
+      instruction: 'Add the synthetic label.',
       plan: false,
       after: [],
     },
