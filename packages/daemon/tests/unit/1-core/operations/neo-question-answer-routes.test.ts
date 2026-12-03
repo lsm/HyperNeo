@@ -11,6 +11,7 @@ import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-a
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { runMigration457 } from '../../../../src/storage/schema/m457-neo-question-answers.ts';
 
 async function fixture(path = ':memory:') {
   const db = new Database(path);
@@ -125,6 +126,42 @@ test('unanswered routes cannot acknowledge delivery and route writes roll back w
       question: { state: 'open' },
       answerDelivery: [{ state: 'waiting', answer: null }],
     });
+  } finally {
+    f.db.close();
+  }
+});
+
+test('upgrade recovers held historical answers once without changing their provenance', async () => {
+  const f = await fixture();
+  try {
+    f.store.answerQuestion(f.question, 'Use preview', 'chat', 3);
+    f.db.exec('UPDATE neo_questions SET worker_answers_json = NULL');
+    f.db.exec(
+      "UPDATE neo_todos SET state = 'blocked', blocked_by = 'needs-human' WHERE id = 'todo'"
+    );
+    runMigration457(f.db);
+    runMigration457(f.db);
+    const [route] = f.store.questionAnswers.pending();
+    expect(await f.read()).toMatchObject({
+      answerDelivery: [
+        {
+          state: 'pending',
+          sourceSession: f.source,
+          answer: 'Use preview',
+          answeredBy: 'chat',
+          answeredAt: 3,
+        },
+      ],
+    });
+    f.store.questionAnswers.accept(route.id, 'stored-receipt', 4);
+    runMigration457(f.db);
+    expect(await f.read()).toMatchObject({
+      answerDelivery: [{ state: 'accepted', receipt: 'stored-receipt' }],
+    });
+    expect(f.store.questionAnswers.pending()).toHaveLength(0);
+    expect(f.db.prepare("SELECT state, blocked_by FROM neo_todos WHERE id = 'todo'").get()).toEqual(
+      { state: 'blocked', blocked_by: 'needs-human' }
+    );
   } finally {
     f.db.close();
   }
