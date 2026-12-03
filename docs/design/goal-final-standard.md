@@ -24,12 +24,14 @@ standard.
   that do not touch it, such as the Goals UI's status-only pause, resume
   and stop, pass. Goals without a planner keep today's rule.
 - A migrated planner goal with no `doneTest` can only request one: its
-  rounds admit only `ask` (`no_standard` otherwise). Answering that goal's
-  question with `goal.answer` also records the answer as its `doneTest`,
-  through the same write as an edit, so the next round can measure.
-- The standard changes only through `goal.session.update`, which already
-  bumps the revision and writes an `edit` event, so a round that read the
-  old standard is refused with `goal_changed`.
+  rounds admit only `ask` (`no_standard` otherwise), and that ask is
+  stored as the goal's standard question (`goal_questions.standard = 1`).
+  Answering that question, and no other, records the answer as
+  `doneTest`; the migration's question and every other answer leave it
+  empty.
+- The standard is set or changed only by `goal.session.update` or that
+  one answer. Both bump the revision and write an `edit` event, so a round
+  that read the old standard is refused with `goal_changed`.
 
 ## When it is re-measured, and by whom
 
@@ -114,19 +116,20 @@ format in a later design.
 
 ## Placement
 
-| Pipeline                                        | Change                                                                                                                                   |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it                                                                   |
-| `goal.answer`                                   | on a planner goal with no `doneTest`, the answer becomes its `doneTest`                                                                  |
-| `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round |
-| `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                            |
-| `goal.step.brief`                               | the preamble sentence above                                                                                                              |
+| Pipeline                                        | Change                                                                                                                                                                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it                                                                                                                                     |
+| `goal.answer`                                   | the answer to a `standard` question on a goal with no `doneTest` sets it                                                                                                                                   |
+| `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round; `ask` on a goal with no `doneTest` marks its question `standard` |
+| `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                                                                                              |
+| `goal.step.brief`                               | the preamble sentence above                                                                                                                                                                                |
 
 `goals/round.md` gains: state the reading of the done-when in every
 action; complete only when it is met; when it is far, hand off smaller
 steps with their own done-when.
 
-One migration adds `goal_rounds.measure`; existing rounds keep it null.
+One migration adds `goal_rounds.measure` and `goal_questions.standard`;
+existing rows keep null and 0.
 
 ## Acceptance tests
 
@@ -152,9 +155,11 @@ Tests call the named operation; 9 is an isolated-daemon run.
 7. After any accepted action the round's `measure` reads back unchanged,
    the next round's brief shows that round's `observed` and `verdict`, and
    the `complete` event's detail is `{roundId}`.
-8. A migrated planner goal with no `doneTest`: `step` returns
-   `no_standard`, `ask` is accepted, `goal.answer` on that question sets
-   the goal's `doneTest` to the answer, and the next round may `step`.
+8. A migrated planner goal with no `doneTest` and its migration question:
+   answering the migration question leaves `doneTest` empty; `step`
+   returns `no_standard`; `ask` is accepted, `goal.answer` on that
+   question sets `doneTest` to the answer with an `edit` event, and the
+   next round may `step`.
 9. Isolated daemon, extending the goal step handoff journey: create a
    goal with a planner, Neo's todo sink and a `doneTest`; a step settles
    `done` with a handoff that states the reading; the next round starts on
