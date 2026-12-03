@@ -134,6 +134,9 @@ export function createCopilotDesktopAdapter(
     get copilotClients(): NonNullable<WorkAdapter['copilotClients']> {
       return controlAvailable?.() ? ['desktop'] : [];
     },
+    get permissionModes() {
+      return controlAvailable?.() ? (['bypassPermissions', 'default'] as const) : undefined;
+    },
     steerBehavior: 'best_effort',
     get capabilities(): WorkAdapter['capabilities'] {
       return controlAvailable?.()

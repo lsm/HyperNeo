@@ -177,7 +177,8 @@ export async function verifyCopilotDesktopControl(
   run: string,
   peer: Awaited<ReturnType<typeof startCopilotDesktopPeer>>,
   copilotClient: 'auto' | 'desktop',
-  verifyCompaction: (work: WorkStarted) => Promise<void>
+  verifyCompaction: ((work: WorkStarted) => Promise<void>) | undefined,
+  permissionOverride?: 'default'
 ) {
   const folder = join(run, 'desktop-workspace');
   mkdirSync(folder);
@@ -193,7 +194,7 @@ export async function verifyCopilotDesktopControl(
     : ['list_repositories', peer.startCommand];
   assert.deepEqual(peer.messages.slice(0, expectedStartup.length), expectedStartup);
   assert(!peer.messages.includes('send_message'));
-  const started = await rpc<Result<WorkStarted>>('work.start', { ...request, copilotClient });
+  const started = await rpc<Result<WorkStarted>>('work.start', { ...request, copilotClient, permissionMode: permissionOverride });
   assert(started.ok, JSON.stringify(started));
   assert.equal(started.value.copilotClient, 'desktop');
   const { ref } = started.value;
@@ -202,8 +203,10 @@ export async function verifyCopilotDesktopControl(
   assert.equal(started.value.effort, request.effort);
   assert.equal(started.value.receipt?.inputId, 'kickoff');
   if (peer.startCommand === 'create_repository_from_path') {
-    assert.deepEqual(peer.kickoffSettings, { sessionMode: 'autopilot', permissionMode: 'allow-all' });
-    console.log('PASS first Desktop prompt ran in autopilot with Approve all.');
+    const permissionMode = permissionOverride ? 'manual' : 'allow-all';
+    assert.deepEqual(peer.kickoffSettings, { sessionMode: 'autopilot', permissionMode });
+    assert.equal(started.value.permissionMode, permissionOverride ?? 'bypassPermissions');
+    console.log(`PASS first Desktop prompt ran in autopilot with ${permissionMode}.`);
   }
   const steered = await rpc<Result<WorkDelivery>>('work.send', { ref, message: 'Adjust focus', mode: 'steer' });
   assert(steered.ok && steered.value.receipt && !steered.value.delivered, JSON.stringify(steered));
@@ -223,7 +226,7 @@ export async function verifyCopilotDesktopControl(
   assert(sent.ok && sent.value.receipt, JSON.stringify(sent));
   const status = await rpc<Result<WorkDetail>>('work.status', { ref, receipt: sent.value.receipt });
   assert(status.ok && status.value.lastReply === 'DESKTOP REPLY', JSON.stringify(status));
-  await verifyCompaction(started.value);
+  await verifyCompaction?.(started.value);
   const afterCompaction = await rpc<Result<WorkDetail>>('work.status', { ref, receipt: sent.value.receipt });
   assert(afterCompaction.ok && afterCompaction.value.lastReply === 'DESKTOP REPLY');
   const renamed = await rpc<Result<{ title: string }>>('work.rename', { ref, title: 'Renamed' });
@@ -232,5 +235,5 @@ export async function verifyCopilotDesktopControl(
   assert(archived.ok && archived.value.archived, JSON.stringify(archived));
   const after = await rpc<Result<WorkDetail>>('work.status', { ref });
   assert(after.ok && after.value.archived && after.value.title === 'Renamed', JSON.stringify(after));
-  console.log('PASS Desktop model, effort, kickoff, queue, withdrawal, stop, follow-up, compaction, rename and archive.');
+  console.log('PASS Desktop model, effort, kickoff, queue, withdrawal, stop, follow-up, rename and archive.');
 }

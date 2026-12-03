@@ -22,9 +22,11 @@ assert(run && Number.isInteger(port) && port > 0 && port !== 8399);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
-assert(['desktop', 'cli', 'both', 'cli-failure', 'control', 'both-control', 'compact-failure', 'compact-refused'].includes(mode));
+const startupModes = ['control-defaults', 'control-manual'];
+const desktopOnlyControl = ['control', 'compact-failure', 'compact-refused', ...startupModes];
+assert(['desktop', 'cli', 'both', 'cli-failure', 'both-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
-const cli = !['desktop', 'control', 'compact-failure', 'compact-refused'].includes(mode);
+const cli = !['desktop', ...desktopOnlyControl].includes(mode);
 const desktop = mode !== 'cli';
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 if (cli) {
@@ -69,7 +71,7 @@ if (desktop) {
 }
 const before = desktop ? readFileSync(state) : null;
 const compaction = mode === 'compact-failure' ? 'failed' : mode === 'compact-refused' ? 'refused' : 'applied';
-const peer = ['control', 'both-control', 'compact-failure', 'compact-refused'].includes(mode)
+const peer = ['both-control', ...desktopOnlyControl].includes(mode)
   ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control')
   : undefined;
 globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
@@ -156,7 +158,7 @@ try {
       assert.equal(peer.messages.length, messageCount);
       console.log('PASS Auto preserved the prior CLI worker while Desktop was available.');
     } else assert(!forced.ok && forced.notSent && /CLI is unavailable/.test(forced.detail));
-    await verifyCopilotDesktopControl(rpc, run, peer, cli ? 'auto' : 'desktop', async (work) => {
+    const verifyCompaction = async (work: WorkStarted) => {
       const delivered = queueNextTodo(app.db.getDatabase(), work, 'fixture-neo');
       for (let attempt = 0; !delivered() && attempt < 240; attempt++) await Bun.sleep(50);
       assert(delivered(), 'the next todo must reach the worker whether or not compaction succeeds');
@@ -165,7 +167,12 @@ try {
         assert.match(readFileSync(join(home, '.copilot/session-state', work.ref.id, 'events.jsonl'), 'utf8'), /session\.compaction_complete/);
       app.db.getDatabase().prepare("UPDATE neo_todos SET state = 'done', finished_at = ? WHERE id = 'compact-next'").run(Date.now());
       console.log(`PASS Desktop compaction ${compaction} ran once before the next todo was sent.`);
-    });
+    };
+    await verifyCopilotDesktopControl(
+      rpc, run, peer, cli ? 'auto' : 'desktop',
+      startupModes.includes(mode) ? undefined : verifyCompaction,
+      mode === 'control-manual' ? 'default' : undefined
+    );
   } else {
   const query = { adapters: [adapter], localOnly: true };
   const found = await rpc<z.infer<typeof FindWorkResultSchema>>('work.find', query);
