@@ -269,7 +269,7 @@ describe('createAntigravityStart permission questions', () => {
   it('cancels a held request when the turn is stopped', async () => {
     ask(5);
     void driver.stop(ref);
-    expect(peer.respond).toHaveBeenCalledWith(5, cancelled);
+    await vi.waitFor(() => expect(peer.respond).toHaveBeenCalledWith(5, cancelled));
   });
 });
 

@@ -556,11 +556,13 @@ describe('createCursorStart with a permission level', () => {
   };
   const allowed = { outcome: { outcome: 'selected', optionId: 'allow-once' } };
   const cancelled = { outcome: { outcome: 'cancelled' } };
-  const start = (permissionMode: 'bypassPermissions' | 'acceptEdits') => {
+  const start = (permissionMode: 'bypassPermissions' | 'acceptEdits', ended = true) => {
     peer.request
       .mockResolvedValueOnce(handshake)
       .mockResolvedValueOnce({ result: { sessionId: ref.id } })
-      .mockResolvedValueOnce({ result: { stopReason: 'end_turn' } });
+      .mockReturnValueOnce(
+        ended ? Promise.resolve({ result: { stopReason: 'end_turn' } }) : new Promise(() => {})
+      );
     return fixture.driver.start({
       place: { machine: 'fixture', folder: fixture.folder, name: 'Workspace' },
       title: 'Run',
@@ -593,7 +595,7 @@ describe('createCursorStart with a permission level', () => {
   });
 
   it('allows edits but not commands in acceptEdits', async () => {
-    expect(await start('acceptEdits')).toMatchObject({
+    expect(await start('acceptEdits', false)).toMatchObject({
       ok: true,
       value: { permissionMode: 'acceptEdits' },
     });
@@ -681,6 +683,6 @@ describe('createCursorStart permission questions', () => {
   it('cancels a held request when the turn is stopped', async () => {
     ask(5);
     void fixture.driver.stop(ref);
-    expect(peer.respond).toHaveBeenCalledWith(5, cancelled);
+    await vi.waitFor(() => expect(peer.respond).toHaveBeenCalledWith(5, cancelled));
   });
 });

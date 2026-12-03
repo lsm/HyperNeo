@@ -7,6 +7,11 @@ import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import { JsonRpcRequestTimeoutError, ProcessJsonRpcTransport } from '../process-json-rpc.ts';
 import { withOwnReplySender } from '../messaging/session-reply.ts';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
+import {
+  acpPermissionAsk,
+  AcpPermissionHolds,
+  withPermissionQuestion,
+} from './acp-permission-question.ts';
 import { compactAntigravity } from './antigravity-compact.ts';
 import { antigravityPermissionOutcome } from './antigravity-permission.ts';
 import {
@@ -140,7 +145,19 @@ export function createAntigravityStart(
   const sessions = new Map<string, WorkDetail>();
   const completed = new Set<string>();
   const reserved = new Set<string>();
+  const holds = new AcpPermissionHolds();
   let closing = false;
+
+  const showHold = (id: string) => {
+    const work = sessions.get(id);
+    if (work)
+      writeSession({
+        id,
+        name: work.title,
+        status: holds.head(id) ? 'needs_you' : 'running',
+        lastActivityAt: Date.now(),
+      });
+  };
 
   const selectFolder = (request: StartRequest): Gate<string> => {
     const selected = selectLocalStartFolder(
@@ -174,6 +191,7 @@ export function createAntigravityStart(
     permissionMode?: NeoWorkerPermissionMode
   ) => {
     let sessionId: string | undefined;
+    let owner: string | undefined;
     let reply = '';
     const transport = new ProcessJsonRpcTransport({
       command: executable,
@@ -184,9 +202,16 @@ export function createAntigravityStart(
       requestTimeoutMs: TURN_TIMEOUT_MINUTES * 60_000,
       onStderr: () => {},
       onRequest: ({ id, method, params }) => {
-        if (method === 'session/request_permission')
-          transport.sendResponse(id, antigravityPermissionOutcome(params, permissionMode));
-        else transport.sendErrorResponse(id, { code: -32601, message: 'Method not supported' });
+        if (method === 'session/request_permission') {
+          const outcome = antigravityPermissionOutcome(params, permissionMode);
+          const ask =
+            owner && outcome.outcome.outcome === 'cancelled'
+              ? acpPermissionAsk(id, params, Date.now())
+              : null;
+          if (!owner || !ask) return transport.sendResponse(id, outcome);
+          holds.hold(owner, ask, (result) => transport.sendResponse(id, result));
+          showHold(owner);
+        } else transport.sendErrorResponse(id, { code: -32601, message: 'Method not supported' });
       },
       onNotification: ({ method, params }) => {
         if (method !== 'session/update') return;
@@ -222,6 +247,7 @@ export function createAntigravityStart(
       return { reason: opened };
     }
     const { id, options } = opened.value;
+    owner = id;
     const collectReply = (collect: boolean) => {
       sessionId = collect ? id : undefined;
     };
@@ -303,6 +329,7 @@ export function createAntigravityStart(
     const finish = async (status: WorkDetail['status'], detail: string) => {
       if (!isCurrent()) return;
       endPrompt();
+      holds.cancel(id);
       await close();
       const savedReply =
         steered && supersededMessage !== message && status === 'done'
@@ -390,6 +417,7 @@ export function createAntigravityStart(
       if (stopResult) return stopResult;
       if (!promptEnded && isCurrent()) {
         transport.sendNotification('session/cancel', { sessionId: id });
+        holds.cancel(id);
       }
       const detail = 'Antigravity did not confirm cancellation. Check work.status before retrying.';
       stopResult = within(promptResult, STOP_TIMEOUT_MS, detail).then(
@@ -571,14 +599,26 @@ export function createAntigravityStart(
       (evidence?.receipt.inputId !== receipt.inputId ||
         evidence.receipt.executionId !== receipt.executionId)
     )
-      return { ok: true, value: { ...work, inputEvidence: { receipt, state: 'unavailable' } } };
-    return { ok: true, value: work };
+      return {
+        ok: true,
+        value: withPermissionQuestion(
+          { ...work, inputEvidence: { receipt, state: 'unavailable' } },
+          holds.head(ref.id)
+        ),
+      };
+    return { ok: true, value: withPermissionQuestion(work, holds.head(ref.id)) };
+  };
+
+  const answerHeld = (ref: WorkRef, message: string): Result<WorkDelivery> | null => {
+    if (ref.adapter !== adapter || !holds.answer(ref.id, message)) return null;
+    showHold(ref.id);
+    return { ok: true, value: { delivered: true } };
   };
 
   return {
     start: (request: StartRequest) => launchStart(request, closing),
     permissionModes: ['bypassPermissions', 'acceptEdits', 'auto', 'default'] as const,
-    send,
+    send: async (ref: WorkRef, message: string) => answerHeld(ref, message) ?? send(ref, message),
     async steer(ref: WorkRef, message: string): Promise<Result<WorkDelivery>> {
       const prompt = ref.adapter === adapter ? activePrompts.get(ref.id) : undefined;
       return (
