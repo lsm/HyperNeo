@@ -88,7 +88,7 @@ describe('planLimitedTodo', () => {
 const completed = (value: unknown): OperationOutcome =>
   ({ kind: 'completed', value }) as OperationOutcome;
 
-function world() {
+function world(verb: 'start' | 'send' = 'start') {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -166,11 +166,16 @@ function world() {
     },
     1
   );
-  sessions.create(todo.id, {
-    verb: 'start',
-    adapter: 'hyperneo',
-    place: { machine: 'laptop', name: 'repo', folder: '/repo' },
-  });
+  sessions.create(
+    todo.id,
+    verb === 'send'
+      ? { verb: 'send', ref: { adapter: 'hyperneo', id: 'w-1' } }
+      : {
+          verb: 'start',
+          adapter: 'hyperneo',
+          place: { machine: 'laptop', name: 'repo', folder: '/repo' },
+        }
+  );
   const read = () => store.getTodo(todo.id) as NeoTodo;
   const refresh = () =>
     runner.refresh((_message, error) => {
@@ -238,5 +243,18 @@ describe('a todo whose worker hits a usage limit', () => {
     await w.refresh();
     expect(w.calls).toEqual(['work.start', 'work.start']);
     expect(w.read().state).toBe('doing');
+  });
+
+  test('a send to its session refused by the limit waits, then sends again after the reset', async () => {
+    const w = (current = world('send'));
+    w.driver.limitedUntil = Date.now() + 3_600_000;
+    await w.runner.start(w.id);
+    expect(w.read()).toMatchObject({ blockedBy: 'waiting', wait: { driverLimit: true } });
+
+    w.reset();
+    await w.refresh();
+    expect(w.calls).toEqual(['work.send', 'work.send']);
+    expect(w.read().state).toBe('doing');
+    expect(w.events).toEqual(['todo.wait_ended']);
   });
 });
