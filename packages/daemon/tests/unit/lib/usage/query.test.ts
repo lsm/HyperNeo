@@ -205,6 +205,22 @@ describe('usage.query', () => {
     expect(result.rows.map((row) => row.group)).toEqual([expect.stringMatching(/^todo:/)]);
   });
 
+  test('range bounds without milliseconds still include the start and exclude the end', async () => {
+    await seed('claude', [
+      call('a', '2026-12-01T00:00:00.500Z', 1),
+      call('a', '2026-12-02T00:00:00.500Z', 2),
+    ]);
+
+    const result = await queryUsage(db, [], {
+      from: '2026-12-01T00:00:00Z',
+      to: '2026-12-02T00:00:00Z',
+      bucket: 'day',
+      groupBy: 'source',
+    });
+
+    expect(result.rows.map((row) => row.output)).toEqual([1]);
+  });
+
   test('hourly, daily and source views add up to the same totals', async () => {
     await seed('claude', [
       call('a', '2026-12-01T10:00:00.000Z', 1),
