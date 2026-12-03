@@ -2,6 +2,7 @@ import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import {
   type CopilotDesktopFrame,
@@ -24,13 +25,19 @@ const Id = z.string().regex(/^[\w-]{1,128}$/);
 const Queue = z.array(z.object({ id: Id, message_id: Id.optional() }));
 const Repository = z.object({ id: Id });
 const Workspace = z.object({ id: Id, displayPath: z.string() });
+const SessionMode = z.enum(['interactive', 'plan', 'autopilot']);
+const PermissionMode = z.enum(['manual', 'assisted', 'allow-all']);
+type SessionMode = z.infer<typeof SessionMode>;
+type PermissionMode = z.infer<typeof PermissionMode>;
 const CreatedSession = z.object({
   session_id: Id,
   workspace_id: Id,
   model: z.string().nullish(),
   reasoning_effort: z.string().nullish(),
   effective_permission_mode: z.string().nullish(),
+  session_mode: z.string().nullish(),
 });
+type CreatedSession = z.infer<typeof CreatedSession>;
 const QueueSnapshot = z.object({ items: Queue });
 const Removal = z.object({ outcome: z.object({ changed: z.boolean() }), snapshot: QueueSnapshot });
 const Compaction = z.object({
@@ -43,11 +50,87 @@ const Compaction = z.object({
   }),
 });
 
+const permissions = {
+  'allow-all': { label: 'Approve all', mode: 'bypassPermissions' },
+  assisted: { label: 'assisted approvals', mode: 'assisted' },
+  manual: { label: 'manual approvals', mode: 'default' },
+} as const;
+
+function permissionOverrides(mode?: PermissionMode): (PermissionMode | undefined)[] {
+  if (mode === 'allow-all') return [mode, 'assisted', undefined];
+  return mode ? [mode, undefined] : [undefined];
+}
+
+function permissionRefusal(frame: CopilotDesktopFrame): 'permission-refused' | undefined {
+  if (
+    typeof frame.message === 'string' &&
+    /Managed settings disable (Approve all|Assisted approvals) for this session|This permission mode is not supported/i.test(
+      frame.message
+    )
+  )
+    return 'permission-refused';
+}
+
+function effectiveMode(session: CreatedSession, reply: Result<SessionMode>) {
+  if (reply.ok) return reply.value;
+  if (reply.reason === 'not_delivered' || reply.notSent)
+    return SessionMode.safeParse(session.session_mode).data;
+}
+
+function describeStartup(
+  requested: PermissionMode,
+  effective: PermissionMode | undefined,
+  mode: SessionMode | undefined
+) {
+  const unavailable = [
+    ...(mode && mode !== 'autopilot' ? ['autopilot'] : []),
+    ...(effective && effective !== requested ? [permissions[requested].label] : []),
+  ];
+  const unconfirmed = [
+    ...(mode ? [] : ['autopilot']),
+    ...(effective ? [] : [permissions[requested].label]),
+  ];
+  const running = [
+    ...(mode ? [`in ${mode}`] : []),
+    ...(effective ? [`with ${permissions[effective].label}`] : []),
+  ].join(' ');
+  const notice = [];
+  if (unavailable.length)
+    notice.push(
+      `Copilot Desktop ${unavailable.join(' and ')} ${unavailable.length === 1 ? 'is' : 'are'} not available for this session.`
+    );
+  if (unconfirmed.length)
+    notice.push(`Copilot Desktop did not confirm ${unconfirmed.join(' or ')}.`);
+  if (notice.length) notice.push(`Running ${running || 'with app-managed settings'}.`);
+  return {
+    permissionMode: effective ? permissions[effective].mode : undefined,
+    startupNotice: notice.length ? notice.join(' ') : undefined,
+  };
+}
+
+const describeCopilotDesktopStartup = (
+  superpipe({})('copilot-desktop-startup-settings') as PipelineAPI
+)
+  .input(['requested', 'session', 'modeReply'])
+  .pipe(effectiveMode, ['session', 'modeReply'], 'mode')
+  .pipe(
+    (session: CreatedSession) => PermissionMode.safeParse(session.effective_permission_mode).data,
+    'session',
+    'effectivePermission'
+  )
+  .pipe(describeStartup, ['requested', 'effectivePermission', 'mode'], 'startup')
+  .end('startup') as (
+  requested: PermissionMode,
+  session: CreatedSession,
+  modeReply: Result<SessionMode>
+) => ReturnType<typeof describeStartup>;
+
 export function createCopilotDesktopControl(
   deps: StartFolderDeps & {
     machine: string;
     find: (id: string) => Promise<CopilotDesktopSession | undefined>;
     summarize: (session: CopilotDesktopSession) => WorkSummary;
+    recordStartupNotice: (id: string, notice: string) => void;
     observedInput: (id: string, inputId: string) => Promise<boolean>;
   }
 ): Required<Controls> {
@@ -114,8 +197,12 @@ export function createCopilotDesktopControl(
       const canonical = realpathSync(path.value);
       const endpoint = readCopilotDesktopEndpoint(deps.homeDir);
       if (!endpoint) return reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true);
-      const runStart: typeof run = (frame, accept, timeoutMs) =>
-        callCopilotDesktop(endpoint, frame, accept, timeoutMs);
+      const runStart = <T>(
+        frame: CopilotDesktopFrame,
+        accept: (frame: CopilotDesktopFrame) => T | undefined,
+        timeoutMs?: number,
+        acceptRefusal?: (frame: CopilotDesktopFrame) => T | undefined
+      ) => callCopilotDesktop(endpoint, frame, accept, timeoutMs, acceptRefusal);
       const probe = (type: string, replyType: string) => {
         const requestId = randomUUID();
         return runStart(
@@ -174,33 +261,39 @@ export function createCopilotDesktopControl(
       const workspace = created.value;
       if (!isAbsolute(workspace.displayPath))
         return reject('unreachable', 'Copilot Desktop did not confirm the workspace directory.');
-      const sessionRequest = randomUUID();
-      const started = await runStart(
-        {
-          type: 'create_session',
-          request_id: sessionRequest,
-          workspace_id: workspace.id,
-          cwd: workspace.displayPath,
-          model: settings.model,
-          reasoning_effort: settings.effort,
-          ...(modern && { permission_mode: permissionMode }),
-        },
-        (frame) =>
-          frame.type === 'session_created' && frame.request_id === sessionRequest
-            ? CreatedSession.safeParse(frame).data
-            : undefined
-      );
-      if (!started.ok) return { ...started, notSent: undefined };
+      const createSession = async (): Promise<Result<CreatedSession>> => {
+        for (const override of permissionOverrides(modern ? permissionMode : undefined)) {
+          const sessionRequest = randomUUID();
+          const result = await runStart<CreatedSession | 'permission-refused'>(
+            {
+              type: 'create_session',
+              request_id: sessionRequest,
+              workspace_id: workspace.id,
+              cwd: workspace.displayPath,
+              model: settings.model,
+              reasoning_effort: settings.effort,
+              ...(override && { permission_mode: override }),
+            },
+            (frame) =>
+              frame.type === 'session_created' && frame.request_id === sessionRequest
+                ? CreatedSession.safeParse(frame).data
+                : undefined,
+            undefined,
+            override ? permissionRefusal : undefined
+          );
+          if (!result.ok) return { ...result, notSent: undefined };
+          if (result.value !== 'permission-refused') return { ok: true, value: result.value };
+        }
+        return reject('not_delivered', 'Copilot Desktop did not accept session creation.');
+      };
+      const started = await createSession();
+      if (!started.ok) return started;
       const id = started.value.session_id;
       const confirmed = workStartConfiguration.confirm(settings, {
         model: started.value.model ?? undefined,
         effort: started.value.reasoning_effort ?? undefined,
       });
-      if (
-        !confirmed.ok ||
-        started.value.workspace_id !== workspace.id ||
-        (modern && started.value.effective_permission_mode !== permissionMode)
-      )
+      if (!confirmed.ok || started.value.workspace_id !== workspace.id)
         return reject(
           'unreachable',
           `Copilot Desktop created session ${id}, but did not confirm the requested settings or workspace. No prompt was sent. Do not replay.`
@@ -212,19 +305,21 @@ export function createCopilotDesktopControl(
         session.folder !== canonical
       )
         return reject('unreachable', 'Copilot Desktop did not confirm the new session.');
+      let startup: ReturnType<typeof describeStartup> | undefined;
       if (modern) {
+        const modeRequest = randomUUID();
         const mode = await runStart(
-          { type: 'set_session_mode', session_id: id, mode: 'autopilot' },
+          { type: 'set_session_mode', session_id: id, mode: 'autopilot', request_id: modeRequest },
           (frame) =>
-            frame.type === 'session_mode_result' && frame.session_id === id
-              ? frame.mode === 'autopilot'
-              : undefined
+            frame.type === 'session_mode_result' &&
+            frame.session_id === id &&
+            (frame.request_id === undefined || frame.request_id === modeRequest)
+              ? SessionMode.safeParse(frame.mode).data
+              : undefined,
+          5000
         );
-        if (!mode.ok || !mode.value)
-          return reject(
-            'unreachable',
-            `Copilot Desktop created session ${id}, but did not confirm autopilot. No prompt was sent. Do not replay.`
-          );
+        startup = describeCopilotDesktopStartup(permissionMode, started.value, mode);
+        if (startup.startupNotice) deps.recordStartupNotice(id, startup.startupNotice);
       }
       const sent = await submit(deps.summarize(session).ref, request.message, 'enqueue');
       if (!sent.ok) return { ...sent, notSent: undefined };
@@ -246,7 +341,7 @@ export function createCopilotDesktopControl(
               ok: true,
               value: {
                 ...deps.summarize(session),
-                ...(modern && { permissionMode: permission }),
+                ...(startup?.permissionMode && { permissionMode: startup.permissionMode }),
                 receipt,
               },
             };

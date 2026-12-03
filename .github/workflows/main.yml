@@ -541,6 +541,19 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Verify Copilot Desktop startup through daemon RPC
+        if: matrix.shard == 'daemon-a'
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          status=0
+          for mode in defaults manual permission-fallback mode-fallback permission-rejected mode-rejected managed-defaults; do
+            evidence="$RUNNER_TEMP/copilot-startup-$mode"
+            bash .claude/skills/verify/proof-run.sh "$evidence" .claude/skills/verify/copilot-desktop.ts 9386 "control-$mode" || status=1
+            cat "$evidence/proof.log" "$evidence/run-status.json" || status=1
+          done
+          exit "$status"
+
       - name: Run daemon + shared unit tests (${{ matrix.shard }})
         timeout-minutes: 45
         run: >-

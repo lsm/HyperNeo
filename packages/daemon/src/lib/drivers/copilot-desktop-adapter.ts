@@ -105,6 +105,7 @@ export function createCopilotDesktopAdapter(
   controlAvailable?: () => boolean
 ): WorkAdapter {
   const readInput = createCopilotInputReader();
+  const startupNotices = new Map<string, string>();
   const historyFile = async (id: string) => {
     if (!/^[\w-]+$/.test(id)) return null;
     const [session] = await read({ includeClosed: true, limit: 1 }, id);
@@ -119,6 +120,10 @@ export function createCopilotDesktopAdapter(
     makeFolder: (folder) => mkdirSync(folder),
     find: async (id) => (await read({ includeClosed: true, limit: 1 }, id))[0],
     summarize: (session) => summarize(session, machine),
+    recordStartupNotice: (id, notice) => {
+      startupNotices.set(id, notice);
+      if (startupNotices.size > 1024) startupNotices.delete(startupNotices.keys().next().value!);
+    },
     observedInput: async (id, inputId) => {
       const file = await readableHistory(id);
       return (
@@ -205,6 +210,7 @@ export function createCopilotDesktopAdapter(
       if (!session || !isAbsolute(session.folder))
         return reject('not_found', 'Copilot Desktop session not found.');
       const value = summarize(session, machine);
+      const startupNotice = startupNotices.get(ref.id);
       if (receipt && receipt.executionId !== ref.id)
         return reject('not_found', 'Receipt belongs to another Copilot session.');
       const file = receipt || since !== undefined ? await readableHistory(ref.id) : null;
@@ -216,6 +222,7 @@ export function createCopilotDesktopAdapter(
         ok: true,
         value: {
           ...value,
+          ...(startupNotice && { startupNotice }),
           ...(file && since !== undefined
             ? readCopilotObservations(file, ref.id, {}, () => false, since)
             : {}),
