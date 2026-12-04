@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, normalize, resolve } from 'node:path';
+import { dirname, join, normalize, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import {
@@ -7,6 +7,7 @@ import {
   directTryReturn,
   unwrapPipelineExpression,
 } from './pipeline-route-resolver.ts';
+import { describeSourceStages, isTestSource } from './pipeline-source-map.ts';
 
 export { createLocalPipelineResolver } from './pipeline-route-resolver.ts';
 
@@ -320,11 +321,18 @@ function git(root: string, ...args: string[]): string[] {
     .filter(Boolean);
 }
 
-export function readRepositorySources(root: string, includeUntracked = false): Map<string, string> {
+export function readRepositorySources(
+  root: string,
+  includeUntracked = false,
+  includeTests = false
+): Map<string, string> {
   const options = includeUntracked ? ['--cached', '--others', '--exclude-standard'] : [];
   return new Map(
     git(root, 'ls-files', '-z', ...options, '--', 'packages')
-      .filter((path) => isSource(path) && existsSync(join(root, path)))
+      .filter(
+        (path) =>
+          (isSource(path) || (includeTests && isTestSource(path))) && existsSync(join(root, path))
+      )
       .map((path) => [path, readFileSync(join(root, path), 'utf8')])
   );
 }
@@ -508,12 +516,20 @@ async function describeRunner(path: string, name: string): Promise<PipelineDescr
   return pipeline;
 }
 
-function formatRoute(pipeline: PipelineDescription): string {
+function formatRoute(
+  pipeline: PipelineDescription,
+  sourceStages: ReturnType<typeof describeSourceStages>
+): string {
+  const stages = sourceStages.length === pipeline.steps.length ? sourceStages : [];
   const lines = [`${pipeline.name}  inputs: ${JSON.stringify(pipeline.inputs)}`];
-  for (const step of pipeline.steps) {
+  for (const [index, step] of pipeline.steps.entries()) {
+    const stage = stages[index];
     lines.push(
-      `  ${step.name}  inputs: ${JSON.stringify(step.input ?? null)}  outputs: ${JSON.stringify(step.output ?? null)}`
+      `  ${step.name} [${stage?.kind ?? 'effect'}]  inputs: ${JSON.stringify(step.input ?? null)}  outputs: ${JSON.stringify(step.output ?? null)}`
     );
+    for (const fn of stage?.functions ?? []) {
+      lines.push(`    ${fn.name}  ${fn.file}  tests: ${fn.tests.join(', ') || 'none found'}`);
+    }
   }
   lines.push(`  output: ${JSON.stringify(pipeline.output ?? null)}`);
   return lines.join('\n');
@@ -594,7 +610,12 @@ async function main(args: readonly string[]): Promise<number> {
   }
   if (command === 'routes' && rest.length === 2) {
     try {
-      console.log(formatRoute(await describeRunner(rest[0], rest[1])));
+      const [path, name] = rest;
+      const pipeline = await describeRunner(path, name);
+      const sources = readRepositorySources(root, true, true);
+      const file = relative(root, resolve(path));
+      sources.set(file, readFileSync(resolve(path), 'utf8'));
+      console.log(formatRoute(pipeline, describeSourceStages(sources, file, name)));
       return 0;
     } catch (error) {
       console.error(`not describable: ${error instanceof Error ? error.message : String(error)}`);
