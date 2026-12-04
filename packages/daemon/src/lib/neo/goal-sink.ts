@@ -283,30 +283,55 @@ export function queueRetiredGoalCards(
   }
 }
 
-export function syncGoalCards(
-  store: NeoAskTodoRepository,
-  jobs: JobQueueRepository,
-  db: Database,
-  goal: SessionGoal,
+export type GoalCardSyncStore = {
+  store: NeoAskTodoRepository;
+  jobs: JobQueueRepository;
+  db: Database;
+  changed?: (goal: SessionGoal) => void;
+};
+
+type GoalCardSyncStatus = SessionGoal['status'] | undefined;
+type GoalCardSyncFact<Card> = Pick<GoalQuestion, 'id' | 'answeredAt'> & { card: Card | null };
+
+export function readGoalCardSyncFacts(
+  goalId: string,
+  status: GoalCardSyncStatus,
+  { store, db }: GoalCardSyncStore
+): GoalCardSyncFact<NeoQuestion>[] {
+  if (!status || status === 'paused') return [];
+  return new GoalRoundRows(db)
+    .questionsSince(goalId, Number.MAX_SAFE_INTEGER)
+    .map(({ id, answeredAt }) => ({
+      id,
+      answeredAt,
+      card: status === 'active' || answeredAt !== null ? null : currentCard(store, id),
+    }));
+}
+
+export function planGoalCardSync<Card extends Pick<NeoQuestion, 'state'>>(
+  status: GoalCardSyncStatus,
+  facts: readonly GoalCardSyncFact<Card>[]
+) {
+  const pending = facts.filter((question) => question.answeredAt === null);
+  return {
+    open: status === 'active' ? pending.map(({ id }) => id) : [],
+    retire:
+      status === 'completed' || status === 'archived'
+        ? pending.flatMap(({ card }) => (card?.state === 'open' ? [card] : []))
+        : [],
+  };
+}
+
+export type GoalCardSyncPlan = ReturnType<typeof planGoalCardSync<NeoQuestion>>;
+
+export function applyGoalCardSync(
+  { open, retire }: GoalCardSyncPlan,
+  { store, jobs }: GoalCardSyncStore,
   now: number
 ): void {
-  const open = new GoalRoundRows(db)
-    .questionsSince(goal.id, Number.MAX_SAFE_INTEGER)
-    .filter((question) => question.answeredAt === null);
-  if (goal.status === 'completed' || goal.status === 'archived') {
-    for (const question of open) {
-      const card = currentCard(store, question.id);
-      if (card?.state === 'open') store.retireQuestion(card, 'the goal was stopped', null, now);
-    }
-    return;
-  }
-  if (goal.status === 'active')
-    for (const question of open)
-      jobs.enqueue({
-        queue: GOAL_NEEDS_HUMAN,
-        payload: { questionId: question.id },
-        maxRetries: 5,
-      });
+  for (const card of retire) store.retireQuestion(card, 'the goal was stopped', null, now);
+  for (const questionId of open)
+    jobs.enqueue({ queue: GOAL_NEEDS_HUMAN, payload: { questionId }, maxRetries: 5 });
 }
 
 function createNeoGoalNeedsHuman(deps: CardDeps) {
