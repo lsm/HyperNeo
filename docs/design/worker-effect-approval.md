@@ -99,9 +99,26 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    changed title, header or other text outside those lists, refuses the call `context_changed`, so a page that updated while
    the human read the card needs a fresh approval. When no element in the
    same app and window matches, the call is refused `target_changed`. In
-   both cases nothing is claimed, the worker gets the not-done note and
-   asks again with a new card. A failed dispatch after the
-   claim does not restore it; the worker asks again.
+   both cases nothing is dispatched, and the same conditional update that
+   would claim the card records the refusal instead: it sets
+   `actions_applied_at` and writes `outcome: {refused: <reason>}` into
+   `action_json`. The card is spent, so the periodic answer sweep
+   (`refreshDriverWork` calls `deliverQuestionAnswers()` with no id) can
+   never dispatch it later; the worker gets the not-done note and asks
+   again with a new card. A failed dispatch after the claim does not
+   restore it; the worker asks again.
+
+   The outcome is recorded so no step can strand it. The claim writes
+   `outcome: pending`; the dispatch result replaces it with `done`,
+   `not_done` or `unknown`. At startup, a claimed card still `pending`
+   becomes `unknown`, since the host may have acted. The worker note is
+   sent by the card's answer route, which stays pending
+   (`questionAnswers.pending`) until the note is accepted, and is always
+   built from the recorded outcome. A delivery whose conditional update
+   changed zero rows sends the note for the outcome already recorded, or,
+   while it is still `pending`, leaves the route for the next pass. A
+   restart between the claim and the dispatch, or between the dispatch
+   and the note, therefore still ends in exactly one note.
 
    The host dispatch alone carries none of `desktop.call`'s own steps, so
    the approved dispatch runs them itself. Before claiming, it reads the
@@ -138,7 +155,8 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
 
 No migration. An approved todo keeps its apps and its host grants; neither
 ever authorized a sensitive action. The worker's desktop instructions
-(`prompts/neo/packs/computer-use/worker.md` and `worker-guidance.md`,
+(`packages/prompts/src/neo/packs/computer-use/worker.md` and
+`worker-guidance.md`,
 which the worker reads; `instructions.md` is Neo's) and the `payment` and
 `commitments` texts in `packs/delegation/pack.ts` change to: before a
 sensitive action, ask with `action` and wait for the note; never retry a
@@ -166,11 +184,13 @@ This is the narrow version. It does not gate every effect:
   (a clock, a countdown) refuses every approval until the worker asks from
   a steadier view.
 
-What it does guarantee: a declared action, a labelled control and Return
-in a text field run only
+What it does guarantee: a labelled control and Return in a text field
+run only
 from a button the human pressed on a card that showed the exact call, once,
 in that one app. The audit row (`desktop.call` in `mcp_audit_log`) records
-every call either way.
+every call either way. Declaring an action is an instruction to the
+worker, not a gate: a declared payment done through a shortcut or an
+unlabelled control runs without a card, like an undeclared one.
 
 ## Acceptance tests
 
@@ -183,7 +203,12 @@ every call either way.
    typing without a line break into a text field and scrolling dispatch
    without a card.
 3. Button Approve dispatches the stored call exactly once; two concurrent
-   deliveries of one answer dispatch once. A relayed action question shows the daemon-built text, not
+   deliveries of one answer dispatch once. A card refused
+   `context_changed` or `target_changed` never dispatches later, even
+   when the window matches again on the next sweep. A restart after the
+   claim and before the dispatch, and one after the dispatch and before
+   the note, each end in one note (`unknown` or the recorded result) and
+   no second dispatch. A relayed action question shows the daemon-built text, not
    Neo's `title`.
 4. Not dispatched: a declined card, a chat answer (refused), a changed
    target element or title (`target_changed`), a changed amount or
