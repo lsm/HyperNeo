@@ -55,6 +55,9 @@ through its ask. A standalone question records it once on itself:
   it instead:
   - intake's chat answer (`lib/neo/intake.ts`, the `neo.message.send` stage), which accepts
     a chat answer only when the card's owner is the receiving Neo session;
+  - intake's reply envelope (`neoIntakeMessage` in `lib/neo/intake.ts`), which adds the
+    card's quote only when the card's owner is the receiving Neo session, so a chat reply
+    to a standalone card still carries the card text;
   - the button receipt (`requireNeoQuestionAnswered` in `lib/neo/question-operations.ts`),
     which today re-reads the ask after the answer commits and returns `question_closed`
     when there is none. It takes the written card and its resolved owner instead, in the
