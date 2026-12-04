@@ -107,9 +107,11 @@ Joins need no authority beyond today's destination checks. Opening a new ask doe
 
 A prerequisite **can open** a new ask when all of these hold:
 
-- it ran: its state is `done` **and** `started_at` is set. `neo.todo.done` can mark a todo
-  done that never started (it writes `done` and `finished_at` only), so `done` alone is not
-  evidence; a todo that never started, failed or closed unverified cannot open one;
+- it ran: its state is `done`, and either `started_at` is set or it has no target. Only
+  dispatch stamps `started_at` (`claimStart`, bind, rescue), so a step Neo does itself, with
+  no target, never has one; for it, `done` is the record. A todo with a target that was
+  marked done without starting (`neo.todo.done` writes `done` and `finished_at` only),
+  failed, or closed unverified cannot open one;
 - it is not a session-request reply todo;
 - its ask is owned by the caller's session, passes `requireAcceptedAsk`, and **has
   authority**.
@@ -126,8 +128,9 @@ An ask has authority only when one of these is recorded:
 The chain is finite: each origin step finished before the ask that names it was opened.
 
 **Origin key and retries.** An ask opened by placement records `origin_message_id`
-`todo:<id>`, where `<id>` is the **predecessor** step, the first prerequisite. So every
-follower of the same step goes to one ask:
+`todo:<id>`, where `<id>` is the **predecessor** step: the smallest prerequisite id, so the
+key does not depend on the order of `after`. So every follower of the same steps goes to one
+ask:
 
 - an open ask with that origin exists: join it;
 - a settled ask with that origin exists, done or dropped: refuse `follow_up_settled` (the
@@ -259,7 +262,7 @@ happens if the human drops it. Any of them can be vetoed.
 | `askId` joins only before the ask's first step starts, or when the todo continues a live step in that ask (`not_in_ask`)                                                                                            | author                                                                   | Neo can still put any todo into any open ask by id                                                                                  |
 | A step is live for 24 hours after it finishes                                                                                                                                                                       | author                                                                   | Every finished step stays joinable forever (stuffing returns), or none is (each follow-up of a just-finished step opens a new card) |
 | A finished research todo stays live until it has a successor                                                                                                                                                        | author                                                                   | Its follow-up can land in a new ask, and the research ask can never settle without a cross-ask link                                 |
-| Only a step that ran (`done` and `started_at` set) can open a new ask                                                                                                                                               | author, tightened by Codex review                                        | Work that never ran, or failed, could open new work                                                                                 |
+| Only a step that ran (`done`, with `started_at` set or no target) can open a new ask                                                                                                                                | author, tightened by Codex review                                        | Work that never ran, or failed, could open new work                                                                                 |
 | Live steps in two asks are refused (`after_spans_asks`)                                                                                                                                                             | author                                                                   | The daemon must pick one ask by some other rule                                                                                     |
 | Steps from two projects are refused (`after_spans_projects`)                                                                                                                                                        | author                                                                   | A new ask must pick one project by some other rule                                                                                  |
 | A new ask takes the project and topic of its first step's ask, and its request names the steps it follows                                                                                                           | author                                                                   | The new ask has no project or topic, and nothing shows where it came from                                                           |
@@ -307,7 +310,9 @@ Each slice is off fresh `dev`, near 300 production lines.
 3. **Wire:** the placement stage in `neo.todo.add` before `resolveNeoInputAsk` and in the
    `neo.ask.propose` todo branch. Parity tests for the input path, the goal sink and the
    proposal draft loop; an RPC caller test for `input_required`; a worker proposal test for
-   `not_owned`. Prompt text.
+   `not_owned`. Prompt text. The verify scripts that seed todos through RPC with `askId` and
+   no `input` (about twenty under `.claude/skills/verify/`) move to a Neo-role caller in the
+   same slice, since the narrowing refuses them.
 
 ## Acceptance
 
@@ -332,8 +337,9 @@ Each slice is off fresh `dev`, near 300 production lines.
 - The ask settles between the pipeline check and the write: nothing is inserted.
 - A second follower of the same finished step joins the ask the first one opened; after that
   ask settles, a further follower is refused `follow_up_settled`.
-- A prerequisite that never started, failed or closed unverified cannot open a new ask:
-  refused `not_authorized`.
+- A prerequisite with a target that never started, failed or closed unverified cannot open
+  a new ask: refused `not_authorized`. A finished step Neo did itself, with no target, can.
+- Two followers whose `after` lists the same two steps in different orders join one ask.
 - An origin chain whose middle step is a session-request reply todo gives no authority.
 - A worker calls `neo.ask.propose` with todos for a cardless ask: refused `not_owned`.
 - Neo names an ask with a source plan and passes `sourcePlan`: refused `source_plan_fixed`,
