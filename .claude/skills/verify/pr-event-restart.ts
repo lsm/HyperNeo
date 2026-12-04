@@ -1,3 +1,4 @@
+import { prOwnerInputs } from './pr-owner-inputs.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -28,7 +29,7 @@ let ledger: CodingPrLedgerRepository, pack: ReturnType<typeof createCodingPack>;
 const evidence: Record<string, unknown> = { verified: false, providerTurns: 0 };
 const sql = () => app!.db.getDatabase();
 const rows = () => sql().prepare('SELECT number, state, owner, terminal_event_json FROM pack_coding_pr_ledger ORDER BY number').all();
-const jobs = () => sql().prepare("SELECT payload FROM job_queue WHERE queue='mailbox'").all().map((row: { payload: string }) => JSON.parse(row.payload));
+const inputs = () => prOwnerInputs(sql());
 let decision: string | null = null, ci = 'SUCCESS';
 const node = (number: number) => ({ number, title: `Synthetic ${number}`, headRefName: `synthetic-${number}`, headRefOid: `head-${number}`, state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: decision, closedAt: null, commits: { nodes: [{ commit: { statusCheckRollup: { state: number === 2 ? ci : 'SUCCESS' } } }] } });
 const raw = () => ({ data: { rateLimit: { remaining: 4000 }, repository: { nameWithOwner: repo, open: { pageInfo: { hasNextPage: false }, nodes: [node(188), node(2)] }, done: { nodes: [] } } } });
@@ -40,6 +41,7 @@ async function open() {
   ledger = new CodingPrLedgerRepository(sql());
   pack = createCodingPack({ database: sql, readPrs: async () => [], todoPrs: new CodingTodoPrRepository(sql()), prLedger: ledger, prEvents: new CodingPrEventRepository(sql()),
     prSweep: new CodingPrSweepRepository(sql()), projectRepos: () => [repo], readLedgerRepo: async () => raw(),
+    attend: async event => 'told' in (await neo!.attend(event)),
     prSweepDeps: { tell: (ref, key, text) => neo!.sendToRef(ref, key, text), wake: (key, text) => neo!.wakeNeo(key, text) } });
 }
 async function close() { await neo?.dispose(); neo = undefined; await app?.cleanup(); app = undefined; }
@@ -57,29 +59,31 @@ try {
   evidence.waitingHuman = rows();
   decision = 'CHANGES_REQUESTED'; ci = 'FAILURE';
   await ledger!.write('replace', repo, planCodingLedgerRead(raw(), now + 2, () => ({}))!.rows, now + 2);
-  assert.equal(jobs().length, 0); evidence.afterLostReturn = rows();
+  assert.equal(inputs().length, 0); evidence.afterLostReturn = rows();
   await close(); await open();
   await pack!.sweep!(now + 3);
-  const mail = jobs(); evidence.afterRestart = { ledger: rows(), mailbox: mail };
-  assert.equal(mail.length, 1); assert.equal(mail[0].to.sessionId, worker);
-  assert(JSON.stringify(mail[0]).includes('has requested changes on head head-18'));
+  const accepted = inputs(); evidence.afterRestart = { ledger: rows(), ownerInputs: accepted };
+  assert.equal(accepted.length, 1);
+  assert.equal(accepted[0].recipient, worker);
+  assert.equal(accepted[0].key, `neo-pr-event:${repo}#188:head-188:changes_requested`);
+  assert(accepted[0].message.includes('has requested changes on head head-18'));
   if (process.argv.includes('--merge-facts'))
-    assert(JSON.stringify(mail[0]).includes(`${repo} merge policy: review_bot; review bot: hyperneo-ai-test; human sign-off: docs/design/**; merge by: owner`));
+    assert(accepted[0].message.includes(`${repo} merge policy: review_bot; review bot: hyperneo-ai-test; human sign-off: docs/design/**; merge by: owner`));
   await pack!.sweep!(now + 4);
-  assert.equal(jobs().length, 1);
-  decision = null; ci = 'SUCCESS'; await pack!.sweep!(now + 5); ci = 'FAILURE'; await pack!.sweep!(now + 6);
-  const skipped = warnings.filter((line) => line.includes('skipped'));
-  evidence.skippedWarnings = skipped;
-  assert(skipped.includes(`PR event neo-pr-event:${repo}#2:head-2:failing skipped: ${repo}#2 has no owner`));
+  assert.deepEqual(inputs(), accepted);
   if (process.argv.includes('--merge-facts')) {
     sql().prepare('UPDATE pack_coding_pr_ledger SET state_since = ?, nudges = 2 WHERE number = 188').run(now - 60 * 60_000);
-    await pack!.sweep!(now + 7);
-    const escalations = jobs().filter(message => message.to.sessionId === 'synthetic-event-neo');
+    await pack!.sweep!(now + 5);
+    const escalations = app!.jobQueue.listActiveByPayload('mailbox', { 'to.sessionId': 'synthetic-event-neo' });
     evidence.mergeFactsEscalations = escalations;
     assert(escalations.some(message => JSON.stringify(message).includes(`${repo} merge policy: review_bot; review bot: hyperneo-ai-test; human sign-off: docs/design/**; merge by: owner`)));
   }
+  decision = null; ci = 'SUCCESS'; await pack!.sweep!(now + 6); ci = 'FAILURE'; await pack!.sweep!(now + 7);
+  const skipped = warnings.filter((line) => line.includes('skipped'));
+  evidence.skippedWarnings = skipped;
+  assert(skipped.includes(`PR event neo-pr-event:${repo}#2:head-2:failing skipped: ${repo}#2 has no owner`));
   evidence.verified = true;
-  console.log(JSON.stringify({ verified: true, ownerMailboxEvents: 1, repeatDuplicates: 0, unownedSkipLogged: true, providerTurns: 0 }));
+  console.log(JSON.stringify({ verified: true, ownerInputs: 1, repeatDuplicates: 0, unownedSkipLogged: true, providerTurns: 0 }));
 } finally {
   await close(); globalThis.fetch = fetchBefore; Logger.prototype.warn = warnBefore; evidence.resourcesStopped = true;
   writeFileSync(join(run, 'evidence/pr-event-restart.json'), JSON.stringify(evidence, null, 2));

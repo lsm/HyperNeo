@@ -1,10 +1,8 @@
 ### Scoped signoff and terminal owner delivery
 
 ```bash
-RUN=$(mktemp -d /private/tmp/hn-signoff-XXXXXX)
-mkdir -p "$RUN/home"
-env -i PATH="$PATH" HOME="$RUN/home" HYPERNEO_DATA_DIR="$RUN/data" NODE_ENV=test \
-  bun .claude/skills/verify/coding-signoff-scope.ts "$RUN"
+bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
+  .claude/skills/verify/coding-signoff-scope.ts
 ```
 
 The helper starts a real isolated daemon on an ephemeral port with a fresh synthetic
@@ -27,15 +25,14 @@ observations must belong to the current head; incomplete reads use read_failure.
 Unit contracts cover stale/wrong/revoked bot approval and label/path matching.
 
 With daemon execution selected, the worker receives no approved-green merge
-instruction. Its real durable mailbox must receive one merged notice and one
-closed notice; another identical read must add nothing. The daemon
-snapshot, ledger and mailbox payloads are retained in `evidence/signoff-scope.json`.
-On the reproduction commit, the code PR incorrectly waits for a human and neither
-terminal event arrives. Every run shuts down its daemon and socket in `finally`.
+instruction. Its durable worker-input queue must accept one merged notice and one
+closed notice. Another identical read must add nothing. The daemon snapshot,
+ledger and accepted worker inputs are retained in `signoff-scope.json`.
+Every run shuts down its daemon and socket in `finally`.
 
-No network, credentials, provider turns or real DB are used. Mailbox acceptance is
-verified; model consumption and live GitHub transport are not. Incomplete changed
-file lists must keep signoff pending, covered by synthetic ledger unit tests.
+The isolated run verifies worker-input acceptance with synthetic GitHub reads.
+Model consumption and live GitHub transport are outside this proof. Synthetic
+ledger tests cover signoff with incomplete changed-file lists.
 
 
 The pure gate fixtures record requiredCi.count=1 as well as their observed head

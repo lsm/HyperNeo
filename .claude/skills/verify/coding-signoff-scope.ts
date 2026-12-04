@@ -1,4 +1,4 @@
-import { seedPrOwner } from './seed-pr-owner.ts';
+import { prOwnerInputs } from './pr-owner-inputs.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -46,8 +46,6 @@ try {
   let approved = false, terminal = false;
   const nodes = () => [1, 2].map(number => ({ number, title: number === 1 ? 'Synthetic code' : 'Synthetic design', headRefName: `slice-${number}`, headRefOid: `head-${number}`, state: terminal ? (number === 1 ? 'MERGED' : 'CLOSED') : 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: approved ? 'APPROVED' : 'REVIEW_REQUIRED', closedAt: terminal ? new Date().toISOString() : null, labels: { nodes: number === 1 ? [] : [{ name: 'needs-human' }], pageInfo: { hasNextPage: false } }, files: { nodes: [{ path: number === 1 ? 'packages/daemon/src/app.ts' : 'docs/design/synthetic.md' }], pageInfo: { hasNextPage: false } }, reviews: { nodes: approved ? [{ state: 'APPROVED', commit: { oid: `head-${number}` }, author: { login: 'hyperneo-ai-test' } }] : [] }, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] } }));
   const pack = createCodingPack({ database: () => db, readPrs: async () => [], todoPrs: new CodingTodoPrRepository(db), prLedger: ledger, prEvents: new CodingPrEventRepository(db), prSweep: new CodingPrSweepRepository(db), projectRepos: () => [repo], prSweepDeps: { tell: (ref, key, text) => neo!.sendToRef(ref, key, text), wake: (key, text) => neo!.wakeNeo(key, text) }, attend: async (event) => 'told' in (await neo!.attend(event)), readLedgerRepo: async () => ({ data: { rateLimit: { remaining: 4000 }, repository: { nameWithOwner: repo, open: { pageInfo: { hasNextPage: false }, nodes: terminal ? [] : nodes() }, done: { nodes: terminal ? nodes() : [] } } } }) });
-  seedPrOwner(db, repo, { adapter: 'hyperneo', id: worker });
-  const jobs = () => db.prepare("SELECT payload FROM job_queue WHERE queue='mailbox' ORDER BY id").all().map((row: { payload: string }) => JSON.parse(row.payload));
   const preferencesBefore = await rpc('pack.preferences.list', {});
   assert.equal((await rpc('pack.preferences.get', { pack: 'coding', scope: { kind: 'repo', key: repo }, key: 'mergeBy' })).preference, null);
   assert.equal(pack.preferences!.mergeBy.default, 'owner');
@@ -72,26 +70,30 @@ try {
   proof.daemonGate = { decisions, pureDecision: true, mergeExecuted: false, defaultDidNotSave: true };
   const now = Date.now();
   await pack.sweep!(now);
+  const owners = db.prepare('UPDATE pack_coding_pr_ledger SET owner = ? WHERE repo = ?');
+  assert.equal(owners.run(JSON.stringify({ adapter: 'hyperneo', id: worker }), repo).changes, 2);
   approved = true; await pack.sweep!(now + 1000);
-  proof.approved = { snapshot: await rpc('neo.snapshot', {}), ledger: ledger.list(), mailbox: jobs() };
+  proof.approved = { snapshot: await rpc('neo.snapshot', {}), ledger: ledger.list(), ownerInputs: prOwnerInputs(db) };
   const states = ledger.list().map(row => [row.number, row.state]);
   assert.equal((await rpc('pack.preferences.set', { pack: 'coding', scope: { kind: 'repo', key: repo }, key: 'humanSignoff', value: ['label:needs-human'] })).ok, true);
   await pack.sweep!(now + 1500);
   const labelStates = ledger.list().map(row => [row.number, row.state]);
-  proof.labelPolicy = { snapshot: await rpc('neo.snapshot', {}), ledger: ledger.list(), mailbox: jobs() };
+  proof.labelPolicy = { snapshot: await rpc('neo.snapshot', {}), ledger: ledger.list(), ownerInputs: prOwnerInputs(db) };
   terminal = true; await pack.sweep!(now + 2000);
-  const terminalJobs = jobs();
+  const terminalInputs = prOwnerInputs(db);
   await pack.sweep!(now + 3000);
-  proof.terminal = { snapshot: await rpc('neo.snapshot', {}), ledger: ledger.list(), mailbox: jobs() };
+  proof.terminal = { snapshot: await rpc('neo.snapshot', {}), ledger: ledger.list(), ownerInputs: prOwnerInputs(db) };
   assert.deepEqual(states, [[1, 'approved_green'], [2, 'waiting_human']]);
   assert.deepEqual(labelStates, [[1, 'approved_green'], [2, 'waiting_human']]);
-  assert.equal(terminalJobs.length, 2);
-  assert.deepEqual(jobs(), terminalJobs);
-  assert(jobs().every((job: any) => job.to.sessionId === worker));
-  assert.deepEqual(jobs().map((job: any) => job.messageUuid).sort(), ['neo-pr-event:synthetic/signoff#1:head-1:merged', 'neo-pr-event:synthetic/signoff#2:head-2:closed'].sort());
+  assert.deepEqual(terminalInputs.map(input => input.key), [
+    `neo-pr-event:${repo}#1:head-1:merged`,
+    `neo-pr-event:${repo}#2:head-2:closed`,
+  ]);
+  assert(terminalInputs.every(input => input.recipient === worker));
+  assert.deepEqual(prOwnerInputs(db), terminalInputs);
   assert.equal(db.prepare('SELECT count(*) AS count FROM sdk_messages').get().count, 0);
   proof.verified = true;
-  console.log(JSON.stringify({ verified: true, states, ownerMailboxEvents: jobs().length, duplicateEvents: 0, providerTurns: 0 }));
+  console.log(JSON.stringify({ verified: true, states, ownerInputs: prOwnerInputs(db).length, duplicateEvents: 0, providerTurns: 0 }));
 } finally {
   ws?.close(); await neo?.dispose(); await app?.cleanup(); globalThis.fetch = network;
   proof.resourcesStopped = true;
