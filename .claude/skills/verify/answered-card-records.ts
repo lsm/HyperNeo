@@ -114,16 +114,23 @@ try {
     assert.equal(answer.ok, true, JSON.stringify(answer));
   };
   const chat = async (content: string, questionId?: string) => {
+    const requestId = crypto.randomUUID();
     const message = await local<{ ok: boolean }>('neo.message.send', {
-      sessionId: root, requestId: crypto.randomUUID(), content,
+      sessionId: root, requestId, content,
       ...(questionId ? { replyTo: { kind: 'question', id: questionId } } : {}),
     });
     assert.equal(message.ok, true, JSON.stringify(message));
+    return requestId;
   };
   await button('A');
   await chat('Between the button answers.');
   await button('B');
-  await chat('Use the sample.', 'C');
+  const messageId = await chat('Use the sample.', 'C');
+  const recorded = await mcp({ name: 'neo.question.recordReply', input: { questionId: 'C', messageId } });
+  assert.equal(recorded.isError ?? false, false);
+  const receipt = recorded.content[0];
+  assert(receipt.type === 'text');
+  assert.deepEqual(JSON.parse(receipt.text), { ok: true, answer: 'Use the sample.', words: 'Use the sample.' });
   await button('D');
 
   const view = await read();

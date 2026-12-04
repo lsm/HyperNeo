@@ -8,7 +8,8 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/answer
 
 The helper starts an isolated daemon and drives the local and paired WebSocket
 RPCs. It answers two cards by button with a human message between the answers,
-then quotes a reply card in chat. The snapshot shows all three answers in
+then quotes a reply card in chat and records that answer through
+`neo.question.recordReply`. The snapshot shows all three answers in
 chronological order, including the child whose parent is off the ask page and
 the reused goal ask. A card from another conversation and an agent-resolved
 card are absent. It checks the open-card membership flags, the `neo.open`
