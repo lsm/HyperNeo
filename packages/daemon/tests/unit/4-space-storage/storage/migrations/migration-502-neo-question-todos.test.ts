@@ -98,8 +98,11 @@ describe('runMigration502', () => {
     const home = ask('ask');
     step('approved', 'ask');
     store.askQuestion('legacy', 'ask', draft, 2);
-    db.exec('ALTER TABLE neo_questions DROP COLUMN todos');
-    db.exec('ALTER TABLE neo_questions ADD COLUMN start_todos TEXT');
+    db.exec(`
+      CREATE TEMP TABLE neo_questions AS
+        SELECT *, CAST(NULL AS TEXT) AS start_todos FROM main.neo_questions;
+      ALTER TABLE temp.neo_questions DROP COLUMN todos;
+    `);
     runMigration502(db);
     expect(store.getQuestion('legacy')?.todos).toEqual(['approved']);
     expect(

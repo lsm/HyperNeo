@@ -75,7 +75,7 @@ export function searchNeoCards(
         substr(c.meta, max(1, instr(lower(c.meta), lower(?2)) - 40), 160) AS meta_snippet,
         substr(c.body, max(1, instr(lower(c.body), lower(?2)) - 40), 160) AS body_snippet
       FROM neo_card_search_content c
-      WHERE c.title LIKE ?1 ESCAPE '\\' OR c.meta LIKE ?1 ESCAPE '\\' OR c.body LIKE ?1 ESCAPE '\\'
+      WHERE c.ask_id IS NOT NULL AND (c.title LIKE ?1 ESCAPE '\\' OR c.meta LIKE ?1 ESCAPE '\\' OR c.body LIKE ?1 ESCAPE '\\')
       ORDER BY c.updated_at DESC, c.id LIMIT ?3 OFFSET ?4`
       : `SELECT c.source AS source, c.ask_id AS ask_id, c.entity_id AS entity_id,
         bm25(neo_card_search_fts, ${TITLE_WEIGHT}, ${META_WEIGHT}, ${BODY_WEIGHT}) AS score,
@@ -87,7 +87,7 @@ export function searchNeoCards(
         snippet(neo_card_search_fts, 2, '', '', '…', ${SNIPPET_TOKENS}) AS body_snippet
       FROM neo_card_search_fts
       JOIN neo_card_search_content c ON c.id = neo_card_search_fts.rowid
-      WHERE neo_card_search_fts MATCH ?
+      WHERE c.ask_id IS NOT NULL AND neo_card_search_fts MATCH ?
       ORDER BY score, c.id
       LIMIT ? OFFSET ?`,
     short ? [short, query.trim(), bounded + 1, offset] : [ftsQuery, bounded + 1, offset]
