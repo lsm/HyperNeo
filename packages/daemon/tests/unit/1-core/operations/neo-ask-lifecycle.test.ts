@@ -1,0 +1,97 @@
+import { describe, expect, test } from 'bun:test';
+import { decideNeoAskLifecycle } from '../../../../src/lib/neo/ask-lifecycle.ts';
+
+type Facts = Parameters<typeof decideNeoAskLifecycle>[0];
+type Scan = NonNullable<Parameters<typeof decideNeoAskLifecycle>[1]>;
+type Decision = ReturnType<typeof decideNeoAskLifecycle>;
+
+const openMatter: Facts = {
+  todoStates: ['done'],
+  openQuestionAdvisory: [],
+  hasOpenChild: 0,
+  sessionStatus: 'active',
+  goalStatus: null,
+  updatedAt: 100,
+};
+const scan: Scan = { before: 100, includeBlocked: false, wakeFinishedNow: true };
+
+const ready: Decision = { settlementCandidate: true, stalled: true, finished: true };
+const idle: Decision = { settlementCandidate: false, stalled: true, finished: false };
+const held: Decision = { settlementCandidate: false, stalled: false, finished: false };
+
+describe('decideNeoAskLifecycle', () => {
+  test.each<{
+    name: string;
+    facts?: Partial<Facts>;
+    options?: Partial<Scan>;
+    decision: Decision;
+  }>([
+    { name: 'finished work at the age cutoff', decision: ready },
+    { name: 'no todos', facts: { todoStates: [] }, decision: idle },
+    { name: 'waiting todo', facts: { todoStates: ['done', 'todo'] }, decision: held },
+    { name: 'running todo', facts: { todoStates: ['done', 'doing'] }, decision: held },
+    { name: 'blocked todo', facts: { todoStates: ['done', 'blocked'] }, decision: held },
+    {
+      name: 'blocked todo counted in the daily report',
+      facts: { todoStates: ['done', 'blocked'] },
+      options: { includeBlocked: true },
+      decision: idle,
+    },
+    {
+      name: 'removed work can settle but never triggers an immediate finished wake',
+      facts: { todoStates: ['removed'], updatedAt: 101 },
+      decision: { settlementCandidate: true, stalled: false, finished: false },
+    },
+    { name: 'done and removed work', facts: { todoStates: ['done', 'removed'] }, decision: ready },
+    {
+      name: 'legacy failed todo does not make a matter finished',
+      facts: { todoStates: ['done', 'failed'] },
+      decision: { ...idle, settlementCandidate: true },
+    },
+    { name: 'advisory question', facts: { openQuestionAdvisory: [1] }, decision: ready },
+    {
+      name: 'blocking question alongside an advisory question',
+      facts: { openQuestionAdvisory: [1, 0] },
+      decision: { ...ready, settlementCandidate: false, stalled: false },
+    },
+    { name: 'open child makes a finished matter idle', facts: { hasOpenChild: 1 }, decision: idle },
+    {
+      name: 'open child prevents immediate wake',
+      facts: { hasOpenChild: 1, updatedAt: 101 },
+      decision: held,
+    },
+    {
+      name: 'archived session prevents a stall only',
+      facts: { sessionStatus: 'archived' },
+      decision: { ...ready, stalled: false },
+    },
+    {
+      name: 'missing session prevents a stall only',
+      facts: { sessionStatus: null },
+      decision: { ...ready, stalled: false },
+    },
+    {
+      name: 'active goal prevents a stall only',
+      facts: { goalStatus: 'active' },
+      decision: { ...ready, stalled: false },
+    },
+    {
+      name: 'paused goal prevents a stall only',
+      facts: { goalStatus: 'paused' },
+      decision: { ...ready, stalled: false },
+    },
+    { name: 'completed goal', facts: { goalStatus: 'completed' }, decision: ready },
+    { name: 'recent idle matter', facts: { todoStates: [], updatedAt: 101 }, decision: held },
+    { name: 'recent finished work wakes immediately', facts: { updatedAt: 101 }, decision: ready },
+    {
+      name: 'daily report applies the age cutoff to finished work',
+      facts: { updatedAt: 101 },
+      options: { wakeFinishedNow: false },
+      decision: { ...ready, stalled: false },
+    },
+  ])('$name', ({ facts, options, decision }) => {
+    expect(decideNeoAskLifecycle({ ...openMatter, ...facts }, { ...scan, ...options })).toEqual(
+      decision
+    );
+  });
+});
