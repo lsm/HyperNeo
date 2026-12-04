@@ -154,14 +154,11 @@ export class SessionGoalRepository {
           ...completedAt,
           goal.id
         );
-      if (keys.length)
-        appendGoalEvent(this.db, {
-          goalId: goal.id,
-          at: now,
-          kind: 'edit',
-          by,
-          detail: patch,
-        });
+      if (keys.length) {
+        const detail = { ...patch };
+        if (detail.doneTest === goal.doneTest) delete detail.doneTest;
+        appendGoalEvent(this.db, { goalId: goal.id, at: now, kind: 'edit', by, detail });
+      }
       changed?.(this.get(goal.id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');

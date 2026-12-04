@@ -1,6 +1,5 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import {
-  GOAL_CONFIRM_CARDS_WIRED,
   GOAL_NEEDS_HUMAN,
   GOAL_PLACE,
   GOAL_ROUND_START,
@@ -235,7 +234,7 @@ export class GoalRoundRows {
     if (write.question) {
       const purpose = !facts.goal!.doneTest?.trim()
         ? 'standard'
-        : GOAL_CONFIRM_CARDS_WIRED && write.measure.verdict === 'met'
+        : write.measure.verdict === 'met'
           ? 'confirm'
           : null;
       insertGoalQuestion(this.db, {
@@ -423,7 +422,13 @@ export class GoalRoundRows {
       .all(goalId, since) as GoalCardQuestion[];
   }
 
-  answer(question: GoalQuestion, answer: string, by: string, now: number): boolean {
+  answer(
+    question: GoalQuestion,
+    answer: string,
+    by: string,
+    now: number,
+    answeredBy?: 'button' | 'chat'
+  ): boolean {
     const stamped = this.db
       .prepare(
         'UPDATE goal_questions SET answered_at = ?, answer = ? WHERE id = ? AND answered_at IS NULL'
@@ -435,7 +440,7 @@ export class GoalRoundRows {
       at: now,
       kind: 'answer',
       by,
-      detail: { questionId: question.id, question: question.text, answer },
+      detail: { questionId: question.id, question: question.text, answer, answeredBy },
     });
     if (
       question.purpose === 'standard' &&

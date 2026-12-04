@@ -15394,6 +15394,13 @@
             "minLength": 1,
             "type": "string"
           },
+          "answeredBy": {
+            "enum": [
+              "button",
+              "chat"
+            ],
+            "type": "string"
+          },
           "goalId": {
             "minLength": 1,
             "type": "string"

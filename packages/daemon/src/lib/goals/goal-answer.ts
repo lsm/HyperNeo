@@ -10,7 +10,12 @@ import { defineOperation, type OperationCaller } from '../operations/registry.ts
 import { GOAL_WRITE_POLICY, goalActor } from './goal-contract.ts';
 
 const Input = z
-  .object({ goalId: z.string().min(1), questionId: z.string().min(1), answer: z.string().min(1) })
+  .object({
+    goalId: z.string().min(1),
+    questionId: z.string().min(1),
+    answer: z.string().min(1),
+    answeredBy: z.enum(['button', 'chat']).optional(),
+  })
   .strict();
 type Input = z.infer<typeof Input>;
 
@@ -19,13 +24,18 @@ const ANSWERED = 'already_answered: this question was answered already.';
 function admitAnswer(
   question: GoalQuestion | null,
   goal: SessionGoal | null,
-  { goalId, answer }: Input
+  { goalId, answer, answeredBy }: Input,
+  caller: OperationCaller
 ): string | null {
   if (!question || !goal || question.goalId !== goalId)
     return 'not_found: no such question on this goal.';
   if (goal.status === 'completed' || goal.status === 'archived')
     return 'goal_finished: this goal is completed or stopped; resume it to answer.';
-  if (question.purpose === 'confirm') return 'human_only: confirm the reading on its Neo card.';
+  if (question.purpose === 'confirm') {
+    if (caller.source !== 'internal' || caller.role !== 'neo' || caller.sessionId !== undefined)
+      return 'human_only: confirm the reading on its Neo card.';
+    if (answeredBy !== 'button') return 'button_only: use the buttons on the Neo card.';
+  }
   if (question.answeredAt !== null) return ANSWERED;
   return question.purpose === 'standard' && !answer.trim()
     ? 'done_test_required: give the goal a written doneTest.'
@@ -44,16 +54,24 @@ export function createGoalAnswerOperation({
     .pipe((input: Input) => rounds.question(input.questionId), 'input', 'question')
     .pipe((input: Input) => goals.get(input.goalId), 'input', 'goal')
     .pipe(
-      (question: GoalQuestion | null, goal: SessionGoal | null, input: Input) => {
-        const reason = admitAnswer(question, goal, input);
+      (
+        question: GoalQuestion | null,
+        goal: SessionGoal | null,
+        input: Input,
+        caller: OperationCaller
+      ) => {
+        const reason = admitAnswer(question, goal, input, caller);
         return reason ? { reason: { accepted: false, reason } } : { value: question! };
       },
-      ['question', 'goal', 'input'],
+      ['question', 'goal', 'input', 'caller'],
       'result:outcome'
     )
     .pipe(
       async (question: GoalQuestion, input: Input, caller: OperationCaller) => {
-        if (!(await rounds.answer(question, input.answer, goalActor(caller), Date.now())))
+        const answeredBy = question.purpose === 'confirm' ? input.answeredBy : undefined;
+        if (
+          !(await rounds.answer(question, input.answer, goalActor(caller), Date.now(), answeredBy))
+        )
           return { accepted: false as const, reason: ANSWERED };
         return { accepted: true as const, questionId: question.id };
       },

@@ -1,3 +1,5 @@
+import { createGoalAnswerOperation } from '../../../../src/lib/goals/goal-answer.ts';
+import { insertGoalQuestion } from '../../../../src/storage/repositories/goal-round-worker.ts';
 import { createGoalRoundActions } from '../../../../src/lib/goals/goal-round-actions.ts';
 import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
@@ -3903,11 +3905,32 @@ describe('retrying a goal step while a met round can complete', () => {
         },
         'neo'
       );
-      const measure = { observed: 'Invoice paid.', verdict: 'met', from: [2] };
+      const reading = { observed: 'Invoice paid.', verdict: 'met', from: [2] };
+      h.db
+        .prepare(`INSERT INTO goal_rounds
+        (id, goal_id, number, session_id, started_at, ended_at, outcome, observed_revision, event_cursor, measure)
+        VALUES ('confirming', ?, 1, 'planner', 4, 5, 'ask', 1, 2)`)
+        .run(goal.id, JSON.stringify(reading));
+      insertGoalQuestion(h.db, {
+        id: 'confirm-invoice',
+        goalId: goal.id,
+        purpose: 'confirm',
+        roundId: 'confirming',
+        text: 'Was the invoice paid?',
+        askedAt: 4,
+      });
+      const answer = createGoalAnswerOperation({ rounds, goals });
+      expect(
+        await answer.execute(
+          { goalId: goal.id, questionId: 'confirm-invoice', answer: 'yes', answeredBy: 'button' },
+          { source: 'internal', role: 'neo' }
+        )
+      ).toMatchObject({ accepted: true });
+      const measure = { ...reading, from: [2, 3] };
       h.db
         .prepare(`INSERT INTO goal_rounds
         (id, goal_id, number, session_id, started_at, observed_revision, event_cursor)
-        VALUES ('finishing', ?, 1, 'planner', 6, 1, 2)`)
+        VALUES ('finishing', ?, 2, 'planner', 6, 1, 3)`)
         .run(goal.id);
       const op = createGoalRoundActions({ goals, rounds, steps, changed: async () => {} }).find(
         ({ name }) => name === 'goal.round.complete'

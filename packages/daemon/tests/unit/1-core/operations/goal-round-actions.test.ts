@@ -577,53 +577,59 @@ describe('goal.round.complete', () => {
     }
   });
 
-  test.each(['decline', 'newer decline', 'standard edit', 'new settle', 'status edits'])(
-    'checks confirmation after %s',
-    async (change) => {
-      const { db, goal, round, act, call, rounds } = setup();
-      const confirm = async (from: number[]) => {
-        const id = round(from.at(-1));
-        expect(
-          await act('goal.round.ask', id, { ...confirmation, measure: measured(from) })
-        ).toMatchObject({ accepted: true });
-        const state = await call('goal.state.get', { goalId: goal.id });
-        return state.questions.find((question: { roundId: string }) => question.roundId === id).id;
-      };
-      const answer = (questionId: string, words: string) =>
-        call(
-          'goal.answer',
-          { goalId: goal.id, questionId, answer: words, answeredBy: 'button' },
-          cardJob
-        );
-      try {
-        const first = await confirm([1]);
-        if (change === 'new settle') settleEvent(db, goal.id);
-        const words = change === 'decline' ? 'No, one payment was refunded.' : 'yes';
-        expect(await answer(first, words)).toMatchObject({ accepted: true });
-        const events = await rounds.eventsAfter(goal.id, 0);
-        const event = events.at(-1)!;
-        expect(event.detail).toMatchObject({ answer: words, answeredBy: 'button' });
-        if (change === 'newer decline') await answer(await confirm([event.seq]), 'no');
-        if (change === 'standard edit' || change === 'status edits') {
-          const details =
-            change === 'standard edit'
-              ? [{ doneTest: 'Eleven paid invoices' }]
-              : [{ status: 'paused' }, { status: 'active' }];
-          for (const detail of details)
-            appendGoalEvent(db, { goalId: goal.id, kind: 'edit', at: 6, by: 'rpc', detail });
-        }
-        const current = (await rounds.eventsAfter(goal.id, 0)).at(-1)!.seq;
-        const done = await act('goal.round.complete', round(current), {
-          measure: measured([event.seq]),
-        });
-        expect(done).toMatchObject(
-          change === 'status edits' ? { accepted: true } : refused('met_needs_confirm')
-        );
-      } finally {
-        db.close();
+  test.each([
+    'decline',
+    'newer decline',
+    'standard edit',
+    'unchanged standard',
+    'new settle',
+    'status edits',
+  ])('checks confirmation after %s', async (change) => {
+    const { db, goal, goals, round, act, call, rounds } = setup();
+    const confirm = async (from: number[]) => {
+      const id = round(from.at(-1));
+      expect(
+        await act('goal.round.ask', id, { ...confirmation, measure: measured(from) })
+      ).toMatchObject({ accepted: true });
+      const state = await call('goal.state.get', { goalId: goal.id });
+      return state.questions.find((question: { roundId: string }) => question.roundId === id).id;
+    };
+    const answer = (questionId: string, words: string) =>
+      call(
+        'goal.answer',
+        { goalId: goal.id, questionId, answer: words, answeredBy: 'button' },
+        cardJob
+      );
+    try {
+      const first = await confirm([1]);
+      if (change === 'new settle') settleEvent(db, goal.id);
+      const words = change === 'decline' ? 'No, one payment was refunded.' : 'yes';
+      expect(await answer(first, words)).toMatchObject({ accepted: true });
+      const events = await rounds.eventsAfter(goal.id, 0);
+      const event = events.at(-1)!;
+      expect(event.detail).toMatchObject({ answer: words, answeredBy: 'button' });
+      if (change === 'newer decline') await answer(await confirm([event.seq]), 'no');
+      if (change === 'standard edit')
+        goals.update(goals.get(goal.id)!, { doneTest: 'Eleven paid invoices' }, 6);
+      if (change === 'unchanged standard')
+        goals.update(goals.get(goal.id)!, { doneTest: goal.doneTest }, 6);
+      if (change === 'status edits') {
+        goals.update(goals.get(goal.id)!, { status: 'paused' }, 6);
+        goals.update(goals.get(goal.id)!, { status: 'active' }, 7);
       }
+      const current = (await rounds.eventsAfter(goal.id, 0)).at(-1)!.seq;
+      const done = await act('goal.round.complete', round(current), {
+        measure: measured([event.seq]),
+      });
+      expect(done).toMatchObject(
+        change === 'status edits' || change === 'unchanged standard'
+          ? { accepted: true }
+          : refused('met_needs_confirm')
+      );
+    } finally {
+      db.close();
     }
-  );
+  });
 
   test('keeps an open step working before it asks for confirmation', async () => {
     const { db, round, act, draft } = setup();

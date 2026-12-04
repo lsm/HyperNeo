@@ -13,6 +13,7 @@ import { type GoalStepReopen, GoalStepRows } from '../../storage/repositories/go
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
+import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
 import { openHumanCard } from './human-card.ts';
 import { type Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
@@ -225,6 +226,7 @@ export const NEO_GOAL_ANSWER = 'neo.goal.answer';
 
 type CardFacts = {
   question: GoalQuestion | null;
+  observed: string | undefined;
   card: NeoQuestion | null;
   goal: SessionGoal | null;
   asks: readonly NeoAsk[];
@@ -234,6 +236,7 @@ type CardPlan = {
   ask: NeoAsk | null;
   neo: string;
   question: GoalQuestion;
+  observed: string | undefined;
   goal: SessionGoal;
   retired: NeoQuestion | null;
 };
@@ -247,17 +250,18 @@ type CardDeps = {
 export function planGoalCard(
   facts: CardFacts
 ): { value: CardPlan } | { reason: { skipped: string } } {
-  const { question, card, goal, asks } = facts;
+  const { question, observed, card, goal, asks } = facts;
   if (!question || !goal) return { reason: { skipped: 'gone' } };
-  if (question.purpose === 'confirm') return { reason: { skipped: 'confirm_pending' } };
   if (goal.status === 'completed' || goal.status === 'archived')
     return { reason: { skipped: 'finished' } };
   if (question.answeredAt !== null) return { reason: { skipped: 'answered' } };
   if (card && card.state !== 'retired') return { reason: { skipped: 'carded' } };
+  if (question.purpose === 'confirm' && observed === undefined)
+    throw new Error('No measured round to confirm');
   const neo = facts.neo ?? asks.at(-1)?.sessionId;
   if (!neo) throw new Error('No Neo session to ask the human');
   const ask = asks.find((item) => item.status === 'open') ?? null;
-  return { value: { ask, neo, question, goal, retired: card } };
+  return { value: { ask, neo, question, observed, goal, retired: card } };
 }
 
 function currentCard(store: NeoAskTodoRepository, id: string): NeoQuestion | null {
@@ -344,8 +348,13 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
         );
         const card = question && currentCard(deps.store, question.id);
         const needed = question?.answeredAt === null && (!card || card.state === 'retired');
+        const round =
+          needed && question.purpose === 'confirm' && question.roundId
+            ? await deps.rounds.get(question.roundId)
+            : null;
         return {
           question,
+          observed: round?.measure?.observed,
           card,
           goal: question && deps.goals.get(question.goalId),
           asks: question ? deps.store.listGoalAsks(question.goalId) : [],
@@ -357,7 +366,7 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
     )
     .pipe(planGoalCard, 'facts', 'result:outcome')
     .pipe(
-      ({ ask, neo, question, goal, retired }: CardPlan) => {
+      ({ ask, neo, question, observed, goal, retired }: CardPlan) => {
         const now = Date.now();
         const id = retired ? crypto.randomUUID() : question.id;
         deps.store.inTransaction(() => {
@@ -373,9 +382,11 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
               request: question.text,
               createdAt: now,
             });
+          const text = `${goal.title}: ${question.text}`;
           const draft = {
-            text: `${goal.title}: ${question.text}`,
-            kind: 'reply' as const,
+            text: observed === undefined ? text : `${text}\n\n${observed}`,
+            kind: observed === undefined ? ('reply' as const) : ('yesno' as const),
+            cause: observed === undefined ? undefined : NEO_GOAL_CONFIRM,
             options: null,
             multiple: false,
             noLabel: null,
@@ -400,7 +411,8 @@ export function queueNeoGoalAnswer(
   jobs: JobQueueRepository,
   db: Database,
   cardId: string,
-  answer: NeoQuestionAnswer
+  answer: NeoQuestionAnswer,
+  answeredBy: 'button' | 'chat'
 ): void {
   const question = new GoalRoundRows(db).cardQuestion(cardId);
   if (question)
@@ -410,6 +422,7 @@ export function queueNeoGoalAnswer(
         goalId: question.goalId,
         questionId: question.id,
         answer: [answer].flat().join('\n'),
+        answeredBy,
       },
       maxRetries: 5,
     });

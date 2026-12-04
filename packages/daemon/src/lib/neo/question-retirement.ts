@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 
@@ -49,7 +50,9 @@ export function createQuestionRetirement(
     .input(['question', 'todo', 'now'])
     .pipe(
       (question: NeoQuestion) =>
-        question.cause === NEO_PLAN_SIGNOFF ? { reason: null } : { value: question },
+        question.cause === NEO_PLAN_SIGNOFF || question.cause === NEO_GOAL_CONFIRM
+          ? { reason: null }
+          : { value: question },
       'question',
       'result:retired'
     )

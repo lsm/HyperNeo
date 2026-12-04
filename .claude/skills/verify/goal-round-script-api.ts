@@ -35,17 +35,23 @@ function nextBlock(body: Body) {
   }
   if (prompt.includes('Goal: Undecided goal')) return { type: 'text', text: 'I am not sure what to do.' };
   const invoice = prompt.includes('Goal: Verify invoice handoff');
-  if (calledSince(promptAt, invoice ? 'goal.round.complete' : 'goal.round.ask')) {
-    return { type: 'text', text: invoice ? 'Completed the invoice goal.' : 'Asked the human which city comes first.' };
-  }
-  if (!invoke)
-    return { type: 'tool_use', id: `toolu_${Date.now()}_search`, name: 'ToolSearch', input: { query: 'select:mcp__hyperneo-operations__invoke', max_results: 1 } };
+  const finishing = invoice && prompt.includes('This is round 3.');
+  const action = finishing ? 'goal.round.complete' : 'goal.round.ask';
+  if (calledSince(promptAt, action))
+    return { type: 'text', text: finishing ? 'Completed the invoice goal.' : 'Asked the human.' };
+  if (!invoke) return search();
   if (invoice) {
-    const [, settleSeq] = /#(\d+) Check the invoice \(done\): Invoice fixture recorded receipt R-42\./.exec(prompt) ?? [];
-    if (!settleSeq) throw new Error('The next round did not receive the sequenced invoice handoff');
-    return call('goal.round.complete', {
+    const observed = 'Invoice fixture recorded receipt R-42.';
+    const [, settleSeq] = finishing
+      ? /Reading \(met, from \[(\d+)\]\): Invoice fixture/.exec(prompt) ?? []
+      : /#(\d+) Check the invoice \(done\): Invoice fixture/.exec(prompt) ?? [];
+    if (!settleSeq) throw new Error('The round did not receive the sequenced invoice handoff');
+    const [, yesSeq] = /#(\d+) The human answered .*?invoice receipt.*?: yes/.exec(prompt) ?? [];
+    if (finishing && !yesSeq) throw new Error('The round did not receive the sequenced confirmation');
+    return call(action, {
       roundId, revision: Number(revision), note: 'Receipt recorded.', summary: 'The invoice was paid.',
-      measure: { observed: 'Invoice fixture recorded receipt R-42.', verdict: 'met', from: [Number(settleSeq)] },
+      ...(!finishing ? { question: 'Can you confirm the invoice receipt?' } : {}),
+      measure: { observed, verdict: 'met', from: finishing ? [Number(settleSeq), Number(yesSeq)] : [Number(settleSeq)] },
     });
   }
   return {
