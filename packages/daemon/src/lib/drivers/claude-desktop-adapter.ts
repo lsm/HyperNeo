@@ -35,6 +35,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
+import { restartReservation } from '../system/restart-reservation.ts';
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
 import { withChatEvidence } from './places.ts';
@@ -1656,6 +1657,7 @@ async function runClaudeTurn(
   let stderr: Promise<string>;
   try {
     proc = deps.spawn(args, { cwd: directory, stdout: 'ignore', stderr: 'pipe' });
+    restartReservation.trackWorkerTurn(proc.exited);
     stderr = new Response(proc.stderr).text().catch(() => '');
     const exited = (code: number) => {
       exit = code;

@@ -24,13 +24,13 @@ const caller = {
 } as const;
 
 test.each([
-  [clear, { value: true }],
-  [{ ...clear, neo: 'busy' }, { reason: 'neo_busy' }],
-  [{ ...clear, neo: 'unavailable' }, { reason: 'unavailable' }],
-  [{ ...clear, streams: true }, { reason: 'voice_busy' }],
-  [{ ...clear, speech: true }, { reason: 'voice_busy' }],
-  [{ ...clear, workerTurn: true }, { reason: 'worker_busy' }],
-])('planRestartReservation admits only clear facts (%j)', (facts, expected) => {
+  { facts: clear, expected: { value: true } },
+  { facts: { ...clear, neo: 'busy' }, expected: { reason: 'neo_busy' } },
+  { facts: { ...clear, neo: 'unavailable' }, expected: { reason: 'unavailable' } },
+  { facts: { ...clear, streams: true }, expected: { reason: 'voice_busy' } },
+  { facts: { ...clear, speech: true }, expected: { reason: 'voice_busy' } },
+  { facts: { ...clear, workerTurn: true }, expected: { reason: 'worker_busy' } },
+])('planRestartReservation admits only clear facts (%j)', ({ facts, expected }) => {
   expect(planRestartReservation(facts)).toEqual(expected);
 });
 

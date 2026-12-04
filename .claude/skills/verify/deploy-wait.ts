@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -32,6 +32,7 @@ const releaseWorker = async () => {
       process.kill(pid, 0);
     } catch (error) {
       assert.equal((error as NodeJS.ErrnoException).code, 'ESRCH');
+      rmSync(workerPid);
       return;
     }
     assert(Date.now() < deadline, 'synthetic worker did not exit');
@@ -197,10 +198,13 @@ try {
   assert.equal(restarts, 1);
   passed = true;
 } finally {
-  await releaseWorker();
-  socket?.close();
-  await app.cleanup();
-  writeFileSync(join(run, 'evidence/deploy-wait.json'), JSON.stringify({ passed, restarts,
-    cases, resourcesClosed: true }, null, 2));
+  try {
+    await releaseWorker();
+  } finally {
+    socket?.close();
+    await app.cleanup();
+    writeFileSync(join(run, 'evidence/deploy-wait.json'), JSON.stringify({ passed, restarts,
+      cases, resourcesClosed: true }, null, 2));
+  }
 }
 console.log(`PASS ${cases.length} deploy reservation cases, fake restarts=${restarts}`);
