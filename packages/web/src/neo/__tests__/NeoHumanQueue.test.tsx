@@ -98,6 +98,43 @@ function show(onHold = vi.fn(), onAnswer = vi.fn()) {
 }
 
 describe('NeoHumanQueue', () => {
+  it('shows the standalone card in All after selecting an ask and answers it by question ID', () => {
+    const { askId: _askId, ...fields } = question('standalone', 'trip', {
+      yesLabel: 'Keep preference',
+    });
+    const standalone = { ...fields, sessionId: 'neo:owner' };
+    const onAnswer = vi.fn();
+    const onHold = vi.fn();
+    const onLoadDetails = vi.fn();
+    const view = render(
+      <NeoHumanQueue
+        queue={{
+          items: [
+            queue.items[0],
+            { step: 'you', questionId: standalone.id, text: standalone.text, todos: [] },
+          ],
+          counts: {},
+        }}
+        entries={entries}
+        standaloneQuestions={[standalone]}
+        onAnswer={onAnswer}
+        onHold={onHold}
+        onLoadDetails={onLoadDetails}
+      />
+    );
+    expect(view.getByText(standalone.text)).toBeTruthy();
+    const asks = within(view.getByRole('group', { name: 'Ask' }));
+    fireEvent.click(asks.getByRole('button', { name: 'Plan the trip 1' }));
+    expect(view.queryByText(standalone.text)).toBeNull();
+    const states = within(view.getByRole('group', { name: 'State' }));
+    fireEvent.click(states.getByRole('button', { name: 'All 2' }));
+    fireEvent.click(view.getByRole('button', { name: 'Keep preference' }));
+    expect(onAnswer).toHaveBeenCalledWith(standalone.id, 'yes');
+    fireEvent.click(view.getByRole('button', { name: 'Hold' }));
+    expect(onHold).toHaveBeenCalledWith(standalone.id, true);
+    expect(onLoadDetails).not.toHaveBeenCalled();
+  });
+
   it('shows what waits on the human by default, grouped by ask, with counts', async () => {
     const { view, states } = show();
     expect(

@@ -10,7 +10,11 @@ import { addNeoTodo, NeoTodoDraftSchema } from '../../../../src/lib/neo/todo-ope
 import { neoTodoWaitReason } from '../../../../src/lib/neo/todo-start-gate.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import type { ArtifactRefReader } from '../../../../src/lib/artifacts/read-operations.ts';
-import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import {
+  createOperationRegistry,
+  type OperationCaller,
+} from '../../../../src/lib/operations/registry.ts';
+import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -100,6 +104,96 @@ function setup(
 }
 
 describe('neo.question operations', () => {
+  test('only the owning Neo can retire or record a reply to a standalone card', async () => {
+    const h = setup();
+    try {
+      const questionId = 'standalone';
+      const sessionId = 'neo:standalone-owner';
+      h.db
+        .prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
+        VALUES (?, ?, 'Still needed?', 'reply', 1)`)
+        .run(questionId, sessionId);
+      const registry = createOperationRegistry(Object.values(h.ops));
+      const owningNeo = { ...owner, sessionId };
+      const retire = (caller: OperationCaller) =>
+        invokeOperation(
+          registry,
+          'neo.question.retire',
+          { questionId, reason: 'Superseded' },
+          caller
+        );
+      const record = (caller: OperationCaller) =>
+        invokeOperation(
+          registry,
+          'neo.question.recordReply',
+          { questionId, messageId: crypto.randomUUID(), answer: 'No' },
+          caller
+        );
+      const hold = (held: boolean) =>
+        invokeOperation(
+          registry,
+          'neo.question.hold',
+          { questionId, held, requestId: crypto.randomUUID() },
+          human
+        );
+      const refused = (reason: RegExp) => ({
+        kind: 'completed',
+        value: { ok: false, reason: expect.stringMatching(reason) },
+      });
+      expect(await retire(owner)).toMatchObject(refused(/^other_session:/));
+      expect(await record(owner)).toMatchObject(refused(/^other_session:/));
+      expect(await hold(true)).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: { id: questionId, sessionId, heldAt: expect.any(Number) } },
+      });
+      expect(await retire(owningNeo)).toMatchObject(refused(/^question_held:/));
+      expect(await record(owningNeo)).toMatchObject(refused(/^question_held:/));
+      expect(await hold(false)).toMatchObject({ kind: 'completed', value: { ok: true } });
+      const retired = await retire(owningNeo);
+      expect(retired).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: { id: questionId, state: 'retired', sessionId } },
+      });
+      expect(retired).not.toHaveProperty('value.question.askId');
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('a standalone button answer notifies the recorded owner and returns its receipt', async () => {
+    const h = setup();
+    try {
+      const questionId = 'standalone';
+      const sessionId = 'neo:standalone-owner';
+      h.db
+        .prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
+        VALUES (?, ?, 'Proceed?', 'yesno', 1)`)
+        .run(questionId, sessionId);
+      const notes: { recipient: string; note: string }[] = [];
+      const registry = createOperationRegistry(
+        createNeoQuestionOperations(h.store, async (recipient, _question, note) => {
+          notes.push({ recipient, note });
+        })
+      );
+      const receipt = await invokeOperation(
+        registry,
+        'neo.question.answer',
+        { questionId, answer: 'yes' },
+        human
+      );
+      expect(receipt).toMatchObject({
+        kind: 'completed',
+        value: {
+          ok: true,
+          question: { id: questionId, state: 'answered', sessionId, answer: 'yes' },
+        },
+      });
+      expect(notes).toEqual([{ recipient: sessionId, note: expect.stringContaining('Proceed?') }]);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('a relay returns its outcome without entering the manual question route', async () => {
     const h = setup();
     try {

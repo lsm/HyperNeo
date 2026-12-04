@@ -44,6 +44,34 @@ afterEach(() => {
   db.close();
 });
 const snapshot = (input: unknown = {}) => invokeOperation(registry, 'neo.snapshot', input, caller);
+
+test('a standalone card appears in project snapshots and counts until held', async () => {
+  const input = { projectId: 'synthetic-project' };
+  const before = read(await snapshot(input));
+  const questionId = 'standalone';
+  const sessionId = 'neo:standalone-owner';
+  const text = 'Keep this preference?';
+  db.getDatabase()
+    .prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
+      VALUES (?, ?, ?, 'yesno', 1)`)
+    .run(questionId, sessionId, text);
+  const pending = read(await snapshot(input));
+  expect(pending.standaloneQuestions).toMatchObject([{ id: questionId, sessionId, text }]);
+  expect(pending.humanQueue?.items).toContainEqual({ step: 'you', questionId, text, todos: [] });
+  expect(pending.needsYou).toBe((before.needsYou ?? 0) + 1);
+  expect(
+    await invokeOperation(
+      registry,
+      'neo.question.hold',
+      { questionId, held: true, requestId: crypto.randomUUID() },
+      caller
+    )
+  ).toMatchObject({ kind: 'completed', value: { ok: true } });
+  const held = read(await snapshot(input));
+  expect(held.humanQueue?.items).toContainEqual({ step: 'held', questionId, text, todos: [] });
+  expect(held.needsYou).toBe(before.needsYou);
+});
+
 test('paired relays can open summarized cards without gaining mutation access', async () => {
   const relay = { ...caller, device: { deviceId: 'relay', kind: 'relay' as const } };
   const detail = await invokeOperation(registry, 'neo.ask.read', { askId: 'ask-18' }, relay);
