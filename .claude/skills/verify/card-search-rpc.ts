@@ -67,6 +67,19 @@ try {
     VALUES ('ask-bracket','neo:proof','[draft] collection','Finish herbarium',1,1)`);
   db.exec(`INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at)
     VALUES ('old-chinese','neo:proof','历史记录','旧记录里的构建版本已完成',1,1)`);
+  db.exec(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
+    VALUES ('q-standalone', 'neo:proof', 'Catalog 构建', 'reply', 3)`);
+  db.exec(`UPDATE neo_questions SET state = 'answered', answer = '"Index-only answer"', answered_at = 4
+    WHERE id = 'q-standalone'`);
+  evidence.standaloneIndexed = db.prepare(`SELECT ask_id, body FROM neo_card_search_content
+    WHERE entity_id = 'q-standalone'`).get();
+  assert.deepEqual(evidence.standaloneIndexed, { ask_id: null, body: 'Index-only answer' });
+  assert.throws(() => db.exec(`INSERT INTO neo_questions (id, text, kind, created_at)
+    VALUES ('q-ownerless', 'Missing owner', 'reply', 3)`), /CHECK constraint/);
+  assert.throws(() => db.exec(`INSERT INTO neo_questions (id, ask_id, session_id, text, kind, created_at)
+    VALUES ('q-two-owners', 'ask-seeds', 'neo:proof', 'Two owners', 'reply', 3)`), /CHECK constraint/);
+  assert.throws(() => db.exec(`INSERT INTO neo_questions (id, session_id, todo_id, text, kind, created_at)
+    VALUES ('q-with-todo', 'neo:proof', 'todo-pack', 'Standalone todo', 'reply', 3)`), /CHECK constraint/);
   db.exec(`INSERT INTO message_search_content(kind,source_id,message_id,session_id,message_type,title,body,timestamp)
     VALUES ('message','old-chinese-title','old-chinese-title','synthetic-old','assistant','历史构建版本','Unrelated body',1),
       ('message','old-chinese-body','old-chinese-body','synthetic-old','assistant','Archive','历史构建版本',1)`);
@@ -110,6 +123,10 @@ try {
   const rest = await search({ query: 'catalog', limit: 2, cursor: paged.nextCursor! });
   assert.equal(rest.results.length, 1);
   assert.equal(rest.nextCursor, null);
+  assert.deepEqual([...paged.results, ...rest.results], page.results);
+  const standaloneAnswer = await search({ query: 'index-only' });
+  evidence.standaloneLegacySearch = standaloneAnswer;
+  assert.deepEqual(standaloneAnswer, { ok: true, results: [], nextCursor: null });
   const bracket = await search({ query: 'herbarium' });
   evidence.bracketPage = bracket;
   assert.equal(bracket.results.length, 1);
