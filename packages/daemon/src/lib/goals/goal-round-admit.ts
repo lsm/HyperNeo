@@ -1,9 +1,12 @@
 export const GOAL_STEP_SUBMIT = 'goal.step.submit';
 export const GOAL_PLACE = 'goal.place';
+export const GOAL_WAKE = 'goal.wake';
 export const GOAL_ROUND_START = 'goal.round.start';
 export const GOAL_NEEDS_HUMAN = 'goal.needs.human';
 export const MAX_OPEN_STEPS = 3;
+export const MAX_UNCHANGED_TIMED_WAITS = 3;
 export const GOAL_CONFIRM_CARDS_WIRED = false;
+const MAX_WAIT_MS = 30 * 86_400_000;
 
 export const roundPromptUuid = (roundId: string) => `goal-round:${roundId}`;
 
@@ -46,6 +49,7 @@ export interface GoalRoundActFacts {
   openSteps: number;
   events: RoundEvent[];
   latestConfirm: ConfirmReading | null;
+  recentRounds: { waitUntil: number | null; measure: GoalMeasure | null }[];
 }
 
 function confirmed(
@@ -81,6 +85,8 @@ export function admitRoundAction(
     steps: number;
     sessionId: string | null;
     measure: GoalMeasure;
+    until?: number;
+    now: number;
   }
 ): string | null {
   const { round, goal, openSteps, events, latestConfirm } = facts;
@@ -124,8 +130,21 @@ export function admitRoundAction(
     return 'no_standard: ask the human for the goal’s done test.';
   if (act.action === 'step' && openSteps + act.steps > MAX_OPEN_STEPS)
     return `too_many_open_steps: ${openSteps} steps are open and at most ${MAX_OPEN_STEPS} may be; hand off fewer or wait.`;
-  if (act.action === 'wait' && openSteps === 0)
-    return 'nothing_open: wait needs an open step; hand off a step, ask or complete.';
+  if (action === 'wait') {
+    const { until, now } = act;
+    if (until === undefined)
+      return openSteps === 0 ? 'nothing_open: wait needs an open step or a deadline.' : null;
+    if (!Number.isSafeInteger(until) || until <= now || until > now + MAX_WAIT_MS)
+      return 'bad_until: the deadline must be after now and within 30 days.';
+    const { recentRounds } = facts;
+    if (
+      recentRounds.length === MAX_UNCHANGED_TIMED_WAITS &&
+      recentRounds.every(
+        (round) => round.waitUntil !== null && round.measure?.observed === measure.observed
+      )
+    )
+      return 'wait_unchanged: three timed waits in a row saw this reading; ask or hand off a step.';
+  }
   return null;
 }
 
@@ -138,13 +157,16 @@ export interface GoalPlaceFacts {
   lastCursor: number | null;
   lastSeq: number;
   openSteps: number;
+  waitUntil: number | null;
 }
 
-export function placeOf(facts: GoalPlaceFacts): GoalPlace | null {
+export function placeOf(facts: GoalPlaceFacts, now: number): GoalPlace | null {
   if (facts.status !== 'active') return null;
   if (facts.unansweredQuestions > 0) return 'human';
   if (facts.running) return 'thinking';
-  return facts.lastSeq > (facts.lastCursor ?? 0) || facts.openSteps === 0 ? 'think' : 'wait';
+  if (facts.lastSeq > (facts.lastCursor ?? 0)) return 'think';
+  if (facts.openSteps > 0 || (facts.waitUntil !== null && now < facts.waitUntil)) return 'wait';
+  return 'think';
 }
 
 export function roundEndQuestion(

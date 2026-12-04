@@ -242,12 +242,31 @@ try {
     await refresh();
     const retiredApproval = await rpc<typeof publicCard>('neo.question.get', { questionId: approvalCard.id });
     assert.equal(retiredApproval.question.state, 'retired');
-    event('assistant.message', { messageId: 'reply', interactionId: 'fixture', content: 'Release prepared.' }, 7);
-    event('session.idle', {}, 8);
+    event('tool.execution_start', { toolName: 'ask_user', toolCallId: 'native-tool', arguments: { question } }, 7);
+    event('user_input.requested', { requestId: 'native-choice', toolCallId: 'native-tool', question, choices: options }, 8);
+    event('elicitation.requested', {
+      requestId: 'native-form', message: 'Choose a rollout tier.',
+      requestedSchema: { type: 'object', properties: { tier: { enum: ['Preview', 'General'] } } },
+    }, 9);
+    event('user_input.completed', { requestId: 'unrelated' }, 10);
+    const journalForm = await status();
+    assert(journalForm.ok && journalForm.value.status === 'needs_you');
+    assert.equal(journalForm.value.turnQuestion?.id, 'elicitation:native-form');
+    assert.deepEqual(journalForm.value.turnQuestion?.actions, ['Preview', 'General']);
+    event('elicitation.completed', { requestId: 'native-form' }, 11);
+    const journalChoice = await status();
+    assert(journalChoice.ok && journalChoice.value.status === 'needs_you');
+    assert.equal(journalChoice.value.turnQuestion?.id, 'user_input:native-choice');
+    assert.deepEqual(journalChoice.value.turnQuestion?.actions, options);
+    event('user_input.completed', { requestId: 'native-choice' }, 12);
+    const journalSettled = await status();
+    assert(journalSettled.ok && journalSettled.value.status === 'running' && !journalSettled.value.turnQuestion);
+    event('assistant.message', { messageId: 'reply', interactionId: 'fixture', content: 'Release prepared.' }, 13);
+    event('session.idle', {}, 14);
     const finished = await status();
     assert(finished.ok && finished.value.turnEnds?.some((turn) => turn.message === 'Release prepared.'));
     writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
-      ...evidence, wakes: wakes(), publicCard, refused, reminderRuns, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, finished,
+      ...evidence, wakes: wakes(), publicCard, refused, reminderRuns, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, journalForm, journalChoice, journalSettled, finished,
     }, null, 2));
   } else if (peer) {
     const folder = join(run, 'forced-cli');

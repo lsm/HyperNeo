@@ -1,5 +1,12 @@
 #!/usr/bin/env bun
-import { appendFileSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  existsSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 const sdkCliVersion: string = JSON.parse(
@@ -503,7 +510,22 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
           : { success: true, tokensRemoved: 512, messagesRemoved: 3 }
       );
       break;
-    case 'ping':
+    case 'session.eventLog.registerInterest':
+      reply({ handle: msg.params?.eventType });
+      break;
+    case 'session.eventLog.releaseInterest':
+      reply({ success: true });
+      break;
+    case 'ping': {
+      const script = join(process.cwd(), 'question-events.json');
+      if (existsSync(script)) {
+        const records = JSON.parse(readFileSync(script, 'utf8')) as {
+          type: string;
+          data: object;
+        }[];
+        unlinkSync(script);
+        for (const record of records) event(record.type, record.data);
+      }
       if (existsSync(join(process.cwd(), 'block-ping'))) break;
       if (process.argv.includes('--crash-on-ping')) process.exit(1);
       if (process.argv.includes('--initial-idle') && input === 0) event('session.idle', {});
@@ -513,6 +535,7 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
         pendingAck = undefined;
       }
       break;
+    }
     case 'runtime.shutdown':
       if (process.argv.includes('--hang-stop')) break;
       if (process.argv.includes('--slow-stop')) {

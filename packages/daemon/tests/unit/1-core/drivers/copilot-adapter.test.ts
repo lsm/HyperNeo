@@ -838,16 +838,20 @@ describe('owned Copilot lifecycle', () => {
     expect(work.link).toBeUndefined();
     expect(work.watchHint).toContain('work.status');
     const calls = readFileSync(join(fixture.run, 'calls.jsonl'), 'utf8');
-    expect(calls).toContain('"availableTools":["bash"]');
+    expect(calls).toContain('"availableTools":["bash","ask_user"]');
     expect(calls).toContain('"mode":"enqueue"');
   });
 
-  test('permission denial stays needs_you with incomplete evidence', async () => {
+  test('pending permission shows a question and incomplete input evidence', async () => {
     const fixture = setup();
     const work = await start(fixture, 'permission');
     expect(await fixture.adapter.status!(work.ref, undefined, work.receipt)).toMatchObject({
       ok: true,
-      value: { status: 'needs_you', inputEvidence: { replyAvailability: 'incomplete' } },
+      value: {
+        status: 'needs_you',
+        turnQuestion: { id: 'permission:permission-1', actions: ['Approve once', 'Deny'] },
+        inputEvidence: { replyAvailability: 'incomplete' },
+      },
     });
   });
 

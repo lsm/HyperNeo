@@ -18,7 +18,7 @@ credentials, provider, live DB or GUI is used. Evidence is
 Observe these results:
 
 - `work.send` after terminal reaping and daemon restart resumes the same owned
-  session ID with the stored model/directory, empty tools, default-deny permission
+  session ID with the stored model/directory, limited tools, interactive permission
   handler and `continuePendingWork: false`. It returns a new receipt, never
   recreates the session or replays its old input. Both replies survive restart. The journey removes only its synthetic receipt
   directory before resume to prove migration of slice 3 snapshot-only records.
@@ -34,7 +34,7 @@ Observe these results:
   input remains active. The early receipt still returns its full completed reply
   before and after stop/restart. Per-receipt JSON is separate from the bounded
   worker snapshot and is never inferred from a transcript tail.
-- Blocked permission returns busy before sending. External refs are not adopted.
+- A worker with pending permission accepts queued follow-ups. External refs are not adopted.
   Unfinished orphaned sessions and unknown ACKs remain unreachable without replay.
   Previously complete receipt evidence stays available after owner loss; when
   runtime status cannot be recovered, its recorded outcome supplies that
@@ -58,8 +58,8 @@ Shared setup remains in SKILL.md; there is no journey index.
 Real CLI 1.0.105 / SDK 1.0.28 compatibility, real queue scheduling/resume behavior,
 real account quotas/cost, Desktop/IDE visibility, tool execution and process-tree
 containment remain unverified. The fixture impersonates the pinned CLI and
-implements only its synthetic protocol. Tools remain unavailable and permissions
-reject on create and resume. No arbitrary external or unfinished session is
+implements only its synthetic protocol. The runtime exposes only the shell and ask-user tools. Permission
+requests stay pending except for the scoped worker reply command. No arbitrary external or unfinished session is
 loaded. Receipt files intentionally retain durable evidence; bounded history reads and owned work.find overlay are covered by
 copilot-owned-history-find.md. No history/receipt retention deletion policy is introduced.
 

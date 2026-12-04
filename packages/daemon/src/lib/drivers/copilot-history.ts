@@ -58,6 +58,10 @@ const Event = z.object({
     toolName: z.string().optional(),
     arguments: z.unknown().optional(),
     requestId: z.string().optional(),
+    question: z.string().optional(),
+    choices: z.array(z.string()).optional(),
+    message: z.string().optional(),
+    requestedSchema: z.object({ properties: z.record(z.string(), z.unknown()) }).optional(),
     permissionRequest: z.unknown().optional(),
     promptRequest: z.unknown().optional(),
     resolvedByHook: z.boolean().optional(),
@@ -124,7 +128,11 @@ export function readCopilotHistory(
         continue;
       }
       if (event.agentId) {
-        if (['permission.requested', 'permission.completed'].includes(event.type)) onEvent?.(event);
+        if (
+          event.type === 'tool.execution_complete' ||
+          /^(permission|user_input|elicitation)\.(requested|completed)$/.test(event.type)
+        )
+          onEvent?.(event);
         continue;
       }
       const { data, type } = event;

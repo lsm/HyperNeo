@@ -26,7 +26,12 @@ import { createGoalStepOperations } from '../../goals/goal-steps.ts';
 import { createSessionGoalOperations } from '../../goals/session-goal-operations.ts';
 import { goalParentProblem, startGoalSession } from '../../goals/goal-session-start.ts';
 import { runGoalPlace } from '../../goals/goal-place.ts';
-import { GOAL_NEEDS_HUMAN, GOAL_PLACE, GOAL_ROUND_START } from '../../goals/goal-round-admit.ts';
+import {
+  GOAL_NEEDS_HUMAN,
+  GOAL_PLACE,
+  GOAL_ROUND_START,
+  GOAL_WAKE,
+} from '../../goals/goal-round-admit.ts';
 import {
   endGoalRoundOnFailedPrompt,
   endGoalRoundWhenIdle,
@@ -49,6 +54,7 @@ export function registerSessionGoalOperations(
   const steps = new GoalStepRepository(db);
   const asks = new NeoAskTodoRepository(db);
   context.deps.jobProcessor.register(GOAL_PLACE, (job) => runGoalPlace(job, rounds));
+  context.deps.jobProcessor.register(GOAL_WAKE, (job) => runGoalPlace(job, rounds));
   context.deps.jobProcessor.register(GOAL_NEEDS_HUMAN, (job) =>
     runNeoGoalNeedsHuman(job, {
       store: asks,

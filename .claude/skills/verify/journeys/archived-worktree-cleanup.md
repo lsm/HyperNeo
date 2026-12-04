@@ -26,3 +26,13 @@ verification deadline and keeps that checkout.
 A worker commit that has become an ancestor of a newer remote tip also gets
 reclaimed. The proof compares local tags and remote-tracking refs before and
 after archive with pruning enabled in the fixture.
+
+The archive also reclaims a linked checkout containing only untracked Finder
+metadata or the exact TypeScript build-info file when both project files are
+tracked. Ignored settings, both Wrangler cache files, unqualified Cargo and
+TypeScript output, staged Finder metadata and an open file keep their checkout.
+A local stub supplies merged PR metadata for two commits absent
+from the remote refs. Git verifies the live base of the synthetic origin.
+An identical raw delta passes even though the base advanced, and different
+landed bytes keep the checkout. The proof checks that both worker branches
+retain their original commit IDs.

@@ -78,29 +78,41 @@ describe('placeOf', () => {
     lastCursor: 4,
     lastSeq: 4,
     openSteps: 1,
+    waitUntil: null,
   };
 
   test('an unanswered question puts the goal with the human before anything else', () => {
-    expect(placeOf({ ...base, unansweredQuestions: 1, running: true, lastSeq: 9 })).toBe('human');
+    expect(placeOf({ ...base, unansweredQuestions: 1, running: true, lastSeq: 9 }, 99)).toBe(
+      'human'
+    );
   });
 
   test('a running round is thinking even when something is new', () => {
-    expect(placeOf({ ...base, running: true, lastSeq: 9 })).toBe('thinking');
+    expect(placeOf({ ...base, running: true, lastSeq: 9 }, 99)).toBe('thinking');
   });
 
   test('an event after the last round, or no open step, starts a round', () => {
-    expect(placeOf({ ...base, lastSeq: 5 })).toBe('think');
-    expect(placeOf({ ...base, openSteps: 0 })).toBe('think');
-    expect(placeOf({ ...base, lastCursor: null, lastSeq: 0, openSteps: 0 })).toBe('think');
+    expect(placeOf({ ...base, lastSeq: 5 }, 99)).toBe('think');
+    expect(placeOf({ ...base, openSteps: 0 }, 99)).toBe('think');
+    expect(placeOf({ ...base, lastCursor: null, lastSeq: 0, openSteps: 0 }, 99)).toBe('think');
   });
 
   test('open steps with nothing new wait', () => {
-    expect(placeOf(base)).toBe('wait');
+    expect(placeOf(base, 99)).toBe('wait');
+  });
+
+  test('a timed wait ends at the deadline or at the next event', () => {
+    const timed = { ...base, openSteps: 0, waitUntil: 100 };
+    expect(placeOf(timed, 99)).toBe('wait');
+    expect(placeOf(timed, 100)).toBe('think');
+    expect(placeOf({ ...timed, lastSeq: 5 }, 99)).toBe('think');
+    expect(placeOf({ ...timed, status: 'paused' }, 99)).toBeNull();
+    expect(placeOf({ ...timed, openSteps: 1 }, 100)).toBe('wait');
   });
 
   test('only active goals are placed', () => {
     for (const status of ['paused', 'completed', 'archived'] as const)
-      expect(placeOf({ ...base, status, openSteps: 0 })).toBeNull();
+      expect(placeOf({ ...base, status, openSteps: 0 }, 99)).toBeNull();
   });
 });
 
