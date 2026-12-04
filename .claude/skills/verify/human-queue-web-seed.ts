@@ -35,7 +35,10 @@ try {
   const card = (id: string, askId: string, text: string, todoId?: string) =>
     store.askQuestion(id, askId, { text, kind: 'yesno', options: null, multiple: false, noLabel: 'Not now', yesLabel: 'Agree', ...(todoId ? { todoId } : {}) }, now);
   const phase = process.argv[3];
-  if (phase === 'card-wait') {
+  if (phase === 'standalone') {
+    db.prepare(`INSERT INTO neo_questions (id, session_id, text, kind, no_label, yes_label, created_at)
+      VALUES ('standalone-card', ?, 'Keep the inbox preference?', 'yesno', 'Not now', 'Agree', ?)`).run(root, now);
+  } else if (phase === 'card-wait') {
     ask('running', 'Synthetic deployment', null);
     const step = todo('running-step', 'running', 'Publish the deployment');
     const ref = { adapter: 'hyperneo', id: root };

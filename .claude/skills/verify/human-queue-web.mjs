@@ -6,16 +6,52 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 
 const [port, directory, phase] = process.argv.slice(2);
-assert(port && port !== '8399' && directory && ['before', 'topic-before', 'layout-before', 'after', 'short-topics', 'late-reference', 'waiting-only', 'phone-parity', 'card-wait'].includes(phase));
+assert(port && port !== '8399' && directory && ['before', 'topic-before', 'layout-before', 'after', 'short-topics', 'late-reference', 'waiting-only', 'phone-parity', 'card-wait', 'standalone'].includes(phase));
 const run = resolve(directory);
 const evidence = join(run, 'evidence');
 const base = `http://127.0.0.1:${port}`;
-const pair = JSON.parse(execFileSync('bun', [
-  '.claude/skills/verify/rpc.ts', 'device.pair.create', '{"kind":"human"}',
+const rpc = (name, input) => JSON.parse(execFileSync('bun', [
+  '.claude/skills/verify/rpc.ts', name, JSON.stringify(input),
 ], { encoding: 'utf8' })).reply;
+const pair = rpc('device.pair.create', { kind: 'human' });
 const { chromium } = createRequire(import.meta.url)(process.env.VERIFY_PLAYWRIGHT || 'playwright');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.VERIFY_BROWSER });
 const observations = [];
+async function checkStandalone(context) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto(`${base}/neo`);
+  const queue = page.locator('[data-human-queue]');
+  const card = queue.locator('#neo-ref-question-standalone-card');
+  const questionId = 'standalone-card';
+  const before = rpc('neo.snapshot', {});
+  await page.screenshot({ path: join(evidence, 'standalone-open.png'), animations: 'disabled' });
+  observations.push({ items: before.humanQueue?.items, needsYou: before.needsYou });
+  assert.deepEqual(before.humanQueue?.items, [
+    { step: 'you', questionId, text: 'Keep the inbox preference?', todos: [] },
+  ]);
+  assert.equal(before.needsYou, 1);
+  assert.equal(before.standaloneQuestions?.[0]?.id, questionId);
+  assert.equal('askId' in before.standaloneQuestions[0], false);
+  assert.match(before.standaloneQuestions[0].sessionId, /^neo:/);
+  await queue.getByRole('button', { name: 'Waiting on you 1', exact: true }).click();
+  await card.getByText('Keep the inbox preference?', { exact: true }).waitFor();
+  await page.screenshot({ path: join(evidence, 'standalone-open.png'), animations: 'disabled' });
+  await card.getByRole('button', { name: 'Hold', exact: true }).click();
+  await queue.getByRole('button', { name: 'Held 1', exact: true }).click();
+  await page.screenshot({ path: join(evidence, 'standalone-held.png'), animations: 'disabled' });
+  await card.getByRole('button', { name: 'Take back' }).click();
+  await queue.getByRole('button', { name: 'Waiting on you 1', exact: true }).click();
+  await card.getByRole('button', { name: 'Agree', exact: true }).click();
+  await card.waitFor({ state: 'hidden' });
+  const read = rpc('neo.question.get', { questionId });
+  assert.equal(read.question?.state, 'answered');
+  assert.equal(read.question?.answer, 'yes');
+  assert.equal('askId' in read.question || 'sessionId' in read.question, false);
+  observations.push({ read, remaining: rpc('neo.snapshot', {}).needsYou });
+  assert.equal(observations.at(-1).remaining, 0);
+  console.log('PASS: standalone card appears, holds, returns and records the answer');
+}
 async function checkCardWait(context, theme) {
   const page = await context.newPage();
   await page.goto(`${base}/neo`);
@@ -230,12 +266,17 @@ try {
   const storageState = await pairing.storageState();
   await pairing.close();
   const themes = phase === 'short-topics' ? [process.env.VERIFY_THEME ?? 'light'] :
-    ['late-reference', 'card-wait'].includes(phase) ? ['light'] : ['light', 'dark'];
+    ['late-reference', 'card-wait', 'standalone'].includes(phase) ? ['light'] : ['light', 'dark'];
   for (const theme of themes) {
     assert(['light', 'dark'].includes(theme));
     const context = await browser.newContext({ storageState, viewport: { width: 1440, height: 900 }, colorScheme: theme, locale: ['short-topics', 'phone-parity'].includes(phase) ? 'zh-CN' : 'en-US' });
     await context.route('**/*', (route) => route.request().url().startsWith(base) ? route.continue() : route.abort());
     await context.addInitScript((value) => localStorage.setItem('theme', value), theme);
+    if (phase === 'standalone') {
+      await checkStandalone(context);
+      await context.close();
+      continue;
+    }
     if (phase === 'card-wait') {
       await checkCardWait(context, theme);
       await context.close();
@@ -458,4 +499,4 @@ if (phase === 'topic-before') {
     assert.deepEqual(savedTopic, { state: 'In progress 1', badgeDisabled: false });
   assert.fail(`${observations.length} themes: the saved topic silently narrowed In progress to 1`);
 }
-console.log(`PASS: ${observations.length} themes, ${phase === 'card-wait' ? 'answering moves the step from Waiting on you to Working' : phase === 'late-reference' ? 'late queue reference selects Held and receives focus' : phase === 'waiting-only' ? 'Waiting on you lists only waiting cards; All work keeps recent outcomes' : phase === 'short-topics' ? 'localized topic chips, overflow and grouped queue cards' : phase === 'phone-parity' ? 'phone tab counts, unfinished todo count and older outcomes' : 'state and topic filters, Hold and Take back, and centered attachment hover'}`);
+if (phase !== 'standalone') console.log(`PASS: ${observations.length} themes, ${phase === 'card-wait' ? 'answering moves the step from Waiting on you to Working' : phase === 'late-reference' ? 'late queue reference selects Held and receives focus' : phase === 'waiting-only' ? 'Waiting on you lists only waiting cards; All work keeps recent outcomes' : phase === 'short-topics' ? 'localized topic chips, overflow and grouped queue cards' : phase === 'phone-parity' ? 'phone tab counts, unfinished todo count and older outcomes' : 'state and topic filters, Hold and Take back, and centered attachment hover'}`);
