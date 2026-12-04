@@ -10,6 +10,7 @@ const peer = vi.hoisted(() => ({
   created: vi.fn(),
   request: vi.fn(),
   respond: vi.fn(),
+  notify: vi.fn(),
   close: vi.fn(),
 }));
 vi.mock('../../../../src/lib/process-json-rpc.ts', async (original) => ({
@@ -20,6 +21,7 @@ vi.mock('../../../../src/lib/process-json-rpc.ts', async (original) => ({
     }
     sendRequest = peer.request;
     sendResponse = peer.respond;
+    sendNotification = peer.notify;
     close = peer.close;
   },
 }));
@@ -175,7 +177,109 @@ describe('createAntigravityStart.start', () => {
     expect(peer.respond).toHaveBeenCalledWith(7, {
       outcome: { outcome: 'selected', optionId: 'allow' },
     });
-    expect(peer.respond).toHaveBeenCalledWith(8, { outcome: { outcome: 'cancelled' } });
+    expect(peer.respond).not.toHaveBeenCalledWith(8, expect.anything());
+    expect(await driver.status(ref)).toMatchObject({ value: { status: 'needs_you' } });
+  });
+});
+
+describe('createAntigravityStart permission questions', () => {
+  let folder: string;
+  let driver: ReturnType<typeof createAntigravityStart>;
+  let written: unknown[];
+  const allowed = { outcome: { outcome: 'selected', optionId: 'allow' } };
+  const cancelled = { outcome: { outcome: 'cancelled' } };
+  const ask = (id: number) =>
+    peer.created.mock.lastCall![0].onRequest({
+      id,
+      method: 'session/request_permission',
+      params: {
+        sessionId: ref.id,
+        toolCall: {
+          toolCallId: `call-${id}`,
+          kind: 'execute',
+          title: 'Run command',
+          rawInput: { CommandLine: 'rm -rf build' },
+        },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
+    });
+
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    folder = mkdtempSync(join(tmpdir(), 'antigravity-start-test-'));
+    written = [];
+    driver = createAntigravityStart(
+      'agy',
+      'fixture',
+      ref.adapter,
+      async (id) => (id === ref.id ? folder : undefined),
+      undefined,
+      (session) => written.push(session)
+    );
+    peer.request
+      .mockResolvedValueOnce(handshake)
+      .mockResolvedValueOnce({ result: { sessionId: ref.id } })
+      .mockReturnValueOnce(new Promise(() => {}));
+    await driver.start({
+      place: { machine: 'fixture', folder, name: 'Workspace' },
+      title: 'Run',
+      message: 'Clean up',
+    });
+  });
+
+  afterEach(async () => {
+    await driver.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('holds a request the policy does not approve and asks Neo', async () => {
+    ask(5);
+    expect(peer.respond).not.toHaveBeenCalled();
+    const held = await driver.status(ref);
+    expect(held).toMatchObject({
+      ok: true,
+      value: { status: 'needs_you', turnQuestion: { actions: ['approve', 'deny'] } },
+    });
+    const text = held.ok ? held.value.turnQuestion!.text : '';
+    expect(text).toContain('Run command');
+    expect(text).toContain('rm -rf build');
+    expect(text).toContain('Allow');
+    expect(text).toContain('Deny');
+    expect(written.at(-1)).toMatchObject({ id: ref.id, status: 'needs_you' });
+  });
+
+  it('allows the held request when the answer approves', async () => {
+    ask(5);
+    expect(await driver.send(ref, 'approve')).toEqual({ ok: true, value: { delivered: true } });
+    expect(peer.respond).toHaveBeenCalledWith(5, allowed);
+    expect(await driver.status(ref)).toMatchObject({ value: { status: 'running' } });
+    expect(written.at(-1)).toMatchObject({ id: ref.id, status: 'running' });
+    expect(peer.created).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the request held for a scheduled wake and refuses to steer', async () => {
+    ask(5);
+    expect(
+      await driver.send(ref, '<daemon-note kind="scheduled_wake">\nCheck CI\n</daemon-note>')
+    ).toMatchObject({ ok: false, reason: 'busy', notSent: true });
+    expect(await driver.steer(ref, 'Also do X')).toMatchObject({ ok: false, reason: 'busy' });
+    expect(peer.respond).not.toHaveBeenCalled();
+    expect(await driver.status(ref)).toMatchObject({ value: { status: 'needs_you' } });
+  });
+
+  it('cancels the held request on any other answer', async () => {
+    ask(5);
+    await driver.send(ref, 'The human answered "Approve the command?": 2 (deny).');
+    expect(peer.respond).toHaveBeenCalledWith(5, cancelled);
+  });
+
+  it('cancels a held request when the turn is stopped', async () => {
+    ask(5);
+    void driver.stop(ref);
+    await vi.waitFor(() => expect(peer.respond).toHaveBeenCalledWith(5, cancelled));
   });
 });
 
