@@ -18557,6 +18557,10 @@
             "description": "The rewritten summary; fold in anything older than the recent rounds.",
             "minLength": 1,
             "type": "string"
+          },
+          "until": {
+            "description": "Unix time in milliseconds, after now and at most 30 days ahead.",
+            "type": "number"
           }
         },
         "required": [

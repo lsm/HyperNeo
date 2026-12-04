@@ -261,15 +261,91 @@ describe('goal round caller', () => {
 });
 
 describe('goal.round.wait', () => {
-  test('waits only while a step is open', async () => {
+  test('an untimed wait still needs an open step, even with a met reading', async () => {
     const { db, round, act, draft } = setup();
     try {
       const idle = await act('goal.round.wait', round(), { reason: 'Nothing yet.' });
       expect(idle.accepted).toBe(false);
       expect(idle.reason).toStartWith('nothing_open');
       await act('goal.round.step', 'r1', { steps: [draft('A')] });
-      const waiting = await act('goal.round.wait', round(), { reason: 'A is running.' });
+      const waiting = await act('goal.round.wait', round(), {
+        reason: 'A is running.',
+        measure: measured([1]),
+      });
       expect(waiting.accepted).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('records a timed wait together with a one-shot wake for that goal', async () => {
+    const { db, goal, rounds, round, act } = setup();
+    try {
+      const id = round();
+      const now = Date.now();
+      const until = now + 86_400_000;
+      for (const invalid of [now, now + 31 * 86_400_000])
+        expect(
+          await act('goal.round.wait', id, { reason: 'Check later.', until: invalid })
+        ).toEqual(refused('bad_until'));
+      const jobs = new JobQueueRepository(db);
+      expect(jobs.listJobs({ queue: 'goal.wake' })).toEqual([]);
+      expect(await act('goal.round.wait', id, { reason: 'Check later.', until })).toMatchObject({
+        accepted: true,
+      });
+      expect(await rounds.get(id)).toMatchObject({ outcome: 'wait', waitUntil: until });
+      expect(jobs.listJobs({ queue: 'goal.wake' })).toMatchObject([
+        { status: 'pending', runAt: until, payload: { goalId: goal.id } },
+      ]);
+      expect(jobs.dequeue('goal.wake', 1)).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('refuses a fourth consecutive timed wait for the same reading', async () => {
+    const { db, round, rounds, act } = setup();
+    try {
+      const until = Date.now() + 86_400_000;
+      for (let count = 0; count < 3; count++) {
+        const id = round();
+        expect(await act('goal.round.wait', id, { reason: 'Check later.', until })).toMatchObject({
+          accepted: true,
+        });
+        await rounds.end(id, `question-${count}`, null, Date.now());
+      }
+      const fourth = round();
+      expect(await act('goal.round.wait', fourth, { reason: 'Check later.', until })).toEqual(
+        refused('wait_unchanged')
+      );
+      expect(
+        await act('goal.round.wait', fourth, {
+          reason: 'Check again after the new reading.',
+          until,
+          measure: { observed: 'Four invoices paid.', verdict: 'unknown', from: [] },
+        })
+      ).toMatchObject({ accepted: true });
+      expect(new JobQueueRepository(db).listJobs({ queue: 'goal.wake' })).toHaveLength(4);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('keeps the round open if writing its wake fails', async () => {
+    const { db, goal, goals, round, rounds, act } = setup();
+    try {
+      const id = round();
+      const revision = goals.get(goal.id)!.revision;
+      db.exec(`CREATE TRIGGER reject_goal_wake BEFORE INSERT ON job_queue
+        WHEN new.queue = 'goal.wake' BEGIN SELECT RAISE(ABORT, 'wake refused'); END;`);
+      await expect(
+        act('goal.round.wait', id, {
+          reason: 'Check later.',
+          until: Date.now() + 86_400_000,
+        })
+      ).rejects.toThrow('wake refused');
+      expect(await rounds.get(id)).toMatchObject({ outcome: null, waitUntil: null });
+      expect(goals.get(goal.id)!.revision).toBe(revision);
     } finally {
       db.close();
     }
