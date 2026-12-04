@@ -117,6 +117,30 @@ describe('rewriteSessionFileForProviderSwitch', () => {
     expect(saved.message.content).toEqual([{ type: 'text', text: 'Listing.' }, toolUse]);
   });
 
+  test('an MCP result in a user transcript entry is replayed as text', () => {
+    const text = { type: 'text', text: 'Here is the result.' };
+    const entry = {
+      type: 'user',
+      uuid: 'user-1',
+      parentUuid: 'assistant-1',
+      message: {
+        role: 'user',
+        content: [text, { type: 'mcp_tool_result', tool_use_id: 'mcpu_1', content: 'Sunny' }],
+      },
+    };
+    writeFileSync(file, `${JSON.stringify(entry)}\n`);
+
+    rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'glm', 'anthropic');
+
+    expect(JSON.parse(readFileSync(file, 'utf-8'))).toEqual({
+      ...entry,
+      message: {
+        role: 'user',
+        content: [text, { type: 'text', text: '[MCP tool result]\nSunny' }],
+      },
+    });
+  });
+
   test.each(['constructor', 'toString'])(
     'an unknown %s block stays as written while its tool_use sibling is cleaned',
     (type) => {
