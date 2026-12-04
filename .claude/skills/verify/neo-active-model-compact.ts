@@ -32,6 +32,18 @@ const fixture = createServer((request, response) => {
   const path = request.url ?? '';
   calls.push(path.split('?')[0]);
   response.setHeader('content-type', 'application/json');
+  if (path.split('?')[0] === '/v1/messages') {
+    response.end(JSON.stringify({
+      id: 'msg-model-validation',
+      type: 'message',
+      role: 'assistant',
+      model: models[1],
+      content: [{ type: 'text', text: 'OK' }],
+      usage: { input_tokens: 10, output_tokens: 1 },
+      stop_reason: 'end_turn',
+    }));
+    return;
+  }
   response.end(
     JSON.stringify(
       path.includes('count_tokens')
@@ -105,7 +117,12 @@ try {
   if (provider) await hub.request('providers.update', { id: provider.id, params, credentials });
   else await hub.request('providers.create', { params, credentials });
   setModelsCache(new Map([['global', new AnthropicProvider().convertSdkModels(
-    models.map((value) => ({ value, displayName: value, description: '' }))
+    models.map((model) => ({
+      value: model.includes('sonnet') ? 'sonnet' : model,
+      resolvedModel: model,
+      displayName: model,
+      description: '',
+    }))
   )]]));
   const call = (name: string, input: unknown = {}) =>
     hub.request<Record<string, unknown>>('operation.invoke', { name, input });
@@ -143,16 +160,16 @@ try {
   );
   const previousQuery = live.queryObject;
   assert(previousQuery, 'the primary should have a running SDK before switching');
-  assert.equal((await live.requestModelSwitch(fallback.model, fallback.provider)).success, true);
+  assert.equal((await live.requestModelSwitch('sonnet', fallback.provider)).success, true);
   const switchDeadline = Date.now() + 20_000;
-  while ((!live.queryObject || previousQuery === live.queryObject) && Date.now() < switchDeadline)
+  while (!live.queryObject && Date.now() < switchDeadline)
     await new Promise((resolve) => setTimeout(resolve, 25));
-  assert.notEqual(live.queryObject, previousQuery);
   const explicitQuery = live.queryObject;
   const explicit = await explicitQuery?.getContextUsage();
   evidence.explicit = { model: explicit?.model, threshold: explicit?.autoCompactThreshold };
   assert.match(explicit?.model ?? '', /sonnet/);
   assert.equal(explicit?.autoCompactThreshold, 420_000);
+  assert.notEqual(explicitQuery, previousQuery);
   assert(startupLogs.some((line) => line.includes('sonnet') && line.includes('threshold=350000')));
   assert(startupLogs.some((line) => line.includes('sonnet') && line.includes('threshold=420000')));
   const restarted = await live.restart({
