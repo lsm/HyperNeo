@@ -98,18 +98,26 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    the approved dispatch runs them itself. Before claiming, it reads the
    todo's desktop rows as `desktop.call` does and refuses with the same
    reason (`desktop_consent_outdated`, `todo_not_active`,
-   `desktop_not_enabled`) when the todo no longer allows that app. After
-   the dispatch, it writes the `desktop.call` row in `mcp_audit_log`, the
-   same fields plus the card id, and passes the reply through
-   `redactDesktopResult` before the result goes into the note. The audit
+   `desktop_not_enabled`) when the todo no longer allows that app. It
+   writes the `desktop.call` row in `mcp_audit_log`, the same fields plus
+   the card id and the call id, whether `dispatchDesktopCall` returns or
+   throws (a timeout, a lost connection or a reply that does not match the
+   call, `host-dispatch.ts`). A throw is recorded as `dispatched:
+"unknown"` with the error, because the host may already have acted. A
+   returned reply goes through `redactDesktopResult` before the result
+   goes into the note. The audit
    and the redaction move out of the `desktop.call` pipeline into one
    shared step that both paths call, so neither can skip them.
+
 4. **Answer.** The delivery sends `neoQuestionAnsweredNote` through
    `work.send`. That note names how every worker question was answered:
    "The human pressed <label> on the card", "The human replied in chat" or
-   "Neo resolved". For an action card it has three forms: "The human
+   "Neo resolved". For an action card it has four forms: "The human
    pressed Approve for: <summary>; it was done: <result>", "The human
-   pressed Approve for: <summary>, but it was not done: <reason>", and
+   pressed Approve for: <summary>, but it was not done: <reason>", "The
+   human pressed Approve for: <summary>; it is not known whether it was
+   done: <error>. Check the screen before anything else; do not repeat
+   it", and
    "The human pressed Don't approve for: <summary>. Do not do it." Text Neo
    writes with `work.send`, or a chat note, dispatches nothing.
 5. **Preferences.** The delegation pack's `payment` and `commitments`
@@ -178,17 +186,18 @@ every call either way.
 6. A card for `type_text` shows the stored `text` verbatim even when the
    summary names a different value, and Approve types exactly the shown
    text.
-7. Approve then done, Approve then refused, and Don't approve each deliver
-   their own note; button, chat and Neo answers to a worker question each
+7. Approve then done, Approve then refused, Approve then a dispatch that
+   throws, and Don't approve each deliver their own note; button, chat and Neo answers to a worker question each
    deliver a note naming that method.
-9. An approved dispatch writes one `desktop.call` audit row naming the
-   card, and a result holding a secret shape reaches the note redacted.
+8. An approved dispatch writes one `desktop.call` audit row naming the
+   card, also when `dispatchDesktopCall` throws after sending (recorded
+   `dispatched: "unknown"`, the claim kept, nothing retried), and a result holding a secret shape reaches the note redacted.
    When the todo's desktop approval was withdrawn after the card opened,
    Approve dispatches nothing and the note gives the refusal.
-10. In an iMessage-like window, `press_key` Return (or Cmd+Return) in the
-    message field and `type_text` ending in a line break are refused
-    `action_needs_card`. Return in a search field or the browser's address
-    field dispatches without a card. An approved card for Return in the
-    message field sends once; a message edited after the card opened is
-    refused `context_changed`.
-8. A worker-bound card answered before the change dispatches nothing.
+9. In an iMessage-like window, `press_key` Return (or Cmd+Return) in the
+   message field and `type_text` ending in a line break are refused
+   `action_needs_card`. Return in a search field or the browser's address
+   field dispatches without a card. An approved card for Return in the
+   message field sends once; a message edited after the card opened is
+   refused `context_changed`.
+10. A worker-bound card answered before the change dispatches nothing.
