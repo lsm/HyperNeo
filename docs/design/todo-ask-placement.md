@@ -48,7 +48,7 @@ approved, bound or dispatched. It reads only recorded facts:
 - the caller's role, source and session;
 - the named ask, if any: status, goal, whether its proposal was answered yes, whether any of
   its todos has started;
-- each prerequisite in `after`: ask, ask status, state, `approved_at`, `finished_at`,
+- each prerequisite in `after`: ask, ask status, ask acceptance, state, `finished_at`,
   `produces_follow_up`, whether it already has a successor, and whether it is a
   session-request reply todo (`named.requestFrom`, `request-todo.ts`).
 
@@ -67,27 +67,30 @@ apart by recorded caller facts, not by the input shape.
 
 ### Placement table (Neo, no `input`)
 
-A prerequisite **authorizes** when it is approved (`approved_at` set), not removed or
-failed, in an open ask whose proposal (if it has one) was answered yes, and not a
-session-request reply todo. A prerequisite is **live** when it authorizes and is unfinished,
-finished within the last 24 hours (`finished_at >= now - 24h`), or is a `produces_follow_up`
-todo with no successor yet.
+A prerequisite **authorizes** when it is not removed or failed, its ask passes
+`requireAcceptedAsk` (a proposal answered yes by button, or an ask opened by a human
+message), and it is not a session-request reply todo. The authority is the ask-level grant
+that already exists; the ask may be open or settled. A prerequisite is **live** when it
+authorizes, its ask is open, and it is unfinished, finished within the last 24 hours
+(`finished_at >= now - 24h`), or a `produces_follow_up` todo with no successor yet. A step
+finished within 24 hours in a settled ask is therefore not live: it can only open a new
+ask.
 
-| Case                                                                                   | Result                                                         |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `after` names an unknown or removed todo                                               | refuse, as today (`neoTodoAfterRefusal`)                       |
-| `after` names a session-request reply todo                                             | refuse `request_only`: open a proposal to act on a request     |
-| `after` names a todo that does not authorize (unapproved, failed, or ask not accepted) | refuse `not_authorized`                                        |
-| `askId` given, ask settled                                                             | refuse `ask_settled`, as today                                 |
-| `askId` given, no todo of that ask has started, `after` empty or inside that ask       | join (adding a new ask's steps before the first starts)        |
-| `askId` given, every live prerequisite is in that ask, and at least one is live        | join                                                           |
-| `askId` given, otherwise                                                               | refuse `not_in_ask`: name the step it continues, or omit askId |
-| no `askId`, all live prerequisites in one open ask                                     | join that ask                                                  |
-| no `askId`, live prerequisites in more than one ask                                    | refuse `after_spans_asks`                                      |
-| no `askId`, prerequisites authorize but none is live, all in one project               | open a new ask                                                 |
-| no `askId`, prerequisites in more than one project                                     | refuse `after_spans_projects`                                  |
-| no `askId`, empty `after`                                                              | refuse `proposal_required`: use `neo.ask.propose`              |
-| opening a new ask with `desktopApps`                                                   | refuse `proposal_required`: desktop apps need a card           |
+| Case                                                                             | Result                                                         |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `after` names an unknown or removed todo                                         | refuse, as today (`neoTodoAfterRefusal`)                       |
+| `after` names a session-request reply todo                                       | refuse `request_only`: open a proposal to act on a request     |
+| `after` names a todo that does not authorize (failed, or its ask not accepted)   | refuse `not_authorized`                                        |
+| `askId` given, ask settled                                                       | refuse `ask_settled`, as today                                 |
+| `askId` given, no todo of that ask has started, `after` empty or inside that ask | join (adding a new ask's steps before the first starts)        |
+| `askId` given, every live prerequisite is in that ask, and at least one is live  | join                                                           |
+| `askId` given, otherwise                                                         | refuse `not_in_ask`: name the step it continues, or omit askId |
+| no `askId`, all live prerequisites in one open ask                               | join that ask                                                  |
+| no `askId`, live prerequisites in more than one ask                              | refuse `after_spans_asks`                                      |
+| no `askId`, prerequisites authorize but none is live, all in one project         | open a new ask                                                 |
+| no `askId`, prerequisites in more than one project                               | refuse `after_spans_projects`                                  |
+| no `askId`, empty `after`                                                        | refuse `proposal_required`: use `neo.ask.propose`              |
+| opening a new ask with `desktopApps`                                             | refuse `proposal_required`: desktop apps need a card           |
 
 Notes:
 
@@ -102,8 +105,9 @@ Notes:
   settlement keep reading one ask family as today.
 - A finished research todo with no successor stays live, so its follow-ups always join its
   ask and the follow-up check (`todo-follow-up.ts`) needs no reverse lookup.
-- Approval is written as today: `approved_at` at insert. `approval_question_id` is not
-  touched; its migration backfill stays as it is.
+- No per-todo approval column is read or written. `neo-todo-minimal.md` removes
+  `approved_at` and `approval_question_id` (its "What goes away" table and slice 9); that
+  removal stands, and nothing here depends on those columns.
 
 ### Why Neo gains nothing by stuffing
 
@@ -115,8 +119,9 @@ Notes:
   (`../drivers/worker-reuse.ts`) reuses any free worker in the same folder and only prefers
   one from the same ask.
 
-A pure function cannot catch a false `after` to a live step of the wrong matter. The new
-ask's request line, and the join, are visible on the card.
+A pure function cannot catch a false `after` to a live step of the wrong matter. Such a
+todo lands in that step's card, among the steps it claims to follow; nothing else marks it.
+The human sees it there, as with any wrong step today.
 
 In two weeks of real use, todos with prerequisites named a live one almost always: 393 an
 unfinished step, 79 a step finished within a day, 3 only older steps.
@@ -148,8 +153,8 @@ unfinished step, 79 a step finished within a day, 3 only older steps.
 Each slice is off fresh `dev`, near 300 production lines.
 
 1. **Build:** `planNeoTodoPlacement`, with a table test row for every row above, plus the
-   24-hour boundary, a mixed live and old set, and a research todo with and without a
-   successor.
+   24-hour boundary, a step finished within 24 hours in a settled ask, a mixed live and old
+   set, and a research todo with and without a successor.
 2. **Wire:** the placement stage in `recordNeoTodoAdmission` for Neo callers without
    `input`, with parity tests for the input path, the goal sink and the proposal draft loop,
    and an RPC caller test for `input_required`. Prompt text.
@@ -160,6 +165,8 @@ Each slice is off fresh `dev`, near 300 production lines.
 - Neo adds a todo whose only prerequisite finished two days ago in a settled ask: a new ask
   opens in the same project, with no card, and its request names that step.
 - Neo adds a todo with empty `after` and no `input`: refused `proposal_required`.
+- Neo adds a todo whose only prerequisite finished an hour ago in an ask that has since
+  settled: a new ask opens.
 - Neo passes `askId` for an ask that has started work, with `after` naming nothing in it:
   refused `not_in_ask`.
 - After a proposal's yes, Neo adds the ask's steps with `askId` and `after: []`: accepted.
