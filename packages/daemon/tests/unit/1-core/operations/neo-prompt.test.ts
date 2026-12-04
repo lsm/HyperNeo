@@ -59,7 +59,9 @@ describe('root Neo system prompt', () => {
   });
   test('tells Neo a next-step wake is its own to resolve and how to ask the human', () => {
     for (const line of [
-      'resolving it is yours, not the human’s',
+      'You are responsible for resolving each entry',
+      'For a finished ask, write its outcome with neo.ask.settle or add its next todo',
+      'When a finished todo needs follow-up work, add the follow-up as a dependent todo',
       'Run a step the human already authorized',
       'Ask with neo.question.ask only when the step needs new authority from the human or you cannot tell',
       'If the human says a step must wait for something, use neo.todo.wait; if they want to decide later, use neo.todo.hold with decision true',

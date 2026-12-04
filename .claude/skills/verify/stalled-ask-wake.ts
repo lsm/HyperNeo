@@ -10,7 +10,8 @@ import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/ne
 import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { refreshNeoDriverWork } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
 
-const run = resolve(process.argv[2]);
+const [revision] = process.argv.slice(2, -1);
+const run = resolve(process.argv.at(-1)!);
 assert(run.startsWith('/private/tmp/'));
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -22,7 +23,7 @@ process.env.PATH = join(run, 'bin') + ':' + process.env.PATH;
 const hour = 3_600_000, at = Date.now(), realNow = Date.now;
 let clock = at;
 Date.now = () => clock;
-const evidence: Record<string, unknown> = { head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), checks: [] };
+const evidence: Record<string, unknown> = { head: revision ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), checks: [] };
 const config = getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: join(run, 'workspace') });
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let service: ReturnType<typeof createNeoService> | undefined;
@@ -39,16 +40,14 @@ const close = async () => { await service?.dispose(); service = undefined; await
 const refresh = () => refreshNeoDriverWork(app!.jobQueue, service!);
 const root = 'neo:00000000-0000-4000-8000-000000008419';
 const idle = 'This ask has nothing in progress. Add the next todo, or settle it.';
-const finished = 'All todos are finished: write the outcome with neo.ask.settle, or add the next todo.';
 const told = (queue: 'mailbox' | 'neo_notes') => (app!.db.getDatabase().prepare("SELECT payload FROM job_queue WHERE queue=? ORDER BY created_at, rowid").all(queue) as { payload: string }[]).map((row) => JSON.parse(row.payload) as { to: { sessionId: string }; messageUuid: string; message: { message: { content: string } } }).filter((input) => input.message.message.content.startsWith('Ask: '));
-const check = (name: string, digests: number, wakes = 0, idleAsks = ['stalled'], finishedAsks = ['finished']) => {
+const check = (name: string, digests: number, idleAsks = ['stalled']) => {
   const rows = { digests: told('neo_notes'), wakes: told('mailbox') };
   (evidence.checks as unknown[]).push({ name, clock, rows });
   assert.equal(rows.digests.length, digests, name);
-  assert.equal(rows.wakes.length, wakes, name);
+  assert.equal(rows.wakes.length, 0, name);
   for (const input of [...rows.digests, ...rows.wakes]) assert.equal(input.to.sessionId, root);
   for (const input of rows.digests) assert(idleAsks.some((id) => input.message.message.content === `Ask: ${id} (${id})\n${idle}`), name);
-  for (const input of rows.wakes) assert(finishedAsks.some((id) => input.message.message.content === `Ask: ${id} (${id})\n${finished}`), name);
 };
 try {
   await open();
@@ -83,20 +82,17 @@ try {
   await refresh(); check('a cleaned-up line is not told again', 0);
   service!.todos.openAsk({ id: 'finished', sessionId: root, projectId: null, originMessageId: null, title: 'finished', request: 'Synthetic work', createdAt: clock });
   service!.todos.updateTodo(service!.todos.addTodo('finished-step', 'finished', { title: 'Step', doneWhen: 'Done', check: null, instruction: null, named: null }, clock), { state: 'done' }, clock);
-  await Promise.all([refresh(), refresh()]); check('a finished ask wakes at once', 0, 1);
-  clock += 60_000;
-  service!.todos.recordAskOutcome('finished', 'Shipped', clock);
-  await refresh(); check('writing the outcome does not wake again', 0, 1);
+  await Promise.all([refresh(), refresh()]); check('a finished ask has no standalone wake', 0);
   const goals = new SessionGoalRepository(app!.db.getDatabase());
   const goal = goals.create(root, { title: 'Synthetic goal' }, clock);
   for (const id of ['goal-finished', 'goal-empty']) service!.todos.openAsk({ id, goalId: goal.id, sessionId: root, projectId: null, originMessageId: null, title: id, request: 'Synthetic work', createdAt: clock });
   service!.todos.updateTodo(service!.todos.addTodo('goal-step', 'goal-finished', { title: 'Step', doneWhen: 'Done', check: null, instruction: null, named: null }, clock), { state: 'done' }, clock);
   clock += 2 * hour;
-  await refresh(); check('asks of an active goal are not told', 0, 1);
+  await refresh(); check('asks of an active goal are not told', 0);
   goals.update(goals.get(goal.id)!, { status: 'paused' }, clock);
-  await refresh(); check('asks of a paused goal are not told', 0, 1);
+  await refresh(); check('asks of a paused goal are not told', 0);
   goals.update(goals.get(goal.id)!, { status: 'completed' }, clock);
-  await refresh(); check('asks of a completed goal are told', 1, 2, ['goal-empty'], ['finished', 'goal-finished']);
+  await refresh(); check('the idle ask of a completed goal is told', 1, ['goal-empty']);
   evidence.askColumns = (app!.db.getDatabase().prepare('PRAGMA table_info(neo_asks)').all() as { name: string }[]).map((column) => column.name);
   assert(!(evidence.askColumns as string[]).includes('stalled_wake_at'));
   evidence.passed = true;

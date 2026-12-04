@@ -10,13 +10,13 @@ import {
 } from '../../../../src/lib/neo/attention/tell.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db';
 
-const HOUR = 3_600_000;
+const RUNG = 4 * 3_600_000;
 const ROOT = 'neo:root';
 const step = (change: Partial<NeoAttentionEvent> = {}): NeoAttentionEvent => ({
-  kind: 'todo.follow_up_missing',
-  subject: { type: 'ask', id: 'ask-1' },
+  kind: 'todo.stalled',
+  subject: { type: 'todo', id: 'todo-1' },
   since: 1_000,
-  facts: { title: 'Ship it', todoId: 'todo-1', askTitle: 'Cache layer' },
+  facts: { text: 'Todo Ship it is stalled.' },
   ...change,
 });
 
@@ -47,22 +47,20 @@ describe('neo.attention.tell', () => {
 
   test('a rung is sent once and the next rung is sent', async () => {
     const first = await tell(step(), 1_000);
-    expect(await tell(step(), 1_000 + HOUR - 1)).toEqual(first);
+    expect(await tell(step(), 1_000 + RUNG - 1)).toEqual(first);
     expect(first).toMatchObject({ told: 'wake', step: 0 });
     expect(wakes()).toBe(1);
-    expect(await tell(step(), 1_000 + HOUR)).toMatchObject({ told: 'wake', step: 1 });
-    await tell(step(), 1_000 + HOUR + 1);
+    expect(await tell(step(), 1_000 + RUNG)).toMatchObject({ told: 'wake', step: 1 });
+    await tell(step(), 1_000 + RUNG + 1);
     expect(wakes()).toBe(2);
     expect(
       JSON.parse(mailbox.jobsByQueue('mailbox')[0].payload).message.message.content
-    ).toStartWith(
-      'Todo "Ship it" (todo-1) in ask "Cache layer" (ask-1) finished and produces follow-up work'
-    );
+    ).toStartWith('Todo Ship it is stalled.');
   });
 
   test('a change of since restarts the ladder', async () => {
-    await tell(step(), 1_000 + 5 * HOUR);
-    expect(await tell(step({ since: 1_000 + 5 * HOUR }), 1_000 + 5 * HOUR)).toMatchObject({
+    await tell(step(), 1_000 + 2 * RUNG);
+    expect(await tell(step({ since: 1_000 + 2 * RUNG }), 1_000 + 2 * RUNG)).toMatchObject({
       told: 'wake',
       step: 0,
     });
@@ -73,7 +71,7 @@ describe('neo.attention.tell', () => {
     const sent: number[] = [];
     for (let hour = 24; hour < 96; hour++) {
       const before = wakes();
-      await tell(step(), 1_000 + hour * HOUR);
+      await tell(step(), 1_000 + hour * 3_600_000);
       if (wakes() > before) sent.push(hour);
     }
     expect(sent).toEqual([24]);
@@ -84,23 +82,18 @@ describe('neo.attention.tell', () => {
     expect(await tell(blocked, 1_000)).toMatchObject({ told: 'digest', step: 0 });
     await tell(blocked, 2_000);
     expect([digests(), wakes()]).toEqual([1, 0]);
-    await tell(blocked, 1_000 + 4 * HOUR);
+    await tell(blocked, 1_000 + 4 * RUNG);
     expect(digests()).toBe(2);
   });
 
   test('a drop delivers nothing and is logged with its reason', async () => {
     known = { covered: true, latestReportAt: null };
     expect(await tell(step(), 1_000)).toEqual({ dropped: 'covered by card' });
-    expect([wakes(), digests(), dropped]).toEqual([
-      0,
-      0,
-      ['todo.follow_up_missing: covered by card'],
-    ]);
+    expect([wakes(), digests(), dropped]).toEqual([0, 0, ['todo.stalled: covered by card']]);
   });
 
   test('a real change in what Neo would be told is a new message on the same step', async () => {
-    const named = (title: string) =>
-      step({ facts: { title, todoId: 'todo-1', askTitle: 'Cache layer' } });
+    const named = (title: string) => step({ facts: { text: `Todo ${title} is stalled.` } });
     const first = await tell(named('Write the plan'), 1_000);
     const second = await tell(named('Write the design'), 1_000);
     expect(first).toMatchObject({ told: 'wake', step: 0 });
