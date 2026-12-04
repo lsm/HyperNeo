@@ -240,6 +240,25 @@ describe('Settings RPC Handlers', () => {
   });
 
   describe('settings.global.update', () => {
+    it('rejects an unknown desktop thinking level and leaves the saved list intact', async () => {
+      const handler = messageHubData.handlers.get('settings.global.update')!;
+      const desktopControlModels = [
+        { provider: 'anthropic', model: 'first', thinkingLevel: 'think16k' },
+        { provider: 'anthropic', model: 'backup', thinkingLevel: 'off' },
+      ];
+      const save = (entries: typeof desktopControlModels) =>
+        handler({ updates: { desktopControlModels: entries } }, {});
+
+      await expect(save(desktopControlModels)).resolves.toMatchObject({
+        success: true,
+        settings: { desktopControlModels },
+      });
+      await expect(
+        save([desktopControlModels[0], { ...desktopControlModels[1], thinkingLevel: 'medium' }])
+      ).rejects.toThrow(/desktopControlModels\[1\]\.thinkingLevel.*medium.*think16k/);
+      expect(settingsManagerData.mocks.updateGlobalSettings).toHaveBeenCalledTimes(1);
+    });
+
     it('refuses caller-supplied tool defaults before changing any settings', async () => {
       const handler = messageHubData.handlers.get('settings.global.update')!;
       await expect(

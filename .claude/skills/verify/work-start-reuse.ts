@@ -13,6 +13,8 @@ import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/loca
 import { readReusableWorkers } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { createMockApiServer } from '../../../packages/daemon/tests/helpers/mock-api-server.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -21,12 +23,26 @@ const folder = join(run, 'project');
 mkdirSync(join(run, 'evidence'), { recursive: true });
 mkdirSync(folder, { recursive: true });
 assert.equal(spawnSync('git', ['init', '-q', '--initial-branch=dev', folder]).status, 0);
+for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']) assert(!process.env[key]);
+const mock = await createMockApiServer({ port: 0 });
+await mock.start();
+process.env.HYPERNEO_USE_DEV_PROXY = '1';
+process.env.VERIFY_MOCK_PORT = String(mock.port);
 const app = await createDaemonApp({
   config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: folder }), disableWorktrees: true },
   verbose: false,
 });
+const hub = new MessageHub({ defaultSessionId: 'global' });
+const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws` });
+hub.registerTransport(transport);
+await transport.connect();
+await hub.request('providers.create', {
+  params: { providerId: 'anthropic', displayName: 'Local mock', kind: 'built_in', authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 },
+  credentials: { apiKey: 'sk-devproxy-test-key' },
+});
+await hub.request('models.list', { forceRefresh: true });
 const place = { machine: hostname(), folder, name: 'Synthetic' };
-const input = (title: string, todoId?: string) => ({ adapter: 'hyperneo', place, title, message: `Synthetic task: ${title}`, ...(todoId ? { todoId } : {}) });
+const input = (title: string, todoId?: string) => ({ adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium', place, title, message: `Synthetic task: ${title}`, ...(todoId ? { todoId } : {}) });
 const mainStartedSql: string[] = [];
 const startedSql = /work_started_sessions|work_cleanup_gone/;
 const start = async (title: string, caller: Parameters<typeof invokeOperation>[3], todoId = 'todo-plan') => {
@@ -302,5 +318,7 @@ try {
   assert.notEqual(preparedChanged.reused, true);
   writeFileSync(join(run, 'evidence/prepared-role-reuse.json'), JSON.stringify({ first: preparedFirst.ref.id, nextHeadSameReviewer: preparedSecond.ref.id, changedStableNewReviewer: preparedChanged.ref.id, reusedNextHead: preparedSecond.reused === true, reusedChangedStable: preparedChanged.reused === true }, null, 2));
 } finally {
+  await transport.close();
   await app.cleanup();
+  await mock.stop();
 }

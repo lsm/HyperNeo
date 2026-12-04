@@ -39,3 +39,13 @@ export function sessionReuseQuestion(facts: SessionReuseFacts) {
     ]),
   };
 }
+
+export function planSessionReuse(facts: SessionReuseFacts | null) {
+  if (!facts) return { policy: { mode: 'per_todo' as const, sameAsk: [] as string[] } };
+  const policy = { mode: facts.mode, sameAsk: facts.sameAsk };
+  return facts.saved ? { policy } : { policy, ask: sessionReuseQuestion(facts) };
+}
+
+export function shouldOpenReuseQuestion(state: string | null | undefined) {
+  return !state || state === 'retired';
+}
