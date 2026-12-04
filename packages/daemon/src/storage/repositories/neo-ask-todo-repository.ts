@@ -1,3 +1,5 @@
+import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
+import { readNeoConversationAskIds, readNeoRecentAnswerRows } from './neo-answered-card-read.ts';
 import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import {
   NEO_REMOVED_PREREQUISITE,
@@ -410,7 +412,8 @@ export class NeoAskTodoRepository {
     limit: number,
     work = false,
     before?: { updatedAt: number; id: string },
-    queueIds: readonly string[] = []
+    queueIds: readonly string[] = [],
+    conversation?: { id: string | null; readAnswers: boolean }
   ) {
     const listed = this.listAsks(projectId, limit, work, before);
     const listedIds = new Set(listed.map((ask) => ask.id));
@@ -431,8 +434,11 @@ export class NeoAskTodoRepository {
     ]);
     const last = asks.filter((ask) => ask.status !== 'open' && !attention.has(ask.id)).at(-1);
     const unlisted = this.countAsks(projectId) - asks.length;
+    const root = conversation?.id ? `neo:${conversation.id}` : null;
     return {
       asks,
+      inConversation: conversation ? readNeoConversationAskIds(this.db, root, ids) : undefined,
+      answeredCards: conversation?.readAnswers ? this.recentAnswers(root) : undefined,
       queueTopics: Object.fromEntries(
         resolved
           .filter(({ id }) => queueAsks.has(id))
@@ -450,6 +456,19 @@ export class NeoAskTodoRepository {
         ),
       },
     };
+  }
+
+  private recentAnswers(root: string | null) {
+    const rows = readNeoRecentAnswerRows(this.db, root);
+    const questions = rows.reverse().map((row) => ({
+      ...row,
+      options: parsed<string[]>(row.options),
+      answer: parsed<NeoQuestionAnswer>(row.answer),
+      todos: JSON.parse(row.todos) as string[],
+    }));
+    const todoIds = [...new Set(questions.flatMap((question) => question.todos))];
+    const todos = todoIds.length ? this.getTodos(todoIds) : [];
+    return questions.map((question) => previewNeoAnsweredCard(question, todos));
   }
 
   planContext(withUnanswered = false) {

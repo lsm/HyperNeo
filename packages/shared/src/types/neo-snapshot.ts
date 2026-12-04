@@ -1,3 +1,4 @@
+import type { NeoAnsweredCard } from './neo-answered-card.ts';
 import type { ModelHold } from './model-hold.ts';
 import type { NeoAskEntry, NeoQuestion, NeoStatusCode, NeoTopicLabel } from './neo-ask.ts';
 import type { NeoProject } from './neo-context.ts';
@@ -198,6 +199,7 @@ export interface NeoSnapshot {
   omitted?: { asks?: number };
   working?: NeoWorkingSession[];
   todoAsks?: NeoAskEntry[];
+  answeredCards?: NeoAnsweredCard[];
   standaloneQuestions?: Extract<NeoQuestion, { sessionId: string }>[];
   humanQueue?: NeoHumanQueue;
   needsYou?: number;

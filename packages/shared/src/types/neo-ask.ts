@@ -309,6 +309,7 @@ export type NeoQuestionEntry = NeoQuestion & {
 };
 
 export interface NeoAskEntry {
+  inConversation?: boolean;
   summary?: {
     todoCount: number;
     questionCount: number;

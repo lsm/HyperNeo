@@ -1,3 +1,4 @@
+import { NeoAnsweredCardsSchema } from './answered-cards.ts';
 import { Logger } from '../logger.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
 import type { StagedImages } from '../rpc-handlers/attachment-upload-route.ts';
@@ -35,6 +36,7 @@ import { NEO_SNAPSHOT_UNCHANGED_GUIDANCE } from './snapshot-read.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { THINKING_LEVELS, type GlobalSettings } from '@hyperneo/shared';
 import { z } from 'zod';
+import { isLocalUser } from '../operations/caller.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import { defineOperation } from '../operations/registry.ts';
 import { hashString32 } from '../runtime-hash.ts';
@@ -151,7 +153,8 @@ const SnapshotOk = z.object({
   sessionNoticeGroups: z.array(NeoSessionNoticeGroupSchema).max(10).optional(),
   mutedSessions: z.array(z.string()).max(NEO_SESSION_MUTES_MAX).optional(),
   wakes: z.array(NeoConversationWakeSchema).optional(),
-  todoAsks: z.array(NeoAskEntrySchema).optional(),
+  todoAsks: z.array(NeoAskEntrySchema.extend({ inConversation: z.boolean() })).optional(),
+  answeredCards: NeoAnsweredCardsSchema.optional(),
   standaloneQuestions: z.array(StandaloneQuestionSchema).optional(),
   humanQueue: z
     .object({
@@ -636,23 +639,52 @@ export function createNeoOperations(
       });
       snapshots.set(key, pending);
     }
-    return pending;
+    const view = await pending;
+    if (
+      caller.device?.kind === 'human' ||
+      (!caller.device && caller.clientId === undefined && isLocalUser(caller))
+    ) {
+      return view;
+    }
+    const { answeredCards: _answeredCards, ...otherFields } = view;
+    return otherFields;
   }
   async function buildSnapshot(
     caller: OperationCaller,
     requested: string | undefined,
     cursor?: z.infer<typeof HistoryCursor>
-  ) {
+  ): Promise<z.infer<typeof SnapshotOk>> {
     const scope = requested
       ? (service.repo.projectMerges.resolve(requested) ?? requested)
       : undefined;
     const detailed = caller.source === 'rpc';
     const standaloneQuestions = await service.todos.read('standaloneQuestions');
     const humanQueue = detailed ? await service.humanQueue(standaloneQuestions) : null;
-    const { asks, unlisted, openWork, facts, historyCursor, queueTopics } =
-      await service.todos.read('snapshot', scope, 10, true, undefined, [
-        ...new Set(humanQueue?.items.flatMap(({ askId }) => (askId === undefined ? [] : [askId]))),
-      ]);
+    const conversationId = detailed
+      ? service.repo.conversationId()
+      : service.repo.readConversationId();
+    const legacyRoot =
+      !detailed && conversationId === null ? service.defaultSessionId() : undefined;
+    const membershipId =
+      conversationId ?? (legacyRoot?.startsWith('neo:') ? legacyRoot.slice(4) : null);
+    const {
+      asks,
+      unlisted,
+      openWork,
+      facts,
+      historyCursor,
+      queueTopics,
+      inConversation,
+      answeredCards,
+    } = await service.todos.read(
+      'snapshot',
+      scope,
+      10,
+      true,
+      undefined,
+      [...new Set(humanQueue?.items.flatMap(({ askId }) => (askId === undefined ? [] : [askId])))],
+      { id: membershipId, readAnswers: detailed }
+    );
     const { todoAsks, pinned } = neoSnapshotAskEntries(
       projectNeoAskEntries(asks, facts, service.installedPacks()),
       detailed ? 20 : undefined
@@ -694,15 +726,18 @@ export function createNeoOperations(
         })
       );
     const entries = await Promise.all(
-      shown.map(async (entry) => ({
-        ...entry,
-        todos: await Promise.all(
+      shown.map(async (entry) => {
+        const todos = await Promise.all(
           entry.todos.map(async (todo) => ({
             ...todo,
             worker: todo.worker ? await worker(todo.worker) : null,
           }))
-        ),
-      }))
+        );
+        return {
+          ...summarizeNeoAskEntry({ ...entry, todos }),
+          inConversation: inConversation?.has(entry.ask.id) ?? false,
+        };
+      })
     );
     const sessionId = service.defaultSessionId() ?? null;
     const counts = neoWorkCounts(openWork.todos, openWork.questions, openWork.awaitingNeo);
@@ -712,7 +747,7 @@ export function createNeoOperations(
         ok: true as const,
         sessionId,
         projects: [],
-        todoAsks: entries.map(summarizeNeoAskEntry),
+        todoAsks: entries,
         ...counts,
         ...(unlisted > 0 ? { omitted: { asks: unlisted } } : {}),
         ...(Object.keys(more).length ? { more } : {}),
@@ -739,7 +774,7 @@ export function createNeoOperations(
         : {}),
       ...(caller.source === 'rpc'
         ? {
-            conversationId: service.repo.conversationId(),
+            conversationId,
             projectRedirects: service.repo.projectMerges.redirects(),
           }
         : {}),
@@ -759,7 +794,7 @@ export function createNeoOperations(
       ...(caller.source === 'rpc'
         ? {
             wakes: new NeoConversationWakeRepository(service.db.getDatabase()).latest(
-              service.repo.conversationId() ?? '',
+              conversationId ?? '',
               NEO_SESSION_MESSAGES_SHOWN
             ),
           }
@@ -767,7 +802,8 @@ export function createNeoOperations(
       mutedSessions: service.db.getGlobalSettings?.().neo?.mutedSessions ?? [],
       preferences: service.modelPreference(),
       ...(detailed ? { packPreferences: service.packPreferences() } : {}),
-      todoAsks: entries.map(summarizeNeoAskEntry),
+      todoAsks: entries,
+      ...(answeredCards ? { answeredCards } : {}),
       ...(standaloneQuestions.length ? { standaloneQuestions } : {}),
       ...(humanQueue ? { humanQueue: { ...humanQueue, topics: queueTopics } } : {}),
       ...counts,
