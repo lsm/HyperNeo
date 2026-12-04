@@ -15,8 +15,8 @@ its approved apps and the turn, and the host checks the app grant. A typed
 
 Four kinds: `payment`, `account` (an account, a password or a setting of an
 outside service), `send` (sending, booking, cancelling or accepting terms
-outside) and `delete` (deleting data in a granted app). Two inputs need an
-approved action card; every other click, key and edit runs without one.
+outside) and `delete` (deleting data in a granted app). Three inputs need
+an approved action card; every other click, key and edit runs without one.
 
 - **Declared.** The worker's instructions say that before any of the four
   kinds it asks with `action` and lets the card do the step. It never
@@ -30,6 +30,20 @@ approved action card; every other click, key and edit runs without one.
   confirm, submit or accept, in the human's language, the host refuses the
   worker's call with `action_needs_card`. Only a dispatch from an approved
   card passes.
+- **Return in a text field.** In a chat app, Return in the message field
+  sends with no button to read, so the label check alone misses the
+  most common send. The host refuses `press_key` Return or Enter, with
+  any modifiers, when the target or focused element is an `AXTextField`,
+  `AXTextArea` or `AXComboBox` (the text roles `desktop_aim.rs` already
+  lists). It refuses `type_text` whose `text` holds a line break in any
+  element, so the worker must press Return through `press_key`, where
+  this check sees it. Two fields are exempt because Return there only
+  searches or opens a page: an `AXSearchField` and the browser's address
+  field (`WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD`). A form field's Return
+  that submits a web form is gated too. For "send this iMessage", the
+  worker types the message, then asks with `action` for `press_key`
+  Return in that field. The card shows the field with the typed message,
+  and the window text check refuses the send if the message changed.
 
 ## The action card
 
@@ -125,14 +139,16 @@ This is the narrow version. It does not gate every effect:
 
 - A control whose label hides its effect (a "Next" or "Continue" that pays,
   an icon-only send button) is not caught by the label check.
-- An effect the worker does not declare, through a keyboard shortcut, an
-  autosaving field or such a control, is not gated. It rests on the
+- An effect the worker does not declare, through a keyboard shortcut
+  other than Return (Cmd+D, a Delete key), an autosaving field or such a
+  control, is not gated. It rests on the
   worker following its instructions, as today.
 - The context check reads text only. A change shown only in an image is not
   caught, and a window whose text keeps changing (a clock, a countdown)
   refuses every approval until the worker asks from a steadier view.
 
-What it does guarantee: a declared action and a labelled control run only
+What it does guarantee: a declared action, a labelled control and Return
+in a text field run only
 from a button the human pressed on a card that showed the exact call, once,
 in that one app. The audit row (`desktop.call` in `mcp_audit_log`) records
 every call either way.
@@ -145,7 +161,8 @@ every call either way.
 2. A worker click on a "Pay", "Send" or "Delete" button, a localized
    one, or Return with such a default button, is refused
    `action_needs_card` and not dispatched. A click on "Next", a link,
-   typing into a text field and scrolling dispatch without a card.
+   typing without a line break into a text field and scrolling dispatch
+   without a card.
 3. Button Approve dispatches the stored call exactly once; two concurrent
    deliveries of one answer dispatch once.
 4. Not dispatched: a declined card, a chat answer (refused), a changed
@@ -168,4 +185,10 @@ every call either way.
    card, and a result holding a secret shape reaches the note redacted.
    When the todo's desktop approval was withdrawn after the card opened,
    Approve dispatches nothing and the note gives the refusal.
+10. In an iMessage-like window, `press_key` Return (or Cmd+Return) in the
+    message field and `type_text` ending in a line break are refused
+    `action_needs_card`. Return in a search field or the browser's address
+    field dispatches without a card. An approved card for Return in the
+    message field sends once; a message edited after the card opened is
+    refused `context_changed`.
 8. A worker-bound card answered before the change dispatches nothing.
