@@ -517,6 +517,31 @@ test('anonymous effects on the same line each count', () => {
   expect(result.output.split(`${file} <callback>:`)).toHaveLength(3);
 });
 
+test('the check counts filesystem mutators, writable opens and writes through handles', () => {
+  const f = fixture();
+  const file = 'packages/daemon/src/files.ts';
+  f.put(
+    file,
+    `import { cp as copyTree, open as openFile } from 'node:fs/promises';
+    import { promises as fs } from 'node:fs';
+    export const copy = () => copyTree('from', 'to');
+    export const create = () => fs.open('file', 'wx');
+    export const read = () => openFile('file', 'r');
+    export async function edit() {
+      const handle = await openFile('file', 'r+');
+      const write = () => handle.writeFile('content');
+      await write();
+    }
+    export function unrelated(handle) { handle.writeFile('content'); }`
+  );
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('outside: 4 > baseline 0');
+  for (const name of ['copy', 'create', 'edit', 'write']) {
+    expect(result.output).toContain(`${file} ${name}:`);
+  }
+});
+
 test('read-only SQL, a local lookalike and effects reached only in stages pass', () => {
   const f = fixture();
   f.put(

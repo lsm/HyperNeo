@@ -25,9 +25,18 @@ trap cleanup EXIT
 web=$(mktemp -d packages/web/src/ratchet-proof.XXXXXX)
 cat > "$daemon/probe.ts" <<'TS'
 import { writeFile as persist } from 'node:fs/promises';
+import fs from 'node:fs/promises';
 import pipe from 'superpipe';
 
 export const directWrite = () => persist('unused', 'proof');
+export const changeMode = () => fs.chmod('unused', 0o600);
+export const createFile = () => fs.open('unused', 'wx');
+export const readFile = () => fs.open('unused', 'r');
+export async function changeFile() {
+  const handle = await fs.open('unused', 'r+');
+  const append = () => handle.appendFile('proof');
+  return append();
+}
 export const directRequest = () => fetch('https://example.invalid');
 export function sqlite(db: { exec(sql: string): void }) {
   db.exec('WITH incoming(id) AS (SELECT 1), ready AS (SELECT id FROM incoming) INSERT INTO tasks SELECT id FROM ready');
@@ -57,10 +66,13 @@ test "$status" -eq 1
 for kind in outside shell web; do
   before=$(sed -n "s/^$kind: \([0-9]*\) (baseline [0-9]*)$/\1/p" "$run/baseline.log")
   extra=1
-  if [[ "$kind" == outside ]]; then extra=5; fi
+  if [[ "$kind" == outside ]]; then extra=9; fi
   grep -Fx "$kind: $((before + extra)) > baseline $before" "$run/regression.log"
 done
 grep -F "$daemon/probe.ts directWrite:" "$run/regression.log"
+for name in changeMode createFile changeFile append; do
+  grep -F "$daemon/probe.ts $name:" "$run/regression.log"
+done
 grep -F "$daemon/probe.ts directRequest:" "$run/regression.log"
 grep -F "$daemon/probe.ts sqlite:" "$run/regression.log"
 test "$(grep -Fc "$daemon/probe.ts <callback>:" "$run/regression.log")" -eq 2
