@@ -40,7 +40,10 @@ exact words beside the answer.
    them any more and `neo.rule.save`'s citation path (`readNeoRuleApproval`
    requires `answered_by = 'chat'`) can never pass. It is deleted with its
    `messageId` input; a button apply already saves the rules
-   (`applyNeoRuleAnswer`). `neo.rule.save.md` and the rule-save sentence in
+   (`applyNeoRuleAnswer`). That check was the only handler gate on a Neo
+   call, so `admitNeoCaller` (`admission.ts`) adds `neo.rule.save` to its
+   needs-the-user list: Neo gets `This action needs the user.`, the local
+   user still saves directly. `neo.rule.save.md` and the rule-save sentence in
    `root.md` ("cites the consumed human apply answer") tell Neo to use
    `neo.rule.ask` and let the human press Apply.
 
@@ -203,9 +206,11 @@ then removes nothing on the next refresh. Start and the other answers are
 unchanged.
 Everything else is reversible and proceeds from chat: start, resume, retry,
 keep waiting, mark done, continue, a plan sign-off, any Neo question.
-`neo.question.retire` refuses every button-only card with the same
-predicate (`human_decision_required`; today it refuses only work decisions
-and plan sign-offs), so chat can close none of them. Without this, Neo
+`neo.question.retire` and `neo.question.ask {replaces}`
+(`requireNeoQuestionReplaceable`, which retires the old card) refuse every
+open button-only card with the same predicate (`human_decision_required`;
+today both refuse only work decisions and plan sign-offs), so chat can
+close none of them. Without this, Neo
 retiring the Codex setup card would strand setup: `codexSetupQuestion.open`
 skips a card that exists and `answer` reads only an answered one, so the
 persisted `asked` decision would wait forever.
@@ -270,9 +275,11 @@ Codex` re-applies it, and after a decline manual setup restores it. A
    and declined by button stays enabled and restorable; an outgoing
    protected commit or conflict resolution confirmed by chat, left local
    by a failed push, blocks the next document push. A legacy chat answer
-   with no provenance reaches its worker as a chat reply, unquoted. `neo.question.retire` on
-   the Codex setup card and the other button-only cards is refused; the
-   card stays open for its button. A worker-bound card
+   with no provenance reaches its worker as a chat reply, unquoted. `neo.question.retire`, and
+   `neo.question.ask` with `replaces`, on the Codex setup card and the
+   other button-only cards are refused; the card stays open for its
+   button. `neo.rule.save` from Neo is refused; from the local user it
+   saves. A worker-bound card
    answered by chat delivers the words, marked as a chat reply.
 6. A `messageId` that does not quote this card, another session, a card
    the human set aside, or an answer not among the card's options is
