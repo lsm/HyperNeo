@@ -53,8 +53,11 @@ through its ask. A standalone question records it once on itself:
 - One repository read, `questionOwner(question)`, returns `ask.session_id` or
   `question.session_id`. Every check that reads a card's owner through its ask today uses
   it instead:
-  - intake's chat answer (`lib/neo/intake.ts`, the `neo.message.send` stage), which accepts
-    a chat answer only when the card's owner is the receiving Neo session;
+  - the chat answer, `neo.question.recordReply` of
+    [card-free-reply.md](card-free-reply.md), whose first gate is that the caller is the
+    Neo session that owns the card. That design deletes intake's chat answer
+    (`recordNeoReplyAnswer`), and slice 1 merges after it is built, so this gate is the
+    only chat answer path to change;
   - intake's reply envelope (`neoIntakeMessage` in `lib/neo/intake.ts`), which adds the
     card's quote only when the card's owner is the receiving Neo session, so a chat reply
     to a standalone card still carries the card text;
@@ -270,8 +273,10 @@ The placement design in #12313 is redone after the follow-up design for proposal
 - A search for the answer text of an answered standalone card returns it, and the web shows
   it read-only with its answer. A card retired between search and selection opens read-only
   as retired, never as an open card.
-- A chat answer to a standalone rule card from the owning Neo session is accepted with its
-  provenance; from another session it is refused, as for a card in a matter today.
+- All four standalone cards are button-only under card-free-reply.md. A
+  `neo.question.recordReply` on a standalone rule card from the owning Neo session reaches
+  the button-only gate and is refused `button_required`; from another session it is refused
+  at the owner gate first, as for a card in a matter. The card applies only by its button.
 - A standalone card cannot be replaced by a card of another owner, nor by a card in a matter.
 - Retiring a held standalone card keeps the hold, as today.
 - A standalone card with a todo list is refused.
