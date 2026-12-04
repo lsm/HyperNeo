@@ -1,6 +1,6 @@
 # Matters, and questions that hold no work
 
-Status: proposal, 2026-12-03, revision 3. Design only. Changes `neo-asks-the-human.md`
+Status: proposal, 2026-12-03, revision 4. Design only. Changes `neo-asks-the-human.md`
 (where a daemon card lives). Paths without a prefix are under `packages/daemon/src/`.
 
 ## Why
@@ -59,7 +59,11 @@ through its ask. A standalone question records it once on itself:
     which today re-reads the ask after the answer commits and returns `question_closed`
     when there is none. It takes the written card and its resolved owner instead, in the
     same local-human-only answer pipeline with the same compare-and-set, so a recorded
-    answer is never reported as closed;
+    answer is never reported as closed. The card in the result (`QuestionResult`, whose
+    `NeoQuestionSchema` requires a string `askId` today) becomes a union: the attached card
+    exactly as today, or a standalone card with no `askId` and its owner `sessionId`. The
+    same union serves the answer, hold and retire results, so a standalone receipt passes
+    result validation;
   - button delivery to Neo (`lib/neo/operations.ts`);
   - rule approval (`storage/repositories/neo-rule-answer.ts`), which joins the ask today
     for the owner and for chat approval provenance;
@@ -99,6 +103,11 @@ opens no work.` The chat answer itself is recorded as today.
 - Card reply publications are not changed: the four cards are opened by the daemon, not as
   replies, and conversational publications keep their matter-keyed grouping.
 - A standalone write refuses a `todoId` and a nonempty `todos` list.
+- Search: `neo.ask.search` keeps today's shape by leaving standalone hits out, filtered in
+  its SQL (`ask_id IS NOT NULL`) before pagination. A standalone card becomes searchable in
+  slice 2, where `neo.matter.search` returns a hit keyed either by `matterId` or, for a
+  standalone card, by `questionId` alone, and the web search, which moves to it in that
+  slice, opens a standalone hit in the inbox instead of loading a matter.
 
 ### Cards already open at the upgrade
 
@@ -157,7 +166,8 @@ Each of these opens or uses an ask on purpose, and stays as it is:
   the same policy and roles. Old names are RPC-only: admission refuses them for MCP callers
   in invoke, not only in discovery, because MCP invoke resolves any registered name.
 - Operations whose names do not change (`neo.snapshot`, `neo.todo.*`, `neo.question.*`) keep
-  their payloads, `askId` included. Renaming those fields is not in this design.
+  their payloads for attached cards, `askId` included; a standalone card appears only in the
+  union entries of part 1. Renaming those fields is not in this design.
 - The relay device allow list (`lib/operations/invoke.ts`) adds only `neo.matter.read` and
   `neo.matter.history`, next to the old read and history, with the same operation gates.
 - The web app moves to the new names in the same slice. The old names are deleted only after
@@ -187,10 +197,11 @@ are not changed by this design beyond what part 1 says; each gets its own issue:
   an ask and a reply todo for another session's request, inline.
 - `settleReadyAsks` (`storage/repositories/neo-ask-settlement.ts`) and `listStalledAsks`
   (`storage/repositories/neo-ask-todo-repository.ts`) choose their candidates in SQL `WHERE`
-  clauses: open todos, open non-advisory questions, active goals. The pure checks in
-  `neo-ask-settlement.ts` (`requireNeoAskSettlement`, `requireNeoAskTurnedSettle`) run only on
-  rows the SQL already chose, and the tests reach those rules through a database. The
-  selection rules have no pure function or table test of their own.
+  clauses: open todos, open non-advisory questions, active goals. Manual settlement is
+  different: `requireNeoAskSettlement` checks a snapshot read by the explicit ask id in its
+  commit pipeline. Only the automatic scan and the stalled list decide which matters to look
+  at in SQL; `requireNeoAskTurnedSettle` then checks each chosen row. That selection has no
+  pure function or table test of its own. Both flows stay as they are.
 - `lib/drivers/codex-setup-question.ts` is a plain object of effects; part 1 changes only
   what it writes.
 - The goal RPC status callback (`rpc-handlers/family-operations/goals.ts`, `statusChanged`)
@@ -210,8 +221,9 @@ production lines is split only into parts that are each usable on their own.
    rules, the four cards at their call sites, and the standalone entry in the snapshot and
    the web inbox. Attached cards keep their settlement.
    - The phone app decodes a card's `askId` as required today (`HumanQueue`, `Models` in the
-     phone app). It ships a build that accepts a card with no matter first; this slice
-     merges after that build is in use, so no app ever meets a card it cannot read.
+     phone app). It ships a build that accepts a card with no matter first, in the inbox and
+     in answer, hold and retire receipts; this slice merges after that build is in use, so
+     no app ever meets a card it cannot read.
 2. **Matter for Neo and the apps:** new operation names with old-name aliases, field mapping,
    prompts, UI text, and the web app's calls. Old callers keep working through the aliases.
 3. **Matter in the table and code:** the rename migration and the mechanical rename. No
@@ -229,7 +241,10 @@ The placement design in #12313 is redone after the follow-up design for proposal
   `card_reply`, with or without `askId` or a source plan.
 - A rule or settings retry that reuses an attached card, and a reused Codex setup card, still
   settle their ask when answered.
-- A standalone card is found by card search.
+- A standalone card's answer, hold and retire results pass result validation, and an
+  attached card's results are unchanged.
+- `neo.ask.search` never returns a standalone card and pages as today; after slice 2,
+  `neo.matter.search` finds it by `questionId` and the web search opens it in the inbox.
 - A chat answer to a standalone rule card from the owning Neo session is accepted with its
   provenance; from another session it is refused, as for a card in a matter today.
 - A standalone card cannot be replaced by a card of another owner, nor by a card in a matter.
@@ -239,9 +254,9 @@ The placement design in #12313 is redone after the follow-up design for proposal
 - A home sync conflict card stands alone and still binds the exact conflict revisions.
 - Goal cards, relay cards, overdue cards and proposals still live in their matters.
 - Neo's tool list shows `neo.matter.*` and no `neo.ask.*`, and an MCP invoke of an old name
-  is refused. An RPC call to `neo.ask.read` or `neo.ask.search`, from the web or a relay
-  device, gets today's result shape, nested keys included, until the Delete slice;
-  `neo.snapshot` keeps its shape.
+  is refused. Until the Delete slice, `neo.ask.read` and `neo.ask.history` give today's result
+  shape to the web and to a relay device; `neo.ask.search` gives it to the web and is
+  refused on relay, as today; `neo.snapshot` keeps its relay contract.
 - After part 3, the database has `neo_matters` and no `neo_asks`, its foreign keys and
   triggers hold, schedule progress still refreshes on a matter change, and every test passes
   unchanged in behaviour.
