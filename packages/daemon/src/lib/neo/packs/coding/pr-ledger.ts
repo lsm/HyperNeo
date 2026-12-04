@@ -291,6 +291,29 @@ export function settleCodingLedgerRows(input: {
     );
 }
 
+export function planCodingTerminalEvents(input: {
+  rows: readonly CodingLedgerRow[];
+  before: ReadonlyMap<number, CodingPrState>;
+  activatedAt: number;
+}): { events: CodingPrTransition[]; transitions: CodingPrTransition[] } {
+  const events: CodingPrTransition[] = [];
+  const transitions: CodingPrTransition[] = [];
+  for (const row of input.rows) {
+    const from = input.before.get(row.number);
+    if (from && from !== row.state) {
+      events.push({ ...row, from });
+      transitions.push({ ...row, from });
+    } else if (
+      !from &&
+      ['merged', 'closed'].includes(row.state) &&
+      row.closedAt !== null &&
+      row.closedAt >= input.activatedAt
+    )
+      events.push({ ...row, from: row.state });
+  }
+  return { events, transitions };
+}
+
 export function planCodingLedgerRead(
   raw: unknown,
   now: number,
@@ -762,26 +785,18 @@ export class CodingPrLedgerRepository {
       const activation = this.db
         .prepare('SELECT activated_at FROM pack_coding_pr_event_state WHERE id=1')
         .get() as { activated_at: number };
-      for (const row of rows) {
-        const from = before.get(row.number);
-        if (
-          from === row.state ||
-          (!from &&
-            (!['merged', 'closed'].includes(row.state) ||
-              row.closedAt === null ||
-              row.closedAt < activation.activated_at))
-        )
-          continue;
+      const planned = planCodingTerminalEvents({
+        rows,
+        before,
+        activatedAt: activation.activated_at,
+      });
+      for (const event of planned.events)
         this.db
           .prepare(
             'UPDATE pack_coding_pr_ledger SET terminal_event_json = ?, told_at = NULL WHERE repo = ? AND number = ?'
           )
-          .run(JSON.stringify({ ...row, from: from ?? row.state }), row.repo, row.number);
-      }
-      return rows.flatMap((row) => {
-        const from = before.get(row.number);
-        return from && from !== row.state ? [{ ...row, from }] : [];
-      });
+          .run(JSON.stringify(event), event.repo, event.number);
+      return planned.transitions;
     })();
   }
 
