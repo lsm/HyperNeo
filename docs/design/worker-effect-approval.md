@@ -223,6 +223,11 @@ This is the narrow version. It does not gate every effect:
   compared. Field values are always compared. Text outside them that keeps changing
   (a clock, a countdown) refuses every approval until the worker asks from
   a steadier view.
+- The context is compared when the daemon reads the window, not when the
+  host acts. A change that lands between that read and the dispatch (an
+  amount or recipient edited in place, which need not move
+  `ui_tree_revision`) is not compared, and the approved call acts on the
+  changed page. The gap is the time of one host round trip.
 
 What it does guarantee, against a worker that acts only through
 `desktop.call`: a labelled control and Return in a text field run only
