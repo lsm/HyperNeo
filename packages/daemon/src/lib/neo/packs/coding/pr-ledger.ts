@@ -263,6 +263,34 @@ export type CodingLedgerRow = {
   findings?: string[];
 };
 
+export function settleCodingLedgerRows(input: {
+  rows: readonly CodingLedgerRow[];
+  before: ReadonlyMap<number, CodingPrState>;
+  failedThreads: readonly number[];
+  handedOff: readonly { repo: string; number: number; head: string }[];
+  needsHuman: (repo: string) => boolean;
+}): CodingLedgerRow[] {
+  return input.rows
+    .map((row) => {
+      const prior = input.before.get(row.number);
+      return input.failedThreads.includes(row.number) &&
+        prior &&
+        !['closed', 'merged'].includes(prior) &&
+        !THREAD_STATE_PRECEDENCE.includes(row.state)
+        ? { ...row, state: prior }
+        : row;
+    })
+    .map((row) =>
+      ['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state) &&
+      input.needsHuman(row.repo) &&
+      input.handedOff.some(
+        (prior) => prior.repo === row.repo && prior.number === row.number && prior.head === row.head
+      )
+        ? { ...row, state: 'waiting_human' as const }
+        : row
+    );
+}
+
 export function planCodingLedgerRead(
   raw: unknown,
   now: number,
@@ -717,25 +745,13 @@ export class CodingPrLedgerRepository {
             .all(repo) as { number: number; state: CodingPrState }[]
         ).map((row) => [row.number, row.state])
       );
-      rows = rows.map((row) =>
-        failedThreads.includes(row.number) &&
-        before.has(row.number) &&
-        !['closed', 'merged'].includes(before.get(row.number)!) &&
-        !THREAD_STATE_PRECEDENCE.includes(row.state)
-          ? { ...row, state: before.get(row.number)! }
-          : row
-      );
-      const handedOff = this.humanHandoffs();
-      rows = rows.map((row) =>
-        ['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state) &&
-        codingNoChecksNeedsHuman(this.policy(row.repo), 0) &&
-        handedOff.some(
-          (prior) =>
-            prior.repo === row.repo && prior.number === row.number && prior.head === row.head
-        )
-          ? { ...row, state: 'waiting_human' }
-          : row
-      );
+      rows = settleCodingLedgerRows({
+        rows,
+        before,
+        failedThreads,
+        handedOff: this.humanHandoffs(),
+        needsHuman: (target) => codingNoChecksNeedsHuman(this.policy(target), 0),
+      });
       this.upsert(rows, now, observedAt);
       this.db
         .prepare(
