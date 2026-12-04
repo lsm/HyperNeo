@@ -137,8 +137,9 @@ try {
   evidence.chatConsent = chatConsent;
   assert.match(chatConsent.reason ?? '', /^confirmation_required:/);
   assert.equal(creates().length, 0);
-  db.prepare("UPDATE neo_questions SET state='open', answer=NULL, answered_by=NULL, answered_at=NULL WHERE id=?")
-    .run(proposed.questionId);
+  const reopened = await rpc<{ question: { state: string } }>('neo.question.get', { questionId: proposed.questionId });
+  evidence.reopened = reopened.question?.state;
+  assert.equal(reopened.question?.state, 'open', 'The stored chat proposal must be available to answer by button');
   assert((await rpc('neo.question.answer', { questionId: proposed.questionId, answer: 'Create private repo' })).ok);
   const consent = await rpc<{ answeredByHuman: boolean }>('neo.question.get', { questionId: proposed.questionId });
   assert.equal(consent.answeredByHuman, true);

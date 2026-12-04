@@ -27,13 +27,12 @@ hub.registerTransport(transport); await transport.initialize();
 const rpc = (name: string, input: unknown) => hub.request<Record<string, unknown>>('operation.invoke', { name, input });
 const db = new Database(join(run, 'data', 'daemon.db'), { readonly: true });
 const evidence: Record<string, unknown> = { run, port, phase };
-async function legacyAnswer(id: unknown, by: 'chat' | 'open' | 'button', answer: string) {
+function seedLegacyAnswer(id: unknown, answer: string) {
  assert.equal(mode, 'legacy');
  const fixture = new Database(join(run, 'data', 'daemon.db'));
  try {
-  fixture.prepare('UPDATE neo_questions SET state=?, answer=?, answered_by=?, answered_at=? WHERE id=?')
-   .run(by === 'open' ? 'open' : 'answered', by === 'open' ? null : JSON.stringify([answer]),
-    by === 'open' ? null : by, by === 'open' ? null : Date.now(), String(id));
+  fixture.prepare("UPDATE neo_questions SET state='answered', answer=?, answered_by='chat', answered_at=? WHERE id=?")
+   .run(JSON.stringify([answer]), Date.now(), String(id));
  } finally { fixture.close(); }
 }
 async function divergent(path: string) {
@@ -72,13 +71,15 @@ try {
  }
  const input = { path: normal.path, content: other, message: 'Apply recorded choice', conflictQuestionId: normal.questionId };
  if (mode === 'legacy') {
-  await legacyAnswer(normal.questionId, 'chat', 'Use remote');
+  seedLegacyAnswer(normal.questionId, 'Use remote');
   evidence.legacyConflict = await rpc('neo.home.save', input);
   assert.match(String((evidence.legacyConflict as { reason?: string }).reason), /^human_choice_required:/);
   assert.equal(await git(root, 'rev-parse', 'HEAD'), normal.localHead);
   assert.equal(await git(remote, 'rev-parse', 'main'), normal.remoteHead);
   assert.equal(await readFile(join(root, normal.path), 'utf8'), local);
-  await legacyAnswer(normal.questionId, 'open', 'Use remote');
+  const reopened = await rpc('neo.question.get', { questionId: normal.questionId });
+  evidence.conflictReopened = reopened.question;
+  assert.equal((reopened.question as { state: string }).state, 'open');
   assert.equal((await rpc('neo.question.answer', { questionId: normal.questionId, answer: ['Use remote'] })).ok, true);
  }
  if (mode === 'chat' && phase === 'before') {
@@ -144,12 +145,14 @@ try {
   const asked = await rpc('neo.question.ask', { askId: protectedFile.askId, kind: 'choice', text: `Save ${confirm.path}\nSHA-256: ${confirm.sha256}`, options: ['Save these exact bytes'], confirm, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } });
   const confirmationId = (asked.question as { id: string }).id;
   if (mode === 'legacy') {
-   await legacyAnswer(confirmationId, 'chat', 'Save these exact bytes');
+   seedLegacyAnswer(confirmationId, 'Save these exact bytes');
    evidence.legacyConfirmation = await rpc('neo.home.save', { ...protectedInput, questionId: confirmationId });
    assert.match(String((evidence.legacyConfirmation as { reason?: string }).reason), /^confirmation_required:/);
    assert.equal(await git(root, 'rev-parse', 'HEAD'), protectedFile.localHead);
    assert.equal(await readFile(join(root, 'direction.md'), 'utf8'), local);
-   await legacyAnswer(confirmationId, 'open', 'Save these exact bytes');
+   const reopened = await rpc('neo.question.get', { questionId: confirmationId });
+   evidence.confirmationReopened = reopened.question;
+   assert.equal((reopened.question as { state: string }).state, 'open');
    await git(remote, 'config', 'receive.hideRefs', 'refs/heads/main');
   }
   assert.equal((await rpc('neo.question.answer', { questionId: confirmationId, answer: ['Save these exact bytes'] })).ok, true);
@@ -163,30 +166,34 @@ try {
     ['conflict', protectedFile.questionId, 'Use remote'],
     ['confirmation', confirmationId, 'Save these exact bytes'],
    ]) {
-    await legacyAnswer(id, 'chat', answer);
+    seedLegacyAnswer(id, answer);
     const refused = await rpc('neo.home.save', retry);
     evidence[label + 'PushRetry'] = refused;
     assert(String(refused.reason).startsWith(`button_required: outgoing home commit ${localCommit}`));
     assert.equal(await git(remote, 'rev-parse', 'main'), protectedFile.remoteHead);
     assert.equal(await git(root, 'rev-parse', 'HEAD'), localCommit);
-    await legacyAnswer(id, 'button', answer);
+    const reopened = await rpc('neo.question.get', { questionId: id });
+    evidence[label + 'Reopened'] = reopened.question;
+    assert.equal((reopened.question as { state: string }).state, 'open');
+    if (label === 'conflict')
+     assert.equal((await rpc('neo.question.answer', { questionId: id, answer: ['Keep local'] })).ok, false);
+    assert.equal((await rpc('neo.question.answer', { questionId: id, answer: [answer] })).ok, true);
    }
    const localMessage = await git(root, 'log', '-1', '--format=%B', localCommit);
    assert(localMessage.includes(`Neo-Confirmed-By: question ${confirmationId}`));
-   await git(root, 'reset', '--soft', protectedFile.remoteHead);
-   await git(root, 'commit', '-m', localMessage);
    const published = await rpc('neo.home.save', retry);
    evidence.buttonPushRetry = published;
    assert.equal(published.ok, true);
    assert.equal(await git(remote, 'rev-parse', 'main'), published.commit);
-   console.log('PASS: either legacy chat receipt blocked the saved local merge; after linearizing the synthetic history, both button receipts allowed publication.');
+   await git(root, 'merge-base', '--is-ancestor', localCommit, 'HEAD');
+   console.log('PASS: either legacy chat receipt blocked the saved local merge until both reopened cards were answered by button.');
   } else {
    assert.equal((evidence.confirmed as { ok: boolean }).ok, true);
    assert((await git(root, 'log', '-1', '--format=%B')).includes(`Neo-Confirmed-By: question ${confirmationId}`));
   }
   assert.equal(await readFile(join(root, 'direction.md'), 'utf8'), other);
   assert((await readFile(join(root, 'decisions.md'), 'utf8')).includes(confirmationId));
-  if (mode !== 'legacy') await git(root, 'merge-base', '--is-ancestor', protectedFile.localHead, 'HEAD');
+  await git(root, 'merge-base', '--is-ancestor', protectedFile.localHead, 'HEAD');
   await git(root, 'merge-base', '--is-ancestor', protectedFile.remoteHead, 'HEAD');
   assert.equal(await git(root, 'status', '--porcelain'), ''); evidence.finalHead = await git(root, 'rev-parse', 'HEAD');
   console.log('PASS: public RPC applies the normal choice, refuses protected choice alone, and applies it only after separate exact human yes; both histories survive.');
