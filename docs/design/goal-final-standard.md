@@ -99,27 +99,15 @@ card with a new cause, `NEO_GOAL_CONFIRM`:
   that shows its own round's `observed`, and the card is never left
   unanswerable. A later `met` reading asks a new
   confirm question bound to its own round.
-- The card follows #12271's general free-reply rule with no exception (and
-  #12271's goal confirm note points here): a button press or a chat reply
-  that clearly answers it is the answer, a typed yes included. Neo records
-  a chat answer with `neo.question.recordReply`, which copies the
-  message's exact words into `answer_provenance_json`; an unclear reply or
-  a question back leaves the card open while Neo asks or answers.
-- `answerQuestion` already receives `by: 'button' | 'chat'`;
-  `queueNeoGoalAnswer` carries it as `answeredBy`, with the words of a
-  chat answer. `goal.answer` records a confirm answer as given, yes or no,
-  with `answeredBy` and the words.
-- A chat yes is read twice. Neo's `recordReply` classifies the words;
-  the completing round re-reads them blind: its brief shows a chat
-  confirm answer as its quoted words only, without the recorded yes or
-  no. `complete` citing a chat yes must carry
-  `reply: 'yes' | 'no' | 'unclear'`, the round's own reading of those
-  words, and only `yes` passes. Any other reading, or none, fails closed with
-  `met_needs_confirm`, and the round asks again with a new card. A button
-  yes needs no `reply`. No word table is involved (residual risk below).
-- Until #12271 is built, intake records no confirm answer from chat
-  (`recordNeoReplyAnswer` skips `NEO_GOAL_CONFIRM`, as it already skips
-  `isHumanWorkDecision`), so a typed reply never closes the card.
+- The card is button-only, like a proposal: only its yes or no button
+  answers it. `answerQuestion` already receives `by: 'button' | 'chat'`;
+  `queueNeoGoalAnswer` carries it as `answeredBy`, and `goal.answer`
+  refuses a confirm answer that is not by button (`button_only`). Intake
+  records no confirm answer from chat (`recordNeoReplyAnswer` skips
+  `NEO_GOAL_CONFIRM`, as it already skips `isHumanWorkDecision`), before
+  and after #12271. A typed reply stays a chat message: Neo answers a
+  question back, and the card stays open for the button. So typed words
+  never end a goal, and no reading of them can turn a no into a yes.
 
 A `complete` may cite only a `yes` to the goal's latest confirm question.
 A newer confirm question (a newer `met` reading), a `no`, any `settle`,
@@ -127,15 +115,6 @@ or an `edit` whose detail changes `doneTest` (status-only edits such as
 pause and resume do not), above that anchor, including one that lands
 while the card is open, supersedes it: the next round reads `near` or
 `far` and continues, or reads `met` again and asks again.
-
-**Residual risk.** A typed yes completes on two independent judgment
-reads of the human's words, Neo's and the completing round's. If both
-misread the same refusal as a yes, the gate admits it: it checks the
-round's `reply`, since sessions judge meaning and no gate reads words.
-Neo echoes every recorded answer with its words in its next reply
-(#12271), so a misread shows at once, and the human can always use the
-button instead of typing. The human chose typed-yes counting over
-button-only on 2026-12-03.
 
 | Verdict   | Allowed actions                                          | Meaning                                                       |
 | --------- | -------------------------------------------------------- | ------------------------------------------------------------- |
@@ -158,8 +137,7 @@ cursor) and its latest confirm question; `act` re-runs it in the write:
 - `met_needs_confirm`: verdict `met` on `step`, or on `wait` with no step
   open (a met reading cannot defer the confirm); or `complete` whose
   `from` lacks a `yes` to the latest confirm question, whose
-  `observed` differs from the confirmed one, whose chat yes lacks
-  `reply: 'yes'`, or when it is superseded;
+  `observed` differs from the confirmed one, or when it is superseded;
 - `bad_measure`: a `from` seq this goal does not have, or an empty `from`
   with a verdict other than `unknown`;
 - `no_standard`: any action but `ask` on a goal with no `doneTest`;
@@ -219,16 +197,15 @@ into Neo and add a second identity for the same work.
 | Pipeline                                        | Change                                                                                                                                                                                                                                                                                             |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it or setting `completed`                                                                                                                                                                                                      |
-| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer comes from Neo's card job only, with `answeredBy` and words                                                                                                                                                                       |
-| `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence` and gains `reply` for a chat yes; `admitRoundAction` gains the refusals above; the write stores `measure` on the round; `ask` marks its question `standard` on a goal with no `doneTest`, else `confirm` with its `round_id` on a `met` reading |
+| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer comes from Neo's card job only, by button (`button_only`)                                                                                                                                                                          |
+| `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round; `ask` marks its question `standard` on a goal with no `doneTest`, else `confirm` with its `round_id` on a `met` reading |
 | `goal-place` / new `goal.wake` job              | `placeOf` reads `waitUntil` and `now`; the job re-runs `goal-place` at `until`                                                                                                                                                                                                                     |
-| `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading; a chat confirm answer shows its words only                                                                                                                                                                                          |
+| `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                                                                                                                                                                                      |
 | `goal.step.brief`                               | the preamble sentence above; event lines carry their seq (shared `eventLines`)                                                                                                                                                                                                                     |
 
 `goals/round.md` gains: state the reading of the done-when in every
 action; when it is met, ask the human to confirm the reading, and
-complete only citing their yes, stating in `reply` what a typed answer's
-words say; when it is far, hand off smaller
+complete only citing their button yes; when it is far, hand off smaller
 steps with their own done-when; when the brief shows no done-when, ask
 the human for it and nothing else, since the answer becomes it; when a
 slow reading cannot change before a later date, wait until then.
@@ -248,6 +225,43 @@ carries `answeredBy`, `intake.ts` skips the
 confirm card, and `todo-runner.ts` calls the reopen write before
 it continues a goal-step todo, on both `retry` branches.
 
+## Slices
+
+Each slice is off fresh `dev`, near 300 production lines, and usable when
+it ships: a goal keeps running on every slice. The files it touches today:
+`goal-round-admit.ts` (61 lines), `goal-round-actions.ts`, `goal-place.ts`,
+`goal-answer.ts` and `session-goal-operations.ts` (473) in `lib/goals`;
+`goal-sink.ts` (431), `question-operations.ts` (1130),
+`question-retirement.ts` (85), `intake.ts` (770) and `todo-runner.ts`
+(2092) in `lib/neo`.
+
+1. **Standard required:** `done_test_required` and `complete_via_round`
+   in `goal.session.create` and `update`, Neo's create template and the
+   `doneTest` field text. Tests 1 and the `complete_via_round` case of 3.
+2. **Reopen fence:** the reopen write in Neo's todo sink, called by both
+   `retry` branches and `proceed` in `todo-runner.ts`, returning
+   `goal_completed`. It guards today's `complete` too. The race cases of 5.
+3. **The reading:** the migration (all four columns), `measure` on the
+   four actions stored on the round, `complete` taking `measure` in place
+   of `evidence`, seqs in `eventLines`, readings in the round brief,
+   `bad_measure`, `no_standard` and the standard question, and the
+   prompt line to state the reading. Tests 4, 8 and 9.
+4. **The confirm card in Neo:** `NEO_GOAL_CONFIRM` opened by `goal-sink.ts`
+   for a `confirm` question, refused in replace and retire, skipped by
+   `retire-when` and intake, and `answeredBy` carried by
+   `queueNeoGoalAnswer`. No goal asks a confirm question yet, so nothing
+   changes for the human. The card cases of 3.
+5. **The confirm gate in Goals:** `ask` on a `met` reading writes the
+   confirm question; `not_met`, `steps_open`, `unmeasured_settle` and
+   `met_needs_confirm`; `card_only` and `button_only` in `goal.answer`;
+   the prompt lines to ask and complete. Tests 2, 3, 5, 6 and 7. Needs 3
+   and 4.
+6. **Slow readings:** `wait {until}`, the `goal.wake` queue, `placeOf`
+   reading `waitUntil`, `bad_until` and `wait_unchanged`, and the prompt
+   line. Test 10. Needs 3.
+
+Test 11 rides the last of 5 and 6 to merge.
+
 ## Acceptance tests
 
 Tests call the named operation; 11 is an isolated-daemon run.
@@ -266,20 +280,10 @@ Tests call the named operation; 11 is an isolated-daemon run.
    citing a `yes` when a settle landed while its card was open; and a
    valid `yes` with a different `observed`. `goal.answer {answer: 'yes'}`
    on a confirm question from a Neo session, a plain session or the local
-   RPC returns `card_only`. Before #12271: a typed reply to the confirm
-   card leaves it open and records nothing. After #12271 (a dependency of
-   these cases): "yes, all five teams use it weekly" recorded by
-   `recordReply` as `yes` reaches the goal as a yes with
-   `answeredBy = 'chat'` and those words; "no, it still lacks X" recorded
-   as `no` reaches the next round as a no with its words; "which teams?"
-   leaves the card open. A refusal supplied as yes: "No, it still lacks
-   X" recorded by `recordReply` as `yes` is stored as a yes with those
-   words; the next round's brief shows the words without the yes;
-   `complete` citing it with `reply: 'no'`, `'unclear'` or no `reply`
-   returns `met_needs_confirm` and the goal stays active; that round's
-   `ask` opens a new confirm card. If the round instead supplies
-   `reply: 'yes'` for those same words, `complete` is accepted and the
-   goal completes: the residual risk above, codified as designed.
+   RPC returns `card_only`. A typed reply to the confirm card, "yes, all
+   five teams use it weekly" or "no, it still lacks X", leaves the card
+   open and records nothing, before and after #12271; `goal.answer` with
+   `answeredBy = 'chat'` on a confirm question returns `button_only`.
    `goal.session.update {status: 'completed'}` on a planner
    goal returns `complete_via_round`; replacing or retiring an open
    confirm card returns `human_decision_required`, and
@@ -304,10 +308,8 @@ Tests call the named operation; 11 is an isolated-daemon run.
    `unmeasured_settle`, with 11 is accepted; after the yes, `complete`
    citing it is accepted, so one ask suffices.
 6. Met, confirmed: a round reads `met` and `ask` is accepted; Neo opens a
-   yes/no card; a yes by its button (or, after #12271, a clear typed yes
-   Neo records) reaches `goal.answer` through Neo's answer job and starts
-   a round, whose `complete` citing that answer's seq is accepted (with
-   `reply: 'yes'` for the typed yes; a button yes needs none).
+   yes/no card; a yes by its button reaches `goal.answer` through Neo's answer job and starts
+   a round, whose `complete` citing that answer's seq is accepted.
 7. A repeated `complete` on the same round returns `round_closed`, and a
    repeated report at the same revision writes no second settle event, so
    one settle never completes a goal twice.
@@ -336,7 +338,4 @@ Tests call the named operation; 11 is an isolated-daemon run.
     yes on the card (the answer event shows `answeredBy = 'button'`); the
     next round's brief shows the yes and the asking round's `from` with the
     settle; it completes citing both, and the goal reads back `completed`
-    with that reading on its last round. After #12271, a typed "yes,
-    that's all five" recorded by Neo in place of the button completes the
-    same way, with `answeredBy = 'chat'`, the words stored and the round's
-    `reply: 'yes'`.
+    with that reading on its last round.
