@@ -36,9 +36,9 @@ export function applyNeoRuleAnswer(
   return db.transaction(() => {
     const row = readNeoRuleProposal(db, questionId);
     if (!row) return { ok: false as const, reason: 'no_bound_proposal' };
+    if (row.applied_at !== null) return { ok: true as const, changed: false };
     if (row.state !== 'answered' || row.answered_by !== 'button' || !applied(row))
       return { ok: false as const, reason: 'human_apply_required' };
-    if (row.applied_at !== null) return { ok: true as const, changed: false };
     if (row.text !== row.question_text) throw new Error('proposal_question_changed');
     const settings = new SettingsRepository(db);
     const current = settings.getGlobalSettings();

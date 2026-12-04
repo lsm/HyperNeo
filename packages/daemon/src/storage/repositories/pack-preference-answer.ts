@@ -22,9 +22,9 @@ export function applyPackPreferenceAnswer(db: Database, questionId: string) {
         }
       | undefined;
     if (!row) return { ok: false as const, reason: 'no_bound_proposal' };
+    if (row.applied_at !== null) return { ok: true as const, applied: false };
     if (row.state !== 'answered' || row.answered_by !== 'button')
       return { ok: false as const, reason: 'human_apply_required' };
-    if (row.applied_at !== null) return { ok: true as const, applied: false };
     const stored = JSON.parse(row.values_json) as
       | NeoPackSetting[]
       | { values?: NeoPackSetting[]; alternatives?: NeoPackSetting[][] };
