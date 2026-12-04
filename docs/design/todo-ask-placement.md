@@ -1,7 +1,8 @@
 # Where a Neo todo goes, and when it needs a card
 
-Status: proposal, 2026-12-03, revision 2. Design only. Changes `neo-todo-minimal.md` (how a
-todo joins an ask) and the proposal rule in `neo-asks-the-human.md`. Paths without a prefix
+Status: proposal, 2026-12-03, revision 2. Design only. Changes `neo-todo-minimal.md` (rule 2,
+how a todo joins an ask, and rule 8, one ask per matter), which carries a `Changed by` note at
+each. Paths without a prefix
 are under `packages/daemon/src/lib/neo/`; paths starting `lib/` or `storage/` are under
 `packages/daemon/src/`.
 
@@ -140,6 +141,12 @@ ask:
 - an open ask with that origin exists: join it;
 - a settled ask with that origin exists, done or dropped: refuse `follow_up_settled` (the
   work that followed this step is already settled; name a later step, or propose);
+- none, and an open ask of this session has the same matter key: join that ask, then
+  today's destination checks. This is the comparison `neo.ask.propose` already makes
+  (`neoAskMatterRefusal` in `ask-record-operations.ts`, keys from the packs' `matter`
+  hook), so placement never opens a second ask for one pull request or issue, and rule 8
+  holds for asks placement opens too. The new ask's matter is read from the title and
+  request line it would get;
 - none: open one.
 
 The lookup is a new repository read by `(session_id, origin_message_id)` over **every**
@@ -321,7 +328,8 @@ it is left out, because the caller's own declaration cannot prove an effect is a
 Each slice is off fresh `dev`, near 300 production lines.
 
 1. **Build:** `planNeoTodoPlacement`, with a table test row for every row above, plus an
-   add, claim, add sequence on one ask, a prerequisite in a dropped ask, the
+   add, claim, add sequence on one ask, a prerequisite in a dropped ask, an open ask
+   of the same matter, the
    24-hour boundary, a step finished within 24 hours in a done ask, a mixed live and old
    set, and a research todo with and without a successor.
 2. **Wire:** the decision inside both add routes, the origin-key lookup and insert, and the
@@ -361,6 +369,8 @@ Each slice is off fresh `dev`, near 300 production lines.
 - A follow-up of a step in a placement-opened ask, two days later: a new ask opens, because
   the origin chain reaches a button yes or a human message.
 - The ask settles between the pipeline check and the write: nothing is inserted.
+- A follower of a finished step whose new ask would name a pull request that already has an
+  open ask of this session joins that ask instead of opening a second one.
 - A second follower of the same finished step joins the ask the first one opened; after that
   ask settles, a further follower is refused `follow_up_settled`.
 - A prerequisite with a target that never started, failed or closed unverified cannot open
