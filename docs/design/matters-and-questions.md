@@ -36,7 +36,10 @@ Two related changes are **not** in this design, because each needs its own admis
   duplicate and overlap refusals, source plan, desktop scope, goal requeue) into one guarded
   write at the button.
 
-Both come in a follow-up design once this one lands. Until then they behave as today.
+Both come in a follow-up design once this one lands. Until then they behave as today. The
+follow-up keeps the human's rule for chat replies: a reply that clearly answers a card,
+including "OK" or "yes", is its answer; only work that moves money, changes an account, or
+sends or publishes outside keeps the button.
 
 ## 1. Daemon cards that hold no work
 
@@ -159,15 +162,22 @@ are not changed by this design; each gets its own issue:
 
 ## Slices
 
-Each slice is off fresh `dev`, near 300 production lines (split again if measured larger),
-and runs `bun run system-map impact --diff`.
+Four slices. Each is off fresh `dev` and runs `bun run system-map impact --diff`. Each is
+usable the moment it ships: the web and phone apps keep showing and answering every card,
+and Neo keeps working, with nothing waiting on a later slice. A slice larger than about 300
+production lines is split only into parts that are each usable on their own.
 
-1. **Standalone daemon cards:** the migration, `questionOwner`, the lifecycle rules, and the
-   four cards at their call sites; `card-ask.ts` and `settleCardAsk` deleted.
+1. **Standalone daemon cards:** the migration, `questionOwner`, the lifecycle rules, the four
+   cards at their call sites, and the web inbox showing a card with no matter;
+   `card-ask.ts` and `settleCardAsk` deleted.
+   - The phone app decodes a card's `askId` as required today (`HumanQueue`, `Models` in the
+     phone app). It ships a build that accepts a card with no matter first; this slice
+     merges after that build is in use, so no app ever meets a card it cannot read.
 2. **Matter for Neo and the apps:** new operation names with old-name aliases, field mapping,
-   prompts, UI text, the web app's calls.
-3. **Matter in the table and code:** the rename migration and the mechanical rename.
-4. **Delete:** the old operation names, after the phone app moves.
+   prompts, UI text, and the web app's calls. Old callers keep working through the aliases.
+3. **Matter in the table and code:** the rename migration and the mechanical rename. No
+   behaviour changes, so nothing stops working.
+4. **Delete:** the old operation names, after the phone app has moved to the new ones.
 
 The placement design in #12313 is redone after the follow-up design for proposals.
 
