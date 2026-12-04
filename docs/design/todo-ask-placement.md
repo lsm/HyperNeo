@@ -184,7 +184,7 @@ Notes:
   yes, or after a human message opens an ask, Neo adds all its steps (root rule "add all ask
   steps as todos before the first starts"). Today `askId` alone joins at any time, so this
   row only narrows. A settled ask is never joined.
-- A new ask opened here gets the project and topic of the first prerequisite's ask, the
+- A new ask opened here gets the project and topic of the canonical predecessor's ask, the
   todo's title, its origin key, and a request line naming every step it follows. Its
   prerequisites are all done, so nothing waits on them, and `depends_on` stays empty: no
   cross-ask `depends_on`, so readiness, edit and settlement keep reading one ask family as
@@ -193,7 +193,8 @@ Notes:
   ask and the follow-up check (`todo-follow-up.ts`) needs no reverse lookup.
 - No per-todo approval column is read or written. `neo-todo-minimal.md` removes
   `approved_at` and `approval_question_id` (its "What goes away" table and slice 9); that
-  removal stands. "Ran" is read from `done` plus `started_at` instead.
+  removal stands. Completion is read from `done` plus `started_at` for a todo with a
+  target, or from `done` alone for a targetless todo.
 
 ### Through the write
 
@@ -310,9 +311,10 @@ Each slice is off fresh `dev`, near 300 production lines.
 3. **Wire:** the placement stage in `neo.todo.add` before `resolveNeoInputAsk` and in the
    `neo.ask.propose` todo branch. Parity tests for the input path, the goal sink and the
    proposal draft loop; an RPC caller test for `input_required`; a worker proposal test for
-   `not_owned`. Prompt text. The verify scripts that seed todos through RPC with `askId` and
-   no `input` (about twenty under `.claude/skills/verify/`) move to a Neo-role caller in the
-   same slice, since the narrowing refuses them.
+   `not_owned`. Prompt text. In the same slice, migrate verify setup calls that add todos
+   through RPC with `askId` and no `input` to MCP under the fixture's bound Neo session.
+   Use the bound-session pattern in `.claude/skills/verify/todo-bind-running.ts`. Seed the
+   intended prerequisites for adds to a started ask and keep a role-less RPC refusal proof.
 
 ## Acceptance
 
@@ -346,8 +348,8 @@ Each slice is off fresh `dev`, near 300 production lines.
   as today.
 - On the fallback add route, the ask settles before the insert: nothing is inserted or
   bound.
-- A todo marked done by `neo.todo.done` without ever starting cannot open a new ask, also
-  when it is a middle hop of an origin chain: refused `not_authorized`.
+- A todo with a target that `neo.todo.done` marked done without ever starting cannot open
+  a new ask, including as a middle hop of an origin chain: refused `not_authorized`.
 - The second follower of a step, whose `after` names that step in the original ask, joins
   the origin-keyed ask on both add routes, with `after` rewritten.
 - After the origin-keyed ask is dropped, a follower is refused `follow_up_settled`.
