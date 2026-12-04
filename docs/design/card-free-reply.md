@@ -169,9 +169,10 @@ setup:
   completed or a completed install, and nothing recorded tells them apart,
   so `Keep current setup` on it takes the safe side: `decision:
 'declined'` with `enabled: false`, and nothing starts. A completed install
-  caught there is restored only by the human: that card's `Set up Codex`
-  button, or manual setup (`codexSetup.manual`, which clears the decision
-  and applies). A completed install re-asked after drift without the
+  caught there is restored only by the human through manual setup
+  (`codexSetup.manual`, which clears the decision and applies); the card
+  is answered and retired by then. Before deciding, the human can press
+  `Set up Codex` instead, which re-applies. A completed install re-asked after drift without the
   doubt (no `unconfirmed`) keeps its `enabled` on `Keep current setup`, as
   today, and stays restorable;
 - `login()` at startup, which today resumes any `enabled` state before the
