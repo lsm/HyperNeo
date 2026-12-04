@@ -10,6 +10,7 @@ import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/r
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
 const run = resolve(process.argv.at(-1)!);
+const eligibilityOnly = process.argv.slice(2, -1).includes('--eligibility-only');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -58,17 +59,33 @@ const transport = new WebSocketClientTransport({
   createSocket: (url) => createLocalSocket(url),
 });
 hub.registerTransport(transport);
-const endpoint = (id: string, type: 'anthropic-messages' | 'openai-chat') =>
-  hub.request('customEndpoints.add', { endpoint: {
-    id, name: id, type, baseUrl: `http://127.0.0.1:${mock.port}`, models: [{ id, name: id }],
-  } });
+const endpoint = (id: string, type: 'anthropic-messages' | 'openai-chat') => {
+  const baseUrl = `http://127.0.0.1:${mock.port}`;
+  return hub.request('providers.create', {
+    params: {
+      providerId: `custom:${id}`,
+      displayName: id,
+      kind: 'custom_endpoint',
+      authType: 'none',
+      isEnabled: true,
+      baseUrl,
+      customEndpointConfigJson: JSON.stringify({
+        id, name: id, type, baseUrl, models: [{ id, name: id }],
+      }),
+    },
+  });
+};
 try {
   await app.jobProcessor.stop();
   await transport.connect();
   await endpoint('eyes-off', 'openai-chat');
   await endpoint('desk-first', 'anthropic-messages');
   await endpoint('desk-second', 'anthropic-messages');
-  await hub.request('models.list', { forceRefresh: true });
+  const { endpoints } = await hub.request<{ endpoints: unknown[] }>('customEndpoints.list', {});
+  assert.deepEqual(endpoints, []);
+  const catalog = await hub.request<{
+    models: { id: string; provider: string; desktopControlEligible: boolean }[];
+  }>('models.list', { forceRefresh: true });
   const list = [
     { provider: 'custom:eyes-off', model: 'eyes-off' },
     { provider: 'custom:desk-first', model: 'desk-first', thinkingLevel: 'think8k' },
@@ -103,8 +120,18 @@ try {
   const added = await desktopTodo('Read the Calculator display', {
     model: 'desk-second', provider: 'custom:desk-second', effort: 'think16k',
   });
+  const ref = added.todo ? new NeoTodoSessionRepository(sql).readRef(added.todo.id) : null;
+  const eligible = list.map(({ model, provider }) =>
+    catalog.models.find((entry) => entry.id === model && entry.provider === provider)?.desktopControlEligible
+  );
+  writeFileSync(join(run, 'evidence/desktop-model-list-admission.json'), JSON.stringify({
+    settingsEndpoints: endpoints.length,
+    eligible,
+    bound: !!ref,
+    reason: added.todo ? ask.getTodo(added.todo.id)?.blockedReason : added.reason,
+  }, null, 2));
   assert(added.ok && added.todo, JSON.stringify(added));
-  const ref = new NeoTodoSessionRepository(sql).readRef(added.todo.id);
+  assert.deepEqual(eligible, [false, true, true]);
   assert(ref, JSON.stringify(added));
   const worker = (await app.sessionManager.getSessionAsync(ref.id))!.getSessionData();
   for (let i = 0; i < 300 && !seen.length; i++) await delay(100);
@@ -150,31 +177,6 @@ try {
   });
   console.log('desktop model list empty PASS model=desk-first chain=0');
 
-  await hub.request('settings.global.update', { updates: { desktopControlModels: list } });
-  overloaded.add('desk-first');
-  const before = seen.length;
-  const moved = await desktopTodo('Read the Calculator memory');
-  assert(moved.ok && moved.todo, JSON.stringify(moved));
-  const movedRef = new NeoTodoSessionRepository(sql).readRef(moved.todo.id)!;
-  for (let i = 0; i < 3000; i++) {
-    const data = (await app.sessionManager.getSessionAsync(movedRef.id))!.getSessionData();
-    if (data.config.model === 'desk-second') break;
-    await delay(100);
-  }
-  const movedData = (await app.sessionManager.getSessionAsync(movedRef.id))!.getSessionData();
-  const recovered = {
-    model: movedData.config.model,
-    provider: movedData.config.provider,
-    modelLimits: movedData.metadata.modelLimits ?? null,
-    modelRequests: seen.slice(before),
-  };
-  writeFileSync(join(run, 'evidence/desktop-model-list-recovered.json'), JSON.stringify(recovered, null, 2));
-  assert.equal(recovered.model, 'desk-second', JSON.stringify(recovered));
-  assert.equal(recovered.provider, 'custom:desk-second', JSON.stringify(recovered));
-  assert.equal(recovered.modelLimits, null, JSON.stringify(recovered));
-  assert(recovered.modelRequests.filter((model) => model === 'desk-first').length > 1, JSON.stringify(recovered));
-  console.log(`desktop model list overload PASS moved desk-first -> desk-second with no model limit recorded`);
-
   await hub.request('settings.global.update', { updates: { desktopControlModels: list.slice(0, 1) } });
   const requestsBefore = seen.length;
   const refused = await desktopTodo('Read the Calculator display again');
@@ -192,6 +194,33 @@ try {
   assert(!outcome.modelRequests.includes('eyes-off'), JSON.stringify(outcome));
   assert.match(JSON.stringify(outcome), /desktop-control model list/, JSON.stringify(outcome));
   console.log('desktop model list exhausted PASS refused without the default model');
+
+  if (!eligibilityOnly) {
+    await hub.request('settings.global.update', { updates: { desktopControlModels: list } });
+    overloaded.add('desk-first');
+    const before = seen.length;
+    const moved = await desktopTodo('Read the Calculator memory');
+    assert(moved.ok && moved.todo, JSON.stringify(moved));
+    const movedRef = new NeoTodoSessionRepository(sql).readRef(moved.todo.id)!;
+    for (let i = 0; i < 3000; i++) {
+      const data = (await app.sessionManager.getSessionAsync(movedRef.id))!.getSessionData();
+      if (data.config.model === 'desk-second') break;
+      await delay(100);
+    }
+    const movedData = (await app.sessionManager.getSessionAsync(movedRef.id))!.getSessionData();
+    const recovered = {
+      model: movedData.config.model,
+      provider: movedData.config.provider,
+      modelLimits: movedData.metadata.modelLimits ?? null,
+      modelRequests: seen.slice(before),
+    };
+    writeFileSync(join(run, 'evidence/desktop-model-list-recovered.json'), JSON.stringify(recovered, null, 2));
+    assert.equal(recovered.model, 'desk-second', JSON.stringify(recovered));
+    assert.equal(recovered.provider, 'custom:desk-second', JSON.stringify(recovered));
+    assert.equal(recovered.modelLimits, null, JSON.stringify(recovered));
+    assert(recovered.modelRequests.filter((model) => model === 'desk-first').length > 1, JSON.stringify(recovered));
+    console.log(`desktop model list overload PASS moved desk-first -> desk-second with no model limit recorded`);
+  }
 } finally {
   transport.disconnect?.();
   await app.cleanup?.();
