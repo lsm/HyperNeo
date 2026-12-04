@@ -21,7 +21,8 @@ run the helper with `restart`: the persisted question/creation receipt must avoi
 another external submission. Evidence: `evidence/neo-home-github-<mode>.json` and
 `evidence/home-gh.log`.
 
-In separate fresh runs, `chat` approves by the letter `A` in chat, `legacy` turns the card into a
+In separate fresh runs, `chat` tries the option's text in chat, checks that the card
+remains open and creation is refused, and then approves with the button. `legacy` turns the card into a
 yes/no card, answers yes and verifies nothing is created, `decline` verifies Keep local stays local and reuses its
 question, and `unavailable` verifies failed auth is probed once with no question or
 creation. On pre-feature dev, `before` records the unknown-operation baseline.

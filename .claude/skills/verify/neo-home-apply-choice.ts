@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const [port, run, phase, mode] = process.argv.slice(2);
@@ -21,7 +22,7 @@ await writeFile(join(peer, '.gitignore'), '.coordinators/\n'); await git(peer, '
 await git(run, 'clone', '--bare', peer, remote); await git(peer, 'remote', 'add', 'origin', remote);
 const local = 'Human local bytes  \n', other = 'Chosen remote bytes 🦊\n';
 const hub = new MessageHub({ defaultSessionId: 'global' });
-const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${port}/ws`, autoReconnect: false });
+const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${port}/ws`, autoReconnect: false });
 hub.registerTransport(transport); await transport.initialize();
 const rpc = (name: string, input: unknown) => hub.request<Record<string, unknown>>('operation.invoke', { name, input });
 const db = new Database(join(run, 'data', 'daemon.db'), { readonly: true });
@@ -34,15 +35,16 @@ async function divergent(path: string) {
  const remoteHead = await git(peer, 'rev-parse', 'HEAD');
  const conflict = await rpc('neo.home.read', { path }); assert.equal(conflict.ok, false); assert(conflict.questionId);
  const question = db.prepare('SELECT * FROM neo_questions WHERE id=?').get(conflict.questionId) as Record<string, unknown>;
- const accepted = mode === 'chat'
-  ? await rpc('neo.message.send', { sessionId: (await rpc('neo.snapshot', {})).sessionId, requestId: crypto.randomUUID(), content: 'Use remote', replyTo: { kind: 'question', id: question.id } })
-  : await rpc('neo.question.answer', { questionId: question.id, answer: ['Use remote'] });
- assert.equal(accepted.ok, true);
  if (mode === 'chat') {
+  const chat = await rpc('neo.message.send', { sessionId: (await rpc('neo.snapshot', {})).sessionId, requestId: crypto.randomUUID(), content: 'Use remote', replyTo: { kind: 'question', id: question.id } });
+  assert.equal(chat.ok, true);
   const read = await rpc('neo.question.get', { questionId: question.id });
-  assert.equal(read.answeredByHuman, true);
+  assert.equal(read.answeredByHuman, phase === 'before');
+  if (phase === 'after') assert.equal((read.question as { state: string }).state, 'open');
   evidence.chatAnswer = read;
  }
+ if (mode !== 'chat' || phase !== 'before')
+  assert.equal((await rpc('neo.question.answer', { questionId: question.id, answer: ['Use remote'] })).ok, true);
  return { path, localHead, remoteHead, questionId: question.id, askId: question.ask_id };
 }
 try {
@@ -68,7 +70,7 @@ try {
   process.exitCode = 0;
  } else {
  if (mode === 'chat' && phase === 'after') {
-  const asked = await rpc('neo.question.ask', { askId: normal.askId, kind: 'choice', text: 'Which version?', options: ['Keep local', 'Use remote'], multiple: false });
+  const asked = await rpc('neo.question.ask', { askId: normal.askId, kind: 'choice', text: 'Which version?', options: ['Keep local', 'Use remote'], multiple: false, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } });
   const questionId = (asked.question as { id: string }).id;
   assert.equal((await rpc('neo.question.answer', { questionId, answer: ['Use remote'] })).ok, true);
   evidence.unrelatedQuestion = await rpc('neo.home.save', { ...input, conflictQuestionId: questionId });
@@ -118,7 +120,7 @@ try {
   assert(String((evidence.withoutConfirmation as { reason: string }).reason).includes('confirmation_required'));
   assert.equal(await readFile(join(root, 'direction.md'), 'utf8'), local);
   const confirm = { path: 'direction.md', sha256: createHash('sha256').update(other).digest('hex') };
-  const asked = await rpc('neo.question.ask', { askId: protectedFile.askId, kind: 'choice', text: `Save ${confirm.path}\nSHA-256: ${confirm.sha256}`, options: ['Save these exact bytes'], confirm });
+  const asked = await rpc('neo.question.ask', { askId: protectedFile.askId, kind: 'choice', text: `Save ${confirm.path}\nSHA-256: ${confirm.sha256}`, options: ['Save these exact bytes'], confirm, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } });
   const confirmationId = (asked.question as { id: string }).id;
   assert.equal((await rpc('neo.question.answer', { questionId: confirmationId, answer: ['Save these exact bytes'] })).ok, true);
   evidence.confirmed = await rpc('neo.home.save', { ...protectedInput, questionId: confirmationId });

@@ -44,7 +44,7 @@ import { neoImageSize } from './image-size.ts';
 import { neoLocalTimeLine } from './local-time.ts';
 import { admitNeoPreviewContext } from './preview-context.ts';
 import { NeoPreviewContextSchema, NeoPreviewReferenceSchema } from './preview-context-schema.ts';
-import { isHumanWorkDecision } from './proposal.ts';
+import { isNeoButtonOnlyCard } from './button-only-card.ts';
 
 function projectionIssue(content: z.infer<typeof SessionContentSchema>): string | null {
   const projected = toMailboxMessage({
@@ -377,15 +377,17 @@ export function recordNeoReplyAnswer(
   reply: NeoReply | null,
   input: IntakeInput,
   store: NeoAskTodoRepository,
-  sessionId: string
+  sessionId: string,
+  buttonOnlyCard: (question: NeoQuestion) => boolean = (question) =>
+    isNeoButtonOnlyCard(question, store)
 ): IntakeResult & { answerRefusal?: string } {
   const words = neoAskText(input.content).trim();
   if (
     receipt.ok &&
     words &&
     reply?.question?.state === 'open' &&
-    !isHumanWorkDecision(reply.question) &&
-    reply.ask?.sessionId === sessionId
+    reply.ask?.sessionId === sessionId &&
+    !buttonOnlyCard(reply.question)
   ) {
     const plan = planNeoChatCardAnswer(
       reply.question,
@@ -578,7 +580,7 @@ function admitNeoIntakeTarget(
 }
 
 const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
-  .input(['input', 'caller', 'db', 'repo', 'notify', 'store', 'images'])
+  .input(['input', 'caller', 'db', 'repo', 'notify', 'store', 'images', 'buttonOnlyCard'])
   .pipe(admitNeoIntake, ['input', 'caller'], 'result:receipt')
   .pipe(
     (input: IntakeInput, store: NeoAskTodoRepository) => readNeoReply(input.replyTo, store),
@@ -709,14 +711,16 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
       input: IntakeInput,
       store: NeoAskTodoRepository,
       root: IntakeTarget,
-      db: Database
+      db: Database,
+      buttonOnlyCard: (question: NeoQuestion) => boolean
     ) => {
       const { answerRefusal, ...sent } = recordNeoReplyAnswer(
         receipt,
         reply,
         input,
         store,
-        root.target.id
+        root.target.id,
+        buttonOnlyCard
       );
       if (answerRefusal) {
         const notice = await db.gateway.call(neoPublicationWrites, 'append', {
@@ -730,7 +734,7 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
       }
       return sent;
     },
-    ['receipt', 'reply', 'input', 'store', 'root', 'db'],
+    ['receipt', 'reply', 'input', 'store', 'root', 'db', 'buttonOnlyCard'],
     'receipt'
   )
   .pipe(
@@ -747,7 +751,8 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   repo: NeoRepository,
   notify: NeoIntakeNotifier,
   store: NeoAskTodoRepository,
-  images?: StagedImages
+  images: StagedImages | undefined,
+  buttonOnlyCard: (question: NeoQuestion) => boolean
 ) => Promise<IntakeResult>;
 
 export const retryNeoIntake = runIntake;
@@ -757,7 +762,9 @@ export function createNeoIntakeOperation(
   repo: NeoRepository,
   notify: NeoIntakeNotifier = noNotification,
   store: NeoAskTodoRepository = new NeoAskTodoRepository(db.getDatabase()),
-  images?: StagedImages
+  images?: StagedImages,
+  buttonOnlyCard: (question: NeoQuestion) => boolean = (question) =>
+    isNeoButtonOnlyCard(question, store)
 ) {
   return defineOperation({
     name: 'neo.message.send',
@@ -765,6 +772,7 @@ export function createNeoIntakeOperation(
     inputSchema: Input,
     resultSchema: Result,
     policy: { safetyClass: 'human_only' },
-    execute: (input, caller) => runIntake(input, caller, db, repo, notify, store, images),
+    execute: (input, caller) =>
+      runIntake(input, caller, db, repo, notify, store, images, buttonOnlyCard),
   });
 }

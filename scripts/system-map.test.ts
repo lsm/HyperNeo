@@ -286,46 +286,49 @@ test('where finds every space agent RPC handler by its registered name', () => {
   }
 });
 
-test('routes prints an exported pipeline and rejects a missing runner', () => {
-  const route = Bun.spawnSync([
-    'bun',
-    'scripts/system-map.ts',
-    'routes',
-    'packages/web/src/neo/neo-file-question.ts',
-    'neoFileQuestionText',
-  ]);
-  expect(route.exitCode).toBe(0);
-  expect(route.stdout.toString()).toContain('neo-file-question-text');
-  expect(route.stdout.toString()).toContain('path');
-  expect(route.stdout.toString()).toContain('reference');
-  expect(route.stdout.toString().match(/\[pure\]/g)).toHaveLength(2);
-  const missing = Bun.spawnSync([
-    'bun',
-    'scripts/system-map.ts',
-    'routes',
-    'packages/web/src/neo/neo-file-question.ts',
-    'missing',
-  ]);
-  expect(missing.exitCode).not.toBe(0);
-  expect(missing.stderr.toString()).toContain('not describable:');
-}, 30_000);
-
 test('routes shows pure decision calls and their test files', () => {
-  const result = Bun.spawnSync([
-    'bun',
-    'scripts/system-map.ts',
-    'routes',
-    'packages/daemon/src/lib/neo/settle-driver-work.ts',
-    'settleNeoDriverWork',
-  ]);
-  expect(result.exitCode).toBe(0);
-  const output = result.stdout.toString();
-  expect(output).toContain('readNeoDriverSettleEvidence [effect]');
-  expect(output).toContain('planNeoDriverSettlement [pure]');
-  expect(output).toMatch(
-    /planNeoDriverSettlement \[pure\][^\n]*\n(?: {4}[^\n]+\n)* {4}decideCardLiveStatus[^\n]*neo-driver-work\.test\.ts/
-  );
-}, 30_000);
+  mapFixture(({ write, cli }) => {
+    const superpipe = Bun.resolveSync('superpipe', join(import.meta.dir, '../packages/daemon'));
+    write(
+      'node_modules/superpipe/index.ts',
+      `export { default } from ${JSON.stringify(superpipe)};`
+    );
+    const runner = 'packages/demo/src/runner.ts';
+    write(
+      runner,
+      `
+      import superpipe from 'superpipe';
+      import { decide } from './decision.ts';
+      const readClock = () => Date.now();
+      const plan = (time: number) => decide(time);
+      export const run = superpipe({})('demo.route')
+        .pipe((value: string) => value.trim(), 'input', 'normalized')
+        .pipe(readClock, 'normalized', 'time')
+        .pipe(plan, 'time', 'result')
+        .end('result');
+      `
+    );
+    write('packages/demo/src/decision.ts', 'export const decide = (time: number) => time > 0;');
+    write(
+      'packages/demo/src/decision.test.ts',
+      "import { decide as actual } from './decision.ts'; actual(1);"
+    );
+
+    const route = cli('routes', runner, 'run');
+    expect(route.exitCode).toBe(0);
+    const output = route.stdout.toString();
+    expect(output).toContain('demo.route');
+    expect(output).toContain('[pure]  inputs: "input"  outputs: "normalized"');
+    expect(output).toContain('readClock [effect]');
+    expect(output).toMatch(
+      /plan \[pure\][^\n]*\n {4}decide  packages\/demo\/src\/decision\.ts  tests: packages\/demo\/src\/decision\.test\.ts/
+    );
+
+    const missing = cli('routes', runner, 'missing');
+    expect(missing.exitCode).toBe(1);
+    expect(missing.stderr.toString()).toContain('not describable: export missing');
+  });
+});
 
 test('stage labels follow aliased functions and reject names that hide effects', () => {
   const runner = 'packages/demo/src/runner.ts';
