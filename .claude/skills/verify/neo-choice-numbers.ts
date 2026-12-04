@@ -140,13 +140,20 @@ for (const words of ['7', '0', '七', 'seventh', '1 和 7', '第十个', '十二
   assert.equal(asks.getQuestion(invalid)?.state, 'open', `${words} must not close the card`);
 }
 assert.throws(() => db.prepare('UPDATE neo_questions SET option_details_json=? WHERE id=?').run('{', detailed), 'invalid details JSON must be refused');
-await reply(numeric, '30');
-assert.deepEqual(asks.getQuestion(numeric)?.answer, ['30'], 'exact numeric option text answers the card');
+const record = async (questionId: string, words: string, answer: string | string[]) => {
+  const messageId = await reply(questionId, words);
+  assert.equal(asks.getQuestion(questionId)?.state, 'open');
+  const recorded = await mcp('neo.question.recordReply', { questionId, messageId, answer });
+  assert.equal(recorded.ok, true);
+  assert.equal(recorded.words, words);
+  return messageId;
+};
+await record(numeric, '30', '30');
 await reply(ambiguous, '1');
-assert.deepEqual(asks.getQuestion(ambiguous)?.answer, ['30'], 'a visible option number takes precedence');
-const requestId = await reply(single, '第二个吧');
-await reply(many, '选1、3');
-await reply(detailed, '选二');
+assert.equal(asks.getQuestion(ambiguous)?.state, 'open', 'intake does not interpret an ambiguous number');
+const requestId = await record(single, '第二个吧', options[1]);
+await record(many, '选1、3', [options[0], options[2]]);
+await record(detailed, '选二', 'Hotel Gracery');
 await reply(raw, 'no one');
 const unknown = await mcp('neo.question.ask', {
   askId: 'synthetic-ask-bad',
@@ -168,7 +175,7 @@ assert.deepEqual(JSON.parse((await read(single)).answer), [options[1]]);
 assert.equal((await read(single)).answered_by, 'chat');
 assert.deepEqual(JSON.parse((await read(many)).answer), [options[0], options[2]]);
 assert.deepEqual(JSON.parse((await read(detailed)).answer), ['Hotel Gracery']);
-assert.equal(JSON.parse((await read(raw)).answer), 'no one', 'words that are not a number stay the human\'s own');
+assert.equal((await read(raw)).answer, null, 'unrecorded words leave the card open');
 const prompt = JSON.parse(
   (
     db.prepare('SELECT sdk_message FROM sdk_messages WHERE sdk_uuid = ?').get(requestId) as {

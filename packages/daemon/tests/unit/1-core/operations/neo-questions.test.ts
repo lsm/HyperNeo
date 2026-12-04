@@ -797,6 +797,9 @@ describe('neoQuestionAnsweredNote', () => {
       createdAt: 1,
     };
     expect(neoQuestionAnsweredNote(card)).toBe('The human answered "Send it?": yes.');
+    expect(neoQuestionAnsweredNote({ ...card, answeredBy: 'chat' })).toBe(
+      'The human replied in chat to "Send it?"; it was recorded as yes.'
+    );
     expect(neoQuestionAnsweredNote({ ...card, answer: 'no' })).toBe(
       'The human answered "Send it?": no.'
     );
@@ -807,6 +810,43 @@ describe('neoQuestionAnsweredNote', () => {
 });
 
 describe('neo.question.retire and replaces', () => {
+  test('a button-only question stays open until the human answers it', async () => {
+    const { db, call, asked } = setup();
+    try {
+      const input = { kind: 'choice', text: 'Apply?', options: ['Apply'], buttonOnly: true };
+      const card = await asked(input);
+      expect(card.cause).toBe('button-only');
+      const refused = { ok: false, reason: expect.stringContaining('human_decision_required:') };
+      expect(
+        await call('neo.question.ask', { ...input, askId: 'ask', replaces: card.id })
+      ).toMatchObject(refused);
+      expect(
+        await call('neo.question.retire', { questionId: card.id, reason: 'Superseded' })
+      ).toMatchObject(refused);
+      expect(
+        await call('neo.question.answer', { questionId: card.id, answer: ['Apply'] }, human)
+      ).toMatchObject({ ok: true, question: { state: 'answered', answeredBy: 'button' } });
+    } finally {
+      db.close();
+    }
+  });
+
+  test.each(['reply', 'signoff'])('refuses buttonOnly on a %s card', async (kind) => {
+    const { db, call } = setup();
+    try {
+      expect(
+        await call('neo.question.ask', {
+          askId: 'ask',
+          text: 'Apply?',
+          ...(kind === 'reply' ? { kind } : { kind: 'choice', signoff: true, options: ['Apply'] }),
+          buttonOnly: true,
+        })
+      ).toMatchObject({ ok: false, reason: expect.stringContaining('button_only_kind:') });
+    } finally {
+      db.close();
+    }
+  });
+
   test.each(['proposal', 'relay'] as const)(
     'the human can still answer a %s work decision after Neo tries to retire or replace it',
     async (kind) => {

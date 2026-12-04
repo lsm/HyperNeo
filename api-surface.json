@@ -15394,6 +15394,13 @@
             "minLength": 1,
             "type": "string"
           },
+          "answeredBy": {
+            "enum": [
+              "button",
+              "chat"
+            ],
+            "type": "string"
+          },
           "goalId": {
             "minLength": 1,
             "type": "string"
@@ -33656,6 +33663,11 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "autoCompactPercent": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
                             "model": {
                               "type": "string"
                             },
@@ -38761,6 +38773,11 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "buttonOnly": {
+                    "const": true,
+                    "description": "Require a button answer on a choice card.",
+                    "type": "boolean"
+                  },
                   "confirm": {
                     "properties": {
                       "path": {
@@ -39073,6 +39090,11 @@
                     "description": "For a human request, pass input. When a plain human message (not a reply) continues an open ask you own, also pass that askId: the daemon records the message on that ask, and later calls with that input alone reach it. Without askId it opens a new ask. For a request from another session, pass the ask on its `<session-message>` tag.",
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "buttonOnly": {
+                    "const": true,
+                    "description": "Require a button answer on a choice card.",
+                    "type": "boolean"
                   },
                   "confirm": {
                     "properties": {
@@ -40742,6 +40764,95 @@
     {
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ]
+          },
+          "messageId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "questionId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "messageId"
+        ],
+        "type": "object"
+      },
+      "name": "neo.question.recordReply",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "answer": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ]
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "words": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "answer",
+              "words"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "questionId": {
             "minLength": 1,
@@ -41444,11 +41555,6 @@
               "type": "string"
             },
             "type": "array"
-          },
-          "messageId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
           },
           "remove": {
             "items": {
@@ -42692,6 +42798,11 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "autoCompactPercent": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
                             "model": {
                               "type": "string"
                             },
@@ -44926,7 +45037,7 @@
             "type": "object"
           },
           "desktopApps": {
-            "description": "Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card with the visibility disclosure. Only this todo gets them. For any other app, propose a new ask with desktopApps.",
+            "description": "Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card with the visibility disclosure. Uses a new local HyperNeo worker with the Desktop Control Models setting. Leave provider, model and effort out of the target.",
             "items": {
               "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$",
               "type": "string"

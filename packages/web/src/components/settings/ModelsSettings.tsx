@@ -13,6 +13,7 @@ import {
   AUTO_COMPACT_PERCENT_MIN,
   AUTO_COMPACT_PERCENT_MAX,
   resolveAutoCompactPercent,
+  neoCompactPercentFor,
   findSameModel,
   normalizeThinkingLevel,
   PROVIDER_THINKING_MODES,
@@ -742,7 +743,7 @@ function percentTexts(preference?: NeoModelPreference | null): Record<string, st
   return Object.fromEntries(
     [preference, ...(preference.fallbacks ?? [])].map((entry) => [
       entryKey(entry),
-      String(entry.autoCompactPercent ?? AUTO_COMPACT_PERCENT_DEFAULT),
+      String(neoCompactPercentFor(preference, entry) ?? AUTO_COMPACT_PERCENT_DEFAULT),
     ])
   );
 }
@@ -774,11 +775,14 @@ function NeoModelSettings({
   }, [preference]);
   const percentText = (entry: { provider: string; model: string }) =>
     percents[entryKey(entry)] ?? String(AUTO_COMPACT_PERCENT_DEFAULT);
-  function compactSize(entry: { provider: string; model: string }): string {
+  function compactSize(entry: Pick<NeoModelEntry, 'provider' | 'model'>): string {
     const info = findSameModel(availableModels, entry);
     const typed = Number(percentText(entry));
     const percent = resolveAutoCompactPercent(
-      typed === AUTO_COMPACT_PERCENT_DEFAULT ? info?.autoCompactPercent : typed
+      typed === AUTO_COMPACT_PERCENT_DEFAULT &&
+        (draft ? neoCompactPercentFor(draft, entry) : undefined) === undefined
+        ? info?.autoCompactPercent
+        : typed
     );
     return info?.contextWindow
       ? `${percent}% ≈ ${tokens(Math.floor((info.contextWindow * percent) / 100))} of ${tokens(info.contextWindow)} tokens`
@@ -838,6 +842,11 @@ function NeoModelSettings({
     if (!first) return;
     void save({
       ...first,
+      ...(draft?.autoCompactPercent !== undefined &&
+      first.autoCompactPercent === undefined &&
+      entryKey(first) !== entryKey(draft)
+        ? { autoCompactPercent: draft.autoCompactPercent }
+        : {}),
       ...(draft?.fallbacks === undefined && !rest.length ? {} : { fallbacks: rest }),
     });
   }
@@ -853,13 +862,14 @@ function NeoModelSettings({
       setError('Enter a whole number from 10 to 100.');
       return;
     }
-    if (value === (entry.autoCompactPercent ?? AUTO_COMPACT_PERCENT_DEFAULT)) {
+    const inherited =
+      (index > 0 ? draft?.autoCompactPercent : undefined) ?? AUTO_COMPACT_PERCENT_DEFAULT;
+    if (value === (entry.autoCompactPercent ?? inherited)) {
       setError('');
       return;
     }
     const { autoCompactPercent: _previous, ...other } = entry;
-    const updated =
-      value === AUTO_COMPACT_PERCENT_DEFAULT ? other : { ...other, autoCompactPercent: value };
+    const updated = value === inherited ? other : { ...other, autoCompactPercent: value };
     setList(list.map((item, i) => (i === index ? updated : item)));
   }
   return (
@@ -1042,8 +1052,7 @@ function NeoModelSettings({
           onSelect={(model) => {
             if (busy || savingRef.current || connectionState.value !== 'connected') return;
             if (picker === 'primary' && draft) {
-              const { autoCompactPercent: _previous, ...preference } = draft;
-              void save({ ...preference, model: model.id, provider: model.provider });
+              void save({ ...draft, model: model.id, provider: model.provider });
             } else {
               setList([
                 ...list,

@@ -78,7 +78,7 @@ beforeEach(async () => {
   db = await createTestDb();
   repo = new NeoRepository(db.getDatabase());
   todos = new NeoAskTodoRepository(db.getDatabase());
-  home = new NeoHomeRepository(root, repo);
+  home = new NeoHomeRepository(root, repo, todos);
   await home.init();
   await git(fixture, 'init', '--bare', '--quiet', '--initial-branch=main', remote);
   await git(root, 'remote', 'add', 'origin', remote);
@@ -492,7 +492,7 @@ describe('Neo home save remote sync', () => {
         await git(root, 'config', 'remote.origin.uploadpack', slowFetch);
       }
       const armed = new Set<() => void>();
-      home = new NeoHomeRepository(root, repo, (fire) => {
+      home = new NeoHomeRepository(root, repo, todos, (fire) => {
         armed.add(fire);
         return () => armed.delete(fire);
       });

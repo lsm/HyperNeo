@@ -27,3 +27,8 @@ export type QueryLike = AsyncIterable<SDKMessage> & {
   mcpServerStatus?(): Promise<unknown[]>;
   rewindFiles(userMessageId: string, options?: { dryRun?: boolean }): Promise<RewindFilesResult>;
 };
+
+export const queryCompactionSettings = new WeakMap<
+  QueryLike,
+  { autoCompactPercent: number | undefined }
+>();

@@ -41,6 +41,7 @@ import { ErrorCategory, type ErrorManager } from '../error-manager.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { Logger } from '../logger.ts';
 import { getProviderCatalogEpoch, resolveSessionContextModelInfo } from '../model-service.ts';
+import { neoCoordinatorBinding } from '../neo/session-policy.ts';
 import { getProviderContextManager } from '../providers/factory.ts';
 import { isRetryableProviderError } from './transient-error-patterns.ts';
 import { sessionSdkPath } from '../session/sdk-path.ts';
@@ -2120,6 +2121,18 @@ export class SDKMessageHandler {
               this.compactionEnqueuedMidTurnGeneration = undefined;
             },
           });
+          if (
+            (reason === 'turn-end' || reason === 'compact-boundary') &&
+            neoCoordinatorBinding(this.ctx.db, session.id)
+          ) {
+            const threshold = outcome.budgetKey || contextInfo.autoCompactThreshold;
+            this.logger.info(
+              `Neo context-budget decision: model=${contextInfo.model ?? fenceModel} ` +
+                `trigger=${reason} used=${contextInfo.totalUsed} threshold=${threshold ?? 'unreported'} ` +
+                `sdkThreshold=${contextInfo.sdkAutoCompactThreshold ?? 'unreported'} ` +
+                `action=${outcome.decision?.action ?? 'skipped'} reason=${outcome.decision?.reason ?? 'guarded'}`
+            );
+          }
           if (
             outcome.compactionEnqueued &&
             reason === 'event-tick' &&

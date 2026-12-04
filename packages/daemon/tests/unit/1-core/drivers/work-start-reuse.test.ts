@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { workStartConfiguration } from '../../../../src/lib/drivers/start-configuration';
 import type {
+  StartRequest,
   WorkAdapter,
   WorkRef,
   WorkStatus,
@@ -59,6 +60,7 @@ function harness(
   const events: string[] = [];
   const messages: string[] = [];
   const started: string[] = [];
+  const requestedStarts: Array<Pick<StartRequest, 'provider' | 'model' | 'effort'>> = [];
   const unusable: WorkRef[] = [];
   const waiting: string[] = [];
   const compaction = config && 'compact' in config ? config.compact : true;
@@ -105,6 +107,11 @@ function harness(
     ],
     start: async (request) => {
       started.push(request.title);
+      requestedStarts.push({
+        provider: request.provider,
+        model: request.model,
+        effort: request.effort,
+      });
       return {
         ok: true,
         value: {
@@ -224,7 +231,7 @@ function harness(
     if (outcome.kind !== 'completed') throw new Error(outcome.message);
     return outcome.value as { ok: boolean; value?: { ref: WorkRef; reused?: true } };
   };
-  return { start, sent, events, started, unusable, messages, waiting, registry };
+  return { start, sent, events, started, requestedStarts, unusable, messages, waiting, registry };
 }
 
 describe('work.start session reuse preference', () => {
@@ -898,14 +905,21 @@ describe('work.start effort-only reuse', () => {
 });
 
 describe('work.start desktop worker reuse', () => {
-  test('a desktop worker is reused when the requested triple matches it', async () => {
+  test.each([
+    { provider: 'anthropic', model: 'pinned', effort: 'high' },
+    { provider: undefined, model: undefined, effort: undefined },
+  ])('starts a fresh desktop worker to apply current settings (%j)', async (request) => {
     const run = harness(
       [{ id: 'desk', status: 'done', workerTemplate: 'worker.desktop' }],
       ['desk'],
       { adapter: 'hyperneo', model: 'gpt-6.1-sol', effort: 'high' }
     );
-    const r = await run.start({ ...neo, workerTemplate: 'worker.desktop' }, false, {});
-    expect(r.value?.ref.id).toBe('desk');
+    const r = await run.start({ ...neo, workerTemplate: 'worker.desktop' }, false, request);
+    expect(r.value?.ref.id).toBe('fresh');
+    expect(run.sent).toEqual([]);
+    expect(run.requestedStarts).toEqual([
+      { provider: undefined, model: undefined, effort: undefined },
+    ]);
   });
 });
 

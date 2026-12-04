@@ -85,6 +85,7 @@ import { presentNeoPublications } from './publication-presentation.ts';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { fillPrompt, NEO_PREFERENCE_CHANGED, NEO_SESSION_TRACK } from '@hyperneo/prompts';
 import { listDeclaredPackPreferences, type PackPreferenceChange } from './preference-operations.ts';
+import { neoCompactPercentFor } from '@hyperneo/shared';
 import type {
   GlobalSettings,
   MessageHub,
@@ -131,11 +132,11 @@ import { driverWorkCaller, readDriverOutcome } from './driver-work.ts';
 import { WorkDeliveryInputRepository } from '../../storage/repositories/work-delivery-input-repository.ts';
 import { catchUpWorkerTurns, planTurnCatchUp, recordWorkerTurns } from './turn-recording.ts';
 import { neoFolderPath, neoUserFolder } from './folder.ts';
+import { isNeoButtonOnlyCard } from './button-only-card.ts';
 import { openNeoDefaultSession } from './inbox.ts';
 import {
   effectiveNeoPreference,
   isNeoPreferenceLimited,
-  neoCompactPercentFor,
   planNeoAlignment,
   planPreferredReturn,
   preferenceFromSession,
@@ -573,7 +574,11 @@ export class NeoService {
         if (sessionId !== this.defaultSessionId()) return;
         const preferences = this.db.getGlobalSettings().neo?.preferences;
         if (!preferences) return;
-        await this.applyCompactPercentNow(sessionId, preferences).catch((error) =>
+        const apply =
+          source === 'model-refusal-fallback'
+            ? this.applyCompactPercent(sessionId, preferences)
+            : this.applyCompactPercentNow(sessionId, preferences);
+        await apply.catch((error) =>
           this.log.warn('Neo auto-compact percentage not applied', error)
         );
       },
@@ -1471,6 +1476,7 @@ export class NeoService {
     const id = this.defaultSessionId();
     if (id) await this.alignCoordinatorConfig(id);
     if (id && this.db.getSession(id)) await this.alignNeoSkills(id);
+    const preferences = this.db.getGlobalSettings().neo?.preferences;
     const session = id ? this.db.getSession(id) : null;
     const metadata = session?.metadata as
       | (NonNullable<typeof session>['metadata'] & { neoAutoCompactPercent?: number })
@@ -1478,9 +1484,16 @@ export class NeoService {
     if (session && metadata?.neoAutoCompactPercent !== undefined) {
       const ordinaryMetadata = { ...metadata, neoAutoCompactPercent: undefined };
       await this.sessions.updateSession(session.id, {
-        config: { ...session.config, autoCompactPercent: metadata.neoAutoCompactPercent },
+        config: {
+          ...session.config,
+          autoCompactPercent: preferences
+            ? neoCompactPercentFor(preferences, session.config)
+            : metadata.neoAutoCompactPercent,
+        },
         metadata: ordinaryMetadata,
       });
+    } else if (id && preferences) {
+      await this.applyCompactPercent(id, preferences);
     }
   }
 
@@ -1719,6 +1732,8 @@ export class NeoService {
   }
 
   readonly enabledOperationPackIds = () => this.packs().map((pack) => pack.id);
+  readonly buttonOnlyCard = (question: NeoQuestion) =>
+    isNeoButtonOnlyCard(question, this.todos, this.installedPacks());
 
   packs(): NeoPack[] {
     return neoPacks({
@@ -1735,7 +1750,7 @@ export class NeoService {
     registerNeoTurnContext(this.db, {
       now: Date.now,
       read: async (now) => {
-        const facts = await this.todoSessions.read('neoStepFacts');
+        const facts = await this.todoSessions.read('neoStepFacts', { includeFinishedAsks: true });
         const steps = await readNeoSteps(
           facts,
           {
@@ -1750,7 +1765,7 @@ export class NeoService {
           this.log.warn('Neo turn list pack waits failed', error);
           return null;
         });
-        return steps ? neoTurnListOf(steps, facts.cards, now) : [];
+        return steps ? neoTurnListOf(steps, facts, now) : [];
       },
       lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
       markShown: (at) => this.runDbOp(neoTurnMarkShown, at),

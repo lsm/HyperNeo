@@ -26,7 +26,7 @@ test.each([
   'side',
   'opus1m',
   'opus-native',
-  'neo45',
+  'neo35',
   'daemon',
   'worker',
 ] as const)(
@@ -36,11 +36,11 @@ test.each([
     const worker = kind === 'worker';
     const manual = daemon || worker;
     const side = kind === 'side';
-    const neo = kind === 'neo' || kind === 'neo45' || side;
-    const oneM = kind.startsWith('opus') || kind === 'neo45';
+    const neo = kind === 'neo' || kind === 'neo35' || side;
+    const oneM = kind.startsWith('opus') || kind === 'neo35';
     const native = kind === 'opus-native';
     const model = oneM ? 'claude-opus-5-5' : 'claude-haiku-4-5-20251001';
-    const percent = kind === 'neo45' ? 45 : oneM ? 90 : 60;
+    const percent = kind === 'neo35' ? 35 : oneM ? 90 : 60;
     const capacity = oneM ? 1_000_000 : 200000;
     const run = createTestDirectory(join(tmpdir(), 'sdk-auto-compact-'));
     await mkdir(join(run, 'workspace'));
@@ -121,13 +121,13 @@ test.each([
           turn === 2
             ? native
               ? 975000
-              : kind === 'neo45'
-                ? 460000
+              : kind === 'neo35'
+                ? 360000
                 : oneM
                   ? 905000
                   : 125000
-            : turn === 1 && kind === 'neo45'
-              ? 300000
+            : turn === 1 && kind === 'neo35'
+              ? 250000
               : 1000;
         if (manual) usage = daemon && turn === 1 ? 125000 : 1000;
         content =
@@ -517,11 +517,11 @@ test.each([
       );
       expect(continued).toBeGreaterThan(compacted);
       expect(built).toHaveLength(1);
-      if (kind === 'neo45') {
+      if (kind === 'neo35') {
         const debug = await readFile(join(run, 'sdk-debug.log'), 'utf8');
         const thresholds = [...debug.matchAll(/> threshold (\d+)/g)].map((m) => Number(m[1]));
         expect(thresholds.length).toBeGreaterThan(0);
-        expect(new Set(thresholds)).toEqual(new Set([450000]));
+        expect(new Set(thresholds)).toEqual(new Set([350000]));
       }
       expect(summaryCalls).toBeGreaterThan(0);
       expect(receipts.size).toBe(2);

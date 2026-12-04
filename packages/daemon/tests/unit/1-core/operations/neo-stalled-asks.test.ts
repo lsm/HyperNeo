@@ -14,8 +14,6 @@ let db: Awaited<ReturnType<typeof createTestDb>>;
 let service: ReturnType<typeof createNeoService>;
 let now: ReturnType<typeof spyOn>;
 const note = 'This ask has nothing in progress. Add the next todo, or settle it.';
-const finishedNote =
-  'All todos are finished: write the outcome with neo.ask.settle, or add the next todo.';
 const root = 'neo-root';
 function session(id: string, at = clock) {
   db.getDatabase()
@@ -98,7 +96,6 @@ const mailed = () =>
 const wakes = () => told('mailbox');
 const digests = () => told('neo_notes');
 const idle = (id: string) => `Ask: ${id} (${id})\n${note}`;
-const finished = (id: string) => `Ask: ${id} (${id})\n${finishedNote}`;
 const failTell = (times: number) => {
   const entry = service as unknown as { attention(...args: unknown[]): Promise<unknown> };
   const tell = entry.attention;
@@ -109,7 +106,7 @@ const failTell = (times: number) => {
   });
 };
 
-test('an idle ask with no todo left is a digest line and a finished ask wakes Neo', async () => {
+test('only the idle ask contributes a digest line', async () => {
   ask('empty');
   ask('recent', clock - 2 * hour + 1);
   for (const state of ['todo', 'doing', 'blocked', 'done'] as const) {
@@ -140,35 +137,7 @@ test('an idle ask with no todo left is a digest line and a finished ask wakes Ne
   await service.refreshDriverWork();
   await service.refreshDriverWork();
   expect(digests()).toEqual([idle('empty')]);
-  expect(wakes()).toEqual([finished('done')]);
-});
-
-test('Neo is woken when the last todo ends, once more a day later, and again after new work', async () => {
-  ask('finished', clock);
-  todo('finished', 'doing');
-  await service.refreshDriverWork();
   expect(wakes()).toEqual([]);
-  clock += 1;
-  service.todos.updateTodo(service.todos.getTodo('todo-finished')!, { state: 'done' }, clock);
-  await service.refreshDriverWork();
-  await service.refreshDriverWork();
-  expect(wakes()).toEqual([finished('finished')]);
-  clock += 4 * hour;
-  await service.refreshDriverWork();
-  expect(wakes()).toHaveLength(1);
-  clock += 20 * hour;
-  await service.refreshDriverWork();
-  expect(wakes()).toHaveLength(2);
-  clock += 48 * hour;
-  await service.refreshDriverWork();
-  expect(wakes()).toHaveLength(2);
-  const item = service.todos.getTodo('todo-finished')!;
-  service.todos.updateTodo(item, { state: 'doing' }, clock);
-  clock += 1;
-  service.todos.updateTodo(service.todos.getTodo(item.id)!, { state: 'done' }, clock);
-  await service.refreshDriverWork();
-  expect(wakes()).toHaveLength(3);
-  expect(digests()).toEqual([]);
 });
 
 test.each(['active', 'paused'] as const)(
@@ -192,24 +161,21 @@ test.each(['active', 'paused'] as const)(
     ask('plain-finished');
     todo('plain-finished', 'done');
     await service.refreshDriverWork();
-    expect(wakes()).toEqual([finished('plain-finished')]);
+    await service.sweepPacks();
+    expect(mailed()).toHaveLength(1);
+    expect(mailed()[0]).toContain('Ask "plain-finished"');
+    expect(mailed()[0]).not.toContain('Ask "goal-finished"');
     expect(digests()).toEqual([]);
     goals.update(goals.get(goal.id)!, { status: 'completed' }, clock);
     await service.refreshDriverWork();
-    expect(wakes()).toEqual([finished('goal-finished'), finished('plain-finished')]);
+    clock += 30 * 60_000;
+    await service.sweepPacks();
+    expect(mailed()).toHaveLength(2);
+    expect(mailed().at(-1)).toContain('Ask "goal-finished"');
+    expect(mailed().at(-1)).toContain('Ask "plain-finished"');
     expect(digests()).toEqual([idle('goal-empty')]);
   }
 );
-
-test('writing the outcome does not wake Neo about the same finish again', async () => {
-  ask('finished', clock);
-  todo('finished', 'done');
-  await service.refreshDriverWork();
-  clock += 60_000;
-  service.todos.recordAskOutcome('finished', 'Shipped', clock);
-  await service.refreshDriverWork();
-  expect(wakes()).toEqual([finished('finished')]);
-});
 
 test('an unfinished ask still waits two hours', async () => {
   ask('removed', clock);

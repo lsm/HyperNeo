@@ -2,14 +2,8 @@ import type { UUID } from 'node:crypto';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { Session } from '@hyperneo/shared';
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
-import type {
-  NeoAsk,
-  NeoQuestion,
-  NeoQuestionAnswer,
-  NeoReplyTo,
-  NeoTodo,
-} from '@hyperneo/shared/types/neo-ask';
-import { neoChoiceByNumber, neoReplyExcerpt } from '@hyperneo/shared/types/neo-ask';
+import type { NeoAsk, NeoQuestion, NeoReplyTo, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { neoReplyExcerpt } from '@hyperneo/shared/types/neo-ask';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoPreviewReference } from '@hyperneo/shared/types/neo-preview-context';
@@ -22,10 +16,7 @@ import {
   type NeoConversationAskImageRow,
   NeoConversationAskRepository,
 } from '../../storage/repositories/neo-conversation-ask-repository.ts';
-import {
-  NeoPublicationRepository,
-  neoPublicationWrites,
-} from '../../storage/repositories/neo-publication-repository.ts';
+import { NeoPublicationRepository } from '../../storage/repositories/neo-publication-repository.ts';
 import type { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { toMailboxMessage } from '../mailbox/entry.ts';
 import {
@@ -39,12 +30,10 @@ import { type StagedImages, UploadImageSchema } from '../rpc-handlers/attachment
 import { voiceDiagnostic } from '../voice/diagnostics.ts';
 import { snapshotNeoCardQuote } from './card-quote.ts';
 import { NeoReplyRefSchema } from './conversation-ask.ts';
-import { neoDerivedId } from './derived-id.ts';
 import { neoImageSize } from './image-size.ts';
 import { neoLocalTimeLine } from './local-time.ts';
 import { admitNeoPreviewContext } from './preview-context.ts';
 import { NeoPreviewContextSchema, NeoPreviewReferenceSchema } from './preview-context-schema.ts';
-import { isHumanWorkDecision } from './proposal.ts';
 
 function projectionIssue(content: z.infer<typeof SessionContentSchema>): string | null {
   const projected = toMailboxMessage({
@@ -111,7 +100,7 @@ type IntakeInput = Omit<NeoIntakeRequest, 'content'> & {
 type IntakeResult = z.infer<typeof Result>;
 type Gate<T> = { value: T } | { reason: Extract<IntakeResult, { ok: false }> };
 type Target = Pick<Session, 'id' | 'status' | 'config'>;
-type NeoIntakeNotifier = (sessionId: string, questionId?: string) => void;
+type NeoIntakeNotifier = (sessionId: string) => void;
 
 const noNotification: NeoIntakeNotifier = () => {};
 
@@ -360,54 +349,6 @@ export function neoReplySnapshot(
   };
 }
 
-function planNeoChatCardAnswer(
-  question: Pick<NeoQuestion, 'kind' | 'options' | 'multiple'>,
-  words: string,
-  routed: boolean
-): { value: NeoQuestionAnswer } | { reason: string } {
-  const picked = neoChoiceByNumber(words, question);
-  if (Array.isArray(picked)) return { value: picked };
-  if (question.kind !== 'choice' || question.options?.includes(words) || (routed && !picked))
-    return { value: words };
-  return { reason: 'Pick one of its options on the card, or reply with its number.' };
-}
-
-export function recordNeoReplyAnswer(
-  receipt: IntakeResult,
-  reply: NeoReply | null,
-  input: IntakeInput,
-  store: NeoAskTodoRepository,
-  sessionId: string
-): IntakeResult & { answerRefusal?: string } {
-  const words = neoAskText(input.content).trim();
-  if (
-    receipt.ok &&
-    words &&
-    reply?.question?.state === 'open' &&
-    !isHumanWorkDecision(reply.question) &&
-    reply.ask?.sessionId === sessionId
-  ) {
-    const plan = planNeoChatCardAnswer(
-      reply.question,
-      words,
-      store.questionAnswers.list(reply.question.id).length > 0
-    );
-    if ('reason' in plan) return receipt;
-    const answer = store.answerQuestionWithPlanGuard(
-      reply.question,
-      plan.value,
-      'chat',
-      Date.now(),
-      {
-        sessionId,
-        messageId: input.requestId,
-      }
-    );
-    if (typeof answer === 'string') return { ...receipt, answerRefusal: answer };
-  }
-  return receipt;
-}
-
 export function requireNeoIntakeConversation(conversation: string | null): Gate<string> {
   return conversation && z.uuid().safeParse(conversation).success
     ? { value: conversation }
@@ -498,7 +439,7 @@ function recordNeoIntakeImages(
   return receipt;
 }
 
-function neoAskText(content: IntakeInput['content'], separator = ' '): string {
+export function neoAskText(content: IntakeInput['content'], separator = ' '): string {
   return typeof content === 'string'
     ? content
     : content
@@ -511,13 +452,11 @@ function neoAskText(content: IntakeInput['content'], separator = ' '): string {
 function notifyNeoIntakeAcceptance(
   receipt: IntakeResult,
   notify: NeoIntakeNotifier,
-  root: IntakeTarget,
-  reply: NeoReply | null
+  root: IntakeTarget
 ): IntakeResult {
   if (receipt.ok) {
     try {
-      if (reply?.question) notify(root.target.id, reply.question.id);
-      else notify(root.target.id);
+      notify(root.target.id);
     } catch {}
   }
   return receipt;
@@ -703,43 +642,12 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
     'receipt'
   )
   .pipe(
-    async (
-      receipt: IntakeResult,
-      reply: NeoReply | null,
-      input: IntakeInput,
-      store: NeoAskTodoRepository,
-      root: IntakeTarget,
-      db: Database
-    ) => {
-      const { answerRefusal, ...sent } = recordNeoReplyAnswer(
-        receipt,
-        reply,
-        input,
-        store,
-        root.target.id
-      );
-      if (answerRefusal) {
-        const notice = await db.gateway.call(neoPublicationWrites, 'append', {
-          conversationId: root.conversationId,
-          publicationId: neoDerivedId(`neo-card-answer-refused:${input.requestId}`),
-          verbatim: true,
-          fullText: `The card is still open. ${answerRefusal}`,
-          links: [],
-        });
-        if (!notice.accepted) throw new Error(`Card answer refusal: ${notice.reason}`);
-      }
-      return sent;
-    },
-    ['receipt', 'reply', 'input', 'store', 'root', 'db'],
-    'receipt'
-  )
-  .pipe(
     (receipt: IntakeResult, input: IntakeInput, root: IntakeTarget, db: Database) =>
       recordNeoIntakeImages(receipt, input, root.conversationId, db),
     ['receipt', 'input', 'root', 'db'],
     'receipt'
   )
-  .pipe(notifyNeoIntakeAcceptance, ['receipt', 'notify', 'root', 'reply'], 'receipt')
+  .pipe(notifyNeoIntakeAcceptance, ['receipt', 'notify', 'root'], 'receipt')
   .endAsync('receipt') as (
   input: NeoIntakeRequest,
   caller: OperationCaller,

@@ -10,7 +10,7 @@ import type { DbOp } from '../../../../src/storage/db-gateway/db-op.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
 import { choiceCard } from '../../../../src/lib/neo/human-card.ts';
-import { neoFinishedAskUuids, wakeStalledAsks } from '../../../../src/lib/neo/stalled-asks.ts';
+import { neoLegacyFinishedAskUuids } from '../../../../src/lib/neo/stalled-asks.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { neoAskTodosVersion } from '../../../../src/storage/repositories/neo-ask-settlement.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -79,7 +79,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
       .prepare(`SELECT title, (SELECT MAX(updated_at) FROM neo_todos WHERE ask_id = neo_asks.id)
         AS since FROM neo_asks WHERE id = ?`)
       .get(askId) as { title: string; since: number | null } | undefined;
-    return neoFinishedAskUuids({
+    return neoLegacyFinishedAskUuids({
       id: askId,
       title: row?.title ?? askId,
       since: row?.since ?? 1,
@@ -312,15 +312,9 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
         JSON.stringify(hold ? { alternatives } : { alternatives, hold: false }),
         'Choose one of these settings?'
       );
-      const told: string[] = [];
-      await wakeStalledAsks(
-        store,
-        async (event) => {
-          told.push(event.kind);
-        },
-        100
+      expect(store.listStalledAsks(null, false, 'finished').map(({ id }) => id)).toEqual(
+        hold ? [] : ['ask']
       );
-      expect(told).toEqual(hold ? [] : ['ask.finished']);
       sdk('user', wakeUuid('ask'), 10);
       sdk('result', 'wake-result', 11);
       expect(await sweep()).toEqual(hold ? [] : ['ask']);
@@ -602,6 +596,35 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     sdk('result', 'answer-result', 31);
     later.run('answer-result');
     expect(await sweep()).toEqual(['ask']);
+  });
+
+  test('a Neo-recorded reply lets its ask settle without a relayed-answer note', async () => {
+    coordinator();
+    add('finished', 'done');
+    consumedWake('ask');
+    const card = store.askQuestion(
+      'reply',
+      'ask',
+      {
+        kind: 'reply',
+        text: 'Where?',
+        options: null,
+        multiple: false,
+        yesLabel: null,
+        noLabel: null,
+      },
+      2
+    );
+    store.answerQuestion(card, 'Staging', 'chat', 3, undefined, {
+      words: 'Staging',
+      via: 'neo-chat',
+      viaName: 'Neo',
+      where: 'message',
+      when: new Date(3).toISOString(),
+      at: 3,
+    });
+    expect(await sweep()).toEqual(['ask']);
+    expect(store.getAsk('ask')).toMatchObject({ status: 'done' });
   });
 
   test('an unfinished turn in Neo’s session keeps the ask open', async () => {

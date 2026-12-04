@@ -1,11 +1,15 @@
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../../../src/storage/repositories/global-settings-writes.ts';
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import type { MessageHub, ModelInfo, Session } from '@hyperneo/shared';
+import {
+  neoCompactPercentFor,
+  type MessageHub,
+  type ModelInfo,
+  type Session,
+} from '@hyperneo/shared';
 import { getSessionContextModelInfo, setModelsCache } from '../../../../src/lib/model-service.ts';
 import {
   effectiveNeoPreference,
-  neoCompactPercentFor,
   planNeoAlignment,
   planPreferredReturn,
   requireNeoPreferenceModel,
@@ -196,26 +200,21 @@ describe('neoCompactPercentFor', () => {
         thinkingLevel: 'off' as const,
         autoCompactPercent: 35,
       },
+      { model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' as const },
     ],
   };
 
-  test('gives the running model its own entry', () => {
-    expect(neoCompactPercentFor(preferences, { model: 'opus', provider: 'anthropic' })).toBe(35);
-    expect(neoCompactPercentFor(preferences, { model: 'flash', provider: 'deepseek' })).toBe(
-      undefined
-    );
-  });
-
-  test('gives a model without an entry the model default, never another model entry', () => {
-    expect(neoCompactPercentFor(preferences, { model: 'unlisted', provider: 'glm' })).toBe(
-      undefined
-    );
+  test.each([
+    ['flash', 'deepseek', 70, 70],
+    ['opus', 'anthropic', 70, 35],
+    ['sonnet', 'anthropic', 70, 70],
+    ['opus', 'other-provider', 70, 70],
+    ['unlisted', 'glm', 70, 70],
+    ['sonnet', 'anthropic', undefined, undefined],
+  ])('resolves %s on %s with a Neo default of %s', (model, provider, fallback, expected) => {
     expect(
-      neoCompactPercentFor(
-        { ...preferences, autoCompactPercent: 70 },
-        { model: 'unlisted', provider: 'glm' }
-      )
-    ).toBe(undefined);
+      neoCompactPercentFor({ ...preferences, autoCompactPercent: fallback }, { model, provider })
+    ).toBe(expected);
   });
 });
 

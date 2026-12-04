@@ -46,6 +46,7 @@ export const NEO_OPERATION_NAMES = [
   'neo.question.ask',
   'neo.question.get',
   'neo.question.hold',
+  'neo.question.recordReply',
   'neo.question.retire',
   'neo.restart',
   'neo.rule.applyAnswer',

@@ -25,6 +25,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { renderAddress } from '../../lib/mailbox/address.ts';
 import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
 import { createMailboxEntry } from '../../lib/mailbox/entry.ts';
+import { decideNeoAskLifecycle } from '../../lib/neo/ask-lifecycle.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import { neoTodoStorage } from '../../lib/neo/packs/todo-storage.ts';
@@ -47,6 +48,7 @@ import type { ReactiveDatabase } from '../reactive-database.ts';
 import { neoInputText, type NeoUnansweredInput } from '../../lib/neo/plan-context.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
+import { NEO_ADVISORY_QUESTION, readOpenAskLifecycleFacts } from './neo-ask-lifecycle-facts.ts';
 import {
   mergeAskDesktopApps,
   type NeoAskInputClaim,
@@ -202,10 +204,6 @@ export type NeoQuestionDraft = Pick<
 > &
   Pick<NeoQuestion, 'cause'> & { todos?: readonly string[] };
 
-export const NEO_ADVISORY_QUESTION = (question: string) =>
-  `EXISTS (SELECT 1 FROM neo_pack_preference_proposals p WHERE p.question_id = ${question}.id
-    AND json_extract(p.values_json, '$.hold') = 0)`;
-
 const QUESTION_SELECT = `SELECT id, ask_id AS askId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
   answer_provenance_json AS answerProvenanceJson, answered_at AS answeredAt, retired_reason AS retiredReason, replaced_by AS replacedBy,
@@ -350,13 +348,17 @@ export interface NeoCardReplyContext {
   language?: LanguageSetting;
 }
 
-const ASK_ALL_DONE = `(EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state = 'done')
-  AND NOT EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state NOT IN ('done', 'removed'))
-  AND NOT EXISTS (SELECT 1 FROM neo_asks child WHERE child.parent_id = neo_asks.id AND child.status = 'open'))`;
-
 export const NEO_ANSWER_NOTE = { button: 'neo-question:', relay: 'neo-relay-answer:' } as const;
 
 export class NeoAskTodoRepository {
+  hasCardApprovalProposal(questionId: string): boolean {
+    return !!this.db
+      .prepare(
+        'SELECT 1 FROM neo_rule_proposals WHERE question_id = ? UNION ALL SELECT 1 FROM neo_pack_preference_proposals WHERE question_id = ? LIMIT 1'
+      )
+      .get(questionId, questionId);
+  }
+
   async commitAdd(input: Parameters<typeof neoTodoAddWrites.run>[1]) {
     const gateway = gatewayFor(this.db);
     const write = gateway.run.bind(gateway);
@@ -824,31 +826,22 @@ export class NeoAskTodoRepository {
   }
 
   listStalledAsks(
-    before: number,
+    before: number | null,
     includeBlocked = true,
-    wakeFinishedNow = false
+    kind: 'any' | 'idle' | 'finished' = 'any'
   ): {
     id: string;
     sessionId: string;
     title: string;
     since: number;
     updatedAt: number;
-    finished: number;
   }[] {
-    return this.db
-      .prepare(`SELECT id, session_id AS sessionId, title, ${ASK_ALL_DONE} AS finished, updated_at AS updatedAt,
-      COALESCE((SELECT MAX(updated_at) FROM neo_todos WHERE ask_id = neo_asks.id), updated_at) AS since
-      FROM neo_asks WHERE status = 'open'
-      AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id = neo_asks.session_id AND sessions.status = 'active')
-      AND NOT EXISTS (SELECT 1 FROM neo_goals WHERE neo_goals.id = neo_asks.goal_id AND neo_goals.status IN ('active', 'paused'))
-      AND NOT EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state IN ('todo', 'doing'))
-      AND NOT EXISTS (SELECT 1 FROM neo_questions WHERE ask_id = neo_asks.id AND state = 'open'
-        AND NOT ${NEO_ADVISORY_QUESTION('neo_questions')})
-      AND (?2 OR NOT EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state = 'blocked'))
-      AND (updated_at <= ?1 OR (?3 AND ${ASK_ALL_DONE}))`)
-      .all(before, includeBlocked ? 1 : 0, wakeFinishedNow ? 1 : 0) as ReturnType<
-      NeoAskTodoRepository['listStalledAsks']
-    >;
+    const scan = { before, includeBlocked, kind };
+    return readOpenAskLifecycleFacts(this.db, kind === 'finished').flatMap((facts) => {
+      if (!decideNeoAskLifecycle(facts, scan).stalled) return [];
+      const { id, sessionId, title, since, updatedAt } = facts;
+      return [{ id, sessionId, title, since, updatedAt }];
+    });
   }
 
   getTodo(id: string): NeoTodo | null {
@@ -1181,6 +1174,22 @@ export class NeoAskTodoRepository {
     return row ? toQuestion(row) : null;
   }
 
+  reopenChatApproval(question: NeoQuestion, options: readonly string[], now: number): void {
+    this.inTransaction(() => {
+      const current = this.getQuestion(question.id);
+      if (current?.state !== 'answered' || current.answeredBy !== 'chat') return;
+      this.changeQuestion(current.id, {
+        state: 'open',
+        options: JSON.stringify(options),
+        answer: null,
+        answered_by: null,
+        answered_at: null,
+        answer_provenance_json: null,
+      });
+      this.touchAsk(current.askId, now);
+    });
+  }
+
   private questionRow(id: string): QuestionRow | null {
     return this.db.prepare(`${QUESTION_SELECT} WHERE id = ?`).get(id) as QuestionRow | null;
   }
@@ -1295,22 +1304,33 @@ export class NeoAskTodoRepository {
     answer: NeoQuestionAnswer,
     by: 'button' | 'chat',
     now: number,
-    approval?: { sessionId: string; messageId: string }
+    provenance?: NeoAnswerProvenance,
+    requireUnheld = false
   ): NeoQuestion | null | string {
     if (question.cause !== NEO_REMOVED_PREREQUISITE)
-      return this.answerQuestion(question, answer, by, now, approval);
+      return this.answerQuestion(
+        question,
+        answer,
+        by,
+        now,
+        undefined,
+        provenance,
+        [],
+        requireUnheld
+      );
     return this.inTransaction(() => {
       const current = this.getQuestion(question.id);
-      if (!current || current.state !== 'open') return null;
+      if (!current || current.state !== 'open' || (requireUnheld && current.heldAt != null))
+        return null;
       const family = this.listFamilyTodos(current.askId);
-      const effects = planNeoRemovedPrerequisiteAnswer(current, family, answer, now);
+      const effects = planNeoRemovedPrerequisiteAnswer(current, family, answer, by, now);
       return (
         neoPlanStepLoss(family, effects) ??
         neoSourcePlanRefusal(
           this.getAsk(current.askId) ?? {},
           neoTodosAfterWrites(family, effects).filter((todo) => todo.askId === current.askId)
         ) ??
-        this.answerQuestion(current, answer, by, now, approval, undefined, effects)
+        this.answerQuestion(current, answer, by, now, undefined, provenance, effects, requireUnheld)
       );
     });
   }
@@ -1322,7 +1342,8 @@ export class NeoAskTodoRepository {
     now: number,
     approval?: { sessionId: string; messageId: string },
     provenance?: NeoAnswerProvenance,
-    effects: readonly { todo: NeoTodo; patch: NeoTodoPatch }[] = []
+    effects: readonly { todo: NeoTodo; patch: NeoTodoPatch }[] = [],
+    requireUnheld = false
   ): NeoQuestion | null {
     let settingsChanged: 'rules' | 'preferences' | undefined;
     const changed = this.db.transaction(() => {
@@ -1335,7 +1356,8 @@ export class NeoAskTodoRepository {
           answered_at: now,
           answer_provenance_json: provenance ? JSON.stringify(provenance) : null,
         },
-        'open'
+        'open',
+        requireUnheld
       );
       if (answered) {
         if (question.id === proposalQuestionId(question.askId) && answer === 'no') {
@@ -1352,7 +1374,7 @@ export class NeoAskTodoRepository {
         for (const { todo, patch } of effects)
           this.commitState(todo.id, patch, now, { state: 'no_opinion' }, false);
         this.recomputeCardSteps(this.getQuestion(question.id)!.todos, now);
-        queueNeoGoalAnswer(new JobQueueRepository(this.db), this.db, question.id, answer);
+        queueNeoGoalAnswer(new JobQueueRepository(this.db), this.db, question.id, answer, by);
         this.pruneQuestions(question.askId, now);
         const preferences = applyPackPreferenceAnswer(this.db, question.id);
         if (preferences.ok && preferences.applied) settingsChanged = 'preferences';

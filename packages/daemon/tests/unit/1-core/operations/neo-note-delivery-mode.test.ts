@@ -154,7 +154,7 @@ describe('Neo daemon notes', () => {
     expect(JSON.stringify([rows, db.getJobQueueRepo().listJobs({})])).not.toContain('is done');
   });
 
-  test('the last todo finishing is told once by the ask, with no done note', async () => {
+  test('the last todo finishing sends no standalone wake', async () => {
     const now = Date.now();
     const ask = service.todos.openAsk({
       id: 'finished-synthetic',
@@ -199,9 +199,7 @@ describe('Neo daemon notes', () => {
     const finished = Date.now();
     await wakeStalledAsks(service.todos, attention(), finished);
     await wakeStalledAsks(service.todos, attention(), finished + 60_000);
-    expect(told()).toEqual([
-      'Ask: Finished work (finished-synthetic)\nAll todos are finished: write the outcome with neo.ask.settle, or add the next todo.',
-    ]);
+    expect(told()).toEqual([]);
   });
 
   test('wakeNeo keeps structured PR events immediate', async () => {

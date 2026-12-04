@@ -237,6 +237,9 @@ import mdToolConversationAsksRead from './neo/tools/neo.conversation.asks.read.m
 import mdToolConversationImageRead from './neo/tools/neo.conversation.image.read.md' with {
   type: 'text',
 };
+import mdToolQuestionRecordReply from './neo/tools/neo.question.recordReply.md' with {
+  type: 'text',
+};
 import mdToolQuestionAnswer from './neo/tools/neo.question.answer.md' with { type: 'text' };
 import mdToolQuestionAsk from './neo/tools/neo.question.ask.md' with { type: 'text' };
 import mdToolQuestionGet from './neo/tools/neo.question.get.md' with { type: 'text' };
@@ -738,6 +741,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.topic.merge.md': mdToolTopicMerge,
     'neo/tools/neo.conversation.asks.read.md': mdToolConversationAsksRead,
     'neo/tools/neo.conversation.image.read.md': mdToolConversationImageRead,
+    'neo/tools/neo.question.recordReply.md': mdToolQuestionRecordReply,
     'neo/tools/neo.question.answer.md': mdToolQuestionAnswer,
     'neo/tools/neo.question.ask.md': mdToolQuestionAsk,
     'neo/tools/neo.question.get.md': mdToolQuestionGet,

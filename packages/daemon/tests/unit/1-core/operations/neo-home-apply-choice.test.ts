@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createNeoHomeOperations } from '../../../../src/lib/neo/home/operations.ts';
 import { NeoHomeRepository } from '../../../../src/lib/neo/packs/coding/home/repository.ts';
-import { readNeoReply, recordNeoReplyAnswer } from '../../../../src/lib/neo/intake.ts';
 import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
@@ -158,7 +157,7 @@ beforeEach(async () => {
   await git(peer, 'remote', 'add', 'origin', remote);
   db = await createTestDb();
   store = new NeoAskTodoRepository(db.getDatabase());
-  home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+  home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()), store);
   expect(await home.init(remote)).toMatchObject({ ok: true });
 });
 afterEach(async () => {
@@ -198,31 +197,22 @@ describe('Human-recorded conflict version saves', () => {
     expect(await state()).toEqual(before);
   });
   test.each(['Keep local', 'Use remote'])(
-    'applies a human chat reply recording the scalar %s',
+    'refuses a historical chat answer recording the scalar %s',
     async (answer) => {
-      const { question, local, other } = await conflict();
-      const requestId = crypto.randomUUID();
-      const replyTo = { kind: 'question' as const, id: question.id };
-      recordNeoReplyAnswer(
-        { ok: true, requestId, messageId: requestId, created: true },
-        readNeoReply(replyTo, store),
-        { sessionId: owner.sessionId!, requestId, content: answer, replyTo },
-        store,
-        owner.sessionId!
-      );
+      const { question } = await conflict();
+      store.answerQuestion(question, answer, 'chat', Date.now());
       expect(store.getQuestion(question.id)?.answer).toBe(answer);
+      const before = await state();
       const content = answer === 'Keep local' ? localText : remoteText;
       expect(
         await call('neo.home.save', {
           path: 'notes.md',
           content,
-          message: 'Apply human chat choice',
+          message: 'Attempt to apply the historical choice',
           conflictQuestionId: question.id,
         })
-      ).toMatchObject({ ok: true });
-      expect(await readFile(join(root, 'notes.md'), 'utf8')).toBe(content);
-      await git(root, 'merge-base', '--is-ancestor', local, 'HEAD');
-      await git(root, 'merge-base', '--is-ancestor', other, 'HEAD');
+      ).toMatchObject({ ok: false, reason: expect.stringContaining('human_choice_required') });
+      expect(await state()).toEqual(before);
     }
   );
   test.each(['Use remote', 'Keep local'])(

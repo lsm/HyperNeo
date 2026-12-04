@@ -2025,6 +2025,40 @@ it.each([
   expect(app.getByText(/Beta/)).toBeTruthy();
 });
 
+it('shows the exact chat words underneath the recorded choice without relay metadata', () => {
+  const words = '  Use Beta this time.  ';
+  const app = render(
+    <NeoAskTodos
+      entry={entry({
+        questions: [
+          question('from-chat', {
+            kind: 'choice',
+            options: ['Alpha', 'Beta'],
+            state: 'answered',
+            answer: ['Beta'],
+            answeredBy: 'chat',
+            answerProvenance: {
+              words,
+              via: 'neo-chat',
+              viaName: 'Neo',
+              where: 'message-from-chat',
+              when: '2026-01-02T00:00:00.000Z',
+              at: 1767312000000,
+            },
+          }),
+        ],
+      })}
+      onAnswer={vi.fn()}
+    />
+  );
+  toggleAll(app);
+  expect(app.getByText('Use Beta this time.').textContent).toBe(words);
+  expect(app.getByText(/Beta$/)).toBeTruthy();
+  expect(
+    app.queryByText(/Relayed by|经 Neo 转达|message-from-chat|2026-01-02T00:00:00.000Z/)
+  ).toBeNull();
+});
+
 it('counts only the unfinished todos on the card', () => {
   const app = render(
     <NeoAskTodos

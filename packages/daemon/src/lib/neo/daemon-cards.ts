@@ -11,6 +11,8 @@ export const NEO_HOLD = 'hold';
 export const NEO_PAUSE = 'pause';
 export const NEO_TURN_OVERDUE = 'neo_turn_overdue:';
 export const neoTurnOverdueCause = (todoId: string) => `${NEO_TURN_OVERDUE}${todoId}`;
+export const NEO_ASK_TURN_OVERDUE = 'neo_ask_turn_overdue:';
+export const neoAskTurnOverdueCause = (askId: string) => `${NEO_ASK_TURN_OVERDUE}${askId}`;
 export const NEO_AUTOMATIC_RETRIES = 2;
 export const NEO_CHECK_DEADLINE_MS = 24 * 60 * 60 * 1000;
 
@@ -216,7 +218,10 @@ export type NeoDaemonCardAction = {
   input: Record<string, string>;
 };
 
-export function planNeoDaemonCardActions(card: Card, todos: readonly Row[]): NeoDaemonCardAction[] {
+export function planNeoDaemonCardActions(
+  card: Card & Pick<NeoQuestion, 'answeredBy'>,
+  todos: readonly Row[]
+): NeoDaemonCardAction[] {
   if (!isCause(card.cause) || card.state !== 'answered' || card.answeredAt === null) return [];
   const [picked] = [card.answer].flat();
   const covered = card.todos.flatMap((id) => todos.filter((todo) => todo.id === id && live(todo)));
@@ -226,7 +231,7 @@ export function planNeoDaemonCardActions(card: Card, todos: readonly Row[]): Neo
       name: 'neo.todo.done',
       input: { todoId: todo.id, reason: 'The human marked it done on a card.' },
     }));
-  if (picked === REMOVE)
+  if (picked === REMOVE && card.answeredBy === 'button')
     return covered.map((todo) => ({
       todoId: todo.id,
       name: 'neo.todo.remove',

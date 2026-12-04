@@ -1,5 +1,6 @@
-import type { Database } from '../../storage/database.ts';
+import { neoCompactPercentFor, type Session } from '@hyperneo/shared';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
+import type { Database } from '../../storage/database.ts';
 
 export function neoCoordinatorBinding(
   db: Pick<Database, 'getDatabase'> | undefined,
@@ -13,4 +14,18 @@ export function neoCoordinatorBinding(
     )
     .get(sessionId) as NeoBinding | null;
   return row ?? null;
+}
+
+export function neoSessionCompactPercent(
+  db: Database | undefined,
+  session: Session,
+  active: { model?: string; provider?: string } = session.config
+): number | undefined {
+  const preferences =
+    db && neoCoordinatorBinding(db, session.id)
+      ? db.getGlobalSettings().neo?.preferences
+      : undefined;
+  return preferences
+    ? neoCompactPercentFor(preferences, active)
+    : session.config.autoCompactPercent;
 }

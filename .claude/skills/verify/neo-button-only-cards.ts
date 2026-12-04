@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { codexSetupQuestion } from '../../../packages/daemon/src/lib/drivers/codex-setup-question.ts';
+import { planNeoHoldCard } from '../../../packages/daemon/src/lib/neo/daemon-cards.ts';
+import { neoDerivedId } from '../../../packages/daemon/src/lib/neo/derived-id.ts';
+import { NEO_DRIVER_REFRESH } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
+import { reportHomeConflict } from '../../../packages/daemon/src/lib/neo/home/conflicts.ts';
+import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
+import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+
+const run = resolve(process.argv.at(-1)!);
+const data = join(run, 'data');
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, data);
+assert(!existsSync(data));
+mkdirSync(join(run, 'evidence'), { recursive: true });
+writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 2\n', { mode: 0o700 });
+
+const app = await createDaemonApp({
+  config: {
+    ...getConfig({ host: '127.0.0.1', port: 0, dbPath: join(data, 'daemon.db') }),
+    disableWorktrees: true,
+  },
+  verbose: false,
+});
+const sessionId = `neo:${crypto.randomUUID()}`;
+const hub = new MessageHub({ defaultSessionId: 'global' });
+const transport = new WebSocketClientTransport({
+  createSocket: createLocalSocket,
+  url: `ws://127.0.0.1:${app.server.port}/ws`,
+  autoReconnect: false,
+});
+hub.registerTransport(transport);
+const evidence: unknown[] = [];
+type Reply = {
+  ok: boolean;
+  answeredByHuman?: boolean;
+  reason?: string;
+  questionId?: string;
+  question?: NeoQuestion;
+  answer?: string | string[];
+  words?: string;
+  todo?: { state: string };
+};
+const human = async (name: string, input: unknown) => {
+  const reply = await hub.request<Reply & { value?: Reply }>('operation.invoke', { name, input });
+  return reply.value ?? reply;
+};
+const mcp = createOperationMcpHandler(
+  () => app.sessionManager.getOperationRegistry(),
+  () => ({ role: 'neo', sessionId })
+);
+const neo = async (name: string, input: unknown): Promise<Reply> => {
+  const reply = await mcp({ name, input });
+  assert(!reply.isError, JSON.stringify(reply));
+  return JSON.parse((reply.content[0] as { text: string }).text);
+};
+
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  assert.notEqual(app.server.port, 8399);
+  const now = new Date().toISOString();
+  await app.db.createSession({
+    id: sessionId,
+    title: 'Synthetic button-only cards',
+    workspacePath: run,
+    createdAt: now,
+    lastActiveAt: now,
+    status: 'active',
+    config: { queryMode: 'manual' },
+    metadata: {
+      messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0,
+    },
+  });
+  const db = app.db.getDatabase();
+  new NeoRepository(db).reserveBinding({ sessionId, kind: 'neo', projectId: null });
+  app.db.updateGlobalSettings({ language: 'en' });
+  await transport.initialize();
+  const store = new NeoAskTodoRepository(db);
+  const askId = 'synthetic-ask';
+  store.openAsk({
+    id: askId, sessionId, title: 'Synthetic choices', request: 'Review the choices',
+    projectId: null, originMessageId: null, createdAt: Date.now(),
+  });
+  const choice = { kind: 'choice', text: 'Apply this synthetic choice?', options: ['Apply'] } as const;
+  const input = {
+    askId, ...choice,
+    retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
+  };
+  const seed = (id: string, fields: Partial<Parameters<typeof store.askQuestion>[2]> = {}) =>
+    store.askQuestion(
+      id, askId,
+      { ...choice, options: [...choice.options], multiple: false, noLabel: null, yesLabel: null, ...fields },
+      Date.now()
+    );
+  const codexId = 'legacy-codex';
+  await codexSetupQuestion(store, async () => sessionId).open(codexId);
+  const local = 'a'.repeat(40), remote = 'b'.repeat(40);
+  const conflict = reportHomeConflict(
+    {
+      ok: false,
+      conflict: {
+        id: neoDerivedId(JSON.stringify([join(data, 'Neo'), local, remote])),
+        text: 'Resolve the synthetic home conflict?',
+        document: `File: "notes.md"\n\nLocal (${local})\nFirst version\n\nRemote (${remote})\nSecond version`,
+      },
+    },
+    store,
+    sessionId
+  );
+  const homeRepo = seed('legacy-home-repository');
+  db.prepare("INSERT INTO neo_home_github (id, question_id, state) VALUES (1, ?, 'proposed')").run(homeRepo.id);
+  const marked = await neo('neo.question.ask', { ...input, buttonOnly: true });
+  assert.equal(marked.question?.cause, 'button-only');
+  const rule = await neo('neo.rule.ask', { requestId: 'rule', add: ['Synthetic rule.'] });
+  const preference = await neo('pack.preferences.ask', {
+    requestId: 'preference',
+    values: [{ pack: 'coding', scope: { kind: 'repo', key: 'synthetic/example' }, key: 'mergePolicy', value: 'ci_only' }],
+  });
+  const cases = {
+    marked: marked.question?.id,
+    codex: codexId,
+    conflict: conflict.questionId,
+    repository: homeRepo.id,
+    rule: rule.questionId,
+    preference: preference.questionId,
+    proposal: seed(proposalQuestionId(askId)).id,
+    relay: seed('relay', { cause: 'relay-session-proposal' }).id,
+    archive: seed('archive', { archive: { refs: [{ adapter: 'hyperneo', id: 'synthetic-old-session' }] } }).id,
+    goal: seed('goal-confirm', { cause: 'goal-confirm', kind: 'yesno', options: null }).id,
+    homeSave: seed('home-save', { confirm: { path: 'direction.md', sha256: 'a'.repeat(64) } }).id,
+  };
+  const send = (questionId: string, requestId: string, content: string) =>
+    human('neo.message.send', { sessionId, requestId, content, replyTo: { kind: 'question', id: questionId } });
+  for (const [name, questionId] of Object.entries(cases)) {
+    assert(questionId, name);
+    const card = store.getQuestion(questionId)!;
+    const content = card.options?.[0] ?? 'yes';
+    const requestId = crypto.randomUUID();
+    const sent = await send(questionId, requestId, name === 'marked' ? '1' : content);
+    const recorded = await neo('neo.question.recordReply', { questionId, messageId: requestId, answer: content });
+    const read = await human('neo.question.get', { questionId });
+    const prompts = app.db.getSDKMessageRepo().getStoredPromptsByUuid(sessionId, requestId);
+    const prompt = JSON.stringify(prompts[0]);
+    const retired = await neo('neo.question.retire', { questionId, reason: 'Synthetic retirement' });
+    const replaced = await neo('neo.question.ask', { ...input, askId: card.askId, replaces: questionId });
+    evidence.push({ name, sent, read, prompt, retired, replaced, recorded });
+    assert.equal(sent.ok, true, name);
+    assert.equal(read.question?.state, 'open', name);
+    assert.match(recorded.reason ?? '', /^button_required:/, name);
+    assert.equal(prompts.length, 1, name);
+    assert(prompt.includes(questionId) && prompt.includes(card.text.split('\n')[0]), name);
+    assert.match(retired.reason ?? '', /^human_decision_required:/, name);
+    assert.match(replaced.reason ?? '', /^human_decision_required:/, name);
+    const answered = await human('neo.question.answer', { questionId, answer: content });
+    evidence.push({ name, answered });
+    assert.equal(answered.question?.answeredBy, 'button', name);
+  }
+  const ordinary = await neo('neo.question.ask', { ...input, text: 'Choose an ordinary option' });
+  const questionId = ordinary.question!.id;
+  for (const words of ['1', 'Apply', 'Which teams?']) {
+    const messageId = crypto.randomUUID();
+    assert.equal((await send(questionId, messageId, words)).ok, true);
+    const read = await human('neo.question.get', { questionId });
+    evidence.push({ name: 'intake', words, read });
+    assert.equal(read.question?.state, 'open');
+  }
+  const words = '  Yes, apply it.  ';
+  const messageId = crypto.randomUUID();
+  assert.equal((await send(questionId, messageId, words)).ok, true);
+  const invalid = await neo('neo.question.recordReply', { questionId, messageId, answer: 'Other' });
+  assert.match(invalid.reason ?? '', /^invalid_answer:/);
+  const recorded = await neo('neo.question.recordReply', { questionId, messageId, answer: 'Apply' });
+  const read = await human('neo.question.get', { questionId });
+  evidence.push({ name: 'recorded', invalid, recorded, read });
+  assert.equal(recorded.ok, true);
+  assert.deepEqual(recorded.answer, ['Apply']);
+  assert.equal(recorded.words, words);
+  assert.equal(read.answeredByHuman, true);
+  const source = read.question?.answerProvenance;
+  assert.equal(source?.words, words);
+  assert.equal(source?.via, 'neo-chat');
+  assert.equal(source?.viaName, 'Neo');
+  assert.equal(source?.where, messageId);
+  assert.equal(source?.at, Date.parse(source?.when ?? ''));
+  const todo = store.addTodo('synthetic-held-step', askId, {
+    title: 'Prepare synthetic work', doneWhen: 'Prepared', instruction: 'Prepare it', check: null, named: null,
+  }, Date.now());
+  const hold = planNeoHoldCard(todo, [], 'Start the synthetic step?');
+  assert('value' in hold);
+  const heldCard = 'synthetic-hold';
+  store.askQuestion(heldCard, askId, hold.value, Date.now());
+  assert.equal(store.getTodo(todo.id)?.state, 'blocked');
+  const holdMessageId = crypto.randomUUID();
+  assert.equal((await send(heldCard, holdMessageId, 'Start it now')).ok, true);
+  const remove = await neo('neo.question.recordReply', {
+    questionId: heldCard, messageId: holdMessageId, answer: 'Remove',
+  });
+  assert.match(remove.reason ?? '', /^button_required:/);
+  assert.equal(store.getQuestion(heldCard)?.state, 'open');
+  const start = await neo('neo.question.recordReply', {
+    questionId: heldCard, messageId: holdMessageId, answer: 'Start',
+  });
+  assert.deepEqual(start, { ok: true, answer: ['Start'], words: 'Start it now' });
+  const started = store.getTodo(todo.id);
+  assert.equal(started?.blockedBy, null);
+  evidence.push({ name: 'hold', remove, start, started });
+
+  const pendingRule = await neo('neo.rule.ask', {
+    requestId: 'historical-rule',
+    add: ['Historical chat cannot save this rule.'],
+  });
+  const pendingPreference = await neo('pack.preferences.ask', {
+    requestId: 'historical-preference',
+    values: [{ pack: 'coding', scope: { kind: 'repo', key: 'synthetic/legacy' }, key: 'mergePolicy', value: 'ci_only' }],
+  });
+  const seedHistoricalAnswer = (questionId: string, answer: string) =>
+    db.prepare("UPDATE neo_questions SET state='answered', answer=?, answered_by='chat', answered_at=? WHERE id=?")
+      .run(JSON.stringify([answer]), Date.now(), questionId);
+  for (const [operation, questionId] of [
+    ['neo.rule.applyAnswer', pendingRule.questionId],
+    ['pack.preferences.applyAnswer', pendingPreference.questionId],
+  ] as const) {
+    assert(questionId);
+    seedHistoricalAnswer(questionId, store.getQuestion(questionId)!.options![0]);
+    const refused = await neo(operation, { questionId });
+    evidence.push({ name: operation, refused });
+    assert.deepEqual(refused, { ok: false, reason: 'human_apply_required' });
+  }
+  for (const [operation, questionId, table] of [
+    ['neo.rule.applyAnswer', pendingRule.questionId, 'neo_rule_proposals'],
+    ['pack.preferences.applyAnswer', pendingPreference.questionId, 'neo_pack_preference_proposals'],
+  ] as const) {
+    db.prepare(`UPDATE ${table} SET applied_at=? WHERE question_id=?`).run(Date.now(), questionId);
+    const retried = await neo(operation, { questionId });
+    evidence.push({ name: operation, retried });
+    assert.deepEqual(retried, { ok: true }, 'A previously applied proposal must acknowledge a retry');
+  }
+  assert(!app.db.getGlobalSettings().neo?.standingRules?.includes('Historical chat cannot save this rule.'));
+  assert(!db.prepare("SELECT 1 FROM neo_pack_preferences WHERE scope_key='synthetic/legacy'").get());
+
+  const pendingTodo = store.addTodo('synthetic-legacy-removal', askId, {
+    title: 'Keep pending synthetic work', doneWhen: 'Work survives refresh', instruction: 'Keep it', check: null, named: null,
+  }, Date.now());
+  const pendingHold = planNeoHoldCard(pendingTodo, [], 'Start the pending synthetic step?');
+  assert('value' in pendingHold);
+  const pendingCard = store.askQuestion('legacy-daemon-removal', askId, pendingHold.value, Date.now());
+  seedHistoricalAnswer(pendingCard.id, 'Remove');
+  app.jobQueue.enqueue({ queue: NEO_DRIVER_REFRESH, payload: { scope: 'neo' } });
+  const refreshDeadline = performance.now() + 10_000;
+  while (!store.getQuestion(pendingCard.id)?.actionsAppliedAt) {
+    assert(performance.now() < refreshDeadline, 'Driver refresh did not consume the historical action');
+    await delay(25);
+  }
+  const kept = await human('neo.todo.read', { todoId: pendingTodo.id });
+  assert(kept.ok && kept.todo && ['todo', 'doing', 'blocked'].includes(kept.todo.state));
+  evidence.push({ name: 'legacy Remove', kept });
+  console.log(`PASS: ${Object.keys(cases).length} cards kept their buttons; ordinary chat stayed open until Neo recorded its answer and exact words.`);
+  console.log('PASS: historical chat applied neither a standing rule nor a pack setting, acknowledged previously applied proposals without replay, and kept the todo on refresh.');
+} finally {
+  try {
+    await transport.close();
+    hub.cleanup();
+    await app.cleanup();
+  } finally {
+    writeFileSync(join(run, 'evidence/button-only-cards.json'), JSON.stringify(evidence, null, 2));
+  }
+}

@@ -25,8 +25,10 @@ Before you add a todo that needs an app:
    HyperNeo control that app, and that they should choose Allow.
 2. Call desktop.access.request {app}, with the bundle id or the English app name.
 3. ok: propose the work with the returned bundleId in desktopApps. After the
-   human approves the card, add each todo with its apps. Use a local HyperNeo
-   worker and leave desktopControl out.
+   human approves the card, add each todo with its apps. A local HyperNeo desktop
+   worker starts using Settings > Models > Desktop Control Models in order. An
+   empty list uses the session default. Leave provider, model, effort and
+   desktopControl out.
    desktop_consent_outdated: propose a fresh card with desktopApps and wait for yes.
    owner_declined: take another route or hand the step to the human.
    waiting_for_owner: tell the human the dialog may be behind other windows,

@@ -98,7 +98,7 @@ describe('planNeoRemovedPrerequisiteAnswer', () => {
 
   test('Continue drops the removed edge of the todos the card covers, and only theirs', () => {
     expect(
-      brief({ writes: planNeoRemovedPrerequisiteAnswer(card, family, ['Continue'], 9) })
+      brief({ writes: planNeoRemovedPrerequisiteAnswer(card, family, ['Continue'], 'chat', 9) })
     ).toEqual({ b: { dependsOn: ['x'] } });
   });
 
@@ -110,7 +110,7 @@ describe('planNeoRemovedPrerequisiteAnswer', () => {
     ];
     const aboutA = { cause: NEO_REMOVED_PREREQUISITE, todos: ['c', 'a'] };
     expect(
-      brief({ writes: planNeoRemovedPrerequisiteAnswer(aboutA, later, ['Continue'], 9) })
+      brief({ writes: planNeoRemovedPrerequisiteAnswer(aboutA, later, ['Continue'], 'chat', 9) })
     ).toEqual({ c: { dependsOn: ['b'] } });
   });
 
@@ -121,8 +121,11 @@ describe('planNeoRemovedPrerequisiteAnswer', () => {
       finishedAt: 9,
     };
     expect(
-      brief({ writes: planNeoRemovedPrerequisiteAnswer(card, family, ['Remove these'], 9) })
+      brief({
+        writes: planNeoRemovedPrerequisiteAnswer(card, family, ['Remove these'], 'button', 9),
+      })
     ).toEqual({ b: gone, c: gone });
+    expect(planNeoRemovedPrerequisiteAnswer(card, family, ['Remove these'], 'chat', 9)).toEqual([]);
   });
 
   test('Continue drops the edge and leaves a check hold in place', () => {
@@ -131,7 +134,7 @@ describe('planNeoRemovedPrerequisiteAnswer', () => {
       step('b', ['a'], { state: 'blocked', blockedBy: 'check' }),
     ];
     expect(
-      brief({ writes: planNeoRemovedPrerequisiteAnswer(card, blocked, ['Continue'], 9) })
+      brief({ writes: planNeoRemovedPrerequisiteAnswer(card, blocked, ['Continue'], 'chat', 9) })
     ).toEqual({ b: { dependsOn: [] } });
     expect(
       brief(
@@ -149,15 +152,19 @@ describe('planNeoRemovedPrerequisiteAnswer', () => {
     const dropped = [step('a', [], { state: 'removed' }), step('b', [])];
     expect(
       Object.keys(
-        brief({ writes: planNeoRemovedPrerequisiteAnswer(card, dropped, ['Remove these'], 9) })
+        brief({
+          writes: planNeoRemovedPrerequisiteAnswer(card, dropped, ['Remove these'], 'button', 9),
+        })
       )
     ).toEqual(['b']);
   });
 
   test('a free reply, or a card about something else, changes nothing', () => {
-    expect(planNeoRemovedPrerequisiteAnswer(card, family, 'Do the other thing first', 9)).toEqual(
-      []
-    );
-    expect(planNeoRemovedPrerequisiteAnswer({ todos: ['b'] }, family, ['Continue'], 9)).toEqual([]);
+    expect(
+      planNeoRemovedPrerequisiteAnswer(card, family, 'Do the other thing first', 'chat', 9)
+    ).toEqual([]);
+    expect(
+      planNeoRemovedPrerequisiteAnswer({ todos: ['b'] }, family, ['Continue'], 'chat', 9)
+    ).toEqual([]);
   });
 });

@@ -27,6 +27,7 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
   writeFileSync(join(dir, 'ws.port'), `${address.port}\n${process.pid}\n`, { mode: 0o600 });
   writeFileSync(join(dir, 'ws.token'), `${secret}\n${process.pid}\n`, { mode: 0o600 });
   const db = new Database(state);
+  assert.deepEqual(db.prepare('PRAGMA journal_mode = WAL').get(), { journal_mode: 'wal' });
   db.exec('ALTER TABLE sessions ADD COLUMN model TEXT; ALTER TABLE sessions ADD COLUMN reasoning_effort TEXT;');
   const ref = { adapter: 'copilot-cli', id: randomUUID() };
   const workspace = randomUUID();

@@ -10,9 +10,10 @@ import {
   createNeoService,
 } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { refreshNeoDriverWork } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
-import { neoFinishedAskUuids } from '../../../packages/daemon/src/lib/neo/stalled-asks.ts';
+import { neoLegacyFinishedAskUuids } from '../../../packages/daemon/src/lib/neo/stalled-asks.ts';
 
-const run = resolve(process.argv[2]);
+const [revision] = process.argv.slice(2, -1);
+const run = resolve(process.argv.at(-1)!);
 assert(/^\/(private\/)?tmp\//.test(run));
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -27,7 +28,7 @@ const at = Date.now(),
 let clock = at;
 Date.now = () => clock;
 const evidence: Record<string, unknown> = {
-  head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+  head: revision ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   checks: [],
 };
 const config = getConfig({
@@ -113,7 +114,7 @@ try {
   );
   service.todos.updateTodo(unrelated, { state: 'done' }, at);
   const wakeUuid = (askId: string) =>
-    neoFinishedAskUuids({
+    neoLegacyFinishedAskUuids({
       id: askId,
       ...(db
         .prepare(`SELECT title, COALESCE((SELECT MAX(updated_at) FROM neo_todos
@@ -151,17 +152,16 @@ try {
         }[]
       ).map((row) => [row.id, row.status])
     );
-  const wakes = () =>
+  const mailbox = () =>
     (
       db
         .prepare(
           `SELECT json_extract(payload, '$.messageUuid') AS key,
                   json_extract(payload, '$.message.message.content') AS text
              FROM job_queue WHERE queue = 'mailbox'
-              AND json_extract(payload, '$.message.message.content')
-                LIKE '%finished and produces follow-up work%'`
+              AND json_extract(payload, '$.to.sessionId') = ?`
         )
-        .all() as { key: string; text: string }[]
+        .all(root) as { key: string; text: string }[]
     ).map((row) => ({ key: row.key, text: String(row.text) }));
   await refreshNeoDriverWork(app.jobQueue, service);
   const settled = asks();
@@ -170,10 +170,14 @@ try {
   assert.equal(settled['plan-ask'], 'open', 'a finished plan with no follow-up stays open');
   await service.sweepPacks();
   await service.sweepPacks();
-  const woken = wakes();
-  (evidence.checks as unknown[]).push({ name: 'wakes after two pack sweeps', woken });
-  assert.equal(woken.length, 1, 'two sweeps queue one wake for Neo');
-  assert(woken[0]!.text.includes('plan-ask step') && woken[0]!.text.includes('plan-ask'));
+  const delivered = mailbox();
+  (evidence.checks as unknown[]).push({ name: 'turn list after two pack sweeps', delivered });
+  assert.equal(delivered.length, 1, 'two sweeps queue one turn list for Neo');
+  assert(delivered[0]!.text.startsWith('Steps waiting on your next move (1):'));
+  assert.match(
+    delivered[0]!.text,
+    /Todo "plan-ask step" \(plan-step\): it has no follow-up todo.*neo.todo.add/
+  );
   const ops = Object.fromEntries(createNeoOperations(service).map((op) => [op.name, op]));
   const settle = ops['neo.ask.settle']!;
   const caller = { source: 'mcp' as const, sessionId: root, role: 'neo' as const };

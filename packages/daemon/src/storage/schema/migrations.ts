@@ -1,3 +1,4 @@
+import { runMigration564 } from './m564-standalone-questions.ts';
 import { runMigration563 } from './m563-neo-recent-answers.ts';
 import { runMigration562 } from './m562-goal-round-wait.ts';
 import { runMigration561 } from './m561-goal-round-measure.ts';
@@ -1161,6 +1162,7 @@ export function runMigrations(
   run(migrationMarkerKey(561), () => runMigration561(db));
   run(migrationMarkerKey(562), () => runMigration562(db));
   run(migrationMarkerKey(563), () => runMigration563(db));
+  run(migrationMarkerKey(564), () => runMigration564(db));
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
 }

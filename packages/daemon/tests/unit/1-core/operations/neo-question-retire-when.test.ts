@@ -1,3 +1,4 @@
+import { NEO_GOAL_CONFIRM } from '../../../../src/lib/neo/button-only-card.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { createTodoCheckPacks } from '../../helpers/todo-check-packs.ts';
 import { expect, test } from 'bun:test';
@@ -193,6 +194,32 @@ function fixture(path = ':memory:') {
     },
   };
 }
+
+test('neo.question.retire-when keeps a goal confirmation open even when its check passes', async () => {
+  const f = fixture();
+  try {
+    const card = f.store.askQuestion(
+      'goal',
+      'ask',
+      {
+        text: 'Confirm the reading?',
+        kind: 'yesno',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        cause: NEO_GOAL_CONFIRM,
+        retireWhen: f.check,
+      },
+      2
+    );
+    expect(await f.retire(card, null, 3)).toBeNull();
+    expect(f.store.getQuestion(card.id)?.state).toBe('open');
+    expect(f.notes).toEqual([]);
+  } finally {
+    f.db.close();
+  }
+});
 
 test('the schema explains that unlinked cards need retireWhen', async () => {
   const f = fixture();
