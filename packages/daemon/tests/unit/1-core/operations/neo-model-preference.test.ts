@@ -1,11 +1,15 @@
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../../../src/storage/repositories/global-settings-writes.ts';
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import type { MessageHub, ModelInfo, Session } from '@hyperneo/shared';
+import {
+  neoCompactPercentFor,
+  type MessageHub,
+  type ModelInfo,
+  type Session,
+} from '@hyperneo/shared';
 import { getSessionContextModelInfo, setModelsCache } from '../../../../src/lib/model-service.ts';
 import {
   effectiveNeoPreference,
-  neoCompactPercentFor,
   planNeoAlignment,
   planPreferredReturn,
   requireNeoPreferenceModel,

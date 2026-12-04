@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import {
+  configureLogger,
+  LogLevel,
+  MessageHub,
+  subscribeToStructuredLogs,
+  WebSocketClientTransport,
+} from '../../../packages/shared/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { QueryOptionsBuilder } from '../../../packages/daemon/src/lib/agent/query-options-builder.ts';
@@ -18,6 +24,7 @@ const cli = process.env.VERIFY_CLAUDE;
 assert(cli, 'Set VERIFY_CLAUDE to the pinned native CLI');
 process.env.CLAUDE_CONFIG_DIR = join(run, 'sdk');
 process.env.TEST_SDK_SESSION_DIR = join(run, 'sdk');
+copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
 const models = ['claude-opus-5-5', 'claude-sonnet-5-5'];
 const calls: string[] = [];
 const fixture = createServer((request, response) => {
@@ -51,7 +58,11 @@ QueryOptionsBuilder.prototype.build = async function (...args) {
       }),
   };
 };
-const evidence: Record<string, unknown> = {};
+const startupLogs: string[] = [];
+const unsubscribe = subscribeToStructuredLogs(({ message }) => {
+  if (message.startsWith('Neo SDK startup auto-compact:')) startupLogs.push(message);
+});
+const evidence: Record<string, unknown> = { startupLogs };
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let transport: WebSocketClientTransport | undefined;
 try {
@@ -63,6 +74,7 @@ try {
     },
     verbose: false,
   });
+  configureLogger({ level: LogLevel.INFO });
   const hub = new MessageHub({ defaultSessionId: 'global' });
   transport = new WebSocketClientTransport({
     createSocket: createLocalSocket,
@@ -71,6 +83,13 @@ try {
   });
   hub.registerTransport(transport);
   await transport.initialize();
+  const registry = await hub.request<{ servers: { id: string; enabled: boolean }[] }>(
+    'mcp.registry.list',
+    {}
+  );
+  for (const server of registry.servers)
+    if (server.enabled)
+      await hub.request('mcp.registry.setEnabled', { id: server.id, enabled: false });
   const params = {
     providerId: 'anthropic',
     displayName: 'Synthetic loopback',
@@ -108,11 +127,39 @@ try {
   evidence.fallback = { model: usage?.model, threshold: usage?.autoCompactThreshold };
   assert.match(usage?.model ?? '', /sonnet/);
   assert.equal(usage?.autoCompactThreshold, 350_000);
+  assert.equal(
+    (await call('neo.preferences.set', {
+      ...primary,
+      autoCompactPercent: 35,
+      fallbacks: [{ ...fallback, autoCompactPercent: 42 }],
+    })).ok,
+    true
+  );
+  const snapshot = await call('neo.snapshot');
+  assert.equal(
+    (snapshot.preferences as { fallbacks: { autoCompactPercent?: number }[] }).fallbacks[0]
+      .autoCompactPercent,
+    42
+  );
+  const previousQuery = live.queryObject;
+  assert(previousQuery, 'the primary should have a running SDK before switching');
+  assert.equal((await live.requestModelSwitch(fallback.model, fallback.provider)).success, true);
+  const switchDeadline = Date.now() + 20_000;
+  while ((!live.queryObject || previousQuery === live.queryObject) && Date.now() < switchDeadline)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.notEqual(live.queryObject, previousQuery);
+  const explicit = await live.queryObject?.getContextUsage();
+  evidence.explicit = { model: explicit?.model, threshold: explicit?.autoCompactThreshold };
+  assert.match(explicit?.model ?? '', /sonnet/);
+  assert.equal(explicit?.autoCompactThreshold, 420_000);
+  assert(startupLogs.some((line) => line.includes('sonnet') && line.includes('threshold=350000')));
+  assert(startupLogs.some((line) => line.includes('sonnet') && line.includes('threshold=420000')));
   evidence.passed = true;
 } finally {
   await transport?.close();
   await app?.cleanup();
   QueryOptionsBuilder.prototype.build = build;
+  unsubscribe();
   fixture.closeAllConnections();
   await new Promise<void>((done) => fixture.close(() => done()));
   mkdirSync(join(run, 'evidence'), { recursive: true });

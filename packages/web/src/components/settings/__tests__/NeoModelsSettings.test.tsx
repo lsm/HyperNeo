@@ -259,6 +259,28 @@ test('90 resets an explicit override to the unchanged provider default', async (
   );
 });
 
+test('a fallback displays the Neo default until it has its own percentage', async () => {
+  (globalSettings as { value: GlobalSettings | null }).value = {
+    neo: { preferences: { ...primary, autoCompactPercent: 35, fallbacks: [glm] } },
+  } as GlobalSettings;
+  const ui = await editor();
+  const fallback = ui.getByLabelText('Neo model 2 auto-compact percentage') as HTMLInputElement;
+  expect(fallback.value).toBe('35');
+  expect(fallback.title).toBe('35% ≈ 350K of 1M tokens');
+  fireEvent.input(fallback, { target: { value: '90' } });
+  fireEvent.focusOut(fallback);
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.preferences.set',
+      input: {
+        ...primary,
+        autoCompactPercent: 35,
+        fallbacks: [{ ...glm, autoCompactPercent: 90 }],
+      },
+    })
+  );
+});
+
 test.each(['', '70.5', '1', '101'])(
   'rejects invalid percentage %s without sending a preference',
   async (value) => {

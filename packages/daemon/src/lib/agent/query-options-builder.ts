@@ -57,7 +57,7 @@ import {
 import { neoReadAccess } from '../neo/read-access.ts';
 import { neoSecretReadRules } from '../neo/secret-read-rules.ts';
 import { neoReadTools } from '../neo/session-config.ts';
-import { neoCoordinatorBinding } from '../neo/session-policy.ts';
+import { neoCoordinatorBinding, neoSessionCompactPercent } from '../neo/session-policy.ts';
 import { NON_ANTHROPIC_PREFIX_PROVIDER_VARS } from '../provider-service.ts';
 import {
   getProviderContextManager,
@@ -457,7 +457,8 @@ export class QueryOptionsBuilder {
     session?: import('@hyperneo/shared').Session;
   }): Promise<Options> {
     const session = overrides?.session ?? this.ctx.session;
-    const config = this.admittedConfig(session);
+    const neoCompactPercent = neoSessionCompactPercent(this.ctx.db, session);
+    const config = { ...this.admittedConfig(session), autoCompactPercent: neoCompactPercent };
     const toolInputs = this.canonicalToolInputs(session);
     const workerSandbox = await readClaudeWorkerSandbox(this.getCwd(), true);
 
@@ -479,7 +480,10 @@ export class QueryOptionsBuilder {
             db: this.ctx.db,
             nativeWebTools: providerContext.provider.capabilities.nativeWebTools === true,
           });
-    const { modelInfo } = await resolveSessionContextModelInfo(session);
+    const { modelInfo } = await resolveSessionContextModelInfo({
+      ...session,
+      config: { ...session.config, autoCompactPercent: neoCompactPercent },
+    });
     const sdkModelId = providerContext.getSdkModelId();
     let sdkFallbackModel: string | undefined;
     const providerEpoch = getProviderCatalogEpoch(providerId);
@@ -569,7 +573,8 @@ export class QueryOptionsBuilder {
           ...this.buildPluginsFromSkills(toolInputs),
           ...this.buildPluginsFromBuiltinSkills(toolInputs),
         ];
-    const sessionHasAutoCompactWindow = hasExplicitAutoCompactWindow(config);
+    const sessionHasAutoCompactWindow =
+      hasExplicitAutoCompactWindow(config) && (!rootNeo || neoCompactPercent === undefined);
     const providerSettings = buildProviderSettings(
       providerId,
       this.routedContextWindow(providerId, modelInfo?.contextWindow),

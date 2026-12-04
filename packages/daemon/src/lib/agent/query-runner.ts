@@ -1262,6 +1262,20 @@ export class QueryRunner {
       );
       this.ctx.queryObject = queryObject;
 
+      if (neoCoordinatorBinding(this.ctx.db, session.id)) {
+        void queryObject
+          .getContextUsage?.()
+          .then((context) => {
+            if (this.ctx.queryObject !== queryObject) return;
+            logger.info(
+              `Neo SDK startup auto-compact: model=${context.model} ` +
+                `threshold=${context.autoCompactThreshold ?? 'unreported'} ` +
+                `enabled=${context.isAutoCompactEnabled ?? 'unreported'}`
+            );
+          })
+          .catch((error) => logger.warn('Neo SDK startup auto-compact read failed:', error));
+      }
+
       this.ctx.onModelsFetched(queryGeneration, attemptToken).catch((e) => {
         logger.warn('Background fetch of models failed:', e);
       });

@@ -1,10 +1,23 @@
 # Per-session auto-compaction percentage
 
 Neo's preference writes the ordinary `SessionConfig.autoCompactPercent` setting.
-Every session resolves that setting through the same model metadata and context
-budget calculation. An absent setting keeps the provider default. Busy sessions
-persist the pending value and apply it through the ordinary query lifecycle at
-idle; there is no Neo prefix check or special query restart.
+The active model's percentage takes precedence over the Neo default saved on the
+primary model. If neither is set, the provider keeps its native threshold. Busy
+sessions apply the pending value at idle. A model switch that changes the
+percentage starts a fresh SDK query so it receives the new threshold.
+
+For live SDK readback, set `VERIFY_CLAUDE` to the pinned native executable and run:
+
+```bash
+bash .claude/skills/verify/proof-run.sh /tmp/neo-active-model-compact-fresh \
+  .claude/skills/verify/neo-active-model-compact.ts
+```
+
+The isolated daemon saves Neo's 35% default through authenticated RPC. On a
+1M Sonnet fallback without a percentage the SDK reports 350,000 tokens. Switch
+from the running primary to the same fallback after giving it an explicit 42%
+and require a fresh SDK query at 420,000 tokens. Both values must appear in
+the startup log. Read `neo-active-model-compact.json` and `run-status.json`.
 
 Run the repeatable RPC proof and focused contracts from the worktree root:
 
@@ -25,13 +38,9 @@ no override retains its default. Neo preferences still clamp 1 to 10 and 101 to
 100, reject non-integers, preserve the setting across reopening, and expose the
 same preference/snapshot API used by the Settings page in #8121.
 
-The proof also checks that a percentage never crosses models (#9027): saving a
-preference whose new primary has no entry while the session is busy keeps the
-running model's own percentage until the switch lands, and once it lands the
-session takes the new model's entry — its metadata default when the entry has no
-percentage — with no pending value left behind. The per-model entry lookup
-itself (a model not in the preference list gets the model default, never the
-primary's percentage) is covered by the unit contracts in
+The proof also checks that a busy session keeps its running model's percentage
+until a pending switch lands. The new model takes its own setting, then the Neo
+default if one was saved, then the provider default. The unit decision table is in
 `tests/unit/1-core/operations/neo-model-preference.test.ts`.
 
 Read `evidence/observed.json` and `evidence/rpc.log` for the actual RPC results,
