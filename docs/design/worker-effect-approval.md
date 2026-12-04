@@ -21,9 +21,10 @@ approved action card; every other click, key and edit runs without one.
 - **Declared.** The worker's instructions say that before any of the four
   kinds it asks with `action` and lets the card do the step. It never
   performs a declared action through its own call.
-- **Labelled.** The host already resolves each input's target
-  (`desktop_target.rs`). It also reads the element a click lands on (the
-  token's element or the element under a point) and, for Return, Enter or
+- **Labelled.** The host already resolves each input's target app and
+  window (`desktop_target.rs`) and where a click lands from its element
+  token or point (`desktop_aim.rs`). It also reads that element's role and
+  title and, for Return, Enter or
   Space, the focused element or the window's default button. When that
   control's title reads as pay, buy, order, send, book, delete, remove,
   confirm, submit or accept, in the human's language, the host refuses the
@@ -65,11 +66,14 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    check that the timestamp is unset. It then dispatches the stored call
    through `desktop.call`'s host dispatch with `apps: [app]` exactly,
    without `withBrowserHelpers` (which adds 1Password for browsers), and
-   marks it as the approved input for this card. The host re-reads the
-   target and refuses `target_changed` when the app, the window, the
-   element's role or title, or the revision differ from the card. A
-   refused or failed dispatch does not restore the claim; the worker asks
-   again.
+   marks it as the approved input for this card. Just before claiming,
+   the daemon reads the window fresh and finds the stored element there by
+   role, title and position. It dispatches with the fresh element token and
+   `ui_tree_revision`, since the revision moves on every repaint and would
+   otherwise refuse most approvals. Only when no element in the same app
+   and window matches is the call refused `target_changed`; the worker
+   gets the not-done note and asks again. A failed dispatch after the
+   claim does not restore it; the worker asks again.
 4. **Answer.** The delivery sends `neoQuestionAnsweredNote` through
    `work.send`. That note names how every worker question was answered:
    "The human pressed <label> on the card", "The human replied in chat" or
@@ -87,7 +91,8 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
 
 No migration. An approved todo keeps its apps and its host grants; neither
 ever authorized a sensitive action. The worker's desktop instructions
-(`prompts/neo/packs/computer-use/instructions.md`) and the `payment` and
+(`prompts/neo/packs/computer-use/worker.md` and `worker-guidance.md`,
+which the worker reads; `instructions.md` is Neo's) and the `payment` and
 `commitments` texts in `packs/delegation/pack.ts` change to: before a
 sensitive action, ask with `action` and wait for the note; never retry a
 call refused `action_needs_card`. A worker-bound card answered before the change has no `action`
@@ -125,7 +130,8 @@ every call either way.
 3. Button Approve dispatches the stored call exactly once; two concurrent
    deliveries of one answer dispatch once.
 4. Not dispatched: a declined card, a chat answer (refused), a changed
-   target element, title or revision (`target_changed`), and a target in
+   target element or title (`target_changed`); a repaint that only
+   moves the revision still dispatches, and a target in
    another app, including 1Password when the card's app is a browser and
    the todo grants both (`app_not_in_todo_scope`).
 5. An approved card to send one message cannot cause a different input in
