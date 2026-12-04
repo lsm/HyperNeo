@@ -143,13 +143,16 @@ or `chat`). Proposal acceptance and archive approval already do.
 Two effects outlive their card, so they are checked wherever they resume.
 
 **Codex setup** (`codex-setup.ts`) persists its decision and card id.
-Today it writes `enabled` with `decision: 'approved'` before the host
-change finishes, and only a finished apply rewrites the state without
-them. So a setup is pending, never completed, while it is `approved` with
-a `questionId`. A completed setup (no decision), a manual one (enabled
-without a card) and a completed one re-asked after a transient
-`configured()` failure (`asked`, keeping its `enabled`, lines 139-144) are
-not pending.
+Today the check loop writes `decision: 'approved'` over the `enabled` it
+found before `apply()` runs (line 151), and only a finished apply
+rewrites the state without a decision. So a setup is pending while it is
+`approved` with a `questionId`, but that does not show whether an earlier
+install completed: a completed install re-asked after a transient
+`configured()` failure (lines 139-144) and approved in chat under today's
+intake looks the same as a first setup that never finished. A completed
+setup (no decision), a manual one (enabled without a card) and a
+completed one re-asked and not yet answered (`asked`, keeping its
+`enabled`) are not pending.
 
 New: one check, `pendingSetupApproved(state)`, passes any state that is
 not pending, and a pending one only if its card was answered by button
@@ -157,19 +160,21 @@ with `Set up Codex`. It guards all three paths that can resume a pending
 setup:
 
 - the check loop: a failing pending state resets to `asked` with a new
-  card and `enabled: false`, since that setup never completed; an `asked`
-  state whose card is retired or missing gets a new card, so setup never
-  waits on a closed card. `Keep current setup` keeps the `enabled` it
-  finds, as today: it stays off for a reset setup that never completed,
-  and stays on for a completed setup re-asked after drift, so `login()`
-  and `recover()` still restore it;
+  card and `unconfirmed: true`, leaving `enabled` as it found it, so the
+  fact of an earlier completed install is kept apart from the doubtful
+  approval. An `asked` state whose card is retired or missing gets a new
+  card, so setup never waits on a closed card. The new card settles the
+  doubt by button: `Set up Codex` re-applies and the finished apply clears
+  `unconfirmed`; `Keep current setup` clears `unconfirmed` and keeps the
+  `enabled` it found, as today. A completed install is therefore never
+  switched off by this rule; it stays restorable;
 - `login()` at startup, which today resumes any `enabled` state before the
-  check loop runs: on failure it does not set the environment or start the
-  bridge, and the check loop asks again;
+  check loop runs: on failure, or while `unconfirmed`, it does not set the
+  environment or start the bridge, and the check loop asks again;
 - `recover()`, which the bridge and the Codex adapter
   (`codex-app-server.ts`) call directly and which today starts the managed
-  server from `enabled` alone: on failure it returns false without
-  starting it.
+  server from `enabled` alone: on failure, or while `unconfirmed`, it
+  returns false without starting it.
 
 **Home publication** (`packs/coding/home/repository.ts`). A protected edit
 carries `Neo-Confirmed-By: question <id>` and a conflict resolution
@@ -246,11 +251,14 @@ Tests call the intake pipeline or the named operation.
    as `approved` or as `asked` with a retired card, asks again with a new
    card and changes nothing through the check loop, `login()` or a direct
    `recover()`; a completed and a manual setup still start at login. A
-   chat-backed partial setup reset and then declined by button with `Keep
-   current setup` stays disabled: a later `login()` or `recover()` starts
-   nothing. A completed setup re-asked after a transient `configured()`
-   failure and declined the same way stays enabled: `login()` and
-   `recover()` still restore it; an outgoing
+   chat-backed pending setup reset to `asked` keeps its `enabled`, and
+   `login()` and `recover()` start nothing while it is `unconfirmed`. A
+   completed install whose drift re-ask was approved in chat before the
+   upgrade, with its re-apply interrupted, is reset the same way; a button
+   `Keep current setup` then clears `unconfirmed` and `login()` and
+   `recover()` restore it, and a button `Set up Codex` re-applies it. A
+   completed setup re-asked after a transient failure and declined by
+   button stays enabled and restorable; an outgoing
    protected commit or conflict resolution confirmed by chat, left local
    by a failed push, blocks the next document push. A legacy chat answer
    with no provenance reaches its worker as a chat reply, unquoted. `neo.question.retire` on
