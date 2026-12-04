@@ -91,7 +91,7 @@ Put it in one pure module, `packages/shared/src/thinking.ts`, and delete every o
 The rules:
 
 - Store a `Thinking` in every saved field. Keep the field names (`thinkingLevel` in config, `effort` in targets) so no RPC shape changes. Only the value set changes.
-- Validate at the edge with `parseThinking`, so every merged slice accepts both what the current UI writes and the new names. That covers `settings.global.update` for `thinkingLevel`, `fallbackModels` and `desktopControlModels`, plus the todo target, goal planner, stage preference and `neo/model-preference.ts`.
+- Validate at the edge with `parseThinking`, so the edges accept both what the current UI writes and the new names. That covers `settings.global.update` for `thinkingLevel`, `fallbackModels` and `desktopControlModels`, plus the todo target, goal planner, stage preference and `neo/model-preference.ts`.
 - External adapters call `toNative` with their published list, and refuse when it returns `undefined`. Native-only names such as Codex `minimal` or `ultra` are not reachable. Nothing today needs them, because OXAP already refuses `ultra`.
 - The bridges keep their capability sources. The Chat bridge fits `thinkingForBudget` into `low`, `medium`, `high`, and the Responses bridge into `low`..`xhigh` for allow-listed models (or when no model is named, as today) and `low`..`high` otherwise. Requests see the same effort as today.
 - Provenance is not part of this change. It records the effort that actually ran, in the runtime's native name, so the stage-facts regex and `actual_effort` stay as they are.
@@ -118,10 +118,10 @@ This rewrite is data-handling code, which a standing rule normally excludes. It 
 
 ## Slices
 
-Every slice reads both vocabularies, so each one works when merged alone.
+Readers learn both vocabularies before any edge accepts a new name, so each slice works when merged alone.
 
 1. Build: add the `thinking.ts` module, with legacy aliases, and its tests. Nothing calls it yet.
-2. Wire the edges: settings, targets, goals and preferences validate with `parseThinking`, and HyperNeo start and reconfigure use it. Old and new names are both accepted; unknown values are refused. Values are stored as received.
-3. Wire the readers: the query builder, bridges, Copilot, OXAP Codex and custom endpoints read through `parseThinking`, then `thinkingBudget`, `fitThinking` and `toNative`. Both names produce the same request as today.
+2. Wire the readers: every caller of `normalizeThinkingLevel` and `resolveHyperneoThinking`, plus the query builder, bridges, Copilot, OXAP Codex and custom endpoints, read through `parseThinking`, then `thinkingBudget`, `fitThinking` and `toNative`. Both names produce the same request as today. Edges are unchanged.
+3. Wire the edges: settings, targets, goals and preferences validate with `parseThinking`, and HyperNeo start and reconfigure use it. Old and new names are both accepted; unknown values are refused. Values are stored as received, which is safe because every reader already understands both.
 4. Run the migration and switch stored types, workflow schemas and web pickers to `THINKING`.
 5. Delete the legacy aliases, `THINKING_LEVELS`, `normalizeThinkingLevel`, `resolveHyperneoThinking`, `codexEfforts`, `LEVEL_EFFORTS` and the label parsing. Only then do the edges reject old names.
