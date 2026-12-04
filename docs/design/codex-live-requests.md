@@ -61,14 +61,21 @@ is kept:
 - Todo queue, `readBusyWorkers`: a synced row that says `running` or
   `queued` still holds the send at once. Any other synced row no longer
   releases it by itself, because the row is saved by a separate sync job and
-  can be stale. The queue then reads `status` directly. It releases the send
-  only on a current, successful, non-busy result. A `busy` refusal holds it.
-  This costs one extra status read per release, for every adapter.
+  can be stale. The queue then reads `status` directly. A `busy` refusal
+  holds the send. A successful non-busy result releases it. Any other refusal,
+  such as `not_found`, releases it as today, so `work.send` fails fast. This
+  costs one extra status read per release, for every adapter.
+- Neo's `work.send`, `steer` and `queue` with a todo, `requireFreeWorker`: a
+  `busy` refusal takes the running branch. The input is queued with
+  `todoWorker.wait` and the result is `worker_busy`, instead of going straight
+  to Codex. Other refusals keep today's route.
 
 Tests: cross-adapter and same-adapter starts with the assigned worker missing
 from the listing, listed as `needs_you`, and refusing `busy`. A queued send
 whose saved row still says `needs_you` or `done`, with sync held back, while
-direct status refuses `busy`: the send stays held.
+direct status refuses `busy`: the send stays held. The same with
+`not_found`: the send is released and fails fast. A Neo send to a `busy`
+Codex worker returns `worker_busy`.
 
 The other `work.status` callers already treat a refusal as no reading:
 
@@ -126,12 +133,21 @@ raw recency. For a thread whose rollout is not `closed`, the first match wins:
    reconciliation pending: `needs_you`.
 4. Fresh live fact for `T`, not waiting, settled by a resume with no
    reconciliation pending: `running`.
-5. Otherwise: `busy`, and the thread is marked for reconciliation.
+5. Otherwise: `busy`, and the thread is marked for reconciliation (by the
+   effect step below).
 
 `busy` is a rejection. The prerequisite slice changes the callers that
-did not tolerate it. The rule runs in the `status` wrapper, after it awaits
-`runCodexStatus` and applies the compaction `running` override. It is not a
-step inside the pipeline, so compaction cannot overwrite it.
+did not tolerate it.
+
+The rule is the final `result:outcome` stage of `codex-work-status`
+([ADR 0004](../adr/0004-superpipe-pipelines.md)). Its inputs are the
+described outcome, the rollout turn read, the observer's facts for the thread,
+and a `compacting` flag. The compaction override moves out of the adapter's
+`status` wrapper into this stage. The precedence is visible in one place:
+rules 1 to 5 first, then `compacting` turns a base `running` or `done` into
+`running`. Compaction runs only on idle threads, so it never meets a live
+wait. The decision is pure. One effect step after it asks the observer to
+reconcile the thread when the result is `busy`.
 
 `sessions()` and the Codex `find` listing read no rollout, so they are
 approximate. They report `running` when the thread is marked for
