@@ -165,7 +165,7 @@ export function neoIntakeMessage(
       ? [{ type: 'text' as const, text: input.content }]
       : input.content;
   const fact =
-    (reply?.ask?.sessionId === sessionId ? neoReplyFact(reply) : null) ??
+    ((reply?.owner ?? reply?.ask?.sessionId) === sessionId ? neoReplyFact(reply) : null) ??
     neoQuoteFact(input.replyTo);
   const storedBlocks =
     stored?.type === 'user' && Array.isArray(stored.message.content)
@@ -294,6 +294,7 @@ export type NeoReply = {
   replyTo: NeoReplyTo;
   ask: NeoAsk | null;
   question: NeoQuestion | null;
+  owner?: string | null;
   todo: NeoTodo | null;
 };
 
@@ -305,7 +306,13 @@ export function readNeoReply(
   const question = replyTo.kind === 'question' ? store.getQuestion(replyTo.id) : null;
   const todo = replyTo.kind === 'todo' ? store.getTodo(replyTo.id) : null;
   const askId = replyTo.kind === 'ask' ? replyTo.id : (question?.askId ?? todo?.askId);
-  return { replyTo, question, todo, ask: askId ? store.getAsk(askId) : null };
+  return {
+    replyTo,
+    question,
+    todo,
+    ask: askId ? store.getAsk(askId) : null,
+    ...(question?.sessionId !== undefined ? { owner: store.questionOwner(question) } : {}),
+  };
 }
 
 export function neoReplyFact(reply: NeoReply | null): string | null {

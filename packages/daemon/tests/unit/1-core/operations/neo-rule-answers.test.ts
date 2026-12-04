@@ -14,6 +14,7 @@ import {
 } from '../../../../src/lib/internal-event-bus.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
+import { attachLegacyApproval } from '../../../helpers/legacy-approval-card.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 let db: Awaited<ReturnType<typeof createTestDb>>;
 let service: ReturnType<typeof createNeoService>;
@@ -292,7 +293,7 @@ describe('human-approved standing rules', () => {
       expect(saved()).toEqual(before);
     }
   );
-  describe('the card has its own ask', () => {
+  describe('standalone and legacy attached rule cards', () => {
     const cardAsk = (questionId: string) =>
       service.todos.getAsk(service.todos.getQuestion(questionId)!.askId)!;
     const ask = async (requestId: string, change: object = {}) =>
@@ -314,24 +315,19 @@ describe('human-approved standing rules', () => {
       addTodo('ask');
       const before = service.todos.getAsk('ask');
       const questionId = await ask('own-ask', askId ? { askId } : {});
-      expect(cardAsk(questionId)).toMatchObject({
-        status: 'open',
-        topic: '规则',
-        projectId: null,
-        sessionId: agent.sessionId,
-      });
-      expect(service.todos.listQuestions(cardAsk(questionId).id)).toHaveLength(1);
-      expect(service.todos.getQuestion(questionId)?.todos).toEqual([]);
+      const question = service.todos.getQuestion(questionId);
+      expect(question).toMatchObject({ state: 'open', sessionId: agent.sessionId, todos: [] });
+      expect(question).not.toHaveProperty('askId');
       expect(service.todos.getAsk('ask')).toEqual(before);
       expect(service.todos.listQuestions('ask')).toEqual([]);
       expect(await ask('own-ask')).toBe(questionId);
-      expect(cardAsk(await ask('another')).id).not.toBe(cardAsk(questionId).id);
+      expect(await ask('another')).not.toBe(questionId);
     });
 
     test('from the local door it belongs to the root Neo session', async () => {
       const reply = await invoke('neo.rule.ask', { requestId: 'door', ...edit }, human);
       const { questionId } = (reply as { value: { questionId: string } }).value;
-      expect(cardAsk(questionId).sessionId).toBe(agent.sessionId!);
+      expect(service.todos.getQuestion(questionId)?.sessionId).toBe(agent.sessionId!);
     });
 
     test.each([
@@ -340,8 +336,10 @@ describe('human-approved standing rules', () => {
       [KEEP, 'button', 'dropped'],
       ['2', 'chat', 'open'],
       ['Change the wording', 'chat', 'open'],
-    ])('%s by %s leaves that ask %s', async (answer, surface, status) => {
+    ])('%s by %s leaves the legacy ask %s', async (answer, surface, status) => {
       const questionId = await ask('settles');
+      attachLegacyApproval(db.getDatabase(), service.todos, questionId, agent.sessionId!);
+      expect(await ask('settles')).toBe(questionId);
       if (surface === 'button') await invoke('neo.question.answer', { questionId, answer }, human);
       else
         await invoke(
@@ -363,6 +361,7 @@ describe('human-approved standing rules', () => {
 
     test('an apply that current rules prevent settles only once it is applied', async () => {
       const questionId = await ask('stale');
+      attachLegacyApproval(db.getDatabase(), service.todos, questionId, agent.sessionId!);
       db.updateGlobalSettings({ neo: { standingRules: ['Keep this rule.'] } });
       await invoke('neo.question.answer', { questionId, answer: APPLY }, human);
       expect(cardAsk(questionId).status).toBe('open');
@@ -377,6 +376,7 @@ describe('human-approved standing rules', () => {
 
     test('work added to it keeps it open', async () => {
       const questionId = await ask('with-work');
+      attachLegacyApproval(db.getDatabase(), service.todos, questionId, agent.sessionId!);
       const todo = addTodo(cardAsk(questionId).id);
       await invoke('neo.question.answer', { questionId, answer: APPLY }, human);
       expect(saved()).toEqual(['Keep this rule.', ...edit.add]);

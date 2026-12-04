@@ -21,7 +21,7 @@ daemon on exit. There is no model turn, network Git remote or real GitHub call.
 It uses the actual `operation.invoke` WebSocket surface, not a service-only test.
 
 The helper creates divergent `direction.md` commits. Read and save both refuse;
-there is exactly one human choice question, bounded compact diff and separate full
+there is exactly one standalone human choice question owned by Neo, with a compact diff and separate full
 version document. Both complete texts (including trailing spaces), commit IDs,
 local HEAD and clean status are checked. The RPC `neo.question.get` exposes that
 same document. The save request must not write its proposed notes file.

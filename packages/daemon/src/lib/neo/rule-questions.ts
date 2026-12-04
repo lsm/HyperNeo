@@ -4,8 +4,8 @@ import { z } from 'zod';
 import { NEO_STANDING_RULE_MAX_CHARS, neoStandingRules } from '@hyperneo/shared/types/settings';
 import { applyNeoRuleAnswer } from '../../storage/repositories/neo-rule-answer.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { openCardOnOwnAsk, requireCardAskSession } from './card-ask.ts';
-import { applyOrKeepCard } from './human-card.ts';
+import { requireCardAskSession } from './card-ask.ts';
+import { applyOrKeepCard, openHumanCard } from './human-card.ts';
 import { planNeoRuleEdit } from './saved-rules.ts';
 import type { NeoService } from './service.ts';
 
@@ -59,11 +59,10 @@ export function createNeoRuleQuestions(service: NeoService) {
           if ('reason' in valid) return valid.reason;
           const questionId = crypto.randomUUID();
           const text = `Apply these standing-rule changes?\n\n${JSON.stringify(edit)}`;
-          openCardOnOwnAsk(
+          openHumanCard(
             store,
             questionId,
-            sessionId,
-            'rule',
+            { sessionId },
             applyOrKeepCard(text, 'Apply these rule changes', 'Keep current rules'),
             Date.now()
           );

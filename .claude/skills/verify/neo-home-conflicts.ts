@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const [port, run, phase] = process.argv.slice(2);
@@ -25,7 +26,7 @@ await git(run, 'clone', '--bare', peer, remote); await git(peer, 'remote', 'add'
 const local = `Human local choice\n${'Human full line with trailing spaces  \n'.repeat(90)}<script>not executable</script>\n`;
 const other = `Other machine choice\n${'Remote full line\n'.repeat(90)}`;
 const hub = new MessageHub({ defaultSessionId: 'global' });
-const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${port}/ws`, autoReconnect: false });
+const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${port}/ws`, autoReconnect: false });
 hub.registerTransport(transport); await transport.initialize();
 const rpc = (name: string, input: unknown) => hub.request<Record<string, unknown>>('operation.invoke', { name, input });
 const db = new Database(join(run, 'data', 'daemon.db'), { readonly: true });
@@ -57,7 +58,9 @@ try {
   assert(String(q.document).includes(localHead)); assert(String(q.document).includes(remoteHead));
   evidence.question = await rpc('neo.question.get', { questionId: q.id });
   assert.equal((evidence.question as { question: { document: string } }).question.document, q.document);
-  evidence.askId = q.ask_id; evidence.questionId = q.id;
+  assert.equal(q.ask_id, null);
+  assert.equal(q.session_id, (evidence.open as { sessionId: string }).sessionId);
+  evidence.questionId = q.id;
   console.log('PASS: one compact question, both full immutable versions, unchanged local/remote history.');
  }
 } finally {

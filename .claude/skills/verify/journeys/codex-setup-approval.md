@@ -11,7 +11,8 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence \
 The proof reads Neo's actual dashboard snapshot and answers its cards through
 authenticated RPC. A synthetic Codex installation appears after daemon startup,
 then a send triggers the first-use card. The proof restarts the daemon before
-answering, checks that decline changes nothing, and exercises startup detection
+answering, checks that the card has a Neo owner without an ask and that decline
+changes nothing, and exercises startup detection
 on a fresh setting. It approves while the managed server is busy and verifies
 that the next daemon resumes the approved setup at idle. Finally, it verifies
 that the CLI's remote-control skip and undo stay quiet across restart.

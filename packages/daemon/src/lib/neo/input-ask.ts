@@ -24,13 +24,12 @@ export const neoInputWords = (content: NeoConversationAsk['content']) =>
         )
         .join('\n');
 
-function repliedAskId(
+function quotedMessageAskId(
   store: NeoAskTodoRepository,
   reads: NeoInputReads,
   sessionId: string,
-  replyTo: NeoReplyTo
+  replyTo: Pick<NeoReplyTo, 'id' | 'author'>
 ): string | null {
-  if (replyTo.kind !== 'message') return readNeoReply(replyTo, store)?.ask?.id ?? null;
   if (replyTo.author === 'user') return store.findAsk(sessionId, replyTo.id, null)?.id ?? null;
   const told = reads.publication(replyTo.id);
   const origin =
@@ -52,6 +51,7 @@ const settled = 'ask_settled: this ask is no longer open. Omit askId to open a n
 
 export function planNeoInputAsk(
   facts: {
+    standaloneCardReply?: boolean;
     replyOwner: string | null;
     originAsk: NeoAsk | null;
     boundAsk: string | null;
@@ -59,6 +59,8 @@ export function planNeoInputAsk(
   },
   request: Request
 ): Plan {
+  if (facts.standaloneCardReply)
+    return { refuse: 'card_reply: this message answered a card; it opens no work.' };
   const owner = facts.replyOwner ?? facts.originAsk?.id ?? facts.boundAsk;
   if (owner && request.askId && request.askId !== owner)
     return { refuse: mismatch(request.input, owner, request.askId) };
@@ -123,8 +125,13 @@ export async function resolveNeoInputAsk(
       },
     };
   const { sessionId, messageId } = human.askOrigin;
+  const reply = human.replyTo?.kind === 'message' ? null : readNeoReply(human.replyTo, store);
   const facts = {
-    replyOwner: human.replyTo ? repliedAskId(store, reads, sessionId, human.replyTo) : null,
+    standaloneCardReply: reply?.question?.sessionId !== undefined,
+    replyOwner:
+      human.replyTo?.kind === 'message'
+        ? quotedMessageAskId(store, reads, sessionId, human.replyTo)
+        : (reply?.ask?.id ?? null),
     originAsk: store.findAsk(sessionId, messageId, null),
     boundAsk: await store.findAskInput(sessionId, messageId),
     target: request.askId ? store.getAsk(request.askId) : null,

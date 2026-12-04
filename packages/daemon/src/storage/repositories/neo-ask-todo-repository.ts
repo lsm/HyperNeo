@@ -210,6 +210,8 @@ const QUESTION_SELECT = `SELECT id, ask_id AS askId, session_id AS sessionId, to
   retire_when_json AS retireWhenJson, confirm_json AS confirmJson, archive_json AS archiveJson, reply_to_json AS replyToJson, artifacts_json AS artifactsJson, source_session_json AS sourceSessionJson, document, cause, actions_applied_at AS actionsAppliedAt, held_at AS heldAt, hold_requests AS holdRequests, created_at AS createdAt FROM neo_questions`;
 
 type AttachedQuestion = Extract<NeoQuestion, { askId: string }>;
+type StandaloneQuestion = Extract<NeoQuestion, { sessionId: string }>;
+type QuestionOwner = string | Pick<StandaloneQuestion, 'sessionId'>;
 
 function requireAttachedQuestion(question: NeoQuestion | null): AttachedQuestion {
   if (question?.askId === undefined) throw new Error('Expected a question attached to an ask.');
@@ -1262,15 +1264,23 @@ export class NeoAskTodoRepository {
     return question.sessionId ?? this.getAsk(question.askId)?.sessionId ?? null;
   }
 
-  standaloneQuestions(): Extract<NeoQuestion, { sessionId: string }>[] {
+  standaloneQuestions(): StandaloneQuestion[] {
     return this.readAskQuestions(null, "AND state = 'open'")
       .map(toQuestion)
       .filter((question) => question.sessionId !== undefined);
   }
 
-  askQuestion(id: string, askId: string, draft: NeoQuestionDraft, now: number) {
+  askQuestion(id: string, askId: string, draft: NeoQuestionDraft, now: number): AttachedQuestion;
+  askQuestion(
+    id: string,
+    owner: Pick<StandaloneQuestion, 'sessionId'>,
+    draft: NeoQuestionDraft,
+    now: number
+  ): StandaloneQuestion;
+  askQuestion(id: string, owner: QuestionOwner, draft: NeoQuestionDraft, now: number): NeoQuestion;
+  askQuestion(id: string, owner: QuestionOwner, draft: NeoQuestionDraft, now: number): NeoQuestion {
     return this.inTransaction(() => {
-      const card = this.insertQuestion(id, askId, draft, now);
+      const card = this.insertQuestion(id, owner, draft, now);
       this.recomputeCardSteps(card.todos, now);
       return card;
     });
@@ -1282,18 +1292,33 @@ export class NeoAskTodoRepository {
 
   private insertQuestion(
     id: string,
-    askId: string,
+    owner: QuestionOwner,
     draft: NeoQuestionDraft,
     now: number
-  ): AttachedQuestion {
+  ): NeoQuestion {
+    const askId = typeof owner === 'string' ? owner : undefined;
+    const sessionId = typeof owner === 'string' ? null : owner.sessionId;
+    if (askId === undefined && (draft.todoId != null || draft.todos?.length))
+      throw new Error('A standalone question cannot link todos.');
+    const linked = draft.todos ?? (draft.todoId ? [draft.todoId] : undefined);
+    const held =
+      linked ??
+      (askId === undefined
+        ? []
+        : neoAskQuestionHolds(
+            [askId, ...this.listChildAsks(askId).map((ask) => ask.id)].flatMap((id) =>
+              this.listTodos(id)
+            )
+          ));
     this.db
       .prepare(
-        `INSERT INTO neo_questions (id, ask_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
-           todos, confirm_json, archive_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO neo_questions (id, ask_id, session_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
+           todos, confirm_json, archive_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
-        askId,
+        askId ?? null,
+        sessionId,
         draft.text,
         draft.kind,
         draft.options ? JSON.stringify(draft.options) : null,
@@ -1302,17 +1327,7 @@ export class NeoAskTodoRepository {
         draft.multiple ? 1 : 0,
         draft.noLabel,
         draft.yesLabel,
-        JSON.stringify(
-          draft.todos
-            ? draft.todos
-            : draft.todoId
-              ? [draft.todoId]
-              : neoAskQuestionHolds(
-                  [askId, ...this.listChildAsks(askId).map((ask) => ask.id)].flatMap((id) =>
-                    this.listTodos(id)
-                  )
-                )
-        ),
+        JSON.stringify(held),
         draft.confirm ? JSON.stringify(draft.confirm) : null,
         draft.archive ? JSON.stringify(draft.archive) : null,
         draft.document ?? null,
@@ -1325,7 +1340,10 @@ export class NeoAskTodoRepository {
         now
       );
     this.touchAsk(askId, now, true, draft.cause === 'relay-session-proposal');
-    return requireAttachedQuestion(this.getQuestion(id));
+    const question = this.getQuestion(id);
+    if (askId !== undefined) return requireAttachedQuestion(question);
+    if (question?.sessionId === undefined) throw new Error('Expected a standalone question.');
+    return question;
   }
 
   answerQuestionWithPlanGuard(
@@ -1492,11 +1510,9 @@ export class NeoAskTodoRepository {
     draft: NeoQuestionDraft,
     now: number
   ): NeoQuestion | null {
-    const askId = old.askId;
-    if (askId === undefined) return null;
     return this.db.transaction(() => {
       if (!this.retireQuestion(old, 'replaced by the new question', id, now)) return null;
-      return this.askQuestion(id, askId, draft, now);
+      return this.askQuestion(id, old.askId ?? { sessionId: old.sessionId }, draft, now);
     })();
   }
 

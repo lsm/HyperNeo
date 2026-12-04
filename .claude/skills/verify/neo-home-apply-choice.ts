@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Database } from 'bun:sqlite';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const [port, run, phase, mode] = process.argv.slice(2);
@@ -27,6 +28,7 @@ hub.registerTransport(transport); await transport.initialize();
 const rpc = (name: string, input: unknown) => hub.request<Record<string, unknown>>('operation.invoke', { name, input });
 const db = new Database(join(run, 'data', 'daemon.db'), { readonly: true });
 const evidence: Record<string, unknown> = { run, port, phase };
+const writeAsk = 'synthetic-home-write';
 function seedLegacyAnswer(id: unknown, answer: string) {
  assert.equal(mode, 'legacy');
  const fixture = new Database(join(run, 'data', 'daemon.db'));
@@ -53,10 +55,18 @@ async function divergent(path: string) {
  }
  if (mode !== 'legacy' && (mode !== 'chat' || phase !== 'before'))
   assert.equal((await rpc('neo.question.answer', { questionId: question.id, answer: ['Use remote'] })).ok, true);
- return { path, localHead, remoteHead, questionId: question.id, askId: question.ask_id };
+ return { path, localHead, remoteHead, questionId: question.id };
 }
 try {
- await rpc('neo.open', {}); assert.equal((await rpc('neo.home.init', { remoteUrl: remote })).ok, true);
+ const opened = await rpc('neo.open', {}); assert.equal((await rpc('neo.home.init', { remoteUrl: remote })).ok, true);
+ assert.equal(typeof opened.sessionId, 'string');
+ const fixture = new Database(join(run, 'data', 'daemon.db'));
+ try {
+  new NeoAskTodoRepository(fixture).openAsk({
+   id: writeAsk, sessionId: String(opened.sessionId), projectId: null, originMessageId: null,
+   title: 'Synthetic home write', request: 'Confirm exact file contents.', createdAt: Date.now(),
+  });
+ } finally { fixture.close(); }
  if (mode === 'ignored') {
   await writeFile(join(root, '.git', 'info', 'exclude'), 'private-note.txt\n');
   await writeFile(join(root, 'private-note.txt'), 'Human private bytes\n');
@@ -90,7 +100,7 @@ try {
   process.exitCode = 0;
  } else {
  if (mode === 'chat' && phase === 'after') {
-  const asked = await rpc('neo.question.ask', { askId: normal.askId, kind: 'choice', text: 'Which version?', options: ['Keep local', 'Use remote'], multiple: false, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } });
+  const asked = await rpc('neo.question.ask', { askId: writeAsk, kind: 'choice', text: 'Which version?', options: ['Keep local', 'Use remote'], multiple: false, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } });
   const questionId = (asked.question as { id: string }).id;
   assert.equal((await rpc('neo.question.answer', { questionId, answer: ['Use remote'] })).ok, true);
   evidence.unrelatedQuestion = await rpc('neo.home.save', { ...input, conflictQuestionId: questionId });
@@ -149,7 +159,7 @@ try {
   assert(String((evidence.withoutConfirmation as { reason: string }).reason).includes('confirmation_required'));
   assert.equal(await readFile(join(root, 'direction.md'), 'utf8'), local);
   const confirm = { path: 'direction.md', sha256: createHash('sha256').update(other).digest('hex') };
-  const asked = await rpc('neo.question.ask', { askId: protectedFile.askId, kind: 'choice', text: `Save ${confirm.path}\nSHA-256: ${confirm.sha256}`, options: ['Save these exact bytes'], confirm, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } });
+  const asked = await rpc('neo.question.ask', { askId: writeAsk, kind: 'choice', text: `Save ${confirm.path}\nSHA-256: ${confirm.sha256}`, options: ['Save these exact bytes'], confirm, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } });
   const confirmationId = (asked.question as { id: string }).id;
   if (mode === 'legacy') {
    seedLegacyAnswer(confirmationId, 'Save these exact bytes');
