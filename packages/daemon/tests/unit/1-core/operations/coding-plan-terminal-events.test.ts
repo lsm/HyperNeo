@@ -14,33 +14,53 @@ const row = (state: CodingPrState, closedAt: number | null = null): CodingLedger
   state,
   closedAt,
 });
-const plan = (rows: CodingLedgerRow[], before: [number, CodingPrState][] = []) =>
-  planCodingTerminalEvents({ rows, before: new Map(before), activatedAt: 100 });
+const input = (rows: CodingLedgerRow[], before: [number, CodingPrState][] = []) => ({
+  rows,
+  before: new Map(before),
+  activatedAt: 100,
+});
 
 describe('planCodingTerminalEvents', () => {
   test('plans nothing for an unchanged state', () => {
-    expect(plan([row('open')], [[7, 'open']])).toEqual({ events: [], transitions: [] });
+    expect(
+      planCodingTerminalEvents(input([row('waiting_review')], [[7, 'waiting_review']]))
+    ).toEqual({
+      events: [],
+      transitions: [],
+    });
   });
 
   test('plans an event and a transition from the known prior state', () => {
     const merged = row('merged', 150);
-    expect(plan([merged], [[7, 'open']])).toEqual({
-      events: [{ ...merged, from: 'open' }],
-      transitions: [{ ...merged, from: 'open' }],
+    expect(planCodingTerminalEvents(input([merged], [[7, 'waiting_review']]))).toEqual({
+      events: [{ ...merged, from: 'waiting_review' }],
+      transitions: [{ ...merged, from: 'waiting_review' }],
     });
   });
 
   test('plans only an event for a new row merged after activation', () => {
     const merged = row('merged', 150);
-    expect(plan([merged])).toEqual({ events: [{ ...merged, from: 'merged' }], transitions: [] });
+    expect(planCodingTerminalEvents(input([merged]))).toEqual({
+      events: [{ ...merged, from: 'merged' }],
+      transitions: [],
+    });
   });
 
   test('plans nothing for a new row merged before activation or without a close time', () => {
-    expect(plan([row('merged', 50)])).toEqual({ events: [], transitions: [] });
-    expect(plan([row('closed')])).toEqual({ events: [], transitions: [] });
+    expect(planCodingTerminalEvents(input([row('merged', 50)]))).toEqual({
+      events: [],
+      transitions: [],
+    });
+    expect(planCodingTerminalEvents(input([row('closed')]))).toEqual({
+      events: [],
+      transitions: [],
+    });
   });
 
-  test('plans nothing for a new open row', () => {
-    expect(plan([row('open')])).toEqual({ events: [], transitions: [] });
+  test('plans nothing for a new open review row', () => {
+    expect(planCodingTerminalEvents(input([row('waiting_review')]))).toEqual({
+      events: [],
+      transitions: [],
+    });
   });
 });
