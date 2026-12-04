@@ -1,6 +1,6 @@
 # Matters, and questions that hold no work
 
-Status: proposal, 2026-12-03, revision 2. Design only. Changes `neo-asks-the-human.md`
+Status: proposal, 2026-12-03, revision 3. Design only. Changes `neo-asks-the-human.md`
 (where a daemon card lives). Paths without a prefix are under `packages/daemon/src/`.
 
 ## Why
@@ -55,56 +55,82 @@ through its ask. A standalone question records it once on itself:
   it instead:
   - intake's chat answer (`lib/neo/intake.ts`, the `neo.message.send` stage), which accepts
     a chat answer only when the card's owner is the receiving Neo session;
-  - button delivery (`lib/neo/operations.ts`);
+  - the button receipt (`requireNeoQuestionAnswered` in `lib/neo/question-operations.ts`),
+    which today re-reads the ask after the answer commits and returns `question_closed`
+    when there is none. It takes the written card and its resolved owner instead, in the
+    same local-human-only answer pipeline with the same compare-and-set, so a recorded
+    answer is never reported as closed;
+  - button delivery to Neo (`lib/neo/operations.ts`);
   - rule approval (`storage/repositories/neo-rule-answer.ts`), which joins the ask today
     for the owner and for chat approval provenance;
-  - settings approval (`storage/repositories/pack-preference-answer.ts`);
-  - the home conflict gate (`lib/neo/home/conflicts.ts`), which also keeps binding the exact
-    conflict revisions and file.
-- The answer write stays one repository transaction, as today
-  (`neo-ask-todo-repository.ts`, `answerQuestion`): the compare-and-set on the open
-  question, the recorded answer and its provenance, and the rule or settings change. Only
-  its last step changes: with no card ask, there is nothing to settle (`settleCardAsk` is
-  removed).
+  - the home conflict gate (`requireHomeChoice`, `lib/neo/home/conflicts.ts`), which keeps
+    binding the exact conflict revisions and file.
+- Settings approval (`storage/repositories/pack-preference-answer.ts`) has no owner check to
+  move: it checks the recorded choice, provenance and immutable text, and that predicate
+  stays as it is.
+- The answer write stays one repository transaction (`answerQuestion` in
+  `neo-ask-todo-repository.ts`): the compare-and-set on the open question, the recorded
+  answer and its provenance, and the rule or settings change. For a standalone card there is
+  no ask to settle.
+
+### A chat reply to a standalone card opens no work
+
+Intake records a chat reply to a card as a human message, and a later `neo.todo.add` with
+that message as `input` resolves an ask from it (`planNeoInputAsk`, `lib/neo/input-ask.ts`).
+Today the reply resolves to the card's settled ask and is refused. With no ask, it would fall
+into the unowned-input path and could open or bind a matter.
+
+`planNeoInputAsk` gets one more fact, whether the input replies to a standalone card, and
+refuses it first, before any claim or bind: `card_reply: this message answered a card; it
+opens no work.` The chat answer itself is recorded as today.
 
 ### Lifecycle
 
-| Rule today, through the ask                                     | For a standalone card                                                            |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Snapshot and inbox read questions of open asks                  | also read open standalone questions whose owner is the session                   |
-| Replacement requires the same ask                               | requires both cards standalone and the same owner; never across owners or kinds  |
-| Retirement requires an open ask; holds are kept                 | requires an open question owned by the caller's session; holds are kept          |
-| A card reply publication carries the ask id for dedup           | carries the question id instead; the dedup key stays the conversation and inputs |
-| Settlement and stalled-ask queries select questions by `ask_id` | unchanged; a standalone question never holds a matter open                       |
+| Rule today, through the ask                                     | For a standalone card                                                               |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Snapshot and inbox show questions inside ask entries            | a new standalone card entry in `humanQueue` and the snapshot, with no `askId`       |
+| Replacement requires the same ask                               | requires both cards standalone and the same owner; never across owners or kinds     |
+| Retirement requires an open ask; holds are kept                 | requires an open question owned by the caller's session; holds are kept             |
+| Settlement and stalled-ask queries select questions by `ask_id` | unchanged; a standalone question never holds a matter open                          |
+| The search trigger copies `ask_id` into a `NOT NULL` column     | the slice 1 migration makes that column nullable and recreates the question trigger |
 
-These four cards are opened by the daemon, not as a reply to a human message, so none of
-them goes through the input resolver, and none carries todos. A standalone question may not
-carry todos: the write refuses a card with a todo list and no ask.
+- The snapshot lists every open standalone card, as it lists every open ask, with no filter
+  by caller, so its project-keyed RPC cache stays correct.
+- Card reply publications are not changed: the four cards are opened by the daemon, not as
+  replies, and conversational publications keep their matter-keyed grouping.
+- A standalone write refuses a `todoId` and a nonempty `todos` list.
+
+### Cards already open at the upgrade
+
+Rule and settings retries reuse a recorded question id, and Codex setup reuses its open
+question. Those rows keep their ask: `settleCardAsk` and the Codex settle step stay for a
+card that has an ask, and only new cards stand alone. Removing them waits until no attached
+card of these kinds is open.
 
 ### Where each card changes
 
 Each change is made at its existing call site, inside the pipeline that already owns it
 (ADR 0004: no second pipeline for an existing stage):
 
-| Card                           | Call site                                                                                                                                    | Change                                                                                                                                                      |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rule change                    | `lib/neo/rule-questions.ts` pipeline, through `card-ask.ts`                                                                                  | open the card with an owner, no ask; delete `card-ask.ts`                                                                                                   |
-| Settings change, session reuse | `lib/neo/preference-questions.ts` pipeline, through `card-ask.ts`; session reuse reaches it from `rpc-handlers/family-operations/drivers.ts` | same                                                                                                                                                        |
-| Codex setup                    | `lib/drivers/codex-setup-question.ts`, called from `rpc-handlers/index.ts`                                                                   | open the card with an owner, no ask; drop its settle step. `lib/drivers/codex-setup.ts` keeps polling the recorded answer and applies only the setup choice |
-| Home sync conflict             | `reportHomeConflict`, a stage of `neo.home.read` and `neo.home.save`                                                                         | open the card with an owner, no ask                                                                                                                         |
+| Card                           | Call site                                                                                                                                    | Change                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Rule change                    | `lib/neo/rule-questions.ts` pipeline, through `card-ask.ts`                                                                                  | a new card opens with an owner, no ask                                                                     |
+| Settings change, session reuse | `lib/neo/preference-questions.ts` pipeline, through `card-ask.ts`; session reuse reaches it from `rpc-handlers/family-operations/drivers.ts` | same                                                                                                       |
+| Codex setup                    | `lib/drivers/codex-setup-question.ts`, called from `rpc-handlers/index.ts`                                                                   | a new card opens with an owner, no ask. `lib/drivers/codex-setup.ts` keeps polling the answer and applying |
+| Home sync conflict             | `reportHomeConflict`, a stage of `neo.home.read` and `neo.home.save`                                                                         | opens with an owner, no ask; `requireHomeChoice` reads `questionOwner`                                     |
 
 ### Paths that keep their ask
 
 Each of these opens or uses an ask on purpose, and stays as it is:
 
-| Path                                                                                                     | Why it keeps an ask                                            |
-| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Goal cards (`lib/neo/goal-sink.ts` card pipeline, `syncGoalCards` from the goal RPC hook)                | the goal's matter is where its steps go through `neo.todo.add` |
-| Relay of a tracked worker session (`lib/neo/service.ts`, `neo-session-track-write.ts`, `:relay-pending`) | it adopts a todo before the card, with its own failure cleanup |
-| Overdue step cards (`lib/neo/attention/sweep.ts`) and worker-moved-on retirement (`todo-runner.ts`)      | they are about a todo                                          |
-| `settleAsk` retiring cards and requeueing goal questions                                                 | it acts on a matter's own cards                                |
-| Home confirmation (`lib/neo/home/confirmation.ts`)                                                       | unchanged by this design                                       |
-| Proposals and Neo's `neo.question.ask`                                                                   | follow-up design (Scope)                                       |
+| Path                                                                                                                                      | Why it keeps an ask                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Goal cards: `lib/neo/goal-sink.ts` card pipeline, and the goal RPC status callback (`statusChanged` → `syncGoalCards`)                    | the goal's matter is where its steps go through `neo.todo.add` |
+| Relay of a tracked worker session (`lib/neo/service.ts`, `neo-session-track-write.ts`, `:relay-pending`)                                  | it adopts a todo before the card, with its own failure cleanup |
+| Overdue step cards (`lib/neo/attention/sweep.ts`), and worker follow-up retirement (`completeFollowUp`, `neo-todo-session-repository.ts`) | they are about a todo                                          |
+| `settleAsk` retiring cards and requeueing goal questions                                                                                  | it acts on a matter's own cards                                |
+| Home confirmation (`lib/neo/home/confirmation.ts`)                                                                                        | unchanged by this design                                       |
+| Proposals and Neo's `neo.question.ask`                                                                                                    | follow-up design (Scope)                                       |
 
 ## 2. Neo and the apps say "matter"
 
@@ -119,28 +145,32 @@ Each of these opens or uses an ask on purpose, and stays as it is:
 - "Matter" is already used in the code for the same idea: the pack hook `matter`
   (`lib/neo/pack-contract.ts`) returns the duplicate-work key of an ask
   (`neoAskMatterRefusal`). In part 3 that hook becomes `matterKey`, so the noun is free.
-- Renamed: operation names, tool input and result fields, tool descriptions, prompts (43
-  prompt files mention the noun today) and UI text.
+- Renamed: operation names, tool descriptions, prompts (43 prompt files mention the noun
+  today) and UI text.
 
-**RPC contract for the old names.** The web app calls `neo.ask.read`, `neo.ask.history`,
-`neo.ask.doneTodos`, `neo.ask.search` and `neo.ask.settle`; the relay device allow list
-(`lib/operations/invoke.ts`) and discovery (`lib/operations/neo-discovery.ts`) name some of
-them; the phone app calls some by name.
+**RPC contract while the phone moves.**
 
-- Each old name stays registered as an alias of the new definition: same implementation,
-  same policy and roles, same admission. A pure mapping at the definition boundary renames
-  `askId` to `matterId` on the way in and `matter` to `ask` on the way out, so an old caller
-  gets exactly today's shapes.
-- Old names are hidden from Neo's tool list; Neo sees only `neo.matter.*`.
-- The relay allow list lists each new name next to its old one, so the device boundary is
-  the same for both.
+- `neo.matter.*` take and return `matterId` and `matter`, nested keys included (for example
+  each `results[].askId` of search). A pure mapping at the definition boundary converts both
+  ways; the implementation is the same.
+- Each old `neo.ask.*` name stays registered with exactly today's input and result shapes,
+  the same policy and roles. Old names are RPC-only: admission refuses them for MCP callers
+  in invoke, not only in discovery, because MCP invoke resolves any registered name.
+- Operations whose names do not change (`neo.snapshot`, `neo.todo.*`, `neo.question.*`) keep
+  their payloads, `askId` included. Renaming those fields is not in this design.
+- The relay device allow list (`lib/operations/invoke.ts`) adds only `neo.matter.read` and
+  `neo.matter.history`, next to the old read and history, with the same operation gates.
 - The web app moves to the new names in the same slice. The old names are deleted only after
   the phone app has moved.
 
 ## 3. The table and the code say "matter"
 
-- One migration renames `neo_asks` to `neo_matters` and rebuilds the triggers and indexes
-  that name it. Old migrations are not edited.
+- One migration renames `neo_asks` to `neo_matters`, keeping its foreign keys (from
+  `neo_todos` and `neo_questions`), and rebuilds the triggers and indexes that name it. Old
+  migrations are not edited.
+- The search content keeps its stored `source` value `'ask'`, since rows already hold it.
+- The runtime table subscription that names `neo_asks` (`rpc-handlers/index.ts`,
+  schedule progress) moves to the new name in the same slice.
 - The SQL that names the table is in 28 production files, almost all under
   `storage/repositories/`; about 160 test files carry the name in SQL strings or fixtures.
 - Types and identifiers (`NeoAsk`, `askId`, `ask_id`) are renamed in the same mechanical
@@ -151,7 +181,7 @@ them; the phone app calls some by name.
 
 `bun run system-map map` lists every `neo.ask.*` and `neo.question.*` operation, and each is
 already a superpipe pipeline. These ask or question paths decide or write outside one, and
-are not changed by this design; each gets its own issue:
+are not changed by this design beyond what part 1 says; each gets its own issue:
 
 - `lib/neo/request-todo.ts` (`recordNeoRequestTodo`, called from `lib/neo/service.ts`) opens
   an ask and a reply todo for another session's request, inline.
@@ -163,6 +193,10 @@ are not changed by this design; each gets its own issue:
   selection rules have no pure function or table test of their own.
 - `lib/drivers/codex-setup-question.ts` is a plain object of effects; part 1 changes only
   what it writes.
+- The goal RPC status callback (`rpc-handlers/family-operations/goals.ts`, `statusChanged`)
+  calls `syncGoalCards` imperatively.
+- Worker follow-up retirement (`completeFollowUp`,
+  `storage/repositories/neo-todo-session-repository.ts`) retires a todo's open cards inline.
 
 ## Slices
 
@@ -171,9 +205,10 @@ usable the moment it ships: the web and phone apps keep showing and answering ev
 and Neo keeps working, with nothing waiting on a later slice. A slice larger than about 300
 production lines is split only into parts that are each usable on their own.
 
-1. **Standalone daemon cards:** the migration, `questionOwner`, the lifecycle rules, the four
-   cards at their call sites, and the web inbox showing a card with no matter;
-   `card-ask.ts` and `settleCardAsk` deleted.
+1. **Standalone daemon cards:** the migration (owner column, nullable search column and
+   question trigger), `questionOwner`, the receipt, the `card_reply` refusal, the lifecycle
+   rules, the four cards at their call sites, and the standalone entry in the snapshot and
+   the web inbox. Attached cards keep their settlement.
    - The phone app decodes a card's `askId` as required today (`HumanQueue`, `Models` in the
      phone app). It ships a build that accepts a card with no matter first; this slice
      merges after that build is in use, so no app ever meets a card it cannot read.
@@ -189,6 +224,12 @@ The placement design in #12313 is redone after the follow-up design for proposal
 
 - A rule change card shows in the inbox with no matter. A button yes applies the rule in the
   same transaction as the answer; no matter is created or closed.
+- The button receipt for a standalone card returns the answer, not `question_closed`.
+- A chat reply to a standalone card, passed later as `input` to `neo.todo.add`, is refused
+  `card_reply`, with or without `askId` or a source plan.
+- A rule or settings retry that reuses an attached card, and a reused Codex setup card, still
+  settle their ask when answered.
+- A standalone card is found by card search.
 - A chat answer to a standalone rule card from the owning Neo session is accepted with its
   provenance; from another session it is refused, as for a card in a matter today.
 - A standalone card cannot be replaced by a card of another owner, nor by a card in a matter.
@@ -197,7 +238,10 @@ The placement design in #12313 is redone after the follow-up design for proposal
 - The Codex setup card stands alone, and a yes still applies the setup.
 - A home sync conflict card stands alone and still binds the exact conflict revisions.
 - Goal cards, relay cards, overdue cards and proposals still live in their matters.
-- Neo's tool list shows `neo.matter.*` and no `neo.ask.*`. An RPC call to `neo.ask.read`,
-  from the web or a relay device, gets today's result shape until the Delete slice.
-- After part 3, the database has `neo_matters` and no `neo_asks`, and every test passes
+- Neo's tool list shows `neo.matter.*` and no `neo.ask.*`, and an MCP invoke of an old name
+  is refused. An RPC call to `neo.ask.read` or `neo.ask.search`, from the web or a relay
+  device, gets today's result shape, nested keys included, until the Delete slice;
+  `neo.snapshot` keeps its shape.
+- After part 3, the database has `neo_matters` and no `neo_asks`, its foreign keys and
+  triggers hold, schedule progress still refreshes on a matter change, and every test passes
   unchanged in behaviour.
