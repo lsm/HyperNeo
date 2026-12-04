@@ -19,8 +19,9 @@ import {
 import { homedir } from 'node:os';
 import { open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../storage/database.ts';
-import { stripDisallowedBlockKeys } from './content-block-keys.ts';
+import { rewriteProviderOnlyBlocks, stripDisallowedBlockKeys } from './content-block-keys.ts';
 
 export function getSDKProjectDir(workspacePath: string): string {
   const resolved = existsSync(workspacePath) ? realpathSync(workspacePath) : workspacePath;
@@ -706,21 +707,50 @@ async function ifSessionFound(mutate: () => Promise<void>): Promise<boolean> {
   }
 }
 
-export interface StripThinkingBlocksResult {
+type ReplayBlocks = NonNullable<NonNullable<SDKFileMessage['message']>['content']>;
+const prepareProviderSwitchContent = (
+  superpipe({})('prepare-provider-switch-content') as PipelineAPI
+)
+  .input(['blocks', 'role', 'previousProvider', 'targetProvider'])
+  .pipe(
+    (blocks: ReplayBlocks, role: string) =>
+      role === 'assistant'
+        ? blocks.filter((block) => block.type !== 'thinking').map(stripDisallowedBlockKeys)
+        : blocks,
+    ['blocks', 'role'],
+    'replayBlocks'
+  )
+  .pipe(
+    rewriteProviderOnlyBlocks,
+    ['replayBlocks', 'previousProvider', 'targetProvider'],
+    'prepared'
+  )
+  .end('prepared') as (
+  blocks: ReplayBlocks,
+  role: string,
+  previousProvider: string,
+  targetProvider: string
+) => ReplayBlocks;
+
+interface ProviderSwitchHistoryResult {
   stripped: boolean;
   thinkingBlocksRemoved: number;
   backupPath: string | null;
 }
 
-export function stripThinkingBlocksFromSessionFile(
+export function rewriteSessionFileForProviderSwitch(
   workspacePath: string,
-  sdkSessionId: string
-): StripThinkingBlocksResult {
-  const result: StripThinkingBlocksResult = {
+  sdkSessionId: string,
+  previousProvider: string,
+  targetProvider: string
+): ProviderSwitchHistoryResult {
+  const result: ProviderSwitchHistoryResult = {
     stripped: false,
     thinkingBlocksRemoved: 0,
     backupPath: null,
   };
+
+  if (previousProvider === targetProvider) return result;
 
   try {
     const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
@@ -738,14 +768,16 @@ export function stripThinkingBlocksFromSessionFile(
         const message = JSON.parse(line) as SDKFileMessage;
 
         if (
-          message.type === 'assistant' &&
-          message.message?.content &&
-          Array.isArray(message.message.content)
+          (message.type === 'assistant' || message.type === 'user') &&
+          Array.isArray(message.message?.content)
         ) {
           const original = message.message.content;
-          const filtered = original
-            .filter((block: { type: string }) => block.type !== 'thinking')
-            .map(stripDisallowedBlockKeys);
+          const filtered = prepareProviderSwitchContent(
+            original,
+            message.type,
+            previousProvider,
+            targetProvider
+          );
 
           if (
             filtered.length < original.length ||

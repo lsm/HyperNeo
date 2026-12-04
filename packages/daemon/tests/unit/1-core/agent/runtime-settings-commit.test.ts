@@ -41,7 +41,7 @@ vi.mock('../../../../src/lib/providers/factory.js', async (original) => ({
   }),
 }));
 vi.mock('../../../../src/lib/sdk-session-file-manager.ts', () => ({
-  stripThinkingBlocksFromSessionFile: () => {
+  rewriteSessionFileForProviderSwitch: () => {
     throw new Error('strip failed');
   },
 }));

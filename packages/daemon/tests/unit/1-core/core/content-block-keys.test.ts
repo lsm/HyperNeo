@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { stripDisallowedBlockKeys } from '../../../../src/lib/content-block-keys';
-import { stripThinkingBlocksFromSessionFile } from '../../../../src/lib/sdk-session-file-manager';
+import {
+  rewriteProviderOnlyBlocks,
+  stripDisallowedBlockKeys,
+} from '../../../../src/lib/content-block-keys';
+import { rewriteSessionFileForProviderSwitch } from '../../../../src/lib/sdk-session-file-manager';
 
 const toolUse = {
   type: 'tool_use',
@@ -29,7 +32,43 @@ describe('stripDisallowedBlockKeys', () => {
   });
 });
 
-describe('stripThinkingBlocksFromSessionFile', () => {
+describe('rewriteProviderOnlyBlocks', () => {
+  const standard = [
+    { type: 'text', text: 'Looking up the weather.' },
+    { type: 'thinking', thinking: 'Choose a tool', signature: 'signed' },
+    toolUse,
+    { type: 'tool_result', tool_use_id: toolUse.id, content: 'files' },
+  ];
+  const providerOnly = [
+    { type: 'mcp_tool_use', id: 'mcpu_1', name: 'lookup', input: { query: 'weather' } },
+    {
+      type: 'mcp_tool_result',
+      tool_use_id: 'mcpu_1',
+      content: [{ type: 'text', text: 'Sunny' }],
+    },
+    { type: 'mcp_tool_result', tool_use_id: 'mcpu_2', content: 'Cloudy' },
+  ];
+  const notes = [
+    { type: 'text', text: '[MCP tool call: lookup]' },
+    { type: 'text', text: '[MCP tool result]\nSunny' },
+    { type: 'text', text: '[MCP tool result]\nCloudy' },
+  ];
+
+  test.each([
+    ['glm', 'anthropic', notes],
+    ['deepseek', 'anthropic', notes],
+    ['anthropic', 'anthropic', providerOnly],
+    ['anthropic', 'glm', providerOnly],
+    ['glm', 'deepseek', providerOnly],
+  ] as const)('%s to %s rewrites only incompatible blocks', (source, target, expected) => {
+    expect(rewriteProviderOnlyBlocks([...standard, ...providerOnly], source, target)).toEqual([
+      ...standard,
+      ...expected,
+    ]);
+  });
+});
+
+describe('rewriteSessionFileForProviderSwitch', () => {
   const workspace = '/tmp/test-workspace-block-keys';
   const sdkSessionId = 'block-keys-session';
   let file: string;
@@ -71,9 +110,35 @@ describe('stripThinkingBlocksFromSessionFile', () => {
       'utf-8'
     );
 
-    expect(stripThinkingBlocksFromSessionFile(workspace, sdkSessionId).stripped).toBe(true);
+    expect(
+      rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'anthropic', 'glm').stripped
+    ).toBe(true);
     const saved = JSON.parse(readFileSync(file, 'utf-8').trim());
     expect(saved.message.content).toEqual([{ type: 'text', text: 'Listing.' }, toolUse]);
+  });
+
+  test('an MCP result in a user transcript entry is replayed as text', () => {
+    const text = { type: 'text', text: 'Here is the result.' };
+    const entry = {
+      type: 'user',
+      uuid: 'user-1',
+      parentUuid: 'assistant-1',
+      message: {
+        role: 'user',
+        content: [text, { type: 'mcp_tool_result', tool_use_id: 'mcpu_1', content: 'Sunny' }],
+      },
+    };
+    writeFileSync(file, `${JSON.stringify(entry)}\n`);
+
+    rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'glm', 'anthropic');
+
+    expect(JSON.parse(readFileSync(file, 'utf-8'))).toEqual({
+      ...entry,
+      message: {
+        role: 'user',
+        content: [text, { type: 'text', text: '[MCP tool result]\nSunny' }],
+      },
+    });
   });
 
   test.each(['constructor', 'toString'])(
@@ -95,7 +160,9 @@ describe('stripThinkingBlocksFromSessionFile', () => {
         'utf-8'
       );
 
-      expect(stripThinkingBlocksFromSessionFile(workspace, sdkSessionId).stripped).toBe(true);
+      expect(
+        rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'anthropic', 'glm').stripped
+      ).toBe(true);
       const saved = JSON.parse(readFileSync(file, 'utf-8').trim());
       expect(saved.message.content).toEqual([{ type, note: 'kept' }, toolUse]);
     }
