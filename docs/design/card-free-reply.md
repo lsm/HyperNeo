@@ -162,8 +162,8 @@ setup:
 - the check loop: a failing pending state resets to `asked` with a new
   card and `unconfirmed: true`, leaving `enabled` as it found it, so the
   fact of an earlier completed install is kept apart from the doubtful
-  approval. An `asked` state whose card is retired or missing gets a new
-  card, so setup never waits on a closed card. The new card settles the
+  approval. An `asked` state whose card is retired, missing or answered
+  from chat gets a new card, so setup never waits on a closed card. The new card settles the
   doubt by button: `Set up Codex` re-applies and the finished apply clears
   `unconfirmed`. An `unconfirmed` state may be a first setup that never
   completed or a completed install, and nothing recorded tells them apart,
@@ -255,7 +255,7 @@ Tests call the intake pipeline or the named operation.
    `Remove` was stored from chat before the change, with its action still
    pending, removes nothing on the next refresh; a chat `Remove these`
    removes no todo. A pending Codex setup backed by a chat card, persisted
-   as `approved` or as `asked` with a retired card, asks again with a new
+   as `approved` or as `asked` with a retired or chat-answered card, asks again with a new
    card and changes nothing through the check loop, `login()` or a direct
    `recover()`; a completed and a manual setup still start at login. A
    chat-backed pending setup reset to `asked` keeps its `enabled`, and
