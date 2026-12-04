@@ -391,7 +391,7 @@ describe('human-approved standing rules', () => {
       await invoke('neo.rule.ask', { askId: 'ask', requestId: 'over', add: edit.add })
     ).toMatchObject({ value: { ok: false, reason: expect.stringContaining('At most 20') } });
     const id = await propose('replace', { add: edit.add, remove: [rules[0]] });
-    service.todos.answerQuestion(service.todos.getQuestion(id)!, [APPLY], 'chat', 2);
+    service.todos.answerQuestion(service.todos.getQuestion(id)!, [APPLY], 'button', 2);
     expect(saved()).toEqual([...rules.slice(1), ...edit.add]);
   });
   test('pending retries keep identity, closed retries require a new request', async () => {

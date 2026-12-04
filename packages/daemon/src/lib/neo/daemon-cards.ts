@@ -218,7 +218,10 @@ export type NeoDaemonCardAction = {
   input: Record<string, string>;
 };
 
-export function planNeoDaemonCardActions(card: Card, todos: readonly Row[]): NeoDaemonCardAction[] {
+export function planNeoDaemonCardActions(
+  card: Card & Pick<NeoQuestion, 'answeredBy'>,
+  todos: readonly Row[]
+): NeoDaemonCardAction[] {
   if (!isCause(card.cause) || card.state !== 'answered' || card.answeredAt === null) return [];
   const [picked] = [card.answer].flat();
   const covered = card.todos.flatMap((id) => todos.filter((todo) => todo.id === id && live(todo)));
@@ -228,7 +231,7 @@ export function planNeoDaemonCardActions(card: Card, todos: readonly Row[]): Neo
       name: 'neo.todo.done',
       input: { todoId: todo.id, reason: 'The human marked it done on a card.' },
     }));
-  if (picked === REMOVE)
+  if (picked === REMOVE && card.answeredBy === 'button')
     return covered.map((todo) => ({
       todoId: todo.id,
       name: 'neo.todo.remove',

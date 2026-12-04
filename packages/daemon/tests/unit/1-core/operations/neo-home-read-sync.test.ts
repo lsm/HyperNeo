@@ -93,7 +93,11 @@ beforeEach(async () => {
   await git(fixture, 'clone', '--bare', peer, remote);
   await git(peer, 'remote', 'add', 'origin', remote);
   db = await createTestDb();
-  home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+  home = new NeoHomeRepository(
+    root,
+    new NeoRepository(db.getDatabase()),
+    new NeoAskTodoRepository(db.getDatabase())
+  );
   expect(await home.init(remote)).toMatchObject({ ok: true });
   await mkdir(join(fixture, 'bin'));
   const shim = join(fixture, 'bin', 'git');
@@ -226,7 +230,11 @@ describe('Home sync conflict questions', () => {
     expect(await git(root, 'status', '--porcelain')).toBe('');
     expect(await git(peer, 'rev-parse', 'HEAD')).toBe(remoteHead);
     await read('mandate.md');
-    home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+    home = new NeoHomeRepository(
+      root,
+      new NeoRepository(db.getDatabase()),
+      new NeoAskTodoRepository(db.getDatabase())
+    );
     await read();
     store.answerQuestion(question, ['Keep local'], 'button', Date.now());
     await read();

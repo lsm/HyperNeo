@@ -260,6 +260,7 @@ export interface GlobalSettings extends SDKSupportedSettings, FileOnlySettings {
     remoteControl?: 'enabled' | 'skipped';
     decision?: 'asked' | 'approved' | 'declined';
     questionId?: string;
+    unconfirmed?: true;
   };
   oxapHub?: { path: string; version: string; sha256: string };
 }

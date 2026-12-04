@@ -177,7 +177,35 @@ try {
   await boot();
   assert.deepEqual(await cards(), []);
   assert.deepEqual(effects, []);
-  console.log(JSON.stringify({ firstUseCards: 1, pendingReused: 1, declinedWithoutChanges: 1, startupCards: 1, resumedApprovals: 1, skipStayedQuiet: 1, undoStayedQuiet: 1, queued }));
+
+  seed();
+  await stop();
+  await boot();
+  const legacy = await oneCard();
+  await mkdir(join(tokenFile, '..'), { recursive: true });
+  await writeFile(tokenFile, Buffer.alloc(32).toString('base64url'), { mode: 0o600 });
+  app.db.getDatabase().prepare(
+    "UPDATE neo_questions SET state='answered', answer=?, answered_by='chat', answered_at=? WHERE id=?"
+  ).run(JSON.stringify(['Set up Codex']), Date.now(), legacy.id);
+  app.settingsManager.updateGlobalSettings({
+    codexAppServerBridge: { enabled: true, port: address.port, decision: 'approved', questionId: legacy.id },
+  });
+  await stop();
+  effects.length = 0;
+  await boot();
+  console.log(JSON.stringify({ legacyStartupEffects: effects, legacyStartupDecision: read()?.decision }));
+  assert.deepEqual(effects, [], 'Startup must not configure Codex using a stored chat approval');
+  const renewal = await oneCard();
+  assert.notEqual(renewal.id, legacy.id);
+  assert.equal(read()?.enabled, true);
+  assert.equal((await rpc('neo.question.answer', { questionId: renewal.id, answer: ['Keep current setup'] })).ok, true);
+  await until(async () => read()?.decision === 'declined' ? true : undefined, 'legacy approval declined');
+  assert.equal(read()?.enabled, false);
+  await stop();
+  await boot();
+  assert.deepEqual(await cards(), []);
+  assert.deepEqual(effects, []);
+  console.log(JSON.stringify({ firstUseCards: 1, pendingReused: 1, declinedWithoutChanges: 1, startupCards: 1, resumedApprovals: 1, skipStayedQuiet: 1, undoStayedQuiet: 1, legacyApprovalReplacedAndDeclined: 1, queued }));
 } finally {
   active = false;
   if (running) await stop();

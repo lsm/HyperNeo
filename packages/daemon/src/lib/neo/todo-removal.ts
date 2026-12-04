@@ -190,6 +190,7 @@ export function planNeoRemovedPrerequisiteAnswer<T extends Row>(
   question: Pick<NeoQuestion, 'cause' | 'todos'>,
   family: readonly T[],
   answer: NeoQuestionAnswer,
+  by: 'button' | 'chat',
   now: number
 ): Write<T>[] {
   if (question.cause !== NEO_REMOVED_PREREQUISITE) return [];
@@ -197,7 +198,7 @@ export function planNeoRemovedPrerequisiteAnswer<T extends Row>(
   const held = family.filter(
     (todo) => question.todos.includes(todo.id) && live(todo) && todo.startedAt === null
   );
-  if (picked === NEO_REMOVED_PREREQUISITE_OPTIONS[1])
+  if (picked === NEO_REMOVED_PREREQUISITE_OPTIONS[1] && by === 'button')
     return removeLine(
       family,
       held,

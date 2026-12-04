@@ -18,10 +18,11 @@ Require exit 0 and `home-git-backend.json` with `verified=true`, one creation
 attempt, a recorded bound human yes, `saveSerialized=true` and closed resources.
 
 Both modes persist disabled coding guidance and restart before invoking the
-actual home operations over authenticated `operation.invoke`. Missing/open
-consent refuses creation. The local-human question answer authorizes the bound
-private repository once. A blocked synthetic create holds a simultaneous home
-save until publication releases, exercising the shared backend instance.
+actual home operations over authenticated `operation.invoke`. Missing and
+open consent refuse creation. A historical chat approval also refuses and
+reopens the same question. The local-human button authorizes the bound private
+repository once. A blocked synthetic create holds a simultaneous home save
+until publication releases, exercising the shared backend instance.
 
 Success pushes the curated history to local Git and a restart reuses its receipt.
 Uncertain publishes to the synthetic destination but returns failure before

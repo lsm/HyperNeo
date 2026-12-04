@@ -74,7 +74,7 @@ beforeEach(async () => {
   await git('config', 'commit.gpgsign', 'false');
   db = await createTestDb();
   repo = new NeoRepository(db.getDatabase());
-  home = new NeoHomeRepository(root, repo);
+  home = new NeoHomeRepository(root, repo, new NeoAskTodoRepository(db.getDatabase()));
 });
 afterEach(async () => {
   db.close();
@@ -286,7 +286,7 @@ describe('Neo home setup', () => {
     const path = first.projects![0].homePath;
     expect(path).toMatch(/^projects\/release-/);
     repo.saveProject({ ...project, title: 'Renamed' }, project.revision);
-    home = new NeoHomeRepository(root, repo);
+    home = new NeoHomeRepository(root, repo, new NeoAskTodoRepository(db.getDatabase()));
     expect((await init()).projects).toEqual(first.projects);
     expect(repo.getProject(project.id)?.homePath).toBe(path);
     await writeFile(join(root, path, 'digest.md'), 'Progress survives rename.');
@@ -321,7 +321,7 @@ describe('Neo home setup', () => {
       await writeFile(join(root, 'direction.md'), 'Pending direction draft.');
       await writeFile(join(root, '.gitignore'), '.coordinators/\n');
       await git('add', '--', 'README.md', '.gitignore', 'direction.md');
-      home = new NeoHomeRepository(root, repo);
+      home = new NeoHomeRepository(root, repo, new NeoAskTodoRepository(db.getDatabase()));
       if (retry) {
         await git('config', 'user.name', '');
         await git('config', 'user.email', '');

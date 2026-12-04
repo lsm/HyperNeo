@@ -59,7 +59,11 @@ beforeEach(async () => {
   await git(fixture, 'clone', '--bare', peer, remote);
   await git(peer, 'remote', 'add', 'origin', remote);
   db = await createTestDb();
-  home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+  home = new NeoHomeRepository(
+    root,
+    new NeoRepository(db.getDatabase()),
+    new NeoAskTodoRepository(db.getDatabase())
+  );
   expect(await home.init(remote)).toMatchObject({ ok: true });
 });
 afterEach(async () => {

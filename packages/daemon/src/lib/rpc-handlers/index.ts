@@ -512,7 +512,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       warn: (id, error) => log.warn(`Neo file pack ${id} was not loaded`, error),
     })
   );
-  const neoHome = new NeoHomeRepository(neoFolderPath(), neoService.repo);
+  const neoHome = new NeoHomeRepository(neoFolderPath(), neoService.repo, neoService.todos);
   if (deps.codexSetup) {
     deps.codexSetup.bindQuestion(
       codexSetupQuestion(neoService.todos, () => neoService.openDefault())
