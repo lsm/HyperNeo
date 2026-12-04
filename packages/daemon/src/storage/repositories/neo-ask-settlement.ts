@@ -169,7 +169,7 @@ type SessionFacts = {
 const CANDIDATE_SELECT = `SELECT id, session_id, updated_at, title,
   (SELECT MAX(updated_at) FROM neo_todos WHERE ask_id = neo_asks.id) AS since,
   (SELECT CASE WHEN q.answered_by = 'button' THEN '${NEO_ANSWER_NOTE.button}' || q.id
-      WHEN q.answer_provenance_json IS NOT NULL THEN '${NEO_ANSWER_NOTE.relay}' || q.id END
+      WHEN q.answer_provenance_json IS NOT NULL AND json_extract(q.answer_provenance_json, '$.via') IS NOT 'neo-chat' THEN '${NEO_ANSWER_NOTE.relay}' || q.id END
     FROM neo_questions q WHERE q.ask_id = neo_asks.id AND q.state = 'answered'
     ORDER BY q.answered_at DESC LIMIT 1) AS answer_note FROM neo_asks`;
 

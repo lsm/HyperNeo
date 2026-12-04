@@ -218,7 +218,6 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
                       }
                   : round === 3
                     ? {
-                        messageId: requestId,
                         add: ['Keep synthetic garden changes as drafts.'],
                       }
                     : {
@@ -657,7 +656,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
         created: true,
         publication: { publicationId: verbatim[0].publicationId },
       },
-      { ok: false, reason: expect.stringContaining('picked apply') },
+      { ok: false, reason: 'This action needs the user.' },
       { ok: true, question: { replyTo: [requestId] } },
     ]);
     expect(daemon.db.getGlobalSettings().neo?.standingRules ?? []).toEqual([]);

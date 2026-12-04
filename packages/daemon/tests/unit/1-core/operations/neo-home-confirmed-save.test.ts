@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createNeoHomeOperations } from '../../../../src/lib/neo/home/operations.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
-import { readNeoReply, recordNeoReplyAnswer } from '../../../../src/lib/neo/intake.ts';
 import { NeoHomeRepository } from '../../../../src/lib/neo/packs/coding/home/repository.ts';
 import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
@@ -56,17 +55,6 @@ const call = async (name: string, input: unknown, caller = human) => {
     question: { id: string };
   };
 };
-const chat = (questionId: string, content: string) => {
-  const requestId = crypto.randomUUID();
-  const replyTo = { kind: 'question' as const, id: questionId };
-  recordNeoReplyAnswer(
-    { ok: true, requestId, messageId: requestId, created: true },
-    readNeoReply(replyTo, todos),
-    { sessionId: owner.sessionId!, requestId, content, replyTo },
-    todos,
-    owner.sessionId!
-  );
-};
 const proposal = async (value = input, state = 'button') => {
   const confirm = {
     path: value.path,
@@ -107,7 +95,6 @@ const proposal = async (value = input, state = 'button') => {
   );
   const questionId = asked.question.id;
   if (state === 'button') await call('neo.question.answer', { questionId, answer: ['Use new'] });
-  if (state === 'other words') chat(questionId, 'later');
   if (state === 'retired')
     todos.retireQuestion(todos.getQuestion(questionId)!, 'Superseded', null, Date.now());
   return questionId;
@@ -171,9 +158,8 @@ describe('Neo human-confirmed home saves', () => {
     expect(await git('rev-parse', 'HEAD')).toBe(changed.commit!);
     expect(await git('status', '--porcelain')).toBe('');
   });
-  test('a number reply leaves the save proposal open for its button', async () => {
+  test('an open save proposal needs its button before it writes', async () => {
     const questionId = await proposal(input, 'open');
-    chat(questionId, '1');
     expect(await call('neo.home.save', { ...input, questionId }, owner)).toMatchObject({
       ok: false,
     });
@@ -227,7 +213,6 @@ describe('Neo human-confirmed home saves', () => {
     'missing',
     'unknown',
     'open',
-    'other words',
     'retired',
     'path',
     'hash',
@@ -238,10 +223,7 @@ describe('Neo human-confirmed home saves', () => {
   ])('refuses %s confirmation without changing the repo', async (state) => {
     let questionId = state === 'missing' ? undefined : 'unknown';
     if (!['missing', 'unknown'].includes(state))
-      questionId = await proposal(
-        input,
-        ['open', 'other words', 'retired'].includes(state) ? state : 'button'
-      );
+      questionId = await proposal(input, ['open', 'retired'].includes(state) ? state : 'button');
     const sql = db.getDatabase();
     if (state === 'worker ask')
       sql.prepare("UPDATE neo_asks SET session_id = 'worker' WHERE id = 'ask'").run();

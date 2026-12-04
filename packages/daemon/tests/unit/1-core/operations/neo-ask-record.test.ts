@@ -18,7 +18,6 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
-import { readNeoReply, recordNeoReplyAnswer } from '../../../../src/lib/neo/intake.ts';
 
 const turn = (_messageId: string, _human = true): OperationCaller => ({
   source: 'mcp',
@@ -192,62 +191,6 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     ).toBe(true);
   });
 
-  test('a chat reply leaves the approval card open for its buttons', async () => {
-    const { call, store } = setup();
-    const opened = await call(
-      'neo.ask.propose',
-      { sourcePlan: null, title: 'Chat proposal', request: 'Improve the workflow' },
-      turn('open')
-    );
-    if (!opened.ok) throw new Error(opened.reason);
-    const question = store.listQuestions(opened.ask.id)[0];
-    const replyTo = { kind: 'question' as const, id: question.id };
-    recordNeoReplyAnswer(
-      { ok: true, requestId: 'input', messageId: 'input', created: true },
-      readNeoReply(replyTo, store),
-      { sessionId: 'neo-a', requestId: 'input', content: 'yes', replyTo },
-      store,
-      'neo-a'
-    );
-    expect(store.getQuestion(question.id)).toMatchObject({ state: 'open' });
-  });
-
-  test('a chat reply leaves a relayed session decision open for its buttons', () => {
-    const { store } = setup();
-    const ask = store.openAsk({
-      id: 'relay-ask',
-      sessionId: 'neo-a',
-      projectId: null,
-      originMessageId: null,
-      title: 'Relay',
-      sourcePlan: null,
-      request: 'Relay',
-      createdAt: 1,
-    });
-    const question = store.askQuestion(
-      'relay-card',
-      ask.id,
-      {
-        text: 'Choose?',
-        kind: 'choice',
-        options: ['Yes', 'No'],
-        multiple: false,
-        noLabel: null,
-        yesLabel: null,
-        cause: 'relay-session-proposal',
-      },
-      2
-    );
-    const replyTo = { kind: 'question' as const, id: question.id };
-    recordNeoReplyAnswer(
-      { ok: true, requestId: 'input', messageId: 'input', created: true },
-      readNeoReply(replyTo, store),
-      { sessionId: 'neo-a', requestId: 'input', content: '1', replyTo },
-      store,
-      'neo-a'
-    );
-    expect(store.getQuestion(question.id)).toMatchObject({ state: 'open' });
-  });
   test('a proposal opens a human decision card and refuses todos until approved', async () => {
     const { call, store } = setup();
     const result = await call(

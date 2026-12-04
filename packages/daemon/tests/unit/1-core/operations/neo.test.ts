@@ -301,7 +301,7 @@ describe('Neo MVP', () => {
     });
   });
 
-  test('standing rules start empty, the human adds them, and Neo needs a received human citation', async () => {
+  test('standing rules start empty, the human adds them, and Neo cannot save them directly', async () => {
     expect(await invoke('neo.snapshot')).toMatchObject({ value: { standingRules: [] } });
     const root = await service.open();
     const rules = ['Ask before deleting anything.'];
@@ -325,7 +325,7 @@ describe('Neo MVP', () => {
         { remove: rules },
         { source: 'mcp', role: 'neo', sessionId: holder }
       )
-    ).toMatchObject({ value: { ok: false, reason: expect.stringContaining('human') } });
+    ).toMatchObject({ value: { ok: false, reason: 'This action needs the user.' } });
     expect(db.getGlobalSettings().neo?.standingRules).toEqual(rules);
   });
 
@@ -461,6 +461,7 @@ describe('Neo MVP', () => {
       'neo.question.ask',
       'neo.question.retire',
       'neo.question.get',
+      'neo.question.recordReply',
       'neo.open',
       'neo.rule.save',
       'neo.session.link',

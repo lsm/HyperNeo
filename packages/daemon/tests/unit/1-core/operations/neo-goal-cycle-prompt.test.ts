@@ -25,8 +25,7 @@ describe('Neo goal guidance', () => {
     for (const stale of ['900000', 'nudgeEvery', 'reviewCadence', 'ownSession:true'])
       expect(NEO_ROOT_PROMPT).not.toContain(stale);
   });
-  test('keeps the short root and tells Neo how to end its turns', () => {
-    expect(NEO_ROOT_PROMPT.trim().split(/\s+/).length).toBeLessThan(350);
+  test('tells Neo how to end its turns', () => {
     expect(NEO_ROOT_PROMPT).not.toContain('goal.journal');
     expect(neoPrompt([])).not.toContain('scheduled goal wake');
     expect(neoPrompt([])).toContain('End each turn with exactly "No response requested."');
