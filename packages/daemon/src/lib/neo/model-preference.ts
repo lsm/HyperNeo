@@ -2,7 +2,12 @@ import { neoToolDescription } from '@hyperneo/prompts';
 import type { ModelInfo } from '@hyperneo/shared';
 import type { NeoModelPreference } from '@hyperneo/shared/types/settings';
 import type { ModelLimit } from '@hyperneo/shared';
-import { findSameModel, resolveAutoCompactPercent, normalizeThinkingLevel } from '@hyperneo/shared';
+import {
+  findSameModel,
+  neoCompactPercentFor,
+  normalizeThinkingLevel,
+  resolveAutoCompactPercent,
+} from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { getAvailableModels } from '../model-service.ts';
@@ -86,16 +91,6 @@ export function preferenceFromSession(
     thinkingLevel: normalizeThinkingLevel(pending?.thinkingLevel ?? session.config.thinkingLevel),
     ...(percent === undefined ? {} : { autoCompactPercent: percent }),
   };
-}
-
-export function neoCompactPercentFor(
-  preference: NeoModelPreference,
-  config: RuntimeConfig
-): number | undefined {
-  const entry = [preference, ...(preference.fallbacks ?? [])].find(
-    (item) => item.model === config.model && item.provider === config.provider
-  );
-  return entry?.autoCompactPercent;
 }
 
 export function effectiveNeoPreference(

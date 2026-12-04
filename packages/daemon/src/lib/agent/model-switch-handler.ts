@@ -28,10 +28,11 @@ import type { ContextTracker } from './context-tracker.ts';
 import type { MessageQueue } from './message-queue.ts';
 import type { ProcessingStateManager } from './processing-state-manager.ts';
 import type { QueryLifecycleManager } from './query-lifecycle-manager.ts';
-import type { QueryLike } from './query-like.ts';
+import { queryCompactionSettings, type QueryLike } from './query-like.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { sessionSdkPath } from '../session/sdk-path.ts';
 import { decideSwitch, engineForProvider, oxapModelSwitchRefusal } from './session-engine.ts';
+import { neoSessionCompactPercent } from '../neo/session-policy.ts';
 
 const ONE_M_SUFFIX = /\[1m\]$/i;
 type ModelPair = Pick<SessionConfig, 'model' | 'provider'>;
@@ -47,6 +48,7 @@ type LiveSwitchSide = {
   provider: string | undefined;
   contextWindow?: number;
   effortLevels?: readonly string[];
+  autoCompactPercent?: number;
 };
 
 const LIVE_SWITCH_PROVIDERS = new Set(['anthropic', 'glm', 'deepseek', 'kimi']);
@@ -64,6 +66,7 @@ export function canSwitchModelLive(previous: LiveSwitchSide, next: LiveSwitchSid
     LIVE_SWITCH_PROVIDERS.has(previous.provider ?? '') &&
     previous.provider === next.provider &&
     previous.contextWindow === next.contextWindow &&
+    previous.autoCompactPercent === next.autoCompactPercent &&
     (previous.effortLevels ?? []).join() === (next.effortLevels ?? []).join()
   );
 }
@@ -323,6 +326,8 @@ export class ModelSwitchHandler {
         config: { ...session.config, model: newModel, provider: newProvider as Provider },
       }),
     ]);
+    if (this.ctx.queryObject !== queryObject) return false;
+    const activeCompaction = queryCompactionSettings.get(queryObject);
     const efforts = getProviderRegistry().get(newProvider);
     const scoped = providerSessionConfigForSession(session);
     const scopedWindow = (model: string, fallbackWindow: number | undefined) => {
@@ -337,11 +342,18 @@ export class ModelSwitchHandler {
         provider,
         contextWindow: scopedWindow(session.config.model, current.modelInfo?.contextWindow),
         effortLevels: efforts?.getModelEffortLevels?.(session.config.model, scoped),
+        autoCompactPercent: activeCompaction
+          ? activeCompaction.autoCompactPercent
+          : session.config.autoCompactPercent,
       },
       {
         provider: newProvider,
         contextWindow: scopedWindow(newModel, next.modelInfo?.contextWindow),
         effortLevels: efforts?.getModelEffortLevels?.(newModel, scoped),
+        autoCompactPercent: neoSessionCompactPercent(this.ctx.db, session, {
+          model: preserveK3OneMSuffix(newModel, next.modelInfo?.id ?? newModel),
+          provider: newProvider,
+        }),
       }
     );
   }

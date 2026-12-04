@@ -228,6 +228,7 @@ const SnapshotOk = z.object({
             model: z.string(),
             provider: z.string(),
             thinkingLevel: z.enum(THINKING_LEVELS),
+            autoCompactPercent: z.number().int().optional(),
           })
         )
         .optional(),

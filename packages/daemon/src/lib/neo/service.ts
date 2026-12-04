@@ -85,6 +85,7 @@ import { presentNeoPublications } from './publication-presentation.ts';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { fillPrompt, NEO_PREFERENCE_CHANGED, NEO_SESSION_TRACK } from '@hyperneo/prompts';
 import { listDeclaredPackPreferences, type PackPreferenceChange } from './preference-operations.ts';
+import { neoCompactPercentFor } from '@hyperneo/shared';
 import type {
   GlobalSettings,
   MessageHub,
@@ -136,7 +137,6 @@ import { openNeoDefaultSession } from './inbox.ts';
 import {
   effectiveNeoPreference,
   isNeoPreferenceLimited,
-  neoCompactPercentFor,
   planNeoAlignment,
   planPreferredReturn,
   preferenceFromSession,
@@ -574,7 +574,11 @@ export class NeoService {
         if (sessionId !== this.defaultSessionId()) return;
         const preferences = this.db.getGlobalSettings().neo?.preferences;
         if (!preferences) return;
-        await this.applyCompactPercentNow(sessionId, preferences).catch((error) =>
+        const apply =
+          source === 'model-refusal-fallback'
+            ? this.applyCompactPercent(sessionId, preferences)
+            : this.applyCompactPercentNow(sessionId, preferences);
+        await apply.catch((error) =>
           this.log.warn('Neo auto-compact percentage not applied', error)
         );
       },
@@ -1472,6 +1476,7 @@ export class NeoService {
     const id = this.defaultSessionId();
     if (id) await this.alignCoordinatorConfig(id);
     if (id && this.db.getSession(id)) await this.alignNeoSkills(id);
+    const preferences = this.db.getGlobalSettings().neo?.preferences;
     const session = id ? this.db.getSession(id) : null;
     const metadata = session?.metadata as
       | (NonNullable<typeof session>['metadata'] & { neoAutoCompactPercent?: number })
@@ -1479,9 +1484,16 @@ export class NeoService {
     if (session && metadata?.neoAutoCompactPercent !== undefined) {
       const ordinaryMetadata = { ...metadata, neoAutoCompactPercent: undefined };
       await this.sessions.updateSession(session.id, {
-        config: { ...session.config, autoCompactPercent: metadata.neoAutoCompactPercent },
+        config: {
+          ...session.config,
+          autoCompactPercent: preferences
+            ? neoCompactPercentFor(preferences, session.config)
+            : metadata.neoAutoCompactPercent,
+        },
         metadata: ordinaryMetadata,
       });
+    } else if (id && preferences) {
+      await this.applyCompactPercent(id, preferences);
     }
   }
 
