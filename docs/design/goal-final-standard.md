@@ -1,13 +1,17 @@
 # Goals: the final standard
 
-Status: proposal. Design only; no code in this PR. Extends
-[goal-work.md](goal-work.md) and changes nothing else in it.
+Status: partly built. Design only; no code in this PR. Extends
+[goal-work.md](goal-work.md) and changes nothing else in it. Most of it is
+on `dev` (see Slices); this doc specifies the rest against that code.
 
 ## Problem
 
-A round can end a goal with `goal.round.complete {evidence}` and any
-string: no standard is named, no reading is kept, the planner alone
-decides, and a settle that lands mid-round cannot stop it.
+`dev` already makes `complete` carry a `met` reading that cites goal
+events, refuses it while steps are open or a settle goes uncited, and
+keeps each round's reading. But the planner alone still decides a goal is
+done: `met_needs_confirm` sits behind `GOAL_CONFIRM_CARDS_WIRED = false`
+in `goal-round-admit.ts`, no Neo card carries a confirm question, and
+`goal.answer` refuses every confirm answer.
 
 ## The standard
 
@@ -143,14 +147,14 @@ cursor) and its latest confirm question; `act` re-runs it in the write:
 - `bad_measure`: a `from` seq this goal does not have, or an empty `from`
   with a verdict other than `unknown`;
 - `no_standard`: any action but `ask` on a goal with no `doneTest`;
-- `nothing_open` (today's) only for `wait` with no step open and no
-  `until`; `bad_until`, `wait_unchanged` as below.
+- `too_many_open_steps`: `step` that would leave more than three open;
+- `nothing_open` only for `wait` with no step open and no `until`;
+  `bad_until`, `wait_unchanged` as below.
 
 **Open steps at the end.** Steps run to completion; nothing is cancelled,
 since the sink contract has no cancel. `ask` and `complete` on a `met`
-reading are refused while any step is open (`steps_open`, a check dev
-lacks today), so the human confirms, and the goal ends on, a state no step
-can still change. A step that reopens later settles again and supersedes
+reading are refused while any step is open (`steps_open`), so the human
+confirms, and the goal ends on, a state no step can still change. A step that reopens later settles again and supersedes
 the yes as above.
 
 A reopen must be visible before its work resumes. `retry` in
@@ -171,9 +175,9 @@ failed. Nothing settles it automatically; `steps_open` blocks completion
 and Neo's existing failed-todo path retries or removes it, which settles
 the step. It is delayed, never lost.
 
-**Slow readings.** Today `wait` needs an open step, and a goal with none
-goes straight back to `think` (`goal-round-admit.ts`), so a reading that
-moves only over days loops into steps or asks. With no step open,
+**Slow readings.** Without this, `wait` needs an open step and a goal
+with none goes straight back to `think`, so a reading that moves only
+over days loops into steps or asks. With no step open,
 `goal.round.wait {reason, until}` waits on the clock: `until` must be
 after now and at most 30 days ahead (`bad_until`). The round stores it in
 `goal_rounds.wait_until` and enqueues, with a plain `enqueue` (one job per
@@ -196,14 +200,14 @@ into Neo and add a second identity for the same work.
 
 ## Placement
 
-| Pipeline                                        | Change                                                                                                                                                                                                                                                                                             |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it or setting `completed`                                                                                                                                                                                                      |
-| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer comes from Neo's card job only, by button (`button_only`)                                                                                                                                                                          |
+| Pipeline                                        | Change                                                                                                                                                                                                                                                            |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `goal.session.create` / `update`                | create needs `doneTest` for a planner goal; update refuses clearing it or setting `completed`                                                                                                                                                                     |
+| `goal.answer`                                   | a `standard` answer sets an empty `doneTest`; a `confirm` answer comes from Neo's card job only, by button (`button_only`)                                                                                                                                        |
 | `goal.round.step` / `ask` / `wait` / `complete` | input gains `measure`; `complete` drops `evidence`; `admitRoundAction` gains the refusals above; the write stores `measure` on the round; `ask` marks its question `standard` on a goal with no `doneTest`, else `confirm` with its `round_id` on a `met` reading |
-| `goal-place` / new `goal.wake` job              | `placeOf` reads `waitUntil` and `now`; the job re-runs `goal-place` at `until`                                                                                                                                                                                                                     |
-| `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                                                                                                                                                                                      |
-| `goal.step.brief`                               | the preamble sentence above; event lines carry their seq (shared `eventLines`)                                                                                                                                                                                                                     |
+| `goal-place` / new `goal.wake` job              | `placeOf` reads `waitUntil` and `now`; the job re-runs `goal-place` at `until`                                                                                                                                                                                    |
+| `goal.round.brief`                              | event lines carry their seq; recent rounds show their reading                                                                                                                                                                                                     |
+| `goal.step.brief`                               | the preamble sentence above; event lines carry their seq (shared `eventLines`)                                                                                                                                                                                    |
 
 `goals/round.md` gains: state the reading of the done-when in every
 action; when it is met, ask the human to confirm the reading, and
@@ -230,43 +234,46 @@ it continues a goal-step todo, on both `retry` branches.
 ## Slices
 
 Each slice is off fresh `dev`, near 300 production lines, and usable when
-it ships: a goal keeps running on every slice. The files it touches today:
-`goal-round-admit.ts` (61 lines), `goal-round-actions.ts`, `goal-place.ts`,
-`goal-answer.ts` and `session-goal-operations.ts` (473) in `lib/goals`;
-`goal-sink.ts` (431), `question-operations.ts` (1130),
-`question-retirement.ts` (85), `intake.ts` (770) and `todo-runner.ts`
-(2092) in `lib/neo`.
+it ships: a goal keeps running on every slice.
 
-1. **Standard required:** `done_test_required` and `complete_via_round`
-   in `goal.session.create` and `update`, Neo's create template and the
-   `doneTest` field text. Tests 1 and the `complete_via_round` case of 3.
-2. **Reopen fence:** the reopen write in Neo's todo sink, called by both
-   `retry` branches and `proceed` in `todo-runner.ts`, returning
-   `goal_completed`. It guards today's `complete` too. The race cases of 5.
-3. **The reading:** the migration (all four columns), `measure` on the
-   four actions stored on the round, `complete` taking `measure` in place
-   of `evidence`, seqs in `eventLines`, readings in the round brief,
-   `bad_measure`, `no_standard` and the standard question, and the
-   prompt line to state the reading. Tests 4, 8 and 9.
-4. **The confirm card in Neo:** `NEO_GOAL_CONFIRM` opened by `goal-sink.ts`
-   for a `confirm` question, refused in replace and retire, skipped by
-   `retire-when`, added to the button-only predicate, and `answeredBy`
-   carried by `queueNeoGoalAnswer`. No goal asks a confirm question yet, so
-   nothing changes for the human. The card cases of 3. It merges only
-   after the `card-free-reply.md` implementation of the button-only
-   predicate and `neo.question.recordReply` is on `dev`, so the cause joins
-   that one predicate and both chat paths refuse it from the first day.
-   That design is merged; its code is not.
-5. **The confirm gate in Goals:** `ask` on a `met` reading writes the
-   confirm question; `not_met`, `steps_open`, `unmeasured_settle` and
-   `met_needs_confirm`; `card_only` and `button_only` in `goal.answer`;
-   the prompt lines to ask and complete. Tests 2, 3, 5, 6 and 7. Needs 3
-   and 4.
-6. **Slow readings:** `wait {until}`, the `goal.wake` queue, `placeOf`
-   reading `waitUntil`, `bad_until` and `wait_unchanged`, and the prompt
-   line. Test 10. Needs 3.
+On `dev` already:
 
-Test 11 rides the last of 5 and 6 to merge.
+- **Standard required:** `done_test_required` and `complete_via_round`
+  in `goal.session.create` and `update`, and the `doneTest` field text.
+- **Reopen fence:** `reopenNeoGoalStep` in `goal-sink.ts`, called by both
+  `retry` branches and `proceed` in `todo-runner.ts`, returning
+  `goal_completed`.
+- **The reading:** migration 561 (`measure`, `purpose`, `round_id`),
+  `measure` on the four actions, seqs in `eventLines`, `bad_measure`,
+  `no_standard` and the standard question.
+- **Slow readings:** migration 562 (`wait_until`), `wait {until}`, the
+  `goal.wake` queue, `placeOf` reading `waitUntil`, `bad_until` and
+  `wait_unchanged`.
+
+Part of the confirm gate is on `dev`: `not_met`, `unmeasured_settle`,
+`steps_open`, `too_many_open_steps`, and `met_needs_confirm` behind
+`GOAL_CONFIRM_CARDS_WIRED = false`; `goal.answer` refuses every confirm
+answer (`human_only` today). Left:
+
+- **Neo's create template:** `doneTest` in the `goal.session.create`
+  template of `neo/system/root.md`, which has none yet. Test 1 through
+  Neo.
+- **The confirm card in Neo:** `NEO_GOAL_CONFIRM` opened by `goal-sink.ts`
+  for a `confirm` question, refused in replace and retire
+  (`question-operations.ts`), skipped by `retire-when`
+  (`question-retirement.ts`), added to the button-only predicate, and
+  `answeredBy` carried by `queueNeoGoalAnswer`. No goal asks a confirm
+  question yet, so nothing changes for the human. The card cases of 3.
+  It merges only after the `card-free-reply.md` implementation of the
+  button-only predicate and `neo.question.recordReply` is on `dev` (not
+  yet), so the cause joins that one predicate from the first day.
+- **The confirm gate in Goals:** `GOAL_CONFIRM_CARDS_WIRED` on, so `ask`
+  on a `met` reading writes the confirm question and `met_needs_confirm`
+  applies; `goal.answer` admits Neo's card job and returns `card_only`
+  and `button_only` to the rest; the prompt lines to ask and complete.
+  Tests 3, 6 and 11. Needs the confirm card.
+
+Test 11 rides the confirm gate to merge.
 
 ## Acceptance tests
 
