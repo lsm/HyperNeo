@@ -1,4 +1,4 @@
-# Matters, and questions that hold no work
+# Matters: what holds Neo's work
 
 Status: proposal, 2026-12-03, revision 7. Design only. Changes `neo-asks-the-human.md`
 (where a daemon card lives). Paths without a prefix are under `packages/daemon/src/`.
@@ -175,9 +175,13 @@ Each of these opens or uses an ask on purpose, and stays as it is:
 
 **RPC contract while the phone moves.**
 
-- `neo.matter.*` take and return `matterId` and `matter`, nested keys included (for example
-  each `results[].askId` of search). A pure mapping at the definition boundary converts both
-  ways; the implementation is the same.
+- `neo.matter.*` take and return `matterId` and `matter`, nested keys included. A pure
+  mapping at the definition boundary converts both ways; the implementation is the same.
+- Search is the one exception. `neo.ask.search` and `neo.matter.search` share the query but
+  not the filter or the result: the old name keeps `ask_id IS NOT NULL` and today's result
+  schema (`askId` a required string, `lib/neo/card-search-operation.ts`); the new name has no
+  filter and its own result schema, where a hit carries either `matterId` or, for a
+  standalone card, `questionId` alone.
 - Each old `neo.ask.*` name stays registered with exactly today's input and result shapes,
   the same policy and roles. Old names are RPC-only: admission refuses them for MCP callers
   in invoke, not only in discovery, because MCP invoke resolves any registered name.
