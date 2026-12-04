@@ -9,6 +9,9 @@ import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/oper
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { DevicePairingRepository } from '../../../packages/daemon/src/storage/repositories/device-pairing-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
+import { NeoPublicationRepository } from '../../../packages/daemon/src/storage/repositories/neo-publication-repository.ts';
+import { serveAnsweredCardWeb } from './answered-card-records-web-server.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -26,6 +29,7 @@ const app = await createDaemonApp({
 });
 const raw = app.db.getDatabase();
 const transports: WebSocketClientTransport[] = [];
+let web: Awaited<ReturnType<typeof serveAnsweredCardWeb>> | undefined;
 async function connect(kind?: 'human' | 'relay') {
   const repo = new DevicePairingRepository(raw);
   const credential = kind
@@ -78,6 +82,10 @@ try {
   question.run('worker-card', 'worker', 'Worker card?', 'yesno');
   question.run('D', 'other-child', 'Other conversation?', 'yesno');
   question.run('agent', 'root', 'Resolved by Neo?', 'yesno');
+  if (process.env.VERIFY_BROWSER) {
+    question.run('foreign-open', 'other-child', 'Only in the other conversation?', 'yesno');
+    raw.prepare("UPDATE neo_questions SET created_at = ? WHERE id = 'worker-card'").run(Date.now());
+  }
   raw.exec(`UPDATE neo_questions SET state = 'retired', answer = '"yes"', answered_at = 1 WHERE id = 'agent'`);
 
   const mcp = createOperationMcpHandler(
@@ -123,7 +131,7 @@ try {
     return requestId;
   };
   await button('A');
-  await chat('Between the button answers.');
+  const betweenId = await chat('Between the button answers.');
   await button('B');
   const messageId = await chat('Use the sample.', 'C');
   const recorded = await mcp({ name: 'neo.question.recordReply', input: { questionId: 'C', messageId } });
@@ -164,6 +172,17 @@ try {
     gateway.run = savedRun;
   }
   assert(!('answeredCards' in await readMcp()));
+
+  if (process.env.VERIFY_BROWSER) {
+    const publicationId = crypto.randomUUID();
+    assert(new NeoPublicationRepository(raw).append({
+      conversationId: root.slice(4), publicationId, fullText: 'I replied · View card',
+      shortText: 'I replied · View card', links: [],
+      cardReply: { askId: 'goal', questionId: 'C', sourceMessageIds: [betweenId], mutationId: publicationId },
+    }).accepted);
+    web = await serveAnsweredCardWeb(app, run);
+    await web.check('timeline', [publicationId]);
+  }
 
   raw.prepare(`INSERT INTO neo_todos (id, ask_id, position, title, done_when, created_at, updated_at)
     VALUES ('old-todo', 'parent', 0, 'Build sample', 'Observed', 1, 1)`).run();
@@ -214,11 +233,27 @@ try {
     assert(Buffer.byteLength(JSON.stringify(card)) <= 1024);
     assert.equal(card.picked.length + card.more, 5);
   }
+  if (web) {
+    raw.exec('DELETE FROM neo_publications');
+    const ledger = new NeoConversationAskRepository(raw);
+    const date = new Date(last.answeredAt + 15).toISOString();
+    const setDate = raw.prepare('UPDATE neo_conversation_asks SET created_at = ? WHERE request_id = ?');
+    for (let i = 0; i < 50; i++) {
+      const requestId = crypto.randomUUID();
+      assert(ledger.append({
+        conversationId: root.slice(4), requestId, askOrigin: { sessionId: root, messageId: requestId },
+        content: `Synthetic later message ${i + 1}.`,
+      }).accepted);
+      setDate.run(date, requestId);
+    }
+    await web.check('recent', expected);
+  }
   console.log(`Indexed 10,000 historical answers. Recent count: ${recent.length}. Total bytes: ${totalBytes}. Coded fixture bytes: ${fitBytes}.`);
   console.log('Observed 3 records: two button answers and one quoted chat reply');
   console.log('Verified 6 membership flags through RPC and headless MCP, 2 shared RPC caller orders, and MCP omission');
   writeFileSync(join(run, 'evidence/answered-card-records.json'), JSON.stringify({ answeredCards: view.answeredCards, flags, legacyFlags, sharedReads, recentIds: expected, totalBytes, fitBytes, plan }, null, 2));
 } finally {
+  web?.close();
   for (const transport of transports) await transport.close();
   await app.cleanup();
 }

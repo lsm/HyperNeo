@@ -1189,6 +1189,7 @@ it('shows an open card question in the chat, answered and held from there', asyn
     [],
     [
       {
+        inConversation: true,
         ask: { id: 'ask-card', title: 'Fictional draft card' },
         state: 'waiting',
         todos: [],
@@ -1249,6 +1250,7 @@ describe('card reply inside the card', () => {
   });
   const card = (questions: unknown[]) =>
     ({
+      inConversation: true,
       ask: { id: 'ask-card', title: 'Fictional draft card' },
       state: 'waiting',
       todos: [],
@@ -1299,6 +1301,47 @@ describe('card reply inside the card', () => {
     expect(container.textContent).not.toContain('I replied');
     expect(container.querySelector('[data-card-reply-line]')).toBeNull();
     expect(container.querySelectorAll('article')).toHaveLength(1);
+  });
+
+  it('opens an answered card in Work and preserves its publication quote anchor', () => {
+    const previous = reply('p1', 1);
+    const stored = card([question({ state: 'answered', answer: ['Wait'] })]);
+    const open = vi.fn();
+    const view = conversation([ask()], [previous]);
+    const entries: typeof view.entries = [
+      ...view.entries,
+      {
+        kind: 'answer',
+        key: 'answer-q-chat',
+        answer: {
+          askId: 'ask-card',
+          questionId: 'q-chat',
+          answeredAt: Date.parse(previous.createdAt),
+          text: 'Send the fictional draft?',
+          answeredBy: 'button',
+          kind: 'choice',
+          picked: [{ value: 'Wait', index: 2 }],
+          more: 0,
+        },
+      },
+    ];
+    const withEntries = (entries: typeof view.entries) => (
+      <NeoPublicConversation
+        conversation={{ ...view, entries }}
+        onOpenWork={open}
+        cardReplyLines={neoCardReplyLines(entries, [], new Map([['ask-card', stored]]))}
+      />
+    );
+    const { container, rerender } = render(withEntries(entries));
+    expect(container.querySelector('[data-message-ref="p1"]')?.textContent).toBe('');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Asked: Send the fictional draft? · You chose: 2 (Wait)' })
+    );
+    expect(open).toHaveBeenCalledWith('neo-ref-question-q-chat');
+    rerender(withEntries(view.entries));
+    expect(container.querySelector('[data-message-ref="p1"]')?.textContent).toBe(
+      'Asked: Send the fictional draft? · You chose: 2 (Wait)'
+    );
   });
 
   it.each([

@@ -3,6 +3,10 @@ import { neoSentWords, neoSplitSentMessage, type NeoSentFile } from './neo-attac
 import { NeoSentFiles } from './NeoAttachments.tsx';
 import { previewLinkedReferenceCandidates } from '@hyperneo/shared/types/artifact-reference';
 import {
+  formatNeoAnsweredCard,
+  type NeoAnsweredCard,
+} from '@hyperneo/shared/types/neo-answered-card';
+import {
   neoLabelledOptions,
   type NeoQuestionAnswer,
   type NeoQuestionEntry,
@@ -21,7 +25,7 @@ import { ContentDisclosureControl } from '../components/ui/ContentDisclosureCont
 import { CopyButton } from '../components/ui/CopyButton.tsx';
 import { openArtifactPreview } from '../lib/artifact-preview-store.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
-import { t } from '../lib/i18n/index.ts';
+import { isMessageKey, t } from '../lib/i18n/index.ts';
 import { copyToClipboard } from '../lib/utils.ts';
 import { type NeoAskItem, readNeoConversationImage } from './conversation-ask-client.ts';
 import {
@@ -472,6 +476,29 @@ function CardReplyLine({
     <p data-card-reply-line {...anchor} class="break-words px-1 text-sm text-fg-faint">
       {outcome ? `${asked} · ${outcome}` : asked}
     </p>
+  );
+}
+
+function AnsweredCardLine({
+  answer,
+  onOpenWork,
+}: {
+  answer: NeoAnsweredCard;
+  onOpenWork?: (anchor: string) => void;
+}) {
+  const words = formatNeoAnsweredCard(answer, (key, params) =>
+    isMessageKey(key) ? t(key, params) : key
+  );
+  return (
+    <button
+      type="button"
+      data-answered-card={answer.questionId}
+      class="block max-w-full break-words px-1 text-start text-sm text-fg-faint hover:underline"
+      onClick={() => onOpenWork?.(`neo-ref-question-${answer.questionId}`)}
+    >
+      {t('chat.cardReplyAsked', { title: words.question })} ·{' '}
+      {t('chat.cardReplyChose', { answer: words.answer })}
+    </button>
   );
 }
 
@@ -1103,7 +1130,9 @@ export function NeoPublicConversation({
         </button>
       )}
       {conversation.entries.map((entry) =>
-        entry.kind === 'wake' ? null : entry.kind === 'question' ? (
+        entry.kind === 'wake' ? null : entry.kind === 'answer' ? (
+          <AnsweredCardLine key={entry.key} answer={entry.answer} onOpenWork={onOpenWork} />
+        ) : entry.kind === 'question' ? (
           questions ? (
             <ChatQuestionRow
               key={entry.key}

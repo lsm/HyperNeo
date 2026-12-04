@@ -1,3 +1,4 @@
+import type { NeoAnsweredCard } from '@hyperneo/shared/types/neo-answered-card';
 import type { NeoAskEntry, NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
@@ -51,6 +52,7 @@ const publications = (items: readonly NeoPublication[] = [publication()]): NeoPu
 
 const card = (questions: Partial<NeoQuestionEntry>[]): NeoAskEntry =>
   ({
+    inConversation: true,
     ask: { id: 'ask-card', title: 'Fictional card' },
     state: 'waiting',
     todos: [],
@@ -74,7 +76,9 @@ describe('card questions in the conversation', () => {
           ? entry.publication.publicationId
           : entry.kind === 'question'
             ? entry.question.id
-            : entry.key
+            : entry.kind === 'answer'
+              ? entry.answer.questionId
+              : entry.key
     );
 
   it('places each open question where it was asked, leaving out answered and held ones', () => {
@@ -105,6 +109,37 @@ describe('card questions in the conversation', () => {
       [card([{ createdAt: Date.parse(at) - 60_000 }])]
     );
     expect(keys(result)).toEqual(['q-0', 'ask-1']);
+  });
+
+  it('shows only conversation cards and reconciles open rows even before their answers load', () => {
+    const answer = (questionId: string, answeredAt = Date.parse(at)): NeoAnsweredCard => ({
+      questionId,
+      askId: 'ask-card',
+      answeredAt,
+      kind: 'yesno',
+      text: 'Proceed?',
+      picked: [{ value: 'yes' }],
+      more: 0,
+      answeredBy: 'button',
+    });
+    const cards = [
+      card([{ id: 'old' }, { id: 'q-1' }, { id: 'visible', createdAt: Date.parse(at) }]),
+      { ...card([{ id: 'outside' }]), inConversation: false },
+      { ...card([{ id: 'unmarked' }]), inConversation: undefined },
+    ];
+    const answers = [answer('q-2'), answer('old', Date.parse(at) - 1), answer('q-1')];
+    const view = (hasEarlier: boolean) =>
+      projectNeoPublicConversation(
+        root,
+        { ...asks(), hasEarlier },
+        publications(),
+        [],
+        [],
+        cards,
+        answers
+      );
+    expect(keys(view(true))).toEqual(['ask-1', 'publication-1', 'visible', 'q-1', 'q-2']);
+    expect(keys(view(false))).toEqual(['old', 'ask-1', 'publication-1', 'visible', 'q-1', 'q-2']);
   });
 });
 
@@ -200,11 +235,7 @@ describe('durable public conversation projection', () => {
           ? entry.ask.requestId
           : entry.kind === 'publication'
             ? entry.publication.publicationId
-            : entry.kind === 'notices'
-              ? entry.group.id
-              : entry.kind === 'wake'
-                ? entry.wake.scheduleId
-                : entry.question.id
+            : entry.key
       )
     ).toEqual(['publication-2', 'ask-1', 'publication-1', 'ask-2']);
     expect(a[0]).toBe(laterAsk);
