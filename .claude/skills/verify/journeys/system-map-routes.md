@@ -40,3 +40,16 @@ operation runners. Each route must print its literal name, list admission
 first, and expose the stages that follow. The script reports the number of
 matching routes and exits nonzero if any are missing. Run
 `bun run check:pipeline-ratchet` separately to verify the unreadable count.
+
+For the Neo operation replies, run the isolated daemon over its authenticated
+WebSocket with no model provider:
+
+```bash
+bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
+  .claude/skills/verify/neo-named-routes-rpc.ts
+```
+
+Run it on the base and the change. It checks the snapshot revision, opening
+and restarting Neo, pack instructions, session links, Front admission and
+disable, empty history, and a missing retarget request. Keep the replies and
+the wrapper's exit status.
