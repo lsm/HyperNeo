@@ -1,4 +1,4 @@
-import type { AsyncPipelineRunner } from 'superpipe';
+import superpipe, { type AsyncPipelineRunner, type PipelineAPI } from 'superpipe';
 import type { OperationCaller, OperationDefinition } from '../operations/registry.ts';
 import type { Rejection } from './admission.ts';
 
@@ -31,4 +31,19 @@ export function guardRetainedPackPipeline(
     const admission = admit(caller, name);
     return 'reason' in admission ? admission.reason : execute(input, admission.value);
   };
+}
+
+export function guardLegacyPackOperation(
+  name: string,
+  execute: OperationDefinition['execute'],
+  admit: (
+    caller: OperationCaller,
+    name: string
+  ) => { value: OperationCaller } | { reason: Rejection }
+) {
+  return (superpipe({})(name) as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe((caller: OperationCaller) => admit(caller, name), 'caller', 'result:admission')
+    .pipe(execute, ['input', 'admission'], 'admission')
+    .endAsync('admission') as OperationDefinition['execute'];
 }
