@@ -23,7 +23,9 @@ folder and a synthetic open ask naming a repository. It calls `work.start` on th
 Neo again. Then it binds both workers to open todos and calls it as Neo once more.
 Last, it leases that new worker too, opens a session in the folder the way a human
 does, binds it to a finished review todo, and calls `work.start` as Neo for a build
-todo. No model turn or provider key is needed.
+todo. Every start names provider, model and effort; the helper registers the
+local mock Anthropic API as the provider so those starts pass the identity gate.
+No real provider key is needed.
 
 End state, from `evidence/work-start-reuse.json`:
 - `first.record` records the starter, ask, todo, machine, folder and harness for the new worker.
