@@ -1,3 +1,4 @@
+import { type GoalStepReopenResult, neoGoalStepId } from './goal-sink.ts';
 import { todoEvidenceFile } from '../work-locations.ts';
 import type { NeoWorkerNameSource } from './worker-name.ts';
 import { Logger } from '../logger.ts';
@@ -18,6 +19,8 @@ import { neoTodoPrerequisiteRefusal, neoTodoStartRefusal } from './todo-start-ga
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import { neoTodoMutations } from '../../storage/repositories/neo-todo-mutation-commit.ts';
 import { neoTodoRunnerWrites } from '../../storage/repositories/neo-todo-runner-state.ts';
+import { parseNeoWorkerBlocker } from './worker-blocker.ts';
+import { readNeoTodoWait } from './todo-operations.ts';
 import { neoPlanCheckWrites } from '../../storage/repositories/neo-plan-check-worker.ts';
 import { neoSyncedWorkers, neoWorkerStatusDue } from './worker-status-gate.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -70,7 +73,7 @@ import { type NeoDriverSettleDeps, settleNeoDriverWork } from './settle-driver-w
 import type { NeoAttentionEvent } from './attention/decide.ts';
 import { neoPackWaiting } from './attention/sweep.ts';
 import { sameNeoTodoCheck } from './todo-completion.ts';
-import { planNudge } from './nudge.ts';
+import { canNudgeWorker, decideNeoTodoNudge, planNudge } from './nudge.ts';
 import {
   isNeoTodoWorkerWait,
   neoReservedWorkerWait,
@@ -89,6 +92,12 @@ const log = new Logger('neo-todo-runner');
 
 type Rejection = { ok: false; reason: string };
 type Recorded = { ok: true; todo: NeoTodo; records: string[] };
+type Continued = {
+  ok: true;
+  todo: NeoTodo;
+  records?: string[];
+  sent?: { input: string } | { delivered: boolean };
+};
 type Gate<T> = { value: T } | { reason: Rejection | Recorded };
 const record = (todo: NeoTodo, reason: string): { reason: Recorded } => ({
   reason: { ok: true, todo, records: [reason] },
@@ -197,7 +206,9 @@ export const neoTodoTurnQuestionNote = (
   todo: Pick<NeoTodo, 'id' | 'title'>,
   question: WorkTurnQuestion
 ) =>
-  `Todo "${todo.title}": its session ended its turn with a question: ${neoTurnQuestionLine(question)} If the plan, saved rules or your authority settle it, answer with neo.todo.continue. If not, relay it with neo.question.ask {kind:relay,todoId:${JSON.stringify(todo.id)},text,options}.`;
+  question.answerInApp
+    ? `Todo "${todo.title}": its session is paused on a native prompt: ${neoTurnQuestionLine(question)} Relay it with neo.question.ask {kind:relay,todoId:${JSON.stringify(todo.id)},text,options}. Include [] for options if the prompt offers none. The human answers in the app.`
+    : `Todo "${todo.title}": its session ended its turn with a question: ${neoTurnQuestionLine(question)} If the plan, saved rules or your authority settle it, answer with neo.todo.continue. If not, relay it with neo.question.ask {kind:relay,todoId:${JSON.stringify(todo.id)},text,options}.`;
 
 export function neoTurnQuestionDue(
   question: WorkTurnQuestion,
@@ -207,7 +218,7 @@ export function neoTurnQuestionDue(
   return (
     question.id !== facts.noted &&
     question.at > facts.anchor &&
-    !neoHumanInSession(facts.lastInputAt, now)
+    (question.answerInApp || !neoHumanInSession(facts.lastInputAt, now))
   );
 }
 
@@ -1243,14 +1254,28 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     });
     if (!receipt.ok || !('startNext' in receipt)) return;
     deps.changed();
-    if (result.merged)
+    if (!result.merged) return;
+    const released = `Todo (${id}) stopped waiting ${'url' in result ? `after ${result.url} ${result.event ?? 'merged'}` : 'at its review time'}.`;
+    let continued = false;
+    try {
+      if (wait.resumeWorker && receipt.todo.blockedBy === 'worker') {
+        const sent = await proceed(id, `${released} Continue the todo where you left off.`);
+        continued = 'sent' in sent;
+      }
+    } finally {
       await note(
         'todo.wait_ended',
         todo,
         wait.since,
-        `Todo (${id}) stopped waiting ${'url' in result ? `after ${result.url} ${result.event ?? 'merged'}` : 'at its review time'}.${receipt.todo.startedAt === null ? '' : ' Please continue its worker.'}`,
+        released +
+          (continued
+            ? ' The daemon requested a continuation.'
+            : receipt.todo.startedAt === null
+              ? ''
+              : ' Please continue its worker.'),
         { since: wait.since }
       );
+    }
   };
 
   const observe = async (id: string, outcome: OperationOutcome, ref: WorkRef) => {
@@ -1326,11 +1351,21 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         : temporalDispatch;
       if (!['doing', 'blocked'].includes(todo.state)) continue;
       if (dispatch && turn === turns.reduce((last, item) => (item.at >= last.at ? item : last))) {
-        const receipt = (await deps.write(neoTodoRunnerWrites, {
-          method: 'blocker',
-          args: [todo, ref, dispatch.id, turn, Date.now()],
-        })) as ReturnType<InstanceType<typeof neoTodoRunnerWrites.Repository>['blocker']>;
-        if (receipt.changed) deps.changed();
+        const now = Date.now();
+        const packs = deps.packs();
+        const blocker = parseNeoWorkerBlocker(turn.message, packs);
+        const until =
+          blocker?.kind === 'waiting'
+            ? readNeoTodoWait({ todoId: id, reason: blocker.reason, until: blocker.until }, packs)
+                .until
+            : undefined;
+        if (blocker && (blocker.kind !== 'waiting' || until)) {
+          const receipt = (await deps.write(neoTodoRunnerWrites, {
+            method: 'blocker',
+            args: [todo, ref, dispatch.id, turn, now, until ? { ...blocker, until } : blocker],
+          })) as ReturnType<InstanceType<typeof neoTodoRunnerWrites.Repository>['blocker']>;
+          if (receipt.changed) deps.changed();
+        }
       }
       const notice = dispatch && 'todoId' in dispatch && dispatch.todoId === null;
       if (dispatch && (notice || !('todoId' in dispatch) || dispatch.todoId === id)) {
@@ -1455,7 +1490,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     )
     .endAsync('followed') as (todo: NeoTodo, now: number) => Promise<void>;
 
-  type NudgeClaim = NonNullable<ReturnType<typeof sessions.claimNudge>>;
+  type NudgeContext = NonNullable<ReturnType<typeof sessions.nudgeContext>>;
+  type NudgeFacts = NonNullable<ReturnType<typeof sessions.nudgeFacts>>;
+  type NudgeDecision = NonNullable<ReturnType<typeof decideNeoTodoNudge>>;
+  type NudgeClaim = Pick<NudgeContext, 'todo' | 'ask' | 'ref'> & {
+    incident: NudgeDecision['incident'];
+    plan: NonNullable<NudgeDecision['plan']>;
+  };
   const releaseNudge = async ({ todo, incident, plan }: NudgeClaim, error: unknown) => {
     await sessions.write('finishNudge', todo.id, incident.since, plan.nudges, incident.nudges);
     throw error;
@@ -1617,12 +1658,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (moved && 'stall' in moved) await stallTodo(claim, `${idle} ${moved.stall}`, now);
   };
 
-  type NudgeContext = NonNullable<ReturnType<typeof sessions.nudgeContext>>;
   const nudge = (superpipe({})('neo.todo.nudge') as PipelineAPI)
     .input(['todoId', 'now', 'mayMove'])
     .pipe((todoId: string) => sessions.read('nudgeContext', todoId), 'todoId', 'snapshot')
     .pipe(
-      (snapshot: NudgeContext | null) => (snapshot ? { value: snapshot } : { reason: null }),
+      (snapshot: NudgeContext | null) =>
+        snapshot && canNudgeWorker(snapshot) ? { value: snapshot } : { reason: null },
       'snapshot',
       'result:admission'
     )
@@ -1651,26 +1692,36 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     )
     .pipe((mayMove: () => Promise<boolean>) => mayMove(), 'mayMove', 'move')
     .pipe(
-      async (
+      (todoId: string, live: ReturnType<typeof readDriverLive>) =>
+        live && sessions.read('nudgeFacts', todoId),
+      ['todoId', 'live'],
+      'facts'
+    )
+    .pipe(
+      (
         context: NudgeContext,
+        facts: NudgeFacts | null,
         live: ReturnType<typeof readDriverLive>,
         now: number,
         move: boolean
       ) => {
-        const claim =
+        const decision =
+          facts &&
           live &&
-          (await sessions.write(
-            'claimNudge',
-            context.todo.id,
-            context.ref,
-            live,
-            now,
-            context.todo.updatedAt,
-            move
-          ));
-        return claim ? { value: claim } : { reason: null };
+          facts.todo.updatedAt === context.todo.updatedAt &&
+          JSON.stringify(facts.ref) === JSON.stringify(context.ref) &&
+          decideNeoTodoNudge(facts, live, now, move);
+        return decision ? { value: decision } : { reason: null };
       },
-      ['admission', 'live', 'now', 'move'],
+      ['admission', 'facts', 'live', 'now', 'move'],
+      'result:admission'
+    )
+    .pipe(
+      async (facts: NudgeFacts, { incident, plan, next }: NudgeDecision) =>
+        (await sessions.write('claimNudge', facts, next)) && plan
+          ? { value: { todo: facts.todo, ask: facts.ask, ref: facts.ref, incident, plan } }
+          : { reason: null },
+      ['facts', 'admission'],
       'result:admission'
     )
     .endAsync('admission') as (
@@ -1832,8 +1883,46 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     };
   };
 
-  const proceed = async (todoId: string, message: string) => {
+  const reopenGoalStep = (todo: NeoTodo): Promise<GoalStepReopenResult> =>
+    neoGoalStepId(todo)
+      ? (deps.write(neoTodoRunnerWrites, {
+          method: 'reopenGoalStep',
+          args: [todo.id],
+        }) as Promise<GoalStepReopenResult>)
+      : Promise.resolve({ value: null });
+
+  const continuingGoalSteps = new Set<string>();
+  const withGoalStepReopened = async <Receipt extends { ok: boolean }>(
+    todo: NeoTodo,
+    send: () => Promise<Receipt>
+  ) => {
+    if (!neoGoalStepId(todo)) return send();
+    if (continuingGoalSteps.has(todo.id))
+      return fail('follow_up_in_progress: this goal step is already being continued.').reason;
+    continuingGoalSteps.add(todo.id);
+    try {
+      const reopened = await reopenGoalStep(todo);
+      if ('reason' in reopened) return fail(reopened.reason).reason;
+      let accepted = false;
+      try {
+        const receipt = await send();
+        accepted = receipt.ok;
+        return receipt;
+      } finally {
+        if (!accepted && reopened.value)
+          await deps.write(neoTodoRunnerWrites, {
+            method: 'restoreGoalStep',
+            args: [todo.id, reopened.value, Date.now()],
+          });
+      }
+    } finally {
+      continuingGoalSteps.delete(todo.id);
+    }
+  };
+
+  const proceed = async (todoId: string, message: string): Promise<Continued | Rejection> => {
     const pending = read(todoId);
+    const queueFollowUp = deps.queueFollowUp;
     const targetAdapter =
       pending.target?.verb === 'start'
         ? pending.target.adapter
@@ -1841,7 +1930,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           ? pending.target.ref.adapter
           : undefined;
     if (
-      deps.queueFollowUp &&
+      queueFollowUp &&
       targetAdapter !== 'space' &&
       pending.todo?.state === 'todo' &&
       pending.ask?.status === 'open' &&
@@ -1849,13 +1938,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       !(pending.target?.verb === 'start' && pending.target.place?.daemon) &&
       !(pending.target?.verb === 'send' && pending.target.ref.daemon)
     ) {
-      const inputId = await deps.queueFollowUp(todoId, message, pending.ask.sessionId);
-      return {
-        ok: true as const,
-        todo: pending.todo,
-        records: [`queued: follow-up ${inputId} waits for the worker to start.`],
-        sent: { input: inputId },
-      };
+      const { todo, ask } = pending;
+      return withGoalStepReopened(todo, async () => {
+        const inputId = await queueFollowUp(todoId, message, ask.sessionId);
+        return {
+          ok: true as const,
+          todo,
+          records: [`queued: follow-up ${inputId} waits for the worker to start.`],
+          sent: { input: inputId },
+        };
+      });
     }
     const gate = requireNeoTodoContinuable(pending);
     if ('reason' in gate) return gate.reason;
@@ -1867,22 +1959,29 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       return fail(
         'needs_you: its session is waiting on the human; ask them to answer it there, then continue.'
       ).reason;
-    if (deps.queueFollowUp && !ref.daemon && ref.adapter !== 'space') {
-      const inputId = await deps.queueFollowUp(todoId, text, ask.sessionId, ref);
-      return {
-        ok: true as const,
-        todo,
-        records: [`queued: follow-up ${inputId} is saved.`],
-        sent: { input: inputId },
-      };
-    }
+    if (queueFollowUp && !ref.daemon && ref.adapter !== 'space')
+      return withGoalStepReopened(todo, async () => {
+        const inputId = await queueFollowUp(todoId, text, ask.sessionId, ref);
+        return {
+          ok: true as const,
+          todo,
+          records: [`queued: follow-up ${inputId} is saved.`],
+          sent: { input: inputId },
+        };
+      });
     const baseline = readDriverSendBaseline(status, Date.now(), !!ref.daemon);
     const sent = readDriverSent(status, text, todo.createdAt);
-    const delivered = readDriverOutcome(
-      { verb: 'send', ref },
-      await deps.invoke(caller(ask), 'work.send', { ref, message: text, todoId: todo.id })
-    );
-    if (!('ref' in delivered)) return { ok: false as const, reason: delivered.failure };
+    const receipt = await withGoalStepReopened(todo, async () => {
+      const delivered = readDriverOutcome(
+        { verb: 'send', ref },
+        await deps.invoke(caller(ask), 'work.send', { ref, message: text, todoId: todo.id })
+      );
+      return 'ref' in delivered
+        ? { ok: true as const, delivered }
+        : { ok: false as const, reason: delivered.failure };
+    });
+    if (!receipt.ok) return receipt;
+    const { delivered } = receipt;
     sessions.completeFollowUp(
       todo.id,
       { ...delivered, startedAt: delivered.startedAt ?? baseline ?? undefined },
@@ -2001,6 +2100,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     else sessions.clearRetries(todoId);
     if (sessions.readRef(todoId))
       return proceed(todoId, message ?? gate.value.instruction ?? 'Retry this todo.');
+    const reopened = await reopenGoalStep(gate.value);
+    if ('reason' in reopened) return fail(reopened.reason).reason;
     store.updateTodo(gate.value, { state: 'todo', startedAt: null, finishedAt: null }, Date.now());
     return start(todoId);
   };

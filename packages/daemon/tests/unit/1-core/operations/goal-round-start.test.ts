@@ -44,6 +44,7 @@ async function setup() {
     {
       title: 'Ten paying users',
       summary: 'Three pay.',
+      doneTest: 'Ten invoices paid.',
       planner,
       sink: { id: 'neo.todo', settings: {} },
     },
@@ -227,7 +228,7 @@ describe('goal round end on idle', () => {
           { id: 's1', title: 'Price', doneWhen: 'Priced', instruction: 'Price it.', plan: false },
         ],
         question: null,
-        evidence: null,
+        measure: { observed: 'No current reading.', verdict: 'unknown' as const, from: [] },
         by: 'goal_round',
         sessionId: roundId,
         now: 2,

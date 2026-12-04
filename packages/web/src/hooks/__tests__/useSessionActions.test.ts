@@ -353,7 +353,10 @@ describe('useSessionActions', () => {
           requiresConfirmation: true,
           commitStatus: { hasCommitsAhead: true, commits: [] },
         })
-        .mockResolvedValueOnce({ success: true, commitsRemoved: 1 });
+        .mockResolvedValueOnce({
+          success: true,
+          worktree: { directory: '/worker', removed: false, reason: 'Unpublished commits kept.' },
+        });
 
       const { result } = renderHook(() =>
         useSessionActions({
@@ -562,7 +565,10 @@ describe('useSessionActions', () => {
   describe('handleConfirmArchive', () => {
     it('should confirm archive successfully', async () => {
       const updatedSessions = [{ id: 'session-2' }];
-      mockArchiveSession.mockResolvedValue({ success: true, commitsRemoved: 3 });
+      mockArchiveSession.mockResolvedValue({
+        success: true,
+        worktree: { directory: '/worker', removed: false, reason: 'Unpublished commits kept.' },
+      });
       mockListSessions.mockResolvedValue({ sessions: updatedSessions });
 
       const { result } = renderHook(() =>
@@ -579,7 +585,7 @@ describe('useSessionActions', () => {
       });
 
       expect(mockArchiveSession).toHaveBeenCalledWith('session-1', true, undefined);
-      expect(mockToastSuccess).toHaveBeenCalledWith('Session archived (3 commits removed)');
+      expect(mockToastSuccess).toHaveBeenCalledWith('Unpublished commits kept.');
       expect(result.current.archiveConfirmDialog).toBeNull();
       expect(mockSessionsSignal.value).toEqual(updatedSessions);
     });

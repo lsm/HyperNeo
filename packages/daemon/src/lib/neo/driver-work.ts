@@ -389,7 +389,7 @@ function readTurnQuestion(value: unknown): { turnQuestion?: WorkTurnQuestion } {
 }
 
 export const isWaitingOnPrompt = (live: { status: WorkStatus; turnQuestion?: WorkTurnQuestion }) =>
-  live.status === 'needs_you' && !live.turnQuestion;
+  live.status === 'needs_you' && (!live.turnQuestion || live.turnQuestion.answerInApp === true);
 
 export function decideCardLiveStatus(
   session: {
@@ -402,6 +402,7 @@ export function decideCardLiveStatus(
   prior: WorkStatus | null
 ): WorkStatus {
   if (session.status === 'failed' || session.status === 'stopped') return session.status;
+  if (session.status === 'needs_you' && session.turnQuestion?.answerInApp) return 'needs_you';
   if (anchoredAt === null) return 'queued';
   const replied = session.lastReplyAt !== undefined && session.lastReplyAt > anchoredAt;
   if (!replied)

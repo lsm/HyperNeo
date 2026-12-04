@@ -916,10 +916,18 @@ describe('claude-desktop start', () => {
   });
 
   test('opens work in a git repo in its own worktree and resumes it there', async () => {
-    await adapter({ checkout: { repo: place.folder, linked: false } }).start?.(request, user);
+    const directory = join(place.folder, '.claude/worktrees/neo-u1');
+    const result = await adapter({ checkout: { repo: place.folder, linked: false } }).start?.(
+      request,
+      user
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { place, execution: { directory, machine: place.machine } },
+    });
     expect(spawned[0]).toContain('--worktree');
     expect(spawned[0]).toContain('neo-u1');
-    expect(cwds).toEqual([place.folder, join(place.folder, '.claude/worktrees/neo-u1')]);
+    expect(cwds).toEqual([place.folder, directory]);
   });
 
   test('keeps a shared non-coding home in place despite its Git parent', async () => {

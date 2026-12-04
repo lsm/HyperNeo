@@ -66,7 +66,7 @@ const Fields = {
     .min(1)
     .nullable()
     .optional()
-    .describe('Written test that says when the goal is met. Required when metrics are empty.'),
+    .describe('Written test that says when the goal is met. Required for goals with a planner.'),
   summary: z.string().optional(),
   progress: z.number().int().min(0).max(100).optional(),
   mandateRef: z
@@ -228,8 +228,12 @@ export function requireGoalAccess(goal: SessionGoal, caller: OperationCaller): G
 
 export function requireGoalDoneTest<T>(
   value: T,
-  goal: { metrics?: Record<string, unknown>; metric?: unknown; doneTest?: string | null }
+  goal: Partial<Pick<SessionGoal, 'doneTest' | 'planner' | 'metrics'>> & { metric?: unknown }
 ): Gate<T> {
+  if (goal.planner)
+    return goal.doneTest?.trim()
+      ? { value }
+      : refuse('done_test_required: give the goal a written doneTest.');
   return goal.doneTest || goal.metric || Object.keys(goal.metrics ?? {}).length
     ? { value }
     : refuse('done_test_required: give the goal metrics or a written doneTest.');
@@ -370,8 +374,13 @@ export function createSessionGoalOperations({
       'result:outcome'
     )
     .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Update>) =>
-        requireGoalDoneTest(goal, { ...goal, ...patchOf(input, goal) }),
+      (goal: SessionGoal, input: z.infer<typeof Update>) => {
+        const patched = { ...goal, ...patchOf(input, goal) };
+        if ((goal.planner || patched.planner) && input.status === 'completed')
+          return refuse('complete_via_round: complete a planner goal through goal.round.complete.');
+        if (goal.planner && input.doneTest === undefined) return { value: goal };
+        return requireGoalDoneTest(goal, { ...patched, planner: patched.planner ?? goal.planner });
+      },
       ['outcome', 'input'],
       'result:outcome'
     )
@@ -423,7 +432,7 @@ export function createSessionGoalOperations({
     defineOperation({
       name: 'goal.session.create',
       description:
-        'Create a goal. A planner (provider, model, effort) and a sink are required so the goal runs in rounds. Give metrics or a written doneTest. askId links the open ask the goal works through.',
+        'Create a goal. A planner (provider, model, effort) and a sink are required so the goal runs in rounds. Give a written doneTest. askId links the open ask the goal works through.',
       policy: OWNER_WRITE_POLICY,
       inputSchema: Create,
       resultSchema: GoalResult,

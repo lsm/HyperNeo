@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { waitForSdkBodyCopy } from './wait-for-sdk-body-copy.ts';
@@ -32,7 +33,9 @@ const open = async () => {
   await waitForSdkBodyCopy(app.db.getDatabase());
   assert.notEqual(app.server.port, 8399);
   service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
-  socket = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+  socket = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`, {
+    headers: { authorization: `Bearer ${await readLocalCredential()}` },
+  } as unknown as string[]);
   await new Promise<void>((done, fail) => { socket!.onopen = () => done(); socket!.onerror = () => fail(new Error('RPC connection failed')); });
 };
 const close = async () => { socket?.close(); socket = undefined; await service?.dispose(); service = undefined; await app?.cleanup(); app = undefined; };

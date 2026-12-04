@@ -991,7 +991,7 @@ describe('owned Copilot lifecycle', () => {
     expect(readFileSync(join(f.run, 'calls.jsonl'), 'utf8')).not.toContain('session.send');
   });
 
-  test('starts a chosen permission mode on the CLI, never on Copilot Desktop', async () => {
+  test('routes a chosen permission mode to Desktop only when explicitly selected', async () => {
     const f = setup();
     let desktopStarts = 0;
     const adapter = createCopilotAdapter(f.discovery, {
@@ -999,8 +999,9 @@ describe('owned Copilot lifecycle', () => {
       desktop: {
         ...f.discovery,
         capabilities: ['find', 'start'],
-        start: async () => {
+        start: async (request) => {
           desktopStarts++;
+          expect(request.permissionMode).toBe('default');
           return { ok: false, reason: 'unreachable', detail: 'unused' };
         },
       },
@@ -1012,11 +1013,11 @@ describe('owned Copilot lifecycle', () => {
         { ...f.request, permissionMode: 'default', copilotClient: 'desktop' },
         context
       )
-    ).toMatchObject({ ok: false, reason: 'unsupported', notSent: true });
+    ).toMatchObject({ ok: false, reason: 'unreachable' });
     expect(
       await adapter.start!({ ...f.request, permissionMode: 'default' }, context)
     ).toMatchObject({ ok: true, value: { copilotClient: 'cli', permissionMode: 'default' } });
-    expect(desktopStarts).toBe(0);
+    expect(desktopStarts).toBe(1);
     expect(readFileSync(join(f.run, 'calls.jsonl'), 'utf8')).toContain('"mode":"manual"');
   });
 

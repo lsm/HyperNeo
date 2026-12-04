@@ -11,7 +11,7 @@ import { sdkMessageBodyAt } from '../../storage/repositories/sdk-message-body-re
 import { workStartPreparation, type WorkExecutionPreparer } from './start-preparation.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import { basename, join, resolve, sep } from 'node:path';
-import type { WorkspaceHistoryEntry } from '@hyperneo/shared';
+import type { PendingUserQuestion, WorkspaceHistoryEntry } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { usageLedgerReads } from '../../storage/repositories/usage-ledger-worker.ts';
@@ -98,6 +98,7 @@ export interface HyperneoSessionRow {
   processing: string | null;
   lastActiveAt: string | null;
   toolProfile?: string | null;
+  pendingQuestionJson?: string | null;
   branch?: string | null;
   directory?: string | null;
   queryFailureId?: string | null;
@@ -464,6 +465,8 @@ export function readHyperneoSession(db: BunDatabase, id: string): HyperneoSessio
   const row = db
     .prepare(
       `SELECT ${SESSION_COLUMNS}, json_extract(config, '$.toolProfile') AS toolProfile,
+         CASE WHEN json_valid(processing_state)
+           THEN json_extract(processing_state, '$.pendingQuestion') END AS pendingQuestionJson,
          COALESCE(worktree_branch, git_branch) AS branch,
          COALESCE(worktree_path, workspace_path) AS directory
          FROM sessions WHERE id = ? AND ${OWN_SESSIONS}`
@@ -614,6 +617,42 @@ export async function describeHyperneoWork(
       ...withExchange(
         since === undefined ? undefined : readHyperneoExchange(deps.db(), row.id, since)
       ),
+    },
+  };
+}
+
+function withHyperneoPendingQuestion(
+  outcome: Result<WorkDetail>,
+  row: HyperneoSessionRow
+): Result<WorkDetail> {
+  if (
+    !outcome.ok ||
+    outcome.value.status !== 'needs_you' ||
+    row.processing !== 'waiting_for_input' ||
+    !row.pendingQuestionJson
+  )
+    return outcome;
+  const pending = JSON.parse(row.pendingQuestionJson) as PendingUserQuestion;
+  const [first, ...rest] = pending.questions;
+  if (!first) return outcome;
+  const text = rest.length
+    ? pending.questions
+        .map(({ question, options }) =>
+          [question, ...options.map(({ label }) => `- ${label}`)].join('\n')
+        )
+        .join('\n\n')
+    : first.question;
+  return {
+    ok: true,
+    value: {
+      ...outcome.value,
+      turnQuestion: {
+        id: pending.toolUseId,
+        at: pending.askedAt,
+        text,
+        actions: rest.length ? [] : first.options.map(({ label }) => label),
+        answerInApp: true,
+      },
     },
   };
 }
@@ -861,6 +900,7 @@ const runHyperneoStatus = (superpipe({})('hyperneo-work-status') as PipelineAPI)
   .pipe(requireHyperneoSession, ['ref', 'deps'], 'result:outcome')
   .pipe((row: HyperneoSessionRow) => row, 'outcome', 'row')
   .pipe(describeHyperneoWork, ['row', 'deps', 'since'], 'outcome')
+  .pipe(withHyperneoPendingQuestion, ['outcome', 'row'], 'outcome')
   .pipe(withHyperneoInputEvidence, ['outcome', 'row', 'deps', 'receipt'], 'outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
