@@ -41,11 +41,12 @@ for each of these new counts. On the repository's tree, run:
 bash .claude/skills/verify/pipeline-ratchet.sh "$RUN/evidence"
 ```
 
-The proof checks `neo.restart`, `neo.todo.retarget` and a covered web runner. Temporary
-sources add two outside effects, a shell and an uncovered web request. The check
-must exit one with the exact count increases and file and function entries. A
-write called only by a pipeline stage contributes no increase. The script removes
-its fixture sources and checks the baseline again.
+The proof checks `neo.restart`, `neo.todo.retarget` and a covered web runner.
+Temporary sources add five outside effects, a shell and an uncovered web request.
+The effects include a write after a SQL common table expression and two callbacks
+on the same line. The check must exit one with the exact increases and entries.
+A read-only query and a write called only by a stage contribute no increase.
+The script removes its fixture sources and checks the baseline again.
 
 The inventory is static. It follows resolved calls and callbacks from superpipe
 stages, including stage parameters of factories. A helper used both in a stage

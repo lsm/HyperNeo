@@ -29,6 +29,13 @@ import pipe from 'superpipe';
 
 export const directWrite = () => persist('unused', 'proof');
 export const directRequest = () => fetch('https://example.invalid');
+export function sqlite(db: { exec(sql: string): void }) {
+  db.exec('WITH incoming(id) AS (SELECT 1), ready AS (SELECT id FROM incoming) INSERT INTO tasks SELECT id FROM ready');
+}
+export function sqliteRead(db: { exec(sql: string): void }) {
+  db.exec("WITH incoming AS (SELECT ') ; DELETE FROM tasks') SELECT * FROM incoming");
+}
+export const callbacks = [() => fetch('/first'), () => fetch('/second')];
 export const coveredWrite = pipe({})('proof.covered')
   .pipe(() => persist('unused', 'proof'))
   .end();
@@ -50,11 +57,13 @@ test "$status" -eq 1
 for kind in outside shell web; do
   before=$(sed -n "s/^$kind: \([0-9]*\) (baseline [0-9]*)$/\1/p" "$run/baseline.log")
   extra=1
-  if [[ "$kind" == outside ]]; then extra=2; fi
+  if [[ "$kind" == outside ]]; then extra=5; fi
   grep -Fx "$kind: $((before + extra)) > baseline $before" "$run/regression.log"
 done
 grep -F "$daemon/probe.ts directWrite:" "$run/regression.log"
 grep -F "$daemon/probe.ts directRequest:" "$run/regression.log"
+grep -F "$daemon/probe.ts sqlite:" "$run/regression.log"
+test "$(grep -Fc "$daemon/probe.ts <callback>:" "$run/regression.log")" -eq 2
 grep -Fx "  $daemon/probe.ts proof.shell" "$run/regression.log"
 grep -F "$web/probe.ts directWeb:" "$run/regression.log"
 if grep -F "$daemon/probe.ts coveredWrite" "$run/regression.log"; then exit 1; fi

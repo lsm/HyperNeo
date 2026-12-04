@@ -489,6 +489,34 @@ test('a write reached both inside and outside a pipeline still counts', () => {
   expect(result.output).toContain(`${file} append`);
 });
 
+test('literal SQL with a CTE counts the outer write and skips reads', () => {
+  const f = fixture();
+  const file = 'packages/daemon/src/cte.ts';
+  f.put(
+    file,
+    `export function write(db) {
+    db.exec('WITH RECURSIVE A(id) AS (SELECT 1), B AS (SELECT id FROM A) UPDATE tasks SET id = (SELECT id FROM B)');
+  }
+  export function read(db) {
+    db.exec("WITH A AS (SELECT '); DELETE FROM tasks') SELECT * FROM A");
+  }`
+  );
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('outside: 1 > baseline 0');
+  expect(result.output).toContain(`${file} write`);
+});
+
+test('anonymous effects on the same line each count', () => {
+  const f = fixture();
+  const file = 'packages/daemon/src/callbacks.ts';
+  f.put(file, `export const callbacks = [() => fetch('/one'), () => fetch('/two')];`);
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('outside: 2 > baseline 0');
+  expect(result.output.split(`${file} <callback>:`)).toHaveLength(3);
+});
+
 test('read-only SQL, a local lookalike and effects reached only in stages pass', () => {
   const f = fixture();
   f.put(

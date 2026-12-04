@@ -15,8 +15,29 @@ const fileWrites =
   /^(?:(?:writeFile|appendFile|rename|copyFile|truncate|unlink|mkdir|rm)(?:Sync)?|createWriteStream)$/;
 const request =
   /^(request|callIfConnected|invokeOperation|sendRequest|sendNotification|sendMessage|sendUserMessage|sendToSession|sendToDriver|sendToRef|enqueueDelivery)$/;
-const sqlWrite =
-  /(?:^|;)\s*(?:--[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|VACUUM)\b/i;
+const sqlWrite = /^(INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|VACUUM)$/;
+
+function isSqlWrite(sql: string): boolean {
+  const tokens =
+    /--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[a-z_][\w$]*|[();,]/gi;
+  let depth = 0;
+  let command = '';
+  let previous = '';
+  for (const [raw] of sql.matchAll(tokens)) {
+    if (raw.startsWith('--') || raw.startsWith('/*')) continue;
+    if (raw === '(') depth++;
+    if (raw === ')') depth--;
+    if (depth !== 0) continue;
+    const token = raw.toUpperCase();
+    if (token === ';') command = '';
+    else if (!command || (command === 'WITH' && previous === ')')) {
+      if (sqlWrite.test(token)) return true;
+      if (!command || token === 'SELECT' || token === 'VALUES') command = token;
+    }
+    previous = token;
+  }
+  return false;
+}
 
 export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
   const {
@@ -28,11 +49,11 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
     importFrom,
     isLibrary,
   } = createPipelineSourceReader(sources);
-  const entries: Record<Group, Set<string>> = {
-    outside: new Set(),
-    shell: new Set(),
-    web: new Set(),
-    webCovered: new Set(),
+  const entries: Record<Group, Map<ts.Node | string, string>> = {
+    outside: new Map(),
+    shell: new Map(),
+    web: new Map(),
+    webCovered: new Map(),
   };
   const links = new Map<Scope, Set<Scope>>();
   const stages = new Set<Scope>();
@@ -43,8 +64,6 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
   const stageCalls = new Set<ts.CallExpression>();
   const fileOf = (node: ts.Node) => node.getSourceFile().fileName.slice(1);
   const web = (node: ts.Node) => fileOf(node).startsWith('packages/web/src/');
-  const location = (node: ts.Node) =>
-    node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1;
   function record(group: Group, node: ts.Node, name?: string) {
     const parent = node.parent;
     const binding =
@@ -55,7 +74,9 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
       binding ??
       nameOf(functionBody(node)?.name) ??
       (ts.isSourceFile(node) ? '<module>' : '<callback>');
-    entries[group].add(`${fileOf(node)} ${name ?? `${label}:${location(node)}`}`);
+    const { line, character } = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart());
+    const display = `${fileOf(node)} ${name ?? `${label}:${line + 1}:${character + 1}`}`;
+    entries[group].set(name === undefined ? node : display, display);
   }
 
   function value(expression: ts.Expression | undefined) {
@@ -72,11 +93,11 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
 
   function writesSql(expression: ts.Expression | undefined) {
     const node = value(expression);
-    return (
-      !!node &&
-      (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) &&
-      sqlWrite.test(ts.isTemplateExpression(node) ? node.head.text : node.text)
-    );
+    if (node && ts.isTemplateExpression(node))
+      return isSqlWrite(
+        [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join('?')
+      );
+    return !!node && ts.isStringLiteralLike(node) && isSqlWrite(node.text);
   }
 
   function isEffect(call: ts.CallExpression) {
@@ -240,6 +261,6 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
     if (!inside.has(scope) || outside.has(scope)) record(web(scope) ? 'web' : 'outside', scope);
   }
   return Object.fromEntries(
-    Object.entries(entries).map(([key, rows]) => [key, [...rows].sort()])
+    Object.entries(entries).map(([key, rows]) => [key, [...rows.values()].sort()])
   ) as Record<Group, string[]>;
 }
