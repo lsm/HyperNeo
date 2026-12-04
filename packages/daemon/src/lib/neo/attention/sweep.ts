@@ -89,7 +89,7 @@ export const neoStepOwners = (steps: readonly NeoStepRow[], cards: Facts['cards'
 
 export function neoTurnListOf(
   steps: readonly NeoStepRow[],
-  cards: Facts['cards'],
+  { cards, followUpAsks, finishedAsks }: Pick<Facts, 'cards' | 'followUpAsks' | 'finishedAsks'>,
   now: number
 ): NeoTurnEntry[] {
   const eligible = steps.filter(
@@ -103,41 +103,50 @@ export function neoTurnListOf(
         : []
     )
   );
+  const gaps = followUpAsks.flatMap(({ ask, family }) => {
+    const gap = neoAskPlanGap(ask.id, family);
+    if (!gap) return [];
+    const { todo } = gap;
+    return [
+      {
+        id: todo.id,
+        title: todo.title,
+        askId: ask.id,
+        since: todo.finishedAt ?? todo.updatedAt,
+        reason: 'follow_up_missing' as const,
+      },
+    ];
+  });
+  const gapAsks = new Set(gaps.map((entry) => entry.askId));
+  const finished = finishedAsks
+    .filter(({ id }) => !gapAsks.has(id))
+    .map(
+      ({ id, title, since }): NeoTurnEntry => ({
+        id,
+        title,
+        since,
+        askId: id,
+        reason: 'ask_finished',
+      })
+    );
   return neoTurnList(
     steps.map((row) => row.todo),
     owners,
-    now
+    now,
+    [...gaps, ...finished]
   );
 }
 
-function planNeoSweepEvents({
-  followUpAsks,
-  unapproved,
-}: Pick<Facts, 'followUpAsks' | 'unapproved'>): NeoAttentionEvent[] {
-  const followUps: NeoAttentionEvent[] = [];
-  for (const { ask, family } of followUpAsks) {
-    const gap = neoAskPlanGap(ask.id, family);
-    if (!gap) continue;
-    const { todo, reason } = gap;
-    followUps.push({
-      kind: 'todo.follow_up_missing',
-      subject: { type: 'ask', id: ask.id },
-      since: todo.finishedAt ?? todo.updatedAt,
-      facts: { title: todo.title, todoId: todo.id, askTitle: ask.title, reason },
-    });
-  }
-  return [
-    ...followUps,
-    ...unapproved.map((todo) => ({
-      kind: 'todo.unworked',
-      subject: { type: 'todo', id: todo.id },
-      since: todo.updatedAt,
-      facts: {
-        reason: 'unapproved',
-        text: `Todo "${todo.title}" (${todo.id}) cannot start: it was not approved. Review it with neo.todo.read.`,
-      },
-    })),
-  ];
+function planNeoSweepEvents({ unapproved }: Pick<Facts, 'unapproved'>): NeoAttentionEvent[] {
+  return unapproved.map((todo) => ({
+    kind: 'todo.unworked',
+    subject: { type: 'todo', id: todo.id },
+    since: todo.updatedAt,
+    facts: {
+      reason: 'unapproved',
+      text: `Todo "${todo.title}" (${todo.id}) cannot start: it was not approved. Review it with neo.todo.read.`,
+    },
+  }));
 }
 
 export function createNeoAttentionSweep(deps: {
@@ -152,7 +161,7 @@ export function createNeoAttentionSweep(deps: {
   const turns = deps.turns;
   return (superpipe({})('neo.attention.sweep') as PipelineAPI)
     .input(['now'])
-    .pipe(() => deps.sessions.read('neoStepFacts'), 'now', 'facts')
+    .pipe(() => deps.sessions.read('neoStepFacts', { includeFinishedAsks: true }), 'now', 'facts')
     .pipe((facts: Facts, now: number) => readNeoSteps(facts, deps, now), ['facts', 'now'], 'steps')
     .pipe(
       (now: number, steps: NeoStepRow[]) =>
@@ -171,37 +180,36 @@ export function createNeoAttentionSweep(deps: {
       ['facts', 'scanned'],
       'events'
     )
+    .pipe(neoTurnListOf, ['steps', 'facts', 'now'], 'turnList')
     .pipe(
-      async (events: NeoAttentionEvent[], now: number) => {
+      (list: NeoTurnEntry[], steps: NeoStepRow[], now: number) =>
+        planNeoTurnEscalation(
+          list.map((entry) => ({
+            ...entry,
+            since: Math.max(
+              entry.since,
+              steps.find((step) => step.todo.id === entry.id)?.todo.updatedAt ?? 0
+            ),
+          })),
+          new Set(),
+          now
+        ),
+      ['turnList', 'steps', 'now'],
+      'due'
+    )
+    .pipe(
+      async (
+        events: NeoAttentionEvent[],
+        list: NeoTurnEntry[],
+        due: NeoTurnEntry[],
+        now: number
+      ) => {
         for (const event of events)
           await deps.tell(event, now).catch((error) => deps.failed(event, error));
-      },
-      ['events', 'now'],
-      'told'
-    )
-    .pipe(
-      (steps: NeoStepRow[], facts: Facts, now: number) => {
-        const list = neoTurnListOf(steps, facts.cards, now);
-        if (!turns || !list.length) return list;
-        const back = list.map((entry) => {
-          const row = steps.find((step) => step.todo.id === entry.id);
-          return {
-            ...entry,
-            since: Math.max(entry.since, row?.todo.updatedAt ?? 0),
-          };
-        });
-        const due = planNeoTurnEscalation(back, new Set(), now);
-        const opened = due.length ? turns.opened(due) : new Set<string>();
-        const late = new Set(planNeoTurnEscalation(due, opened, now).map((entry) => entry.id));
-        for (const entry of list) if (late.has(entry.id)) turns.escalate(entry, now);
-        return list;
-      },
-      ['steps', 'facts', 'now'],
-      'turnList'
-    )
-    .pipe(
-      async (list: NeoTurnEntry[], now: number) => {
         if (!turns || !list.length) return;
+        const opened = due.length ? turns.opened(due) : new Set<string>();
+        const late = new Set(due.filter(({ id }) => !opened.has(id)).map(({ id }) => id));
+        for (const entry of list) if (late.has(entry.id)) turns.escalate(entry, now);
         if (planNeoTurnList(list, await turns.lastShownAt(), now, 'beat') === 'none') return;
         const event: NeoAttentionEvent = {
           kind: 'neo.turn_list',
@@ -212,7 +220,7 @@ export function createNeoAttentionSweep(deps: {
         const outcome = await deps.tell(event, now).catch((error) => deps.failed(event, error));
         if (outcome && typeof outcome === 'object' && 'told' in outcome) await turns.markShown(now);
       },
-      ['turnList', 'now'],
+      ['events', 'turnList', 'due', 'now'],
       'beat'
     )
     .endAsync('beat') as (now: number) => Promise<void>;

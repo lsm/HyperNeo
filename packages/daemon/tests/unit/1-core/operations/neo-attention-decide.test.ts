@@ -4,8 +4,6 @@ import {
   type NeoAttentionKnown,
   decideNeoAttention,
   NEO_ATTENTION_KINDS,
-  neoAttentionUuid,
-  neoAttentionUuids,
   renderNeoAttention,
 } from '../../../../src/lib/neo/attention/decide.ts';
 
@@ -20,7 +18,7 @@ const event = (
   facts: Record<string, unknown> = {},
   since = 1_000
 ): NeoAttentionEvent => ({ kind, subject: { type: 'todo', id: 'todo-1' }, since, facts });
-const step = event('todo.follow_up_missing', { title: 'Ship it', todoId: 'todo-1' });
+const step = event('todo.stalled', { text: 'Ship it' });
 const decide = (item: NeoAttentionEvent, facts = known(), now = item.since) =>
   decideNeoAttention(item, facts, now, NEO_ATTENTION_KINDS);
 
@@ -106,18 +104,12 @@ describe('the attention decision', () => {
       event('driver.health'),
       { value: { action: 'digest', step: 0 } },
     ],
-    ['a finished ask wakes', event('ask.finished'), { value: { action: 'wake', step: 0 } }],
-    [
-      'a missing follow-up wakes',
-      event('todo.follow_up_missing'),
-      { value: { action: 'wake', step: 0 } },
-    ],
     ['an unknown kind is dropped', event('made.up'), { reason: 'unknown kind made.up' }],
   ])('%s', (_name, item, decision) => {
     expect(decide(item)).toEqual(decision);
   });
 
-  test.each(['todo.follow_up_missing', 'todo.blocked', 'turn.report', 'todo.stalled'])(
+  test.each(['todo.blocked', 'turn.report', 'todo.stalled'])(
     'a %s whose subject an open card covers is dropped',
     (kind) => {
       expect(decide(event(kind, { status: 'failed' }), known({ covered: true }))).toEqual({
@@ -136,20 +128,6 @@ describe('the attention decision', () => {
     });
     expect(decide({ ...step, since: 5_000 }, known({ latestReportAt: 5_001 }))).toEqual({
       value: { action: 'wake', step: 0 },
-    });
-  });
-
-  test.each([
-    [0, 0],
-    [HOUR - 1, 0],
-    [HOUR, 1],
-    [4 * HOUR, 2],
-    [24 * HOUR - 1, 2],
-    [24 * HOUR, 3],
-    [72 * HOUR, 3],
-  ])('a missing follow-up %i ms old is on step %i', (age, expected) => {
-    expect(decide(step, known(), step.since + age)).toEqual({
-      value: { action: 'wake', step: expected },
     });
   });
 
@@ -184,21 +162,5 @@ describe('renderNeoAttention', () => {
         NEO_ATTENTION_KINDS
       )
     ).toBe('Opened #12');
-  });
-});
-
-describe('neoAttentionUuids', () => {
-  test('a ladder kind has one id per rung it can reach, each the id its tell uses', () => {
-    const finished = event('ask.finished', { text: 'All todos are finished' });
-    expect(neoAttentionUuids(finished, NEO_ATTENTION_KINDS)).toEqual(
-      [0, 1].map((rung) => neoAttentionUuid(finished, rung, 'All todos are finished'))
-    );
-  });
-
-  test('a one-shot kind has one id', () => {
-    const report = event('turn.report', { text: 'Opened #12' });
-    expect(neoAttentionUuids(report, NEO_ATTENTION_KINDS)).toEqual([
-      neoAttentionUuid(report, 0, 'Opened #12'),
-    ]);
   });
 });

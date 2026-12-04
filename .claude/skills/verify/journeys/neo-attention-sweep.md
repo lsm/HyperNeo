@@ -19,8 +19,8 @@ clock. Observe `neo-attention-sweep.json` and the mailbox queue it reads:
 - a failed todo under an open card and a finished plan step are not on the
   list;
 - once the failed todo is done it leaves the list;
-- a finished todo marked `producesFollowUp` with nothing after it is still
-  its own `todo.follow_up_missing` wake;
+- a finished todo marked `producesFollowUp` with nothing after it appears on
+  the same turn list with instructions to add its follow-up;
 - a worker recorded as running is now stopped, so a refresh followed by two
   sweeps puts each environment- and check-blocked todo on one list. A held
   todo with the same worker is not on it.

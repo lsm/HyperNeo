@@ -807,23 +807,21 @@ export class NeoAskTodoRepository {
   }
 
   listStalledAsks(
-    before: number,
+    before: number | null,
     includeBlocked = true,
-    wakeFinishedNow = false
+    kind: 'any' | 'idle' | 'finished' = 'any'
   ): {
     id: string;
     sessionId: string;
     title: string;
     since: number;
     updatedAt: number;
-    finished: number;
   }[] {
-    const scan = { before, includeBlocked, wakeFinishedNow };
-    return readOpenAskLifecycleFacts(this.db).flatMap((facts) => {
-      const { stalled, finished } = decideNeoAskLifecycle(facts, scan);
-      if (!stalled) return [];
+    const scan = { before, includeBlocked, kind };
+    return readOpenAskLifecycleFacts(this.db, kind === 'finished').flatMap((facts) => {
+      if (!decideNeoAskLifecycle(facts, scan).stalled) return [];
       const { id, sessionId, title, since, updatedAt } = facts;
-      return [{ id, sessionId, title, since, updatedAt, finished: Number(finished) }];
+      return [{ id, sessionId, title, since, updatedAt }];
     });
   }
 

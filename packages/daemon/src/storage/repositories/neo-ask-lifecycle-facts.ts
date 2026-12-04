@@ -1,4 +1,5 @@
 import type { NeoAskLifecycleFacts } from '../../lib/neo/ask-lifecycle.ts';
+import { NEO_ASK_TURN_OVERDUE } from '../../lib/neo/daemon-cards.ts';
 import type { Database } from '../sqlite-compat.ts';
 
 export const NEO_ADVISORY_QUESTION = (question: string) =>
@@ -13,18 +14,22 @@ type Row = Omit<NeoAskLifecycleFacts, 'todoStates' | 'openQuestionAdvisory'> & {
   openQuestionAdvisory: string;
 };
 
-export function readOpenAskLifecycleFacts(db: Database) {
+export function readOpenAskLifecycleFacts(db: Database, ignoreTurnCard = false) {
   const rows = db
     .prepare(`SELECT a.id, a.session_id AS sessionId, a.title, a.updated_at AS updatedAt,
-    (SELECT json_object('since', MAX(t.updated_at), 'states', json_group_array(DISTINCT t.state))
+    (SELECT json_object('since', MAX(CASE
+        WHEN t.state = 'removed' THEN t.updated_at
+        WHEN t.state = 'done' THEN COALESCE(t.finished_at, t.updated_at)
+      END), 'states', json_group_array(DISTINCT t.state))
       FROM neo_todos t WHERE t.ask_id = a.id) AS todos,
     (SELECT json_group_array(DISTINCT ${NEO_ADVISORY_QUESTION('q')}) FROM neo_questions q
-      WHERE q.ask_id = a.id AND q.state = 'open') AS openQuestionAdvisory,
+      WHERE q.ask_id = a.id AND q.state = 'open'
+        AND (NOT ?1 OR q.cause IS NOT (?2 || a.id))) AS openQuestionAdvisory,
     a.id IN (SELECT parent_id FROM neo_asks WHERE status = 'open' AND parent_id IS NOT NULL) AS hasOpenChild,
     (SELECT s.status FROM sessions s WHERE s.id = a.session_id) AS sessionStatus,
     (SELECT g.status FROM neo_goals g WHERE g.id = a.goal_id) AS goalStatus
     FROM neo_asks a WHERE a.status = 'open'`)
-    .all() as Row[];
+    .all(ignoreTurnCard ? 1 : 0, NEO_ASK_TURN_OVERDUE) as Row[];
   return rows.map(({ todos, openQuestionAdvisory, ...row }) => {
     const { since, states } = JSON.parse(todos) as { since: number | null; states: string[] };
     return {

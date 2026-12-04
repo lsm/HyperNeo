@@ -2,7 +2,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { decideNeoAskLifecycle } from '../../lib/neo/ask-lifecycle.ts';
-import { neoFinishedAskUuids } from '../../lib/neo/stalled-asks.ts';
+import { neoLegacyFinishedAskUuids } from '../../lib/neo/stalled-asks.ts';
 import { requireNeoOpenAsk } from '../../lib/neo/todo-operations.ts';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
@@ -175,7 +175,7 @@ const CANDIDATE_SELECT = `SELECT id, session_id, updated_at, title,
 
 const candidate = (row: Omit<Candidate, 'uuids'> & { title: string }): Candidate => ({
   ...row,
-  uuids: neoFinishedAskUuids(row),
+  uuids: neoLegacyFinishedAskUuids(row),
 });
 
 const latestConsumedSeq = (db: Database, sessionId: string, predicate: string): number | null =>

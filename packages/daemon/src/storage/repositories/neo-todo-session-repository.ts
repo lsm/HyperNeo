@@ -52,6 +52,8 @@ type StoredLinks = {
   remote: string | null;
 };
 
+type NeoStepFactsOptions = { includeFinishedAsks?: boolean };
+
 function storedRefForms({ adapter, id, daemon }: WorkRef): [string, string] {
   return daemon
     ? [JSON.stringify({ adapter, id, daemon }), JSON.stringify({ adapter, daemon, id })]
@@ -105,7 +107,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     method: 'queueFacts',
     trackerHolds?: Record<string, string | null>
   ): Promise<ReturnType<NeoTodoSessionRepository['queueFacts']>>;
-  read(method: 'neoStepFacts'): Promise<ReturnType<NeoTodoSessionRepository['neoStepFacts']>>;
+  read(
+    method: 'neoStepFacts',
+    options?: NeoStepFactsOptions
+  ): Promise<ReturnType<NeoTodoSessionRepository['neoStepFacts']>>;
   read(method: 'syncedActivity'): Promise<ReturnType<NeoTodoSessionRepository['syncedActivity']>>;
   read(
     method: 'syncedLive',
@@ -133,7 +138,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   ): Promise<ReturnType<NeoTodoSessionRepository['cleanWorkerFacts']>>;
   read(
     method: (typeof neoTodoSessionReads.methods)[number],
-    key?: string | number | WorkRef | Record<string, string | null>
+    key?: string | number | WorkRef | Record<string, string | null> | NeoStepFactsOptions
   ) {
     return gatewayFor(this.db).call(
       neoTodoSessionReads,
@@ -378,7 +383,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return { candidates, running, unworked };
   }
 
-  neoStepFacts() {
+  neoStepFacts({ includeFinishedAsks = false }: NeoStepFactsOptions = {}) {
     const open = this.openAskFacts();
     const { store } = open;
     const { candidates, running, unworked } = this.queueFacts({}, open);
@@ -468,6 +473,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
           family.some((todo) => todo.askId === ask.id && todo.state === 'done')
         )
         .map(({ ask, family }) => ({ ask, family })),
+      finishedAsks: includeFinishedAsks ? store.listStalledAsks(null, false, 'finished') : [],
       steps: asks.flatMap(({ ask, family, cards }) =>
         family
           .filter((todo) => todo.askId === ask.id && LIVE_TODO_STATES.includes(todo.state))
