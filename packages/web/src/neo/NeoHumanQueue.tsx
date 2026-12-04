@@ -188,10 +188,10 @@ export function NeoHumanQueue({
   const choices = [...topics].filter(([key]) => key === topic || count(state, key) > 0);
   const overflow = choices.slice(SHOWN_TOPICS);
   const selectedOverflow = overflow.some(([key]) => key === topic) ? (topic ?? '') : '';
-  const items = queue.items.filter(
-    (item) =>
-      (item.step === state || (state === 'all' && item.askId === undefined)) &&
-      (topic === null || topicKey(queueKey(item)) === topic)
+  const items = queue.items.filter((item) =>
+    state === 'all'
+      ? item.askId === undefined
+      : item.step === state && (topic === null || topicKey(queueKey(item)) === topic)
   );
   const groups = [...new Set(items.flatMap(({ askId }) => (askId ? [askId] : [])))];
   const runs: { id: string; first: boolean; items: NeoHumanQueueItem[] }[] = [];
