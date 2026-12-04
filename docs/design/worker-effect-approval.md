@@ -37,7 +37,9 @@ an approved action card; every other click, key and edit runs without one.
   `AXTextArea` or `AXComboBox` (the text roles `desktop_aim.rs` already
   lists). It refuses `type_text` whose `text` holds a line break in any
   element, so the worker must press Return through `press_key`, where
-  this check sees it. Two fields are exempt because Return there only
+  this check sees it. Multi-line text such as an email body goes through
+  `set_value`, which sets the whole value without a key press and needs
+  no card. Two fields are exempt because Return there only
   searches or opens a page: an `AXSearchField` and the browser's address
   field (`WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD`). A form field's Return
   that submits a web form is gated too. For "send this iMessage", the
@@ -53,7 +55,10 @@ an approved action card; every other click, key and edit runs without one.
    `ui_tree_revision`). `kind` is one of the four kinds;
    `summary` is one line of at most 200 characters ("Pay 42.10 EUR to
    Example GmbH"). The writer (`createNeoWorkerQuestionWriter`) refuses an
-   `app` outside the todo's apps (`action_app_not_approved`). It asks the host to read
+   `app` outside the todo's apps (`action_app_not_approved`) and a
+   `press_key` call without an `element_token`
+   (`action_target_required`), so an approved key lands on that element,
+   never on whatever has focus when the human presses Approve. It asks the host to read
    the target without dispatching and stores the call, the target's role,
    title, a crop of the window around it and the action's context: the window
    title and all of the window's static text and field values, in order,
@@ -164,7 +169,8 @@ ever authorized a sensitive action. The worker's desktop instructions
 which the worker reads; `instructions.md` is Neo's) and the `payment` and
 `commitments` texts in `packs/delegation/pack.ts` change to: before a
 sensitive action, ask with `action` and wait for the note; never retry a
-call refused `action_needs_card`. A worker-bound card answered before the change has no `action`
+call refused `action_needs_card`; put multi-line text in with
+`set_value`, and pass `element_token` on an action `press_key`. A worker-bound card answered before the change has no `action`
 and dispatches nothing.
 
 A worker that acts through its own harness (for example Claude or Codex
@@ -175,6 +181,14 @@ its effect. For those workers the delegation text reads `confirmed` as
 ## Residual risk
 
 This is the narrow version. It does not gate every effect:
+
+- It does not hold against a worker that tampers outside `desktop.call`.
+  A same-user worker can write the daemon database or reach the host's
+  control socket (`worker-handoff.md`: no OS isolation against same-user
+  Bash), so it could forge an answered card or the daemon's approved
+  marker. `desktop-grant-approval.md` keeps grants out of that path for
+  this reason; this design does not, and protects only against a worker
+  that acts through `desktop.call`.
 
 - A control whose label hides its effect (a "Next" or "Continue" that pays,
   an icon-only send button) is not caught by the label check.
@@ -188,8 +202,8 @@ This is the narrow version. It does not gate every effect:
   (a clock, a countdown) refuses every approval until the worker asks from
   a steadier view.
 
-What it does guarantee: a labelled control and Return in a text field
-run only
+What it does guarantee, against a worker that acts only through
+`desktop.call`: a labelled control and Return in a text field run only
 from a button the human pressed on a card that showed the exact call, once,
 in that one app. The audit row (`desktop.call` in `mcp_audit_log`) records
 every call either way. Declaring an action is an instruction to the
@@ -249,3 +263,6 @@ unlabelled control runs without a card, like an undeclared one.
    `context_changed` because the window title or header naming the
    recipient changed.
 10. A worker-bound card answered before the change dispatches nothing.
+11. An action `press_key` without `element_token` is refused
+    `action_target_required`. `set_value` with a multi-line value in a
+    text field dispatches without a card.
