@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { NeoAsk } from '@hyperneo/shared/types/neo-ask';
+import type { NeoAsk, NeoTopicLabel } from '@hyperneo/shared/types/neo-ask';
 import {
   admitNeoFrontModel,
   admitNeoOpenProject,
@@ -83,24 +83,22 @@ describe('neoAskHistoryPage', () => {
     [20, 20, null],
     [21, 20, { updatedAt: 2, id: 'ask-20' }],
   ] as const)('returns the page and cursor for %d asks', (count, shown, nextCursor) => {
-    const asks = Array.from(
-      { length: count },
-      (_, index): NeoAsk => ({
-        id: `ask-${index + 1}`,
-        projectId: null,
-        parentId: null,
-        sessionId: 'session',
-        originMessageId: null,
-        title: 'Ask',
-        topic: null,
-        request: 'Request',
-        status: 'open',
-        outcome: null,
-        createdAt: 1,
-        updatedAt: count - index,
-        settledAt: null,
-      })
-    );
+    const asks = Array.from({ length: count }, (_, index): NeoAsk & NeoTopicLabel => ({
+      id: `ask-${index + 1}`,
+      projectId: null,
+      parentId: null,
+      sessionId: 'session',
+      originMessageId: null,
+      title: 'Ask',
+      topic: 'Follow-up',
+      topicKey: 'follow-up',
+      request: 'Request',
+      status: 'open',
+      outcome: null,
+      createdAt: 1,
+      updatedAt: count - index,
+      settledAt: null,
+    }));
     const page = neoAskHistoryPage({ asks });
     expect(page.entries).toEqual(asks.slice(0, shown));
     expect(page.nextCursor).toEqual(nextCursor);
