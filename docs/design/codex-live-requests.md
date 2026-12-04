@@ -65,8 +65,15 @@ is kept:
   holds the send. A successful non-busy result releases it. Any other refusal,
   such as `not_found`, releases it as today, so `work.send` fails fast. This
   costs one extra status read per release, for every adapter.
-- Neo's `work.send`, `steer` and `queue` with a todo, `requireFreeWorker`: a
-  `busy` refusal takes the running branch. The input is queued with
+- Neo's ordinary local `work.send` and `queue` (not `steer`): the daemon wires
+  `queueInput`, so `queueOrdinaryInput` accepts the input with an input id
+  before `requireFreeWorker` runs. That contract does not change. The
+  worker-input job then reads status. A `busy` refusal already makes it wait,
+  because a refusal gives no live reading. A settled `needs_you` fails the
+  input as "waiting on the human", as for any such worker today. No change is
+  needed on this path; it is pinned by tests.
+- Neo's `steer`, and sends when `queueInput` is not wired, `requireFreeWorker`:
+  a `busy` refusal takes the running branch. The input is queued with
   `todoWorker.wait` and the result is `worker_busy`, instead of going straight
   to Codex. Other refusals keep today's route.
 
@@ -74,8 +81,10 @@ Tests: cross-adapter and same-adapter starts with the assigned worker missing
 from the listing, listed as `needs_you`, and refusing `busy`. A queued send
 whose saved row still says `needs_you` or `done`, with sync held back, while
 direct status refuses `busy`: the send stays held. The same with
-`not_found`: the send is released and fails fast. A Neo send to a `busy`
-Codex worker returns `worker_busy`.
+`not_found`: the send is released and fails fast. With `queueInput` wired, a
+Neo send to a `busy` Codex worker is accepted and its job waits without a
+native send, then sends once status reads `done`. A Neo `steer`
+to a `busy` worker returns `worker_busy`.
 
 The other `work.status` callers already treat a refusal as no reading:
 
@@ -139,15 +148,23 @@ raw recency. For a thread whose rollout is not `closed`, the first match wins:
 `busy` is a rejection. The prerequisite slice changes the callers that
 did not tolerate it.
 
-The rule is the final `result:outcome` stage of `codex-work-status`
-([ADR 0004](../adr/0004-superpipe-pipelines.md)). Its inputs are the
-described outcome, the rollout turn read, the observer's facts for the thread,
-and a `compacting` flag. The compaction override moves out of the adapter's
-`status` wrapper into this stage. The precedence is visible in one place:
-rules 1 to 5 first, then `compacting` turns a base `running` or `done` into
-`running`. Compaction runs only on idle threads, so it never meets a live
-wait. The decision is pure. One effect step after it asks the observer to
-reconcile the thread when the result is `busy`.
+The rule ends `codex-work-status` in three stages
+([ADR 0004](../adr/0004-superpipe-pipelines.md)):
+
+1. A pure decision stage writes a `decision` output as data, not a reason arm.
+   Its inputs are the described outcome, the rollout turn read, the observer's
+   facts for the thread, and a `compacting` flag. The compaction override
+   moves out of the adapter's `status` wrapper into this stage. The precedence
+   is visible in one place: rules 1 to 5 first, then `compacting` turns a base
+   `running` or `done` into `running`. Compaction runs only on idle threads, so
+   it never meets a live wait.
+2. An effect stage reads `decision` and asks the observer to reconcile the
+   thread when it is `busy`.
+3. A final gate maps `decision` to `result:outcome`, returning the `busy`
+   rejection only now.
+
+A test pins a rule 5 read that both returns `busy` and requests
+reconciliation.
 
 `sessions()` and the Codex `find` listing read no rollout, so they are
 approximate. They report `running` when the thread is marked for
@@ -155,8 +172,9 @@ reconciliation, which takes priority. Otherwise they report `needs_you` when
 the latest fresh live fact is a settled wait, and the base status otherwise.
 While reconciliation is pending, the row says `running` and the direct read
 refuses `busy`. Both hold the queue, whatever row is still saved. Only a
-settled wait reads `needs_you`, and then the queue may deliver as for any
-worker that needs the human. `work.send` queues that input in Codex. A runtime
+settled wait reads `needs_you`. The queue may then release as for any worker
+that needs the human, and the worker-input job fails the input as "waiting on
+the human", as it does today. A runtime
 test covers a saved `done` or `needs_you` row with sync held back. A new
 waiting edge starts reconciliation, and the direct read refuses `busy`, so the
 send stays held. After a resume settles the wait, the send is released.
