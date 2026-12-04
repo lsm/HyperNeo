@@ -122,13 +122,14 @@ describe('NeoHumanQueue', () => {
         onLoadDetails={onLoadDetails}
       />
     );
-    expect(view.getByText(standalone.text)).toBeTruthy();
+    const answerButton = { name: 'Keep preference', exact: true };
+    expect(view.getByRole('button', answerButton)).toBeTruthy();
     const asks = within(view.getByRole('group', { name: 'Ask' }));
     fireEvent.click(asks.getByRole('button', { name: 'Plan the trip 1' }));
-    expect(view.queryByText(standalone.text)).toBeNull();
+    expect(view.queryByRole('button', answerButton)).toBeNull();
     const states = within(view.getByRole('group', { name: 'State' }));
     fireEvent.click(states.getByRole('button', { name: 'All 2' }));
-    fireEvent.click(view.getByRole('button', { name: 'Keep preference' }));
+    fireEvent.click(view.getByRole('button', answerButton));
     expect(onAnswer).toHaveBeenCalledWith(standalone.id, 'yes');
     fireEvent.click(view.getByRole('button', { name: 'Hold' }));
     expect(onHold).toHaveBeenCalledWith(standalone.id, true);
