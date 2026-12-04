@@ -123,6 +123,6 @@ Readers learn both vocabularies before any edge accepts a new name, so each slic
 
 1. Build: add the `thinking.ts` module, with legacy aliases, and its tests. Nothing calls it yet.
 2. Wire the readers: every caller of `normalizeThinkingLevel` and `resolveHyperneoThinking`, plus the query builder, bridges, Copilot, OXAP Codex and custom endpoints, read through `parseThinking`, then `thinkingBudget`, `fitThinking` and `toNative`. Both names produce the same request as today. Edges are unchanged.
-3. Wire the edges: settings, targets, goals and preferences validate with `parseThinking`, and HyperNeo start and reconfigure use it. Old and new names are both accepted; unknown values are refused. Values are stored as received, which is safe because every reader already understands both.
+3. Wire the edges: every write path (settings, targets, goals, preferences, Space agents, agent templates, workflow schemas and model pools) validates with `parseThinking`, and HyperNeo start and reconfigure use it. Old and new names are both accepted; unknown values are refused. Each edge stores the canonical result, never the name it received, so no legacy value is written after this slice. Readers already understand both, so stored types widen to accept both until slice 4.
 4. Run the migration and switch stored types, workflow schemas and web pickers to `THINKING`.
 5. Delete the legacy aliases, `THINKING_LEVELS`, `normalizeThinkingLevel`, `resolveHyperneoThinking`, `codexEfforts`, `LEVEL_EFFORTS` and the label parsing. Only then do the edges reject old names.
