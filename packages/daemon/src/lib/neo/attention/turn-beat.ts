@@ -27,7 +27,13 @@ export const neoTurnEffects = (store: NeoAskTodoRepository, run: RunDbOp): NeoTu
     new Set(
       list.flatMap((entry) => {
         const { askId, cause } = turnCard(store, entry);
-        return askId && store.listQuestions(askId).some((card) => card.cause === cause)
+        return askId &&
+          store
+            .listQuestions(askId)
+            .some(
+              (card) =>
+                card.cause === cause && (!('askId' in entry) || card.createdAt >= entry.since)
+            )
           ? [entry.id]
           : [];
       })

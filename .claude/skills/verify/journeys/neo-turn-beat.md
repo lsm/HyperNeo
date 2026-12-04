@@ -27,6 +27,8 @@ with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
   missing its follow-up appear on the same list. Both return 30 minutes later,
   each gets one card after a day, and settlement or adding the dependent todo
   clears the corresponding entry;
+- when the dependent todo finishes, the same ask gets one new card after a
+  fresh day of waiting. The retired follow-up card stays in the history;
 - if the last live todo is removed from an ask whose other todo finished days
   ago, the wait starts at removal and the first human card comes one day later.
 
