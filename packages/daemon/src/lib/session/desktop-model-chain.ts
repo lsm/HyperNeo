@@ -27,6 +27,8 @@ export interface DesktopProviderFacts {
   capabilities: Pick<ProviderCapabilities, 'vision' | 'functionCalling'>;
   sdk: boolean;
   isAvailable(): Promise<boolean> | boolean;
+  /** The endpoint config the live custom provider was built from (its provider row). */
+  endpoint?: CustomEndpointConfig;
 }
 
 export interface DesktopModelSources {
@@ -35,7 +37,9 @@ export interface DesktopModelSources {
 }
 
 export function liveDesktopModelSources(
-  record: (providerId: string) => Pick<ProviderRecord, 'configJson'> | null
+  record: (
+    providerId: string
+  ) => Pick<ProviderRecord, 'configJson' | 'customEndpointConfigJson'> | null
 ): DesktopModelSources {
   return {
     catalog: async () => (await import('../model-service.ts')).getAvailableModels('global'),
@@ -46,10 +50,17 @@ export function liveDesktopModelSources(
       try {
         sdk = engineForProvider(providerId, () => record(providerId)) === 'sdk';
       } catch {}
+      let endpoint: CustomEndpointConfig | undefined;
+      if (isCustomEndpointProviderId(providerId))
+        try {
+          const json = record(providerId)?.customEndpointConfigJson;
+          if (json) endpoint = JSON.parse(json) as CustomEndpointConfig;
+        } catch {}
       return {
         capabilities: provider.capabilities,
         sdk,
         isAvailable: () => getProviderService().isProviderAvailable(providerId),
+        ...(endpoint ? { endpoint } : {}),
       };
     },
   };
@@ -63,7 +74,12 @@ export function seesScreenshots(
   if (!provider?.sdk) return false;
   if (!isCustomEndpointProviderId(entry.provider))
     return provider.capabilities.vision && provider.capabilities.functionCalling;
-  const endpoint = endpoints.find(({ id }) => customProviderIdFor(id) === entry.provider);
+  // Custom endpoints live in provider rows; global settings may not list them.
+  const endpoint =
+    endpoints.find(({ id }) => customProviderIdFor(id) === entry.provider) ??
+    (provider.endpoint && customProviderIdFor(provider.endpoint.id) === entry.provider
+      ? provider.endpoint
+      : undefined);
   const model = endpoint?.models.find(({ id }) => id === entry.model);
   if (!endpoint || !model) return false;
   const type = resolveCustomEndpointType(endpoint);
