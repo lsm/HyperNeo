@@ -1508,6 +1508,45 @@ function codexDesktopApprovalsDetail(request: StartRequest) {
   return `Codex Desktop is not running, so nothing could answer approval requests in permission mode ${request.permissionMode}. Open Codex Desktop, or use bypassPermissions or auto.`;
 }
 
+export function checkCodexAppliedAccess(input: {
+  started: unknown;
+  access: (typeof CODEX_PERMISSION_MODES)[keyof typeof CODEX_PERMISSION_MODES];
+  sandbox: { permissions: string } | null;
+  permissionMode?: string;
+  threadId: string;
+}): null | { reason: 'not_delivered' | 'unsupported'; detail: string } {
+  const { started, access, sandbox, permissionMode, threadId } = input;
+  const applied = started as
+    | {
+        activePermissionProfile?: { id?: string };
+        approvalPolicy?: unknown;
+        approvalsReviewer?: unknown;
+        sandbox?: { type?: unknown };
+      }
+    | null
+    | undefined;
+  if (sandbox && applied?.activePermissionProfile?.id !== sandbox.permissions) {
+    return {
+      reason: 'not_delivered',
+      detail: 'Codex did not confirm the prepared worker permission profile.',
+    };
+  }
+  const reviewer = 'approvalsReviewer' in access ? access.approvalsReviewer : undefined;
+  if (
+    permissionMode &&
+    (applied?.approvalPolicy !== access.approvalPolicy ||
+      (reviewer && applied?.approvalsReviewer !== reviewer) ||
+      (!sandbox && applied?.sandbox?.type !== CODEX_SANDBOX_POLICY_TYPES[access.sandbox]))
+  ) {
+    const appliedSandbox = sandbox?.permissions ?? access.sandbox;
+    return {
+      reason: 'unsupported',
+      detail: `Codex applied approval ${String(applied?.approvalPolicy)} and sandbox ${String(applied?.sandbox?.type)}, not ${access.approvalPolicy} and ${appliedSandbox} for permission mode ${permissionMode}. Thread ${threadId} was created without its first turn.`,
+    };
+  }
+  return null;
+}
+
 export async function startCodexThread(
   folder: string,
   request: StartRequest,
@@ -1563,6 +1602,7 @@ export async function startCodexThread(
       );
       const access = CODEX_PERMISSION_MODES[request.permissionMode ?? 'bypassPermissions'];
       const reviewer = 'approvalsReviewer' in access ? access.approvalsReviewer : undefined;
+      const appliedSandbox = sandbox?.permissions ?? access.sandbox;
       const config = {
         shell_environment_policy: { set: workerWorkEnvironment(workFolder.cwd) },
         ...sandbox?.config,
@@ -1582,31 +1622,14 @@ export async function startCodexThread(
       });
       const createdThreadId = startedThreadId(started);
       if (!createdThreadId) return reject('not_delivered', 'thread/start returned no thread id.');
-      if (
-        sandbox &&
-        (started as { activePermissionProfile?: { id?: string } })?.activePermissionProfile?.id !==
-          sandbox.permissions
-      )
-        return reject(
-          'not_delivered',
-          'Codex did not confirm the prepared worker permission profile.'
-        );
-      const applied = started as {
-        approvalPolicy?: unknown;
-        approvalsReviewer?: unknown;
-        sandbox?: { type?: unknown };
-      };
-      const appliedSandbox = sandbox ? sandbox.permissions : access.sandbox;
-      if (
-        request.permissionMode &&
-        (applied.approvalPolicy !== access.approvalPolicy ||
-          (reviewer && applied.approvalsReviewer !== reviewer) ||
-          (!sandbox && applied.sandbox?.type !== CODEX_SANDBOX_POLICY_TYPES[access.sandbox]))
-      )
-        return reject(
-          'unsupported',
-          `Codex applied approval ${String(applied.approvalPolicy)} and sandbox ${String(applied.sandbox?.type)}, not ${access.approvalPolicy} and ${appliedSandbox} for permission mode ${request.permissionMode}. Thread ${createdThreadId} was created without its first turn.`
-        );
+      const accessRejection = checkCodexAppliedAccess({
+        started,
+        access,
+        sandbox,
+        permissionMode: request.permissionMode,
+        threadId: createdThreadId,
+      });
+      if (accessRejection) return reject(accessRejection.reason, accessRejection.detail);
       threadId = createdThreadId;
       const model = startedThreadModel(started);
       const reportedEffort = (started as { reasoningEffort?: unknown } | null)?.reasoningEffort;
