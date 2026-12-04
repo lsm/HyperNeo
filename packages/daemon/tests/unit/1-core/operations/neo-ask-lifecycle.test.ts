@@ -13,7 +13,7 @@ const openMatter: Facts = {
   goalStatus: null,
   updatedAt: 100,
 };
-const scan: Scan = { before: 100, includeBlocked: false, wakeFinishedNow: true };
+const scan: Scan = { before: 100, includeBlocked: false, kind: 'any' };
 
 const ready: Decision = { settlementCandidate: true, stalled: true, finished: true };
 const idle: Decision = { settlementCandidate: false, stalled: true, finished: false };
@@ -38,8 +38,9 @@ describe('decideNeoAskLifecycle', () => {
       decision: idle,
     },
     {
-      name: 'removed work can settle but never triggers an immediate finished wake',
+      name: 'removed work can settle without a finished turn-list entry',
       facts: { todoStates: ['removed'], updatedAt: 101 },
+      options: { before: null, kind: 'finished' },
       decision: { settlementCandidate: true, stalled: false, finished: false },
     },
     { name: 'done and removed work', facts: { todoStates: ['done', 'removed'] }, decision: ready },
@@ -82,11 +83,20 @@ describe('decideNeoAskLifecycle', () => {
     },
     { name: 'completed goal', facts: { goalStatus: 'completed' }, decision: ready },
     { name: 'recent idle matter', facts: { todoStates: [], updatedAt: 101 }, decision: held },
-    { name: 'recent finished work wakes immediately', facts: { updatedAt: 101 }, decision: ready },
+    {
+      name: 'recent finished work is eligible for the turn list',
+      facts: { updatedAt: 101 },
+      options: { before: null, kind: 'finished' },
+      decision: ready,
+    },
+    {
+      name: 'finished work stays off the idle scan',
+      options: { kind: 'idle' },
+      decision: { ...ready, stalled: false },
+    },
     {
       name: 'daily report applies the age cutoff to finished work',
       facts: { updatedAt: 101 },
-      options: { wakeFinishedNow: false },
       decision: { ...ready, stalled: false },
     },
   ])('$name', ({ facts, options, decision }) => {

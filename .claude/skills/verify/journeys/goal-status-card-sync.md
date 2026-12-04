@@ -1,0 +1,15 @@
+# Goal status changes sync Neo cards
+
+Run this metadata-only journey from the repository root with the runtime and
+isolated setup in SKILL.md. No model turn or web build is needed.
+
+```bash
+bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
+  .claude/skills/verify/goal-status-card-sync.ts
+```
+
+The daemon serves the real goal update and Neo card reader over WebSocket.
+Pausing leaves the card open. Archiving retires it. Resuming opens a replacement
+with the same question. Completing retires the replacement. The route command
+shows the pure card decision and the sync effect on the same update pipeline.
+Evidence is in `card-states.json`, `route.txt`, and `run-status.json`.

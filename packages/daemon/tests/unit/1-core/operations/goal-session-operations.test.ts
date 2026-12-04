@@ -51,7 +51,9 @@ function setup() {
   const audited: string[] = [];
   const auditLog = new McpAuditLogRepository(db);
   const goals = new SessionGoalRepository(db);
-  const scheduler = new SessionScheduler(db, new JobQueueRepository(db));
+  const jobs = new JobQueueRepository(db);
+  const store = new NeoAskTodoRepository(db);
+  const scheduler = new SessionScheduler(db, jobs);
   const canReturn = (sessionId: string) => sessionId.startsWith('goal-session-');
   const parentProblem = async (sessionId: string) =>
     canReturn(sessionId) || sessionId === 'moved'
@@ -65,8 +67,8 @@ function setup() {
   const statusChanges: string[] = [];
   const ops = createSessionGoalOperations({
     goals,
-    askLink: new NeoGoalAskLink(new NeoAskTodoRepository(db)),
-    statusChanged: (goal) => statusChanges.push(goal.status),
+    cardSync: { store, jobs, db, changed: (goal) => statusChanges.push(goal.status) },
+    askLink: new NeoGoalAskLink(store),
     sessionExists: (sessionId) => sessions.includes(sessionId),
     parentProblem,
     canReturn,

@@ -1,14 +1,16 @@
-# An ask whose wake turn ended settles itself
+# An ask whose legacy wake turn ended settles itself
 
 Use the shared metadata-only isolated setup in SKILL.md. No model, provider,
 GUI or external service is needed. Set PROOF to
 `.claude/skills/verify/ask-auto-settle.ts`, create a fresh RUN and execute it
 under `env -i` with NODE_ENV=test, a private HOME and HYPERNEO_DATA_DIR.
+When running from a Git archive, pass its commit SHA before the run directory
+to label the evidence.
 
 The helper starts an isolated daemon on an ephemeral non-8399 port and seeds
 four asks on one synthetic session: one with a finished step, one with no
 steps, one with a live todo and one with an open card. It records for each the
-consumed wake message, under the id the attention entry gives it, plus the
+consumed legacy wake message, under its historical ID, plus the
 terminal result row that together prove Neo's reminder was consumed in a turn
 that has ended, then invokes the production one-minute refresh handler once.
 

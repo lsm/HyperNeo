@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv[2]);
@@ -106,7 +107,16 @@ try {
     clock = at + minutes * MINUTE;
     await service!.sweepPacks();
     await service!.sweepPacks();
-    const seen = { name, minutes, lists: lists(), cards: cards() };
+    const seen = {
+      name,
+      minutes,
+      lists: lists(),
+      cards: cards(),
+      finishedCards: ['finished-ask', 'follow-up-ask'].map((askId) => ({
+        askId,
+        cards: todos.listQuestions(askId).map(({ text, state }) => ({ text, state })),
+      })),
+    };
     (evidence.checks as unknown[]).push(seen);
     return seen;
   };
@@ -173,6 +183,141 @@ try {
   assert.notEqual(todos.getTodo('idle-step')?.blockedBy, 'question', 'the runner does not park it');
   await sweep('after the runner ran', (3 * DAY) / MINUTE + 3);
   assert.equal(idleCard(), 'open', 'the card stays open for the human');
+
+  const finishedAt = clock;
+  for (const id of ['finished-ask', 'follow-up-ask']) {
+    todos.openAsk({
+      id,
+      sessionId: root,
+      projectId: null,
+      originMessageId: null,
+      title: id,
+      request: 'Synthetic work',
+      createdAt: finishedAt,
+    });
+    const todo = todos.addTodo(
+      `${id}-step`,
+      id,
+      {
+        title: `${id}-step`,
+        doneWhen: 'Observed',
+        check: null,
+        named: null,
+        instruction: null,
+        producesFollowUp: id === 'follow-up-ask',
+      },
+      finishedAt
+    );
+    todos.updateTodo(todo, { state: 'done', finishedAt }, finishedAt);
+  }
+  const finishedMinute = (finishedAt - at) / MINUTE;
+  const askCards = () => todos.listQuestions('finished-ask');
+  const followUpCards = () => todos.listQuestions('follow-up-ask');
+  seen = await sweep('finished asks at three hours', finishedMinute + 180);
+  assert.match(seen.lists.at(-1)!, /Ask "finished-ask".*neo.ask.settle.*waiting 3h/);
+  assert.match(seen.lists.at(-1)!, /Todo "follow-up-ask-step".*neo.todo.add.*waiting 3h/);
+  assert(
+    messages().filter((text) => !text.startsWith('Steps waiting on your next move'))
+      .every((text) => !text.includes('finished-ask') && !text.includes('follow-up-ask')),
+    'neither entry sends a standalone reminder'
+  );
+  const repeated = await sweep('finished asks 30 minutes later', finishedMinute + 210);
+  assert.equal(repeated.lists.length, seen.lists.length + 1);
+  assert.match(repeated.lists.at(-1)!, /Ask "finished-ask"/);
+  assert.match(repeated.lists.at(-1)!, /Todo "follow-up-ask-step"/);
+
+  await sweep('finished asks just before one day', finishedMinute + DAY / MINUTE - 1);
+  assert.equal(askCards().length, 0);
+  assert.equal(followUpCards().length, 0);
+  await sweep('finished asks at one day', finishedMinute + DAY / MINUTE);
+  assert.equal(askCards().length, 1);
+  assert.equal(followUpCards().length, 1);
+  assert.match(askCards()[0]!.text, /"finished-ask".*all todos are finished/);
+  assert.match(followUpCards()[0]!.text, /"follow-up-ask-step".*no follow-up todo/);
+  for (const [askId, card] of [
+    ['finished-ask', askCards()[0]!],
+    ['follow-up-ask', followUpCards()[0]!],
+  ] as const) {
+    const receipt = await invokeOperation(
+      app.sessionManager.getOperationRegistry(),
+      'neo.ask.read',
+      { askId },
+      { source: 'rpc', principal: 'local' }
+    );
+    assert.equal(receipt.kind, 'completed');
+    const result = receipt.value as { entry: { questions: { id: string; state: string }[] } };
+    assert.equal(result.entry.questions.find(({ id }) => id === card.id)?.state, 'open');
+  }
+  todos.answerQuestion(askCards()[0]!, 'Leave it with Neo', 'chat', clock);
+  seen = await sweep('finished asks after two days', finishedMinute + (2 * DAY) / MINUTE);
+  assert.equal(askCards().length, 1);
+  assert.equal(followUpCards().length, 1);
+  assert.match(seen.lists.at(-1)!, /Ask "finished-ask"/);
+  assert.match(seen.lists.at(-1)!, /Todo "follow-up-ask-step"/);
+
+  todos.settleAsk(todos.getAsk('finished-ask')!, 'done', 'Observed', clock);
+  todos.addTodo(
+    'follow-up',
+    'follow-up-ask',
+    {
+      title: 'Follow up',
+      doneWhen: 'Observed',
+      check: null,
+      named: null,
+      instruction: null,
+      dependsOn: ['follow-up-ask-step'],
+    },
+    clock
+  );
+  seen = await sweep(
+    'settlement and follow-up clear the entries',
+    finishedMinute + (2 * DAY) / MINUTE + 30
+  );
+  assert.doesNotMatch(seen.lists.at(-1)!, /Ask "finished-ask"|Todo "follow-up-ask-step"/);
+  assert.equal(followUpCards()[0]?.state, 'retired');
+
+  const nextFinishMinute = (clock - at) / MINUTE + 30;
+  clock = at + nextFinishMinute * MINUTE;
+  todos.updateTodo(todos.getTodo('follow-up')!, { state: 'done', finishedAt: clock }, clock);
+  seen = await sweep('the finished follow-up puts the ask back on the list', nextFinishMinute);
+  assert.match(seen.lists.at(-1)!, /Ask "follow-up-ask".*waiting 0m; new/);
+  await sweep('just before a day after the new finish', nextFinishMinute + DAY / MINUTE - 1);
+  assert.deepEqual(followUpCards().map(({ state }) => state), ['retired']);
+  await sweep('the new finish opens one new card', nextFinishMinute + DAY / MINUTE);
+  const newCard = followUpCards().find(({ state }) => state === 'open');
+  assert.match(newCard?.text ?? '', /"follow-up-ask".*all todos are finished/);
+  assert.equal(followUpCards().length, 2);
+  await sweep('the new finish does not get a duplicate card', nextFinishMinute + DAY / MINUTE + 30);
+  assert.equal(followUpCards().length, 2);
+
+  const removedAskId = 'ask-with-removed-step';
+  todos.openAsk({
+    id: removedAskId,
+    sessionId: root,
+    projectId: null,
+    originMessageId: null,
+    title: removedAskId,
+    request: 'Synthetic work',
+    createdAt: at,
+  });
+  const draft = {
+    title: 'Step',
+    doneWhen: 'Observed',
+    check: null,
+    named: null,
+    instruction: null,
+  };
+  const completed = todos.addTodo('old-done-step', removedAskId, draft, at);
+  todos.updateTodo(completed, { state: 'done', finishedAt: at }, at);
+  const remaining = todos.addTodo('last-live-step', removedAskId, draft, at);
+  const removalMinute = (clock - at) / MINUTE + 30;
+  clock = at + removalMinute * MINUTE;
+  todos.updateTodo(remaining, { state: 'removed', reason: 'No longer needed' }, clock);
+  seen = await sweep('a recent removal makes an old ask ready to settle', removalMinute);
+  assert.match(seen.lists.at(-1)!, /Ask "ask-with-removed-step".*waiting 0m; new/);
+  assert.equal(todos.listQuestions(removedAskId).length, 0);
+  await sweep('one day after removing the last live step', removalMinute + DAY / MINUTE);
+  assert.equal(todos.listQuestions(removedAskId).length, 1);
   evidence.passed = true;
   console.log('PASS');
 } catch (error) {

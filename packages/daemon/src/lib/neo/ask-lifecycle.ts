@@ -7,7 +7,11 @@ export type NeoAskLifecycleFacts = {
   updatedAt: number;
 };
 
-type StallScan = { before: number; includeBlocked: boolean; wakeFinishedNow: boolean };
+type StallScan = {
+  before: number | null;
+  includeBlocked: boolean;
+  kind: 'any' | 'idle' | 'finished';
+};
 
 export function decideNeoAskLifecycle(facts: NeoAskLifecycleFacts, scan?: StallScan) {
   const { todoStates, openQuestionAdvisory, hasOpenChild, sessionStatus, goalStatus, updatedAt } =
@@ -30,7 +34,8 @@ export function decideNeoAskLifecycle(facts: NeoAskLifecycleFacts, scan?: StallS
       !inProgress &&
       !questionOpen &&
       (scan.includeBlocked || !blocked) &&
-      (updatedAt <= scan.before || (scan.wakeFinishedNow && finished)),
+      (scan.before === null || updatedAt <= scan.before) &&
+      (scan.kind === 'any' || finished === (scan.kind === 'finished')),
     finished,
   };
 }

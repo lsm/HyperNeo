@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const packages = fileURLToPath(new URL('../../../../', import.meta.url));
-const PACK_OPERATION_WRAPPER = 'daemon/src/lib/neo/operations.ts';
+const PACK_OPERATION_WRAPPER = 'daemon/src/lib/neo/pack-pipeline.ts';
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
