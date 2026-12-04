@@ -1,17 +1,14 @@
 # Where a Neo todo goes, and when it needs a card
 
-Status: proposal, 2026-12-03. Design only. Changes `neo-todo-minimal.md` (how a todo joins an
-ask) and the proposal rule in `neo-asks-the-human.md`. Paths without a prefix are under
-`packages/daemon/src/lib/neo/`.
+Status: proposal, 2026-12-03, revision 2. Design only. Changes `neo-todo-minimal.md` (how a
+todo joins an ask) and the proposal rule in `neo-asks-the-human.md`. Paths without a prefix
+are under `packages/daemon/src/lib/neo/`.
 
 ## Why
 
-An ask does three jobs at once:
-
-- **Approval.** The human's yes on its proposal card lets work run (`requireAcceptedAsk` in
-  `proposal.ts`).
-- **Grouping.** One ask is one card in the apps.
-- **Tracking.** Its todos' states say whether the matter is done.
+An ask does three jobs at once: approval (the human's yes on its proposal card,
+`requireAcceptedAsk` in `proposal.ts`), grouping (one ask is one card in the apps) and
+tracking (its todos' states).
 
 Because approval sits on the ask, the cheapest way for Neo to run its own next step is to
 put it into an ask the human already approved:
@@ -29,110 +26,144 @@ In real use, one ask gathered over 200 todos in four days. About a third named n
 step of that ask, and several were work on other parts of the project. Meanwhile proposal
 cards are mostly a formality: about 92% of those opened in two weeks were answered yes.
 
-The human wants both things: Neo should do the obvious next step without asking, and each
-matter should be its own card. Today those pull against each other.
+The human wants both: Neo does the obvious next step without asking, and each matter is
+its own card.
 
 ## Decision
 
-Keep the three jobs and the names (ask, todo, question), but stop tying approval to the
-ask. Two pure functions decide, from recorded facts only. No hierarchy: asks stay flat
-under their project, and `parent_id` is not used.
+Asks stay flat under their project; `parent_id` is not used. Names stay (ask, todo,
+question). The proposal card, its ask-level yes and every current human-decision rule on it
+(button-only yes, replacement, retirement, desktop consent) are unchanged. What changes is
+one placement decision for todos Neo adds without a human message: the daemon checks which
+ask they belong to, and a todo that follows approved work may open its own ask without a
+card.
 
-### 1. Approval belongs to the todo
+### One pure decision at shared admission
 
-`planNeoTodoApproval(draft, facts)` returns `approved` with its basis, or `card`:
+`planNeoTodoPlacement(request, facts, now)` returns `join <askId>`, `open`, or `refuse
+<reason>`. It runs in `recordNeoTodoAdmission` (`todo-add-operation.ts`), which the `neo.todo.add`
+writer and the `neo.ask.propose` draft loop already call, before the todo is written,
+approved, bound or dispatched. It reads only recorded facts:
 
-| The todo                                                                                        | Result                            |
-| ----------------------------------------------------------------------------------------------- | --------------------------------- |
-| Serves a human message (`input`)                                                                | approved: the human asked         |
-| Neo's own, and `after` names an existing todo in the same project                               | approved: it follows that step    |
-| Neo's own, with no `after`                                                                      | card: `neo.ask.propose`, as today |
-| Any of the above that declares an outside effect, or a desktop app its ask's card does not list | card                              |
+- the caller's role, source and session;
+- the named ask, if any: status, goal, whether its proposal was answered yes, whether any of
+  its todos has started;
+- each prerequisite in `after`: ask, ask status, state, `approved_at`, `finished_at`,
+  `produces_follow_up`, whether it already has a successor, and whether it is a
+  session-request reply todo (`named.requestFrom`, `request-todo.ts`).
 
-- A new required field `effects` on the draft lists outside effects: `money`, `account`,
-  `publish` (sends or publishes outside). `[]` means none. Today the same rule is in the root
-  prompt only; declaring it makes the gate check it, for human requests and Neo's own work alike.
-- The result is written to the columns that already exist: `approved_at`, and
-  `approval_question_id` when a card granted it. Today `approval_question_id` is never set.
-- `requireAcceptedAsk` stays for asks that start from a proposal card, and for session
-  requests.
+### Who reaches which branch
 
-### 2. The daemon picks the ask
+| Caller and shape                                                                  | Branch                                                |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Any caller with `input`                                                           | unchanged: `planNeoInputAsk` and its provenance check |
+| Internal goal sink: `source: 'internal'`, `goal_step` check, ask linked to a goal | unchanged: the goal's ask                             |
+| Neo (`role: 'neo'` from Neo's own session), no `input`                            | the placement table below                             |
+| Anything else with no `input` (for example a local RPC call with no role)         | refuse `input_required`, as today                     |
 
-`planNeoTodoAsk(draft, facts, now)` returns `join <askId>`, `open`, or `refuse`:
+The goal sink already calls with `{ source: 'internal', role: 'neo' }` (`goal-sink.ts`),
+and a local RPC caller has no role (`operations/rpc-adapter.ts`), so the branches are told
+apart by recorded caller facts, not by the input shape.
 
-- **Human message:** unchanged, `planNeoInputAsk` decides.
-- **Goal step:** unchanged, the goal sink adds to the goal's ask.
-- **Neo's own todo:** decided by `after`, not by `askId`.
-  - A prerequisite is **live** when it is not finished, or finished within the last 24 hours.
-  - All live prerequisites in one open ask: join that ask.
-  - No live prerequisite (empty `after`, or every step it names finished earlier): open a new
-    ask in the same project, titled from the todo. Its topic comes from the ask of its first
-    prerequisite.
-  - Live prerequisites in more than one ask: refuse `after_spans_asks`.
-- `askId` without `input` is refused for Neo: `ask_from_after: name the step this continues
-in after; the daemon picks the ask.`
+### Placement table (Neo, no `input`)
 
-In two weeks of real use, todos with prerequisites almost always named a live one: 393
-named an unfinished step, 79 a step finished within a day, and 3 only older steps. The
-24-hour window changes little for real chains and stops Neo from attaching new work to a
-step finished long ago only to land in a busy ask.
+A prerequisite **authorizes** when it is approved (`approved_at` set), not removed or
+failed, in an open ask whose proposal (if it has one) was answered yes, and not a
+session-request reply todo. A prerequisite is **live** when it authorizes and is unfinished,
+finished within the last 24 hours (`finished_at >= now - 24h`), or is a `produces_follow_up`
+todo with no successor yet.
 
-### 3. `after` may name a step in another ask
+| Case                                                                                   | Result                                                         |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `after` names an unknown or removed todo                                               | refuse, as today (`neoTodoAfterRefusal`)                       |
+| `after` names a session-request reply todo                                             | refuse `request_only`: open a proposal to act on a request     |
+| `after` names a todo that does not authorize (unapproved, failed, or ask not accepted) | refuse `not_authorized`                                        |
+| `askId` given, ask settled                                                             | refuse `ask_settled`, as today                                 |
+| `askId` given, no todo of that ask has started, `after` empty or inside that ask       | join (adding a new ask's steps before the first starts)        |
+| `askId` given, every live prerequisite is in that ask, and at least one is live        | join                                                           |
+| `askId` given, otherwise                                                               | refuse `not_in_ask`: name the step it continues, or omit askId |
+| no `askId`, all live prerequisites in one open ask                                     | join that ask                                                  |
+| no `askId`, live prerequisites in more than one ask                                    | refuse `after_spans_asks`                                      |
+| no `askId`, prerequisites authorize but none is live, all in one project               | open a new ask                                                 |
+| no `askId`, prerequisites in more than one project                                     | refuse `after_spans_projects`                                  |
+| no `askId`, empty `after`                                                              | refuse `proposal_required`: use `neo.ask.propose`              |
+| opening a new ask with `desktopApps`                                                   | refuse `proposal_required`: desktop apps need a card           |
 
-Today `after` must name todos in the same ask family (`neoTodoAfterRefusal` and
-`planNeoTodoDependencies`, read through `listFamilyTodos`). A todo that opens a new ask keeps
-its `after` ids, so the link to the step it came from is recorded once, in `depends_on`.
+Notes:
 
-- The readiness check and the add check read the family todos plus the todos named in
-  `depends_on`. A finished prerequisite in another ask counts as finished.
-- The follow-up check (`todo-follow-up.ts`) counts a successor in another ask, so a research
-  todo's follow-up still settles its ask.
-- The card shows each prerequisite from another ask as one line: "follows: <title>".
+- The row "no todo of that ask has started" keeps today's flow working: after a proposal's
+  yes, or after a human message opens an ask, Neo adds all its steps (root rule "add all ask
+  steps as todos before the first starts"). A settled ask is never joined, even when its
+  last step finished minutes ago; that case opens a new ask.
+- A new ask opened here gets the project and topic of the first prerequisite's ask, the
+  todo's title, and a request line naming the steps it follows. Its prerequisites are all
+  finished, so nothing is waiting on them, and `depends_on` stays empty. The link is
+  recorded once, in that request line; no cross-ask `depends_on`, so readiness, edit and
+  settlement keep reading one ask family as today.
+- A finished research todo with no successor stays live, so its follow-ups always join its
+  ask and the follow-up check (`todo-follow-up.ts`) needs no reverse lookup.
+- Approval is written as today: `approved_at` at insert. `approval_question_id` is not
+  touched; its migration backfill stays as it is.
 
 ### Why Neo gains nothing by stuffing
 
-- Opening a new ask and joining an old one now cost the same: neither needs a card when the
-  work follows a step.
+- Opening a new ask and joining an old one cost the same when the work follows approved work.
 - `after` makes a todo wait for that step, so naming an unfinished step only to join its ask
   delays the work.
-- Naming an old finished step opens a new ask anyway.
+- Naming only old finished steps opens a new ask.
 - Worker reuse does not depend on the ask in the default mode: `chooseReusableWorker`
   (`../drivers/worker-reuse.ts`) reuses any free worker in the same folder and only prefers
-  one from the same ask. The `per_ask` reuse preference keeps its meaning: one session per ask.
+  one from the same ask.
 
-What a pure function cannot catch is a false `after` to a live step of the wrong matter.
-The card's "follows" line makes that visible to the human.
+A pure function cannot catch a false `after` to a live step of the wrong matter. The new
+ask's request line, and the join, are visible on the card.
+
+In two weeks of real use, todos with prerequisites named a live one almost always: 393 an
+unfinished step, 79 a step finished within a day, 3 only older steps.
+
+## Human decisions and the author's additions
+
+- **Human decision (2026-12-03):** Neo does the obvious next step without a card, and a
+  matter gets its own card. A new ask that follows approved, finished work in the same
+  project therefore needs no card, even when that work finished days ago. This widens what
+  one yes covers, and is the human's call to veto.
+- **Added by the author, not asked for:** the 24-hour live window; failed steps not authorizing; refusing `askId` joins
+  that continue nothing in the ask; `after_spans_asks` and `after_spans_projects`. Each can
+  be dropped without breaking the rest.
+- Not changed: the rule that work moving money, changing an account, or sending or
+  publishing outside needs a proposal stays a root prompt rule. An earlier draft added a
+  declared `effects` field; a declaration by the caller cannot prove the absence of an
+  effect, so it is left out.
 
 ## Prompts
 
-- `root.md`: remove "for a plain follow-up to an open ask you own, also pass its askId" for
-  Neo's own work; say that `after` places the todo, and that `effects` decides whether a card
-  is needed.
-- `neo.todo.add.md`: `askId` is only for binding a human follow-up message; describe
-  `effects` and cross-ask `after`.
-- `neo.ask.propose.md`: remove "Reuse an open ask for the same matter"; propose only work
-  that follows no step, or that has an outside effect.
+- `root.md`: Neo's own follow-up work names the step it continues in `after`; `askId` is for
+  adding a new ask's steps before the first starts, or with a human follow-up message.
+- `neo.todo.add.md`: describe the placement refusals and the new-ask case.
+- `neo.ask.propose.md`: remove "Reuse an open ask for the same matter"; propose work that
+  follows no approved step, or that needs desktop apps or an outside effect.
 
 ## Slices
 
 Each slice is off fresh `dev`, near 300 production lines.
 
-1. **Build:** `planNeoTodoApproval` and `planNeoTodoAsk`, with table tests.
-2. **Wire:** cross-ask `after` in the add check, the readiness check and the follow-up check.
-3. **Wire:** `neo.todo.add` places Neo's own todos with `planNeoTodoAsk` and refuses
-   `askId` without `input`; the goal sink path is unchanged. Prompt text for placement.
-4. **Wire:** `effects` on the draft and `planNeoTodoApproval` in the add gate, writing
-   `approval_question_id`. Prompt text for `effects` and proposals.
+1. **Build:** `planNeoTodoPlacement`, with a table test row for every row above, plus the
+   24-hour boundary, a mixed live and old set, and a research todo with and without a
+   successor.
+2. **Wire:** the placement stage in `recordNeoTodoAdmission` for Neo callers without
+   `input`, with parity tests for the input path, the goal sink and the proposal draft loop,
+   and an RPC caller test for `input_required`. Prompt text.
 
 ## Acceptance
 
 - Neo adds a todo whose `after` names an unfinished step of ask A: it joins A, with no card.
-- Neo adds a todo whose only prerequisite finished two days ago: a new ask opens in the same
-  project, with no card, and its card shows "follows: <that step>".
-- Neo adds a todo with empty `after` and no `input`: refused, pointing to `neo.ask.propose`.
-- Neo passes `askId` without `input`: refused `ask_from_after`.
-- A todo whose live prerequisites are in two asks is refused `after_spans_asks`.
-- A todo that declares `effects: ['publish']` needs a card, even when it follows a step.
-- A research todo whose follow-up landed in a new ask lets its own ask settle.
+- Neo adds a todo whose only prerequisite finished two days ago in a settled ask: a new ask
+  opens in the same project, with no card, and its request names that step.
+- Neo adds a todo with empty `after` and no `input`: refused `proposal_required`.
+- Neo passes `askId` for an ask that has started work, with `after` naming nothing in it:
+  refused `not_in_ask`.
+- After a proposal's yes, Neo adds the ask's steps with `askId` and `after: []`: accepted.
+- A todo that follows a session-request reply todo is refused `request_only`.
+- A local RPC call with no `input` and no `askId` is refused `input_required`.
 - Goal steps still land in the goal's ask.
+- A research todo's follow-up added days later still joins the research todo's ask.
