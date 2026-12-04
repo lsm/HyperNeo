@@ -88,7 +88,8 @@ test.each([
   f.put('packages/demo/src/added.ts', source);
   const result = f.run();
   expect(result.code).toBe(1);
-  expect(result.output).toContain(kind);
+  expect(result.output).toContain('  packages/demo/src/added.ts <module>:');
+  expect(result.output).toContain(`${kind}: 1 > baseline 0`);
 });
 
 test('raising the baseline cannot hide a regression', () => {
@@ -436,7 +437,7 @@ test.each([
         .pipe(action, 'input', 'admission').end();
     }
     export const added = wrap('demo.shell', () => 42);`,
-    'demo.shell',
+    'demo.shell added:',
   ],
 ])('a new %s entry fails and names its source', (kind, pkg, source, name) => {
   const f = fixture();
@@ -567,4 +568,5 @@ test('read-only SQL, a local lookalike and effects reached only in stages pass',
   const result = f.run();
   expect(result.code).toBe(0);
   expect(result.output).toContain('packages/web/src/stage.ts run');
+  expect(result.output).toContain('packages/web/src/stage.ts load:');
 });
