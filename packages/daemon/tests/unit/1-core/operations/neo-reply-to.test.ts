@@ -40,6 +40,7 @@ import { runMigration446 } from '../../../../src/storage/schema/m446-neo-questio
 import { runMigration450 } from '../../../../src/storage/schema/m450-neo-question-artifacts.ts';
 import { runMigration452 } from '../../../../src/storage/schema/m452-neo-question-source.ts';
 import { runMigration453 } from '../../../../src/storage/schema/m453-neo-ask-focused-session.ts';
+import { runMigration461 } from '../../../../src/storage/schema/m461-neo-card-search-fts.ts';
 import { runMigration463 } from '../../../../src/storage/schema/m463-neo-todo-priority.ts';
 import { runMigration464 } from '../../../../src/storage/schema/m464-neo-todo-dependencies.ts';
 import { runMigration466 } from '../../../../src/storage/schema/m466-neo-question-retire-when.ts';
@@ -67,6 +68,7 @@ import { createNeoGoalsTable } from '../../../../src/storage/schema/m444-neo-goa
 import { runMigration546 } from '../../../../src/storage/schema/m546-goal-rounds.ts';
 import { runMigration548 } from '../../../../src/storage/schema/m548-goal-questions.ts';
 import { runMigration561 } from '../../../../src/storage/schema/m561-goal-round-measure.ts';
+import { runMigration564 } from '../../../../src/storage/schema/m564-standalone-questions.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 
@@ -126,6 +128,8 @@ describe('neo.message.send replyTo', () => {
     runMigration561(mailbox.db);
     createNeoPublicationTable(mailbox.db);
     runMigration344(mailbox.db);
+    runMigration461(mailbox.db);
+    runMigration564(mailbox.db);
     prepareCodingTodoStorage(mailbox.db);
     for (const id of [root, holder])
       mailbox.db.prepare('INSERT INTO sessions (id) VALUES (?)').run(id);
