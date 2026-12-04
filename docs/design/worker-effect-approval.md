@@ -81,7 +81,7 @@ an approved action card; every other click, key and edit runs without one.
 3. **Dispatch on Approve.** The worker never dispatches the approved input
    itself, so it cannot attach an approval to a different input. When the
    human presses Approve, the delivery (`question-answer-delivery.ts`)
-   first claims the card, before any check, with a new repository method
+   first claims the card with a new repository method
    `claimCardAction(id, now)`: `UPDATE neo_questions SET
 actions_applied_at = ? WHERE id = ? AND state = 'answered' AND
 answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
@@ -89,8 +89,8 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    check that the timestamp is unset. It then dispatches the stored call
    through `desktop.call`'s host dispatch with `apps: [app]` exactly,
    without `withBrowserHelpers` (which adds 1Password for browsers), and
-   marks it as the approved input for this card. After claiming and
-   before dispatching, the daemon reads the window fresh and finds the stored element there by
+   marks it as the approved input for this card. Just before claiming,
+   the daemon reads the window fresh and finds the stored element there by
    role, title and position. It replaces only the element token and
    `ui_tree_revision` with the fresh ones, matched by role, title and
    position, since the revision moves on every repaint and would
@@ -98,16 +98,13 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    with the card's: a changed amount, recipient or other field value, or
    changed title, header or other text outside those lists, refuses the call `context_changed`, so a page that updated while
    the human read the card needs a fresh approval. When no element in the
-   same app and window matches, the call is refused `target_changed`. Every
-   refusal comes after the claim, so it is final: the 60-second answer
-   sweep (`driver-refresh.ts` runs `deliverQuestionAnswers`, which applies
-   every answered card with `actions_applied_at` unset) can never
-   dispatch the card later. The worker gets the not-done note and asks
-   again with a new card. A failed dispatch after the
+   same app and window matches, the call is refused `target_changed`. In
+   both cases nothing is claimed, the worker gets the not-done note and
+   asks again with a new card. A failed dispatch after the
    claim does not restore it; the worker asks again.
 
    The host dispatch alone carries none of `desktop.call`'s own steps, so
-   the approved dispatch runs them itself. After claiming, it reads the
+   the approved dispatch runs them itself. Before claiming, it reads the
    todo's desktop rows as `desktop.call` does and refuses with the same
    reason (`desktop_consent_outdated`, `todo_not_active`,
    `desktop_not_enabled`) when the todo no longer allows that app. It
@@ -186,10 +183,7 @@ every call either way.
    typing without a line break into a text field and scrolling dispatch
    without a card.
 3. Button Approve dispatches the stored call exactly once; two concurrent
-   deliveries of one answer dispatch once. A card refused
-   `context_changed` or `target_changed` never dispatches later, even
-   when the window returns to the stored context and the answer sweep
-   runs again. A relayed action question shows the daemon-built text, not
+   deliveries of one answer dispatch once. A relayed action question shows the daemon-built text, not
    Neo's `title`.
 4. Not dispatched: a declined card, a chat answer (refused), a changed
    target element or title (`target_changed`), a changed amount or
