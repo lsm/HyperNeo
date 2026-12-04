@@ -2780,7 +2780,7 @@ test('retry operation accepts only a failed local input and refuses another retr
   expect(db.getSDKMessageRepo().getUserSendStatus(root, id)).toBe('failed');
 });
 
-test('retry keeps the quoted question, answers it, and gives Neo its reference', async () => {
+test('retry gives Neo the quoted question and leaves it open', async () => {
   const originalId = crypto.randomUUID();
   const askId = crypto.randomUUID();
   const questionId = crypto.randomUUID();
@@ -2842,7 +2842,6 @@ test('retry keeps the quoted question, answers it, and gives Neo its reference',
   )) as { accepted: true; requestId: string } | { accepted: false; reason: string };
   expect(retry.accepted).toBe(true);
   if (!retry.accepted) throw new Error(retry.reason);
-  expect(service.todos.getQuestion(questionId)?.state).toBe('answered');
   const ask = service.asks.find(conversationId, retry.requestId)!;
   expect(ask.replyTo).toMatchObject({ kind: 'question', id: questionId });
   expect(await handOffToNeo(service, conversationId, ask, retry.requestId)).toBe('reserved');
@@ -2851,6 +2850,7 @@ test('retry keeps the quoted question, answers it, and gives Neo its reference',
   );
   expect(delivered).toContain('<reference');
   expect(delivered).toContain('Which report?');
+  expect(service.todos.getQuestion(questionId)).toMatchObject({ state: 'open', answer: null });
 });
 
 test('a retried photo keeps the original thumbnail in the public conversation', async () => {
