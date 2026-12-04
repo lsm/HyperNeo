@@ -67,7 +67,7 @@ import {
 import { mirrorNeoWorkspaceProjectsAsync } from '../../neo/packs/coding/project-mirror-async.ts';
 import { NeoRepository } from '../../../storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
-import { sessionReuseQuestion } from '../../neo/session-reuse.ts';
+import { planSessionReuse, shouldOpenReuseQuestion } from '../../neo/session-reuse.ts';
 import { neoAskInputReads } from '../../../storage/repositories/neo-ask-input-worker.ts';
 import { gatewayFor } from '../../../storage/db-gateway/db-gateway.ts';
 import { Logger } from '../../logger.ts';
@@ -1039,8 +1039,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
               caller.sessionId
             )
           : null;
-      if (!facts) return { mode: 'per_todo' as const, sameAsk: [] };
-      if (!facts.saved) {
+      const plan = planSessionReuse(facts);
+      if (plan.ask) {
         const noteFailure = async (detail: unknown) => {
           log.warn('Session reuse question could not be opened', { todoId, detail });
           if (todoId)
@@ -1056,14 +1056,14 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
               })
               .catch((error) => log.warn('Settings question note pending', { todoId }, error));
         };
-        const { prefix, ...question } = sessionReuseQuestion(facts);
+        const { prefix, ...question } = plan.ask;
         const ask = (pendingReuseQuestions.get(prefix) ?? Promise.resolve()).then(async () => {
           const existing = await gatewayFor(db()).call(
             neoAskInputReads,
             'sessionReuseQuestionState',
             prefix
           );
-          if (!existing || existing === 'retired') {
+          if (shouldOpenReuseQuestion(existing)) {
             const outcome = await invokeOperation(
               context.deps.sessionManager.getOperationRegistry(),
               'pack.preferences.ask',
@@ -1083,7 +1083,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           if (pendingReuseQuestions.get(prefix) === ask) pendingReuseQuestions.delete(prefix);
         }
       }
-      return { mode: facts.mode, sameAsk: facts.sameAsk };
+      return plan.policy;
     },
     warn: (message: string, error: unknown) => log.warn(message, error),
     markUnusable: (ref: StartedWork, reason: string) =>
