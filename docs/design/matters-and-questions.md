@@ -141,8 +141,8 @@ The button-only rule in `card-free-reply.md` (#12271) recognises a Codex setup c
 ask id, `neoDerivedId('codex-setup:' + question.id)`. A standalone Codex setup card has no
 ask, so it opens with `cause = 'button-only'` (the cause that design adds), and a chat reply
 to it is still refused. Rule, settings and home conflict cards are recognised by their own
-rows or ids and need no change. #12271 specifies the guard. Slice 1 depends on the daemon
-implementation of that guard.
+rows or ids and need no change. #12271 only designs that rule; the daemon does not have it
+yet. Slice 1 needs it built first.
 
 ### Paths that keep their ask
 
@@ -240,9 +240,8 @@ production lines is split only into parts that are each usable on their own.
      phone app). It ships a build that accepts a card with no matter first, in the inbox and
      in answer, hold and retire receipts; this slice merges after that build is in use, so
      no app ever meets a card it cannot read.
-   - It also merges after the daemon implements the button-only guard specified in #12271
-     on `dev`. The guard must recognise `cause = 'button-only'` and refuse chat answers
-     to those cards.
+   - It also merges after the button-only rule designed in #12271 is built and on `dev`:
+     the daemon must refuse a chat answer to any card opened with `cause = 'button-only'`.
 2. **Matter for Neo and the apps:** new operation names with old-name aliases, field mapping,
    prompts, UI text, and the web app's calls. Old callers keep working through the aliases.
 3. **Matter in the table and code:** the rename migration and the mechanical rename. No
