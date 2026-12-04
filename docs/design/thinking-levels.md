@@ -84,7 +84,7 @@ Put it in one pure module, `packages/shared/src/thinking.ts`, and delete every o
 - `parseThinking(value: unknown): Thinking | undefined` trims and lowercases, then accepts canonical names and, until the last slice, the legacy aliases (`think8k`..`think64k`, `extra high`, `ultra`, mapped as in the migration below). Unknown input returns `undefined`, and every caller refuses with `unsupported_thinking`. Nothing becomes `off` silently.
 - `thinkingBudget(t)` returns tokens: `off` is none, `low` 8000, `medium` 16000, `high` 24000, `xhigh` 31999 and `max` 63999.
 - `thinkingForBudget(tokens)` is the single reverse map for the OpenAI bridges.
-- `fitThinking(t, supported)` returns the highest supported value at or below `t`, or `undefined`. It replaces `effortForThinkingLevel` and `fitReasoningEffort`. Each caller passes its own capability list; the module holds none.
+- `fitThinking(t, supported)` returns the highest supported value at or below `t`, else the lowest supported value, as `fitReasoningEffort` does today (`anthropic-copilot/reasoning-effort.ts:27-28`). It returns `undefined` only when `supported` is absent or empty, and the caller then sends no effort, as Copilot does today when `listModels` fails (`reasoning-effort.ts:53`, `server.ts:383-385`). It never refuses. It replaces `effortForThinkingLevel` and `fitReasoningEffort`. Each caller passes its own capability list; the module holds none.
 - `toNative(t, published)` gives `t` when the app publishes it. Otherwise it gives the `fitThinking` result over the published list. For `off` it gives the first published value from `none`, `minimal` and `low`. It replaces `codexEfforts`, `LEVEL_EFFORTS` and the custom-endpoint off map.
 - `THINKING_LABELS` covers display text only. Labels are never parsed.
 
@@ -92,7 +92,7 @@ The rules:
 
 - Store a `Thinking` in every saved field. Keep the field names (`thinkingLevel` in config, `effort` in targets) so no RPC shape changes. Only the value set changes.
 - Validate at the edge with `parseThinking`, so the edges accept both what the current UI writes and the new names. That covers `settings.global.update` for `thinkingLevel`, `fallbackModels` and `desktopControlModels`, plus the todo target, goal planner, stage preference and `neo/model-preference.ts`.
-- External adapters call `toNative` with their published list, and refuse when it returns `undefined`. Native-only names such as Codex `minimal` or `ultra` are not reachable. Nothing today needs them, because OXAP already refuses `ultra`.
+- External adapters call `toNative` with their published list. With no published list they pass the canonical name through, as they do today. Native-only names such as Codex `minimal` or `ultra` are not reachable. Nothing today needs them, because OXAP already refuses `ultra`.
 - The bridges keep their capability sources. The Chat bridge fits `thinkingForBudget` into `low`, `medium`, `high`, and the Responses bridge into `low`..`xhigh` for allow-listed models (or when no model is named, as today) and `low`..`high` otherwise. Requests see the same effort as today.
 - Provenance is not part of this change. It records the effort that actually ran, in the runtime's native name, so the stage-facts regex and `actual_effort` stay as they are.
 - Prompts say "thinking: off, low, medium, high, xhigh or max" once, in `neo.todo.add.md` and `work.reconfigure.md`.
@@ -113,6 +113,7 @@ Behavior changes:
 
 - `think48k` budgets rise from 48000 to 63999 tokens. The effort was already `max`, so effort-based models see no change.
 - Rows saved with `medium`, which ran at `off`, start running at `medium`.
+- None for Copilot: the step-up and the no-effort fallback above are kept, so an unknown or empty support list still sends no effort instead of refusing.
 
 This rewrite is data-handling code, which a standing rule normally excludes. It is kept because removing the old names would otherwise break reads on unconverted databases. The human chose the same trade-off for a removed todo state. The other option is for the human to fix the rows by hand.
 
