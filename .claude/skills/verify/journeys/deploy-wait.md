@@ -10,12 +10,13 @@ listener between captures, queued or playing speech, a busy Neo turn, and a runn
 worker turn. The journey dispatches `work.send` through the isolated daemon to a synthetic
 Claude CLI child. It expects `worker_busy` after the input receipt while the child is still
 running. After the child exits, a terminal speech ack and a text-only listener permit one fake
-restart. When reservation wins the race, voice starts
-and listens return updating and a real queued input stays durably enqueued until expiration.
+restart. When reservation wins the race, voice starts and listens return updating, a Neo input
+stays durably queued, and a second worker dispatch spawns only after the lease expires. The
+second dispatch must receive a delivery receipt.
 A settings probe refuses during the lease, and an expired stream cannot revive through chunk
 or begin final transcription through stop.
 The unit regressions also cover unavailable state, expiration and session-socket authorization.
 
-Require `passed: true`, ten cases, one fake restart and a zero wrapper exit. The journey closes
+Require `passed: true`, eleven cases, one fake restart and a zero wrapper exit. The journey closes
 its socket and daemon in finally. The coordinator's bounded wait and real deployment are the
 subsequent rollout step after this command is live.

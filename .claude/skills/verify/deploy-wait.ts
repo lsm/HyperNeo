@@ -20,6 +20,7 @@ const workerId = crypto.randomUUID();
 const worker = { adapter: 'claude-desktop', id: `local_${workerId}` };
 const records = join(run, 'home/Library/Application Support/Claude/claude-code-sessions/fixture/account');
 const project = join(run, 'home/.claude/projects', run.replace(/[/.]/g, '-'));
+const transcript = join(project, `${workerId}.jsonl`);
 const workerPid = join(run, 'worker.pid');
 const workerRelease = join(run, 'worker.release');
 const releaseWorker = async () => {
@@ -44,12 +45,12 @@ mkdirSync(project, { recursive: true });
 writeFileSync(join(records, `${worker.id}.json`), JSON.stringify({ sessionId: worker.id,
   cliSessionId: workerId, cwd: run, title: 'Synthetic worker', permissionMode: 'auto' }));
 writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun
-import { existsSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 if (args[0] === 'agents' && args[1] === '--json') {
   console.log('[]');
 } else if (args[0] === '-p' && args[1] === '--resume' && args[2] === ${JSON.stringify(workerId)}) {
-  writeFileSync(${JSON.stringify(join(project, `${workerId}.jsonl`))}, JSON.stringify({
+  appendFileSync(${JSON.stringify(transcript)}, JSON.stringify({
     type: 'user', uuid: crypto.randomUUID(), timestamp: new Date().toISOString(),
     message: { role: 'user', content: args.at(-1) },
   }) + '\\n');
@@ -92,9 +93,9 @@ try {
   socket.on('message', (raw) => { const frame = JSON.parse(String(raw));
     if (frame.method === 'neo.speech' && frame.data?.type === 'say') speechIds.push(frame.data.id); });
   await new Promise<void>((done, fail) => { socket!.once('open', done); socket!.once('error', fail); });
-  const rpc = <T>(method: string, data: unknown) => new Promise<T>((done, fail) => {
+  const rpc = <T>(method: string, data: unknown, timeout = 10_000) => new Promise<T>((done, fail) => {
     const requestId = crypto.randomUUID();
-    const timer = setTimeout(() => { socket!.off('message', receive); fail(new Error(`${method} timeout`)); }, 10_000);
+    const timer = setTimeout(() => { socket!.off('message', receive); fail(new Error(`${method} timeout`)); }, timeout);
     const receive = (raw: unknown) => { const frame = JSON.parse(String(raw));
       if ((frame.requestId ?? frame.id) !== requestId) return;
       clearTimeout(timer); socket!.off('message', receive);
@@ -103,7 +104,11 @@ try {
     socket!.send(JSON.stringify({ id: requestId, type: 'REQ', method, data, sessionId: 'global',
       timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
-  const operation = <T>(name: string, input: unknown) => rpc<T>('operation.invoke', { name, input });
+  const operation = <T>(name: string, input: unknown, timeout?: number) => rpc<T>('operation.invoke', { name, input }, timeout);
+  const sendWorker = (message: string, timeout?: number) =>
+    operation<{ ok: boolean; value?: { delivered: boolean } }>('work.send', {
+      ref: worker, from: `session:${id}`, message,
+    }, timeout);
   const reserve = async () => {
     const child = spawnProcess([process.execPath, resolve('packages/cli/main.ts'), 'reserve-restart'], {
       stdout: 'pipe', stderr: 'pipe', env: { ...process.env, HYPERNEO_SESSION_DOOR: join(run, 'data/session-door.sock') },
@@ -141,9 +146,7 @@ try {
   await state.setProcessing('fixture-turn');
   await refused('busy Neo turn', 'neo_busy');
   await state.setIdle();
-  const delivery = await operation<{ ok: boolean; value?: { delivered: boolean } }>('work.send', {
-    ref: worker, from: `session:${id}`, message: 'Hold this synthetic worker turn',
-  });
+  const delivery = await sendWorker('Hold this synthetic worker turn');
   assert(delivery.ok && delivery.value?.delivered, JSON.stringify(delivery));
   const pid = Number(readFileSync(workerPid, 'utf8'));
   process.kill(pid, 0);
@@ -160,7 +163,8 @@ try {
   }
   const clear = await reserve();
   assert.equal(clear.code, 0); assert(clear.value.ok);
-  assert.equal(clear.value.pid, process.pid); assert(clear.value.expiresAt! > Date.now());
+  const expiresAt = clear.value.expiresAt!;
+  assert.equal(clear.value.pid, process.pid); assert(expiresAt > Date.now());
   await assert.rejects(rpc('voice.testConnection', {}), /updating/i);
   cases.push({ name: 'settings probe refuses during the lease', restarts });
   await assert.rejects(rpc('voice.stream.chunk', { ...expired, audioBase64: 'AAA=' }), /Unknown voice stream/);
@@ -173,6 +177,10 @@ try {
     { sessionId: id, enabled: true, audio: true });
   assert.deepEqual(listen, { ok: false, reason: 'updating', retryable: true });
   session.messageQueue.clear();
+  rmSync(workerRelease);
+  const sentAt = Date.now();
+  assert(sentAt < expiresAt);
+  const retainedWork = sendWorker('Deliver this worker input after the lease', 30_000);
   const inputId = crypto.randomUUID();
   await app.db.writeSDKMessage('saveUserMessage', id, { type: 'user', uuid: inputId,
     session_id: id, parent_tool_use_id: null, message: { role: 'user', content: 'Retained input' } }, 'enqueued');
@@ -185,7 +193,7 @@ try {
   await new Promise((done) => setTimeout(done, 50));
   assert.equal(state.getState().status, 'queued');
   assert(app.db.getMessageByStatusAndUuid(id, 'enqueued', inputId));
-  const yielded = await pending;
+  const [yielded, retainedDelivery] = await Promise.all([pending, retainedWork]);
   assert(!yielded.done);
   assert(JSON.stringify(yielded.value.message.content).includes('Retained input'));
   assert(app.db.getMessageByStatusAndUuid(id, 'consumed', inputId));
@@ -195,6 +203,11 @@ try {
   await end;
   await admitted;
   cases.push({ name: 'reservation wins race, voice refuses and Neo input waits until expiry', restarts });
+  assert(retainedDelivery.ok && retainedDelivery.value?.delivered, JSON.stringify(retainedDelivery));
+  const workerInput = JSON.parse(readFileSync(transcript, 'utf8').trim().split('\n').at(-1)!);
+  const startedAt = Date.parse(workerInput.timestamp);
+  cases.push({ name: 'headless worker dispatch waits until lease expiry', sentAt, expiresAt, startedAt });
+  assert(startedAt >= expiresAt, 'worker spawned during the restart lease');
   assert.equal(restarts, 1);
   passed = true;
 } finally {
