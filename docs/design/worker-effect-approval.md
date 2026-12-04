@@ -79,6 +79,17 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    both cases nothing is claimed, the worker gets the not-done note and
    asks again with a new card. A failed dispatch after the
    claim does not restore it; the worker asks again.
+
+   The host dispatch alone carries none of `desktop.call`'s own steps, so
+   the approved dispatch runs them itself. Before claiming, it reads the
+   todo's desktop rows as `desktop.call` does and refuses with the same
+   reason (`desktop_consent_outdated`, `todo_not_active`,
+   `desktop_not_enabled`) when the todo no longer allows that app. After
+   the dispatch, it writes the `desktop.call` row in `mcp_audit_log`, the
+   same fields plus the card id, and passes the reply through
+   `redactDesktopResult` before the result goes into the note. The audit
+   and the redaction move out of the `desktop.call` pipeline into one
+   shared step that both paths call, so neither can skip them.
 4. **Answer.** The delivery sends `neoQuestionAnsweredNote` through
    `work.send`. That note names how every worker question was answered:
    "The human pressed <label> on the card", "The human replied in chat" or
@@ -153,4 +164,8 @@ every call either way.
 7. Approve then done, Approve then refused, and Don't approve each deliver
    their own note; button, chat and Neo answers to a worker question each
    deliver a note naming that method.
+9. An approved dispatch writes one `desktop.call` audit row naming the
+   card, and a result holding a secret shape reaches the note redacted.
+   When the todo's desktop approval was withdrawn after the card opened,
+   Approve dispatches nothing and the note gives the refusal.
 8. A worker-bound card answered before the change dispatches nothing.
