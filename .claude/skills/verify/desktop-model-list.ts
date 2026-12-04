@@ -104,7 +104,7 @@ async function verifySettingsSave() {
   app.db.updateGlobalSettings({
     desktopControlModels: [legacyEntry, valid[1]] as unknown as GlobalSettings['desktopControlModels'],
   });
-  configureLogger({ globalLevel: LogLevel.WARN });
+  configureLogger({ level: LogLevel.WARN });
   const warnings: string[] = [];
   const unsubscribe = subscribeToStructuredLogs(({ level, module, message }) => {
     if (level === 'warn' && module === 'hyperneo:daemon:desktop-model-list') warnings.push(message);

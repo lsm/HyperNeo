@@ -45,10 +45,19 @@ function admitDesktopThinkingLevels(
   return { value: data };
 }
 
+function admitSettingsOwnership(data: GlobalSettingsUpdateInput): GlobalSettingsUpdateAdmission {
+  assertNoToolSelectionDefaults(data.updates);
+  if (Object.hasOwn(data.updates, 'codexAppServerBridge')) {
+    return { reason: 'Use the local hyperneo codex-setup command to change the Codex bridge.' };
+  }
+  return { value: data };
+}
+
 function guardGlobalSettingsUpdate(save: GlobalSettingsUpdate): GlobalSettingsUpdate {
   const update = (superpipe({ save })('settings.global.update') as PipelineAPI)
     .input(['data'])
     .pipe(admitDesktopThinkingLevels, 'data', 'result:outcome')
+    .pipe(admitSettingsOwnership, 'outcome', 'result:outcome')
     .pipe('save', 'outcome', 'outcome')
     .endAsync('outcome') as GlobalSettingsUpdate;
   return async (data) => {
@@ -123,9 +132,6 @@ export function registerSettingsHandlers(
   messageHub.onRequest(
     'settings.global.update',
     guardGlobalSettingsUpdate(async (data) => {
-      assertNoToolSelectionDefaults(data.updates);
-      if (Object.hasOwn(data.updates, 'codexAppServerBridge'))
-        throw new Error('Use the local hyperneo codex-setup command to change the Codex bridge.');
       const packs = data.updates.neo?.packs;
       const refusal = packs ? refuseSecondLineRanker(packs, installedPacks()) : null;
       if (refusal) throw new Error(refusal);
