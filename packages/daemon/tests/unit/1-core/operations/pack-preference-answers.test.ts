@@ -592,14 +592,16 @@ describe('immutable human settings proposals', () => {
     expect(
       await invoke('pack.preferences.ask', {
         askId: 'ask',
-        requestId: 'bad',
+        requestId: 'synthetic-request',
         values: [{ ...values[0], value: 'invalid' }],
       })
     ).toMatchObject({ value: { ok: false } });
+    expect(service.todos.standaloneQuestions()).toEqual([]);
     expect(service.todos.listOpenAsks().map(({ id }) => id)).toEqual(['ask']);
     const id = await propose();
     expect(await propose()).toBe(id);
-    expect(service.todos.listOpenAsks()).toHaveLength(2);
+    expect(service.todos.standaloneQuestions().map((question) => question.id)).toEqual([id]);
+    expect(service.todos.listOpenAsks().map((ask) => ask.id)).toEqual(['ask']);
   });
   test.each([1, 0, 'retired'] as const)(
     'retry after %s reports a closed question and a new request reaches the human',

@@ -157,10 +157,17 @@ try {
   assert.equal(marked.question?.cause, 'button-only');
   const rule = await neo('neo.rule.ask', { requestId: 'rule', add: ['Synthetic rule.'] });
   const setting = { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/example' }, key: 'mergePolicy' };
-  const preference = await neo('pack.preferences.ask', {
+  const proposal = {
     requestId: 'preference',
     values: [{ ...setting, value: 'ci_only' }],
+  };
+  const rejectedPreference = await neo('pack.preferences.ask', {
+    ...proposal, values: [{ ...setting, value: 'invalid' }],
   });
+  assert.equal(rejectedPreference.ok, false);
+  const preference = await neo('pack.preferences.ask', proposal);
+  assert.equal((await neo('pack.preferences.ask', proposal)).questionId, preference.questionId);
+  evidence.push({ name: 'preference retry', rejectedPreference, preference });
   const cases = {
     marked: marked.question?.id,
     codex: codexId,
