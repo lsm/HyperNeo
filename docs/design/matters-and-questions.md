@@ -1,6 +1,6 @@
 # Matters, and questions that hold no work
 
-Status: proposal, 2026-12-03, revision 5. Design only. Changes `neo-asks-the-human.md`
+Status: proposal, 2026-12-03, revision 6. Design only. Changes `neo-asks-the-human.md`
 (where a daemon card lives). Paths without a prefix are under `packages/daemon/src/`.
 
 ## Why
@@ -109,9 +109,11 @@ opens no work.` The chat answer itself is recorded as today.
   standalone card, by `questionId` alone. Search keeps indexing a card after it is answered
   or retired, so a hit may be closed, or close between search and selection. The web search,
   which moves to `neo.matter.search` in that slice, opens a standalone hit by reading it with
-  `neo.question.get`, which reads a card by id whatever its matter and state and returns the
-  union card of part 1: an open card opens in the inbox, a closed one shows read-only with its
-  answer or retirement.
+  `neo.question.get`, which reads a card by id whatever its matter and state. Its result
+  stays exactly as today for every card: a narrow projection with no `askId`, carrying the
+  state, answer and retirement reason, so it serves a standalone card with no new field and
+  is not the receipt union of part 1. An open card opens in the inbox; a closed one shows
+  read-only with its answer or retirement.
 
 ### Cards already open at the upgrade
 
