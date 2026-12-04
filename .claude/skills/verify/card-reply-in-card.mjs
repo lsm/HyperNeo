@@ -45,11 +45,12 @@ async function openCard(page, width) {
   return row;
 }
 async function closedLine(page, width, name) {
-  const line = page.locator('[data-card-reply-line]');
+  const line = page.locator('[data-chat-answer]');
   await line.filter({ hasText: '你选了' }).waitFor();
   const text = await line.innerText();
   assert.equal(text, '问：要先跑冒烟再发吗？ · 你选了：1 (先跑)');
   assert.equal(await page.locator('[data-chat-question]').count(), 0);
+  assert.equal(await page.locator('[data-card-reply-line]').count(), 0);
   assert(!(await chat(page).innerText()).includes('我给你回了'));
   await page.screenshot({ path: `${run}/evidence/${name}-${width}.png`, animations: 'disabled' });
   evidence.push({ width, state: name, line: text });

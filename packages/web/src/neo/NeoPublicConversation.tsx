@@ -3,6 +3,10 @@ import { neoSentWords, neoSplitSentMessage, type NeoSentFile } from './neo-attac
 import { NeoSentFiles } from './NeoAttachments.tsx';
 import { previewLinkedReferenceCandidates } from '@hyperneo/shared/types/artifact-reference';
 import {
+  formatNeoAnsweredCard,
+  type NeoAnsweredCard,
+} from '@hyperneo/shared/types/neo-answered-card';
+import {
   neoLabelledOptions,
   type NeoQuestionAnswer,
   type NeoQuestionEntry,
@@ -21,7 +25,7 @@ import { ContentDisclosureControl } from '../components/ui/ContentDisclosureCont
 import { CopyButton } from '../components/ui/CopyButton.tsx';
 import { openArtifactPreview } from '../lib/artifact-preview-store.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
-import { t } from '../lib/i18n/index.ts';
+import { isMessageKey, t } from '../lib/i18n/index.ts';
 import { copyToClipboard } from '../lib/utils.ts';
 import { type NeoAskItem, readNeoConversationImage } from './conversation-ask-client.ts';
 import {
@@ -445,6 +449,31 @@ function ChatQuestionRow({
   );
 }
 
+const cardReplyLineClass = 'break-words px-1 text-sm text-fg-faint';
+
+function AnsweredCardLine({
+  card,
+  onOpen,
+}: {
+  card: NeoAnsweredCard;
+  onOpen?: (anchor: string) => void;
+}) {
+  const { question, answer } = formatNeoAnsweredCard(card, (key, params) =>
+    isMessageKey(key) ? t(key, params) : key
+  );
+  return (
+    <button
+      type="button"
+      data-chat-answer={card.questionId}
+      class={`block max-w-full text-left hover:underline ${cardReplyLineClass}`}
+      disabled={!onOpen}
+      onClick={() => onOpen?.(`neo-ref-question-${card.questionId}`)}
+    >
+      {t('chat.cardReplyAsked', { title: question })} · {t('chat.cardReplyChose', { answer })}
+    </button>
+  );
+}
+
 function CardReplyLine({
   line,
   anchor,
@@ -469,7 +498,7 @@ function CardReplyLine({
           ? t('chat.cardReplyWithdrawn')
           : '';
   return (
-    <p data-card-reply-line {...anchor} class="break-words px-1 text-sm text-fg-faint">
+    <p data-card-reply-line {...anchor} class={cardReplyLineClass}>
       {outcome ? `${asked} · ${outcome}` : asked}
     </p>
   );
@@ -1115,6 +1144,8 @@ export function NeoPublicConversation({
               onSeek={seek}
             />
           ) : null
+        ) : entry.kind === 'answer' ? (
+          <AnsweredCardLine key={entry.key} card={entry.answer} onOpen={onOpenWork} />
         ) : entry.kind === 'publication' && entry.publication.cardReply ? (
           (() => {
             const { publicationId, conversationId } = entry.publication;

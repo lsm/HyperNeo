@@ -24,3 +24,26 @@ The helper also reads a stored start answer, fits a coded Chinese record, and
 seeds 10,000 historical answers plus 31 recent ones. It checks the actual
 query plan uses the partial index, the two answers at the cutoff are ordered
 by ID, the same 30 survive reload, and the wire payload fits the byte limits.
+
+## Web timeline
+
+Build the current web tree with `cd packages/web && bun run build`. From the
+repository root, use the [shared browser setup](../SKILL.md#launch) and run both
+locales with separate fresh evidence directories:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE_EN" .claude/skills/verify/answered-card-records.ts --web en
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE_ZH" .claude/skills/verify/answered-card-records.ts --web zh-Hans
+```
+
+The paired browser loads the public Neo chat from the built app. The first
+answer precedes the human message, the second follows it, and the quoted reply
+has one faint answer line. Click the second answer to open its question in Work,
+then reload to see the same timeline. Review `timeline-*.png`, `work-*.png`,
+and `reloaded-*.png` against the signed design.
+
+In the 31-answer fixture, the first page hides previews before its oldest loaded
+message. Load earlier reveals the full set of 30 in order and the original
+card-reply line for the answer that aged out. A reload restores the first page,
+and loading earlier again reveals the same 30. The two browser stages
+write their observed text and IDs to `answers-*.json` and `recent-*.json`.
