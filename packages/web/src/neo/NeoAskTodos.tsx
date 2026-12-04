@@ -1274,18 +1274,24 @@ export function NeoAskTodos({
                     </p>
                     {question.answerProvenance && (
                       <div class="mt-2 space-y-1 border-l-2 border-line pl-3">
-                        <p class="text-xs font-medium text-fg-soft">
-                          {t('question.relayedBy', { name: question.answerProvenance.viaName })}
-                        </p>
+                        {question.answerProvenance.via !== 'neo-chat' && (
+                          <p class="text-xs font-medium text-fg-soft">
+                            {t('question.relayedBy', { name: question.answerProvenance.viaName })}
+                          </p>
+                        )}
                         <p class="whitespace-pre-wrap break-words text-sm text-fg-soft">
                           {question.answerProvenance.words}
                         </p>
-                        <p class="whitespace-pre-wrap break-words text-xs text-fg-faint">
-                          {question.answerProvenance.where}
-                        </p>
-                        <p class="whitespace-pre-wrap break-words text-xs text-fg-faint">
-                          {question.answerProvenance.when}
-                        </p>
+                        {question.answerProvenance.via !== 'neo-chat' && (
+                          <>
+                            <p class="whitespace-pre-wrap break-words text-xs text-fg-faint">
+                              {question.answerProvenance.where}
+                            </p>
+                            <p class="whitespace-pre-wrap break-words text-xs text-fg-faint">
+                              {question.answerProvenance.when}
+                            </p>
+                          </>
+                        )}
                       </div>
                     )}
                   </li>

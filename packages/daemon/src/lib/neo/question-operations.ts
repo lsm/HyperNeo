@@ -8,6 +8,7 @@ import { WorkerIdentitySchema } from '../drivers/worker-identity-schema.ts';
 import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
 import type { NeoQuestionSource } from '@hyperneo/shared/types/neo-ask';
 import type {
+  NeoAnswerProvenance,
   NeoAsk,
   NeoQuestion,
   NeoQuestionAnswer,
@@ -33,7 +34,9 @@ import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { StagedWorkerQuestion } from '../work-queue/follow-through.ts';
-import { isNeoButtonOnlyCard, NEO_BUTTON_ONLY } from './button-only-card.ts';
+import { isNeoButtonOnlyAnswer, isNeoButtonOnlyCard, NEO_BUTTON_ONLY } from './button-only-card.ts';
+import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
+import { neoAskText } from './intake.ts';
 import {
   neoPlanRefusal,
   neoRecordedPlanFacts,
@@ -364,6 +367,68 @@ const Answer = z.object({
   questionId: Text,
   answer: z.union([z.string(), z.array(z.string())]),
 });
+
+const RecordReply = Answer.extend({
+  answer: Answer.shape.answer.optional(),
+  messageId: z.uuid(),
+}).strict();
+type RecordReply = z.infer<typeof RecordReply>;
+const RecordReplyResult = z.union([
+  z.object({ ok: z.literal(false), reason: z.string() }),
+  z.object({ ok: z.literal(true), answer: Answer.shape.answer, words: z.string() }),
+]);
+type ReplyPlan = {
+  question: NeoQuestion;
+  answer: NeoQuestionAnswer;
+  provenance: NeoAnswerProvenance;
+};
+
+const buttonRequired = () => fail('button_required: the human must use the card button.');
+
+function planRecordedReply(
+  question: NeoQuestion,
+  input: RecordReply,
+  message: NeoConversationAsk | null,
+  sessionId: string,
+  routed: boolean
+): Gate<ReplyPlan> {
+  if (
+    !message ||
+    message.askOrigin.sessionId !== sessionId ||
+    message.askOrigin.messageId !== input.messageId ||
+    message.replyTo?.kind !== 'question' ||
+    message.replyTo.id !== question.id
+  )
+    return fail('unrelated_message: cite a human message replying to this card.');
+  const words = neoAskText(message.content, '\n');
+  const useWords = question.kind === 'reply' || (question.kind === 'choice' && routed);
+  const answer = useWords ? words : input.answer;
+  if (useWords && isNeoButtonOnlyAnswer(question, words)) return buttonRequired();
+  if (
+    !words.trim() ||
+    answer === undefined ||
+    (Array.isArray(answer) && !answer.length) ||
+    (useWords && input.answer !== undefined)
+  )
+    return fail('invalid_answer: give a card option or omit the answer on a free reply card.');
+  const planned = useWords ? { value: { answer } } : planNeoQuestionAnswer(question, answer);
+  if ('reason' in planned) return fail('invalid_answer: use one of the answers on this card.');
+  const at = Date.parse(message.createdAt);
+  return {
+    value: {
+      question,
+      answer: planned.value.answer,
+      provenance: {
+        words,
+        via: 'neo-chat',
+        viaName: 'Neo',
+        where: input.messageId,
+        when: message.createdAt,
+        at,
+      },
+    },
+  };
+}
 
 const Get = z.object({
   questionId: z
@@ -714,6 +779,12 @@ export function neoQuestionAnsweredNote(question: NeoQuestion): string {
         ? `${answer} (${label})`
         : `${answer}`
       : neoLabelledOptions(question.options ?? [], [answer].flat()) || 'none';
+  if (question.answeredBy === 'chat') {
+    const words = question.answerProvenance?.words;
+    return words === undefined
+      ? `The human replied in chat to "${question.text}"; it was recorded as ${said}.`
+      : `The human replied in chat to "${question.text}": ${words} (read as ${said}).`;
+  }
   return isAgentResolvedQuestion(question)
     ? `Neo resolved "${question.text}": ${said}. ${question.retiredReason}`
     : `The human answered "${question.text}": ${said}.`;
@@ -740,7 +811,8 @@ export function createNeoQuestionOperations(
   }),
   language: () => LanguageSetting | undefined = () => undefined,
   buttonOnlyCard: (question: NeoQuestion) => boolean = (question) =>
-    isNeoButtonOnlyCard(question, store)
+    isNeoButtonOnlyCard(question, store),
+  readReply: (messageId: string) => NeoConversationAsk | null = () => null
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
   const isRelay = (input: AskInput): input is z.infer<typeof RelayAsk> => input.kind === 'relay';
@@ -1044,6 +1116,80 @@ export function createNeoQuestionOperations(
     caller: OperationCaller
   ) => Promise<QuestionReceipt | Rejection>;
 
+  const recordReply = (superpipe({})('neo.question.recordReply') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(
+      (input: RecordReply, caller: OperationCaller): Gate<NeoQuestion> => {
+        const question = store.getQuestion(input.questionId);
+        if (!question) return fail('not_found: no such question.');
+        if (
+          caller.source !== 'mcp' ||
+          caller.role !== 'neo' ||
+          !caller.sessionId ||
+          store.getAsk(question.askId)?.sessionId !== caller.sessionId
+        )
+          return fail('other_session: only the Neo session that owns the ask can record a reply.');
+        if (question.state !== 'open') return fail(QUESTION_CLOSED);
+        if (question.heldAt != null) return fail(QUESTION_HELD);
+        return { value: question };
+      },
+      ['input', 'caller'],
+      'result:outcome'
+    )
+    .pipe(
+      (question: NeoQuestion, input: RecordReply) =>
+        buttonOnlyCard(question) || isNeoButtonOnlyAnswer(question, input.answer)
+          ? buttonRequired()
+          : { value: question },
+      ['outcome', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      (question: NeoQuestion, input: RecordReply, caller: OperationCaller) =>
+        planRecordedReply(
+          question,
+          input,
+          readReply(input.messageId),
+          caller.sessionId!,
+          store.questionAnswers.list(question.id).length > 0
+        ),
+      ['outcome', 'input', 'caller'],
+      'result:outcome'
+    )
+    .pipe(
+      (plan: ReplyPlan) => {
+        const { question, answer, provenance } = plan;
+        const written = store.answerQuestionWithPlanGuard(
+          question,
+          answer,
+          'chat',
+          Date.now(),
+          provenance,
+          true
+        );
+        if (typeof written === 'string') return fail(written);
+        if (!written)
+          return fail(
+            store.getQuestion(question.id)?.heldAt != null ? QUESTION_HELD : QUESTION_CLOSED
+          );
+        return { value: plan };
+      },
+      'outcome',
+      'result:outcome'
+    )
+    .pipe(
+      async ({ question, answer, provenance }: ReplyPlan) => {
+        await deliverAnswers(question.id);
+        return { ok: true as const, answer, words: provenance.words };
+      },
+      'outcome',
+      'outcome'
+    )
+    .endAsync('outcome') as (
+    input: RecordReply,
+    caller: OperationCaller
+  ) => Promise<z.infer<typeof RecordReplyResult>>;
+
   const readSnapshot = (input: z.infer<typeof Get>) =>
     store.questionAnswers.snapshot(input.questionId, () => store.getQuestion(input.questionId));
   const get = (superpipe({})('neo.question.get') as PipelineAPI)
@@ -1117,6 +1263,14 @@ export function createNeoQuestionOperations(
       resultSchema: QuestionResult,
       policy: { safetyClass: 'human_only' },
       execute: async (input, caller) => answer(input, caller),
+    }),
+    defineOperation({
+      name: 'neo.question.recordReply',
+      description: neoToolDescription('neo.question.recordReply'),
+      inputSchema: RecordReply,
+      resultSchema: RecordReplyResult,
+      policy: { safetyClass: 'mutate', roles: ['neo'] },
+      execute: (input, caller) => recordReply(input, caller),
     }),
     defineOperation({
       name: 'neo.question.hold',

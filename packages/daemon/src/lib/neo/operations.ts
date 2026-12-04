@@ -37,7 +37,6 @@ import { THINKING_LEVELS, type GlobalSettings } from '@hyperneo/shared';
 import { z } from 'zod';
 import type { OperationCaller } from '../operations/registry.ts';
 import { defineOperation } from '../operations/registry.ts';
-import { isLocalUser } from '../operations/caller.ts';
 import { hashString32 } from '../runtime-hash.ts';
 import type { NeoService } from './service.ts';
 import type { NeoProject } from '@hyperneo/shared/types/neo-context';
@@ -98,7 +97,6 @@ import {
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
 import { createNeoPreferenceOperation } from './model-preference.ts';
 import { createNeoFrontModelOperation } from './front-model-preference.ts';
-import { readNeoRuleApproval } from '../../storage/repositories/neo-rule-answer.ts';
 
 import { createRestartReservationOperation } from '../system/restart-reservation.ts';
 import { voiceStreamsBusy } from '../rpc-handlers/voice-handlers.ts';
@@ -283,7 +281,6 @@ const StandingRule = z.string().trim().min(1).max(NEO_STANDING_RULE_MAX_CHARS);
 const SaveRules = z.object({
   add: z.array(StandingRule).optional(),
   remove: z.array(StandingRule).optional(),
-  messageId: z.uuid().optional(),
 });
 const RulesResult = z.union([
   Failure,
@@ -879,44 +876,9 @@ export function createNeoOperations(
       'result:save'
     )
     .pipe(
-      (input: z.infer<typeof SaveRules>, caller: OperationCaller) => {
-        if (isLocalUser(caller) && !input.messageId) return { value: caller };
-        const human =
-          input.messageId && caller.sessionId
-            ? receivedNeoHumanInput(service, caller.sessionId, input.messageId)
-            : null;
-        const approval = readNeoRuleApproval(service.db.getDatabase(), human, input);
-        return approval
-          ? approval.applied
-            ? {
-                reason: {
-                  ok: true as const,
-                  standingRules: neoStandingRules(service.db.getGlobalSettings().neo),
-                },
-              }
-            : { value: caller }
-          : {
-              reason: {
-                ok: false as const,
-                reason:
-                  'Cite a received human answer that picked apply on the exact neo.rule.ask proposal in this conversation, or use neo.rule.ask for confirmation.',
-              },
-            };
-      },
-      ['input', 'save'],
-      'result:save'
-    )
-    .pipe(
-      (input: z.infer<typeof SaveRules>, caller: OperationCaller) =>
-        gatewayFor(service.db.getDatabase()).call(
-          globalSettingsWrites,
-          'neoRules',
-          input,
-          input.messageId && caller.sessionId
-            ? { sessionId: caller.sessionId, messageId: input.messageId }
-            : undefined
-        ),
-      ['input', 'caller'],
+      (input: z.infer<typeof SaveRules>) =>
+        gatewayFor(service.db.getDatabase()).call(globalSettingsWrites, 'neoRules', input),
+      'input',
       'result:save'
     )
     .pipe(
@@ -994,13 +956,9 @@ export function createNeoOperations(
     createNeoIntakeOperation(
       service.db,
       service.repo,
-      (_sessionId, questionId) => {
-        service.notifyChanged();
-        if (questionId) void service.deliverQuestionAnswers(questionId);
-      },
+      () => service.notifyChanged(),
       service.todos,
-      stagedImages,
-      service.buttonOnlyCard
+      stagedImages
     ),
     createNeoReorganizeOperation(neoReorganizeRuntime(service, identity)),
     createNeoProjectListOperation(service.repo, hostname),
@@ -1158,7 +1116,11 @@ export function createNeoOperations(
           ? service.relayWorkerQuestion({ ...input, todoId: input.todoId }, caller.sessionId)
           : service.relaySessionQuestion(input, caller.sessionId, Date.now()),
       () => service.db.getGlobalSettings().language,
-      service.buttonOnlyCard
+      service.buttonOnlyCard,
+      (messageId) => {
+        const conversationId = service.repo.conversationId();
+        return conversationId ? service.asks.find(conversationId, messageId) : null;
+      }
     ),
     defineOperation({
       name: 'neo.open',
