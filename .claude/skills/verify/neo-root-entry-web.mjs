@@ -29,51 +29,58 @@ try {
   assert.equal(page.url(), `${base}/`);
   observed.openAfterPairing = '/';
   const owner = (await context.cookies()).find(({ name }) => name === 'hyperneo_device');
-  const ownerCall = (name, input) => JSON.parse(execFileSync('bun', [
+  const callAs = (credential, name, input) => JSON.parse(execFileSync('bun', [
     '.claude/skills/verify/rpc.ts', name, JSON.stringify(input),
   ], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH, HOME: `${run}/home`, NODE_ENV: 'test', VERIFY_PORT: port,
-      VERIFY_CREDENTIAL: owner.value },
+      VERIFY_CREDENTIAL: credential },
   })).reply;
-  const daemonPair = ownerCall('device.pair.create', { kind: 'daemon', name: 'Synthetic remote' });
-  assert.equal(daemonPair.ok, true);
-  if (daemonPair.approval === 'pending') {
-    assert.equal(ownerCall('device.pair.approve', { codeId: daemonPair.codeId }).ok, true);
+  const ownerCall = (name, input) => callAs(owner.value, name, input);
+  observed.refusedBrowserCodes = [];
+  for (const [kind, label, forbiddenOperation] of [
+    ['relay', 'a push relay', 'system.build'],
+    ['daemon', 'a remote daemon', 'neo.snapshot'],
+    ['agent', 'an agent', null],
+  ]) {
+    const pairing = ownerCall('device.pair.create', { kind, name: `Synthetic ${kind}` });
+    assert.equal(pairing.ok, true);
+    const unpaired = await browser.newContext();
+    const wrongBrowser = await unpaired.newPage();
+    await wrongBrowser.goto(`${base}/pair#${pairing.code}`);
+    const response = wrongBrowser.waitForResponse(r => new URL(r.url()).pathname === '/pair' && r.request().method() === 'POST');
+    await wrongBrowser.getByRole('button', { name: 'Pair this browser' }).click();
+    const status = (await response).status();
+    const result = { kind, status };
+    observed.refusedBrowserCodes.push(result);
+    assert.equal(status, 400, `${kind} code in a browser`);
+    await wrongBrowser.getByText(`This code is for ${label}. Use a web or phone pairing code.`).waitFor({ timeout: 5000 });
+    assert.equal((await unpaired.cookies()).length, 0);
+    await wrongBrowser.screenshot({ path: `${run}/evidence/${kind}-code-browser-refusal.png` });
+    const native = await fetch(`${base}/pair`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: pairing.code, name: `Synthetic ${kind}` }),
+    });
+    assert.equal(native.status, 200);
+    const device = await native.json();
+    assert.equal(device.kind, kind);
+    result.nativeRedemption = native.status;
+    if (forbiddenOperation) {
+      const { error } = callAs(device.credential, forbiddenOperation, {});
+      result.operationRefusal = error.message;
+      assert.equal(error.message, `Operation ${forbiddenOperation} is not available to a paired ${kind} device`);
+    }
+    if (kind === 'daemon') {
+      await unpaired.addCookies([{
+        name: 'hyperneo_device', value: device.credential, url: base, httpOnly: true,
+      }]);
+      await wrongBrowser.goto(`${base}/neo`);
+      await wrongBrowser.waitForURL(`${base}/pair`);
+      await wrongBrowser.getByRole('button', { name: 'Pair this browser' }).waitFor();
+      observed.existingDaemonCookieRedirect = new URL(wrongBrowser.url()).pathname;
+    }
+    await unpaired.close();
   }
-  const unpaired = await browser.newContext();
-  const wrongBrowser = await unpaired.newPage();
-  await wrongBrowser.goto(`${base}/pair#${daemonPair.code}`);
-  const response = wrongBrowser.waitForResponse(r => new URL(r.url()).pathname === '/pair' && r.request().method() === 'POST');
-  await wrongBrowser.getByRole('button', { name: 'Pair this browser' }).click();
-  observed.daemonCodeInBrowser = (await response).status();
-  if (observed.daemonCodeInBrowser === 200) {
-    await wrongBrowser.getByText('This browser is paired.').waitFor();
-    await wrongBrowser.goto(`${base}/neo`);
-    const refusal = wrongBrowser.getByText(/Operation neo\.(open|snapshot) is not available to this caller/);
-    await refusal.waitFor();
-    observed.neoRefusal = await refusal.innerText();
-    await wrongBrowser.screenshot({ path: `${run}/evidence/daemon-code-neo-refusal.png` });
-  }
-  assert.equal(observed.daemonCodeInBrowser, 400);
-  await wrongBrowser.getByText('This code is for a remote daemon. Use a human pairing code for this browser.').waitFor();
-  assert.equal((await unpaired.cookies()).length, 0);
-  await wrongBrowser.screenshot({ path: `${run}/evidence/daemon-code-browser-refusal.png` });
-  const remote = await fetch(`${base}/pair`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code: daemonPair.code, name: 'Synthetic remote' }),
-  });
-  assert.equal(remote.status, 200);
-  const remoteDevice = await remote.json();
-  observed.daemonCodeStillUsable = remoteDevice.kind === 'daemon';
-  assert.equal(observed.daemonCodeStillUsable, true);
-  await unpaired.addCookies([{
-    name: 'hyperneo_device', value: remoteDevice.credential, url: base, httpOnly: true,
-  }]);
-  await wrongBrowser.goto(`${base}/neo`);
-  await wrongBrowser.waitForURL(`${base}/pair`);
-  await wrongBrowser.getByRole('button', { name: 'Pair this browser' }).waitFor();
-  observed.existingDaemonCookieRedirect = new URL(wrongBrowser.url()).pathname;
   observed.pairedHumanSnapshot = ownerCall('neo.snapshot', {}).ok;
   assert.equal(observed.pairedHumanSnapshot, true);
   for (const [name, path, neo] of [
