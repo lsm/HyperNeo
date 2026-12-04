@@ -151,6 +151,12 @@ try {
   const check = (name: string, pass: boolean, seen: unknown) => checks.push([name, pass, seen]);
   const answers = (frames: Record<string, string>[]) =>
     frames.filter((frame) => 'answer' in frame).map((frame) => frame.answer);
+  const answer = async (ref: WorkStarted['ref'], message: string) => {
+    const sent = await rpc<Result<WorkDelivery>>('work.send', { ref, message });
+    return { sent, settled: await settle(ref) };
+  };
+  const asked = (detail: Result<WorkDetail>) =>
+    detail.ok && detail.value.status === 'needs_you' ? detail.value.turnQuestion : undefined;
   const run = async (adapter: Adapter, permissionMode: string) => {
     const started = await start(adapter, permissionMode);
     const settled = started.ok ? await settle(started.value.ref) : started;
@@ -166,11 +172,41 @@ try {
     cursorBypass
   );
   const cursorEdits = await run('cursor-cli', 'acceptEdits');
+  const commandQuestion = asked(cursorEdits.settled);
+  const wake = cursorEdits.started.ok
+    ? await answer(
+        cursorEdits.started.value.ref,
+        '<daemon-note kind="scheduled_wake">\nCheck in.\n</daemon-note>'
+      )
+    : undefined;
   check(
-    'Cursor acceptEdits allows the edit and cancels the command',
+    'Cursor keeps the command held when a scheduled wake arrives',
+    wake?.sent.ok === false &&
+      wake.sent.reason === 'busy' &&
+      asked(wake.settled)?.id === commandQuestion?.id &&
+      answers(take('cursor-cli')).length === 0,
+    wake
+  );
+  const cursorDenied = cursorEdits.started.ok
+    ? await answer(cursorEdits.started.value.ref, 'deny')
+    : undefined;
+  const cursorDeniedFrames = take('cursor-cli');
+  check(
+    'Cursor acceptEdits allows the edit and asks Neo about the command',
     cursorEdits.started.ok &&
-      JSON.stringify(answers(cursorEdits.frames)) === '["allow","cancelled"]',
+      JSON.stringify(answers(cursorEdits.frames)) === '["allow"]' &&
+      !!commandQuestion?.text.includes('touch made-by-execute') &&
+      JSON.stringify(commandQuestion.actions) === '["approve","deny"]',
     cursorEdits
+  );
+  check(
+    'Cursor cancels the held command when the answer is deny, and the turn ends',
+    cursorDenied?.sent.ok === true &&
+      cursorDenied.sent.value.delivered &&
+      JSON.stringify(answers(cursorDeniedFrames)) === '["cancelled"]' &&
+      cursorDenied.settled.ok &&
+      cursorDenied.settled.value.status === 'done',
+    { cursorDenied, cursorDeniedFrames }
   );
   for (const mode of ['auto', 'default']) {
     const refused = await run('cursor-cli', mode);
@@ -195,6 +231,18 @@ try {
     agyEdits
   );
   if (agyEdits.started.ok) {
+    const edit = await answer(agyEdits.started.value.ref, 'approve');
+    const command = await answer(agyEdits.started.value.ref, 'deny');
+    const held = take('antigravity-cli');
+    check(
+      'Antigravity holds both requests for Neo, allows on approve and cancels on deny',
+      !!asked(agyEdits.settled)?.text.includes('edit') &&
+        !!asked(edit.settled)?.text.includes('touch made-by-execute') &&
+        JSON.stringify(answers(held)) === '["allow","cancelled"]' &&
+        command.settled.ok &&
+        command.settled.value.status === 'done',
+      { agyEdits, edit, command, held }
+    );
     const sent = await rpc<Result<WorkDelivery>>('work.send', {
       ref: agyEdits.started.value.ref,
       message: 'Next step.',

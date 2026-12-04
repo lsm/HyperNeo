@@ -10,6 +10,7 @@ import {
   type WorkerInput,
 } from '../../storage/repositories/worker-input-worker.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
+import { acpPermissionDecision, isAcpPermissionQuestion } from './acp-permission-question.ts';
 import {
   isWaitingOnPrompt,
   readDriverOutcome,
@@ -118,6 +119,12 @@ export function createWorkerInputDelivery(
             ? facts.status.detail
             : 'Worker status is unavailable.',
       };
+    if (
+      live?.turnQuestion &&
+      isAcpPermissionQuestion(live.turnQuestion) &&
+      !acpPermissionDecision(facts.message)
+    )
+      return { action: 'wait', detail: 'Waiting for the held permission request to be answered.' };
     return { action: 'send', detail: '' };
   };
   const reportFailure = async (
