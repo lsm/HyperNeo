@@ -52,9 +52,13 @@ is refused `commit_needs_approval`, never dispatched, whatever the label.
    title and a crop of the window around it on the card as `action_json`
    (one new `neo_questions` column, like `archive_json`). It sets the
    options itself to Approve and Don't approve in the human's language.
-   The card shows the kind, the app, the summary and the crop with the
-   target marked, so the human approves the press, not the worker's
-   description of it.
+   The card shows the kind, the app, the summary, the crop with the
+   target marked, and the call itself rendered from the stored `call`, not
+   from the summary: the tool and target, and every effect-bearing
+   argument verbatim (`type_text` `text`, `set_value` `value`, `press_key`
+   `key` and `modifiers`, the button for a click). The human approves that
+   exact input, not the worker's description of it. The dispatch sends the
+   stored `call` unchanged, so what was shown is what runs.
 2. **Button only.** `hasButtonOnlyBinding` (`button-only-card.ts`) adds
    `!!question.action`. With it, `recordReply` refuses chat
    (`button_required`), and `retire` and `ask {replaces}` refuse to close
@@ -132,7 +136,10 @@ decision for the human, not part of this change.
 5. An approved card to send one message cannot cause a different input in
    the same app: the worker has no binding to pass, and its own call for
    the other button is refused `commit_needs_approval`.
-6. Approve then done, Approve then refused, and Don't approve each deliver
+6. A card for `type_text` shows the stored `text` verbatim even when the
+   summary names a different value, and Approve types exactly the shown
+   text.
+7. Approve then done, Approve then refused, and Don't approve each deliver
    their own note; button, chat and Neo answers to a worker question each
    deliver a note naming that method.
-7. A worker-bound card answered before the change dispatches nothing.
+8. A worker-bound card answered before the change dispatches nothing.
