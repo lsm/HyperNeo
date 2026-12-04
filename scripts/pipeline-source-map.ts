@@ -12,6 +12,18 @@ export function functionBody(node: ts.Node | undefined): FunctionBody | undefine
     : undefined;
 }
 
+export function pipelineSourceLabel(node: ts.Node): string {
+  for (let owner: ts.Node | undefined = node; owner; owner = owner.parent) {
+    if (ts.isSourceFile(owner)) return '<module>';
+    if (ts.isVariableDeclaration(owner) || ts.isPropertyAssignment(owner)) {
+      return owner.name.getText();
+    }
+    const fn = functionBody(owner);
+    if (fn) return fn.name?.getText() ?? '<callback>';
+  }
+  return '<module>';
+}
+
 function visit(node: ts.Node, inspect: (node: ts.Node) => void) {
   inspect(node);
   ts.forEachChild(node, (child) => visit(child, inspect));

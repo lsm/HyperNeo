@@ -6,9 +6,8 @@ mkdir -p "$run"
 bun run system-map effects > "$run/effects.log" 2>&1
 bun run check:pipeline-ratchet > "$run/baseline.log" 2>&1
 echo 'Committed baseline exit 0'
-for name in neo.restart neo.todo.retarget; do
-  grep -Fx "  packages/daemon/src/lib/neo/operations.ts $name" "$run/effects.log"
-done
+grep -F '  packages/daemon/src/lib/neo/operations.ts neo.restart restartNeo:' "$run/effects.log"
+grep -F '  packages/daemon/src/lib/neo/operations.ts neo.todo.retarget ' "$run/effects.log"
 grep -F '  packages/web/src/neo/neo-intake.ts submitNeoDraft' "$run/effects.log"
 
 daemon=$(mktemp -d packages/daemon/src/ratchet-proof.XXXXXX)
@@ -52,8 +51,14 @@ function path(name: string, action: () => void) {
   return pipe({})(name).pipe(() => ({ value: true }), [], 'result:admission').pipe(action).end();
 }
 export const shell = path('proof.shell', () => {});
+export const otherShell = path('proof.shell', () => {});
+export const missingRunner = defineOperation({ name: 'proof.missing', execute: () => 1 });
 TS
 cat > "$web/probe.ts" <<'TS'
+import pipe from 'superpipe';
+const load = pipe({})('proof.load').pipe((client) => client.request('proof.load')).end();
+export function coveredWeb(client) { return load(client); }
+export function maybeCoveredWeb(client, enabled) { return enabled && load(client); }
 export function directWeb(client: { request(name: string): void }) {
   client.request('proof.web');
 }
@@ -67,6 +72,7 @@ for kind in outside shell web; do
   before=$(sed -n "s/^$kind: \([0-9]*\) (baseline [0-9]*)$/\1/p" "$run/baseline.log")
   extra=1
   if [[ "$kind" == outside ]]; then extra=9; fi
+  if [[ "$kind" == shell ]]; then extra=2; fi
   grep -Fx "$kind: $((before + extra)) > baseline $before" "$run/regression.log"
 done
 grep -F "$daemon/probe.ts directWrite:" "$run/regression.log"
@@ -76,7 +82,12 @@ done
 grep -F "$daemon/probe.ts directRequest:" "$run/regression.log"
 grep -F "$daemon/probe.ts sqlite:" "$run/regression.log"
 test "$(grep -Fc "$daemon/probe.ts <callback>:" "$run/regression.log")" -eq 2
-grep -Fx "  $daemon/probe.ts proof.shell" "$run/regression.log"
+grep -Fx 'missing: 1 > baseline 0' "$run/regression.log"
+grep -F "$daemon/probe.ts missingRunner:" "$run/regression.log"
+grep -F "$daemon/probe.ts proof.shell shell:" "$run/regression.log"
+grep -F "$daemon/probe.ts proof.shell otherShell:" "$run/regression.log"
+grep -F "$web/probe.ts coveredWeb:" "$run/regression.log"
+if grep -F "$web/probe.ts maybeCoveredWeb:" "$run/regression.log"; then exit 1; fi
 grep -F "$web/probe.ts directWeb:" "$run/regression.log"
 if grep -F "$daemon/probe.ts coveredWrite" "$run/regression.log"; then exit 1; fi
 
