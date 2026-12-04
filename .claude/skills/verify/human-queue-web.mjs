@@ -40,13 +40,23 @@ async function checkStandalone(context) {
   const states = queue.getByRole('group', { name: 'State', exact: true });
   await topics.getByRole('button', { name: 'Travel 1', exact: true }).click();
   await card.waitFor({ state: 'hidden' });
-  await states.getByRole('button', { name: 'All 2', exact: true }).click();
+  await states.getByRole('button', { name: 'All 3', exact: true }).click();
   await topics.waitFor({ state: 'hidden' });
+  const attached = page.locator('[data-scene-group]');
+  const attachedCard = attached.getByText('Book the synthetic trip?', { exact: true });
+  const attachedTodo = attached.getByText('Renew the library card', { exact: true });
   try {
     await card.waitFor();
+    await attachedCard.waitFor();
+    await attachedTodo.waitFor();
+    assert.equal(await queue.getByText('Book the synthetic trip?', { exact: true }).count(), 0);
+    assert.equal(await queue.getByText('Renew the library card', { exact: true }).count(), 0);
   } finally {
-    const allShowsStandalone = await card.isVisible();
-    observations.push({ allShowsStandalone });
+    observations.push({
+      allShowsStandalone: await card.isVisible(),
+      allShowsAttachedCard: await attachedCard.isVisible(),
+      allShowsAttachedTodo: await attachedTodo.isVisible(),
+    });
     await page.screenshot({ path: join(evidence, 'standalone-all.png'), animations: 'disabled' });
   }
   await states.getByRole('button', { name: /^Waiting on you / }).click();
@@ -69,7 +79,7 @@ async function checkStandalone(context) {
   assert.equal('askId' in read.question || 'sessionId' in read.question, false);
   observations.push({ read, remaining: rpc('neo.snapshot', {}).needsYou });
   assert.equal(observations.at(-1).remaining, 1);
-  console.log('PASS: All shows a standalone card after selecting a topic; it also holds, returns and records the answer');
+  console.log('PASS: All shows standalone and attached cards and an attached todo; the standalone card holds, returns and records the answer');
 }
 async function checkCardWait(context, theme) {
   const page = await context.newPage();

@@ -38,6 +38,8 @@ try {
   if (phase === 'standalone') {
     ask('travel', 'Synthetic trip', 'Travel');
     card('travel-card', 'travel', 'Book the synthetic trip?');
+    ask('library', 'Library membership', null);
+    todo('library-step', 'library', 'Renew the library card');
     db.prepare(`INSERT INTO neo_questions (id, session_id, text, kind, no_label, yes_label, created_at)
       VALUES ('standalone-card', ?, 'Keep the inbox preference?', 'yesno', 'Not now', 'Agree', ?)`).run(root, now);
   } else if (phase === 'card-wait') {
