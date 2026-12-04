@@ -1,8 +1,7 @@
-# Matters and standalone questions
+# Matters, and questions that hold no work
 
-Status: proposal, 2026-12-03. Design only. Changes `neo-asks-the-human.md` (where a card
-lives) and `neo-todo-minimal.md` (a proposal opens no ask before its yes). Paths without a
-prefix are under `packages/daemon/src/`.
+Status: proposal, 2026-12-03, revision 2. Design only. Changes `neo-asks-the-human.md`
+(where a daemon card lives). Paths without a prefix are under `packages/daemon/src/`.
 
 ## Why
 
@@ -12,128 +11,179 @@ prefix are under `packages/daemon/src/`.
 "reuse an open ask for the same matter". Asking the human and opening a piece of work look
 like one act.
 
-**Every question must sit in an ask.** `neo_questions.ask_id` is `NOT NULL`. When the daemon
-or Neo only wants to ask something, it first opens an ask to hold the card:
+**Every question must sit in an ask.** `neo_questions.ask_id` is `NOT NULL`, so when the
+daemon only wants to ask something, it first opens an ask to hold the card. In two weeks of
+real use, 36 of the 287 asks that held a question held no todo; each showed in the human's
+list as a piece of work and had to be closed.
 
-- rule and settings change cards each open an ask (`lib/neo/card-ask.ts`);
-- the Codex setup question opens one (`lib/drivers/codex-setup-question.ts`);
-- a home sync conflict opens one (`lib/neo/home/conflicts.ts`);
-- `neo.question.ask` with a human message opens one through `resolveNeoInputAsk`;
-- `neo.ask.propose` opens the ask first and puts the proposal card in it; a no drops it.
+## Scope
 
-In two weeks of real use, 36 of the 287 asks that held a question held no todo at all.
-Each showed in the list as a piece of work, and each had to be closed.
+This design does three things, in the human's order:
 
-## Decision
+1. Questions the daemon opens that hold no work stand alone: rule changes, settings changes
+   (including the session-reuse question), Codex setup, and home sync conflicts.
+2. Neo and the apps see "matter" instead of "ask".
+3. The table and the code say "matter" too.
 
-### Names
+Two related changes are **not** in this design, because each needs its own admission rules
+(review found them):
 
-| Today                 | New                        | Seen by         |
-| --------------------- | -------------------------- | --------------- |
-| ask                   | **matter** (事项)          | Neo, apps, docs |
-| `neo.ask.<verb>`      | `neo.matter.<verb>`        | Neo, apps       |
-| `askId` in tool input | `matterId`                 | Neo             |
-| todo                  | todo (待办), unchanged     |                 |
-| question              | question (问题), unchanged |                 |
+- Neo's own `neo.question.ask` standing alone when the human message belongs to no matter.
+  It shares the input resolver with `neo.todo.add`, so it needs a boundary against work
+  admission: a chat answer to a standalone card must not become authority for new work.
+- A proposal asked as a question, with its matter created only on the yes. Creating the
+  matter later must carry every check `neo.ask.propose` makes today (project and goal,
+  duplicate and overlap refusals, source plan, desktop scope, goal requeue) into one guarded
+  write at the button.
 
-- "Task" is not used: `lib/tasks` already holds the Space task subsystem, and a task is too
-  heavy a word for small everyday matters.
-- `matter` appears in the code only in prose today, so it collides with nothing.
-- Only what Neo and the apps see is renamed: operation names, tool input fields, tool
-  descriptions, prompts and UI text. Table names (`neo_asks`), column names, types and
-  internal identifiers stay. Renaming them is a separate mechanical change and is not
-  needed for this design.
-- The web app calls `neo.ask.read`, `neo.ask.history`, `neo.ask.doneTodos`,
-  `neo.ask.search` and `neo.ask.settle` by name, the relay device allow list in
-  `lib/operations/invoke.ts` and the discovery list in `lib/operations/neo-discovery.ts` name
-  some of them, and other clients may too. Each renamed
-  operation keeps its old name as a second definition for RPC callers only, not offered to
-  Neo, until the clients move. A Delete slice removes the old names.
+Both come in a follow-up design once this one lands. Until then they behave as today.
 
-### A question may stand alone
+## 1. Daemon cards that hold no work
 
-`neo_questions.ask_id` becomes nullable. A question belongs to a matter only when it is
-about that matter's work.
+### Owner
 
-| Question                                                                                      | Matter                |
-| --------------------------------------------------------------------------------------------- | --------------------- |
-| About a todo or the matter's work (worker blocked, plan sign-off, goal confirm, overdue step) | that matter           |
-| Rule or settings change, Codex setup, home sync conflict                                      | none                  |
-| `neo.question.ask` replying to a human message that belongs to a matter                       | that matter, as today |
-| `neo.question.ask` replying to a human message that belongs to no matter                      | none                  |
-| A proposal                                                                                    | none until the yes    |
+A question's owner is the Neo session that may answer and act on it. Today it is read
+through its ask. A standalone question records it once on itself:
 
-- **Where it shows.** A standalone question shows in the human's waiting list (the inbox)
-  by itself. A matter shows only its own questions.
-- **Who gets the answer.** A standalone question's answer goes to Neo, or to the pipeline
-  that opened it (a rule or settings change applies itself, as today). A matter question's
-  answer is delivered as today (`lib/neo/question-answer-delivery.ts`).
-- **Settlement.** Unchanged. The settle and stalled-ask queries already select questions by
-  `ask_id`; a standalone question has none, so it never holds a matter open.
+- `neo_questions.ask_id` becomes nullable, and a new `session_id` column holds the owner
+  only when `ask_id` is null. A check constraint requires exactly one of the two.
+- One repository read, `questionOwner(question)`, returns `ask.session_id` or
+  `question.session_id`. Every check that reads a card's owner through its ask today uses
+  it instead:
+  - intake's chat answer (`lib/neo/intake.ts`, the `neo.message.send` stage), which accepts
+    a chat answer only when the card's owner is the receiving Neo session;
+  - button delivery (`lib/neo/operations.ts`);
+  - rule approval (`storage/repositories/neo-rule-answer.ts`), which joins the ask today
+    for the owner and for chat approval provenance;
+  - settings approval (`storage/repositories/pack-preference-answer.ts`);
+  - the home conflict gate (`lib/neo/home/conflicts.ts`), which also keeps binding the exact
+    conflict revisions and file.
+- The answer write stays one repository transaction, as today
+  (`neo-ask-todo-repository.ts`, `answerQuestion`): the compare-and-set on the open
+  question, the recorded answer and its provenance, and the rule or settings change. Only
+  its last step changes: with no card ask, there is nothing to settle (`settleCardAsk` is
+  removed).
 
-### A proposal is a question; the matter starts at yes
+### Lifecycle
 
-- `neo.matter.propose` opens a standalone question. The matter it would create (title,
-  request, topic, project, source plan, desktop apps) is stored once on that question, in
-  one new JSON column.
-- **Yes by button:** one write creates the matter from that draft and links the question to
-  it (`ask_id` set). Neo then adds the steps, as today.
-- **No:** the question is answered no. Nothing else is created; no dropped matter is left.
-- Every current rule on the proposal card stays: yes only by button, replacement,
-  retirement, chat replies, desktop consent.
-- `requireAcceptedAsk` keeps its session-relay and request vetoes. Its pending-proposal
-  branch has nothing left to guard for new matters, because a matter from a proposal exists
-  only after the yes; it stays for matters opened before this change.
+| Rule today, through the ask                                     | For a standalone card                                                            |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Snapshot and inbox read questions of open asks                  | also read open standalone questions whose owner is the session                   |
+| Replacement requires the same ask                               | requires both cards standalone and the same owner; never across owners or kinds  |
+| Retirement requires an open ask; holds are kept                 | requires an open question owned by the caller's session; holds are kept          |
+| A card reply publication carries the ask id for dedup           | carries the question id instead; the dedup key stays the conversation and inputs |
+| Settlement and stalled-ask queries select questions by `ask_id` | unchanged; a standalone question never holds a matter open                       |
+
+These four cards are opened by the daemon, not as a reply to a human message, so none of
+them goes through the input resolver, and none carries todos. A standalone question may not
+carry todos: the write refuses a card with a todo list and no ask.
+
+### Where each card changes
+
+Each change is made at its existing call site, inside the pipeline that already owns it
+(ADR 0004: no second pipeline for an existing stage):
+
+| Card                           | Call site                                                                                                                                    | Change                                                                                                                                                      |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rule change                    | `lib/neo/rule-questions.ts` pipeline, through `card-ask.ts`                                                                                  | open the card with an owner, no ask; delete `card-ask.ts`                                                                                                   |
+| Settings change, session reuse | `lib/neo/preference-questions.ts` pipeline, through `card-ask.ts`; session reuse reaches it from `rpc-handlers/family-operations/drivers.ts` | same                                                                                                                                                        |
+| Codex setup                    | `lib/drivers/codex-setup-question.ts`, called from `rpc-handlers/index.ts`                                                                   | open the card with an owner, no ask; drop its settle step. `lib/drivers/codex-setup.ts` keeps polling the recorded answer and applies only the setup choice |
+| Home sync conflict             | `reportHomeConflict`, a stage of `neo.home.read` and `neo.home.save`                                                                         | open the card with an owner, no ask                                                                                                                         |
+
+### Paths that keep their ask
+
+Each of these opens or uses an ask on purpose, and stays as it is:
+
+| Path                                                                                                     | Why it keeps an ask                                            |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Goal cards (`lib/neo/goal-sink.ts` card pipeline, `syncGoalCards` from the goal RPC hook)                | the goal's matter is where its steps go through `neo.todo.add` |
+| Relay of a tracked worker session (`lib/neo/service.ts`, `neo-session-track-write.ts`, `:relay-pending`) | it adopts a todo before the card, with its own failure cleanup |
+| Overdue step cards (`lib/neo/attention/sweep.ts`) and worker-moved-on retirement (`todo-runner.ts`)      | they are about a todo                                          |
+| `settleAsk` retiring cards and requeueing goal questions                                                 | it acts on a matter's own cards                                |
+| Home confirmation (`lib/neo/home/confirmation.ts`)                                                       | unchanged by this design                                       |
+| Proposals and Neo's `neo.question.ask`                                                                   | follow-up design (Scope)                                       |
+
+## 2. Neo and the apps say "matter"
+
+| Today                 | New                  |
+| --------------------- | -------------------- |
+| ask                   | **matter** (事项)    |
+| `neo.ask.<verb>`      | `neo.matter.<verb>`  |
+| `askId`, `ask` fields | `matterId`, `matter` |
+| todo, question        | unchanged            |
+
+- "Task" is not used: `lib/tasks` already holds the Space task subsystem.
+- "Matter" is already used in the code for the same idea: the pack hook `matter`
+  (`lib/neo/pack-contract.ts`) returns the duplicate-work key of an ask
+  (`neoAskMatterRefusal`). In part 3 that hook becomes `matterKey`, so the noun is free.
+- Renamed: operation names, tool input and result fields, tool descriptions, prompts (43
+  prompt files mention the noun today) and UI text.
+
+**RPC contract for the old names.** The web app calls `neo.ask.read`, `neo.ask.history`,
+`neo.ask.doneTodos`, `neo.ask.search` and `neo.ask.settle`; the relay device allow list
+(`lib/operations/invoke.ts`) and discovery (`lib/operations/neo-discovery.ts`) name some of
+them; the phone app calls some by name.
+
+- Each old name stays registered as an alias of the new definition: same implementation,
+  same policy and roles, same admission. A pure mapping at the definition boundary renames
+  `askId` to `matterId` on the way in and `matter` to `ask` on the way out, so an old caller
+  gets exactly today's shapes.
+- Old names are hidden from Neo's tool list; Neo sees only `neo.matter.*`.
+- The relay allow list lists each new name next to its old one, so the device boundary is
+  the same for both.
+- The web app moves to the new names in the same slice. The old names are deleted only after
+  the phone app has moved.
+
+## 3. The table and the code say "matter"
+
+- One migration renames `neo_asks` to `neo_matters` and rebuilds the triggers and indexes
+  that name it. Old migrations are not edited.
+- The SQL that names the table is in 28 production files, almost all under
+  `storage/repositories/`; about 160 test files carry the name in SQL strings or fixtures.
+- Types and identifiers (`NeoAsk`, `askId`, `ask_id`) are renamed in the same mechanical
+  way; the pack hook becomes `matterKey`.
+- No behaviour changes in this part.
 
 ## Code that is not a pipeline
 
-`bun run system-map map` lists every `neo.ask.*` and `neo.question.*` operation. Each is a
-superpipe pipeline already (`lib/neo/ask-record-operations.ts`, `question-operations.ts`,
-`ask-entries.ts`, `card-search-operation.ts`, `operations.ts`). The paths below open asks
-or questions, or decide about them, outside any pipeline:
+`bun run system-map map` lists every `neo.ask.*` and `neo.question.*` operation, and each is
+already a superpipe pipeline. These ask or question paths decide or write outside one, and
+are not changed by this design; each gets its own issue:
 
-| Path                                                                                   | What it does outside a pipeline                                                    | Here                                                                          |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `lib/drivers/codex-setup-question.ts`                                                  | opens an ask and a card, settles the ask done or dropped from the answer, inline   | rewritten as a standalone-question pipeline                                   |
-| `lib/neo/home/conflicts.ts` (`reportHomeConflict`)                                     | opens an ask and a card inline                                                     | rewritten as a standalone-question pipeline                                   |
-| `lib/neo/card-ask.ts` (`openCardOnOwnAsk`)                                             | opens an ask only to hold a rule or settings card                                  | deleted; those cards stand alone                                              |
-| `storage/repositories/neo-ask-todo-repository.ts` (`answerQuestion`)                   | applies rule and settings answers and settles the card's ask inside the repository | the settle step goes with the card ask; applying moves to the answer pipeline |
-| `lib/neo/request-todo.ts` (`recordNeoRequestTodo`, from `lib/neo/service.ts`)          | opens an ask and a reply todo for another session's request, inline                | not changed here; own issue                                                   |
-| `storage/repositories/neo-ask-settlement.ts` (`settleReadyAsks`) and `listStalledAsks` | what blocks settlement is written in SQL, with no pure function or table test      | not changed here; own issue                                                   |
-
-The first four change anyway, so each is rebuilt as one pipeline with a pure decision and
-table tests (ADR 0004). The last two are listed for their own issues, so this design stays
-small.
+- `lib/neo/request-todo.ts` (`recordNeoRequestTodo`, called from `lib/neo/service.ts`) opens
+  an ask and a reply todo for another session's request, inline.
+- `storage/repositories/neo-ask-settlement.ts` (`settleReadyAsks`) and `listStalledAsks`
+  decide what blocks settlement in SQL, with no pure function or table test.
+- `lib/drivers/codex-setup-question.ts` is a plain object of effects; part 1 changes only
+  what it writes.
 
 ## Slices
 
-Each slice is off fresh `dev`, near 300 production lines, and runs
-`bun run system-map impact --diff`.
+Each slice is off fresh `dev`, near 300 production lines (split again if measured larger),
+and runs `bun run system-map impact --diff`.
 
-1. **Build:** the migration making `neo_questions.ask_id` nullable and adding the proposal
-   draft column; repository reads that accept a question without an ask.
-2. **Wire:** rule, settings, Codex setup and home conflict cards stand alone, each as a
-   pipeline; delete `card-ask.ts` and the repository's card-ask settle.
-3. **Wire:** `neo.question.ask` opens a standalone question when the human message belongs
-   to no matter.
-4. **Wire:** proposals: a standalone question with a draft; the yes creates the matter.
-5. **Wire:** web inbox and matter views show standalone questions.
-6. **Wire:** rename operations, tool input fields and descriptions to `matter`, keeping old
-   operation names for RPC callers; update the relay allow list.
-7. **Wire:** prompts and UI text say matter (43 prompt files mention the noun today).
-8. **Delete:** the old `neo.ask.*` names, after the clients move.
+1. **Standalone daemon cards:** the migration, `questionOwner`, the lifecycle rules, and the
+   four cards at their call sites; `card-ask.ts` and `settleCardAsk` deleted.
+2. **Matter for Neo and the apps:** new operation names with old-name aliases, field mapping,
+   prompts, UI text, the web app's calls.
+3. **Matter in the table and code:** the rename migration and the mechanical rename.
+4. **Delete:** the old operation names, after the phone app moves.
 
-The placement design in #12313 is redone on top of slice 4.
+The placement design in #12313 is redone after the follow-up design for proposals.
 
 ## Acceptance
 
-- A rule change card shows in the inbox with no matter; answering it applies the rule, and
-  no matter is created or closed.
-- `neo.question.ask` for a human message that belongs to no matter creates no matter.
-- A proposal answered no leaves no matter. A proposal answered yes by button creates one
-  matter with the proposed title, topic and project, linked to the question.
-- A chat "yes" to a proposal does not create the matter, as today.
-- A question about a todo still sits in that todo's matter and is delivered as today.
-- Neo's tool list shows `neo.matter.*` and no `neo.ask.*`; a client calling `neo.ask.read`
-  over RPC still gets the same result until the Delete slice.
-- An open standalone question never keeps a matter from settling.
+- A rule change card shows in the inbox with no matter. A button yes applies the rule in the
+  same transaction as the answer; no matter is created or closed.
+- A chat answer to a standalone rule card from the owning Neo session is accepted with its
+  provenance; from another session it is refused, as for a card in a matter today.
+- A standalone card cannot be replaced by a card of another owner, nor by a card in a matter.
+- Retiring a held standalone card keeps the hold, as today.
+- A standalone card with a todo list is refused.
+- The Codex setup card stands alone, and a yes still applies the setup.
+- A home sync conflict card stands alone and still binds the exact conflict revisions.
+- Goal cards, relay cards, overdue cards and proposals still live in their matters.
+- Neo's tool list shows `neo.matter.*` and no `neo.ask.*`. An RPC call to `neo.ask.read`,
+  from the web or a relay device, gets today's result shape until the Delete slice.
+- After part 3, the database has `neo_matters` and no `neo_asks`, and every test passes
+  unchanged in behaviour.
