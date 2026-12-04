@@ -34,3 +34,9 @@ Stage labels come from source analysis. It recognizes resolved calls, a set of
 deterministic built-ins, schema validation and private weak-map caches. An
 unresolved callback is shown as an effect. Test paths point to direct calls
 resolved to the same function, including aliased imports.
+
+Run `bash .claude/skills/verify/neo-named-routes.sh` for the eight Neo
+operation runners. Each route must print its literal name, list admission
+first, and expose the stages that follow. The script reports the number of
+matching routes and exits nonzero if any are missing. Run
+`bun run check:pipeline-ratchet` separately to verify the unreadable count.
