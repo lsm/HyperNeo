@@ -45,6 +45,8 @@ type Reply = {
   reason?: string;
   questionId?: string;
   question?: NeoQuestion;
+  answer?: string | string[];
+  words?: string;
 };
 const human = async (name: string, input: unknown) => {
   const reply = await hub.request<Reply & { value?: Reply }>('operation.invoke', { name, input });
@@ -132,6 +134,7 @@ try {
     proposal: seed(proposalQuestionId(askId)).id,
     relay: seed('relay', { cause: 'relay-session-proposal' }).id,
     archive: seed('archive', { archive: { refs: [{ adapter: 'hyperneo', id: 'synthetic-old-session' }] } }).id,
+    goal: seed('goal-confirm', { cause: 'goal-confirm', kind: 'yesno', options: null }).id,
     homeSave: seed('home-save', { confirm: { path: 'direction.md', sha256: 'a'.repeat(64) } }).id,
   };
   const send = (questionId: string, requestId: string, content: string) =>
@@ -139,17 +142,19 @@ try {
   for (const [name, questionId] of Object.entries(cases)) {
     assert(questionId, name);
     const card = store.getQuestion(questionId)!;
-    const content = card.options![0];
+    const content = card.options?.[0] ?? 'yes';
     const requestId = crypto.randomUUID();
     const sent = await send(questionId, requestId, name === 'marked' ? '1' : content);
+    const recorded = await neo('neo.question.recordReply', { questionId, messageId: requestId, answer: content });
     const read = await human('neo.question.get', { questionId });
     const prompts = app.db.getSDKMessageRepo().getStoredPromptsByUuid(sessionId, requestId);
     const prompt = JSON.stringify(prompts[0]);
     const retired = await neo('neo.question.retire', { questionId, reason: 'Synthetic retirement' });
     const replaced = await neo('neo.question.ask', { ...input, askId: card.askId, replaces: questionId });
-    evidence.push({ name, sent, read, prompt, retired, replaced });
+    evidence.push({ name, sent, read, prompt, retired, replaced, recorded });
     assert.equal(sent.ok, true, name);
     assert.equal(read.question?.state, 'open', name);
+    assert.match(recorded.reason ?? '', /^button_required:/, name);
     assert.equal(prompts.length, 1, name);
     assert(prompt.includes(questionId) && prompt.includes(card.text.split('\n')[0]), name);
     assert.match(retired.reason ?? '', /^human_decision_required:/, name);
@@ -160,12 +165,32 @@ try {
   }
   const ordinary = await neo('neo.question.ask', { ...input, text: 'Choose an ordinary option' });
   const questionId = ordinary.question!.id;
-  assert.equal((await send(questionId, crypto.randomUUID(), '1')).ok, true);
+  for (const words of ['1', 'Apply', 'Which teams?']) {
+    const messageId = crypto.randomUUID();
+    assert.equal((await send(questionId, messageId, words)).ok, true);
+    const read = await human('neo.question.get', { questionId });
+    evidence.push({ name: 'intake', words, read });
+    assert.equal(read.question?.state, 'open');
+  }
+  const words = '  Yes, apply it.  ';
+  const messageId = crypto.randomUUID();
+  assert.equal((await send(questionId, messageId, words)).ok, true);
+  const invalid = await neo('neo.question.recordReply', { questionId, messageId, answer: 'Other' });
+  assert.match(invalid.reason ?? '', /^invalid_answer:/);
+  const recorded = await neo('neo.question.recordReply', { questionId, messageId, answer: 'Apply' });
   const read = await human('neo.question.get', { questionId });
-  evidence.push({ name: 'ordinary', read });
-  assert.equal(read.answeredByHuman, true);
-  assert.deepEqual(read.question?.answer, ['Apply']);
-  console.log(`PASS: ${Object.keys(cases).length} cards kept their buttons and one ordinary choice accepted chat.`);
+  evidence.push({ name: 'recorded', invalid, recorded, read });
+  assert.equal(recorded.ok, true);
+  assert.deepEqual(recorded.answer, ['Apply']);
+  assert.equal(recorded.words, words);
+  assert.equal(read.question?.answeredBy, 'chat');
+  const source = read.question?.answerProvenance;
+  assert.equal(source?.words, words);
+  assert.equal(source?.via, 'neo-chat');
+  assert.equal(source?.viaName, 'Neo');
+  assert.equal(source?.where, messageId);
+  assert.equal(source?.at, Date.parse(source?.when ?? ''));
+  console.log(`PASS: ${Object.keys(cases).length} cards kept their buttons; ordinary chat stayed open until Neo recorded its answer and exact words.`);
 } finally {
   try {
     await transport.close();
