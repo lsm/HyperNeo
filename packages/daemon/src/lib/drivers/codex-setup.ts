@@ -32,6 +32,10 @@ export function createCodexSetup(
   let checkAgain = false;
   let used = false;
   let recovery: Promise<boolean> | undefined;
+  const pendingSetupApproved = (state: Settings) =>
+    state.decision !== 'approved' ||
+    !state.questionId ||
+    question?.answer(state.questionId) === true;
   const url = (port: number, token: Buffer) => `ws://127.0.0.1:${port}/rpc?token=${token}`;
   const enqueue = <T>(run: () => Promise<T>) => {
     const job = tail.then(run);
@@ -43,7 +47,14 @@ export function createCodexSetup(
   };
 
   function recover(): Promise<boolean> {
-    if (shutdown.signal.aborted || !read()?.enabled) return Promise.resolve(false);
+    const state = read();
+    if (
+      shutdown.signal.aborted ||
+      !state?.enabled ||
+      state.unconfirmed ||
+      !pendingSetupApproved(state)
+    )
+      return Promise.resolve(false);
     recovery ??= host.startManaged().then(
       () => {
         recovery = undefined;
@@ -99,7 +110,14 @@ export function createCodexSetup(
       remoteControl: noRemoteControl ? 'skipped' : 'enabled',
     };
     write(
-      approved ? { ...configured, decision: 'approved', questionId: state.questionId } : configured
+      approved
+        ? {
+            ...configured,
+            decision: 'approved',
+            questionId: state.questionId,
+            unconfirmed: state.unconfirmed,
+          }
+        : configured
     );
     await host.setEnvironment(url(port, token));
     if (!noRemoteControl && !(await host.remoteEnabled())) await host.enableRemote(signal);
@@ -132,6 +150,11 @@ export function createCodexSetup(
     void enqueue(async () => {
       if (shutdown.signal.aborted) return;
       let state = read() ?? { enabled: false };
+      const askAgain = async (next: Settings) => {
+        const questionId = crypto.randomUUID();
+        write({ ...next, questionId, decision: 'asked' });
+        await card.open(questionId);
+      };
       if (state.decision === 'declined') {
         if (state.questionId) card.retire(state.questionId, false);
         return;
@@ -140,20 +163,22 @@ export function createCodexSetup(
         const ready = () => configured(state).catch(() => false);
         if ((await ready()) || ((await recover()) && (await ready()))) return;
         if (shutdown.signal.aborted) return;
-        state = { ...state, questionId: crypto.randomUUID(), decision: 'asked' };
-        write(state);
+        return askAgain(state);
       }
-      if (state.decision === 'asked' && state.questionId) {
+      if (!pendingSetupApproved(state)) return askAgain({ ...state, unconfirmed: true });
+      if (state.decision === 'asked') {
         const id = state.questionId;
-        await card.open(id);
+        if (!id) return askAgain(state);
         const accepted = card.answer(id);
+        if (accepted === null) return askAgain(state);
         if (accepted === undefined) return;
-        state = { ...state, decision: accepted ? 'approved' : 'declined' };
-        write(state);
         if (!accepted) {
+          write({ ...state, decision: 'declined', enabled: state.enabled && !state.unconfirmed });
           card.retire(id, false);
           return;
         }
+        state = { ...state, decision: 'approved' };
+        write(state);
       }
       if (state.decision === 'approved') {
         if (state.questionId) card.retire(state.questionId, true);
@@ -193,7 +218,7 @@ export function createCodexSetup(
     },
     async login() {
       const state = read();
-      if (!state?.enabled) return;
+      if (!state?.enabled || state.unconfirmed || !pendingSetupApproved(state)) return;
       const port = state.port ?? CODEX_BRIDGE_PORT;
       const token = await readCodexBridgeToken(true);
       if (!token) return;

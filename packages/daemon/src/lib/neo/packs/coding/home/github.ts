@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { isLocalUser } from '../../../../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../../../../operations/registry.ts';
 import { neoFolderPath } from '../../../folder.ts';
-import { readNeoQuestion } from '../../../question-operations.ts';
 import type { NeoService } from '../../../service.ts';
 import { NeoHomeRepository } from './repository.ts';
 import { readHomeGithubProposal } from './github-proposal.ts';
@@ -27,7 +26,7 @@ const fail = (reason: string) => ({ reason: { ok: false as const, reason } });
 
 export function createNeoHomeGithubOperation(
   service: Pick<NeoService, 'db' | 'repo' | 'todos' | 'defaultSessionId'>,
-  home = new NeoHomeRepository(neoFolderPath(), service.repo)
+  home = new NeoHomeRepository(neoFolderPath(), service.repo, service.todos)
 ) {
   const db = service.db.getDatabase();
   const prior = () => readHomeGithubProposal(db);
@@ -66,12 +65,11 @@ export function createNeoHomeGithubOperation(
         if ('questionId' in input) {
           const row = prior();
           const q = service.todos.getQuestion(input.questionId);
-          const read = readNeoQuestion(q);
           return row?.question_id === input.questionId &&
             row.repository &&
             q &&
-            read.ok &&
-            read.answeredByHuman &&
+            q.state === 'answered' &&
+            q.answeredBy === 'button' &&
             humanPickedApply(q) &&
             q.answeredAt !== null &&
             q.text === row.question_text &&

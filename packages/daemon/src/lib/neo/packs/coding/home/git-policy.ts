@@ -8,6 +8,24 @@ export const publicationLog = [
   '--no-textconv',
 ];
 
+export const publicationTrailers = [
+  'log',
+  '--format=%H%x00%(trailers:key=Neo-Confirmed-By,key=Neo-Conflict-Choice,unfold,separator=%x0a)%x00',
+];
+
+export function unapprovedHomeCommit(log: string, approved: (questionId: string) => boolean) {
+  const fields = log.split('\0');
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const trailers = fields[index + 1];
+    if (!trailers) continue;
+    for (const trailer of trailers.split('\n')) {
+      const id = trailer.match(/^Neo-(?:Confirmed-By|Conflict-Choice):\s+question (\S+)$/i)?.[1];
+      if (!id || !approved(id)) return fields[index].trim();
+    }
+  }
+  return null;
+}
+
 export function homeRemoteUrl(remote: string): string | null {
   try {
     const scp = remote.match(/^[^@/]+@([^:]+):(.+)$/);

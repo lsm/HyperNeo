@@ -1,7 +1,6 @@
 import type { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoDerivedId } from '../derived-id.ts';
 import { openHumanCard } from '../human-card.ts';
-import { readNeoQuestion } from '../question-operations.ts';
 import { homeConflictBinding } from './conflict-binding.ts';
 import type { HomeSavePlan } from './save.ts';
 
@@ -60,15 +59,13 @@ export function requireHomeChoice(
 ): { value: HomeSavePlan } | { reason: HomeFailure } {
   if (!input.conflictQuestionId) return { value: input };
   const question = store.getQuestion(input.conflictQuestionId);
-  const read = readNeoQuestion(question);
   const choice = [question?.answer ?? []].flat();
   if (
     !question ||
-    !read.ok ||
-    !read.answeredByHuman ||
+    question.state !== 'answered' ||
+    question.answeredBy !== 'button' ||
     question.kind !== 'choice' ||
     question.answeredAt === null ||
-    !question.answeredBy ||
     !sessionId ||
     store.getAsk(question.askId)?.sessionId !== sessionId ||
     choice.length !== 1 ||

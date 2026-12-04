@@ -16,7 +16,11 @@ checks the goal confirmation cause. Numbered replies, exact options and free
 words all leave an ordinary choice open. Neo can record a clear answer for that
 card and receives the exact words back, with the same text stored as provenance.
 On a hold card, Remove requires the button and a recorded Start releases the hold.
+The helper also seeds historical chat answers on saved rule and setting
+proposals and calls their apply operations. Both refuse and settings stay
+unchanged. The real driver refresh consumes a historical chat Remove without
+removing the todo.
 
 Keep `button-only-cards.json`, the proof log and the wrapper's exit status.
-The journey checks the daemon's card contract. It does not run model turns,
-render clients or execute deferred card effects.
+This journey exercises daemon card operations and the driver refresh. It
+does not run model turns or render clients.

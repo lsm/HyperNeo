@@ -120,7 +120,7 @@ beforeEach(async () => {
     request: 'Review this change',
     createdAt: 1,
   });
-  home = new NeoHomeRepository(root, repo);
+  home = new NeoHomeRepository(root, repo, todos);
   await home.init();
 });
 afterEach(async () => {

@@ -1288,7 +1288,7 @@ export class NeoAskTodoRepository {
       if (!current || current.state !== 'open' || (requireUnheld && current.heldAt != null))
         return null;
       const family = this.listFamilyTodos(current.askId);
-      const effects = planNeoRemovedPrerequisiteAnswer(current, family, answer, now);
+      const effects = planNeoRemovedPrerequisiteAnswer(current, family, answer, by, now);
       return (
         neoPlanStepLoss(family, effects) ??
         neoSourcePlanRefusal(

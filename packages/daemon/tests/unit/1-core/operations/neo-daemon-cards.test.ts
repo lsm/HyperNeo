@@ -44,6 +44,7 @@ const card = (patch: Partial<NeoQuestion>) => ({
   text: '',
   answer: null as NeoQuestion['answer'],
   answeredAt: null as number | null,
+  answeredBy: null as NeoQuestion['answeredBy'],
   options: null as string[] | null,
   ...patch,
 });
@@ -99,7 +100,14 @@ describe('planNeoDaemonCardPrune', () => {
 
 describe('planNeoDaemonCardActions', () => {
   const answered = (cause: string, answer: string, todos = ['a', 'b']) =>
-    card({ cause, state: 'answered', todos, answer: [answer], answeredAt: 10 });
+    card({
+      cause,
+      state: 'answered',
+      todos,
+      answer: [answer],
+      answeredAt: 10,
+      answeredBy: 'button',
+    });
 
   test('Mark done and Remove act on every live todo the card covers', () => {
     const todos = [row('a'), row('b', { state: 'done' })];
@@ -113,6 +121,12 @@ describe('planNeoDaemonCardActions', () => {
     expect(
       planNeoDaemonCardActions(answered('check_overdue', 'Remove'), todos).map((a) => a.name)
     ).toEqual(['neo.todo.remove']);
+    expect(
+      planNeoDaemonCardActions(
+        { ...answered('check_overdue', 'Remove'), answeredBy: 'chat' },
+        todos
+      )
+    ).toEqual([]);
   });
 
   test('Retry retries only todos untouched since the answer', () => {

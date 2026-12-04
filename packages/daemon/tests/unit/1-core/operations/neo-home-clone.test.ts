@@ -96,7 +96,11 @@ beforeEach(async () => {
   await git(source, 'commit', '-m', 'First machine home');
   await git(fixture, 'clone', '--bare', source, remote);
   db = await createTestDb();
-  home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+  home = new NeoHomeRepository(
+    root,
+    new NeoRepository(db.getDatabase()),
+    new NeoAskTodoRepository(db.getDatabase())
+  );
 });
 afterEach(async () => {
   db?.close();
@@ -159,7 +163,11 @@ describe('Second-machine home configuration', () => {
   test('remembers the same selection and refuses a different origin without changing files or history', async () => {
     expect(await call({ remoteUrl: remote })).toMatchObject({ ok: true });
     const head = await git(root, 'rev-parse', 'HEAD');
-    home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+    home = new NeoHomeRepository(
+      root,
+      new NeoRepository(db.getDatabase()),
+      new NeoAskTodoRepository(db.getDatabase())
+    );
     expect(await call({ remoteUrl: remote })).toMatchObject({ ok: true });
     expect(await call({})).toMatchObject({ ok: true });
     expect(await call({ remoteUrl: join(fixture, 'another.git') })).toMatchObject({
