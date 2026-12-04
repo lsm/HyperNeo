@@ -1,6 +1,6 @@
 # Matters, and questions that hold no work
 
-Status: proposal, 2026-12-03, revision 6. Design only. Changes `neo-asks-the-human.md`
+Status: proposal, 2026-12-03, revision 7. Design only. Changes `neo-asks-the-human.md`
 (where a daemon card lives). Paths without a prefix are under `packages/daemon/src/`.
 
 ## Why
@@ -127,12 +127,18 @@ card of these kinds is open.
 Each change is made at its existing call site, inside the pipeline that already owns it
 (ADR 0004: no second pipeline for an existing stage):
 
-| Card                           | Call site                                                                                                                                    | Change                                                                                                     |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Rule change                    | `lib/neo/rule-questions.ts` pipeline, through `card-ask.ts`                                                                                  | a new card opens with an owner, no ask                                                                     |
-| Settings change, session reuse | `lib/neo/preference-questions.ts` pipeline, through `card-ask.ts`; session reuse reaches it from `rpc-handlers/family-operations/drivers.ts` | same                                                                                                       |
-| Codex setup                    | `lib/drivers/codex-setup-question.ts`, called from `rpc-handlers/index.ts`                                                                   | a new card opens with an owner, no ask. `lib/drivers/codex-setup.ts` keeps polling the answer and applying |
-| Home sync conflict             | `reportHomeConflict`, a stage of `neo.home.read` and `neo.home.save`                                                                         | opens with an owner, no ask; `requireHomeChoice` reads `questionOwner`                                     |
+| Card                           | Call site                                                                                                                                        | Change                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Rule change                    | `lib/neo/rule-questions.ts` pipeline, through `card-ask.ts`                                                                                      | a new card opens with an owner, no ask                                                                     |
+| Settings change, session reuse | `lib/neo/preference-questions.ts` pipeline, through `card-ask.ts`; session reuse reaches it from `lib/rpc-handlers/family-operations/drivers.ts` | same                                                                                                       |
+| Codex setup                    | `lib/drivers/codex-setup-question.ts`, called from `lib/rpc-handlers/index.ts`                                                                   | a new card opens with an owner, no ask. `lib/drivers/codex-setup.ts` keeps polling the answer and applying |
+| Home sync conflict             | `reportHomeConflict`, a stage of `neo.home.read` and `neo.home.save`                                                                             | opens with an owner, no ask; `requireHomeChoice` reads `questionOwner`                                     |
+
+The button-only rule in `card-free-reply.md` (#12271) recognises a Codex setup card by its
+ask id, `neoDerivedId('codex-setup:' + question.id)`. A standalone Codex setup card has no
+ask, so it opens with `cause = 'button-only'` (the cause that design adds), and a chat reply
+to it is still refused. Rule, settings and home conflict cards are recognised by their own
+rows or ids and need no change.
 
 ### Paths that keep their ask
 
@@ -185,7 +191,7 @@ Each of these opens or uses an ask on purpose, and stays as it is:
   `neo_todos` and `neo_questions`), and rebuilds the triggers and indexes that name it. Old
   migrations are not edited.
 - The search content keeps its stored `source` value `'ask'`, since rows already hold it.
-- The runtime table subscription that names `neo_asks` (`rpc-handlers/index.ts`,
+- The runtime table subscription that names `neo_asks` (`lib/rpc-handlers/index.ts`,
   schedule progress) moves to the new name in the same slice.
 - The SQL that names the table is in 28 production files, almost all under
   `storage/repositories/`; about 160 test files carry the name in SQL strings or fixtures.
@@ -210,7 +216,7 @@ are not changed by this design beyond what part 1 says; each gets its own issue:
   pure function or table test of its own. Both flows stay as they are.
 - `lib/drivers/codex-setup-question.ts` is a plain object of effects; part 1 changes only
   what it writes.
-- The goal RPC status callback (`rpc-handlers/family-operations/goals.ts`, `statusChanged`)
+- The goal RPC status callback (`lib/rpc-handlers/family-operations/goals.ts`, `statusChanged`)
   calls `syncGoalCards` imperatively.
 - Worker follow-up retirement (`completeFollowUp`,
   `storage/repositories/neo-todo-session-repository.ts`) retires a todo's open cards inline.
