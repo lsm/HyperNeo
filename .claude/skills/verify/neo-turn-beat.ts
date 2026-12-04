@@ -276,6 +276,20 @@ try {
   assert.doesNotMatch(seen.lists.at(-1)!, /Ask "finished-ask"|Todo "follow-up-ask-step"/);
   assert.equal(followUpCards()[0]?.state, 'retired');
 
+  const nextFinishMinute = (clock - at) / MINUTE + 30;
+  clock = at + nextFinishMinute * MINUTE;
+  todos.updateTodo(todos.getTodo('follow-up')!, { state: 'done', finishedAt: clock }, clock);
+  seen = await sweep('the finished follow-up puts the ask back on the list', nextFinishMinute);
+  assert.match(seen.lists.at(-1)!, /Ask "follow-up-ask".*waiting 0m; new/);
+  await sweep('just before a day after the new finish', nextFinishMinute + DAY / MINUTE - 1);
+  assert.deepEqual(followUpCards().map(({ state }) => state), ['retired']);
+  await sweep('the new finish opens one new card', nextFinishMinute + DAY / MINUTE);
+  const newCard = followUpCards().find(({ state }) => state === 'open');
+  assert.match(newCard?.text ?? '', /"follow-up-ask".*all todos are finished/);
+  assert.equal(followUpCards().length, 2);
+  await sweep('the new finish does not get a duplicate card', nextFinishMinute + DAY / MINUTE + 30);
+  assert.equal(followUpCards().length, 2);
+
   const removedAskId = 'ask-with-removed-step';
   todos.openAsk({
     id: removedAskId,
