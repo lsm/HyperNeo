@@ -325,7 +325,7 @@ test('routes shows pure decision calls and their test files', () => {
   expect(output).toMatch(
     /planNeoDriverSettlement \[pure\][^\n]*\n(?: {4}[^\n]+\n)* {4}decideCardLiveStatus[^\n]*neo-driver-work\.test\.ts/
   );
-}, 90_000);
+}, 30_000);
 
 test('stage labels follow aliased functions and reject names that hide effects', () => {
   const runner = 'packages/demo/src/runner.ts';
