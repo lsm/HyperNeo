@@ -164,6 +164,33 @@ try {
   assert.equal(existsSync(terminal['pr-merged']), false);
   assert.equal(existsSync(terminal['pr-closed']), false);
   assert.equal(existsSync(terminal['pr-open']), true);
+  const starterCases = [
+    { key: 'finder', removed: true, path: '.DS_Store' },
+    { key: 'ignored-local-settings', removed: false, path: '.claude/settings.local.json' },
+    { key: 'staged-finder', removed: false, path: '.DS_Store' },
+  ];
+  const starter = [];
+  for (const { key, removed, path } of starterCases) {
+    const id = crypto.randomUUID();
+    const tree = await manager.createWorktree({ sessionId: id, repoPath: source });
+    assert(tree);
+    const directory = tree.worktreePath;
+    await app.db.createSession({ ...session, id, workspacePath: directory, worktree: tree });
+    if (key === 'ignored-local-settings') {
+      mkdirSync(join(directory, '.claude'));
+      writeFileSync(join(source, '.git/info/exclude'), '.claude/settings.local.json\n');
+    }
+    writeFileSync(join(directory, path), 'synthetic local content');
+    if (key === 'staged-finder') git(directory, 'add', '--', path);
+    const reply = await archive(id);
+    assert.equal(reply.success, true, JSON.stringify(reply));
+    starter.push({ key, receipt: reply.worktree, exists: existsSync(directory), removed });
+  }
+  evidence.starter = starter;
+  for (const entry of starter) {
+    assert.equal(entry.receipt?.removed, entry.removed, JSON.stringify(entry));
+    assert.equal(entry.exists, !entry.removed, JSON.stringify(entry));
+  }
   evidence.reopened = await Promise.all(reopened.map(async ({ id, directory, key }) => ({
     key, status: (await app.db.getSession(id))?.status, exists: existsSync(directory),
   })));
