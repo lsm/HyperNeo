@@ -124,11 +124,12 @@ export function createPairRoute({ repo, limiter, now, waits, daemonId }: PairRou
       at = now();
       outcome = await repo.redeemAsync(request, at);
     }
-    const { paired, awaitingApproval, usedElsewhere, refusal } = outcome;
+    const { paired, awaitingApproval, usedElsewhere, refusal, browserCodeKind } = outcome;
     if (paired) return answerPaired(req, paired, daemonId);
     if (awaitingApproval) return answer(403, { error: 'awaiting_approval' });
     limiter.fail(at);
-    if (refusal === 'daemon_code_in_browser') return answer(400, { error: refusal });
+    if (browserCodeKind)
+      return answer(400, { error: 'non_human_code_in_browser', kind: browserCodeKind });
     return usedElsewhere
       ? answer(409, { error: 'code_used_elsewhere' })
       : answer(401, { error: refusal ?? 'invalid_code' });

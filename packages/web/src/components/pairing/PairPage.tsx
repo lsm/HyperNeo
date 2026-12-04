@@ -12,10 +12,18 @@ type PairState =
 
 function pairFailureMessage(
   status: number,
-  body: { error?: unknown; retryAfterMs?: unknown }
+  body: { error?: unknown; retryAfterMs?: unknown; kind?: unknown }
 ): string {
-  if (status === 400 && body.error === 'daemon_code_in_browser')
-    return 'This code is for a remote daemon. Use a human pairing code for this browser.';
+  if (status === 400 && body.error === 'non_human_code_in_browser') {
+    switch (body.kind) {
+      case 'daemon':
+        return 'This code is for a remote daemon. Use a web or phone pairing code.';
+      case 'relay':
+        return 'This code is for a push relay. Use a web or phone pairing code.';
+      case 'agent':
+        return 'This code is for an agent. Use a web or phone pairing code.';
+    }
+  }
   if (status === 403) return 'Approval was refused. Use an already paired phone or browser.';
   if (status === 401 && body.error === 'code_denied')
     return 'This code was denied. Make a new one with hyperneo pair.';

@@ -67,8 +67,8 @@ try {
     result.nativeRedemption = native.status;
     if (forbiddenOperation) {
       const { error } = callAs(device.credential, forbiddenOperation, {});
-      result.operationRefusal = error.message;
-      assert.equal(error.message, `Operation ${forbiddenOperation} is not available to a paired ${kind} device`);
+      result.operationRefusal = error;
+      assert.equal(error, `Operation ${forbiddenOperation} is not available to a paired ${kind} device`);
     }
     if (kind === 'daemon') {
       await unpaired.addCookies([{

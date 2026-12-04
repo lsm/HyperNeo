@@ -1,7 +1,6 @@
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import { Logger } from '../logger.ts';
 import { isAgentReadRequest } from './read-page.ts';
-import { canUseDeviceCookie } from './device-cookie.ts';
 import {
   recordUnpaired,
   touchDevice,
@@ -56,7 +55,7 @@ function resolveUpgradeIdentity(
   cookie: boolean,
   allowAgentRead: boolean
 ): UpgradeIdentity | null {
-  if (!device || (cookie && !canUseDeviceCookie(device.kind))) return null;
+  if (!device || (cookie && device.kind === 'daemon')) return null;
   if (device.kind === 'agent' && !allowAgentRead) return null;
   return { deviceId: device.id, kind: device.kind };
 }
