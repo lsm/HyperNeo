@@ -301,10 +301,23 @@ describe('Copilot owned input delivery', () => {
     });
   });
 
-  test('refuses blocked, external and unfinished orphaned work without runtime sends', async () => {
+  test('queues an owned follow-up while permission is pending', async () => {
     const f = fixture();
-    const blocked = await f.start('permission');
-    expect(await f.send(blocked, 'settled')).toMatchObject({ ok: false, reason: 'busy' });
+    const work = await f.start('permission');
+    const sent = await f.send(work, 'queued');
+    expect(sent).toMatchObject({ ok: true, value: { delivered: false } });
+    if (!sent.ok) throw new Error(JSON.stringify(sent));
+    const { receipt, queuedSubmissionId } = sent.value;
+    expect(queuedSubmissionId).toBe(receipt?.inputId);
+    expect(receipt).toBeDefined();
+    expect(await f.adapter.status!(work.ref, undefined, receipt)).toMatchObject({
+      ok: true,
+      value: { status: 'needs_you', inputEvidence: { state: 'pending' } },
+    });
+  });
+
+  test('refuses external and unfinished orphaned work without runtime sends', async () => {
+    const f = fixture();
     const active = await f.start('hold');
     await f.restart();
     const before = f.calls().length;
