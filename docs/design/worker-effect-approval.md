@@ -15,39 +15,30 @@ its approved apps and the turn, and the host checks the app grant. A typed
 
 Four kinds: `payment`, `account` (an account, a password or a setting of an
 outside service), `send` (sending, booking, cancelling or accepting terms
-outside) and `delete` (deleting data in a granted app). Neither the daemon
-nor the host can tell from an input whether it causes one: a "Next" can
-pay, a shortcut can send, an unlabeled control can change a setting. So the
-boundary is drawn by what an input can do at all, and it fails closed.
+outside) and `delete` (deleting data in a granted app). Two inputs need an
+approved action card; every other click, key and edit runs without one.
 
-## Inputs split into safe and commit
-
-The host already resolves each input's target (`desktop_target.rs`). It
-also reads the element the input lands on: the token's element, the element
-under a point, or for a key the focused element. It then classes the input
-from a fixed allowlist:
-
-- **safe**: the read tools (`list_windows`, `get_window_state`, `zoom`),
-  `scroll` and `launch_app`. None of them changes what an app holds.
-- **commit**: everything else. That covers every press of a button, link,
-  menu item, checkbox or unknown role, every `type_text`, `press_key` and
-  `set_value`, including text into a text field (many apps save a field as
-  it is typed, and the host cannot tell which), `drag`, `right_click`,
-  `double_click`, `open_tab`, and any input whose element cannot be read.
-
-A worker's own `desktop.call` dispatches only safe inputs. A commit input
-is refused `commit_needs_approval`, never dispatched, whatever the label.
+- **Declared.** The worker's instructions say that before any of the four
+  kinds it asks with `action` and lets the card do the step. It never
+  performs a declared action through its own call.
+- **Labelled.** The host already resolves each input's target
+  (`desktop_target.rs`). It also reads the element a click lands on (the
+  token's element or the element under a point) and, for Return, Enter or
+  Space, the focused element or the window's default button. When that
+  control's title reads as pay, buy, order, send, book, delete, remove,
+  confirm, submit or accept, in the human's language, the host refuses the
+  worker's call with `action_needs_card`. Only a dispatch from an approved
+  card passes.
 
 ## The action card
 
 1. **Ask.** `message.send {question}` gains an optional
    `action: {kind, app, summary, call}`. `call` is the exact `desktop.call`
    input (`tool` and `args`, with `element_token` or point and
-   `ui_tree_revision`). `kind` is one of the four kinds or `other`;
+   `ui_tree_revision`). `kind` is one of the four kinds;
    `summary` is one line of at most 200 characters ("Pay 42.10 EUR to
    Example GmbH"). The writer (`createNeoWorkerQuestionWriter`) refuses an
-   `app` outside the todo's apps (`action_app_not_approved`) and a `call`
-   the host classes safe (`action_not_commit`). It asks the host to read
+   `app` outside the todo's apps (`action_app_not_approved`). It asks the host to read
    the target without dispatching and stores the call, the target's role,
    title and a crop of the window around it on the card as `action_json`
    (one new `neo_questions` column, like `archive_json`). It sets the
@@ -74,7 +65,7 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    check that the timestamp is unset. It then dispatches the stored call
    through `desktop.call`'s host dispatch with `apps: [app]` exactly,
    without `withBrowserHelpers` (which adds 1Password for browsers), and
-   marks it as approved commit input for this card. The host re-reads the
+   marks it as the approved input for this card. The host re-reads the
    target and refuses `target_changed` when the app, the window, the
    element's role or title, or the revision differ from the card. A
    refused or failed dispatch does not restore the claim; the worker asks
@@ -89,17 +80,17 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    writes with `work.send`, or a chat note, dispatches nothing.
 5. **Preferences.** The delegation pack's `payment` and `commitments`
    values change only the worker's text. Under `payment` `self`, the worker
-   asks for the form fields through action cards and tells the human to
-   press pay themselves. No preference lets a commit input skip the card.
+   fills the form and tells the human to press pay themselves. No
+   preference lets a sensitive action skip the card.
 
 ## Todos approved before the change
 
 No migration. An approved todo keeps its apps and its host grants; neither
-ever authorized a single input of the commit class. The worker's desktop
-instructions (`prompts/neo/packs/computer-use/instructions.md`) and the
-`payment` and `commitments` texts in `packs/delegation/pack.ts` change to:
-do safe inputs yourself; for a commit input, ask with `action` and wait for
-the note. A worker-bound card answered before the change has no `action`
+ever authorized a sensitive action. The worker's desktop instructions
+(`prompts/neo/packs/computer-use/instructions.md`) and the `payment` and
+`commitments` texts in `packs/delegation/pack.ts` change to: before a
+sensitive action, ask with `action` and wait for the note; never retry a
+call refused `action_needs_card`. A worker-bound card answered before the change has no `action`
 and dispatches nothing.
 
 A worker that acts through its own harness (for example Claude or Codex
@@ -107,26 +98,30 @@ Desktop computer use) does not pass `desktop.call`, so no daemon gate sees
 its effect. For those workers the delegation text reads `confirmed` as
 `fillStop` and `commitments` `ask` as "leave the final step to the human".
 
-## Cost
+## Residual risk
 
-Every click, key and text edit in a granted app becomes a card; the worker
-can only look and scroll on its own. This
-is the price of failing closed; a todo that browses many pages asks often.
-Relaxing the safe list (for example to links inside one site) is a later
-decision for the human, not part of this change.
+This is the narrow version. It does not gate every effect:
+
+- A control whose label hides its effect (a "Next" or "Continue" that pays,
+  an icon-only send button) is not caught by the label check.
+- An effect the worker does not declare, through a keyboard shortcut, an
+  autosaving field or such a control, is not gated. It rests on the
+  worker following its instructions, as today.
+
+What it does guarantee: a declared action and a labelled control run only
+from a button the human pressed on a card that showed the exact call, once,
+in that one app. The audit row (`desktop.call` in `mcp_audit_log`) records
+every call either way.
 
 ## Acceptance tests
 
 1. A worker question with `action` opens a button-only card with daemon
    options and the target crop; `recordReply` returns `button_required`
-   and the card stays open. A `call` the host classes safe is refused
-   `action_not_commit`.
-2. A worker `desktop.call` with a commit input is refused
-   `commit_needs_approval` and not dispatched, for each of: a "Pay" button,
-   a "Next" button, an unlabeled control, a checkbox, a link, Return, a
-   modifier shortcut, `drag`, `right_click`, typing into or setting an
-   autosaving text field, and a point whose element cannot be read.
-   Scroll and `get_window_state` dispatch.
+   and the card stays open.
+2. A worker click on a "Pay", "Send" or "Delete" button, a localized
+   one, or Return with such a default button, is refused
+   `action_needs_card` and not dispatched. A click on "Next", a link,
+   typing into a text field and scrolling dispatch without a card.
 3. Button Approve dispatches the stored call exactly once; two concurrent
    deliveries of one answer dispatch once.
 4. Not dispatched: a declined card, a chat answer (refused), a changed
@@ -134,8 +129,9 @@ decision for the human, not part of this change.
    another app, including 1Password when the card's app is a browser and
    the todo grants both (`app_not_in_todo_scope`).
 5. An approved card to send one message cannot cause a different input in
-   the same app: the worker has no binding to pass, and its own call for
-   the other button is refused `commit_needs_approval`.
+   the same app: the daemon dispatches only the stored call, and the
+   worker's own click on another "Send" button is refused
+   `action_needs_card`.
 6. A card for `type_text` shows the stored `text` verbatim even when the
    summary names a different value, and Approve types exactly the shown
    text.
