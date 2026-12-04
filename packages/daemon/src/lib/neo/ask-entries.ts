@@ -257,9 +257,7 @@ export function projectNeoAskEntries(
   const { todos: allTodos, questions: allQuestions, links } = facts;
   return asks.map((ask) => {
     const todos = allTodos.filter((todo) => todo.askId === ask.id);
-    const questions = allQuestions.filter(
-      (question): question is NeoQuestion & { askId: string } => question.askId === ask.id
-    );
+    const questions = allQuestions.filter((question) => question.askId === ask.id);
     return {
       ask,
       state: neoAskEntryState(ask, todos, questions, allQuestions),

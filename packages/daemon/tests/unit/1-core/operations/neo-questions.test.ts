@@ -78,6 +78,7 @@ function setup(
   const asked = async (input: Record<string, unknown>) => {
     const receipt = await call('neo.question.ask', { askId: 'ask', ...input });
     if (!receipt.ok) throw new Error(receipt.reason);
+    if (receipt.question.askId === undefined) throw new Error('Expected an attached question');
     return receipt.question;
   };
   const seeded = (text: string, todoId?: string) =>

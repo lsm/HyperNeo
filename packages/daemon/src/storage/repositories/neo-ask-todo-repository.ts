@@ -209,6 +209,13 @@ const QUESTION_SELECT = `SELECT id, ask_id AS askId, session_id AS sessionId, to
   answer_provenance_json AS answerProvenanceJson, answered_at AS answeredAt, retired_reason AS retiredReason, replaced_by AS replacedBy,
   retire_when_json AS retireWhenJson, confirm_json AS confirmJson, archive_json AS archiveJson, reply_to_json AS replyToJson, artifacts_json AS artifactsJson, source_session_json AS sourceSessionJson, document, cause, actions_applied_at AS actionsAppliedAt, held_at AS heldAt, hold_requests AS holdRequests, created_at AS createdAt FROM neo_questions`;
 
+type AttachedQuestion = Extract<NeoQuestion, { askId: string }>;
+
+function requireAttachedQuestion(question: NeoQuestion | null): AttachedQuestion {
+  if (question?.askId === undefined) throw new Error('Expected a question attached to an ask.');
+  return question;
+}
+
 type QuestionRow = Omit<
   NeoQuestion,
   | 'askId'
@@ -1225,30 +1232,30 @@ export class NeoAskTodoRepository {
     this.changeQuestion(id, { actions_applied_at: now }, 'answered');
   }
 
-  listBlockingQuestions(askId: string): NeoQuestion[] {
+  listBlockingQuestions(askId: string): AttachedQuestion[] {
     return this.listQuestions(askId, true);
   }
 
-  listQuestions(askId: string, blockingOnly = false): NeoQuestion[] {
+  listQuestions(askId: string, blockingOnly = false): AttachedQuestion[] {
     const advisory = blockingOnly ? `AND NOT ${NEO_ADVISORY_QUESTION('neo_questions')}` : '';
-    return this.readAskQuestions(askId, advisory);
+    return this.readAskQuestions(askId, advisory).map((row) =>
+      requireAttachedQuestion(toQuestion(row))
+    );
   }
 
-  private readAskQuestions(askId: string | null, condition: string): NeoQuestion[] {
-    return (
-      this.db
-        .prepare(`${QUESTION_SELECT} WHERE ask_id IS ? ${condition} ORDER BY created_at, rowid`)
-        .all(askId) as QuestionRow[]
-    ).map(toQuestion);
+  private readAskQuestions(askId: string | null, condition: string): QuestionRow[] {
+    return this.db
+      .prepare(`${QUESTION_SELECT} WHERE ask_id IS ? ${condition} ORDER BY created_at, rowid`)
+      .all(askId) as QuestionRow[];
   }
 
-  listQuestionsForAsks(askIds: readonly string[]): NeoQuestion[] {
+  listQuestionsForAsks(askIds: readonly string[]): AttachedQuestion[] {
     return (
       this.db
         .prepare(`${QUESTION_SELECT} WHERE ask_id IN (SELECT value FROM json_each(?))
           ORDER BY ask_id, created_at, rowid`)
         .all(JSON.stringify(askIds)) as QuestionRow[]
-    ).map(toQuestion);
+    ).map((row) => requireAttachedQuestion(toQuestion(row)));
   }
 
   questionOwner(question: NeoQuestion): string | null {
@@ -1256,9 +1263,9 @@ export class NeoAskTodoRepository {
   }
 
   standaloneQuestions(): Extract<NeoQuestion, { sessionId: string }>[] {
-    return this.readAskQuestions(null, "AND state = 'open'").filter(
-      (question) => question.sessionId !== undefined
-    );
+    return this.readAskQuestions(null, "AND state = 'open'")
+      .map(toQuestion)
+      .filter((question) => question.sessionId !== undefined);
   }
 
   askQuestion(id: string, askId: string, draft: NeoQuestionDraft, now: number) {
@@ -1278,7 +1285,7 @@ export class NeoAskTodoRepository {
     askId: string,
     draft: NeoQuestionDraft,
     now: number
-  ): Extract<NeoQuestion, { askId: string }> {
+  ): AttachedQuestion {
     this.db
       .prepare(
         `INSERT INTO neo_questions (id, ask_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
@@ -1318,7 +1325,7 @@ export class NeoAskTodoRepository {
         now
       );
     this.touchAsk(askId, now, true, draft.cause === 'relay-session-proposal');
-    return this.getQuestion(id) as Extract<NeoQuestion, { askId: string }>;
+    return requireAttachedQuestion(this.getQuestion(id));
   }
 
   answerQuestionWithPlanGuard(
@@ -1505,16 +1512,16 @@ export class NeoAskTodoRepository {
     });
   }
 
-  gateQuestions(ask: NeoAsk): NeoQuestion[] {
+  gateQuestions(ask: NeoAsk): AttachedQuestion[] {
     return this.listQuestionsForAsks(ask.parentId ? [ask.parentId, ask.id] : [ask.id]);
   }
 
-  familyQuestions(askId: string): NeoQuestion[] {
+  familyQuestions(askId: string): AttachedQuestion[] {
     const root = this.getAsk(askId)?.parentId ?? askId;
     return this.listQuestionsForAsks([root, ...this.listChildAsks(root).map((ask) => ask.id)]);
   }
 
-  todoCards(todo: Pick<NeoTodo, 'askId'>): NeoQuestion[] {
+  todoCards(todo: Pick<NeoTodo, 'askId'>): AttachedQuestion[] {
     const ask = this.getAsk(todo.askId);
     return ask ? this.gateQuestions(ask) : [];
   }
