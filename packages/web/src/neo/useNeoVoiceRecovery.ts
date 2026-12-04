@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { connectionState } from '../lib/state.ts';
+import { neoVoiceAdoption, neoVoiceClearExpected } from './neo-voice-adoption.ts';
 
 export function useNeoVoiceRecovery(
   sessionId: string | null,
@@ -24,16 +25,21 @@ export function useNeoVoiceRecovery(
   }
 
   const clearDaemonDraft = (): Promise<void> => {
+    if (!sessionId) return Promise.resolve();
     const adopted = adoptedRef.current;
-    if (!enabledRef.current || !sessionId || !adopted || adopted.sessionId !== sessionId)
-      return Promise.resolve();
-    if (readRef.current().trim() !== '') return Promise.resolve();
+    const expected = neoVoiceClearExpected({
+      enabled: enabledRef.current,
+      sessionId,
+      adopted,
+      composer: readRef.current(),
+    });
+    if (expected === null) return Promise.resolve();
     const hub = connectionManager.getHubIfConnected();
     if (!hub) return Promise.resolve();
     return hub
       .request<{ cleared?: boolean }>('session.clearInputDraftIf', {
         sessionId,
-        expected: adopted.draft,
+        expected,
       })
       .then((result) => {
         if (result?.cleared !== false && adoptedRef.current === adopted) adoptedRef.current = null;
@@ -42,8 +48,6 @@ export function useNeoVoiceRecovery(
   };
 
   useEffect(() => {
-    const adopted = adoptedRef.current;
-    if (!enabled || !sessionId || !adopted || adopted.sessionId !== sessionId) return;
     if (draftValue.trim() !== '') return;
     void clearDaemonDraft();
   }, [draftValue, sessionId, enabled]);
@@ -63,11 +67,14 @@ export function useNeoVoiceRecovery(
           { sessionId }
         );
         if (cancelled || !enabledRef.current || ownerRef.current !== sessionId) return;
-        const composed = (response.session?.metadata?.inputDraft ?? '').trim();
-        if (!composed) return;
-        const adopted = adoptedRef.current;
-        if (adopted && adopted.sessionId === sessionId && adopted.draft === composed) return;
-        if (readRef.current().trim() !== '') return;
+        const decision = neoVoiceAdoption({
+          sessionId,
+          daemonDraft: response.session?.metadata?.inputDraft,
+          adopted: adoptedRef.current,
+          composer: readRef.current(),
+        });
+        if (!decision) return;
+        const { adopt: composed } = decision;
         adoptedRef.current = { sessionId, draft: composed };
         writeRef.current(composed);
         if (!persistRecoveredDraft) return;
