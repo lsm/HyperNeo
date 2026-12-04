@@ -33,7 +33,7 @@ import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { StagedWorkerQuestion } from '../work-queue/follow-through.ts';
-import { isHumanWorkDecision } from './proposal.ts';
+import { isNeoButtonOnlyCard, NEO_BUTTON_ONLY } from './button-only-card.ts';
 import {
   neoPlanRefusal,
   neoRecordedPlanFacts,
@@ -311,6 +311,7 @@ const Asked = {
   text: Text,
   replyTo: z.array(z.uuid()).max(100).optional(),
   replaces: Text.optional(),
+  buttonOnly: z.literal(true).optional().describe('Require a button answer on a choice card.'),
   confirm: Confirmation.optional(),
   archive: ArchiveRefs.optional().describe(
     'Sessions this one-option card asks the human to archive. Show every title in text; pressing the option archives them.'
@@ -537,6 +538,8 @@ export function planNeoQuestion(
       ? requestedTodoId
       : undefined;
   const signoff = input.kind === 'choice' && input.signoff === true;
+  if (input.buttonOnly && (signoff || input.kind === 'reply'))
+    return fail('button_only_kind: buttonOnly needs a choice card without plan sign-off.');
   if (input.kind === 'choice' && input.todos && !signoff)
     return fail('signoff_required: pass todos only for plan sign-off.');
   if (signoff) {
@@ -595,6 +598,7 @@ export function planNeoQuestion(
   }
   const draft: NeoQuestionDraft = {
     ...(signoff ? { cause: NEO_PLAN_SIGNOFF, todos: input.todos } : {}),
+    ...(input.buttonOnly ? { cause: NEO_BUTTON_ONLY } : {}),
     ...(input.retireWhen ? { retireWhen: input.retireWhen } : {}),
     text: input.text,
     ...(sourceSession ? { sourceSession } : {}),
@@ -655,17 +659,15 @@ export function requireArchiveProposal(
 export function requireNeoQuestionReplaceable(
   replaced: NeoQuestion | null,
   ask: NeoAsk,
-  replaces: string | undefined
+  replaces: string | undefined,
+  buttonOnly: boolean
 ): Gate<NeoQuestion | null> {
   if (replaces === undefined) return { value: null };
   if (!replaced) return fail(`not_found: no question ${replaces}.`);
   if (replaced.askId !== ask.id)
     return fail(`other_ask: question ${replaces} belongs to another ask; replace only this ask's.`);
-  if (
-    replaced.state === 'open' &&
-    (isHumanWorkDecision(replaced) || replaced.cause === NEO_PLAN_SIGNOFF)
-  )
-    return fail('human_decision_required: the human must answer this work decision.');
+  if (replaced.state === 'open' && (buttonOnly || replaced.cause === NEO_PLAN_SIGNOFF))
+    return fail('human_decision_required: the human must answer this card.');
   return { value: replaced.state === 'open' ? replaced : null };
 }
 
@@ -736,7 +738,9 @@ export function createNeoQuestionOperations(
     ok: false,
     reason: 'no_worker_question: this todo has no worker question to relay.',
   }),
-  language: () => LanguageSetting | undefined = () => undefined
+  language: () => LanguageSetting | undefined = () => undefined,
+  buttonOnlyCard: (question: NeoQuestion) => boolean = (question) =>
+    isNeoButtonOnlyCard(question, store)
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
   const isRelay = (input: AskInput): input is z.infer<typeof RelayAsk> => input.kind === 'relay';
@@ -884,10 +888,12 @@ export function createNeoQuestionOperations(
         input: z.infer<typeof Ask>,
         reply: { context: NeoCardReplyContext | null }
       ) => {
+        const current = input.replaces ? store.getQuestion(input.replaces) : null;
         const replaced = requireNeoQuestionReplaceable(
-          input.replaces ? store.getQuestion(input.replaces) : null,
+          current,
           plan.ask,
-          input.replaces
+          input.replaces,
+          !!current && current.state === 'open' && buttonOnlyCard(current)
         );
         if ('reason' in replaced) return replaced;
         const replyTo = reply.context
@@ -963,8 +969,8 @@ export function createNeoQuestionOperations(
     .pipe(
       (question: NeoQuestion): Gate<NeoQuestion> | { reason: QuestionReceipt } => {
         if (question.state !== 'open') return { reason: { ok: true, question } };
-        if (isHumanWorkDecision(question) || question.cause === NEO_PLAN_SIGNOFF)
-          return fail('human_decision_required: the human must answer this work decision.');
+        if (question.cause === NEO_PLAN_SIGNOFF || buttonOnlyCard(question))
+          return fail('human_decision_required: the human must answer this card.');
         if (question.heldAt) return fail(QUESTION_HELD);
         const open = requireNeoOpenAsk(store.getAsk(question.askId));
         return 'reason' in open ? open : { value: question };

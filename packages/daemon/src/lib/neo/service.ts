@@ -131,6 +131,7 @@ import { driverWorkCaller, readDriverOutcome } from './driver-work.ts';
 import { WorkDeliveryInputRepository } from '../../storage/repositories/work-delivery-input-repository.ts';
 import { catchUpWorkerTurns, planTurnCatchUp, recordWorkerTurns } from './turn-recording.ts';
 import { neoFolderPath, neoUserFolder } from './folder.ts';
+import { isNeoButtonOnlyCard } from './button-only-card.ts';
 import { openNeoDefaultSession } from './inbox.ts';
 import {
   effectiveNeoPreference,
@@ -1719,6 +1720,8 @@ export class NeoService {
   }
 
   readonly enabledOperationPackIds = () => this.packs().map((pack) => pack.id);
+  readonly buttonOnlyCard = (question: NeoQuestion) =>
+    isNeoButtonOnlyCard(question, this.todos, this.installedPacks());
 
   packs(): NeoPack[] {
     return neoPacks({

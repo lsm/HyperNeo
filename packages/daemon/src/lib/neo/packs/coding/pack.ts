@@ -131,6 +131,8 @@ export function createCodingPack(deps: {
   const trackerOwners = () => new NeoAskTodoRepository(deps.database());
   return {
     ...CODING_PACK_BRIEF,
+    buttonOnlyCard: ({ id }) =>
+      !!deps.database().prepare('SELECT 1 FROM neo_home_github WHERE question_id = ?').get(id),
     readMergeFacts: readCodingDaemonMergeFacts,
     decideMerge: decideCodingDaemonMerge,
     recordSmoke: recordCodingSmoke,

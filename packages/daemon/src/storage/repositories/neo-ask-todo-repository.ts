@@ -355,6 +355,14 @@ const ASK_ALL_DONE = `(EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.i
 export const NEO_ANSWER_NOTE = { button: 'neo-question:', relay: 'neo-relay-answer:' } as const;
 
 export class NeoAskTodoRepository {
+  hasCardApprovalProposal(questionId: string): boolean {
+    return !!this.db
+      .prepare(
+        'SELECT 1 FROM neo_rule_proposals WHERE question_id = ? UNION ALL SELECT 1 FROM neo_pack_preference_proposals WHERE question_id = ? LIMIT 1'
+      )
+      .get(questionId, questionId);
+  }
+
   async commitAdd(input: Parameters<typeof neoTodoAddWrites.run>[1]) {
     const gateway = gatewayFor(this.db);
     const write = gateway.run.bind(gateway);
