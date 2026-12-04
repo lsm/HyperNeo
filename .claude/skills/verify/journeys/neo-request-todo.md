@@ -51,6 +51,12 @@ notices. Check `desktop.result`, `desktop.inputs` and the wrapper exit code.
 This observes the native transport with a synthetic peer. The Claude Desktop
 GUI and a live attached daemon are outside this proof.
 
+The helper fills the request-reply transport's rate limit with six replies to one
+requester during the same minute. Check `rateLimit` for a reply deferred for
+exactly ten minutes on its tenth deferral, then delivered once after the delay.
+Another reply already at the cap sends one notice to Neo with the rate-limit
+reason and queues no further attempt.
+
 Pass includes `work_on_request_ask=refused`. A remote requester is
 covered by unit tests with a stubbed attached-daemon forwarder. This does not show a model turn
 or the sender session processing the reply.
