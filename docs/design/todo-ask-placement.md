@@ -91,7 +91,8 @@ should need a fresh human touch; that is listed below for the human to veto.
 `refuse <reason>`. It reads only recorded facts:
 
 - the caller's role, source and session;
-- the named ask, if any: owner session, status, whether any of its todos has started;
+- the named ask, if any: owner session, status, whether any of its todos has finished
+  (`finished_at` set);
 - each prerequisite in `after`: its ask's owner session, status, project, topic and
   authority; its state, `finished_at`, `produces_follow_up`, whether it already has a
   successor, and whether it is a session-request reply todo (`named.requestFrom`,
@@ -115,8 +116,10 @@ A prerequisite **can open** a new ask when all of these hold:
   marked done without starting (`neo.todo.done` writes `done` and `finished_at` only),
   failed, or closed unverified cannot open one;
 - it is not a session-request reply todo;
-- its ask is owned by the caller's session, passes `requireAcceptedAsk`, and **has
-  authority**.
+- its ask is owned by the caller's session, is not dropped, passes `requireAcceptedAsk`,
+  and **has authority**. `requireAcceptedAsk` does not read the ask's status, so a dropped
+  ask would still pass on its old button yes; a step of a matter the human dropped opens
+  nothing, the same as a follower of a dropped origin-keyed ask (`follow_up_settled`).
 
 An ask has authority only when one of these is recorded:
 
@@ -172,7 +175,7 @@ of that ask to list the plan in `after`, so the plan stays live while its ask is
 | `after` names an unknown or removed todo                                         | refuse, as today (`neoTodoAfterRefusal`)                       |
 | the named ask, or a prerequisite's ask, is owned by another session              | refuse `not_owned`                                             |
 | `after` names a session-request reply todo                                       | refuse `request_only`: open a proposal to act on a request     |
-| `askId` given, no todo of that ask has started, `after` empty or inside that ask | join, then today's destination checks                          |
+| `askId` given, no todo of that ask has finished, `after` empty or inside that ask | join, then today's destination checks                          |
 | `askId` given, every live prerequisite is in that ask, and at least one is live  | join, then today's destination checks                          |
 | `askId` given, otherwise                                                         | refuse `not_in_ask`: name the step it continues, or omit askId |
 | no `askId`, all live prerequisites in one open ask                               | join that ask, then today's destination checks                 |
@@ -185,10 +188,14 @@ of that ask to list the plan in `after`, so the plan stays live while its ask is
 
 Notes:
 
-- The row "no todo of that ask has started" keeps today's flow working: after a proposal's
-  yes, or after a human message opens an ask, Neo adds all its steps (root rule "add all ask
-  steps as todos before the first starts"). Today `askId` alone joins at any time, so this
-  row only narrows. A settled ask is never joined.
+- The row "no todo of that ask has finished" keeps today's flow working: after a proposal's
+  yes, or after a human message opens an ask, Neo adds all its steps. The window cannot
+  close on a start: an add with a start target awaits `controls.advance()`
+  (`todo-operations.ts`, `todo-add-operation.ts`), the runner claims a ready todo at once
+  and stamps `started_at` (`claimStart`), and a bind target starts on add. So Neo's second
+  independent step, added right after the first, still joins. The window closes when a step
+  of the ask finishes; after that a new step names the step it continues. Today `askId`
+  alone joins at any time, so this row only narrows. A settled ask is never joined.
 - A new ask opened here gets the project and topic of the canonical predecessor's ask, the
   todo's title, its origin key, and a request line naming every step it follows. Its
   prerequisites are all done, so nothing waits on them, and `depends_on` stays empty: no
@@ -265,7 +272,7 @@ happens if the human drops it. Any of them can be vetoed.
 | Rule                                                                                                                                                                                                                | Added by                                                                 | If dropped                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
 | The daemon places Neo's todo from `after`, not from the `askId` Neo passes                                                                                                                                          | author                                                                   | Neo picks the ask, as today, and can keep stuffing                                                                                  |
-| `askId` joins only before the ask's first step starts, or when the todo continues a live step in that ask (`not_in_ask`)                                                                                            | author                                                                   | Neo can still put any todo into any open ask by id                                                                                  |
+| `askId` joins only before the ask's first step finishes, or when the todo continues a live step in that ask (`not_in_ask`)                                                                                            | author                                                                   | Neo can still put any todo into any open ask by id                                                                                  |
 | A step is live for 24 hours after it finishes                                                                                                                                                                       | author                                                                   | Every finished step stays joinable forever (stuffing returns), or none is (each follow-up of a just-finished step opens a new card) |
 | A finished research todo stays live until it has a successor                                                                                                                                                        | author                                                                   | Its follow-up can land in a new ask, and the research ask can never settle without a cross-ask link                                 |
 | Only a step that ran (`done`, with `started_at` set or no target) can open a new ask                                                                                                                                | author, tightened by Codex review                                        | Work that never ran, or failed, could open new work                                                                                 |
@@ -288,7 +295,7 @@ happens if the human drops it. Any of them can be vetoed.
 | The origin lookup reads every ask status, not `findAsk`                                                                                                                                                             | Codex review                                                             | A follower could open a second ask after the first was dropped or settled                                                           |
 | Joins keep every refusal that runs today (`source_plan_fixed`, destination acceptance)                                                                                                                              | Codex review                                                             | Placement could admit a join today's checks refuse                                                                                  |
 | **Disputed by Codex review:** a new ask from finished work needs no fresh human action                                                                                                                              | human decision, kept                                                     | Each such follow-up would need a card or a reply, as today                                                                          |
-| A recently finished step in a settled ask opens a new ask                                                                                                                                                           | review bot                                                               | That case has no answer                                                                                                             |
+| A recently finished step in a done ask opens a new ask                                                                                                                                                           | review bot                                                               | That case has no answer                                                                                                             |
 
 Unchanged from today: empty `after` with no human message needs a proposal; a settled ask
 is never joined; work that moves money, changes an account, or sends or publishes outside
@@ -298,7 +305,7 @@ it is left out, because the caller's own declaration cannot prove an effect is a
 ## Prompts
 
 - `root.md`: Neo's own follow-up work names the step it continues in `after`; `askId` is for
-  adding a new ask's steps before the first starts, or with a human follow-up message.
+  adding a new ask's steps before the first finishes, or with a human follow-up message.
 - `neo.todo.add.md`: describe the placement refusals and the new-ask case.
 - `neo.ask.propose.md`: remove "Reuse an open ask for the same matter"; propose work that
   follows no approved step, or that needs desktop apps or an outside effect.
@@ -307,8 +314,9 @@ it is left out, because the caller's own declaration cannot prove an effect is a
 
 Each slice is off fresh `dev`, near 300 production lines.
 
-1. **Build:** `planNeoTodoPlacement`, with a table test row for every row above, plus the
-   24-hour boundary, a step finished within 24 hours in a settled ask, a mixed live and old
+1. **Build:** `planNeoTodoPlacement`, with a table test row for every row above, plus an
+   add, claim, add sequence on one ask, a prerequisite in a dropped ask, the
+   24-hour boundary, a step finished within 24 hours in a done ask, a mixed live and old
    set, and a research todo with and without a successor.
 2. **Wire:** the decision inside both add routes, the origin-key lookup and insert, and the
    committed ask returned for binding. Race tests where the ask settles before the insert,
@@ -321,19 +329,22 @@ Each slice is off fresh `dev`, near 300 production lines.
    `not_owned`. Prompt text. In the same slice, migrate verify setup calls that add todos
    through RPC with `askId` and no `input` to MCP under the fixture's bound Neo session.
    Use the bound-session pattern in `.claude/skills/verify/todo-bind-running.ts`. Seed the
-   intended prerequisites for adds to a started ask and keep a role-less RPC refusal proof.
+   intended prerequisites for adds to an ask with a finished step and keep a role-less RPC refusal proof.
 
 ## Acceptance
 
 - Neo adds a todo whose `after` names an unfinished step of ask A: it joins A, with no card.
-- Neo adds a todo whose only prerequisite finished two days ago in a settled ask: a new ask
+- Neo adds a todo whose only prerequisite finished two days ago in a done ask: a new ask
   opens in the same project, with no card, and its request names that step.
 - Neo adds a todo with empty `after` and no `input`: refused `proposal_required`.
 - Neo adds a todo whose only prerequisite finished an hour ago in an ask that has since
-  settled: a new ask opens.
-- Neo passes `askId` for an ask that has started work, with `after` naming nothing in it:
+  finished as done: a new ask opens.
+- Neo passes `askId` for an ask with a finished step, with `after` naming nothing in it:
   refused `not_in_ask`.
-- After a proposal's yes, Neo adds the ask's steps with `askId` and `after: []`: accepted.
+- After a proposal's yes, Neo adds the ask's steps with `askId` and `after: []`: accepted,
+  including a second independent step added after the runner has already claimed the first.
+- A step that finished in an ask the human has since dropped cannot open a new ask: refused
+  `not_authorized`.
 - A todo that follows a session-request reply todo is refused `request_only`.
 - A local RPC call with no `input` and no `askId` is refused `input_required`.
 - A local RPC call with `askId` and no `input`, which today joins that ask, is refused
