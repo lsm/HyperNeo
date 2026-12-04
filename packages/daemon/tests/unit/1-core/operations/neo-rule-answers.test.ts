@@ -67,6 +67,25 @@ async function propose(requestId = 'request', change = edit) {
   expect(result).toMatchObject({ value: { ok: true } });
   return (result as { value: { questionId: string } }).value.questionId;
 }
+async function recordHistoricalApproval(questionId: string) {
+  const messageId = crypto.randomUUID();
+  const sessionId = agent.sessionId!;
+  expect(
+    await invoke(
+      'neo.message.send',
+      {
+        sessionId,
+        requestId: messageId,
+        content: '1',
+        replyTo: { kind: 'question', id: questionId },
+      },
+      human
+    )
+  ).toMatchObject({ value: { ok: true } });
+  const card = service.todos.getQuestion(questionId)!;
+  service.todos.answerQuestion(card, [APPLY], 'chat', Date.now(), { sessionId, messageId });
+  return messageId;
+}
 describe('human-approved standing rules', () => {
   test('a warmed settings cache exposes the human-approved rule answer', async () => {
     const questionId = await propose('cache-rule-answer');
@@ -78,17 +97,7 @@ describe('human-approved standing rules', () => {
   test('a consumed human approval saves paraphrased rules with a durable message reference', async () => {
     await invoke('neo.rule.save', { remove: edit.remove }, human);
     const questionId = await propose('linked-consent', { add: edit.add, remove: [] });
-    const messageId = crypto.randomUUID();
-    await invoke(
-      'neo.message.send',
-      {
-        sessionId: agent.sessionId,
-        requestId: messageId,
-        content: '1',
-        replyTo: { kind: 'question', id: questionId },
-      },
-      human
-    );
+    const messageId = await recordHistoricalApproval(questionId);
     expect(db.getGlobalSettings().neo?.standingRuleSources?.[edit.add[0]]).toEqual({
       sessionId: agent.sessionId,
       messageId,
@@ -153,17 +162,7 @@ describe('human-approved standing rules', () => {
     async (replacement) => {
       const change = { remove: edit.remove, ...(replacement ? { add: edit.add } : {}) };
       const questionId = await propose('removal-receipt', change);
-      const messageId = crypto.randomUUID();
-      await invoke(
-        'neo.message.send',
-        {
-          sessionId: agent.sessionId,
-          requestId: messageId,
-          content: '1',
-          replyTo: { kind: 'question', id: questionId },
-        },
-        human
-      );
+      const messageId = await recordHistoricalApproval(questionId);
       db.getSDKMessageRepo().markDeliveryConsumedByUuid(agent.sessionId!, messageId);
       const after = saved();
       expect(await invoke('neo.rule.save', { ...change, messageId })).toMatchObject({
@@ -261,33 +260,18 @@ describe('human-approved standing rules', () => {
     });
     expect(saved()).toEqual(['Keep this rule.', 'A later human rule.']);
   });
-  test.each(['button', 'chat'])(
-    '%s consent publishes current settings to connected clients once',
-    async (surface) => {
-      const id = await propose();
-      const result =
-        surface === 'button'
-          ? await invoke('neo.question.answer', { questionId: id, answer: APPLY }, human)
-          : await invoke(
-              'neo.message.send',
-              {
-                sessionId: 'neo:10000000-0000-4000-8000-000000000002',
-                requestId: crypto.randomUUID(),
-                content: '1',
-                replyTo: { kind: 'question', id },
-              },
-              human
-            );
-      expect(result).toMatchObject({ value: { ok: true } });
-      expect(published.map((settings) => settings.neo?.standingRules)).toEqual([
-        ['Keep this rule.', ...edit.add],
-      ]);
-      expect(await invoke('neo.rule.applyAnswer', { questionId: id })).toMatchObject({
-        value: { ok: true },
-      });
-      expect(published).toHaveLength(1);
-    }
-  );
+  test('button consent publishes current settings to connected clients once', async () => {
+    const id = await propose();
+    const result = await invoke('neo.question.answer', { questionId: id, answer: APPLY }, human);
+    expect(result).toMatchObject({ value: { ok: true } });
+    expect(published.map((settings) => settings.neo?.standingRules)).toEqual([
+      ['Keep this rule.', ...edit.add],
+    ]);
+    expect(await invoke('neo.rule.applyAnswer', { questionId: id })).toMatchObject({
+      value: { ok: true },
+    });
+    expect(published).toHaveLength(1);
+  });
   test('post-answer payload injection and proposal rebinding are refused', async () => {
     const id = await propose();
     await invoke('neo.question.answer', { questionId: id, answer: APPLY }, human);
@@ -314,20 +298,25 @@ describe('human-approved standing rules', () => {
       multiple: false,
     });
   });
-  test.each([APPLY, '1'])('chat %s applies the proposal', async (content) => {
-    const id = await propose();
-    await invoke(
-      'neo.message.send',
-      {
-        sessionId: agent.sessionId,
-        requestId: crypto.randomUUID(),
-        content,
-        replyTo: { kind: 'question', id },
-      },
-      human
-    );
-    expect(saved()).toEqual(['Keep this rule.', ...edit.add]);
-  });
+  test.each([APPLY, '1'])(
+    'chat %s leaves the proposal open without applying it',
+    async (content) => {
+      const before = saved();
+      const id = await propose();
+      await invoke(
+        'neo.message.send',
+        {
+          sessionId: agent.sessionId,
+          requestId: crypto.randomUUID(),
+          content,
+          replyTo: { kind: 'question', id },
+        },
+        human
+      );
+      expect(service.todos.getQuestion(id)).toMatchObject({ state: 'open', answer: null });
+      expect(saved()).toEqual(before);
+    }
+  );
   test.each(['button keep', '2', 'yes', 'Change the wording'])(
     'human %s leaves rules unchanged',
     async (answer) => {
@@ -347,7 +336,7 @@ describe('human-approved standing rules', () => {
           human
         );
       expect(service.todos.getQuestion(id)?.state).toBe(
-        ['button keep', '2'].includes(answer) ? 'answered' : 'open'
+        answer === 'button keep' ? 'answered' : 'open'
       );
       expect(await invoke('neo.rule.applyAnswer', { questionId: id })).toMatchObject({
         value: { ok: false },
@@ -451,9 +440,9 @@ describe('human-approved standing rules', () => {
 
     test.each([
       [APPLY, 'button', 'done'],
-      ['1', 'chat', 'done'],
+      ['1', 'chat', 'open'],
       [KEEP, 'button', 'dropped'],
-      ['2', 'chat', 'dropped'],
+      ['2', 'chat', 'open'],
       ['Change the wording', 'chat', 'open'],
     ])('%s by %s leaves that ask %s', async (answer, surface, status) => {
       const questionId = await ask('settles');
@@ -564,7 +553,7 @@ describe('human-approved standing rules', () => {
     });
     expect(saved()).toEqual(before);
   });
-  test('a chat yes to a missing-removal stale proposal remains accepted and notifies Neo', async () => {
+  test('a chat reply to a stale proposal leaves it open and notifies Neo', async () => {
     const first = await propose('first', edit);
     const second = await propose('second', edit);
     await invoke('neo.question.answer', { questionId: first, answer: APPLY }, human);
@@ -590,9 +579,9 @@ describe('human-approved standing rules', () => {
         .getStoredPromptsByUuid('neo:10000000-0000-4000-8000-000000000002', requestId)
     ).toHaveLength(1);
     expect(service.todos.getQuestion(second)).toMatchObject({
-      state: 'answered',
-      answer: [APPLY],
-      answeredBy: 'chat',
+      state: 'open',
+      answer: null,
+      answeredBy: null,
     });
     expect(await invoke('neo.rule.applyAnswer', { questionId: second })).toMatchObject({
       value: { ok: false },
