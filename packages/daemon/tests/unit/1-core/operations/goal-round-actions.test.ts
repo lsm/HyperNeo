@@ -331,6 +331,36 @@ describe('goal.round.wait', () => {
     }
   });
 
+  test('a superseded wake leaves the newer wait in place until its own deadline', async () => {
+    const { db, goal, round, rounds, act } = setup();
+    try {
+      const firstDeadline = Date.now() + 86_400_000;
+      const laterDeadline = firstDeadline + 86_400_000;
+      for (const until of [firstDeadline, laterDeadline]) {
+        const id = round(1);
+        expect(await act('goal.round.wait', id, { reason: 'Check later.', until })).toMatchObject({
+          accepted: true,
+        });
+        await rounds.end(id, `after-${id}`, null, Date.now());
+      }
+      db.prepare("UPDATE neo_goals SET planner = '{}' WHERE id = ?").run(goal.id);
+      const jobs = new JobQueueRepository(db).listJobs({ queue: 'goal.wake', status: 'pending' });
+      expect(jobs.map((job) => job.runAt).sort((a, b) => a - b)).toEqual([
+        firstDeadline,
+        laterDeadline,
+      ]);
+      expect(await rounds.place(goal.id, 'at-first-deadline', firstDeadline)).toEqual({
+        place: 'wait',
+      });
+      expect(await rounds.place(goal.id, 'at-later-deadline', laterDeadline)).toEqual({
+        place: 'think',
+        roundId: 'at-later-deadline',
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   test('keeps the round open if writing its wake fails', async () => {
     const { db, goal, goals, round, rounds, act } = setup();
     try {
