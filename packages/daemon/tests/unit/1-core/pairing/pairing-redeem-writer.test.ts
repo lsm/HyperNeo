@@ -81,6 +81,16 @@ describe('HTTP pairing redemption writer', () => {
     expect(mainSql).toBe(0);
   });
 
+  test('a browser cannot consume a daemon code or receive a device cookie', async () => {
+    const code = repo.createCode('daemon', null, true, now);
+    const response = await pair(code.code, 'https://localhost');
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'daemon_code_in_browser' });
+    expect(response.headers.has('set-cookie')).toBe(false);
+    expect((await pair(code.code)).status).toBe(200);
+    expect(mainSql).toBe(0);
+  });
+
   test('pending approval stays HTTP 403 without consuming the failure limit', async () => {
     const code = repo.createCode('human', null, false, now);
     for (let i = 0; i < 6; i++) {
