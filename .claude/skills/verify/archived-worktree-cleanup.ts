@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { createServer } from 'node:http';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { getProjectShortKey } from '../../../packages/daemon/src/lib/worktree-path-utils.ts';
@@ -131,7 +131,7 @@ try {
     const reply = await archive(id);
     assert.equal(reply.success, true, JSON.stringify(reply));
     evidence[key] = { archive: reply.success, status: (await app.db.getSession(id))?.status, exists: existsSync(directory) };
-    assert.equal(reply.worktree?.removed, key === 'clean');
+    assert.equal(reply.worktree?.removed, key === 'clean', JSON.stringify(reply));
     if (key === 'dirty') {
       unlinkSync(join(directory, 'draft.txt'));
       const retry = await archive(id);
@@ -164,6 +164,51 @@ try {
   assert.equal(existsSync(terminal['pr-merged']), false);
   assert.equal(existsSync(terminal['pr-closed']), false);
   assert.equal(existsSync(terminal['pr-open']), true);
+  const starterCases = [
+    { key: 'finder', removed: true, path: '.DS_Store' },
+    { key: 'ignored-local-settings', removed: false, path: '.claude/settings.local.json' },
+    { key: 'staged-finder', removed: false, path: '.DS_Store' },
+    { key: 'open-finder', removed: false, path: '.DS_Store' },
+    { key: 'wrangler-pages', removed: false, path: '.wrangler/cache/pages.json' },
+    { key: 'wrangler-account', removed: false, path: '.wrangler/cache/wrangler-account.json' },
+    { key: 'unqualified-cargo', removed: false, path: 'sdk/rust/target/debug/local' },
+    { key: 'unqualified-ts', removed: false, path: 'trader/web/tsconfig.node.tsbuildinfo' },
+    { key: 'qualified-ts', removed: true, path: 'trader/web/tsconfig.node.tsbuildinfo' },
+  ];
+  const starter = [];
+  for (const { key, removed, path } of starterCases) {
+    if (key === 'qualified-ts') {
+      const project = 'trader/web';
+      mkdirSync(join(source, project), { recursive: true });
+      writeFileSync(join(source, project, 'tsconfig.node.json'), '{}\n');
+      writeFileSync(join(source, project, 'package.json'), '{}\n');
+      git(source, 'add', '--', project);
+      git(source, 'commit', '-qm', 'add tracked project files');
+      git(source, 'push', '-q', 'origin', 'dev');
+    }
+    const id = crypto.randomUUID();
+    const tree = await manager.createWorktree({ sessionId: id, repoPath: source });
+    assert(tree);
+    const directory = tree.worktreePath;
+    await app.db.createSession({ ...session, id, workspacePath: directory, worktree: tree });
+    if (key === 'ignored-local-settings') {
+      writeFileSync(join(source, '.git/info/exclude'), '.claude/settings.local.json\n');
+    }
+    mkdirSync(dirname(join(directory, path)), { recursive: true });
+    writeFileSync(join(directory, path), 'synthetic local content');
+    if (key === 'staged-finder') git(directory, 'add', '--', path);
+    const descriptor = key === 'open-finder' ? openSync(join(directory, path), 'r') : undefined;
+    const reply = await archive(id).finally(() => {
+      if (descriptor !== undefined) closeSync(descriptor);
+    });
+    assert.equal(reply.success, true, JSON.stringify(reply));
+    starter.push({ key, receipt: reply.worktree, exists: existsSync(directory), removed });
+  }
+  evidence.starter = starter;
+  for (const entry of starter) {
+    assert.equal(entry.receipt?.removed, entry.removed, JSON.stringify(entry));
+    assert.equal(entry.exists, !entry.removed, JSON.stringify(entry));
+  }
   evidence.reopened = await Promise.all(reopened.map(async ({ id, directory, key }) => ({
     key, status: (await app.db.getSession(id))?.status, exists: existsSync(directory),
   })));
@@ -283,7 +328,55 @@ try {
     stalled.closeAllConnections();
     stalled.close();
   }
-  console.log('PASS: seven published worktrees removed with tracking refs and tags preserved. A previously marked missing checkout was cleared. Both reopened workers stayed active, and the plain session archived without a worktree receipt.');
+  git(source, 'remote', 'set-url', 'origin', origin);
+  git(source, 'fetch', '-q', 'origin', 'dev');
+  git(source, 'merge', '--ff-only', 'FETCH_HEAD');
+  const github = 'https://github.com/synthetic/work.git';
+  git(source, 'config', `url.${origin}.insteadOf`, github);
+  const squashResults = [];
+  for (const exact of [true, false]) {
+    const id = crypto.randomUUID();
+    const tree = await manager.createWorktree({ sessionId: id, repoPath: source });
+    assert(tree);
+    const directory = tree.worktreePath;
+    await app.db.createSession({ ...session, id, workspacePath: directory, worktree: tree });
+    const file = exact ? 'exact.txt' : 'different.txt';
+    writeFileSync(join(directory, file), 'the worker content\n');
+    git(directory, 'add', '--', file);
+    git(directory, 'commit', '-qm', 'worker change');
+    const head = git(directory, 'rev-parse', 'HEAD');
+    if (exact) {
+      writeFileSync(join(source, 'base-only.txt'), 'base advanced independently\n');
+      git(source, 'add', '--', 'base-only.txt');
+      git(source, 'commit', '-qm', 'advance base');
+    }
+    git(source, 'merge', '--squash', tree.branch);
+    if (!exact) {
+      writeFileSync(join(source, file), 'different landed bytes\n');
+      git(source, 'add', '--', file);
+    }
+    git(source, 'commit', '-qm', 'squash worker change');
+    const merge = git(source, 'rev-parse', 'HEAD');
+    if (exact) assert.notEqual(git(directory, 'rev-parse', 'HEAD^{tree}'), git(source, 'rev-parse', 'HEAD^{tree}'));
+    git(source, 'push', '-q', origin, 'dev');
+    git(source, 'remote', 'set-url', 'origin', github);
+    writeFileSync(join(run, 'bin', 'gh'), [
+      '#!/bin/sh',
+      `[ "$*" = 'api --hostname github.com repos/synthetic/work/commits/${head}/pulls' ] || exit 1`,
+      `printf '%s\\n' '${JSON.stringify([{
+        merged_at: now, merge_commit_sha: merge, head: { sha: head },
+        base: { ref: 'dev', repo: { full_name: 'synthetic/work' } },
+      }])}'`,
+    ].join('\n'), { mode: 0o755 });
+    const reply = await archive(id);
+    squashResults.push({ exact, reply, exists: existsSync(directory) });
+    assert.equal(reply.success, true, JSON.stringify(reply));
+    assert.equal(reply.worktree?.removed, exact, JSON.stringify(reply));
+    assert.equal(existsSync(directory), !exact);
+    assert.equal(git(source, 'rev-parse', tree.branch), head);
+  }
+  evidence.squash = squashResults;
+  console.log('PASS: seven published worktrees and three new eligible worktrees were removed. Finder metadata, qualified TypeScript build info and the exact squash passed. Ignored settings, Wrangler caches, unqualified output, staged metadata and an open file were kept.');
 
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
