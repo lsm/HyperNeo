@@ -29,12 +29,12 @@ through public `neo.message.send` with `replyTo` naming the conflict question.
 version choice, and the protected-file choice still requires its separate approval.
 The retained `before ... chat` mode records the original scalar-answer refusal.
 
-Legacy mode seeds stored chat choices and confirms that neither conflict
-resolution nor protected-file saves use them. It then makes the bare origin
-refuse a valid button-approved merge push. A later document save names the
-preserved local merge and leaves origin unchanged if either of its trailers
-refers to a chat answer. After linearizing the synthetic history, the two
-button receipts permit the push.
+Legacy mode seeds stored chat choices and checks that conflict reads and
+refused saves reopen the bound cards for a button answer. It then makes the
+bare origin refuse a valid merge push. A later document save names the
+preserved local merge and leaves origin unchanged if either trailer refers
+to a chat answer. The reopened conflict card refuses the opposite version.
+After both button answers, an ordinary save pushes the original merge.
 
 A choice receipt must identify a generated home conflict question and the recorded path through its full-version snapshots. It selects the bytes of that historical version, never unseen bytes from a newer branch tip. Chat mode changes both conflicting versions after the answer: unseen bytes refuse without moving either head, then the exact recorded version applies while preserving both newer histories. It is not checked against current revisions; unrelated local or remote commits do not invalidate it.
 Git still reports real merge failures; publication retains its remote revision lease.

@@ -22,6 +22,8 @@ import type { NeoAskTodoRepository } from '../../../../../storage/repositories/n
 import { isSafeFsSupported, replaceFileWithinWorkspace } from '../../../../safe-fs.ts';
 import { neoDerivedId } from '../../../derived-id.ts';
 import { applyHomeChoice } from './apply-choice.ts';
+import { homeConflictBinding, recordedHomeChoice } from '../../../home/conflict-binding.ts';
+import { homeConfirmationOption } from '../../../home/confirmation.ts';
 import type { HomeConflict, HomeFailure } from '../../../home/conflicts.ts';
 import { spawnHomeCommand } from './git-environment.ts';
 import type { HomeReadInput, HomeReadResult } from '../../../home/read.ts';
@@ -44,7 +46,10 @@ export class NeoHomeRepository {
   constructor(
     readonly root: string,
     private readonly projects: NeoRepository,
-    private readonly questions: Pick<NeoAskTodoRepository, 'getQuestion'>,
+    private readonly questions: Pick<
+      NeoAskTodoRepository,
+      'getQuestion' | 'getAsk' | 'reopenChatApproval'
+    >,
     private readonly armNetworkTimeout: (fire: () => void) => () => void = (fire) => {
       const timer = setTimeout(fire, NETWORK_TIMEOUT_MS);
       return () => clearTimeout(timer);
@@ -163,7 +168,11 @@ export class NeoHomeRepository {
     try {
       const added = await this.git(['worktree', 'add', '--detach', staging, local], true);
       if (added.code) return { reason: { ok: false, reason: `sync_failed: ${added.error}` } };
-      const rebased = await this.git(['-C', staging, 'rebase', remote], true, true);
+      const alreadyBased =
+        publishing && !(await this.git(['merge-base', '--is-ancestor', remote, local], true)).code;
+      const rebased = alreadyBased
+        ? { code: 0, error: '' }
+        : await this.git(['-C', staging, 'rebase', remote], true, true);
       const candidate = (await this.git(['-C', staging, 'rev-parse', 'HEAD'])).text;
       const diverged =
         !rebased.code &&
@@ -404,19 +413,34 @@ export class NeoHomeRepository {
   }
 
   private async publicationApprovalRefusal(range: string): Promise<HomeFailure | null> {
-    const commit = unapprovedHomeCommit(
+    const blocked = unapprovedHomeCommit(
       (await this.git([...publicationTrailers, range])).text,
       (id) => {
         const question = this.questions.getQuestion(id);
         return question?.state === 'answered' && question.answeredBy === 'button';
       }
     );
-    return commit
-      ? {
-          ok: false,
-          reason: `button_required: outgoing home commit ${commit} requires its recorded button approval.`,
-        }
-      : null;
+    if (!blocked) return null;
+    const approval = blocked.approval;
+    const question = approval && this.questions.getQuestion(approval.id);
+    const sessionId = this.projects.defaultBinding()?.sessionId;
+    if (
+      approval &&
+      sessionId &&
+      question?.answeredBy === 'chat' &&
+      this.questions.getAsk(question.askId)?.sessionId === sessionId
+    ) {
+      const option = approval.conflict
+        ? homeConflictBinding(question, this.root) && recordedHomeChoice(question)
+        : homeConfirmationOption(question);
+      if (option && [question.answer].flat().join('\n') === option)
+        this.questions.reopenChatApproval(question, [option], Date.now());
+    }
+    return {
+      ok: false,
+      reason: `button_required: outgoing home commit ${blocked.commit} requires its recorded button approval.`,
+      ...(approval ? { questionId: approval.id } : {}),
+    };
   }
 
   private async hasSymbolicLink(path: string): Promise<boolean> {

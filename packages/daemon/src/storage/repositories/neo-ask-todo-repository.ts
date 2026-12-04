@@ -1155,6 +1155,22 @@ export class NeoAskTodoRepository {
     return row ? toQuestion(row) : null;
   }
 
+  reopenChatApproval(question: NeoQuestion, options: readonly string[], now: number): void {
+    this.inTransaction(() => {
+      const current = this.getQuestion(question.id);
+      if (current?.state !== 'answered' || current.answeredBy !== 'chat') return;
+      this.changeQuestion(current.id, {
+        state: 'open',
+        options: JSON.stringify(options),
+        answer: null,
+        answered_by: null,
+        answered_at: null,
+        answer_provenance_json: null,
+      });
+      this.touchAsk(current.askId, now);
+    });
+  }
+
   private questionRow(id: string): QuestionRow | null {
     return this.db.prepare(`${QUESTION_SELECT} WHERE id = ?`).get(id) as QuestionRow | null;
   }

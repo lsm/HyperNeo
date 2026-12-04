@@ -19,8 +19,13 @@ export function unapprovedHomeCommit(log: string, approved: (questionId: string)
     const trailers = fields[index + 1];
     if (!trailers) continue;
     for (const trailer of trailers.split('\n')) {
-      const id = trailer.match(/^Neo-(?:Confirmed-By|Conflict-Choice):\s+question (\S+)$/i)?.[1];
-      if (!id || !approved(id)) return fields[index].trim();
+      const match = trailer.match(/^Neo-(Confirmed-By|Conflict-Choice):\s+question (\S+)$/i);
+      if (!match) return { commit: fields[index].trim(), approval: null };
+      if (!approved(match[2]))
+        return {
+          commit: fields[index].trim(),
+          approval: { id: match[2], conflict: match[1].toLowerCase() === 'conflict-choice' },
+        };
     }
   }
   return null;

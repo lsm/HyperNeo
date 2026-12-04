@@ -136,8 +136,15 @@ try {
   }
   const protectedFile = await divergent('direction.md'); evidence.protected = protectedFile;
   const protectedInput = { path: protectedFile.path, content: other, message: 'Apply protected choice', conflictQuestionId: protectedFile.questionId };
-  if (mode === 'legacy')
+  if (mode === 'legacy') {
+   seedLegacyAnswer(protectedFile.questionId, 'Use remote');
+   const reread = await rpc('neo.home.read', { path: protectedFile.path });
+   assert.equal(reread.questionId, protectedFile.questionId);
+   const reopened = await rpc('neo.question.get', { questionId: protectedFile.questionId });
+   evidence.conflictReread = reopened.question;
+   assert.equal((reopened.question as { state: string }).state, 'open');
    assert.equal((await rpc('neo.question.answer', { questionId: protectedFile.questionId, answer: ['Use remote'] })).ok, true);
+  }
   evidence.withoutConfirmation = await rpc('neo.home.save', protectedInput);
   assert(String((evidence.withoutConfirmation as { reason: string }).reason).includes('confirmation_required'));
   assert.equal(await readFile(join(root, 'direction.md'), 'utf8'), local);

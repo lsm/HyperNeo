@@ -1,7 +1,7 @@
 import type { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoDerivedId } from '../derived-id.ts';
 import { openHumanCard } from '../human-card.ts';
-import { homeConflictBinding } from './conflict-binding.ts';
+import { homeConflictBinding, recordedHomeChoice } from './conflict-binding.ts';
 import type { HomeSavePlan } from './save.ts';
 
 export type HomeConflict = { id: string; text: string; document: string };
@@ -20,7 +20,16 @@ export function reportHomeConflict<T extends { ok: boolean }>(
   const { conflict, ...receipt } = result;
   if (!conflict || !sessionId) return receipt as T;
   const questionId = neoDerivedId(`home-conflict-question:${conflict.id}`);
-  if (!store.getQuestion(questionId)) {
+  const existing = store.getQuestion(questionId);
+  if (existing) {
+    const choice = recordedHomeChoice(existing);
+    if (
+      existing.answeredBy === 'chat' &&
+      existing.options &&
+      store.getAsk(existing.askId)?.sessionId === sessionId
+    )
+      store.reopenChatApproval(existing, choice ? [choice] : existing.options, Date.now());
+  } else {
     const askId = neoDerivedId(`home-conflict-ask:${conflict.id}`);
     if (!store.getAsk(askId))
       store.openAsk({
@@ -59,17 +68,15 @@ export function requireHomeChoice(
 ): { value: HomeSavePlan } | { reason: HomeFailure } {
   if (!input.conflictQuestionId) return { value: input };
   const question = store.getQuestion(input.conflictQuestionId);
-  const choice = [question?.answer ?? []].flat();
+  const choice = question && recordedHomeChoice(question);
   if (
     !question ||
     question.state !== 'answered' ||
-    question.answeredBy !== 'button' ||
     question.kind !== 'choice' ||
     question.answeredAt === null ||
     !sessionId ||
     store.getAsk(question.askId)?.sessionId !== sessionId ||
-    choice.length !== 1 ||
-    !['Keep local', 'Use remote'].includes(choice[0])
+    !choice
   )
     return {
       reason: {
@@ -86,12 +93,22 @@ export function requireHomeChoice(
         reason: 'human_choice_required: question does not bind this home conflict.',
       },
     };
+  if (question.answeredBy !== 'button') {
+    if (question.answeredBy === 'chat') store.reopenChatApproval(question, [choice], Date.now());
+    return {
+      reason: {
+        ok: false,
+        reason: 'human_choice_required: use the button to confirm the recorded version choice.',
+        questionId: question.id,
+      },
+    };
+  }
   return {
     value: {
       ...input,
       resolution: {
         questionId: question.id,
-        revision: choice[0] === 'Keep local' ? bound.local : bound.remote,
+        revision: choice === 'Keep local' ? bound.local : bound.remote,
       },
     },
   };

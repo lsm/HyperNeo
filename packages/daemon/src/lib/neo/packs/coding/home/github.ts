@@ -45,6 +45,22 @@ export function createNeoHomeGithubOperation(
         };
   const text = (repository: string) =>
     `Create private GitHub repository ${repository} and push this Neo home's committed curated history? Coordinator transcripts stay ignored. No keeps this home local.`;
+  const boundQuestion = (row: ReturnType<typeof prior>) => {
+    if (!row?.question_id || !row.repository) return null;
+    const card = service.todos.getQuestion(row.question_id);
+    const sessionId = service.defaultSessionId();
+    return card &&
+      sessionId &&
+      card.text === row.question_text &&
+      card.text === text(row.repository) &&
+      service.todos.getAsk(card.askId)?.sessionId === sessionId
+      ? card
+      : null;
+  };
+  const reopenProposal = (row: ReturnType<typeof prior>, card = boundQuestion(row)) => {
+    if (row?.state === 'proposed' && card?.answeredBy === 'chat' && humanPickedApply(card))
+      service.todos.reopenChatApproval(card, card.options!, Date.now());
+  };
   const run = (superpipe({})('neo.home.github') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -64,17 +80,14 @@ export function createNeoHomeGithubOperation(
       (input: z.infer<typeof Input>) => {
         if ('questionId' in input) {
           const row = prior();
-          const q = service.todos.getQuestion(input.questionId);
+          const q = row?.question_id === input.questionId ? boundQuestion(row) : null;
+          if (q) reopenProposal(row, q);
           return row?.question_id === input.questionId &&
-            row.repository &&
             q &&
             q.state === 'answered' &&
             q.answeredBy === 'button' &&
             humanPickedApply(q) &&
-            q.answeredAt !== null &&
-            q.text === row.question_text &&
-            q.text === text(row.repository) &&
-            service.todos.getAsk(q.askId)?.sessionId === service.defaultSessionId()
+            q.answeredAt !== null
             ? { value: input }
             : fail(
                 'confirmation_required: use the bound root-Neo question where the human picked Create private repo.'
@@ -96,7 +109,10 @@ export function createNeoHomeGithubOperation(
       async (input: z.infer<typeof Input>) => {
         let row = prior();
         if ('askId' in input) {
-          if (row) return receipt(row);
+          if (row) {
+            reopenProposal(row);
+            return receipt(row);
+          }
           const initialized = await home.init();
           if (!initialized.ok) return initialized;
           const available = await home.github(['auth', 'status']).catch(() => null);

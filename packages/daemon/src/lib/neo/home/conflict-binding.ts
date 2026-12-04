@@ -17,3 +17,10 @@ export function homeConflictBinding(question: Pick<NeoQuestion, 'id' | 'document
       .map((remote) => ({ local, remote }))
   )[0];
 }
+
+export function recordedHomeChoice(question: Pick<NeoQuestion, 'answer'>) {
+  const picked = [question.answer].flat();
+  return picked.length === 1 && (picked[0] === 'Keep local' || picked[0] === 'Use remote')
+    ? picked[0]
+    : null;
+}
