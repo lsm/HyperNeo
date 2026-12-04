@@ -96,7 +96,15 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    check that the timestamp is unset. It then dispatches the stored call
    through `desktop.call`'s host dispatch with `apps: [app]` exactly,
    without `withBrowserHelpers` (which adds 1Password for browsers), and
-   marks it as the approved input for this card. Just before claiming,
+   with a new request field `approvedCard: <card id>` on the
+   `dispatchDesktopCall` request. That field is the only thing that lets a
+   call past `action_needs_card` and the Return check. Only this delivery
+   step sets it; `desktop.call` never does, and a worker cannot pass it
+   because `desktop.call`'s input schema is `.strict()`
+   (`call-operation.ts`). The host adds the field to its control-socket
+   request schema, which otherwise rejects unknown fields. As the residual
+   risk says, a same-user process that writes to that socket directly can
+   still set it. Just before claiming,
    the daemon reads the window fresh and finds the stored element there by
    role, title and position. It replaces only the element token and
    `ui_tree_revision` with the fresh ones, matched by role, title and
