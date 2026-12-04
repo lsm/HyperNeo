@@ -30,7 +30,7 @@ function fixture(adapterId = 'codex-desktop', overrides: Partial<WorkAdapter> = 
   runMigrations(db, () => {});
   createTables(db);
   let status: WorkStatus = 'running';
-  let question = false;
+  let question: boolean | string = false;
   const sent: string[] = [];
   const reports: string[] = [];
   const reportIds = new Map<string, string>();
@@ -53,7 +53,14 @@ function fixture(adapterId = 'codex-desktop', overrides: Partial<WorkAdapter> = 
         status,
         lastActivityAt: 1,
         ...(question
-          ? { turnQuestion: { id: 'synthetic-question', at: 1, text: 'Proceed?', actions: [] } }
+          ? {
+              turnQuestion: {
+                id: typeof question === 'string' ? question : 'synthetic-question',
+                at: 1,
+                text: 'Proceed?',
+                actions: [],
+              },
+            }
           : {}),
       },
     }),
@@ -159,7 +166,7 @@ function fixture(adapterId = 'codex-desktop', overrides: Partial<WorkAdapter> = 
       });
       return { store, sessions, todo, runner };
     },
-    setStatus: (next: WorkStatus, asks = false) => {
+    setStatus: (next: WorkStatus, asks: boolean | string = false) => {
       status = next;
       question = asks;
     },
@@ -514,6 +521,26 @@ describe('durable worker follow-ups', () => {
     await h.send('Yes, proceed');
     await h.tick();
     expect(h.sent.join('\n')).toContain('Yes, proceed');
+  });
+
+  test('a follow-up waits while the worker holds a permission request', async () => {
+    const h = fixture();
+    h.setStatus('needs_you', 'permission:1:7');
+    await h.send('Also update the docs');
+    await h.tick();
+    expect(h.sent).toEqual([]);
+    expect(h.reports).toEqual([]);
+    h.setStatus('done');
+    await h.tick();
+    expect(h.sent.join('\n')).toContain('Also update the docs');
+  });
+
+  test('an approve answer reaches a worker holding a permission request', async () => {
+    const h = fixture();
+    h.setStatus('needs_you', 'permission:1:7');
+    await h.send('approve');
+    await h.tick();
+    expect(h.sent.join('\n')).toContain('approve');
   });
 
   test('steer is still immediate', async () => {

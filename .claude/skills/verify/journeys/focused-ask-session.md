@@ -52,3 +52,19 @@ before the browser surface is reached.
 
 The helper seeds an accepted historical ask for its unrelated work fixture.
 Use new-work-source.md for the real proposal and human-approval path.
+
+## Idle focused worker
+
+Run this metadata-only proof through the shared isolation wrapper:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
+  .claude/skills/verify/focused-worker-idle.ts verify
+```
+
+The helper seeds two doing todos on the same ask with 61 minutes of idle time.
+After the actual scheduled refresh, the public WebSocket snapshot must keep
+the focused todo doing and show the ordinary todo blocked as stalled. The
+pre-fix checkout stalls both. Retain the snapshot JSON, log and exit status.
+No model turn is required. The runner contract covers reminders at 20 and 40
+minutes and the redispatch decision for started work.

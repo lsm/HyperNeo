@@ -313,6 +313,7 @@ describe('hyperneoSessionControl archive', () => {
         sessionManager: {
           getSessionFromDB: () => ({ id: 'owned', workspacePath: root, status: 'archived' }),
           getCachedSession: () => undefined,
+          cleanupArchivedWorktree: async () => undefined,
           archiveSessionResources: async () => {
             throw new Error('must not archive twice');
           },
@@ -379,6 +380,7 @@ describe('hyperneoSessionControl archive', () => {
     'uses the preserving lifecycle only for an admitted idle session (%s)',
     async (state) => {
       const archived: string[] = [];
+      const retried: string[] = [];
       const session = { id: 'session', status: state === 'archived' ? 'archived' : 'active' };
       const controls = hyperneoSessionControl({
         deps: {
@@ -388,6 +390,9 @@ describe('hyperneoSessionControl archive', () => {
             getCachedSession: () => ({
               getProcessingState: () => ({ status: state === 'busy' ? 'processing' : 'idle' }),
             }),
+            cleanupArchivedWorktree: async (id: string) => {
+              retried.push(id);
+            },
             archiveSessionResources: async (id: string, trigger: string) => {
               archived.push(`${id}:${trigger}`);
             },
@@ -399,6 +404,7 @@ describe('hyperneoSessionControl archive', () => {
       );
       expect(result.ok).toBe(state === 'idle' || state === 'archived');
       expect(archived).toEqual(state === 'idle' ? ['session:work_archive'] : []);
+      expect(retried).toEqual(state === 'archived' ? ['session'] : []);
       if (state === 'archived') expect(result).toMatchObject({ value: { archived: false } });
     }
   );

@@ -486,7 +486,7 @@ describe('device pairing', () => {
     db.close();
   });
 
-  test('redeeming an agent code in a browser retains the existing device cookie', async () => {
+  test('refusing an agent code in a browser retains the existing device cookie', async () => {
     const { db, repo } = setup();
     try {
       const route = createPairRoute({
@@ -503,12 +503,9 @@ describe('device pairing', () => {
           body: JSON.stringify({ code: made.code, name: 'Reader' }),
         })
       );
-      expect(response.status).toBe(200);
+      expect(response.status).toBe(400);
       expect(response.headers.get('set-cookie')).toBeNull();
-      expect(await response.json()).toMatchObject({
-        kind: 'agent',
-        credential: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
-      });
+      expect(await response.json()).toEqual({ error: 'non_human_code_in_browser', kind: 'agent' });
     } finally {
       db.close();
     }

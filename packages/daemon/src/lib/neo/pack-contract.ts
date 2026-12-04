@@ -57,6 +57,7 @@ export interface NeoTodoPack {
   wait?: {
     accepts(condition: NeoTodoCheck, todoId: string): boolean;
     read(condition: NeoTodoCheck, todoId: string): Promise<NeoTodoWaitResult | null>;
+    fromWorkerReport?(reason: string): NeoTodoCheck | null;
   };
   schema(db: Database): void;
   writerAdd?: true;
@@ -79,6 +80,10 @@ export interface NeoTodoPack {
     draft: Pick<NeoTodo, 'check' | 'instruction'> & { id?: string },
     peers?: readonly NeoTodo[]
   ): string | null;
+}
+
+export function neoAcceptsTodoWait(packs: readonly NeoPack[], condition: NeoTodoCheck, id: string) {
+  return packs.find((pack) => pack.id === condition.pack)?.todos?.wait?.accepts(condition, id);
 }
 
 export function neoTodoRepository(
@@ -158,6 +163,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   tracker?: NeoTrackerAdapter;
   linkExists?(url: string): Promise<boolean | null>;
   sweep?(now: number): Promise<void>;
+  finishedWorktreeOwners?(): Promise<readonly WorkRef[]>;
   attention?: {
     kinds: readonly NeoAttentionKind[];
     scan?(

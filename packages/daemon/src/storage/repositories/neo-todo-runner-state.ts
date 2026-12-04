@@ -1,4 +1,10 @@
-import { recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
+import type { GoalStepReopen } from './goal-step-worker.ts';
+import {
+  type GoalStepReopenResult,
+  reopenNeoGoalStep,
+  restoreNeoGoalStep,
+} from '../../lib/neo/goal-sink.ts';
+import { type NeoWorkerBlocker, recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { recoverNeoTodoStart } from './neo-todo-start-recovery.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -201,7 +207,7 @@ class NeoTodoRunnerState {
   private readonly doers: Doers;
   private changed = false;
   constructor(
-    db: Database,
+    private readonly db: Database,
     private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {
     const notify = (table: string) => {
@@ -241,10 +247,27 @@ class NeoTodoRunnerState {
     ref: WorkRef,
     dispatchId: string,
     turn: { id: string; at: number; message: string },
-    now: number
+    now: number,
+    blocker: NeoWorkerBlocker
   ) {
-    const result = recordWorkerBlocker(this.store, this.sessions, todo, ref, dispatchId, turn, now);
+    const result = recordWorkerBlocker(
+      this.store,
+      this.sessions,
+      todo,
+      ref,
+      dispatchId,
+      turn,
+      now,
+      blocker
+    );
     return { todo: result, changed: this.changed };
+  }
+  reopenGoalStep(id: string): GoalStepReopenResult {
+    const todo = this.store.getTodo(id);
+    return todo ? reopenNeoGoalStep(this.db, todo) : { reason: 'not_found: no such todo.' };
+  }
+  restoreGoalStep(id: string, reopen: GoalStepReopen, now: number) {
+    restoreNeoGoalStep(this.db, reopen, this.store.getTodo(id), now);
   }
   recover(id: string, now: number) {
     const recovery = recoverNeoTodoStart(this.store, this.sessions, id, now);
@@ -257,5 +280,5 @@ export const neoTodoRunnerWrites = defineRepositoryOp(
   'neo.todoRunnerWrites',
   'write',
   NeoTodoRunnerState,
-  ['recompute', 'claim', 'recover', 'blocker']
+  ['recompute', 'claim', 'recover', 'blocker', 'reopenGoalStep', 'restoreGoalStep']
 );

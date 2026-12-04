@@ -141,6 +141,7 @@ export function buildBrief(
     'Changed since this step was planned:',
     ...eventLines(events, steps),
     '',
+    'When you can observe the goal’s done-when, state the reading in your handoff.',
     'End by calling goal.step.handoff. If this step no longer fits, file a failed handoff saying why.',
   ].join('\n');
 }

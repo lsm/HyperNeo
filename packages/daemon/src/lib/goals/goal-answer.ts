@@ -16,16 +16,20 @@ type Input = z.infer<typeof Input>;
 
 const ANSWERED = 'already_answered: this question was answered already.';
 
-export function admitAnswer(
+function admitAnswer(
   question: GoalQuestion | null,
   goal: SessionGoal | null,
-  goalId: string
+  { goalId, answer }: Input
 ): string | null {
   if (!question || !goal || question.goalId !== goalId)
     return 'not_found: no such question on this goal.';
   if (goal.status === 'completed' || goal.status === 'archived')
     return 'goal_finished: this goal is completed or stopped; resume it to answer.';
-  return question.answeredAt === null ? null : ANSWERED;
+  if (question.purpose === 'confirm') return 'human_only: confirm the reading on its Neo card.';
+  if (question.answeredAt !== null) return ANSWERED;
+  return question.purpose === 'standard' && !answer.trim()
+    ? 'done_test_required: give the goal a written doneTest.'
+    : null;
 }
 
 export function createGoalAnswerOperation({
@@ -41,7 +45,7 @@ export function createGoalAnswerOperation({
     .pipe((input: Input) => goals.get(input.goalId), 'input', 'goal')
     .pipe(
       (question: GoalQuestion | null, goal: SessionGoal | null, input: Input) => {
-        const reason = admitAnswer(question, goal, input.goalId);
+        const reason = admitAnswer(question, goal, input);
         return reason ? { reason: { accepted: false, reason } } : { value: question! };
       },
       ['question', 'goal', 'input'],

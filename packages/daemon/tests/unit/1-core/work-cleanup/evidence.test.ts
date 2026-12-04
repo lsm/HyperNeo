@@ -312,10 +312,11 @@ describe('createWorkCleanupRuntime', () => {
       deps: {
         config: getConfig({ dbPath: join(root, 'database', 'daemon.db') }),
         db: { getDatabase: () => db, gateway },
-        sessionManager: { getOperationRegistry: () => registry },
+        sessionManager: { getOperationRegistry: () => registry, getSessionFromDB: () => null },
         jobProcessor: { register: () => {} },
         jobQueue: {},
       },
+      neoPacks: () => [],
       workCleanupAttention: async (entry: { facts: { text: string } }) => {
         attempts.push(entry.facts.text);
         if (!deliver) return { dropped: 'no Neo session' };

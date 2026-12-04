@@ -1,4 +1,3 @@
-import { NEO_ASK_TURN_OVERDUE } from '../../lib/neo/daemon-cards.ts';
 import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import {
   NEO_REMOVED_PREREQUISITE,
@@ -24,6 +23,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { renderAddress } from '../../lib/mailbox/address.ts';
 import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
 import { createMailboxEntry } from '../../lib/mailbox/entry.ts';
+import { decideNeoAskLifecycle } from '../../lib/neo/ask-lifecycle.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import { neoTodoStorage } from '../../lib/neo/packs/todo-storage.ts';
@@ -46,6 +46,7 @@ import type { ReactiveDatabase } from '../reactive-database.ts';
 import { neoInputText, type NeoUnansweredInput } from '../../lib/neo/plan-context.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
+import { NEO_ADVISORY_QUESTION, readOpenAskLifecycleFacts } from './neo-ask-lifecycle-facts.ts';
 import {
   mergeAskDesktopApps,
   type NeoAskInputClaim,
@@ -201,10 +202,6 @@ export type NeoQuestionDraft = Pick<
 > &
   Pick<NeoQuestion, 'cause'> & { todos?: readonly string[] };
 
-export const NEO_ADVISORY_QUESTION = (question: string) =>
-  `EXISTS (SELECT 1 FROM neo_pack_preference_proposals p WHERE p.question_id = ${question}.id
-    AND json_extract(p.values_json, '$.hold') = 0)`;
-
 const QUESTION_SELECT = `SELECT id, ask_id AS askId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
   answer_provenance_json AS answerProvenanceJson, answered_at AS answeredAt, retired_reason AS retiredReason, replaced_by AS replacedBy,
@@ -348,10 +345,6 @@ export interface NeoCardReplyContext {
   sourceMessageIds: readonly string[];
   language?: LanguageSetting;
 }
-
-const ASK_ALL_DONE = `(EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state = 'done')
-  AND NOT EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state NOT IN ('done', 'removed'))
-  AND NOT EXISTS (SELECT 1 FROM neo_asks child WHERE child.parent_id = neo_asks.id AND child.status = 'open'))`;
 
 export const NEO_ANSWER_NOTE = { button: 'neo-question:', relay: 'neo-relay-answer:' } as const;
 
@@ -816,25 +809,12 @@ export class NeoAskTodoRepository {
     since: number;
     updatedAt: number;
   }[] {
-    return this.db
-      .prepare(`SELECT id, session_id AS sessionId, title, updated_at AS updatedAt,
-      COALESCE((SELECT MAX(CASE WHEN state = 'removed' THEN updated_at
-                               ELSE COALESCE(finished_at, updated_at) END)
-                FROM neo_todos WHERE ask_id = neo_asks.id AND state IN ('done', 'removed')),
-               updated_at) AS since
-      FROM neo_asks WHERE status = 'open'
-      AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id = neo_asks.session_id AND sessions.status = 'active')
-      AND NOT EXISTS (SELECT 1 FROM neo_goals WHERE neo_goals.id = neo_asks.goal_id AND neo_goals.status IN ('active', 'paused'))
-      AND NOT EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state IN ('todo', 'doing'))
-      AND NOT EXISTS (SELECT 1 FROM neo_questions WHERE ask_id = neo_asks.id AND state = 'open'
-        AND NOT ${NEO_ADVISORY_QUESTION('neo_questions')}
-        AND (?3 != 'finished' OR cause IS NOT ('${NEO_ASK_TURN_OVERDUE}' || neo_asks.id)))
-      AND (?2 OR NOT EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = neo_asks.id AND state = 'blocked'))
-      AND (?1 IS NULL OR updated_at <= ?1)
-      AND (?3 = 'any' OR ${ASK_ALL_DONE} = (?3 = 'finished'))`)
-      .all(before, includeBlocked ? 1 : 0, kind) as ReturnType<
-      NeoAskTodoRepository['listStalledAsks']
-    >;
+    const scan = { before, includeBlocked, kind };
+    return readOpenAskLifecycleFacts(this.db, kind === 'finished').flatMap((facts) => {
+      if (!decideNeoAskLifecycle(facts, scan).stalled) return [];
+      const { id, sessionId, title, since, updatedAt } = facts;
+      return [{ id, sessionId, title, since, updatedAt }];
+    });
   }
 
   getTodo(id: string): NeoTodo | null {

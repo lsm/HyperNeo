@@ -302,15 +302,17 @@ test.each(
                 }
                 if (unlocated) adopt('unlocated');
               }
-              if (args[0] === workCleanupReads && args.length > 2) focused.push(args[2]);
+              if (args[0] === workCleanupReads && args[1] === 'owners' && Array.isArray(args[2]))
+                focused.push(args[2]);
               return Reflect.apply(gateway.call, gateway, args);
             },
           },
         },
-        sessionManager: { getOperationRegistry: () => registry },
+        sessionManager: { getOperationRegistry: () => registry, getSessionFromDB: () => null },
         jobProcessor: { register: () => {} },
         jobQueue: {},
       },
+      neoPacks: () => [],
       workCleanupAttention: async () => {},
     } as unknown as FamilyOperationContext;
     try {

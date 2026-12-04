@@ -3,6 +3,7 @@ import type { SessionEvent } from '@github/copilot-sdk';
 import { z } from 'zod';
 import { readCopilotHistory } from './copilot-history.ts';
 import { projectCopilotEvent } from './copilot-worker.ts';
+import { projectCopilotPrompts } from './copilot-prompts.ts';
 import { recentWorkInputs, workInput, TURN_REPLIES } from './work-messages.ts';
 import { readTurnUrls } from '../../storage/hyperneo-turn-facts-read.ts';
 import { reject } from './work-operations.ts';
@@ -24,14 +25,21 @@ function readTurnPosition(cursor: string) {
   }
 }
 
-export function readCopilotInputs(
+export function readCopilotJournal(
   file: string,
   id: string,
   inputs: State['inputs'],
   known: (inputId: string) => boolean
 ) {
+  let pending: ReturnType<typeof projectCopilotPrompts> = [];
   let state: State = { status: 'queued', inputs: {} };
   readCopilotHistory(file, id, undefined, 10, 10, undefined, undefined, (event) => {
+    const observed = {
+      ...event,
+      id: event.id ?? event.timestamp,
+      parentId: null,
+    } as SessionEvent;
+    if (!event.checkpoint) pending = projectCopilotPrompts(pending, observed, false, 'journal');
     const inputId = event.type === 'user.message' ? event.data.messageId : undefined;
     if (
       !event.agentId &&
@@ -47,18 +55,27 @@ export function readCopilotInputs(
         replyAvailability: 'incomplete',
         human: false,
       };
-    state = projectCopilotEvent(state, {
-      ...event,
-      id: event.id ?? event.timestamp,
-      parentId: null,
-    } as SessionEvent);
+    state = projectCopilotEvent(state, observed);
     const retained = Object.keys(state.inputs);
     if (retained.length > 64) delete state.inputs[retained[0]];
   });
   const observations = { ...state.inputs };
   for (const [inputId, input] of Object.entries(inputs))
     observations[inputId] = { ...observations[inputId], ...input };
-  return observations;
+  const latest = pending.at(-1);
+  return {
+    inputs: observations,
+    prompt: latest && { turnQuestion: latest.question, waitingFor: latest.waitingFor },
+  };
+}
+
+export function readCopilotInputs(
+  file: string,
+  id: string,
+  inputs: State['inputs'],
+  known: (inputId: string) => boolean
+) {
+  return readCopilotJournal(file, id, inputs, known).inputs;
 }
 
 export function readCopilotTurnFacts(
@@ -123,13 +140,21 @@ export function readCopilotObservations(
   known: (inputId: string) => boolean,
   since?: number
 ) {
+  return copilotObservations(readCopilotInputs(file, id, inputs, known), since);
+}
+
+export function copilotObservations(
+  observations: State['inputs'],
+  since?: number,
+  receiptInputId?: string
+) {
   const recentInputs: WorkInput[] = [];
   const turnEnds: NonNullable<WorkDetail['turnEnds']> = [];
-  const observations = readCopilotInputs(file, id, inputs, known);
   for (const [inputId, input] of Object.entries(observations)) {
     if (input.state !== 'observed' || input.at === undefined || !Number.isFinite(input.at))
       continue;
-    const entry = workInput(input.at, input.text ?? '', input.human, inputId);
+    const human = inputId === receiptInputId ? false : input.human;
+    const entry = workInput(input.at, input.text ?? '', human, inputId);
     if (entry) recentInputs.push(entry);
     if (since !== undefined && input.endedAt !== undefined && input.endedAt > since)
       turnEnds.push({

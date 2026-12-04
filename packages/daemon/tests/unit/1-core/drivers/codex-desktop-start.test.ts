@@ -957,6 +957,7 @@ describe('codex-desktop start', () => {
         ref: { adapter: 'codex-desktop', id: 'th1' },
         title: 'Codex dolmen 1',
         place,
+        execution: { directory: place.folder, machine: place.machine },
         status: 'running',
         lastActivityAt: NOW,
         link: 'codex://threads/th1',
@@ -1263,7 +1264,13 @@ describe('codex-desktop start', () => {
       ['/focus/dolmen'],
       { root: '/focus/dolmen' }
     );
-    expect(await instance.start?.(request, user)).toMatchObject({ ok: true, value: { place } });
+    expect(await instance.start?.(request, user)).toMatchObject({
+      ok: true,
+      value: {
+        place,
+        execution: { directory: '/codex/worktrees/abcd1234/dolmen', machine: place.machine },
+      },
+    });
     expect(spawned).toEqual([
       {
         args: ['git', 'worktree', 'add', '--detach', '/codex/worktrees/abcd1234/dolmen', 'HEAD'],

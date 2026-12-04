@@ -56,6 +56,17 @@ first prompt reaches the App 1.5 peer in autopilot with Approve all. Repeat with
 to select `permissionMode: default` explicitly and verify the first prompt runs
 in autopilot with manual approvals. App 1.5 applies permissions in `create_session`
 and confirms the session mode with `set_session_mode` before prompt delivery.
+Repeat with `control-permission-fallback` and `control-mode-fallback` to
+check that an effective permission or mode different from the request still
+allows the first prompt. `control-permission-rejected` refuses the create
+request with Approve all and accepts a retry with Assisted approvals.
+`control-mode-rejected` starts in plan and refuses the autopilot switch.
+`control-managed-defaults` refuses both approval overrides and autopilot,
+so the first prompt runs in plan with manual approvals. In each policy case,
+check the first prompt's effective settings and the single startup notice
+from `work.status`. Each run observes exactly one kickoff. CI runs these cases
+alongside the default and manual cases.
+
 These startup runs omit the Neo todo reuse check. If the `control` run blocks
 the next todo on missing model and effort, record that result separately.
 Submit and withdraw one queued message, stop
@@ -102,3 +113,26 @@ configuration mismatch both prevent prompt delivery.
 In `cli`, `control` and `both-control`, steer during active work. The peer
 must receive exactly one immediate send and return a receipt that can be
 observed via status. Copilot can start a later turn if the active one ends.
+
+Run `questions` with an isolated Desktop database and the journal events used
+by Copilot Desktop 1.5. Keep only Bun and system directories on PATH, set
+`TMPDIR=/private/tmp` on macOS, and use the same proof wrapper.
+
+The fixture starts an `ask_user` tool call and later requests a tool approval.
+A normal `session.idle` arrives while the approval is pending. The approval
+must stay open until its matching completion. Both prompts change only the
+journal after kickoff. Adapter sync and Neo driver refresh
+must expose `needs_you` and the prompt through `work.status`, wake Neo once,
+and accept its relay. Read the open card through `neo.question.get` and verify
+the Copilot link, the todo's card wait and the proposed choices in the report.
+The card directs the human to answer on the native prompt. Continuing the todo
+as ordinary chat must be refused while the prompt is open. A due session
+reminder must report `skipped_needs_you` without a delivery. A matching
+`tool.execution_complete` or `permission.completed` must clear the status and
+retire the card. No real app session or model credential is used. The proof
+uses the real daemon RPC and mailbox with a scripted Neo tool invocation.
+Retain `observed.json`, `proof.log` and the wrapper exit code.
+
+The journal proof also exercises explicit ask-user and elicitation events.
+An unrelated completion leaves both prompts available. Matching completions
+clear each request, including an older ask-user tool record for the same prompt.

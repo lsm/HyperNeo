@@ -404,6 +404,7 @@ export interface SessionMetadata {
     createdAt?: string;
     completedAt?: string;
   };
+  worktreeCleanup?: { directory: string; removed: boolean; reason?: string };
   archivedWorktree?: {
     mainRepoPath: string;
     worktreePath: string;

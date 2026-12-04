@@ -2,6 +2,7 @@ import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import type { z } from 'zod';
 import type { SessionToolProfile } from '@hyperneo/shared/types/session-tool-choice';
 import type { DesktopTurn } from '../desktop/host-dispatch.ts';
+import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 
 export type OperationCallerRole =
   | 'neo'
@@ -17,10 +18,7 @@ export interface OperationCaller {
   readonly clientId?: string;
   readonly source: 'rpc' | 'mcp' | 'internal';
   readonly principal?: string;
-  readonly device?: {
-    readonly deviceId: string;
-    readonly kind: 'human' | 'relay' | 'daemon' | 'agent';
-  };
+  readonly device?: Readonly<UpgradeIdentity>;
   readonly sessionId?: string;
   readonly spaceId?: string;
   readonly role?: OperationCallerRole;

@@ -48,7 +48,7 @@ journey covers start/status/stop; the send/queue journey covers owned follow-ups
 
 Run the focused process tests from `packages/daemon` with
 `bunx vitest run tests/unit/1-core/drivers/copilot-worker.test.ts`.
-They additionally check permission rejection, error followed by idle, pending or
+They additionally check pending permission, error followed by idle, pending or
 empty replies, pre-ACK events, immutable snapshots, abort terminal evidence, EOF,
 lost ACK without replay, incompatible version/protocol and bounded shutdown.
 Shutdown uses the SDK's graceful/force-stop mechanisms; the fixture PID is observed

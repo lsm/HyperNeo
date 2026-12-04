@@ -1,6 +1,12 @@
-import { isNeoCardWait, type NeoQuestion, type NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import {
+  isNeoCardWait,
+  type NeoAsk,
+  type NeoQuestion,
+  type NeoTodo,
+} from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { WorkRef } from '../drivers/types.ts';
 import type { NeoTodoJudgement } from './pack-contract.ts';
 
 export const NEO_TODO_HOLD_RELEASED = 'The hold was released.';
@@ -22,6 +28,11 @@ export const NEO_TODO_STALLED_CARD_TAIL =
   ' has nobody working on it, and HyperNeo cannot restart it on its own. Where should it continue, or should it close?';
 
 export const isNeoTodoStalledCard = (text: string) => text.endsWith(NEO_TODO_STALLED_CARD_TAIL);
+
+export function isNeoFocusedWorker(ask: Pick<NeoAsk, 'focusedSession'>, ref: WorkRef): boolean {
+  const focused = ask.focusedSession;
+  return focused?.adapter === ref.adapter && focused.id === ref.id && focused.daemon === ref.daemon;
+}
 
 export const neoQuestionCoversTodo = (
   question: Pick<NeoQuestion, 'state' | 'todos'>,

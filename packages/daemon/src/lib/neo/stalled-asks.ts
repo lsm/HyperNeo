@@ -37,8 +37,14 @@ export const neoLegacyFinishedAskUuids = ({
 export const wakeStalledAsks = (superpipe({})('neo-stalled-ask-wake') as PipelineAPI)
   .input(['store', 'tell', 'now'])
   .pipe(
-    async (store: NeoAskTodoRepository, tell: Tell, now: number) => {
-      for (const ask of store.listStalledAsks(now - STALLED_ASK_AFTER_MS, false, 'idle')) {
+    (store: NeoAskTodoRepository, now: number) =>
+      store.listStalledAsks(now - STALLED_ASK_AFTER_MS, false, 'idle'),
+    ['store', 'now'],
+    'asks'
+  )
+  .pipe(
+    async (asks: StalledAsk[], tell: Tell, now: number) => {
+      for (const ask of asks) {
         try {
           await tell(neoStalledAskEvent(ask), now);
         } catch (error) {
@@ -46,7 +52,7 @@ export const wakeStalledAsks = (superpipe({})('neo-stalled-ask-wake') as Pipelin
         }
       }
     },
-    ['store', 'tell', 'now'],
+    ['asks', 'tell', 'now'],
     'result'
   )
   .endAsync('result') as (store: NeoAskTodoRepository, tell: Tell, now: number) => Promise<void>;

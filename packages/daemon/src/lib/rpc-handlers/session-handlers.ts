@@ -567,9 +567,7 @@ export function setupSessionHandlers(
     const runsGoal = goalSessionRefusal(deps, session);
     if (runsGoal) return runsGoal;
 
-    const hadWorktree = !!session.worktree;
     const spaceIdForArchive = session.context?.spaceId;
-    let commitsRemoved = 0;
     const descendants = (parentId: string): Session[] =>
       (deps?.listClones?.(parentId) ?? []).flatMap((clone) => [clone, ...descendants(clone.id)]);
     const worktrees = [session, ...(children === 'cascade' ? descendants(targetSessionId) : [])]
@@ -590,7 +588,6 @@ export function setupSessionHandlers(
             commitStatus,
           };
         }
-        commitsRemoved += commitStatus.commits.length;
       }
     }
 
@@ -601,8 +598,12 @@ export function setupSessionHandlers(
     );
     if (clones) return { success: false, ...clones };
 
+    let worktree: Awaited<ReturnType<typeof sessionManager.archiveSessionResources>>;
     try {
-      await sessionManager.archiveSessionResources(targetSessionId, 'ui_session_archive');
+      worktree =
+        session.status === 'archived'
+          ? await sessionManager.cleanupArchivedWorktree(targetSessionId)
+          : await sessionManager.archiveSessionResources(targetSessionId, 'ui_session_archive');
     } catch (error) {
       throw new Error(
         `Failed to archive: ${error instanceof Error ? error.message : String(error)}`
@@ -625,7 +626,7 @@ export function setupSessionHandlers(
     return {
       success: true,
       requiresConfirmation: false,
-      ...(hadWorktree ? { commitsRemoved } : {}),
+      ...(worktree ? { worktree, commitsRemoved: 0 } : {}),
     };
   });
 

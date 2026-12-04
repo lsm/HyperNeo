@@ -45,6 +45,7 @@ const Event = z.object({
   type: z.string(),
   timestamp: z.string(),
   agentId: z.string().optional(),
+  checkpoint: z.boolean().optional(),
   data: z.object({
     messageId: z.string().optional(),
     interactionId: z.string().optional(),
@@ -56,9 +57,19 @@ const Event = z.object({
     content: z.string().optional(),
     toolName: z.string().optional(),
     arguments: z.unknown().optional(),
+    requestId: z.string().optional(),
+    question: z.string().optional(),
+    choices: z.array(z.string()).optional(),
+    message: z.string().optional(),
+    requestedSchema: z.object({ properties: z.record(z.string(), z.unknown()) }).optional(),
+    permissionRequest: z.unknown().optional(),
+    promptRequest: z.unknown().optional(),
+    resolvedByHook: z.boolean().optional(),
     result: z.object({ content: z.string().optional() }).optional(),
   }),
 });
+
+export type CopilotJournalEvent = z.infer<typeof Event>;
 
 export function readCopilotHistory(
   file: string,
@@ -68,7 +79,7 @@ export function readCopilotHistory(
   after: number,
   cursor?: WorkTurnPage['nextCursor'],
   onUnparsed?: () => void,
-  onEvent?: (event: z.infer<typeof Event>) => void
+  onEvent?: (event: CopilotJournalEvent) => void
 ): WorkTurnPage {
   const unavailable: WorkTurnPage = { turns: [], availability: 'reply_unavailable' };
   let fd: number | undefined;
@@ -109,14 +120,21 @@ export function readCopilotHistory(
       const newline = bytes.indexOf(10, position);
       const offset = position;
       position = newline + 1;
-      let event: z.infer<typeof Event>;
+      let event: CopilotJournalEvent;
       try {
         event = Event.parse(JSON.parse(bytes.subarray(offset, newline).toString('utf8')));
       } catch {
         incomplete = true;
         continue;
       }
-      if (event.agentId) continue;
+      if (event.agentId) {
+        if (
+          event.type === 'tool.execution_complete' ||
+          /^(permission|user_input|elicitation)\.(requested|completed)$/.test(event.type)
+        )
+          onEvent?.(event);
+        continue;
+      }
       const { data, type } = event;
       const role =
         type === 'user.message'
@@ -136,7 +154,7 @@ export function readCopilotHistory(
       const messageId = `${role}:${role === 'tool' ? type + ':' : ''}${id}`;
       const at = Date.parse(event.timestamp);
       if (!Number.isFinite(at)) continue;
-      if (!role) {
+      if (!role || (type === 'tool.execution_complete' && id && typeof text !== 'string')) {
         onEvent?.(event);
         continue;
       }
