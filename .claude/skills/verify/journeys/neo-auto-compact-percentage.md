@@ -13,8 +13,11 @@ bash .claude/skills/verify/proof-run.sh /tmp/neo-active-model-compact-fresh \
   .claude/skills/verify/neo-active-model-compact.ts
 ```
 
-The isolated daemon saves Neo's 35% default through authenticated RPC. On a
-1M Sonnet fallback without a percentage the SDK reports 350,000 tokens. Switch
+The isolated daemon saves Neo's 35% default through authenticated RPC. The
+1M Opus 5.5 query reports 350,000 tokens. Finish a synthetic Opus turn at
+349,000 input tokens and require the turn-end decision log to report both
+the effective and SDK thresholds at 350,000 with reason `below_threshold`.
+A 1M Sonnet fallback without a percentage also reports 350,000 tokens. Switch
 from the running primary to the same fallback using its `sonnet` alias after
 giving its canonical model entry an explicit 42%. Require a fresh SDK query at
 420,000 tokens. Both values must appear in

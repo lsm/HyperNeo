@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
@@ -27,21 +28,37 @@ process.env.TEST_SDK_SESSION_DIR = join(run, 'sdk');
 copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
 const models = ['claude-opus-5-5', 'claude-sonnet-5-5'];
 const calls: string[] = [];
-const fixture = createServer((request, response) => {
-  request.resume();
+const fixture = createServer(async (request, response) => {
+  let body = '';
+  for await (const chunk of request) body += chunk;
   const path = request.url ?? '';
   calls.push(path.split('?')[0]);
   response.setHeader('content-type', 'application/json');
   if (path.split('?')[0] === '/v1/messages') {
-    response.end(JSON.stringify({
-      id: 'msg-model-validation',
+    const input = JSON.parse(body) as { model: string; stream?: boolean };
+    const message = {
+      id: `msg_${randomUUID()}`,
       type: 'message',
       role: 'assistant',
-      model: models[1],
+      model: input.model,
       content: [{ type: 'text', text: 'OK' }],
-      usage: { input_tokens: 10, output_tokens: 1 },
+      usage: { input_tokens: input.stream ? 349_000 : 10, output_tokens: 1 },
       stop_reason: 'end_turn',
-    }));
+    };
+    if (!input.stream) return response.end(JSON.stringify(message));
+    response.setHeader('content-type', 'text/event-stream');
+    const event = (type: string, data: Record<string, unknown> = {}) =>
+      response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+    event('message_start', { message: { ...message, content: [], stop_reason: null } });
+    event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+    event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'OK' } });
+    event('content_block_stop', { index: 0 });
+    event('message_delta', {
+      delta: { stop_reason: 'end_turn', stop_sequence: null },
+      usage: { output_tokens: 1 },
+    });
+    event('message_stop');
+    response.end();
     return;
   }
   response.end(
@@ -71,10 +88,12 @@ QueryOptionsBuilder.prototype.build = async function (...args) {
   };
 };
 const startupLogs: string[] = [];
+const decisions: string[] = [];
 const unsubscribe = subscribeToStructuredLogs(({ message }) => {
   if (message.startsWith('Neo SDK startup auto-compact:')) startupLogs.push(message);
+  if (message.startsWith('Neo context-budget decision:')) decisions.push(message);
 });
-const evidence: Record<string, unknown> = { startupLogs };
+const evidence: Record<string, unknown> = { startupLogs, decisions };
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let transport: WebSocketClientTransport | undefined;
 try {
@@ -135,10 +154,35 @@ try {
   const sessionId = String((await call('neo.open')).sessionId);
   const live = await app.sessionManager.getSessionForControl(sessionId);
   assert(live);
-  assert.equal((await live.requestModelSwitch(fallback.model, fallback.provider)).success, true);
   await live.ensureQueryStarted();
   const deadline = Date.now() + 15_000;
   while (!live.queryObject && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  const opusUsage = await live.queryObject?.getContextUsage();
+  evidence.opus = { model: opusUsage?.model, threshold: opusUsage?.autoCompactThreshold };
+  assert.equal(opusUsage?.model, primary.model);
+  assert.equal(opusUsage?.autoCompactThreshold, 350_000);
+  assert.equal((await call('neo.message.send', {
+    sessionId,
+    requestId: randomUUID(),
+    content: 'Synthetic Opus compaction threshold probe.',
+  })).ok, true);
+  const decision = (line: string) =>
+    line.includes('model=claude-opus-5-5') &&
+    line.includes('trigger=turn-end') &&
+    line.includes('used=349000') &&
+    line.includes('threshold=350000') &&
+    line.includes('sdkThreshold=350000') &&
+    line.includes('action=none') &&
+    line.includes('reason=below_threshold');
+  const decisionDeadline = Date.now() + 20_000;
+  while ((!decisions.some(decision) || live.getProcessingState().status !== 'idle') &&
+    Date.now() < decisionDeadline)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  assert(decisions.some(decision), 'Opus did not log its 350,000-token decision');
+  assert.equal((await live.requestModelSwitch(fallback.model, fallback.provider)).success, true);
+  const fallbackDeadline = Date.now() + 15_000;
+  while (!live.queryObject && Date.now() < fallbackDeadline)
     await new Promise((resolve) => setTimeout(resolve, 25));
   const usage = await live.queryObject?.getContextUsage();
   evidence.fallback = { model: usage?.model, threshold: usage?.autoCompactThreshold };
@@ -170,7 +214,7 @@ try {
   assert.match(explicit?.model ?? '', /sonnet/);
   assert.equal(explicit?.autoCompactThreshold, 420_000);
   assert.notEqual(explicitQuery, previousQuery);
-  assert(startupLogs.some((line) => line.includes('sonnet') && line.includes('threshold=350000')));
+  assert(startupLogs.some((line) => line.includes('opus') && line.includes('threshold=350000')));
   assert(startupLogs.some((line) => line.includes('sonnet') && line.includes('threshold=420000')));
   const restarted = await live.restart({
     skipTranscriptGuard: true,
