@@ -160,7 +160,8 @@ write-time placement decision, and hands the rewritten list to its dependency wr
 write given only the rewritten list could not repeat the original decision.
 The admitted join is exactly today's call with that `askId` and the rewritten `after`,
 which today accepts or refuses by the same checks. Prerequisites in other asks that are
-not done are never dropped; they make the case `after_spans_asks` or `not_authorized`.
+not done are never dropped; they make the case `not_in_ask` when `askId` is given, else
+`after_spans_asks` or `not_authorized`.
 
 A prerequisite is **live** when its ask is open, owned by the caller's session, and the
 step is unfinished, finished within the last 24 hours (`finished_at >= now - 24h`), or a
@@ -170,6 +171,11 @@ of that ask to list the plan in `after`, so the plan stays live while its ask is
 
 ### Placement table (Neo, no `input`)
 
+Rows apply in order and the first match wins. So an empty `after` with no `askId` is
+refused `proposal_required` before any liveness or can-open row, which would otherwise
+match it vacuously, as today's schema refinement refuses it first. The `desktopApps` row
+applies after the table picks opening a new ask.
+
 | Case                                                                             | Result                                                         |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `after` names an unknown or removed todo                                         | refuse, as today (`neoTodoAfterRefusal`)                       |
@@ -178,12 +184,12 @@ of that ask to list the plan in `after`, so the plan stays live while its ask is
 | `askId` given, no todo of that ask has finished, `after` empty or inside that ask | join, then today's destination checks                          |
 | `askId` given, every live prerequisite is in that ask, and at least one is live  | join, then today's destination checks                          |
 | `askId` given, otherwise                                                         | refuse `not_in_ask`: name the step it continues, or omit askId |
+| no `askId`, empty `after`                                                        | refuse `proposal_required`: use `neo.ask.propose`              |
 | no `askId`, all live prerequisites in one open ask                               | join that ask, then today's destination checks                 |
 | no `askId`, live prerequisites in more than one ask                              | refuse `after_spans_asks`                                      |
 | no `askId`, none live, every prerequisite can open, all in one project           | the origin-key rule above: join, refuse or open                |
 | no `askId`, none live, some prerequisite cannot open                             | refuse `not_authorized`                                        |
 | no `askId`, prerequisites in more than one project                               | refuse `after_spans_projects`                                  |
-| no `askId`, empty `after`                                                        | refuse `proposal_required`: use `neo.ask.propose`              |
 | opening a new ask with `desktopApps`                                             | refuse `proposal_required`: desktop apps need a card           |
 
 Notes:
