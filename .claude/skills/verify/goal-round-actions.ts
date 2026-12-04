@@ -64,6 +64,12 @@ try {
   const { revision } = await brief(r1);
   const idle = await roundCall('goal.round.wait', { roundId: r1, revision, note: 'Nothing to wait on.', summary: 'Three users pay.', reason: 'none', measure: unknown });
   assert(!idle.accepted && idle.reason.startsWith('nothing_open'), JSON.stringify(idle));
+  const unconfirmed = await roundCall('goal.round.complete', {
+    roundId: r1, revision, note: 'Ten invoices paid.', summary: 'Ten invoices paid.',
+    measure: { observed: 'Ten invoices paid.', verdict: 'met', from: [1] },
+  });
+  evidence.unconfirmed = unconfirmed;
+  assert(!unconfirmed.accepted && unconfirmed.reason.startsWith('met_needs_confirm:'), JSON.stringify(unconfirmed));
   const handed = await roundCall('goal.round.step', { roundId: r1, revision, note: 'Price the plan first.', summary: 'Three users pay; pricing next.', measure: unknown, steps: [draft('Price the paid plan')] });
   assert(handed.accepted, JSON.stringify(handed));
   const again = await roundCall('goal.round.ask', { roundId: r1, revision, note: 'x', summary: 'x', question: 'x', measure: unknown });
