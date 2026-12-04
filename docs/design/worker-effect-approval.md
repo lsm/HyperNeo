@@ -55,11 +55,11 @@ an approved action card; every other click, key and edit runs without one.
    Example GmbH"). The writer (`createNeoWorkerQuestionWriter`) refuses an
    `app` outside the todo's apps (`action_app_not_approved`). It asks the host to read
    the target without dispatching and stores the call, the target's role,
-   title, a crop of the window around it and the action's context: every field
-   value in the window, plus the static text of the target's enclosing
-   region (its nearest form, sheet, dialog or group). Scroll areas and
-   lists that do not contain the target, such as a chat transcript or a
-   feed, are left out on the card as `action_json`
+   title, a crop of the window around it and the action's context: the window
+   title and all of the window's static text and field values, in order,
+   except inside scroll areas and lists that do not contain the target,
+   such as a chat transcript or a feed. A header naming the recipient or
+   the open conversation stays in on the card as `action_json`
    (one new `neo_questions` column, like `archive_json`). It sets the
    options itself to Approve and Don't approve in the human's language.
    The card shows the kind, the app, the summary, the crop with the
@@ -90,7 +90,7 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    `ui_tree_revision`, since the revision moves on every repaint and would
    otherwise refuse most approvals. It also compares the fresh context
    with the card's: a changed amount, recipient or other field value, or
-   changed text in the target's region, refuses the call `context_changed`, so a page that updated while
+   changed title, header or other text outside those lists, refuses the call `context_changed`, so a page that updated while
    the human read the card needs a fresh approval. When no element in the
    same app and window matches, the call is refused `target_changed`. In
    both cases nothing is claimed, the worker gets the not-done note and
@@ -154,9 +154,9 @@ This is the narrow version. It does not gate every effect:
   other than Return (Cmd+D, a Delete key), an autosaving field or such a
   control, is not gated. It rests on the
   worker following its instructions, as today.
-- The context check reads text only, and only field values and the
-  target's region. A change shown only in an image, or only in a list
-  outside that region, is not caught. A region whose text keeps changing
+- The context check reads text only and skips lists that do not contain
+  the target. A change shown only in an image, or only inside such a list,
+  is not caught. Text outside them that keeps changing
   (a clock, a countdown) refuses every approval until the worker asks from
   a steadier view.
 
@@ -205,5 +205,8 @@ every call either way.
    field dispatches without a card. An approved card for Return in the
    message field sends once; a message edited after the card opened is
    refused `context_changed`, while a new incoming message in the
-   transcript does not refuse it.
+   transcript does not refuse it. Switching to another conversation after
+   the card opened, with the same message text in the field, is refused
+   `context_changed` because the window title or header naming the
+   recipient changed.
 10. A worker-bound card answered before the change dispatches nothing.
