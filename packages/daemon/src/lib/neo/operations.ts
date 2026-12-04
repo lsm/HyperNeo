@@ -999,7 +999,8 @@ export function createNeoOperations(
         if (questionId) void service.deliverQuestionAnswers(questionId);
       },
       service.todos,
-      stagedImages
+      stagedImages,
+      service.buttonOnlyCard
     ),
     createNeoReorganizeOperation(neoReorganizeRuntime(service, identity)),
     createNeoProjectListOperation(service.repo, hostname),
@@ -1156,7 +1157,8 @@ export function createNeoOperations(
         input.todoId
           ? service.relayWorkerQuestion({ ...input, todoId: input.todoId }, caller.sessionId)
           : service.relaySessionQuestion(input, caller.sessionId, Date.now()),
-      () => service.db.getGlobalSettings().language
+      () => service.db.getGlobalSettings().language,
+      service.buttonOnlyCard
     ),
     defineOperation({
       name: 'neo.open',

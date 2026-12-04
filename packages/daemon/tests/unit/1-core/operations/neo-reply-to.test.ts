@@ -212,6 +212,32 @@ describe('neo.message.send replyTo', () => {
       ).payload_json
     );
 
+  test.each(['1', 'Apply', 'What changes?'])(
+    'a quoted %s reaches Neo and leaves a button-only card open',
+    async (content) => {
+      const card = store.askQuestion(
+        'protected',
+        'ask',
+        {
+          text: 'Apply the change?',
+          kind: 'choice',
+          options: ['Apply'],
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+          cause: 'button-only',
+        },
+        1
+      );
+      const requestId = crypto.randomUUID();
+      expect(await send(requestId, content, { kind: 'question', id: card.id })).toMatchObject({
+        value: { ok: true, created: true },
+      });
+      expect(prompt(requestId)).toMatchObject({ reference: card.text, words: content });
+      expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', answer: null });
+    }
+  );
+
   test('a reply to a question goes to root Neo and records the words as its answer', async () => {
     const id = crypto.randomUUID();
     expect(await send(id, '在做 / 做完', { kind: 'question', id: 'q1' })).toMatchObject({

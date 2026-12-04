@@ -1,5 +1,5 @@
 import type { NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
-import type { NeoAsk, NeoTodo, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
+import type { NeoAsk, NeoQuestion, NeoTodo, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
 import type { NeoDriverTarget, NeoTodoAddTarget, NeoTodoTarget } from './driver-work.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { WorkExecutionPreparation } from '../drivers/start-preparation.ts';
@@ -149,6 +149,7 @@ export type NeoPackOperation = OperationDefinition & {
 };
 
 export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
+  buttonOnlyCard?(question: NeoQuestion): boolean;
   forgetRepositories?(repos: readonly string[]): void;
   operations?: readonly NeoPackOperation[];
   preferences?: Record<string, NeoPackPreferenceDeclaration>;

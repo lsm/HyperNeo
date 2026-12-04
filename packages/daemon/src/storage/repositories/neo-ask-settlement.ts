@@ -1,16 +1,14 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
+import { decideNeoAskLifecycle } from '../../lib/neo/ask-lifecycle.ts';
 import { neoFinishedAskUuids } from '../../lib/neo/stalled-asks.ts';
 import { requireNeoOpenAsk } from '../../lib/neo/todo-operations.ts';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import {
-  NEO_ADVISORY_QUESTION,
-  NEO_ANSWER_NOTE,
-  NeoAskTodoRepository,
-} from './neo-ask-todo-repository.ts';
+import { readOpenAskLifecycleFacts } from './neo-ask-lifecycle-facts.ts';
+import { NEO_ANSWER_NOTE, NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { neoNoteBatches } from './neo-wake-queue-repository.ts';
@@ -276,24 +274,27 @@ const askWakeEnded = (
   return ended;
 };
 
-const settleReadyAsks = (db: Database): string[] => {
+const selectSettlementCandidates = (asks: ReturnType<typeof readOpenAskLifecycleFacts>): string[] =>
+  asks.filter((ask) => decideNeoAskLifecycle(ask).settlementCandidate).map((ask) => ask.id);
+
+const confirmCandidateWakeTurns = (db: Database, ids: string[]): string[] => {
+  if (!ids.length) return [];
   const candidates = (
     db
-      .prepare(`${CANDIDATE_SELECT} WHERE status = 'open'
-      AND EXISTS (SELECT 1 FROM neo_todos t WHERE t.ask_id = neo_asks.id)
-      AND NOT EXISTS (SELECT 1 FROM neo_todos t WHERE t.ask_id = neo_asks.id
-        AND t.state IN ('todo', 'doing', 'blocked'))
-      AND NOT EXISTS (SELECT 1 FROM neo_questions q WHERE q.ask_id = neo_asks.id AND q.state = 'open'
-        AND NOT ${NEO_ADVISORY_QUESTION('q')})
-      AND NOT EXISTS (SELECT 1 FROM neo_asks child WHERE child.parent_id = neo_asks.id
-        AND child.status = 'open')`)
-      .all() as Parameters<typeof candidate>[0][]
+      .prepare(`${CANDIDATE_SELECT} WHERE id IN (SELECT value FROM json_each(?)) ORDER BY rowid`)
+      .all(JSON.stringify(ids)) as Parameters<typeof candidate>[0][]
   ).map(candidate);
-  if (!candidates.length) return [];
   const recipients = wakeRecipients(db, candidates);
   const facts = new Map<string, SessionFacts>();
   return candidates.filter((ask) => askWakeEnded(db, ask, recipients, facts)).map((ask) => ask.id);
 };
+
+const settleReadyAsks = (superpipe({})('neo.turnedAskSettleReads') as PipelineAPI)
+  .input(['db'])
+  .pipe(readOpenAskLifecycleFacts, 'db', 'facts')
+  .pipe(selectSettlementCandidates, 'facts', 'ids')
+  .pipe(confirmCandidateWakeTurns, ['db', 'ids'], 'ready')
+  .end('ready') as (db: Database) => string[];
 
 const settleOutcomeSentence = (todos: readonly NeoTodo[]): string => {
   const names = (states: readonly string[]) =>

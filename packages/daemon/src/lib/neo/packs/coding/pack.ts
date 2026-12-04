@@ -1,4 +1,5 @@
 import { createCodingIssueTracker, planCodingIssueHome } from './issue-tracker.ts';
+import { readHomeGithubProposal } from './home/github-proposal.ts';
 import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
@@ -131,6 +132,7 @@ export function createCodingPack(deps: {
   const trackerOwners = () => new NeoAskTodoRepository(deps.database());
   return {
     ...CODING_PACK_BRIEF,
+    buttonOnlyCard: ({ id }) => readHomeGithubProposal(deps.database())?.question_id === id,
     readMergeFacts: readCodingDaemonMergeFacts,
     decideMerge: decideCodingDaemonMerge,
     recordSmoke: recordCodingSmoke,

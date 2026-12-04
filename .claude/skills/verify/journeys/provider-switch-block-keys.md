@@ -23,3 +23,10 @@ provider-switch-block-keys.json, proof.log and run-status.json.
 It refuses external HTTP and drives no browser, credential file, live daemon or
 port 8399. It verifies what the daemon leaves on disk for the resumed turn; the
 upstream API's response and /compact against a real provider remain unverified.
+
+Repeat with `--return-to-anthropic` before the run directory argument to exercise
+weekly-limit recovery to GLM 5.3 and the manual switch back to Opus through
+`session.model.switch`. The scripted SDK adds a GLM MCP call and result to the
+resumed transcript, then returns a 400 if it sees either block on the Opus turn.
+The baseline must fail with that 400. The fixed run must return
+`ANTHROPIC_RECOVERED` through the daemon and retain the call and result as text.

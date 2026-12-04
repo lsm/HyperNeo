@@ -107,10 +107,9 @@ const proposal = async (value = input, state = 'button') => {
   );
   const questionId = asked.question.id;
   if (state === 'button') await call('neo.question.answer', { questionId, answer: ['Use new'] });
-  if (state === 'number') chat(questionId, '1');
   if (state === 'other words') chat(questionId, 'later');
   if (state === 'retired')
-    await call('neo.question.retire', { questionId, reason: 'Superseded' }, owner);
+    todos.retireQuestion(todos.getQuestion(questionId)!, 'Superseded', null, Date.now());
   return questionId;
 };
 const bytes = (path: string) => readFile(join(root, path)).catch(() => null);
@@ -172,8 +171,14 @@ describe('Neo human-confirmed home saves', () => {
     expect(await git('rev-parse', 'HEAD')).toBe(changed.commit!);
     expect(await git('status', '--porcelain')).toBe('');
   });
-  test.each(['button', 'number'])('saves on the confirmed option chosen by %s', async (state) => {
-    const questionId = await proposal(input, state);
+  test('a number reply leaves the save proposal open for its button', async () => {
+    const questionId = await proposal(input, 'open');
+    chat(questionId, '1');
+    expect(await call('neo.home.save', { ...input, questionId }, owner)).toMatchObject({
+      ok: false,
+    });
+    expect(await bytes(input.path)).toBeNull();
+    await call('neo.question.answer', { questionId, answer: ['Use new'] });
     expect(await call('neo.home.save', { ...input, questionId }, owner)).toMatchObject({
       ok: true,
     });

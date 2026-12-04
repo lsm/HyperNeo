@@ -23,7 +23,7 @@ import { getProviderRegistry } from '../providers/factory.js';
 import { providerSessionConfigForSession } from '../providers/session-config.js';
 import { inferProviderForModel } from '../providers/registry.ts';
 import { KimiProvider } from '../providers/kimi-provider.js';
-import { stripThinkingBlocksFromSessionFile } from '../sdk-session-file-manager.ts';
+import { rewriteSessionFileForProviderSwitch } from '../sdk-session-file-manager.ts';
 import type { ContextTracker } from './context-tracker.ts';
 import type { MessageQueue } from './message-queue.ts';
 import type { ProcessingStateManager } from './processing-state-manager.ts';
@@ -260,14 +260,19 @@ export class ModelSwitchHandler {
     return sessionSdkPath(session) ?? process.cwd();
   }
 
-  private stripThinkingBlocksIfNeeded(previousProvider: string, newProvider: string): void {
+  private rewriteHistoryForProviderSwitch(previousProvider: string, newProvider: string): void {
     const { session, logger } = this.ctx;
 
     if (previousProvider === newProvider) return;
     if (!session.sdkSessionId) return;
 
     const workspacePath = this.getSDKWorkspacePath();
-    const result = stripThinkingBlocksFromSessionFile(workspacePath, session.sdkSessionId);
+    const result = rewriteSessionFileForProviderSwitch(
+      workspacePath,
+      session.sdkSessionId,
+      previousProvider,
+      newProvider
+    );
 
     if (result.stripped) {
       logger.info(
@@ -522,7 +527,7 @@ export class ModelSwitchHandler {
         contextTracker.setModel(resolvedModel);
 
         if (nonInterrupting)
-          this.stripThinkingBlocksIfNeeded(previousProvider, newProviderInstance.id);
+          this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
         const reevaluation = this.ctx.reevaluateContextBudgetAfterModelSwitch?.();
         await internalEventBus.publish('session.updated', {
           sessionId: session.id,
@@ -531,7 +536,7 @@ export class ModelSwitchHandler {
         });
 
         if (!nonInterrupting)
-          this.stripThinkingBlocksIfNeeded(previousProvider, newProviderInstance.id);
+          this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
 
         if (reevaluation) {
           try {
@@ -561,7 +566,7 @@ export class ModelSwitchHandler {
           session: { config: session.config },
         });
 
-        this.stripThinkingBlocksIfNeeded(previousProvider, newProviderInstance.id);
+        this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
 
         if (live && this.ctx.queryObject?.setModel) {
           await this.ctx.queryObject.setModel(this.liveWireModel(resolvedModel, nextProvider));

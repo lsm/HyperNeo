@@ -517,15 +517,15 @@ describe('immutable human settings proposals', () => {
     }
   );
   test.each(['1', 'the apply option'])(
-    'a human chat %s applies the same immutable proposal',
+    'a human chat %s leaves the proposal open without applying it',
     async (words) => {
       const questionId = await propose();
       await chat(questionId, words === '1' ? words : option(questionId, 0));
       expect(await invoke('neo.question.get', { questionId })).toMatchObject({
-        value: { answeredByHuman: true },
+        value: { answeredByHuman: false, question: { state: 'open' } },
       });
       expect(await saved()).toMatchObject({
-        value: { preferences: values.map((value) => ({ ...value, setBy: 'human' })) },
+        value: { preferences: [] },
       });
     }
   );
@@ -731,7 +731,7 @@ describe('immutable human settings proposals', () => {
     });
   });
 
-  test('a choice keeps every option, including keep, within chat number replies', async () => {
+  test('a six-option choice keeps the final button available after a chat reply', async () => {
     const choice = (count: number) =>
       invoke('pack.preferences.ask', {
         askId: 'ask',
@@ -748,6 +748,8 @@ describe('immutable human settings proposals', () => {
     expect(service.todos.getQuestion(questionId)!.text).toContain('Choose one of these settings?');
     expect(service.todos.getQuestion(questionId)!.text).not.toContain('| --- |');
     await chat(questionId, '6');
+    expect(service.todos.getQuestion(questionId)).toMatchObject({ state: 'open', answer: null });
+    await invoke('neo.question.answer', { questionId, answer: option(questionId, 5) }, human);
     expect(service.todos.getQuestion(questionId)).toMatchObject({
       state: 'answered',
       answer: ['Use the default for now'],
