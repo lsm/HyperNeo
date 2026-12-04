@@ -316,7 +316,9 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       },
       cards: (ask: NeoAsk) => {
         const gate = ask.parentId ? [ask.parentId, ask.id] : [ask.id];
-        return questions.filter((question) => gate.includes(question.askId));
+        return questions.filter(
+          (question) => question.askId !== undefined && gate.includes(question.askId)
+        );
       },
       target: (id: string) => sessions.get(id)?.target ?? null,
       ref: (id: string) => sessions.get(id)?.ref ?? null,

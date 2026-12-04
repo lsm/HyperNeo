@@ -33244,7 +33244,6 @@
                           },
                           "required": [
                             "step",
-                            "askId",
                             "questionId",
                             "text",
                             "todos"
@@ -34053,6 +34052,462 @@
                   "type": "object"
                 },
                 "maxItems": 20,
+                "type": "array"
+              },
+              "standaloneQuestions": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "answer": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "answerProvenance": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "at": {
+                          "type": "number"
+                        },
+                        "via": {
+                          "type": "string"
+                        },
+                        "viaName": {
+                          "type": "string"
+                        },
+                        "when": {
+                          "type": "string"
+                        },
+                        "where": {
+                          "type": "string"
+                        },
+                        "words": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "words",
+                        "via",
+                        "viaName",
+                        "where",
+                        "when",
+                        "at"
+                      ],
+                      "type": "object"
+                    },
+                    "answeredAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "answeredBy": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "button",
+                            "chat"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archive": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "refs": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "adapter": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "daemon": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "adapter",
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 50,
+                              "minItems": 1,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "refs"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "artifacts": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "artifactId": {
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                                "type": "string"
+                              },
+                              "byteLength": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "daemonId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "markdown",
+                                  "html",
+                                  "image",
+                                  "json",
+                                  "log",
+                                  "text",
+                                  "video"
+                                ],
+                                "type": "string"
+                              },
+                              "title": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "daemonId",
+                              "artifactId",
+                              "title",
+                              "kind",
+                              "byteLength"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "artifactId": {
+                                "pattern": "^[a-f0-9]{64}$",
+                                "type": "string"
+                              },
+                              "byteLength": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "daemonId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              "name": {
+                                "maxLength": 128,
+                                "minLength": 1,
+                                "pattern": "^[\\w][\\w .-]*$",
+                                "type": "string"
+                              },
+                              "sessionId": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "pattern": "^[a-f0-9]{64}$",
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "handoff",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "artifactId",
+                              "daemonId",
+                              "sessionId",
+                              "name",
+                              "byteLength",
+                              "sha256",
+                              "type"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "maxItems": 16,
+                      "readOnly": true,
+                      "type": "array"
+                    },
+                    "cause": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "confirm": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "path": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "maxLength": 64,
+                              "minLength": 64,
+                              "pattern": "^[a-f0-9]+$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "sha256"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "document": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "heldAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "yesno",
+                        "choice",
+                        "reply"
+                      ],
+                      "type": "string"
+                    },
+                    "multiple": {
+                      "type": "boolean"
+                    },
+                    "noLabel": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "optionDetails": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "options": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recommended": {
+                      "type": "string"
+                    },
+                    "replacedBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "replyTo": {
+                      "items": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "retireWhen": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "pack": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "params": {
+                          "additionalProperties": {},
+                          "default": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "pack",
+                        "kind",
+                        "params"
+                      ],
+                      "type": "object"
+                    },
+                    "retiredReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "sourceSession": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "adapter": {
+                          "type": "string"
+                        },
+                        "daemon": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "link": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "provider": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "adapter",
+                        "name",
+                        "label",
+                        "provider",
+                        "link"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "enum": [
+                        "open",
+                        "answered",
+                        "retired"
+                      ],
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "todoId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "todos": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "yesLabel": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text",
+                    "kind",
+                    "options",
+                    "multiple",
+                    "noLabel",
+                    "yesLabel",
+                    "todos",
+                    "state",
+                    "answer",
+                    "answeredBy",
+                    "answeredAt",
+                    "retiredReason",
+                    "replacedBy",
+                    "createdAt",
+                    "sessionId"
+                  ],
+                  "type": "object"
+                },
                 "type": "array"
               },
               "standingRuleSources": {
@@ -37985,457 +38440,914 @@
                 "type": "boolean"
               },
               "question": {
-                "additionalProperties": false,
-                "properties": {
-                  "answer": {
-                    "anyOf": [
-                      {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "answer": {
                         "anyOf": [
                           {
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            ]
                           },
                           {
-                            "items": {
-                              "type": "string"
-                            },
-                            "type": "array"
+                            "type": "null"
                           }
                         ]
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "answerProvenance": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "at": {
-                        "type": "number"
-                      },
-                      "via": {
-                        "type": "string"
-                      },
-                      "viaName": {
-                        "type": "string"
-                      },
-                      "when": {
-                        "type": "string"
-                      },
-                      "where": {
-                        "type": "string"
-                      },
-                      "words": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "words",
-                      "via",
-                      "viaName",
-                      "where",
-                      "when",
-                      "at"
-                    ],
-                    "type": "object"
-                  },
-                  "answeredAt": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
-                  },
-                  "answeredBy": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "button",
-                          "chat"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "archive": {
-                    "anyOf": [
-                      {
+                      "answerProvenance": {
                         "additionalProperties": false,
                         "properties": {
-                          "refs": {
-                            "items": {
+                          "at": {
+                            "type": "number"
+                          },
+                          "via": {
+                            "type": "string"
+                          },
+                          "viaName": {
+                            "type": "string"
+                          },
+                          "when": {
+                            "type": "string"
+                          },
+                          "where": {
+                            "type": "string"
+                          },
+                          "words": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "words",
+                          "via",
+                          "viaName",
+                          "where",
+                          "when",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      "answeredAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "answeredBy": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "button",
+                              "chat"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "archive": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "refs": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "adapter": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "daemon": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "adapter",
+                                    "id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 50,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "refs"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "artifacts": {
+                        "items": {
+                          "anyOf": [
+                            {
                               "additionalProperties": false,
                               "properties": {
-                                "adapter": {
-                                  "minLength": 1,
+                                "artifactId": {
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
                                   "type": "string"
                                 },
-                                "daemon": {
-                                  "minLength": 1,
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                                   "type": "string"
                                 },
-                                "id": {
+                                "kind": {
+                                  "enum": [
+                                    "markdown",
+                                    "html",
+                                    "image",
+                                    "json",
+                                    "log",
+                                    "text",
+                                    "video"
+                                  ],
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "maxLength": 200,
                                   "minLength": 1,
                                   "type": "string"
                                 }
                               },
                               "required": [
-                                "adapter",
-                                "id"
+                                "daemonId",
+                                "artifactId",
+                                "title",
+                                "kind",
+                                "byteLength"
                               ],
                               "type": "object"
                             },
-                            "maxItems": 50,
-                            "minItems": 1,
-                            "type": "array"
-                          }
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "artifactId": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "maxLength": 128,
+                                  "minLength": 1,
+                                  "pattern": "^[\\w][\\w .-]*$",
+                                  "type": "string"
+                                },
+                                "sessionId": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "const": "handoff",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "artifactId",
+                                "daemonId",
+                                "sessionId",
+                                "name",
+                                "byteLength",
+                                "sha256",
+                                "type"
+                              ],
+                              "type": "object"
+                            }
+                          ]
                         },
-                        "required": [
-                          "refs"
+                        "maxItems": 16,
+                        "readOnly": true,
+                        "type": "array"
+                      },
+                      "askId": {
+                        "type": "string"
+                      },
+                      "cause": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "confirm": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "path": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "maxLength": 64,
+                                "minLength": 64,
+                                "pattern": "^[a-f0-9]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "sha256"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "document": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "heldAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "yesno",
+                          "choice",
+                          "reply"
                         ],
+                        "type": "string"
+                      },
+                      "multiple": {
+                        "type": "boolean"
+                      },
+                      "noLabel": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "optionDetails": {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "propertyNames": {
+                          "type": "string"
+                        },
                         "type": "object"
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "artifacts": {
-                    "items": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifactId": {
-                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                      "options": {
+                        "anyOf": [
+                          {
+                            "items": {
                               "type": "string"
                             },
-                            "byteLength": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "daemonId": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "kind": {
-                              "enum": [
-                                "markdown",
-                                "html",
-                                "image",
-                                "json",
-                                "log",
-                                "text",
-                                "video"
-                              ],
-                              "type": "string"
-                            },
-                            "title": {
-                              "maxLength": 200,
-                              "minLength": 1,
-                              "type": "string"
-                            }
+                            "type": "array"
                           },
-                          "required": [
-                            "daemonId",
-                            "artifactId",
-                            "title",
-                            "kind",
-                            "byteLength"
-                          ],
-                          "type": "object"
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "recommended": {
+                        "type": "string"
+                      },
+                      "replacedBy": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "replyTo": {
+                        "items": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
                         },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifactId": {
-                              "pattern": "^[a-f0-9]{64}$",
-                              "type": "string"
-                            },
-                            "byteLength": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "daemonId": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "name": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "pattern": "^[\\w][\\w .-]*$",
-                              "type": "string"
-                            },
-                            "sessionId": {
-                              "maxLength": 200,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "sha256": {
-                              "pattern": "^[a-f0-9]{64}$",
-                              "type": "string"
-                            },
-                            "type": {
-                              "const": "handoff",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "artifactId",
-                            "daemonId",
-                            "sessionId",
-                            "name",
-                            "byteLength",
-                            "sha256",
-                            "type"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    "maxItems": 16,
-                    "readOnly": true,
-                    "type": "array"
-                  },
-                  "askId": {
-                    "type": "string"
-                  },
-                  "cause": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "confirm": {
-                    "anyOf": [
-                      {
+                        "type": "array"
+                      },
+                      "retireWhen": {
                         "additionalProperties": false,
                         "properties": {
-                          "path": {
+                          "kind": {
                             "minLength": 1,
                             "type": "string"
                           },
-                          "sha256": {
-                            "maxLength": 64,
-                            "minLength": 64,
-                            "pattern": "^[a-f0-9]+$",
+                          "pack": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {},
+                            "default": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pack",
+                          "kind",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "retiredReason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "sourceSession": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "adapter": {
+                            "type": "string"
+                          },
+                          "daemon": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "link": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "provider": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "path",
-                          "sha256"
+                          "id",
+                          "adapter",
+                          "name",
+                          "label",
+                          "provider",
+                          "link"
                         ],
                         "type": "object"
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "createdAt": {
-                    "type": "number"
-                  },
-                  "document": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "heldAt": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "kind": {
-                    "enum": [
-                      "yesno",
-                      "choice",
-                      "reply"
-                    ],
-                    "type": "string"
-                  },
-                  "multiple": {
-                    "type": "boolean"
-                  },
-                  "noLabel": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "optionDetails": {
-                    "additionalProperties": {
-                      "type": "string"
-                    },
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "type": "object"
-                  },
-                  "options": {
-                    "anyOf": [
-                      {
+                      "state": {
+                        "enum": [
+                          "open",
+                          "answered",
+                          "retired"
+                        ],
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "todoId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "todos": {
                         "items": {
                           "type": "string"
                         },
                         "type": "array"
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "recommended": {
-                    "type": "string"
-                  },
-                  "replacedBy": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "replyTo": {
-                    "items": {
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  "retireWhen": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "kind": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "pack": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "params": {
-                        "additionalProperties": {},
-                        "default": {},
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "type": "object"
-                      }
-                    },
-                    "required": [
-                      "pack",
-                      "kind",
-                      "params"
-                    ],
-                    "type": "object"
-                  },
-                  "retiredReason": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "sourceSession": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "adapter": {
-                        "type": "string"
-                      },
-                      "daemon": {
-                        "type": "string"
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "label": {
-                        "type": "string"
-                      },
-                      "link": {
+                      "yesLabel": {
                         "type": [
                           "string",
                           "null"
                         ]
-                      },
-                      "name": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "provider": {
-                        "type": "string"
                       }
                     },
                     "required": [
                       "id",
-                      "adapter",
-                      "name",
-                      "label",
-                      "provider",
-                      "link"
+                      "askId",
+                      "text",
+                      "kind",
+                      "options",
+                      "multiple",
+                      "noLabel",
+                      "yesLabel",
+                      "todos",
+                      "state",
+                      "answer",
+                      "answeredBy",
+                      "answeredAt",
+                      "retiredReason",
+                      "replacedBy",
+                      "createdAt"
                     ],
                     "type": "object"
                   },
-                  "state": {
-                    "enum": [
-                      "open",
-                      "answered",
-                      "retired"
-                    ],
-                    "type": "string"
-                  },
-                  "text": {
-                    "type": "string"
-                  },
-                  "todoId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "todos": {
-                    "items": {
-                      "type": "string"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "answer": {
+                        "anyOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "answerProvenance": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "type": "number"
+                          },
+                          "via": {
+                            "type": "string"
+                          },
+                          "viaName": {
+                            "type": "string"
+                          },
+                          "when": {
+                            "type": "string"
+                          },
+                          "where": {
+                            "type": "string"
+                          },
+                          "words": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "words",
+                          "via",
+                          "viaName",
+                          "where",
+                          "when",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      "answeredAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "answeredBy": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "button",
+                              "chat"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "archive": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "refs": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "adapter": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "daemon": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "adapter",
+                                    "id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 50,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "refs"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "artifacts": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "artifactId": {
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                                  "type": "string"
+                                },
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "markdown",
+                                    "html",
+                                    "image",
+                                    "json",
+                                    "log",
+                                    "text",
+                                    "video"
+                                  ],
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "daemonId",
+                                "artifactId",
+                                "title",
+                                "kind",
+                                "byteLength"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "artifactId": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "maxLength": 128,
+                                  "minLength": 1,
+                                  "pattern": "^[\\w][\\w .-]*$",
+                                  "type": "string"
+                                },
+                                "sessionId": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "const": "handoff",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "artifactId",
+                                "daemonId",
+                                "sessionId",
+                                "name",
+                                "byteLength",
+                                "sha256",
+                                "type"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 16,
+                        "readOnly": true,
+                        "type": "array"
+                      },
+                      "cause": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "confirm": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "path": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "maxLength": 64,
+                                "minLength": 64,
+                                "pattern": "^[a-f0-9]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "sha256"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "document": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "heldAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "yesno",
+                          "choice",
+                          "reply"
+                        ],
+                        "type": "string"
+                      },
+                      "multiple": {
+                        "type": "boolean"
+                      },
+                      "noLabel": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "optionDetails": {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "options": {
+                        "anyOf": [
+                          {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "recommended": {
+                        "type": "string"
+                      },
+                      "replacedBy": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "replyTo": {
+                        "items": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "retireWhen": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "pack": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {},
+                            "default": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pack",
+                          "kind",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "retiredReason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "sessionId": {
+                        "type": "string"
+                      },
+                      "sourceSession": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "adapter": {
+                            "type": "string"
+                          },
+                          "daemon": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "link": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "provider": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "adapter",
+                          "name",
+                          "label",
+                          "provider",
+                          "link"
+                        ],
+                        "type": "object"
+                      },
+                      "state": {
+                        "enum": [
+                          "open",
+                          "answered",
+                          "retired"
+                        ],
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "todoId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "todos": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "yesLabel": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
                     },
-                    "type": "array"
-                  },
-                  "yesLabel": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "required": [
+                      "id",
+                      "text",
+                      "kind",
+                      "options",
+                      "multiple",
+                      "noLabel",
+                      "yesLabel",
+                      "todos",
+                      "state",
+                      "answer",
+                      "answeredBy",
+                      "answeredAt",
+                      "retiredReason",
+                      "replacedBy",
+                      "createdAt",
+                      "sessionId"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "id",
-                  "askId",
-                  "text",
-                  "kind",
-                  "options",
-                  "multiple",
-                  "noLabel",
-                  "yesLabel",
-                  "todos",
-                  "state",
-                  "answer",
-                  "answeredBy",
-                  "answeredAt",
-                  "retiredReason",
-                  "replacedBy",
-                  "createdAt"
-                ],
-                "type": "object"
+                ]
               },
               "records": {
                 "items": {
@@ -40162,457 +41074,914 @@
                 "type": "boolean"
               },
               "question": {
-                "additionalProperties": false,
-                "properties": {
-                  "answer": {
-                    "anyOf": [
-                      {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "answer": {
                         "anyOf": [
                           {
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            ]
                           },
                           {
-                            "items": {
-                              "type": "string"
-                            },
-                            "type": "array"
+                            "type": "null"
                           }
                         ]
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "answerProvenance": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "at": {
-                        "type": "number"
-                      },
-                      "via": {
-                        "type": "string"
-                      },
-                      "viaName": {
-                        "type": "string"
-                      },
-                      "when": {
-                        "type": "string"
-                      },
-                      "where": {
-                        "type": "string"
-                      },
-                      "words": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "words",
-                      "via",
-                      "viaName",
-                      "where",
-                      "when",
-                      "at"
-                    ],
-                    "type": "object"
-                  },
-                  "answeredAt": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
-                  },
-                  "answeredBy": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "button",
-                          "chat"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "archive": {
-                    "anyOf": [
-                      {
+                      "answerProvenance": {
                         "additionalProperties": false,
                         "properties": {
-                          "refs": {
-                            "items": {
+                          "at": {
+                            "type": "number"
+                          },
+                          "via": {
+                            "type": "string"
+                          },
+                          "viaName": {
+                            "type": "string"
+                          },
+                          "when": {
+                            "type": "string"
+                          },
+                          "where": {
+                            "type": "string"
+                          },
+                          "words": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "words",
+                          "via",
+                          "viaName",
+                          "where",
+                          "when",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      "answeredAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "answeredBy": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "button",
+                              "chat"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "archive": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "refs": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "adapter": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "daemon": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "adapter",
+                                    "id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 50,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "refs"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "artifacts": {
+                        "items": {
+                          "anyOf": [
+                            {
                               "additionalProperties": false,
                               "properties": {
-                                "adapter": {
-                                  "minLength": 1,
+                                "artifactId": {
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
                                   "type": "string"
                                 },
-                                "daemon": {
-                                  "minLength": 1,
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                                   "type": "string"
                                 },
-                                "id": {
+                                "kind": {
+                                  "enum": [
+                                    "markdown",
+                                    "html",
+                                    "image",
+                                    "json",
+                                    "log",
+                                    "text",
+                                    "video"
+                                  ],
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "maxLength": 200,
                                   "minLength": 1,
                                   "type": "string"
                                 }
                               },
                               "required": [
-                                "adapter",
-                                "id"
+                                "daemonId",
+                                "artifactId",
+                                "title",
+                                "kind",
+                                "byteLength"
                               ],
                               "type": "object"
                             },
-                            "maxItems": 50,
-                            "minItems": 1,
-                            "type": "array"
-                          }
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "artifactId": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "maxLength": 128,
+                                  "minLength": 1,
+                                  "pattern": "^[\\w][\\w .-]*$",
+                                  "type": "string"
+                                },
+                                "sessionId": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "const": "handoff",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "artifactId",
+                                "daemonId",
+                                "sessionId",
+                                "name",
+                                "byteLength",
+                                "sha256",
+                                "type"
+                              ],
+                              "type": "object"
+                            }
+                          ]
                         },
-                        "required": [
-                          "refs"
+                        "maxItems": 16,
+                        "readOnly": true,
+                        "type": "array"
+                      },
+                      "askId": {
+                        "type": "string"
+                      },
+                      "cause": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "confirm": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "path": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "maxLength": 64,
+                                "minLength": 64,
+                                "pattern": "^[a-f0-9]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "sha256"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "document": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "heldAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "yesno",
+                          "choice",
+                          "reply"
                         ],
+                        "type": "string"
+                      },
+                      "multiple": {
+                        "type": "boolean"
+                      },
+                      "noLabel": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "optionDetails": {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "propertyNames": {
+                          "type": "string"
+                        },
                         "type": "object"
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "artifacts": {
-                    "items": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifactId": {
-                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                      "options": {
+                        "anyOf": [
+                          {
+                            "items": {
                               "type": "string"
                             },
-                            "byteLength": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "daemonId": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "kind": {
-                              "enum": [
-                                "markdown",
-                                "html",
-                                "image",
-                                "json",
-                                "log",
-                                "text",
-                                "video"
-                              ],
-                              "type": "string"
-                            },
-                            "title": {
-                              "maxLength": 200,
-                              "minLength": 1,
-                              "type": "string"
-                            }
+                            "type": "array"
                           },
-                          "required": [
-                            "daemonId",
-                            "artifactId",
-                            "title",
-                            "kind",
-                            "byteLength"
-                          ],
-                          "type": "object"
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "recommended": {
+                        "type": "string"
+                      },
+                      "replacedBy": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "replyTo": {
+                        "items": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
                         },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifactId": {
-                              "pattern": "^[a-f0-9]{64}$",
-                              "type": "string"
-                            },
-                            "byteLength": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "daemonId": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "name": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "pattern": "^[\\w][\\w .-]*$",
-                              "type": "string"
-                            },
-                            "sessionId": {
-                              "maxLength": 200,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "sha256": {
-                              "pattern": "^[a-f0-9]{64}$",
-                              "type": "string"
-                            },
-                            "type": {
-                              "const": "handoff",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "artifactId",
-                            "daemonId",
-                            "sessionId",
-                            "name",
-                            "byteLength",
-                            "sha256",
-                            "type"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    "maxItems": 16,
-                    "readOnly": true,
-                    "type": "array"
-                  },
-                  "askId": {
-                    "type": "string"
-                  },
-                  "cause": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "confirm": {
-                    "anyOf": [
-                      {
+                        "type": "array"
+                      },
+                      "retireWhen": {
                         "additionalProperties": false,
                         "properties": {
-                          "path": {
+                          "kind": {
                             "minLength": 1,
                             "type": "string"
                           },
-                          "sha256": {
-                            "maxLength": 64,
-                            "minLength": 64,
-                            "pattern": "^[a-f0-9]+$",
+                          "pack": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {},
+                            "default": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pack",
+                          "kind",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "retiredReason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "sourceSession": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "adapter": {
+                            "type": "string"
+                          },
+                          "daemon": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "link": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "provider": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "path",
-                          "sha256"
+                          "id",
+                          "adapter",
+                          "name",
+                          "label",
+                          "provider",
+                          "link"
                         ],
                         "type": "object"
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "createdAt": {
-                    "type": "number"
-                  },
-                  "document": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "heldAt": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "kind": {
-                    "enum": [
-                      "yesno",
-                      "choice",
-                      "reply"
-                    ],
-                    "type": "string"
-                  },
-                  "multiple": {
-                    "type": "boolean"
-                  },
-                  "noLabel": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "optionDetails": {
-                    "additionalProperties": {
-                      "type": "string"
-                    },
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "type": "object"
-                  },
-                  "options": {
-                    "anyOf": [
-                      {
+                      "state": {
+                        "enum": [
+                          "open",
+                          "answered",
+                          "retired"
+                        ],
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "todoId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "todos": {
                         "items": {
                           "type": "string"
                         },
                         "type": "array"
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "recommended": {
-                    "type": "string"
-                  },
-                  "replacedBy": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "replyTo": {
-                    "items": {
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  "retireWhen": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "kind": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "pack": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "params": {
-                        "additionalProperties": {},
-                        "default": {},
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "type": "object"
-                      }
-                    },
-                    "required": [
-                      "pack",
-                      "kind",
-                      "params"
-                    ],
-                    "type": "object"
-                  },
-                  "retiredReason": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "sourceSession": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "adapter": {
-                        "type": "string"
-                      },
-                      "daemon": {
-                        "type": "string"
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "label": {
-                        "type": "string"
-                      },
-                      "link": {
+                      "yesLabel": {
                         "type": [
                           "string",
                           "null"
                         ]
-                      },
-                      "name": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "provider": {
-                        "type": "string"
                       }
                     },
                     "required": [
                       "id",
-                      "adapter",
-                      "name",
-                      "label",
-                      "provider",
-                      "link"
+                      "askId",
+                      "text",
+                      "kind",
+                      "options",
+                      "multiple",
+                      "noLabel",
+                      "yesLabel",
+                      "todos",
+                      "state",
+                      "answer",
+                      "answeredBy",
+                      "answeredAt",
+                      "retiredReason",
+                      "replacedBy",
+                      "createdAt"
                     ],
                     "type": "object"
                   },
-                  "state": {
-                    "enum": [
-                      "open",
-                      "answered",
-                      "retired"
-                    ],
-                    "type": "string"
-                  },
-                  "text": {
-                    "type": "string"
-                  },
-                  "todoId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "todos": {
-                    "items": {
-                      "type": "string"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "answer": {
+                        "anyOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "answerProvenance": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "type": "number"
+                          },
+                          "via": {
+                            "type": "string"
+                          },
+                          "viaName": {
+                            "type": "string"
+                          },
+                          "when": {
+                            "type": "string"
+                          },
+                          "where": {
+                            "type": "string"
+                          },
+                          "words": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "words",
+                          "via",
+                          "viaName",
+                          "where",
+                          "when",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      "answeredAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "answeredBy": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "button",
+                              "chat"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "archive": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "refs": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "adapter": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "daemon": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "adapter",
+                                    "id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 50,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "refs"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "artifacts": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "artifactId": {
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                                  "type": "string"
+                                },
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "markdown",
+                                    "html",
+                                    "image",
+                                    "json",
+                                    "log",
+                                    "text",
+                                    "video"
+                                  ],
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "daemonId",
+                                "artifactId",
+                                "title",
+                                "kind",
+                                "byteLength"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "artifactId": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "maxLength": 128,
+                                  "minLength": 1,
+                                  "pattern": "^[\\w][\\w .-]*$",
+                                  "type": "string"
+                                },
+                                "sessionId": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "const": "handoff",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "artifactId",
+                                "daemonId",
+                                "sessionId",
+                                "name",
+                                "byteLength",
+                                "sha256",
+                                "type"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 16,
+                        "readOnly": true,
+                        "type": "array"
+                      },
+                      "cause": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "confirm": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "path": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "maxLength": 64,
+                                "minLength": 64,
+                                "pattern": "^[a-f0-9]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "sha256"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "document": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "heldAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "yesno",
+                          "choice",
+                          "reply"
+                        ],
+                        "type": "string"
+                      },
+                      "multiple": {
+                        "type": "boolean"
+                      },
+                      "noLabel": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "optionDetails": {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "options": {
+                        "anyOf": [
+                          {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "recommended": {
+                        "type": "string"
+                      },
+                      "replacedBy": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "replyTo": {
+                        "items": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "retireWhen": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "pack": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {},
+                            "default": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pack",
+                          "kind",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "retiredReason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "sessionId": {
+                        "type": "string"
+                      },
+                      "sourceSession": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "adapter": {
+                            "type": "string"
+                          },
+                          "daemon": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "link": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "provider": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "adapter",
+                          "name",
+                          "label",
+                          "provider",
+                          "link"
+                        ],
+                        "type": "object"
+                      },
+                      "state": {
+                        "enum": [
+                          "open",
+                          "answered",
+                          "retired"
+                        ],
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "todoId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "todos": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "yesLabel": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
                     },
-                    "type": "array"
-                  },
-                  "yesLabel": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "required": [
+                      "id",
+                      "text",
+                      "kind",
+                      "options",
+                      "multiple",
+                      "noLabel",
+                      "yesLabel",
+                      "todos",
+                      "state",
+                      "answer",
+                      "answeredBy",
+                      "answeredAt",
+                      "retiredReason",
+                      "replacedBy",
+                      "createdAt",
+                      "sessionId"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "id",
-                  "askId",
-                  "text",
-                  "kind",
-                  "options",
-                  "multiple",
-                  "noLabel",
-                  "yesLabel",
-                  "todos",
-                  "state",
-                  "answer",
-                  "answeredBy",
-                  "answeredAt",
-                  "retiredReason",
-                  "replacedBy",
-                  "createdAt"
-                ],
-                "type": "object"
+                ]
               },
               "records": {
                 "items": {
@@ -40767,457 +42136,914 @@
                 "type": "boolean"
               },
               "question": {
-                "additionalProperties": false,
-                "properties": {
-                  "answer": {
-                    "anyOf": [
-                      {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "answer": {
                         "anyOf": [
                           {
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            ]
                           },
                           {
-                            "items": {
-                              "type": "string"
-                            },
-                            "type": "array"
+                            "type": "null"
                           }
                         ]
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "answerProvenance": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "at": {
-                        "type": "number"
-                      },
-                      "via": {
-                        "type": "string"
-                      },
-                      "viaName": {
-                        "type": "string"
-                      },
-                      "when": {
-                        "type": "string"
-                      },
-                      "where": {
-                        "type": "string"
-                      },
-                      "words": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "words",
-                      "via",
-                      "viaName",
-                      "where",
-                      "when",
-                      "at"
-                    ],
-                    "type": "object"
-                  },
-                  "answeredAt": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
-                  },
-                  "answeredBy": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "button",
-                          "chat"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "archive": {
-                    "anyOf": [
-                      {
+                      "answerProvenance": {
                         "additionalProperties": false,
                         "properties": {
-                          "refs": {
-                            "items": {
+                          "at": {
+                            "type": "number"
+                          },
+                          "via": {
+                            "type": "string"
+                          },
+                          "viaName": {
+                            "type": "string"
+                          },
+                          "when": {
+                            "type": "string"
+                          },
+                          "where": {
+                            "type": "string"
+                          },
+                          "words": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "words",
+                          "via",
+                          "viaName",
+                          "where",
+                          "when",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      "answeredAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "answeredBy": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "button",
+                              "chat"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "archive": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "refs": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "adapter": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "daemon": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "adapter",
+                                    "id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 50,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "refs"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "artifacts": {
+                        "items": {
+                          "anyOf": [
+                            {
                               "additionalProperties": false,
                               "properties": {
-                                "adapter": {
-                                  "minLength": 1,
+                                "artifactId": {
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
                                   "type": "string"
                                 },
-                                "daemon": {
-                                  "minLength": 1,
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                                   "type": "string"
                                 },
-                                "id": {
+                                "kind": {
+                                  "enum": [
+                                    "markdown",
+                                    "html",
+                                    "image",
+                                    "json",
+                                    "log",
+                                    "text",
+                                    "video"
+                                  ],
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "maxLength": 200,
                                   "minLength": 1,
                                   "type": "string"
                                 }
                               },
                               "required": [
-                                "adapter",
-                                "id"
+                                "daemonId",
+                                "artifactId",
+                                "title",
+                                "kind",
+                                "byteLength"
                               ],
                               "type": "object"
                             },
-                            "maxItems": 50,
-                            "minItems": 1,
-                            "type": "array"
-                          }
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "artifactId": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "maxLength": 128,
+                                  "minLength": 1,
+                                  "pattern": "^[\\w][\\w .-]*$",
+                                  "type": "string"
+                                },
+                                "sessionId": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "const": "handoff",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "artifactId",
+                                "daemonId",
+                                "sessionId",
+                                "name",
+                                "byteLength",
+                                "sha256",
+                                "type"
+                              ],
+                              "type": "object"
+                            }
+                          ]
                         },
-                        "required": [
-                          "refs"
+                        "maxItems": 16,
+                        "readOnly": true,
+                        "type": "array"
+                      },
+                      "askId": {
+                        "type": "string"
+                      },
+                      "cause": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "confirm": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "path": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "maxLength": 64,
+                                "minLength": 64,
+                                "pattern": "^[a-f0-9]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "sha256"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "document": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "heldAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "yesno",
+                          "choice",
+                          "reply"
                         ],
+                        "type": "string"
+                      },
+                      "multiple": {
+                        "type": "boolean"
+                      },
+                      "noLabel": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "optionDetails": {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "propertyNames": {
+                          "type": "string"
+                        },
                         "type": "object"
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "artifacts": {
-                    "items": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifactId": {
-                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                      "options": {
+                        "anyOf": [
+                          {
+                            "items": {
                               "type": "string"
                             },
-                            "byteLength": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "daemonId": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "kind": {
-                              "enum": [
-                                "markdown",
-                                "html",
-                                "image",
-                                "json",
-                                "log",
-                                "text",
-                                "video"
-                              ],
-                              "type": "string"
-                            },
-                            "title": {
-                              "maxLength": 200,
-                              "minLength": 1,
-                              "type": "string"
-                            }
+                            "type": "array"
                           },
-                          "required": [
-                            "daemonId",
-                            "artifactId",
-                            "title",
-                            "kind",
-                            "byteLength"
-                          ],
-                          "type": "object"
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "recommended": {
+                        "type": "string"
+                      },
+                      "replacedBy": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "replyTo": {
+                        "items": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
                         },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifactId": {
-                              "pattern": "^[a-f0-9]{64}$",
-                              "type": "string"
-                            },
-                            "byteLength": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "daemonId": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "name": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "pattern": "^[\\w][\\w .-]*$",
-                              "type": "string"
-                            },
-                            "sessionId": {
-                              "maxLength": 200,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "sha256": {
-                              "pattern": "^[a-f0-9]{64}$",
-                              "type": "string"
-                            },
-                            "type": {
-                              "const": "handoff",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "artifactId",
-                            "daemonId",
-                            "sessionId",
-                            "name",
-                            "byteLength",
-                            "sha256",
-                            "type"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    "maxItems": 16,
-                    "readOnly": true,
-                    "type": "array"
-                  },
-                  "askId": {
-                    "type": "string"
-                  },
-                  "cause": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "confirm": {
-                    "anyOf": [
-                      {
+                        "type": "array"
+                      },
+                      "retireWhen": {
                         "additionalProperties": false,
                         "properties": {
-                          "path": {
+                          "kind": {
                             "minLength": 1,
                             "type": "string"
                           },
-                          "sha256": {
-                            "maxLength": 64,
-                            "minLength": 64,
-                            "pattern": "^[a-f0-9]+$",
+                          "pack": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {},
+                            "default": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pack",
+                          "kind",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "retiredReason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "sourceSession": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "adapter": {
+                            "type": "string"
+                          },
+                          "daemon": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "link": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "provider": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "path",
-                          "sha256"
+                          "id",
+                          "adapter",
+                          "name",
+                          "label",
+                          "provider",
+                          "link"
                         ],
                         "type": "object"
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "createdAt": {
-                    "type": "number"
-                  },
-                  "document": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "heldAt": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "kind": {
-                    "enum": [
-                      "yesno",
-                      "choice",
-                      "reply"
-                    ],
-                    "type": "string"
-                  },
-                  "multiple": {
-                    "type": "boolean"
-                  },
-                  "noLabel": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "optionDetails": {
-                    "additionalProperties": {
-                      "type": "string"
-                    },
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "type": "object"
-                  },
-                  "options": {
-                    "anyOf": [
-                      {
+                      "state": {
+                        "enum": [
+                          "open",
+                          "answered",
+                          "retired"
+                        ],
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "todoId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "todos": {
                         "items": {
                           "type": "string"
                         },
                         "type": "array"
                       },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "recommended": {
-                    "type": "string"
-                  },
-                  "replacedBy": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "replyTo": {
-                    "items": {
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  "retireWhen": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "kind": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "pack": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "params": {
-                        "additionalProperties": {},
-                        "default": {},
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "type": "object"
-                      }
-                    },
-                    "required": [
-                      "pack",
-                      "kind",
-                      "params"
-                    ],
-                    "type": "object"
-                  },
-                  "retiredReason": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "sourceSession": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "adapter": {
-                        "type": "string"
-                      },
-                      "daemon": {
-                        "type": "string"
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "label": {
-                        "type": "string"
-                      },
-                      "link": {
+                      "yesLabel": {
                         "type": [
                           "string",
                           "null"
                         ]
-                      },
-                      "name": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "provider": {
-                        "type": "string"
                       }
                     },
                     "required": [
                       "id",
-                      "adapter",
-                      "name",
-                      "label",
-                      "provider",
-                      "link"
+                      "askId",
+                      "text",
+                      "kind",
+                      "options",
+                      "multiple",
+                      "noLabel",
+                      "yesLabel",
+                      "todos",
+                      "state",
+                      "answer",
+                      "answeredBy",
+                      "answeredAt",
+                      "retiredReason",
+                      "replacedBy",
+                      "createdAt"
                     ],
                     "type": "object"
                   },
-                  "state": {
-                    "enum": [
-                      "open",
-                      "answered",
-                      "retired"
-                    ],
-                    "type": "string"
-                  },
-                  "text": {
-                    "type": "string"
-                  },
-                  "todoId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "todos": {
-                    "items": {
-                      "type": "string"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "answer": {
+                        "anyOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "answerProvenance": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "type": "number"
+                          },
+                          "via": {
+                            "type": "string"
+                          },
+                          "viaName": {
+                            "type": "string"
+                          },
+                          "when": {
+                            "type": "string"
+                          },
+                          "where": {
+                            "type": "string"
+                          },
+                          "words": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "words",
+                          "via",
+                          "viaName",
+                          "where",
+                          "when",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      "answeredAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "answeredBy": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "button",
+                              "chat"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "archive": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "refs": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "adapter": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "daemon": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "adapter",
+                                    "id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 50,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "refs"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "artifacts": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "artifactId": {
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                                  "type": "string"
+                                },
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "markdown",
+                                    "html",
+                                    "image",
+                                    "json",
+                                    "log",
+                                    "text",
+                                    "video"
+                                  ],
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "daemonId",
+                                "artifactId",
+                                "title",
+                                "kind",
+                                "byteLength"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "artifactId": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "byteLength": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "daemonId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "maxLength": 128,
+                                  "minLength": 1,
+                                  "pattern": "^[\\w][\\w .-]*$",
+                                  "type": "string"
+                                },
+                                "sessionId": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "const": "handoff",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "artifactId",
+                                "daemonId",
+                                "sessionId",
+                                "name",
+                                "byteLength",
+                                "sha256",
+                                "type"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 16,
+                        "readOnly": true,
+                        "type": "array"
+                      },
+                      "cause": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "confirm": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "path": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "maxLength": 64,
+                                "minLength": 64,
+                                "pattern": "^[a-f0-9]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "sha256"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "document": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "heldAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "yesno",
+                          "choice",
+                          "reply"
+                        ],
+                        "type": "string"
+                      },
+                      "multiple": {
+                        "type": "boolean"
+                      },
+                      "noLabel": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "optionDetails": {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "options": {
+                        "anyOf": [
+                          {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "recommended": {
+                        "type": "string"
+                      },
+                      "replacedBy": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "replyTo": {
+                        "items": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "retireWhen": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "pack": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {},
+                            "default": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pack",
+                          "kind",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "retiredReason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "sessionId": {
+                        "type": "string"
+                      },
+                      "sourceSession": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "adapter": {
+                            "type": "string"
+                          },
+                          "daemon": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "link": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "provider": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "adapter",
+                          "name",
+                          "label",
+                          "provider",
+                          "link"
+                        ],
+                        "type": "object"
+                      },
+                      "state": {
+                        "enum": [
+                          "open",
+                          "answered",
+                          "retired"
+                        ],
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "todoId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "todos": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "yesLabel": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
                     },
-                    "type": "array"
-                  },
-                  "yesLabel": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "required": [
+                      "id",
+                      "text",
+                      "kind",
+                      "options",
+                      "multiple",
+                      "noLabel",
+                      "yesLabel",
+                      "todos",
+                      "state",
+                      "answer",
+                      "answeredBy",
+                      "answeredAt",
+                      "retiredReason",
+                      "replacedBy",
+                      "createdAt",
+                      "sessionId"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "id",
-                  "askId",
-                  "text",
-                  "kind",
-                  "options",
-                  "multiple",
-                  "noLabel",
-                  "yesLabel",
-                  "todos",
-                  "state",
-                  "answer",
-                  "answeredBy",
-                  "answeredAt",
-                  "retiredReason",
-                  "replacedBy",
-                  "createdAt"
-                ],
-                "type": "object"
+                ]
               },
               "records": {
                 "items": {
@@ -42248,7 +44074,6 @@
                           },
                           "required": [
                             "step",
-                            "askId",
                             "questionId",
                             "text",
                             "todos"
@@ -43057,6 +44882,462 @@
                   "type": "object"
                 },
                 "maxItems": 20,
+                "type": "array"
+              },
+              "standaloneQuestions": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "answer": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "answerProvenance": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "at": {
+                          "type": "number"
+                        },
+                        "via": {
+                          "type": "string"
+                        },
+                        "viaName": {
+                          "type": "string"
+                        },
+                        "when": {
+                          "type": "string"
+                        },
+                        "where": {
+                          "type": "string"
+                        },
+                        "words": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "words",
+                        "via",
+                        "viaName",
+                        "where",
+                        "when",
+                        "at"
+                      ],
+                      "type": "object"
+                    },
+                    "answeredAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "answeredBy": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "button",
+                            "chat"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archive": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "refs": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "adapter": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "daemon": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "adapter",
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 50,
+                              "minItems": 1,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "refs"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "artifacts": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "artifactId": {
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                                "type": "string"
+                              },
+                              "byteLength": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "daemonId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "markdown",
+                                  "html",
+                                  "image",
+                                  "json",
+                                  "log",
+                                  "text",
+                                  "video"
+                                ],
+                                "type": "string"
+                              },
+                              "title": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "daemonId",
+                              "artifactId",
+                              "title",
+                              "kind",
+                              "byteLength"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "artifactId": {
+                                "pattern": "^[a-f0-9]{64}$",
+                                "type": "string"
+                              },
+                              "byteLength": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "daemonId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              "name": {
+                                "maxLength": 128,
+                                "minLength": 1,
+                                "pattern": "^[\\w][\\w .-]*$",
+                                "type": "string"
+                              },
+                              "sessionId": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "pattern": "^[a-f0-9]{64}$",
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "handoff",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "artifactId",
+                              "daemonId",
+                              "sessionId",
+                              "name",
+                              "byteLength",
+                              "sha256",
+                              "type"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "maxItems": 16,
+                      "readOnly": true,
+                      "type": "array"
+                    },
+                    "cause": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "confirm": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "path": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "maxLength": 64,
+                              "minLength": 64,
+                              "pattern": "^[a-f0-9]+$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "sha256"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "document": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "heldAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "yesno",
+                        "choice",
+                        "reply"
+                      ],
+                      "type": "string"
+                    },
+                    "multiple": {
+                      "type": "boolean"
+                    },
+                    "noLabel": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "optionDetails": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "options": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recommended": {
+                      "type": "string"
+                    },
+                    "replacedBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "replyTo": {
+                      "items": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "retireWhen": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "pack": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "params": {
+                          "additionalProperties": {},
+                          "default": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "pack",
+                        "kind",
+                        "params"
+                      ],
+                      "type": "object"
+                    },
+                    "retiredReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "sourceSession": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "adapter": {
+                          "type": "string"
+                        },
+                        "daemon": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "link": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "provider": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "adapter",
+                        "name",
+                        "label",
+                        "provider",
+                        "link"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "enum": [
+                        "open",
+                        "answered",
+                        "retired"
+                      ],
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "todoId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "todos": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "yesLabel": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text",
+                    "kind",
+                    "options",
+                    "multiple",
+                    "noLabel",
+                    "yesLabel",
+                    "todos",
+                    "state",
+                    "answer",
+                    "answeredBy",
+                    "answeredAt",
+                    "retiredReason",
+                    "replacedBy",
+                    "createdAt",
+                    "sessionId"
+                  ],
+                  "type": "object"
+                },
                 "type": "array"
               },
               "standingRuleSources": {

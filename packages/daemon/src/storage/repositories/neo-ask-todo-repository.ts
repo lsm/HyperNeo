@@ -202,13 +202,15 @@ export type NeoQuestionDraft = Pick<
 > &
   Pick<NeoQuestion, 'cause'> & { todos?: readonly string[] };
 
-const QUESTION_SELECT = `SELECT id, ask_id AS askId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
+const QUESTION_SELECT = `SELECT id, ask_id AS askId, session_id AS sessionId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
   answer_provenance_json AS answerProvenanceJson, answered_at AS answeredAt, retired_reason AS retiredReason, replaced_by AS replacedBy,
   retire_when_json AS retireWhenJson, confirm_json AS confirmJson, archive_json AS archiveJson, reply_to_json AS replyToJson, artifacts_json AS artifactsJson, source_session_json AS sourceSessionJson, document, cause, actions_applied_at AS actionsAppliedAt, held_at AS heldAt, hold_requests AS holdRequests, created_at AS createdAt FROM neo_questions`;
 
 type QuestionRow = Omit<
   NeoQuestion,
+  | 'askId'
+  | 'sessionId'
   | 'kind'
   | 'options'
   | 'optionDetails'
@@ -223,6 +225,8 @@ type QuestionRow = Omit<
   | 'sourceSession'
   | 'retireWhen'
 > & {
+  askId: string | null;
+  sessionId: string | null;
   kind: NeoQuestion['kind'] | 'start';
   holdRequests: string | null;
   answerProvenanceJson: string | null;
@@ -243,6 +247,8 @@ type QuestionRow = Omit<
 const parsed = <T>(json: string | null): T | null => (json ? (JSON.parse(json) as T) : null);
 
 const toQuestion = ({
+  askId,
+  sessionId,
   answerProvenanceJson,
   retireWhenJson,
   confirmJson,
@@ -271,6 +277,7 @@ const toQuestion = ({
     : {}),
   ...(retireWhenJson ? { retireWhen: JSON.parse(retireWhenJson) as NeoTodoCheck } : {}),
   ...row,
+  ...(askId === null ? { sessionId: sessionId! } : { askId }),
   ...(sourceSessionJson
     ? { sourceSession: JSON.parse(sourceSessionJson) as NeoQuestion['sourceSession'] }
     : {}),
@@ -762,7 +769,8 @@ export class NeoAskTodoRepository {
     return readNeoAskTopics(this.db, asks, this.getAsks(asks.flatMap((ask) => ask.parentId ?? [])));
   }
 
-  getAsk(id: string): NeoAsk | null {
+  getAsk(id: string | undefined): NeoAsk | null {
+    if (id === undefined) return null;
     return foundAsk(this.db.prepare(`${ASK_SELECT} WHERE id = ?`).get(id) as AskRow | null);
   }
 
@@ -1204,9 +1212,13 @@ export class NeoAskTodoRepository {
 
   listQuestions(askId: string, blockingOnly = false): NeoQuestion[] {
     const advisory = blockingOnly ? `AND NOT ${NEO_ADVISORY_QUESTION('neo_questions')}` : '';
+    return this.readAskQuestions(askId, advisory);
+  }
+
+  private readAskQuestions(askId: string | null, condition: string): NeoQuestion[] {
     return (
       this.db
-        .prepare(`${QUESTION_SELECT} WHERE ask_id = ? ${advisory} ORDER BY created_at, rowid`)
+        .prepare(`${QUESTION_SELECT} WHERE ask_id IS ? ${condition} ORDER BY created_at, rowid`)
         .all(askId) as QuestionRow[]
     ).map(toQuestion);
   }
@@ -1220,7 +1232,17 @@ export class NeoAskTodoRepository {
     ).map(toQuestion);
   }
 
-  askQuestion(id: string, askId: string, draft: NeoQuestionDraft, now: number): NeoQuestion {
+  questionOwner(question: NeoQuestion): string | null {
+    return question.sessionId ?? this.getAsk(question.askId)?.sessionId ?? null;
+  }
+
+  standaloneQuestions(): Extract<NeoQuestion, { sessionId: string }>[] {
+    return this.readAskQuestions(null, "AND state = 'open'").filter(
+      (question) => question.sessionId !== undefined
+    );
+  }
+
+  askQuestion(id: string, askId: string, draft: NeoQuestionDraft, now: number) {
     return this.inTransaction(() => {
       const card = this.insertQuestion(id, askId, draft, now);
       this.recomputeCardSteps(card.todos, now);
@@ -1237,7 +1259,7 @@ export class NeoAskTodoRepository {
     askId: string,
     draft: NeoQuestionDraft,
     now: number
-  ): NeoQuestion {
+  ): Extract<NeoQuestion, { askId: string }> {
     this.db
       .prepare(
         `INSERT INTO neo_questions (id, ask_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
@@ -1277,7 +1299,7 @@ export class NeoAskTodoRepository {
         now
       );
     this.touchAsk(askId, now, true, draft.cause === 'relay-session-proposal');
-    return this.getQuestion(id)!;
+    return this.getQuestion(id) as Extract<NeoQuestion, { askId: string }>;
   }
 
   answerQuestionWithPlanGuard(
@@ -1288,7 +1310,7 @@ export class NeoAskTodoRepository {
     provenance?: NeoAnswerProvenance,
     requireUnheld = false
   ): NeoQuestion | null | string {
-    if (question.cause !== NEO_REMOVED_PREREQUISITE)
+    if (question.askId === undefined || question.cause !== NEO_REMOVED_PREREQUISITE)
       return this.answerQuestion(
         question,
         answer,
@@ -1301,7 +1323,7 @@ export class NeoAskTodoRepository {
       );
     return this.inTransaction(() => {
       const current = this.getQuestion(question.id);
-      if (!current || current.state !== 'open' || (requireUnheld && current.heldAt != null))
+      if (!current?.askId || current.state !== 'open' || (requireUnheld && current.heldAt != null))
         return null;
       const family = this.listFamilyTodos(current.askId);
       const effects = planNeoRemovedPrerequisiteAnswer(current, family, answer, by, now);
@@ -1341,12 +1363,14 @@ export class NeoAskTodoRepository {
         requireUnheld
       );
       if (answered) {
-        if (question.id === proposalQuestionId(question.askId) && answer === 'no') {
+        const isProposal =
+          question.askId !== undefined && question.id === proposalQuestionId(question.askId);
+        if (isProposal && answer === 'no') {
           const ask = this.getAsk(question.askId);
           if (ask?.status === 'open')
             this.settleAsk(ask, 'dropped', 'The human declined the proposal.', now);
         }
-        if (question.id === proposalQuestionId(question.askId) && answer !== 'no')
+        if (isProposal && answer !== 'no')
           queueHeldGoalStepSubmits(
             new JobQueueRepository(this.db),
             this.db,
@@ -1356,13 +1380,13 @@ export class NeoAskTodoRepository {
           this.commitState(todo.id, patch, now, { state: 'no_opinion' }, false);
         this.recomputeCardSteps(this.getQuestion(question.id)!.todos, now);
         queueNeoGoalAnswer(new JobQueueRepository(this.db), this.db, question.id, answer, by);
-        this.pruneQuestions(question.askId, now);
+        if (question.askId !== undefined) this.pruneQuestions(question.askId, now);
         const preferences = applyPackPreferenceAnswer(this.db, question.id);
         if (preferences.ok && preferences.applied) settingsChanged = 'preferences';
         const rules = applyNeoRuleAnswer(this.db, question.id, approval);
         if (rules.ok && rules.changed) settingsChanged = 'rules';
         const kept = [answer].flat().join('\n') === question.options?.at(-1);
-        if (preferences.ok || rules.ok || kept)
+        if (question.askId !== undefined && (preferences.ok || rules.ok || kept))
           this.settleCardAsk(question.id, preferences.ok || rules.ok, now);
       }
       return answered;
@@ -1406,7 +1430,7 @@ export class NeoAskTodoRepository {
       );
       if (retired) {
         this.recomputeCardSteps(this.getQuestion(question.id)!.todos, now);
-        this.pruneQuestions(question.askId, now);
+        if (question.askId !== undefined) this.pruneQuestions(question.askId, now);
       }
       return retired;
     })();
@@ -1442,9 +1466,11 @@ export class NeoAskTodoRepository {
     draft: NeoQuestionDraft,
     now: number
   ): NeoQuestion | null {
+    const askId = old.askId;
+    if (askId === undefined) return null;
     return this.db.transaction(() => {
       if (!this.retireQuestion(old, 'replaced by the new question', id, now)) return null;
-      return this.askQuestion(id, old.askId, draft, now);
+      return this.askQuestion(id, askId, draft, now);
     })();
   }
 
@@ -1485,7 +1511,8 @@ export class NeoAskTodoRepository {
   )
     .input(['store', 'question', 'now'])
     .pipe(
-      (store: NeoAskTodoRepository, question: NeoQuestion) => store.listFamilyTodos(question.askId),
+      (store: NeoAskTodoRepository, question: NeoQuestion) =>
+        question.askId === undefined ? [] : store.listFamilyTodos(question.askId),
       ['store', 'question'],
       'family'
     )
@@ -1569,12 +1596,18 @@ export class NeoAskTodoRepository {
       .run(...Object.values(patch), id, ...(state ? [state] : [])).changes;
   }
 
-  private touchAsk(askId: string, now: number, notify = true, relayCreated = false): void {
-    this.db
-      .prepare(`UPDATE neo_asks SET updated_at = ?, origin_message_id = CASE
+  private touchAsk(
+    askId: string | undefined,
+    now: number,
+    notify = true,
+    relayCreated = false
+  ): void {
+    if (askId !== undefined)
+      this.db
+        .prepare(`UPDATE neo_asks SET updated_at = ?, origin_message_id = CASE
       WHEN ? AND origin_message_id LIKE '%:relay-pending' THEN substr(origin_message_id, 1, length(origin_message_id) - 14)
       ELSE origin_message_id END WHERE id = ?`)
-      .run(now, relayCreated ? 1 : 0, askId);
+        .run(now, relayCreated ? 1 : 0, askId);
     if (notify) this.changed();
   }
 }
@@ -1589,6 +1622,7 @@ export const neoTodoReads = defineRepositoryOp(
   },
   [
     'getQuestion',
+    'standaloneQuestions',
     'getTodo',
     'getAsk',
     'openQuestionChecks',

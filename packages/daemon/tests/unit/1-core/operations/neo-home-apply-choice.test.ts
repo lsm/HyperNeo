@@ -76,7 +76,8 @@ async function conflict(path = 'notes.md') {
   const other = await git(peer, 'rev-parse', 'HEAD');
   const result = await call('neo.home.read', { path });
   expect(result.reason).toContain('conflict');
-  const question = store.getQuestion(result.questionId!)!;
+  const question = store.getQuestion(result.questionId!);
+  if (!question?.askId) throw new Error('Expected an attached conflict question');
   return { question, local, other };
 }
 async function approve(questionId: string, answer: string | string[] = ['Use remote']) {

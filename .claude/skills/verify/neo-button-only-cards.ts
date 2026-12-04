@@ -56,11 +56,11 @@ const human = async (name: string, input: unknown) => {
   const reply = await hub.request<Reply & { value?: Reply }>('operation.invoke', { name, input });
   return reply.value ?? reply;
 };
-const mcp = createOperationMcpHandler(
-  () => app.sessionManager.getOperationRegistry(),
-  () => ({ role: 'neo', sessionId })
-);
-const neo = async (name: string, input: unknown): Promise<Reply> => {
+const neo = async (name: string, input: unknown, callerId = sessionId): Promise<Reply> => {
+  const mcp = createOperationMcpHandler(
+    () => app.sessionManager.getOperationRegistry(),
+    () => ({ role: 'neo', sessionId: callerId })
+  );
   const reply = await mcp({ name, input });
   assert(!reply.isError, JSON.stringify(reply));
   return JSON.parse((reply.content[0] as { text: string }).text);
@@ -88,6 +88,25 @@ try {
   app.db.updateGlobalSettings({ language: 'en' });
   await transport.initialize();
   const store = new NeoAskTodoRepository(db);
+  const standalone = 'synthetic-standalone';
+  db.prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
+    VALUES (?, ?, 'Retire this question?', 'yesno', ?)`).run(standalone, sessionId, Date.now());
+  const retirement = { questionId: standalone, reason: 'The question is obsolete.' };
+  const stranger = await neo('neo.question.retire', retirement, `neo:${crypto.randomUUID()}`);
+  assert.match(stranger.reason ?? '', /^other_session:/);
+  const held = await human('neo.question.hold', { questionId: standalone, held: true, requestId: crypto.randomUUID() });
+  assert.equal(held.question?.sessionId, sessionId);
+  assert.equal('askId' in held.question, false);
+  const refused = await neo('neo.question.retire', retirement);
+  assert.match(refused.reason ?? '', /^question_held:/);
+  const released = await human('neo.question.hold', { questionId: standalone, held: false, requestId: crypto.randomUUID() });
+  assert.equal(released.ok, true);
+  const retired = await neo('neo.question.retire', retirement);
+  assert.equal(retired.question?.state, 'retired');
+  assert.equal(retired.question?.sessionId, sessionId);
+  assert.equal('askId' in retired.question, false);
+  evidence.push({ name: 'standalone retirement', stranger, held, refused, released, retired });
+  console.log('PASS: standalone hold and retire receipts carry the owner; strangers and retirement while held are refused.');
   const askId = 'synthetic-ask';
   store.openAsk({
     id: askId, sessionId, title: 'Synthetic choices', request: 'Review the choices',

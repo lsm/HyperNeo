@@ -38,7 +38,12 @@ async function checkStandalone(context) {
   await card.getByText('Keep the inbox preference?', { exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, 'standalone-open.png'), animations: 'disabled' });
   await card.getByRole('button', { name: 'Hold', exact: true }).click();
-  await queue.getByRole('button', { name: 'Held 1', exact: true }).click();
+  await queue.getByRole('button', { name: 'On hold 1', exact: true }).click();
+  await card.getByRole('button', { name: 'Take back' }).waitFor();
+  const held = rpc('neo.snapshot', {});
+  assert.equal(held.humanQueue?.items[0]?.step, 'held');
+  assert.equal(held.needsYou, 0);
+  observations.push({ held: held.humanQueue.items });
   await page.screenshot({ path: join(evidence, 'standalone-held.png'), animations: 'disabled' });
   await card.getByRole('button', { name: 'Take back' }).click();
   await queue.getByRole('button', { name: 'Waiting on you 1', exact: true }).click();

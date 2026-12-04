@@ -5,7 +5,10 @@ import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 
-export function questionCheckTodo(question: NeoQuestion, todo: NeoTodo | null): NeoTodo {
+export function questionCheckTodo(
+  question: NeoQuestion & { askId: string },
+  todo: NeoTodo | null
+): NeoTodo {
   return {
     id: question.id,
     askId: question.askId,
@@ -50,7 +53,9 @@ export function createQuestionRetirement(
     .input(['question', 'todo', 'now'])
     .pipe(
       (question: NeoQuestion) =>
-        question.cause === NEO_PLAN_SIGNOFF || question.cause === NEO_GOAL_CONFIRM
+        question.askId === undefined ||
+        question.cause === NEO_PLAN_SIGNOFF ||
+        question.cause === NEO_GOAL_CONFIRM
           ? { reason: null }
           : { value: question },
       'question',

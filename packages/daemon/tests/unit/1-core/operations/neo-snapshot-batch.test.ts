@@ -178,7 +178,7 @@ const childTables = () =>
     .map((query) => query.sql.match(/from (neo_\w+) where (?:ask_id|todo_id)/)?.[1])
     .sort();
 
-test('a 231-todo snapshot reads todos, cards and sessions once for its rows and once for step owners', async () => {
+test('a 231-todo snapshot batches its rows, step owners and standalone cards', async () => {
   const value = read(await snapshot());
   const todos = value.todoAsks.flatMap((entry) => entry.todos);
   expect(value.todoAsks).toHaveLength(60);
@@ -190,6 +190,7 @@ test('a 231-todo snapshot reads todos, cards and sessions once for its rows and 
     instruction: null,
   });
   expect(childTables()).toEqual([
+    'neo_questions',
     'neo_questions',
     'neo_questions',
     'neo_todo_sessions',

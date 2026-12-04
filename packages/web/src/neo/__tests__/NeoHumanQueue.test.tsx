@@ -7,13 +7,15 @@ import { NeoHumanQueue } from '../NeoHumanQueue.tsx';
 import { locale } from '../../lib/i18n/index.ts';
 import { testAskEntry, testTodo } from './neo-test-views.ts';
 
+type AttachedQuestionEntry = NeoQuestionEntry & { askId: string };
+
 beforeEach(() => {
   locale.value = 'en';
 });
 
 afterEach(() => cleanup());
 
-const question = (id: string, askId: string, patch: Partial<NeoQuestionEntry> = {}) =>
+const question = (id: string, askId: string, patch: Partial<AttachedQuestionEntry> = {}) =>
   ({
     id,
     askId,
@@ -32,9 +34,9 @@ const question = (id: string, askId: string, patch: Partial<NeoQuestionEntry> = 
     replacedBy: null,
     createdAt: 1,
     ...patch,
-  }) as NeoQuestionEntry;
+  }) as AttachedQuestionEntry;
 
-const entry = (id: string, title: string, questions: NeoQuestionEntry[] = []) =>
+const entry = (id: string, title: string, questions: AttachedQuestionEntry[] = []) =>
   ({
     ask: { id, title, updatedAt: 1 },
     todos: [],
@@ -957,7 +959,7 @@ describe('NeoHumanQueue', () => {
       createdAt: 1,
     });
     const newer = question('q0', 'trip', { text: 'Question q0', createdAt: 5 });
-    const at = (updatedAt: number, summary: boolean, questions: NeoQuestionEntry[]) => {
+    const at = (updatedAt: number, summary: boolean, questions: AttachedQuestionEntry[]) => {
       const shown = testAskEntry('trip', 'Plan the trip', { state: 'waiting', questions });
       return {
         ...shown,

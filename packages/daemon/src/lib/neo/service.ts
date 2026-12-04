@@ -1772,7 +1772,7 @@ export class NeoService {
     });
   }
 
-  async humanQueue() {
+  async humanQueue(standaloneQuestions: readonly NeoQuestion[] = []) {
     const facts = await this.todoSessions.read('neoStepFacts');
     const steps = await readNeoSteps(
       facts,
@@ -1792,7 +1792,7 @@ export class NeoService {
     const packs = this.installedPacks();
     const todos = new Map(steps.map((row) => [row.todo.id, row.todo]));
     return neoHumanQueue({
-      questions: facts.cards,
+      questions: [...facts.cards, ...standaloneQuestions],
       todos: steps.map((row) => row.todo),
       owners: neoStepOwners(steps, facts.cards),
       packStatus: (todoId) => {

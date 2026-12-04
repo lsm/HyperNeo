@@ -8,6 +8,8 @@ import { neoAskEntriesInOrder, neoAskEntryGroup, neoDonePageMerge } from '../neo
 import { neoRelativeTime } from '../neo-time.ts';
 import guidanceQuestions from './fixtures/question-guidance.json';
 
+type AttachedQuestionEntry = NeoQuestionEntry & { askId: string };
+
 beforeEach(() => {
   locale.value = 'zh-Hans';
   sessionStorage.clear();
@@ -51,7 +53,7 @@ const todo = (id: string, patch: Partial<NeoTodoEntry> = {}): NeoTodoEntry => ({
   ...patch,
 });
 
-const question = (id: string, patch: Partial<NeoQuestionEntry>): NeoQuestionEntry => ({
+const question = (id: string, patch: Partial<AttachedQuestionEntry>): AttachedQuestionEntry => ({
   id,
   askId: 'ask',
   text: `Question ${id}`,
@@ -1939,7 +1941,7 @@ describe('Question full-version document', () => {
                 confirm: { path: 'direction.md', sha256: 'a'.repeat(64) },
                 state,
                 document,
-              } as Partial<NeoQuestionEntry>),
+              } as Partial<AttachedQuestionEntry>),
             ],
           })}
           onAnswer={() => {}}

@@ -415,6 +415,7 @@ export function NeoLive() {
     />
   );
   const workCount = sceneGroups.reduce((total, group) => total + group.entries.length, 0);
+  const hasWork = workCount > 0 || !!inboxQueue?.items.length;
   const sceneEntries = sceneGroups.flatMap((group) => group.entries);
   const [savedTopic, setSavedTopic] = useState(() => {
     try {
@@ -1370,7 +1371,7 @@ export function NeoLive() {
                       )}
                     </p>
                   )}
-                {publicConversation && !workQuery.trim() && workCount === 0 && (
+                {publicConversation && !workQuery.trim() && !hasWork && (
                   <div role="status">
                     <NeoWorkEmpty
                       icon="work"
@@ -1385,6 +1386,7 @@ export function NeoLive() {
                 {fullQueue && (
                   <NeoHumanQueue
                     queue={fullQueue}
+                    standaloneQuestions={view?.standaloneQuestions}
                     onState={setQueueState}
                     entries={workEntries}
                     disabled={!connected || !!neo.busyWork}

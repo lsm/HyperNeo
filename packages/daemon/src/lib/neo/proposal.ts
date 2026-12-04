@@ -4,7 +4,8 @@ import { neoDerivedId } from './derived-id.ts';
 export const proposalQuestionId = (askId: string) => neoDerivedId(`neo-proposal:${askId}`);
 
 export const isHumanWorkDecision = (question: NeoQuestion) =>
-  question.id === proposalQuestionId(question.askId) || question.cause === 'relay-session-proposal';
+  (question.askId !== undefined && question.id === proposalQuestionId(question.askId)) ||
+  question.cause === 'relay-session-proposal';
 
 export const hasPendingTodoDecision = (questions: readonly NeoQuestion[], todoId: string) =>
   questions.some(

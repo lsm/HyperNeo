@@ -495,6 +495,10 @@ export const NeoQuestionSchema = z.object({
   createdAt: z.number(),
 });
 
+export const StandaloneQuestionSchema = NeoQuestionSchema.omit({ askId: true }).extend({
+  sessionId: z.string(),
+});
+
 const QuestionReadResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
   z.object({
@@ -568,13 +572,16 @@ export function readNeoQuestion(question: NeoQuestion | null): z.infer<typeof Qu
   };
 }
 
+const QuestionRejected = z.object({ ok: z.literal(false), reason: z.string() });
+const QuestionAccepted = z.object({
+  ok: z.literal(true),
+  question: NeoQuestionSchema,
+  records: z.array(z.string()).optional(),
+});
+const AskResult = z.union([QuestionRejected, QuestionAccepted]);
 const QuestionResult = z.union([
-  z.object({ ok: z.literal(false), reason: z.string() }),
-  z.object({
-    ok: z.literal(true),
-    question: NeoQuestionSchema,
-    records: z.array(z.string()).optional(),
-  }),
+  QuestionRejected,
+  QuestionAccepted.extend({ question: z.union([NeoQuestionSchema, StandaloneQuestionSchema]) }),
 ]);
 
 type QuestionPlan = {
@@ -763,10 +770,10 @@ export function planNeoQuestionAnswer(
 
 export function requireNeoQuestionAnswered(written: {
   question: NeoQuestion | null;
-  ask: NeoAsk | null;
-}): Gate<{ question: NeoQuestion; ask: NeoAsk }> {
-  return written.question && written.ask
-    ? { value: { question: written.question, ask: written.ask } }
+  owner: string | null;
+}): Gate<{ question: NeoQuestion; owner: string }> {
+  return written.question && written.owner
+    ? { value: { question: written.question, owner: written.owner } }
     : fail('question_closed: this question was answered already.');
 }
 
@@ -792,7 +799,7 @@ export function neoQuestionAnsweredNote(question: NeoQuestion): string {
 
 export function createNeoQuestionOperations(
   store: NeoAskTodoRepository,
-  told: (ask: NeoAsk, question: NeoQuestion, note: string) => Promise<void>,
+  told: (owner: string, question: NeoQuestion, note: string) => Promise<void>,
   receivedHumanInput: (caller: OperationCaller, messageId: string) => boolean = () => false,
   artifact: ArtifactRefReader = () => null,
   readSource: (ref: WorkRef) => Promise<NeoQuestionSource | null> = async () => null,
@@ -1015,7 +1022,7 @@ export function createNeoQuestionOperations(
     )
     .pipe(
       (result: QuestionReceipt | Rejection, input: z.infer<typeof Ask>) => {
-        if (result.ok && input.focused && result.question.sourceSession)
+        if (result.ok && input.focused && result.question.askId && result.question.sourceSession)
           store.focusAsk(result.question.askId, result.question.sourceSession, Date.now());
         return result;
       },
@@ -1025,7 +1032,7 @@ export function createNeoQuestionOperations(
     .endAsync('outcome') as (
     input: AskInput,
     caller: OperationCaller
-  ) => Promise<QuestionReceipt | Rejection>;
+  ) => Promise<(QuestionReceipt & { question: { askId: string } }) | Rejection>;
 
   const retire = (superpipe({})('neo.question.retire') as PipelineAPI)
     .input(['input', 'caller'])
@@ -1039,15 +1046,21 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (question: NeoQuestion): Gate<NeoQuestion> | { reason: QuestionReceipt } => {
+      (
+        question: NeoQuestion,
+        caller: OperationCaller
+      ): Gate<NeoQuestion> | { reason: QuestionReceipt } => {
+        if (question.sessionId !== undefined && question.sessionId !== caller.sessionId)
+          return fail('other_session: only the Neo session that owns the card can retire it.');
         if (question.state !== 'open') return { reason: { ok: true, question } };
         if (question.cause === NEO_PLAN_SIGNOFF || buttonOnlyCard(question))
           return fail('human_decision_required: the human must answer this card.');
         if (question.heldAt) return fail(QUESTION_HELD);
+        if (question.sessionId !== undefined) return { value: question };
         const open = requireNeoOpenAsk(store.getAsk(question.askId));
         return 'reason' in open ? open : { value: question };
       },
-      'outcome',
+      ['outcome', 'caller'],
       'result:outcome'
     )
     .pipe(
@@ -1097,14 +1110,17 @@ export function createNeoQuestionOperations(
         const written = store.answerQuestionWithPlanGuard(question, answer, 'button', Date.now());
         return typeof written === 'string'
           ? fail(written)
-          : requireNeoQuestionAnswered({ question: written, ask: store.getAsk(question.askId) });
+          : requireNeoQuestionAnswered({
+              question: written,
+              owner: written && store.questionOwner(written),
+            });
       },
       'outcome',
       'result:outcome'
     )
     .pipe(
-      async (answered: { question: NeoQuestion; ask: NeoAsk }): Promise<QuestionReceipt> => {
-        await told(answered.ask, answered.question, neoQuestionAnsweredNote(answered.question));
+      async (answered: { question: NeoQuestion; owner: string }): Promise<QuestionReceipt> => {
+        await told(answered.owner, answered.question, neoQuestionAnsweredNote(answered.question));
         await deliverAnswers(answered.question.id);
         return { ok: true, question: answered.question };
       },
@@ -1126,9 +1142,9 @@ export function createNeoQuestionOperations(
           caller.source !== 'mcp' ||
           caller.role !== 'neo' ||
           !caller.sessionId ||
-          store.getAsk(question.askId)?.sessionId !== caller.sessionId
+          store.questionOwner(question) !== caller.sessionId
         )
-          return fail('other_session: only the Neo session that owns the ask can record a reply.');
+          return fail('other_session: only the Neo session that owns the card can record a reply.');
         if (question.state !== 'open') return fail(QUESTION_CLOSED);
         if (question.heldAt != null) return fail(QUESTION_HELD);
         return { value: question };
@@ -1236,7 +1252,7 @@ export function createNeoQuestionOperations(
       name: 'neo.question.ask',
       description: neoToolDescription('neo.question.ask'),
       inputSchema: z.union([RelayAsk, Ask]),
-      resultSchema: QuestionResult,
+      resultSchema: AskResult,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: (input, caller) => ask(input, caller),
     }),
