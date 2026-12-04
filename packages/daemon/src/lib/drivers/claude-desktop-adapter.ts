@@ -1656,6 +1656,11 @@ async function runClaudeTurn(
   let proc: ReturnType<SpawnFn>;
   let stderr: Promise<string>;
   try {
+    let remaining = restartReservation.remaining();
+    while (remaining > 0) {
+      await deps.sleep(remaining);
+      remaining = restartReservation.remaining();
+    }
     proc = deps.spawn(args, { cwd: directory, stdout: 'ignore', stderr: 'pipe' });
     restartReservation.trackWorkerTurn(proc.exited);
     stderr = new Response(proc.stderr).text().catch(() => '');
