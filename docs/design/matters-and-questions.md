@@ -141,8 +141,8 @@ The button-only rule in `card-free-reply.md` (#12271) recognises a Codex setup c
 ask id, `neoDerivedId('codex-setup:' + question.id)`. A standalone Codex setup card has no
 ask, so it opens with `cause = 'button-only'` (the cause that design adds), and a chat reply
 to it is still refused. Rule, settings and home conflict cards are recognised by their own
-rows or ids and need no change. That design, its button-only rule and the cause land in
-#12271, so slice 1 merges only after #12271 is on `dev`.
+rows or ids and need no change. #12271 specifies the guard. Slice 1 depends on the daemon
+implementation of that guard.
 
 ### Paths that keep their ask
 
@@ -240,8 +240,9 @@ production lines is split only into parts that are each usable on their own.
      phone app). It ships a build that accepts a card with no matter first, in the inbox and
      in answer, hold and retire receipts; this slice merges after that build is in use, so
      no app ever meets a card it cannot read.
-   - It also merges after #12271, which adds the button-only rule and the
-     `cause = 'button-only'` value the standalone Codex setup card relies on.
+   - It also merges after the daemon implements the button-only guard specified in #12271
+     on `dev`. The guard must recognise `cause = 'button-only'` and refuse chat answers
+     to those cards.
 2. **Matter for Neo and the apps:** new operation names with old-name aliases, field mapping,
    prompts, UI text, and the web app's calls. Old callers keep working through the aliases.
 3. **Matter in the table and code:** the rename migration and the mechanical rename. No
@@ -271,7 +272,8 @@ The placement design in #12313 is redone after the follow-up design for proposal
 - A standalone card cannot be replaced by a card of another owner, nor by a card in a matter.
 - Retiring a held standalone card keeps the hold, as today.
 - A standalone card with a todo list is refused.
-- The Codex setup card stands alone, and a yes still applies the setup.
+- The standalone Codex setup card refuses a chat answer and applies setup when the human
+  presses its setup button.
 - A home sync conflict card stands alone and still binds the exact conflict revisions.
 - Goal cards, relay cards, overdue cards and proposals still live in their matters.
 - Neo's tool list shows `neo.matter.*` and no `neo.ask.*`, and an MCP invoke of an old name
