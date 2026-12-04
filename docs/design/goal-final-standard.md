@@ -173,14 +173,17 @@ lacks today), so the human confirms, and the goal ends on, a state no step
 can still change. A step that reopens later settles again and supersedes
 the yes as above.
 
-A reopen must be visible before its work resumes: `retry` → `proceed` in
-`todo-runner.ts` sends or queues a saved worker's follow-up before any
-todo write. So both first call one write in Neo's todo sink that checks
+A reopen must be visible before its work resumes. `retry` in
+`todo-runner.ts` has two branches: with a saved worker, `proceed` sends
+or queues its follow-up before any todo write; without one, it resets
+the todo and calls `start`, which dispatches a new worker. So `retry`,
+before either branch, and `proceed` first call one write in Neo's todo
+sink that checks
 the goal is not `completed` or `archived` (a paused goal's step still
 reopens), reopens the step (`GoalStepRows.saveStatus`) and bumps
 the todo's `revision`, fencing older queued settles. If it commits first,
 `complete` gets `steps_open`; otherwise the continue returns
-`goal_completed` with nothing sent.
+`goal_completed` with nothing sent or started.
 
 Stated limit: a follow-up that is then never delivered (the worker closed
 after queue admission) leaves the step open, not working, with its todo
@@ -243,7 +246,7 @@ yes/no `NEO_GOAL_CONFIRM` card for a `confirm` question,
 `question-retirement.ts` skips it, `queueNeoGoalAnswer`
 carries `answeredBy`, `intake.ts` skips the
 confirm card, and `todo-runner.ts` calls the reopen write before
-it continues a goal-step todo.
+it continues a goal-step todo, on both `retry` branches.
 
 ## Acceptance tests
 
@@ -293,6 +296,9 @@ Tests call the named operation; 11 is an isolated-daemon run.
    Race, failed step todo with a saved worker, after a confirmed yes:
    continue first → `complete` returns `steps_open`, also when the worker
    then closes unsent; `complete` first → `goal_completed`, zero sends.
+   The same race with no saved worker: continue first → `steps_open`;
+   `complete` first → `goal_completed`, the todo unchanged and no worker
+   started.
    Mid-round settle: settle 10 starts a round (cursor 10), settle 11
    lands while it runs; its met `ask` without 11 returns
    `unmeasured_settle`, with 11 is accepted; after the yes, `complete`
