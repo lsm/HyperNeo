@@ -59,14 +59,14 @@ should need a fresh human touch; that is listed below for the human to veto.
 
 ### Who reaches which branch
 
-| Caller and shape                                                                       | Branch                                                |
-| -------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Any caller with `input`                                                                | unchanged: `planNeoInputAsk` and its provenance check |
-| Internal goal sink: `source: 'internal'`, `goal_step` check, ask linked to a goal      | unchanged: the goal's ask                             |
-| `neo.todo.add` from Neo (`role: 'neo'`, `sessionId` = Neo's bound session), no `input` | placement                                             |
-| `neo.ask.propose` with todos, from Neo, into an existing cardless open ask             | placement, with that ask as the named ask             |
-| `neo.ask.propose` with todos, from any other caller, into an existing cardless ask     | refuse `not_owned`                                    |
-| Anything else with no `input` (for example a local RPC call, which has no role)        | refuse `input_required`, as today                     |
+| Caller and shape                                                                       | Branch                                                                                                                                |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Any caller with `input`                                                                | unchanged: `planNeoInputAsk` and its provenance check                                                                                 |
+| Internal goal sink: `source: 'internal'`, `goal_step` check, ask linked to a goal      | unchanged: the goal's ask                                                                                                             |
+| `neo.todo.add` from Neo (`role: 'neo'`, `sessionId` = Neo's bound session), no `input` | placement                                                                                                                             |
+| `neo.ask.propose` with todos, from Neo, into an existing cardless open ask             | placement, with that ask as the named ask                                                                                             |
+| `neo.ask.propose` with todos, from any other caller, into an existing cardless ask     | refuse `not_owned`                                                                                                                    |
+| Anything else with no `input` (for example a local RPC call, which has no role)        | refuse `input_required`: as today without `askId`; **a deliberate narrowing** with `askId`, which today joins that ask for any caller |
 
 - The goal sink already calls with `{ source: 'internal', role: 'neo' }` (`goal-sink.ts`), and
   a local RPC caller has no role (`operations/rpc-adapter.ts`), so the branches are told apart
@@ -322,6 +322,8 @@ Each slice is off fresh `dev`, near 300 production lines.
 - After a proposal's yes, Neo adds the ask's steps with `askId` and `after: []`: accepted.
 - A todo that follows a session-request reply todo is refused `request_only`.
 - A local RPC call with no `input` and no `askId` is refused `input_required`.
+- A local RPC call with `askId` and no `input`, which today joins that ask, is refused
+  `input_required` (deliberate narrowing).
 - Neo names another session's ask, or a step in it: refused `not_owned`.
 - A step in an ask with no button yes, no human origin and no authorized origin step:
   refused `not_authorized`.
