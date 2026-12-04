@@ -13,6 +13,7 @@ const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { JobQueueProcessor } = await import('../../../packages/daemon/src/storage/job-queue-processor.ts');
 const { Database: SQLite } = await import('../../../packages/daemon/src/storage/sqlite-compat.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
+const { createLocalSocket } = await import('../../../packages/daemon/src/lib/pairing/local-credential.ts');
 const { MessageHub, WebSocketClientTransport } = await import('../../../packages/shared/src/mod.ts');
 const start = JobQueueProcessor.prototype.start;
 const prepare = SQLite.prototype.prepare;
@@ -87,6 +88,7 @@ try {
   transport = new WebSocketClientTransport({
     url: `ws://127.0.0.1:${app.server.port}/ws`,
     autoReconnect: false,
+    createSocket: (url) => createLocalSocket(url, join(run, 'data/local-rpc.credential')),
   });
   hub.registerTransport(transport);
   await transport.initialize();
