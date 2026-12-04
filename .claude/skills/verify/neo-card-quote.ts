@@ -27,7 +27,7 @@ try{
  const q={kind:'choice' as const,options:['Keep','Change'],multiple:false,noLabel:null,yesLabel:null};
  store.askQuestion('old-card','synthetic-ask',{...q,text:'Earlier choice'},1);store.askQuestion('new-card','synthetic-ask',{...q,text:'Replacement choice'},2);db.prepare("UPDATE neo_questions SET state='retired',replaced_by='new-card' WHERE id='old-card'").run();
  const ledger=new NeoConversationAskRepository(db),legacyId=crypto.randomUUID();ledger.append({conversationId,requestId:legacyId,askOrigin:{sessionId:root,messageId:legacyId},content:'Legacy saved reply',replyTo:{kind:'question',id:'old-card'}});
- const hub=new MessageHub({defaultSessionId:'global'});transport=new WebSocketClientTransport({createSocket:createLocalSocket,autoReconnect:false,url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false});hub.registerTransport(transport);await transport.initialize();
+ const hub=new MessageHub({defaultSessionId:'global'});transport=new WebSocketClientTransport({createSocket:createLocalSocket,url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false});hub.registerTransport(transport);await transport.initialize();
  const invoke=<T>(name:string,input:unknown)=>hub.request<T>('operation.invoke',{name,input});
  const requestId=crypto.randomUUID();const sent=await invoke<{ok:boolean}>('neo.message.send',{sessionId:root,requestId,content:'I would keep this one.',replyTo:{kind:'question',id:'new-card'}});assert(sent.ok);
  const mcp=createOperationMcpHandler(()=>app.sessionManager.getOperationRegistry(),()=>({role:'neo',sessionId:root}));
