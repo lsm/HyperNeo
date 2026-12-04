@@ -637,7 +637,7 @@ export class NeoHomeRepository {
       if (refused)
         return {
           ...refused,
-          reason: `${refused.reason} local commit ${commit} is saved.${refused.reason.startsWith('content_refused:') ? ' Rewrite credential-like outgoing history before retrying publication.' : ''}`,
+          reason: `${refused.reason} local commit ${commit} is saved${refused.reason.startsWith('content_refused:') ? '; rewrite credential-like outgoing history before retrying publication.' : '.'}`,
         };
       const pushed = await this.git(['push', 'origin', `${commit}:${synced.value}`], true, true);
       if (pushed.code)
