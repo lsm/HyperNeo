@@ -37,9 +37,9 @@ Two related changes are **not** in this design, because each needs its own admis
   write at the button.
 
 Both come in a follow-up design once this one lands. Until then they behave as today. The
-follow-up keeps the human's rule for chat replies: a reply that clearly answers a card,
-including "OK" or "yes", is its answer; only work that moves money, changes an account, or
-sends or publishes outside keeps the button.
+follow-up keeps a proposal button-only: the human approves it with the button, and a quoted
+chat reply asks for changes, after which the worker updates the proposal and it waits for
+the button again.
 
 ## 1. Daemon cards that hold no work
 
