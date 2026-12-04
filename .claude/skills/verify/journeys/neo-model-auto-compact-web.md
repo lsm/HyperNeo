@@ -11,7 +11,9 @@ catalog currently returns 200,000, so 70% is 140,000 tokens). The helper checks 
 1280px and 390px reloads, and captures screenshots. It resets to 90 and confirms
 the daemon omits `autoCompactPercent`, preserving native provider defaults.
 Finally it opens the Neo popover's model list and checks the ordinary Models
-page contains no Neo editor. Fallback editing/reordering remains covered.
+page contains no Neo editor. The fallback controls inherit 70% across both
+reloads, and an explicit 42% fallback survives reload without changing the
+primary or the other fallback.
 
 Evidence: `$RUN/evidence/neo-model-settings.json` plus desktop/mobile PNGs.
 The helper always closes its headless browser, synthetic daemon and local mock.

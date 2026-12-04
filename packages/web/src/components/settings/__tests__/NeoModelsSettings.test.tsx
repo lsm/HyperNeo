@@ -611,7 +611,7 @@ test('keeps a pending confirmation when the connection drops and saves after rec
   );
 });
 
-test('changing primary via picker does not transfer the previous model compaction override', async () => {
+test('changing primary via picker keeps the configured Neo compaction default', async () => {
   (globalSettings as { value: GlobalSettings | null }).value = {
     neo: { preferences: { ...primary, autoCompactPercent: 70, fallbacks: [glm, copilot] } },
   } as GlobalSettings;
@@ -626,12 +626,13 @@ test('changing primary via picker does not transfer the previous model compactio
         ...primary,
         model: 'router/test',
         provider: 'openrouter',
+        autoCompactPercent: 70,
         fallbacks: [glm, copilot],
       },
     })
   );
   expect((ui.getByLabelText('Neo model 1 auto-compact percentage') as HTMLInputElement).value).toBe(
-    '90'
+    '70'
   );
 });
 
