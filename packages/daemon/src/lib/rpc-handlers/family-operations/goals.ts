@@ -13,12 +13,7 @@ import {
 } from '../../goals/goal-round-actions.ts';
 import { NeoGoalAskLink } from '../../neo/goal-ask-link.ts';
 import { neoTodoPolicies } from '../../neo/packs/todo-policies.ts';
-import {
-  neoAskStartPlace,
-  neoGoalSinks,
-  runNeoGoalNeedsHuman,
-  syncGoalCards,
-} from '../../neo/goal-sink.ts';
+import { neoAskStartPlace, neoGoalSinks, runNeoGoalNeedsHuman } from '../../neo/goal-sink.ts';
 import { createGoalAnswerOperation } from '../../goals/goal-answer.ts';
 import { invokeOperation } from '../../operations/invoke.ts';
 import { createGoalRoundOperations } from '../../goals/goal-rounds.ts';
@@ -173,10 +168,7 @@ export function registerSessionGoalOperations(
   return createSessionGoalOperations({
     goals,
     askLink: new NeoGoalAskLink(asks, neoSession),
-    statusChanged: (goal) => {
-      syncGoalCards(asks, new JobQueueRepository(db), db, goal, Date.now());
-      context.neoChanged?.();
-    },
+    cardSync: { store: asks, jobs: new JobQueueRepository(db), db, changed: context.neoChanged },
     sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
     parentProblem,
     canReturn,

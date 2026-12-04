@@ -1,7 +1,10 @@
 import { Logger } from '../logger.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
 import type { StagedImages } from '../rpc-handlers/attachment-upload-route.ts';
-import { NEO_ANSWER_NOTE } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import {
+  NEO_ANSWER_NOTE,
+  type NeoAskTodoRepository,
+} from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { createPeerOperations } from './peer-operations.ts';
 import { neoSessionTrackRootRead } from '../../storage/repositories/neo-session-track-write.ts';
@@ -97,7 +100,7 @@ import { createNeoFrontModelOperation } from './front-model-preference.ts';
 
 import { createRestartReservationOperation } from '../system/restart-reservation.ts';
 import { voiceStreamsBusy } from '../rpc-handlers/voice-handlers.ts';
-import { guardRetainedPackPipeline } from './pack-pipeline.ts';
+import { guardLegacyPackOperation, guardRetainedPackPipeline } from './pack-pipeline.ts';
 import { validatePackRunner } from './pack-runner.ts';
 import { admitNeoCaller, type Rejection } from './admission.ts';
 
@@ -377,6 +380,230 @@ function createNeoProjectSaveOperation(service: NeoService) {
   });
 }
 
+type NeoRunner<Input, Outcome, Extra extends unknown[] = []> = (
+  input: Input,
+  caller: OperationCaller,
+  service: NeoService,
+  ...extra: Extra
+) => Promise<Outcome | Rejection>;
+
+const admit = (name: string) => (service: NeoService, caller: OperationCaller) =>
+  admitNeoCaller(service, caller, name);
+
+type SnapshotArgs = z.infer<typeof SnapshotInput>;
+type SnapshotResult = z.infer<typeof Snapshot>;
+type OpenInput = z.infer<typeof Scope>;
+type PackInput = z.infer<typeof PackRead>;
+type LinkInput = { session: string };
+type FrontInput = { enabled: boolean };
+type RetargetInput = { todoId: string; fromRef: z.infer<typeof WorkRefSchema> };
+
+type ReadSnapshot = (
+  caller: OperationCaller,
+  requested?: string,
+  cursor?: z.infer<typeof HistoryCursor>
+) => Promise<SnapshotResult>;
+
+type SessionSource = Awaited<ReturnType<NeoService['resolveSessionSource']>>['source'];
+type HistoryInput = { projectId?: string; before: z.infer<typeof HistoryCursor> };
+type AskPage = ReturnType<NeoAskTodoRepository['snapshot']>;
+type AskHistoryResult = {
+  ok: true;
+  entries: ReturnType<typeof summarizeNeoAskEntry>[];
+  nextCursor: z.infer<typeof HistoryCursor> | null;
+};
+
+export function admitNeoOpenProject(available: boolean) {
+  return available
+    ? { value: true }
+    : { reason: { ok: false as const, reason: 'Project not found.' } };
+}
+
+export function admitNeoFrontModel({ enabled }: FrontInput, hasModel: boolean) {
+  return enabled && !hasModel
+    ? { reason: { ok: false as const, reason: 'front_model_required' } }
+    : { value: enabled };
+}
+
+export function neoSessionLinkResult(source: SessionSource) {
+  return source ?? { ok: false as const, reason: 'session_unavailable' };
+}
+
+export function neoPackReadResult(
+  { id }: PackInput,
+  pack: { id: string; describe: string; instructions: string | null } | null
+): z.infer<typeof PackReadResult> {
+  if (!pack) return { ok: false, reason: `pack_not_found: no pack "${id}" is installed.` };
+  const { id: packId, describe, instructions } = pack;
+  return instructions === null
+    ? { ok: false, reason: `pack_without_instructions: "${id}" carries no instructions to read.` }
+    : { ok: true, pack: { id: packId, describe }, instructions };
+}
+
+export function neoAskHistoryPage({ asks }: Pick<AskPage, 'asks'>) {
+  const entries = asks.slice(0, 20);
+  const last = entries.at(-1);
+  return {
+    entries,
+    nextCursor: asks.length > 20 && last ? { updatedAt: last.updatedAt, id: last.id } : null,
+  };
+}
+
+export const readNeoSnapshot = (superpipe({})('neo.snapshot') as PipelineAPI)
+  .input(['input', 'caller', 'service', 'snapshot'])
+  .pipe(admit('neo.snapshot'), ['service', 'caller'], 'result:admission')
+  .pipe(
+    (snapshot: ReadSnapshot, caller: OperationCaller, input: SnapshotArgs) =>
+      snapshot(caller, input.projectId, input.cursor),
+    ['snapshot', 'admission', 'input'],
+    'view'
+  )
+  .pipe(
+    (view: SnapshotResult, input: SnapshotArgs) => neoSnapshotRevision(view, input.sinceRev),
+    ['view', 'input'],
+    'admission'
+  )
+  .endAsync('admission') as NeoRunner<SnapshotArgs, SnapshotResult, [ReadSnapshot]>;
+
+export const restartNeo = (superpipe({})('neo.restart') as PipelineAPI)
+  .input(['input', 'caller', 'service'])
+  .pipe(admit('neo.restart'), ['service', 'caller'], 'result:admission')
+  .pipe((service: NeoService) => service.restart(), 'service', 'admission')
+  .endAsync('admission') as NeoRunner<object, Awaited<ReturnType<NeoService['restart']>>>;
+
+export const openNeo = (superpipe({})('neo.open') as PipelineAPI)
+  .input(['input', 'caller', 'service', 'snapshot'])
+  .pipe(admit('neo.open'), ['service', 'caller'], 'result:admission')
+  .pipe(
+    (service: NeoService, { projectId }: OpenInput) =>
+      !projectId ||
+      Boolean(service.repo.getProject(service.repo.projectMerges.resolve(projectId) ?? projectId)),
+    ['service', 'input'],
+    'projectAvailable'
+  )
+  .pipe(admitNeoOpenProject, 'projectAvailable', 'result:admission')
+  .pipe((service: NeoService) => service.open(), 'service', 'sessionId')
+  .pipe(
+    async (snapshot: ReadSnapshot, service: NeoService, caller: OperationCaller) => {
+      const view = await snapshot(caller);
+      setTimeout(
+        () =>
+          void invokeOperation(
+            service.sessions.getOperationRegistry(),
+            'work.find',
+            { limit: 50 },
+            caller
+          ).catch(() => null),
+        0
+      );
+      return view;
+    },
+    ['snapshot', 'service', 'caller'],
+    'view'
+  )
+  .pipe(
+    (view: SnapshotResult, sessionId: string) => ({ ...view, sessionId }),
+    ['view', 'sessionId'],
+    'admission'
+  )
+  .endAsync('admission') as NeoRunner<OpenInput, SnapshotResult, [ReadSnapshot]>;
+
+export const readNeoPack = (superpipe({})('neo.pack.read') as PipelineAPI)
+  .input(['input', 'caller', 'service'])
+  .pipe(admit('neo.pack.read'), ['service', 'caller'], 'result:admission')
+  .pipe(
+    (service: NeoService, { id }: PackInput) => {
+      const pack = service.pack(id);
+      if (!pack) return null;
+      const instructions = pack.instructions();
+      return { id: pack.id, describe: pack.describe, instructions };
+    },
+    ['service', 'input'],
+    'pack'
+  )
+  .pipe(neoPackReadResult, ['input', 'pack'], 'admission')
+  .endAsync('admission') as NeoRunner<PackInput, z.infer<typeof PackReadResult>>;
+
+export const linkNeoSession = (superpipe({})('neo.session.link') as PipelineAPI)
+  .input(['input', 'caller', 'service'])
+  .pipe(admit('neo.session.link'), ['service', 'caller'], 'result:admission')
+  .pipe(
+    async (service: NeoService, { session }: LinkInput) =>
+      (await service.resolveSessionSource(session)).source,
+    ['service', 'input'],
+    'source'
+  )
+  .pipe(neoSessionLinkResult, 'source', 'admission')
+  .endAsync('admission') as NeoRunner<LinkInput, SessionSource>;
+
+export const setNeoFront = (superpipe({})('neo.front.set') as PipelineAPI)
+  .input(['input', 'caller', 'service', 'gateway'])
+  .pipe(admit('neo.front.set'), ['service', 'caller'], 'result:admission')
+  .pipe(
+    (service: NeoService, { enabled }: FrontInput) =>
+      enabled && Boolean(service.db.getGlobalSettings().neo?.front?.model),
+    ['service', 'input'],
+    'hasModel'
+  )
+  .pipe(admitNeoFrontModel, ['input', 'hasModel'], 'result:admission')
+  .pipe(
+    async (service: NeoService, gateway: ReturnType<typeof gatewayFor>, enabled: boolean) => {
+      if (enabled) await service.prepareFront(true);
+      const settings = await gateway.call(globalSettingsWrites, 'neoFront', enabled);
+      await service.frontModeChanged();
+      service.publishSettings?.(settings);
+      service.notifyChanged();
+      return { ok: true as const };
+    },
+    ['service', 'gateway', 'admission'],
+    'admission'
+  )
+  .endAsync('admission') as NeoRunner<FrontInput, { ok: true }, [ReturnType<typeof gatewayFor>]>;
+
+export const readNeoAskHistory = (superpipe({})('neo.ask.history') as PipelineAPI)
+  .input(['input', 'caller', 'service'])
+  .pipe(admit('neo.ask.history'), ['service', 'caller'], 'result:admission')
+  .pipe(
+    (service: NeoService, { projectId, before }: HistoryInput) => {
+      const scope = projectId
+        ? (service.repo.projectMerges.resolve(projectId) ?? projectId)
+        : undefined;
+      return service.todos.read('snapshot', scope, 21, true, before);
+    },
+    ['service', 'input'],
+    'page'
+  )
+  .pipe(neoAskHistoryPage, 'page', 'selected')
+  .pipe((service: NeoService) => service.installedPacks(), 'service', 'packs')
+  .pipe(
+    (
+      page: AskPage,
+      { entries, nextCursor }: ReturnType<typeof neoAskHistoryPage>,
+      packs: ReturnType<NeoService['installedPacks']>
+    ) => ({
+      ok: true as const,
+      entries: neoSnapshotAskEntries(
+        projectNeoAskEntries(entries, page.facts, packs),
+        20
+      ).todoAsks.map(summarizeNeoAskEntry),
+      nextCursor,
+    }),
+    ['page', 'selected', 'packs'],
+    'admission'
+  )
+  .endAsync('admission') as NeoRunner<HistoryInput, AskHistoryResult>;
+
+export const retargetNeoTodo = (superpipe({})('neo.todo.retarget') as PipelineAPI)
+  .input(['input', 'caller', 'service'])
+  .pipe(admit('neo.todo.retarget'), ['service', 'caller'], 'result:admission')
+  .pipe(
+    (service: NeoService, { todoId, fromRef }: RetargetInput) =>
+      service.todoRunner.retarget(todoId, fromRef),
+    ['service', 'input'],
+    'admission'
+  )
+  .endAsync('admission') as NeoRunner<RetargetInput, z.infer<typeof TodoResult>>;
+
 export function createNeoOperations(
   service: NeoService,
   identity: NeoProjectIdentityPolicy,
@@ -387,17 +614,6 @@ export function createNeoOperations(
   const messageStatuses: NeoMessageStatusPresenter = (items) =>
     readNeoMessageStatuses((refs) => service.db.getNeoMessageStatusFactsAsync(refs), items);
   const snapshots = new Map<string, ReturnType<typeof buildSnapshot>>();
-  function path<I, O>(name: string, action: (input: I, caller: OperationCaller) => O | Promise<O>) {
-    return (superpipe({})(name) as PipelineAPI)
-      .input(['input', 'caller'])
-      .pipe(
-        (caller: OperationCaller) => admitNeoCaller(service, caller, name),
-        'caller',
-        'result:admission'
-      )
-      .pipe(action, ['input', 'admission'], 'admission')
-      .endAsync('admission') as (input: I, caller: OperationCaller) => Promise<O | Rejection>;
-  }
   async function snapshot(
     caller: OperationCaller,
     requested?: string,
@@ -678,45 +894,6 @@ export function createNeoOperations(
     input: z.infer<typeof SaveRules>,
     caller: OperationCaller
   ) => Promise<z.infer<typeof RulesResult>>;
-  const read = path('neo.snapshot', async (input: z.infer<typeof SnapshotInput>, caller) => {
-    return neoSnapshotRevision(
-      await snapshot(caller, input.projectId, input.cursor),
-      input.sinceRev
-    );
-  });
-  const restart = path('neo.restart', () => service.restart());
-  const open = path('neo.open', async (input: z.infer<typeof Scope>, caller) => {
-    const projectId = input.projectId
-      ? (service.repo.projectMerges.resolve(input.projectId) ?? input.projectId)
-      : null;
-    if (projectId && !service.repo.getProject(projectId))
-      return { ok: false as const, reason: 'Project not found.' };
-    const sessionId = await service.open();
-    const view = await snapshot(caller);
-    setTimeout(
-      () =>
-        void invokeOperation(
-          service.sessions.getOperationRegistry(),
-          'work.find',
-          { limit: 50 },
-          caller
-        ).catch(() => null),
-      0
-    );
-    return { ...view, sessionId };
-  });
-  const readPack = path('neo.pack.read', ({ id }: z.infer<typeof PackRead>) => {
-    const pack = service.pack(id);
-    if (!pack)
-      return { ok: false as const, reason: `pack_not_found: no pack "${id}" is installed.` };
-    const instructions = pack.instructions();
-    return instructions === null
-      ? {
-          ok: false as const,
-          reason: `pack_without_instructions: "${id}" carries no instructions to read.`,
-        }
-      : { ok: true as const, pack: { id: pack.id, describe: pack.describe }, instructions };
-  });
   const inputReads: NeoInputReads = {
     input: (caller, id) =>
       caller.sessionId ? receivedNeoHumanInput(service, caller.sessionId, id) : null,
@@ -951,7 +1128,7 @@ export function createNeoOperations(
       inputSchema: Scope,
       resultSchema: Snapshot,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
-      execute: open,
+      execute: (input, caller) => openNeo(input, caller, service, snapshot),
     }),
     defineOperation({
       name: 'neo.restart',
@@ -959,7 +1136,7 @@ export function createNeoOperations(
       inputSchema: z.object({}).strict(),
       resultSchema: z.union([Failure, z.object({ ok: z.literal(true), sessionId: z.string() })]),
       policy: { safetyClass: 'human_only' },
-      execute: restart,
+      execute: (input, caller) => restartNeo(input, caller, service),
     }),
     defineOperation({
       name: 'neo.rule.save',
@@ -981,10 +1158,7 @@ export function createNeoOperations(
         }).nullable(),
       ]),
       policy: { safetyClass: 'read' },
-      execute: path('neo.session.link', async (input: { session: string }) => {
-        const source = (await service.resolveSessionSource(input.session)).source;
-        return source ?? { ok: false, reason: 'session_unavailable' };
-      }),
+      execute: (input, caller) => linkNeoSession(input, caller, service),
     }),
     defineOperation({
       name: 'neo.session.follow',
@@ -1003,20 +1177,7 @@ export function createNeoOperations(
       inputSchema: z.object({ enabled: z.boolean() }).strict(),
       resultSchema: z.union([Failure, z.object({ ok: z.literal(true) })]),
       policy: { safetyClass: 'human_only' },
-      execute: path('neo.front.set', async (input: { enabled: boolean }) => {
-        if (input.enabled && !service.db.getGlobalSettings().neo?.front?.model)
-          return { ok: false, reason: 'front_model_required' };
-        if (input.enabled) await service.prepareFront(true);
-        const settings = await mutationGateway.call(
-          globalSettingsWrites,
-          'neoFront',
-          input.enabled
-        );
-        await service.frontModeChanged();
-        service.publishSettings?.(settings);
-        service.notifyChanged();
-        return { ok: true as const };
-      }),
+      execute: (input, caller) => setNeoFront(input, caller, service, mutationGateway),
     }),
     defineOperation({
       name: 'neo.session.mute',
@@ -1043,7 +1204,10 @@ export function createNeoOperations(
           execute:
             guardRetainedPackPipeline(operation, (caller, name) =>
               admitNeoCaller(service, caller, name)
-            ) ?? path(operation.name, operation.execute),
+            ) ??
+            guardLegacyPackOperation(operation.name, operation.execute, (caller, name) =>
+              admitNeoCaller(service, caller, name)
+            ),
         };
       })
     ),
@@ -1053,7 +1217,7 @@ export function createNeoOperations(
       inputSchema: PackRead,
       resultSchema: PackReadResult,
       policy: { safetyClass: 'read', roles: ['neo'] },
-      execute: readPack,
+      execute: (input, caller) => readNeoPack(input, caller, service),
     }),
     defineOperation({
       name: 'neo.ask.history',
@@ -1068,26 +1232,7 @@ export function createNeoOperations(
         }),
       ]),
       policy: { safetyClass: 'read', roles: ['neo'] },
-      execute: path(
-        'neo.ask.history',
-        async (input: { projectId?: string; before: z.infer<typeof HistoryCursor> }) => {
-          const scope = input.projectId
-            ? (service.repo.projectMerges.resolve(input.projectId) ?? input.projectId)
-            : undefined;
-          const page = await service.todos.read('snapshot', scope, 21, true, input.before);
-          const asks = page.asks.slice(0, 20);
-          const last = asks.at(-1);
-          return {
-            ok: true as const,
-            entries: neoSnapshotAskEntries(
-              projectNeoAskEntries(asks, page.facts, service.installedPacks()),
-              20
-            ).todoAsks.map(summarizeNeoAskEntry),
-            nextCursor:
-              page.asks.length > 20 && last ? { updatedAt: last.updatedAt, id: last.id } : null,
-          };
-        }
-      ),
+      execute: (input, caller) => readNeoAskHistory(input, caller, service),
     }),
     defineOperation({
       name: 'neo.snapshot',
@@ -1095,7 +1240,7 @@ export function createNeoOperations(
       inputSchema: SnapshotInput,
       resultSchema: Snapshot,
       policy: { safetyClass: 'read', roles: ['neo'] },
-      execute: read,
+      execute: (input, caller) => readNeoSnapshot(input, caller, service, snapshot),
     }),
     defineOperation({
       name: 'neo.todo.retarget',
@@ -1103,11 +1248,7 @@ export function createNeoOperations(
       inputSchema: z.object({ todoId: z.string().min(1), fromRef: WorkRefSchema }),
       resultSchema: TodoResult,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
-      execute: path(
-        'neo.todo.retarget',
-        ({ todoId, fromRef }: { todoId: string; fromRef: z.infer<typeof WorkRefSchema> }) =>
-          service.todoRunner.retarget(todoId, fromRef)
-      ),
+      execute: (input, caller) => retargetNeoTodo(input, caller, service),
     }),
     createNeoProjectSaveOperation(service),
   ];
