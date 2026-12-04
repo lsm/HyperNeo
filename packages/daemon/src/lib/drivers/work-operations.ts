@@ -10,6 +10,10 @@ import { NEO_WORKER_PERMISSION_MODES, type DriverHealth } from '@hyperneo/shared
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import {
+  DESKTOP_WORKER_TEMPLATE_KEY,
+  withoutDesktopWorkerIdentity,
+} from '../desktop/worker-profile.ts';
 import { RemoteNotSentError } from '../remote-daemons/registry.ts';
 import { qualifyRemoteOrigin } from '../mailbox/address.ts';
 import { selectMessageOrigin, selectSendOrigin } from '../messaging/message-send.ts';
@@ -677,11 +681,21 @@ function admitRemoteStartIdentity(route: Route<'start'>, input: StartInput): Gat
       };
 }
 
+function usesDesktopWorkerSettings(input: StartInput, caller: OperationCaller): boolean {
+  return (
+    caller.source === 'internal' &&
+    caller.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY &&
+    input.adapter === 'hyperneo' &&
+    !input.place.daemon
+  );
+}
+
 export function requireStartIdentity(
   route: Route<'start'>,
-  input: StartInput
+  input: StartInput,
+  desktop: boolean
 ): Gate<Route<'start'>> {
-  if (!route.identity) return { value: route };
+  if (!route.identity || desktop) return { value: route };
   const gated = workStartConfiguration.requireIdentity(input, {
     fixedProvider: route.identity.fixedProvider,
     configurable: route.identity.configurable,
@@ -1503,13 +1517,19 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     ['outcome', 'caller', 'deps'],
     'result:outcome'
   )
-  .pipe((resolved: StartInput) => resolved, 'outcome', 'input')
+  .pipe(usesDesktopWorkerSettings, ['outcome', 'caller'], 'desktop')
+  .pipe(
+    (resolved: StartInput, desktop: boolean) =>
+      desktop ? withoutDesktopWorkerIdentity(resolved) : resolved,
+    ['outcome', 'desktop'],
+    'input'
+  )
   .pipe(routeStart, ['input', 'deps'], 'result:outcome')
   .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
   .pipe(readRemoteAdapter, ['outcome', 'input', 'deps'], 'result:outcome')
   .pipe(admitRemoteCopilotStart, ['outcome', 'input'], 'result:outcome')
   .pipe(admitRemoteStartIdentity, ['outcome', 'input'], 'result:outcome')
-  .pipe(requireStartIdentity, ['outcome', 'input'], 'result:outcome')
+  .pipe(requireStartIdentity, ['outcome', 'input', 'desktop'], 'result:outcome')
   .pipe(
     (route: Route<'start'>, input: StartInput): Gate<Route<'start'>> => {
       const admitted = workStartPreparation.admit(
@@ -1532,18 +1552,19 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
       from: string,
       caller: OperationCaller,
       deps: WorkVerbDeps,
-      inputId: string | undefined
+      inputId: string | undefined,
+      desktop: boolean
     ) =>
       recordThrownWork(
         async () =>
-          (input.checkPlan
+          (input.checkPlan || desktop
             ? null
             : await reuseIdleWorker(route, input, from, caller, deps, inputId)) ??
           startWork(route, input, from, caller, deps),
         inputId,
         deps
       ),
-    ['outcome', 'deliveryInput', 'from', 'caller', 'deps', 'inputId'],
+    ['outcome', 'deliveryInput', 'from', 'caller', 'deps', 'inputId', 'desktop'],
     'outcome'
   )
   .pipe(recordWorkOutcome, ['inputId', 'input', 'outcome', 'deps'], 'outcome')

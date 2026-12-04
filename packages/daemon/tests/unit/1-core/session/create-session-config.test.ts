@@ -623,19 +623,36 @@ describe('SessionLifecycle.create', () => {
       availableProviders.clear();
     });
 
-    it('starts a desktop worker on the first available listed model and keeps the list on the worker', async () => {
-      await lifecycle.create({ workerTemplate: 'worker.desktop' });
-
-      expect(createdSessions[0]!.config).toMatchObject({
+    it.each([
+      {
+        list: 'configured',
+        firstAvailable: true,
+        model: 'a1',
+        provider: 'desk-a',
+        effort: 'think8k',
+      },
+      {
+        list: 'configured',
+        firstAvailable: false,
         model: 'b1',
         provider: 'desk-b',
-        thinkingLevel: 'think16k',
-      });
-      expect(createdSessions[0]!.metadata.desktopControlChain).toEqual([
-        { provider: 'desk-a', model: 'a1', thinkingLevel: 'think8k' },
-        { provider: 'desk-b', model: 'b1', thinkingLevel: 'think16k' },
-      ]);
-    });
+        effort: 'think16k',
+      },
+      { list: 'empty', firstAvailable: false, model: 'claude-sonnet-4-6', provider: 'anthropic' },
+    ])(
+      'starts a desktop worker with a $list list (first available: $firstAvailable)',
+      async ({ list, firstAvailable, model, provider, effort }) => {
+        if (firstAvailable) availableProviders.add('desk-a');
+        if (list === 'empty') extraSettings = { desktopControlModels: [] };
+        await lifecycle.create({ workerTemplate: 'worker.desktop' });
+
+        expect(createdSessions[0]!.config).toMatchObject({ model, provider });
+        if (effort) expect(createdSessions[0]!.config.thinkingLevel).toBe(effort);
+        expect(createdSessions[0]!.metadata.desktopControlChain).toEqual(
+          list === 'configured' ? extraSettings.desktopControlModels : undefined
+        );
+      }
+    );
 
     it('lets a requested effort win over the listed one', async () => {
       await lifecycle.create({

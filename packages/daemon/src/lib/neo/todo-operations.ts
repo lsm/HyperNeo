@@ -157,7 +157,7 @@ const Add = TodoDraft.extend({
       'Required when input opens a new ask: a link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. Leave it out when the ask exists.'
     ),
   desktopApps: DesktopAppsSchema.optional().describe(
-    'Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card with the visibility disclosure. Only this todo gets them. For any other app, propose a new ask with desktopApps.'
+    'Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card with the visibility disclosure. Uses a new local HyperNeo worker with the Desktop Control Models setting. Leave provider, model and effort out of the target.'
   ),
   after: z
     .array(Text)

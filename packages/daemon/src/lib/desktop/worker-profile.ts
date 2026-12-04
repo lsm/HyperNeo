@@ -2,6 +2,14 @@ import { NEO_PACK_COMPUTER_USE_WORKER } from '@hyperneo/prompts';
 import catalog from './tool-catalog.json' with { type: 'json' };
 
 export const DESKTOP_WORKER_TEMPLATE_KEY = 'worker.desktop';
+
+export function withoutDesktopWorkerIdentity<
+  T extends { provider?: string; model?: string; effort?: string },
+>(request: T): Omit<T, 'provider' | 'model' | 'effort'> {
+  const { provider: _provider, model: _model, effort: _effort, ...rest } = request;
+  return rest;
+}
+
 export const DESKTOP_MCP_SERVER_NAME = 'desktop';
 export const DESKTOP_SELF_WAKE_TOOLS = {
   schedule_self_create: 'schedule.self.create',
