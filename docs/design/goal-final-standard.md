@@ -102,11 +102,13 @@ card with a new cause, `NEO_GOAL_CONFIRM`:
 - The card is button-only, like a proposal: only its yes or no button
   answers it. `answerQuestion` already receives `by: 'button' | 'chat'`;
   `queueNeoGoalAnswer` carries it as `answeredBy`, and `goal.answer`
-  refuses a confirm answer that is not by button (`button_only`). Intake
-  records no confirm answer from chat (`recordNeoReplyAnswer` skips
-  `NEO_GOAL_CONFIRM`, as it already skips `isHumanWorkDecision`), before
-  and after #12271. A typed reply stays a chat message: Neo answers a
-  question back, and the card stays open for the button. So typed words
+  refuses a confirm answer that is not by button (`button_only`).
+  `NEO_GOAL_CONFIRM` is one of the button-only cards of
+  `card-free-reply.md`, so its predicate covers both chat paths: intake
+  (`recordNeoReplyAnswer`, which today already skips
+  `isHumanWorkDecision`) and the new `neo.question.recordReply`. Neither
+  records a chat answer on the card. A typed reply stays a chat message:
+  Neo answers a question back, and the card stays open for the button. So typed words
   never end a goal, and no reading of them can turn a no into a yes.
 
 A `complete` may cite only a `yes` to the goal's latest confirm question.
@@ -248,9 +250,13 @@ it ships: a goal keeps running on every slice. The files it touches today:
    prompt line to state the reading. Tests 4, 8 and 9.
 4. **The confirm card in Neo:** `NEO_GOAL_CONFIRM` opened by `goal-sink.ts`
    for a `confirm` question, refused in replace and retire, skipped by
-   `retire-when` and intake, and `answeredBy` carried by
-   `queueNeoGoalAnswer`. No goal asks a confirm question yet, so nothing
-   changes for the human. The card cases of 3.
+   `retire-when`, added to the button-only predicate, and `answeredBy`
+   carried by `queueNeoGoalAnswer`. No goal asks a confirm question yet, so
+   nothing changes for the human. The card cases of 3. It merges only
+   after the `card-free-reply.md` implementation of the button-only
+   predicate and `neo.question.recordReply` is on `dev`, so the cause joins
+   that one predicate and both chat paths refuse it from the first day.
+   That design is merged; its code is not.
 5. **The confirm gate in Goals:** `ask` on a `met` reading writes the
    confirm question; `not_met`, `steps_open`, `unmeasured_settle` and
    `met_needs_confirm`; `card_only` and `button_only` in `goal.answer`;
@@ -282,7 +288,9 @@ Tests call the named operation; 11 is an isolated-daemon run.
    on a confirm question from a Neo session, a plain session or the local
    RPC returns `card_only`. A typed reply to the confirm card, "yes, all
    five teams use it weekly" or "no, it still lacks X", leaves the card
-   open and records nothing, before and after #12271; `goal.answer` with
+   open and records nothing, through intake and through a direct
+   `neo.question.recordReply` call with `answer: 'yes'`, which is refused
+   as button-only; `goal.answer` with
    `answeredBy = 'chat'` on a confirm question returns `button_only`.
    `goal.session.update {status: 'completed'}` on a planner
    goal returns `complete_via_round`; replacing or retiring an open
