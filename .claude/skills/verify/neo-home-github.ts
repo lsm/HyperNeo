@@ -100,7 +100,15 @@ if (phase === 'decline') {
   console.log('PASS: Keep local stays local and the once-only proposal is not re-asked.');
   process.exit(0);
 }
-if (phase === 'chat') await rpc('neo.message.send', { sessionId, requestId: crypto.randomUUID(), content: 'A', replyTo: { kind: 'question', id: questionId } });
+if (phase === 'chat') {
+  evidence.chat = await rpc('neo.message.send', { sessionId, requestId: crypto.randomUUID(), content: 'Create private repo', replyTo: { kind: 'question', id: questionId } });
+  const read = await rpc('neo.question.get', { questionId });
+  assert.equal(read.question.state, 'open');
+  assert.equal((await rpc('neo.home.github', { questionId })).ok, false);
+  assert(!(await calls()).includes('repo create'));
+  evidence.afterChat = read;
+  await rpc('neo.question.answer', { questionId, answer: 'Create private repo' });
+}
 else if (phase === 'legacy') {
   const legacy = new Database(`${run}/data/daemon.db`);
   legacy.query("UPDATE neo_questions SET kind='yesno', options=NULL, no_label='Keep local', yes_label='Create private repo' WHERE id=?").run(questionId);
@@ -135,4 +143,4 @@ assert.equal(evidence.origin, `${run}/bin/../remote.git`);
 assert.equal(evidence.upstream, evidence.head);
 assert.equal(evidence.status, '');
 assert.equal(String(evidence.calls).split('\n').filter((s) => s.startsWith('repo create ')).length, 1);
-console.log(`PASS: real RPC refuses missing/open consent, accepts the human's ${phase === 'chat' ? 'chat letter A' : 'Create private repo button'}, calls private creation once and pushes only to the synthetic bare remote.`);
+console.log('PASS: real RPC requires the Create private repo button, calls private creation once and pushes only to the synthetic bare remote.');

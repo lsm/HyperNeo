@@ -26,9 +26,11 @@ is recognized as a named pipeline.
 
 The route proof checks two pure inline stages in `neoFileQuestionText`, the
 evidence reader and planner in `settleNeoDriverWork`, and the planner's
-`decideCardLiveStatus` call and test file. The regular report must resolve
-`device.revoke` as named, and the ratchet must pass at the lower unreadable
-baseline.
+`decideCardLiveStatus` call and test file. It prints the elapsed time for the
+settlement route on the full checkout. The CI route assertion uses a small
+fixture to exercise the same labels and test links with a bounded source scan.
+The regular report must resolve `device.revoke` as named, and the ratchet must
+pass at the lower unreadable baseline.
 
 Stage labels come from source analysis. It recognizes resolved calls, a set of
 deterministic built-ins, schema validation and private weak-map caches. An
