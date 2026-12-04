@@ -28,13 +28,12 @@ under a point, or for a key the focused element. It then classes the input
 from a fixed allowlist:
 
 - **safe**: the read tools (`list_windows`, `get_window_state`, `zoom`),
-  `scroll`, `launch_app`, and focusing, typing into or setting the value of
-  a text field or text area, without Return or Enter.
+  `scroll` and `launch_app`. None of them changes what an app holds.
 - **commit**: everything else. That covers every press of a button, link,
-  menu item, checkbox or unknown role, every key other than text into a
-  text field (Return, Enter, Space, Tab out of a form, any modifier
-  shortcut), `drag`, `right_click`, `double_click`, `set_value` on a
-  non-text element, `open_tab`, and any input whose element cannot be read.
+  menu item, checkbox or unknown role, every `type_text`, `press_key` and
+  `set_value`, including text into a text field (many apps save a field as
+  it is typed, and the host cannot tell which), `drag`, `right_click`,
+  `double_click`, `open_tab`, and any input whose element cannot be read.
 
 A worker's own `desktop.call` dispatches only safe inputs. A commit input
 is refused `commit_needs_approval`, never dispatched, whatever the label.
@@ -86,8 +85,8 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    writes with `work.send`, or a chat note, dispatches nothing.
 5. **Preferences.** The delegation pack's `payment` and `commitments`
    values change only the worker's text. Under `payment` `self`, the worker
-   fills the form and tells the human to press pay themselves, without an
-   action card. No preference lets a commit input skip the card.
+   asks for the form fields through action cards and tells the human to
+   press pay themselves. No preference lets a commit input skip the card.
 
 ## Todos approved before the change
 
@@ -106,7 +105,8 @@ its effect. For those workers the delegation text reads `confirmed` as
 
 ## Cost
 
-Every button press, link and Return in a granted app becomes a card. This
+Every click, key and text edit in a granted app becomes a card; the worker
+can only look and scroll on its own. This
 is the price of failing closed; a todo that browses many pages asks often.
 Relaxing the safe list (for example to links inside one site) is a later
 decision for the human, not part of this change.
@@ -120,9 +120,9 @@ decision for the human, not part of this change.
 2. A worker `desktop.call` with a commit input is refused
    `commit_needs_approval` and not dispatched, for each of: a "Pay" button,
    a "Next" button, an unlabeled control, a checkbox, a link, Return, a
-   modifier shortcut, `drag`, `right_click`, and a point whose element
-   cannot be read. Scroll, `get_window_state` and typing into a text field
-   dispatch.
+   modifier shortcut, `drag`, `right_click`, typing into or setting an
+   autosaving text field, and a point whose element cannot be read.
+   Scroll and `get_window_state` dispatch.
 3. Button Approve dispatches the stored call exactly once; two concurrent
    deliveries of one answer dispatch once.
 4. Not dispatched: a declined card, a chat answer (refused), a changed
