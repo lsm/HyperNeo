@@ -77,7 +77,9 @@ should need a fresh human touch; that is listed below for the human to veto.
   existing open ask without a proposal card, through the same `recordNeoTodoAdmission`. That
   remaining case is an add into a named ask without a human message, so it gets the same
   placement as `neo.todo.add` with `askId`. The operation is also open to worker roles;
-  those callers fail the ownership check.
+  those callers fail the ownership check. Its own `sourcePlan` comparison (the call repeats
+  the ask's current source plan) runs first and is kept; placement on this branch does not
+  apply `neo.todo.add`'s rule that a no-input join must omit `sourcePlan`.
 - In `neo.todo.add`, the placement stage runs **before** `resolveNeoInputAsk`, so an
   eligible Neo call is placed instead of being refused `input_required`.
 
@@ -105,8 +107,9 @@ Joins need no authority beyond today's destination checks. Opening a new ask doe
 
 A prerequisite **can open** a new ask when all of these hold:
 
-- its state is `done`, so it ran: a todo that never started, never approved, failed, or
-  closed unverified cannot open one;
+- it ran: its state is `done` **and** `started_at` is set. `neo.todo.done` can mark a todo
+  done that never started (it writes `done` and `finished_at` only), so `done` alone is not
+  evidence; a todo that never started, failed or closed unverified cannot open one;
 - it is not a session-request reply todo;
 - its ask is owned by the caller's session, passes `requireAcceptedAsk`, and **has
   authority**.
@@ -127,12 +130,23 @@ The chain is finite: each origin step finished before the ask that names it was 
 follower of the same step goes to one ask:
 
 - an open ask with that origin exists: join it;
-- a settled ask with that origin exists: refuse `follow_up_settled` (the work that followed
-  this step is already settled; name a later step, or propose);
+- a settled ask with that origin exists, done or dropped: refuse `follow_up_settled` (the
+  work that followed this step is already settled; name a later step, or propose);
 - none: open one.
 
-The lookup and the insert run in the same write (below), so a retried or concurrent
-follower cannot open a second ask.
+The lookup is a new repository read by `(session_id, origin_message_id)` over **every**
+status. `findAsk` is not reused: it skips dropped asks and most settled ones, which would
+let a follower open a second ask. The lookup and the insert run in the same write (below),
+so a retried or concurrent follower cannot open a second ask.
+
+**The draft's `after` in an origin-keyed ask.** The predecessor stays in its original ask.
+When a follower joins or opens an origin-keyed ask, placement rewrites its `after` to drop
+the finished prerequisites that sit in other asks; the origin key holds that link, and
+nothing waits on a done step. Both add routes receive the rewritten draft, so their
+dependency checks (`neoTodoAfterRefusal`, `planNeoTodoDependencies`) run on it unchanged.
+The admitted join is exactly today's call with that `askId` and the rewritten `after`,
+which today accepts or refuses by the same checks. Prerequisites in other asks that are
+not done are never dropped; they make the case `after_spans_asks` or `not_authorized`.
 
 A prerequisite is **live** when its ask is open, owned by the caller's session, and the
 step is unfinished, finished within the last 24 hours (`finished_at >= now - 24h`), or a
@@ -171,7 +185,7 @@ Notes:
   ask and the follow-up check (`todo-follow-up.ts`) needs no reverse lookup.
 - No per-todo approval column is read or written. `neo-todo-minimal.md` removes
   `approved_at` and `approval_question_id` (its "What goes away" table and slice 9); that
-  removal stands. "Ran" is read from the todo's `done` state instead.
+  removal stands. "Ran" is read from `done` plus `started_at` instead.
 
 ### Through the write
 
@@ -184,9 +198,17 @@ to a worker, which marks it started, before `recordNeoTodoAdmission` sends to th
   read in that write, before it inserts, opens an ask or binds. The writer route already
   runs in one gateway write; the fallback route gets one transaction around the decision,
   the ask open, the insert and the bind mark.
-- If the facts changed since the pipeline's early check (the ask settled, a prerequisite
-  was removed, a proposal was answered no), the write refuses with the new reason and
-  changes nothing.
+- The pipeline's destination checks (`requireAcceptedAsk`, desktop scope, `source_plan_fixed`)
+  ran on the ask the early check chose. The write must use **that same decision**: same
+  ask to join, or the same origin key to open. If its own decision differs (another ask,
+  open instead of join, or a refusal), it refuses `placement_changed` and changes nothing;
+  the caller retries the whole call, which reruns every destination check on the new
+  choice. So no destination is ever admitted without its checks.
+- Inside the write it also rechecks the facts those checks read that can change between
+  the two steps: the ask is still open, and its proposal card, if any, is still answered
+  yes by button. Anything else refuses `placement_changed`.
+- This holds for every caller of `recordNeoTodoAdmission`, including the cardless
+  `neo.ask.propose` branch.
 - The write returns the ask it used. Binding and sending use that committed ask and todo,
   never the pipeline's earlier pick.
 
@@ -229,7 +251,7 @@ happens if the human drops it. Any of them can be vetoed.
 | `askId` joins only before the ask's first step starts, or when the todo continues a live step in that ask (`not_in_ask`)                     | author                                                                   | Neo can still put any todo into any open ask by id                                                                                  |
 | A step is live for 24 hours after it finishes                                                                                                | author                                                                   | Every finished step stays joinable forever (stuffing returns), or none is (each follow-up of a just-finished step opens a new card) |
 | A finished research todo stays live until it has a successor                                                                                 | author                                                                   | Its follow-up can land in a new ask, and the research ask can never settle without a cross-ask link                                 |
-| Only a `done` step can open a new ask (not one that failed, never started or closed unverified)                                              | author, tightened by Codex review                                        | Work that never ran, or failed, could open new work                                                                                 |
+| Only a step that ran (`done` and `started_at` set) can open a new ask                                                                        | author, tightened by Codex review                                        | Work that never ran, or failed, could open new work                                                                                 |
 | Live steps in two asks are refused (`after_spans_asks`)                                                                                      | author                                                                   | The daemon must pick one ask by some other rule                                                                                     |
 | Steps from two projects are refused (`after_spans_projects`)                                                                                 | author                                                                   | A new ask must pick one project by some other rule                                                                                  |
 | A new ask takes the project and topic of its first step's ask, and its request names the steps it follows                                    | author                                                                   | The new ask has no project or topic, and nothing shows where it came from                                                           |
@@ -244,7 +266,9 @@ happens if the human drops it. Any of them can be vetoed.
 | Opening a new ask needs affirmative authority at every hop: a button yes, a human message, or an origin step that passes the full rule again | Codex review                                                             | A step in an ask nobody approved could open new work                                                                                |
 | A placement-opened ask records its predecessor step in `origin_message_id` as `todo:<id>`; followers of one step share one ask               | author                                                                   | Authority could not follow a chain, and one step could fan out into many asks                                                       |
 | A follower of a step whose follow-up ask already settled is refused (`follow_up_settled`)                                                    | author, from Codex's retry finding                                       | A retry after settlement opens a second ask for the same step                                                                       |
-| Both add routes decide again inside their write; binding uses the committed ask                                                              | Codex review                                                             | A draft could bind and start on facts that changed                                                                                  |
+| Both add routes decide again inside their write, refuse `placement_changed` if the destination differs, and binding uses the committed ask   | Codex review                                                             | A draft could bind and start in an ask whose checks never ran                                                                       |
+| A follower's finished prerequisites in other asks are dropped from its `after`                                                               | author, from Codex's dependency finding                                  | The second follower of a step can never join the ask the first one opened                                                           |
+| The origin lookup reads every ask status, not `findAsk`                                                                                      | Codex review                                                             | A follower could open a second ask after the first was dropped or settled                                                           |
 | Joins keep every refusal that runs today (`source_plan_fixed`, destination acceptance)                                                       | Codex review                                                             | Placement could admit a join today's checks refuse                                                                                  |
 | **Disputed by Codex review:** a new ask from finished work needs no fresh human action                                                       | human decision, kept                                                     | Each such follow-up would need a card or a reply, as today                                                                          |
 | A live step in a settled ask opens a new ask                                                                                                 | review bot                                                               | That case has no answer                                                                                                             |
@@ -306,5 +330,14 @@ Each slice is off fresh `dev`, near 300 production lines.
   as today.
 - On the fallback add route, the ask settles before the insert: nothing is inserted or
   bound.
+- A todo marked done by `neo.todo.done` without ever starting cannot open a new ask, also
+  when it is a middle hop of an origin chain: refused `not_authorized`.
+- The second follower of a step, whose `after` names that step in the original ask, joins
+  the origin-keyed ask on both add routes, with `after` rewritten.
+- After the origin-keyed ask is dropped, a follower is refused `follow_up_settled`.
+- The early check picks ask A; before the write, a new origin-keyed ask makes the write
+  pick ask B: refused `placement_changed`, nothing inserted.
+- A Neo `neo.ask.propose` call into a cardless ask repeats its source plan: accepted, as
+  today.
 - Goal steps still land in the goal's ask.
 - A research todo's follow-up added days later still joins the research todo's ask.
