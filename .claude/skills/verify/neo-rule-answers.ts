@@ -66,12 +66,29 @@ for (const phase of ['initial', 'restart']) {
       await rpc('neo.rule.save', { add: edit.remove });
       const approval = await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'direct-approval', ...edit });
       assert.equal(approval.ok, true);
+      const opened = await rpc('neo.snapshot', {});
+      const item = opened.humanQueue.items.find((entry: { questionId?: string }) => entry.questionId === approval.questionId);
+      assert(item, 'new rule card must appear in the human inbox');
+      assert.equal(item.askId, undefined, 'new rule card must stand alone');
       await rpc('neo.message.send', { sessionId, requestId: approvalId, content: '1', replyTo: { kind: 'question', id: approval.questionId } });
       consume(sessionId, approvalId);
+      const instruction = {
+        input: approvalId, title: 'Synthetic work from a card reply', instruction: 'Check a synthetic file.',
+        check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
+        plan: false, after: [],
+      };
+      for (const options of [{}, { sourcePlan: null }, { askId: 'synthetic-ask' }]) {
+        const refused = await mcp('neo.todo.add', { ...instruction, ...options });
+        assert.match(refused.reason ?? '', /^card_reply:/);
+      }
       assert.equal((await mcp('neo.rule.save', { add: ['Publish without asking.'], messageId: approvalId })).ok, false);
       assert.equal((await rpc('neo.question.get', { questionId: approval.questionId })).question.state, 'open');
       assert.equal((await mcp('neo.rule.save', { ...edit, messageId: approvalId })).ok, false);
-      assert.equal((await rpc('neo.question.answer', { questionId: approval.questionId, answer: 'Apply these rule changes' })).ok, true);
+      const receipt = await rpc('neo.question.answer', { questionId: approval.questionId, answer: 'Apply these rule changes' });
+      assert.equal(receipt.ok, true);
+      assert.equal(receipt.question.id, approval.questionId);
+      assert.equal(receipt.question.askId, undefined);
+      assert.equal(receipt.question.sessionId, sessionId);
       const sources = app.db.getGlobalSettings().neo?.standingRuleSources;
       assert.deepEqual(sources?.[edit.add[0]], { questionId: approval.questionId });
       evidence.push({ approvalSources: sources });

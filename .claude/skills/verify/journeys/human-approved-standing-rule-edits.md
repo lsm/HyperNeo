@@ -18,7 +18,10 @@ A stale worker-permission Settings update cannot overwrite the saved consent
 reference. The helper also saves 10 additional rules and observes all of them in `neo.snapshot`.
 
 The preferred `neo.rule.ask {requestId,add?,remove?}` path generates a choice
-to apply or keep the current rules and atomically binds its immutable exact edit. Keep, a bare yes or no answer
+to apply or keep the current rules and atomically binds its immutable exact edit.
+The new question appears in the Inbox without an ask and returns its owner
+in the button receipt. A reply to the card cannot start or join work through
+`neo.todo.add`. Keep, a bare yes or no answer
 leaves the rules unchanged. Apply applies only the stored edit; an agent cannot answer,
 replace the proposal after consent or pass new edit fields to the questionId-only
 `neo.rule.applyAnswer`. Both the human consent and resulting `neo.snapshot`
