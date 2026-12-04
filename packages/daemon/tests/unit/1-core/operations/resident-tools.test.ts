@@ -82,7 +82,9 @@ describe('resident family tools', () => {
       }
       expect(neoReadTools().allowedTools).toContain(`mcp__hyperneo-operations__${name}`);
     }
-    expect(calls).toHaveLength(25);
+    expect(calls).toHaveLength(
+      Object.values(families).flatMap(([, actions]) => [...actions]).length
+    );
   });
 
   test('single-action tools reject an action before dispatch', async () => {

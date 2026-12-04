@@ -1,5 +1,5 @@
 import type { MessageHub } from '@hyperneo/shared';
-import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { type WorkRef, WorkRefSchema } from '../../../../src/lib/drivers/types.ts';
 import {
@@ -398,41 +398,43 @@ test.each(
 )('$wait defers the worker answer given by $source', async ({ source, wait }) => {
   const questionId = await relay(wait === 'card' ? undefined : () => startSeparateWait(wait));
   const other = wait === 'card' ? openCard('other') : null;
-  const delivery = spyOn(service, 'deliverQuestionAnswers');
-  try {
-    if (source === 'button') await answerCard(questionId, ['Staging']);
-    else
+  if (source === 'button') await answerCard(questionId, ['Staging']);
+  else {
+    const messageId = crypto.randomUUID();
+    const words = 'Staging';
+    expect(
       await invoke(
         'neo.message.send',
         {
           sessionId,
-          requestId: crypto.randomUUID(),
-          content: 'Staging',
+          requestId: messageId,
+          content: words,
           replyTo: { kind: 'question', id: questionId },
         },
         human
-      );
-    await Promise.all(delivery.mock.results.map(({ value }) => value));
-    expect(await readCard(questionId)).toMatchObject({
-      value: { question: { state: 'answered' }, answerDelivery: [{ state: 'pending' }] },
+      )
+    ).toMatchObject({ value: { ok: true } });
+    expect(await invoke('neo.question.recordReply', { questionId, messageId })).toMatchObject({
+      value: { ok: true, answer: words, words },
     });
-    expect(await readTodo()).toMatchObject({
-      value: { todo: { state: 'blocked', blockedBy: wait === 'hold' ? 'held' : 'waiting' } },
-    });
-    expect(received).toEqual([]);
-
-    await service.deliverQuestionAnswers();
-    expect(received).toEqual([]);
-    if (other) await answerCard(other.id, 'Yes');
-    if (wait !== 'card') await endSeparateWait(wait);
-    await service.deliverQuestionAnswers();
-    expect(received).toEqual([{ ref: worker, message: expect.stringContaining('Staging') }]);
-    expect(await readCard(questionId)).toMatchObject({
-      value: { answerDelivery: [{ state: 'accepted' }] },
-    });
-  } finally {
-    delivery.mockRestore();
   }
+  expect(await readCard(questionId)).toMatchObject({
+    value: { question: { state: 'answered' }, answerDelivery: [{ state: 'pending' }] },
+  });
+  expect(await readTodo()).toMatchObject({
+    value: { todo: { state: 'blocked', blockedBy: wait === 'hold' ? 'held' : 'waiting' } },
+  });
+  expect(received).toEqual([]);
+
+  await service.deliverQuestionAnswers();
+  expect(received).toEqual([]);
+  if (other) await answerCard(other.id, 'Yes');
+  if (wait !== 'card') await endSeparateWait(wait);
+  await service.deliverQuestionAnswers();
+  expect(received).toEqual([{ ref: worker, message: expect.stringContaining('Staging') }]);
+  expect(await readCard(questionId)).toMatchObject({
+    value: { answerDelivery: [{ state: 'accepted' }] },
+  });
 });
 
 test('Neo records a quoted reply, delivers the human’s words and resumes the step', async () => {
