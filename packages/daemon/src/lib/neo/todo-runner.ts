@@ -1,3 +1,4 @@
+import { type GoalStepReopenResult, neoGoalStepId } from './goal-sink.ts';
 import { todoEvidenceFile } from '../work-locations.ts';
 import type { NeoWorkerNameSource } from './worker-name.ts';
 import { Logger } from '../logger.ts';
@@ -91,6 +92,12 @@ const log = new Logger('neo-todo-runner');
 
 type Rejection = { ok: false; reason: string };
 type Recorded = { ok: true; todo: NeoTodo; records: string[] };
+type Continued = {
+  ok: true;
+  todo: NeoTodo;
+  records?: string[];
+  sent?: { input: string } | { delivered: boolean };
+};
 type Gate<T> = { value: T } | { reason: Rejection | Recorded };
 const record = (todo: NeoTodo, reason: string): { reason: Recorded } => ({
   reason: { ok: true, todo, records: [reason] },
@@ -1876,8 +1883,46 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     };
   };
 
-  const proceed = async (todoId: string, message: string) => {
+  const reopenGoalStep = (todo: NeoTodo): Promise<GoalStepReopenResult> =>
+    neoGoalStepId(todo)
+      ? (deps.write(neoTodoRunnerWrites, {
+          method: 'reopenGoalStep',
+          args: [todo.id],
+        }) as Promise<GoalStepReopenResult>)
+      : Promise.resolve({ value: null });
+
+  const continuingGoalSteps = new Set<string>();
+  const withGoalStepReopened = async <Receipt extends { ok: boolean }>(
+    todo: NeoTodo,
+    send: () => Promise<Receipt>
+  ) => {
+    if (!neoGoalStepId(todo)) return send();
+    if (continuingGoalSteps.has(todo.id))
+      return fail('follow_up_in_progress: this goal step is already being continued.').reason;
+    continuingGoalSteps.add(todo.id);
+    try {
+      const reopened = await reopenGoalStep(todo);
+      if ('reason' in reopened) return fail(reopened.reason).reason;
+      let accepted = false;
+      try {
+        const receipt = await send();
+        accepted = receipt.ok;
+        return receipt;
+      } finally {
+        if (!accepted && reopened.value)
+          await deps.write(neoTodoRunnerWrites, {
+            method: 'restoreGoalStep',
+            args: [todo.id, reopened.value, Date.now()],
+          });
+      }
+    } finally {
+      continuingGoalSteps.delete(todo.id);
+    }
+  };
+
+  const proceed = async (todoId: string, message: string): Promise<Continued | Rejection> => {
     const pending = read(todoId);
+    const queueFollowUp = deps.queueFollowUp;
     const targetAdapter =
       pending.target?.verb === 'start'
         ? pending.target.adapter
@@ -1885,7 +1930,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           ? pending.target.ref.adapter
           : undefined;
     if (
-      deps.queueFollowUp &&
+      queueFollowUp &&
       targetAdapter !== 'space' &&
       pending.todo?.state === 'todo' &&
       pending.ask?.status === 'open' &&
@@ -1893,13 +1938,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       !(pending.target?.verb === 'start' && pending.target.place?.daemon) &&
       !(pending.target?.verb === 'send' && pending.target.ref.daemon)
     ) {
-      const inputId = await deps.queueFollowUp(todoId, message, pending.ask.sessionId);
-      return {
-        ok: true as const,
-        todo: pending.todo,
-        records: [`queued: follow-up ${inputId} waits for the worker to start.`],
-        sent: { input: inputId },
-      };
+      const { todo, ask } = pending;
+      return withGoalStepReopened(todo, async () => {
+        const inputId = await queueFollowUp(todoId, message, ask.sessionId);
+        return {
+          ok: true as const,
+          todo,
+          records: [`queued: follow-up ${inputId} waits for the worker to start.`],
+          sent: { input: inputId },
+        };
+      });
     }
     const gate = requireNeoTodoContinuable(pending);
     if ('reason' in gate) return gate.reason;
@@ -1911,22 +1959,29 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       return fail(
         'needs_you: its session is waiting on the human; ask them to answer it there, then continue.'
       ).reason;
-    if (deps.queueFollowUp && !ref.daemon && ref.adapter !== 'space') {
-      const inputId = await deps.queueFollowUp(todoId, text, ask.sessionId, ref);
-      return {
-        ok: true as const,
-        todo,
-        records: [`queued: follow-up ${inputId} is saved.`],
-        sent: { input: inputId },
-      };
-    }
+    if (queueFollowUp && !ref.daemon && ref.adapter !== 'space')
+      return withGoalStepReopened(todo, async () => {
+        const inputId = await queueFollowUp(todoId, text, ask.sessionId, ref);
+        return {
+          ok: true as const,
+          todo,
+          records: [`queued: follow-up ${inputId} is saved.`],
+          sent: { input: inputId },
+        };
+      });
     const baseline = readDriverSendBaseline(status, Date.now(), !!ref.daemon);
     const sent = readDriverSent(status, text, todo.createdAt);
-    const delivered = readDriverOutcome(
-      { verb: 'send', ref },
-      await deps.invoke(caller(ask), 'work.send', { ref, message: text, todoId: todo.id })
-    );
-    if (!('ref' in delivered)) return { ok: false as const, reason: delivered.failure };
+    const receipt = await withGoalStepReopened(todo, async () => {
+      const delivered = readDriverOutcome(
+        { verb: 'send', ref },
+        await deps.invoke(caller(ask), 'work.send', { ref, message: text, todoId: todo.id })
+      );
+      return 'ref' in delivered
+        ? { ok: true as const, delivered }
+        : { ok: false as const, reason: delivered.failure };
+    });
+    if (!receipt.ok) return receipt;
+    const { delivered } = receipt;
     sessions.completeFollowUp(
       todo.id,
       { ...delivered, startedAt: delivered.startedAt ?? baseline ?? undefined },
@@ -2045,6 +2100,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     else sessions.clearRetries(todoId);
     if (sessions.readRef(todoId))
       return proceed(todoId, message ?? gate.value.instruction ?? 'Retry this todo.');
+    const reopened = await reopenGoalStep(gate.value);
+    if ('reason' in reopened) return fail(reopened.reason).reason;
     store.updateTodo(gate.value, { state: 'todo', startedAt: null, finishedAt: null }, Date.now());
     return start(todoId);
   };

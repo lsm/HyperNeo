@@ -27,6 +27,15 @@ const Common = {
   roundId: Text,
   revision: z.number().int().positive().describe('The goal revision the round read in its brief.'),
   note: Text.describe('What this round saw, what it decided and why.'),
+  measure: z
+    .object({
+      observed: Text.describe('What was observed, in the terms of the goal’s done test.'),
+      verdict: z.enum(['met', 'near', 'far', 'unknown']),
+      from: z
+        .array(z.number().int())
+        .describe('Event seqs from this goal. Only unknown may cite none.'),
+    })
+    .strict(),
   summary: Text.describe('The rewritten summary; fold in anything older than the recent rounds.'),
 };
 const StepDraft = z
@@ -45,16 +54,15 @@ const Inputs = {
   step: z.object({ ...Common, steps: z.array(StepDraft).min(1).max(MAX_OPEN_STEPS) }).strict(),
   ask: z.object({ ...Common, question: Text }).strict(),
   wait: z.object({ ...Common, reason: Text }).strict(),
-  complete: z.object({ ...Common, evidence: Text }).strict(),
+  complete: z.object(Common).strict(),
 };
-type Input = z.infer<(typeof Inputs)['step']> &
-  Partial<{ question: string; reason: string; evidence: string }>;
+type Input = z.infer<(typeof Inputs)['step']> & Partial<{ question: string; reason: string }>;
 
 const DESCRIPTIONS: Record<GoalRoundAction, string> = {
   step: `End the round by handing one or more steps to the goal’s sink; at most ${MAX_OPEN_STEPS} steps may then be open.`,
   ask: 'End the round by asking the human one short question (it becomes a Neo card titled with the goal, so the title, a colon and the question must stay within 400 characters, in the human’s language, with no internal ids); the goal waits in the human’s queue until it is answered.',
   wait: 'End the round waiting for an open step to settle; refused when no step is open.',
-  complete: 'End the round and the goal: the aim is met, with the evidence.',
+  complete: 'End the round and the goal with a met reading backed by cited goal events.',
 };
 
 const CARRY =
@@ -80,7 +88,7 @@ export function planRoundAction(
     summary: input.summary,
     steps: (input.steps ?? []).map((step) => ({ ...step, id: generateUUID() })),
     question: input.question ? { id: generateUUID(), text: input.question } : null,
-    evidence: input.evidence ?? null,
+    measure: input.measure,
     by: goalActor(caller),
     sessionId: caller.sessionId ?? null,
     now,
@@ -111,13 +119,18 @@ export function createGoalRoundActions({
   const act = (pipeline: PipelineAPI, action: GoalRoundAction) =>
     pipeline
       .input(['input', 'caller'])
-      .pipe((input: Input) => rounds.actFacts(input.roundId), 'input', 'facts')
+      .pipe(
+        (input: Input) => rounds.actFacts(input.roundId, action === 'complete'),
+        'input',
+        'facts'
+      )
       .pipe(
         (facts: GoalRoundActFacts, input: Input, caller: OperationCaller) => {
           const reason = admitRoundAction(facts, {
             action,
             revision: input.revision,
             steps: input.steps?.length ?? 0,
+            measure: input.measure,
             sessionId: caller.sessionId ?? null,
           });
           return reason ? refuse(reason) : { value: input };

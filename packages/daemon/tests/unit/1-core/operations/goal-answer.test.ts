@@ -184,6 +184,8 @@ describe('goal.state.get', () => {
             askedAt: 2,
             answeredAt: null,
             answer: null,
+            purpose: null,
+            roundId: null,
             cardId: null,
           },
         ],
@@ -193,6 +195,7 @@ describe('goal.state.get', () => {
             number: 1,
             outcome: 'step',
             note: 'Try ads.',
+            measure: null,
           }),
         ],
         steps: [

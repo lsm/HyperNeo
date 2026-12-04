@@ -1,3 +1,7 @@
+import { createGoalRoundActions } from '../../../../src/lib/goals/goal-round-actions.ts';
+import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
+import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
+import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { withCodingWorkGoal } from '../../../../src/lib/neo/packs/coding/work-goal.ts';
 import { withCodingMergeContext } from '../../../../src/lib/neo/packs/coding/merge-context.ts';
 import { deliverNeoTurnReport } from '../../../../src/lib/neo/turn-report.ts';
@@ -106,7 +110,8 @@ function setup(
   packDone: boolean | null = null,
   dbPath = ':memory:',
   beforeInvoke?: (name: string) => void | Promise<void>,
-  beforeTell?: () => void
+  beforeTell?: () => void,
+  queueFollowUp?: Parameters<typeof createNeoTodoRunner>[0]['queueFollowUp']
 ) {
   const db = new Database(dbPath);
   runMigrations(db, () => {});
@@ -179,6 +184,7 @@ function setup(
     write: gatewayFor(db).run.bind(gatewayFor(db)),
     store,
     sessions,
+    queueFollowUp,
     invoke: recordedWorkInvoke(sessions.inputs, async (caller, name, input) => {
       await beforeInvoke?.(name);
       calls.push({
@@ -3779,6 +3785,194 @@ describe('failed todo retry in place', () => {
       expect(inputs[0]).toEqual(original);
       expect(inputs[1].id).not.toBe(original.id);
       expect(h.sessions.readRetries(todo.id)).toBe(0);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe('continuing a working goal step', () => {
+  test('keeps its working status and note while sending the follow-up', async () => {
+    let checkDuringSend = async () => {};
+    const h = setup(null, ':memory:', async (name) => {
+      if (name === 'work.send') await checkDuringSend();
+    });
+    try {
+      const goals = new SessionGoalRepository(h.db);
+      const steps = new GoalStepRepository(h.db);
+      const goal = goals.create('neo', { title: 'Invoice', doneTest: 'Invoice paid.' }, 1);
+      const todo = h.add({ pack: 'core', kind: 'goal_step', params: { stepId: 's1' } });
+      await h.runner.start(todo.id);
+      await steps.create({
+        id: 's1',
+        goalId: goal.id,
+        title: 'Check',
+        doneWhen: 'Read receipt.',
+        instruction: 'Find receipt.',
+        createdAt: 1,
+      });
+      const { revision } = h.db
+        .prepare('SELECT revision FROM neo_todos WHERE id = ?')
+        .get(todo.id) as { revision: number };
+      const working = { status: 'open' as const, working: true, note: 'Checking the receipt.' };
+      await steps.saveStatus(
+        's1',
+        {
+          ...working,
+          outcome: null,
+          handoff: null,
+          reportRevision: revision,
+          settledAt: null,
+        },
+        'neo'
+      );
+      h.setStatus({ ok: true, value: { status: 'running', lastActivityAt: 2000 } });
+      checkDuringSend = async () => {
+        expect(await steps.get('s1')).toMatchObject({ ...working, reportRevision: revision + 1 });
+      };
+      expect(await h.runner.proceed(todo.id, 'Check the invoice number as well.')).toMatchObject({
+        ok: true,
+      });
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe('retrying a goal step while a met round can complete', () => {
+  const transitions = ['direct retry', 'queued retry', 'done follow-up', 'completion'];
+  test.each(transitions)('%s commits first', async (first) => {
+    let checkDuringSend = async () => {};
+    let queued = 0;
+    const h = setup(
+      null,
+      ':memory:',
+      async (name) => {
+        if (name === 'work.send') await checkDuringSend();
+      },
+      undefined,
+      first === 'queued retry'
+        ? async () => {
+            await checkDuringSend();
+            queued += 1;
+            return 'saved-follow-up';
+          }
+        : undefined
+    );
+    try {
+      const goals = new SessionGoalRepository(h.db);
+      const steps = new GoalStepRepository(h.db);
+      const rounds = new GoalRoundRepository(h.db);
+      const goal = goals.create('neo', { title: 'Invoice', doneTest: 'Invoice paid.' }, 1);
+      const todo = h.add({ pack: 'core', kind: 'goal_step', params: { stepId: 's1' } });
+      await h.runner.start(todo.id);
+      const done = first === 'done follow-up';
+      h.store.updateTodo(
+        h.store.getTodo(todo.id)!,
+        done
+          ? { state: 'done' }
+          : {
+              state: 'blocked',
+              blockedBy: 'failure',
+              blockedReason: 'Worker stopped.',
+            },
+        2
+      );
+      const { revision } = h.db
+        .prepare('SELECT revision FROM neo_todos WHERE id = ?')
+        .get(todo.id) as { revision: number };
+      await steps.create({
+        id: 's1',
+        goalId: goal.id,
+        title: 'Check',
+        doneWhen: 'Read receipt.',
+        instruction: 'Find receipt.',
+        createdAt: 1,
+      });
+      await steps.saveStatus(
+        's1',
+        {
+          status: 'settled',
+          working: false,
+          note: '',
+          outcome: done ? 'done' : 'failed',
+          handoff: done ? 'Receipt checked.' : 'Worker stopped.',
+          reportRevision: revision,
+          settledAt: 3,
+        },
+        'neo'
+      );
+      const measure = { observed: 'Invoice paid.', verdict: 'met', from: [2] };
+      h.db
+        .prepare(`INSERT INTO goal_rounds
+        (id, goal_id, number, session_id, started_at, observed_revision, event_cursor)
+        VALUES ('finishing', ?, 1, 'planner', 6, 1, 2)`)
+        .run(goal.id);
+      const op = createGoalRoundActions({ goals, rounds, steps, changed: async () => {} }).find(
+        ({ name }) => name === 'goal.round.complete'
+      )!;
+      const complete = () =>
+        op.execute(
+          op.inputSchema.parse({
+            roundId: 'finishing',
+            revision: 1,
+            note: 'Receipt read.',
+            summary: 'Invoice paid.',
+            measure,
+          }),
+          { source: 'mcp', role: 'goal_round', sessionId: 'planner' }
+        );
+
+      h.setStatus({ ok: true, value: { status: 'failed', lastActivityAt: 2000 } });
+      if (first !== 'completion') {
+        checkDuringSend = async () => {
+          expect(await complete()).toMatchObject({
+            accepted: false,
+            reason: expect.stringMatching(/^steps_open:/),
+          });
+        };
+        h.setSend({ ok: false, reason: 'worker_closed' });
+        const retried = done
+          ? await h.runner.proceed(todo.id, 'Read another receipt.')
+          : await h.runner.retry(todo.id);
+        expect(retried).toMatchObject({ ok: first === 'queued retry' });
+        expect(queued).toBe(first === 'queued retry' ? 1 : 0);
+        expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(
+          first === 'queued retry' ? 0 : 1
+        );
+        if (first === 'queued retry') {
+          expect(await steps.get('s1')).toMatchObject({
+            status: 'open',
+            working: false,
+            reportRevision: revision + 1,
+          });
+          expect(await complete()).toMatchObject({
+            accepted: false,
+            reason: expect.stringMatching(/^steps_open:/),
+          });
+        } else {
+          expect(await steps.get('s1')).toMatchObject({
+            status: 'settled',
+            outcome: done ? 'done' : 'failed',
+            handoff: done ? 'Receipt checked.' : 'Worker stopped.',
+            settledAt: 3,
+            reportRevision: revision + 1,
+          });
+          expect(
+            (await rounds.eventsAfter(goal.id, 0)).filter((event) => event.kind === 'settle')
+          ).toHaveLength(1);
+          if (done) expect(h.store.getTodo(todo.id)?.state).toBe('done');
+          expect(await complete()).toMatchObject({ accepted: true });
+        }
+      } else {
+        expect(await complete()).toMatchObject({ accepted: true });
+        expect(await h.runner.proceed(todo.id, 'Retry')).toMatchObject({
+          ok: false,
+          reason: expect.stringMatching(/^goal_completed:/),
+        });
+        expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(0);
+      }
     } finally {
       h.db.close();
     }

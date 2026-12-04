@@ -16,7 +16,10 @@ starts a worker, which reads the brief and files the receipt with
 The public readers must show the todo done with the filed evidence and the
 settled step carrying the same handoff after the ordinary one-minute todo check.
 The daemon must then start round 2
-automatically and deliver a brief that includes that handoff.
+automatically and deliver a brief that includes the handoff and its event
+sequence. The scripted planner cites that sequence in a `met` reading.
+While confirmation cards are staged, the goal must complete with the reading
+on round 2 and no outstanding question.
 
 Inspect `evidence/goal-step-handoff.json` for the goal state, todo and second-round
 prompt. Use the [goal sink journey](goal-sink.md) for failed starts and removal.

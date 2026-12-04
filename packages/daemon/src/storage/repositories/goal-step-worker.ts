@@ -1,6 +1,6 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { appendGoalEvent, insertGoalQuestion } from './goal-round-worker.ts';
+import { appendGoalEvent, insertGoalQuestion, queueGoalPlace } from './goal-round-worker.ts';
 
 export type GoalStepOutcome = 'done' | 'failed' | 'dropped';
 
@@ -29,6 +29,12 @@ export type GoalStepStatus = Pick<
   GoalStep,
   'status' | 'working' | 'note' | 'outcome' | 'handoff' | 'reportRevision' | 'settledAt'
 >;
+
+export type GoalStepReopen = {
+  step: GoalStepStatus & Pick<GoalStep, 'id' | 'goalId'>;
+  filed: FiledGoalStepHandoff | null;
+  revision: number;
+};
 
 const SELECT = `SELECT id, goal_id AS goalId, round_id AS roundId, title, done_when AS doneWhen,
   instruction, plan, sink_ref AS sinkRef, status, working, note, outcome, handoff,
@@ -154,6 +160,27 @@ export class GoalStepRows {
       }
     }
     return this.get(id);
+  }
+
+  restoreReopen({ step, filed, revision }: GoalStepReopen): boolean {
+    const restored = this.db
+      .prepare(
+        `UPDATE goal_steps SET status = ?, working = ?, note = ?, outcome = ?, handoff = ?,
+       settled_at = ?, filed_handoff = COALESCE(filed_handoff, ?) WHERE id = ? AND report_revision = ?`
+      )
+      .run(
+        step.status,
+        Number(step.working),
+        step.note,
+        step.outcome,
+        step.handoff,
+        step.settledAt,
+        filed ? JSON.stringify(filed) : null,
+        step.id,
+        revision
+      );
+    if (restored.changes) queueGoalPlace(this.db, step.goalId);
+    return restored.changes > 0;
   }
 
   saveStatus(id: string, status: GoalStepStatus, by: string): GoalStep | null {

@@ -50,8 +50,8 @@ try {
   const goalId = result.goal.id;
 
   type Step = { id: string; sinkRef: string | null; status: string; outcome: string | null; handoff: string | null };
-  type Round = { number: number; sessionId: string | null; endedAt: number | null };
-  const state = () => rpc<{ steps: Step[]; rounds: Round[] }>('goal.state.get', { goalId });
+  type Round = { id: string; number: number; sessionId: string | null; endedAt: number | null; outcome: string; measure: unknown };
+  const state = () => rpc<{ steps: Step[]; rounds: Round[]; questions: unknown[]; place: string | null }>('goal.state.get', { goalId });
   const settled = await until(async () => {
     const current = await state();
     evidence.state = current;
@@ -67,10 +67,20 @@ try {
   const second = await until(async () => (await state()).rounds.find((round) => round.number === 2 && round.endedAt), 'No second round');
   const transcript = db.query('SELECT sdk_message FROM sdk_messages WHERE session_id = ?').all(second.sessionId) as { sdk_message: string }[];
   const prompt = transcript.find(({ sdk_message }) => sdk_message.includes('You are one round of a long-running goal.'));
-  assert(prompt?.sdk_message.includes(`Check the invoice (done): ${handoff}`), 'Round 2 did not read the handoff');
+  const seq = prompt?.sdk_message.match(/#(\d+) Check the invoice \(done\):/)?.[1];
+  assert(seq && prompt?.sdk_message.includes(handoff), 'Round 2 did not read the sequenced handoff');
   evidence.nextRound = second;
   evidence.nextPrompt = prompt;
-  console.log('PASS steps settled done=1; todos done=1; next-round prompts with handoff=1');
+  assert.equal(second.outcome, 'complete');
+  assert(prompt?.sdk_message.includes('complete the goal with that reading'));
+  assert.deepEqual(second.measure, { observed: handoff, verdict: 'met', from: [Number(seq)] });
+  const current = await state();
+  assert.equal(current.place, null);
+  assert.equal(current.questions.length, 0);
+  const goal = await rpc<{ goal: { status: string } }>('goal.session.get', { ownerSessionId: sessionId, goalId });
+  assert.equal(goal.goal.status, 'completed');
+  evidence.completed = goal.goal;
+  console.log('PASS steps settled done=1; todos done=1; next-round prompts with sequenced handoff=1; goals completed with a met reading=1; questions=0');
 } finally {
   db.close();
   writeFileSync(join(run, 'evidence/goal-step-handoff.json'), JSON.stringify(evidence, null, 2));

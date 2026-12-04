@@ -211,6 +211,25 @@ describe('session goal detail reads', () => {
 });
 
 describe('goals that run in rounds', () => {
+  test('a migrated planner goal can pause without setting a done test', async () => {
+    const { db, call, goals } = setup();
+    try {
+      const goal = goals.create(
+        'neo:root',
+        {
+          title: 'Migrated goal',
+          planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+        },
+        1
+      );
+      expect(
+        await call('goal.session.update', { goalId: goal.id, status: 'paused' })
+      ).toMatchObject({ accepted: true, goal: { status: 'paused', doneTest: null } });
+    } finally {
+      db.close();
+    }
+  });
+
   test('a goal created with a planner and a sink keeps both and is placed', async () => {
     const { db, call } = setup();
     try {
@@ -237,11 +256,13 @@ describe('goals that run in rounds', () => {
 });
 
 describe('session-owned goals', () => {
-  test('root Neo creates, reads and lists its own goal; a goal needs metrics or a done-test', async () => {
+  test('root Neo creates, reads and lists its own goal; a planner goal needs a done test', async () => {
     const { db, call } = setup();
-    expect(await call('goal.session.create', { title: 'Grow OAP' })).toEqual({
+    expect(
+      await call('goal.session.create', { title: 'Grow OAP', metrics: { adopters: 0 } })
+    ).toEqual({
       accepted: false,
-      reason: 'done_test_required: give the goal metrics or a written doneTest.',
+      reason: expect.stringMatching(/^done_test_required:/),
     });
     const created = await call('goal.session.create', {
       title: 'Grow OAP',
@@ -261,16 +282,18 @@ describe('session-owned goals', () => {
       (await call('goal.session.list', {})).goals.map((goal: { title: string }) => goal.title)
     ).toEqual(['Grow OAP']);
     expect(
-      db
-        .prepare('SELECT event_type, source, space_id FROM space_goal_events WHERE goal_id = ?')
-        .all(created.goal.id)
-    ).toEqual([]);
+      db.prepare('SELECT kind FROM goal_events WHERE goal_id = ?').all(created.goal.id)
+    ).toEqual([{ kind: 'create' }]);
     db.close();
   });
 
   test('another session reaches the goal, and a human names the owner', async () => {
     const { db, call } = setup();
-    const created = await call('goal.session.create', { title: 'Ship', metrics: { adopters: 0 } });
+    const created = await call('goal.session.create', {
+      title: 'Ship',
+      doneTest: 'One adopter',
+      metrics: { adopters: 0 },
+    });
     const other: OperationCaller = { source: 'mcp', sessionId: 'neo:other', role: 'neo' };
     expect(await call('goal.session.get', { goalId: created.goal.id }, other)).toMatchObject({
       accepted: true,
@@ -303,7 +326,11 @@ describe('session-owned goals', () => {
 
   test('completing a goal records it, closes it from the default list, and keeps the done-test rule', async () => {
     const { db, call, audited } = setup();
-    const created = await call('goal.session.create', { title: 'Ship', doneTest: 'Released' });
+    const created = await call('goal.session.create', {
+      title: 'Ship',
+      doneTest: 'Released',
+      metrics: { adopters: 1 },
+    });
     expect(await call('goal.session.update', { goalId: created.goal.id })).toEqual({
       accepted: false,
       reason: 'nothing_to_update: name at least one field to change.',
@@ -311,6 +338,10 @@ describe('session-owned goals', () => {
     expect(
       await call('goal.session.update', { goalId: created.goal.id, doneTest: null })
     ).toMatchObject({ reason: expect.stringContaining('done_test_required') });
+    expect(
+      await call('goal.session.update', { goalId: created.goal.id, status: 'completed' })
+    ).toMatchObject({ reason: expect.stringMatching(/^complete_via_round:/) });
+    db.prepare('UPDATE neo_goals SET planner = NULL WHERE id = ?').run(created.goal.id);
     const updated = await call(
       'goal.session.update',
       { ownerSessionId: 'neo:root', goalId: created.goal.id, status: 'completed', progress: 100 },
@@ -327,13 +358,6 @@ describe('session-owned goals', () => {
     ).toMatchObject({ status: 'active', completedAt: null });
     await call('goal.session.update', { goalId: created.goal.id, status: 'completed' });
     expect((await call('goal.session.list', { includeClosed: true })).goals).toHaveLength(1);
-    expect(
-      db
-        .prepare(
-          'SELECT event_type, source FROM space_goal_events WHERE goal_id = ? ORDER BY rowid'
-        )
-        .all(created.goal.id)
-    ).toEqual([]);
     expect(audited).toEqual([
       'goal.session.create',
       'goal.session.update',
@@ -402,9 +426,9 @@ describe('a goal in its own session', () => {
       expect(await call('goal.session.list', { ownerSessionId: 'neo:root' }, own)).toMatchObject({
         reason: expect.stringContaining('owner_denied'),
       });
-      expect(
-        (await call('goal.session.update', { goalId, status: 'completed' }, own)).goal.status
-      ).toBe('completed');
+      expect(await call('goal.session.update', { goalId, status: 'completed' }, own)).toMatchObject(
+        { reason: expect.stringMatching(/^complete_via_round:/) }
+      );
     } finally {
       db.close();
     }
