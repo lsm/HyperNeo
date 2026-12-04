@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -16,6 +16,50 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 mkdirSync(join(run, 'evidence'), { recursive: true });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+const workerId = crypto.randomUUID();
+const worker = { adapter: 'claude-desktop', id: `local_${workerId}` };
+const records = join(run, 'home/Library/Application Support/Claude/claude-code-sessions/fixture/account');
+const project = join(run, 'home/.claude/projects', run.replace(/[/.]/g, '-'));
+const workerPid = join(run, 'worker.pid');
+const workerRelease = join(run, 'worker.release');
+const releaseWorker = async () => {
+  if (!existsSync(workerPid)) return;
+  const pid = Number(readFileSync(workerPid, 'utf8'));
+  writeFileSync(workerRelease, 'done');
+  const deadline = Date.now() + 5_000;
+  while (true) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      assert.equal((error as NodeJS.ErrnoException).code, 'ESRCH');
+      return;
+    }
+    assert(Date.now() < deadline, 'synthetic worker did not exit');
+    await new Promise((done) => setTimeout(done, 20));
+  }
+};
+mkdirSync(records, { recursive: true });
+mkdirSync(project, { recursive: true });
+writeFileSync(join(records, `${worker.id}.json`), JSON.stringify({ sessionId: worker.id,
+  cliSessionId: workerId, cwd: run, title: 'Synthetic worker', permissionMode: 'auto' }));
+writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun
+import { existsSync, writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args[0] === 'agents' && args[1] === '--json') {
+  console.log('[]');
+} else if (args[0] === '-p' && args[1] === '--resume' && args[2] === ${JSON.stringify(workerId)}) {
+  writeFileSync(${JSON.stringify(join(project, `${workerId}.jsonl`))}, JSON.stringify({
+    type: 'user', uuid: crypto.randomUUID(), timestamp: new Date().toISOString(),
+    message: { role: 'user', content: args.at(-1) },
+  }) + '\\n');
+  writeFileSync(${JSON.stringify(workerPid)}, String(process.pid));
+  const deadline = Date.now() + 15_000;
+  while (!existsSync(${JSON.stringify(workerRelease)}) && Date.now() < deadline)
+    await Bun.sleep(20);
+} else {
+  process.exitCode = 2;
+}
+`, { mode: 0o700 });
 const network = globalThis.fetch;
 globalThis.fetch = ((input, init) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
@@ -71,8 +115,9 @@ try {
   };
   const refused = async (name: string, reason: string) => {
     const result = await reserve();
-    assert.equal(result.code, 1); assert.equal(result.value.reason, reason);
-    cases.push({ name, restarts, reason }); assert.equal(restarts, 0);
+    cases.push({ name, restarts, ...result });
+    assert.equal(result.code, 1, name); assert.equal(result.value.reason, reason);
+    assert.equal(restarts, 0);
   };
   await rpc('settings.global.update', { updates: { voice: { enabled: true, mode: 'batch',
     endpoint: 'http://127.0.0.1:1/transcriptions', model: 'fixture', allowPrivateNetwork: true } } });
@@ -95,6 +140,14 @@ try {
   await state.setProcessing('fixture-turn');
   await refused('busy Neo turn', 'neo_busy');
   await state.setIdle();
+  const delivery = await operation<{ ok: boolean; value?: { delivered: boolean } }>('work.send', {
+    ref: worker, from: `session:${id}`, message: 'Hold this synthetic worker turn',
+  });
+  assert(delivery.ok && delivery.value?.delivered, JSON.stringify(delivery));
+  const pid = Number(readFileSync(workerPid, 'utf8'));
+  process.kill(pid, 0);
+  await refused('worker turn still running after dispatch receipt', 'worker_busy');
+  await releaseWorker();
   const clock = Date.now;
   let expired: { streamId: string };
   try {
@@ -113,7 +166,7 @@ try {
   await assert.rejects(rpc('voice.stream.stop', expired), /Unknown voice stream/);
   cases.push({ name: 'expired chunk and stop refuse during the lease', restarts });
   restarts++;
-  cases.push({ name: 'all clear with text-only listener and old receipt', restarts });
+  cases.push({ name: 'all clear after worker exits, with text-only listener and old receipt', restarts, ...clear });
   await assert.rejects(rpc('voice.stream.start', {}), /updating/i);
   const listen = await operation<{ ok: boolean; reason: string; retryable: boolean }>('neo.speech.listen',
     { sessionId: id, enabled: true, audio: true });
@@ -144,6 +197,7 @@ try {
   assert.equal(restarts, 1);
   passed = true;
 } finally {
+  await releaseWorker();
   socket?.close();
   await app.cleanup();
   writeFileSync(join(run, 'evidence/deploy-wait.json'), JSON.stringify({ passed, restarts,
