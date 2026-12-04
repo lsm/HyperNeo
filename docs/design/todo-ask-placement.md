@@ -2,7 +2,8 @@
 
 Status: proposal, 2026-12-03, revision 2. Design only. Changes `neo-todo-minimal.md` (how a
 todo joins an ask) and the proposal rule in `neo-asks-the-human.md`. Paths without a prefix
-are under `packages/daemon/src/lib/neo/`.
+are under `packages/daemon/src/lib/neo/`; paths starting `lib/` or `storage/` are under
+`packages/daemon/src/`.
 
 ## Why
 
@@ -13,8 +14,9 @@ tracking (its todos' states).
 Because approval sits on the ask, the cheapest way for Neo to run its own next step is to
 put it into an ask the human already approved:
 
-- A new ask needs a human message (`input`) or a proposal card. Without either,
-  `resolveNeoInputAsk` refuses `input_required` (`input-ask.ts`).
+- A new ask needs a human message (`input`) or a proposal card. A `neo.todo.add` call with
+  neither `askId` nor `input` is refused `invalid_input` by its input schema (`Add` in
+  `todo-operations.ts`) before any handler runs.
 - With `askId` and no `input`, `resolveNeoInputAsk` returns that ask unchanged, and
   `requireNeoTodoAddAsk` (`todo-add-operation.ts`) only checks that it is open. Nothing checks
   that the todo belongs to that matter.
@@ -59,17 +61,17 @@ should need a fresh human touch; that is listed below for the human to veto.
 
 ### Who reaches which branch
 
-| Caller and shape                                                                       | Branch                                                                                                                                |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Any caller with `input`                                                                | unchanged: `planNeoInputAsk` and its provenance check                                                                                 |
-| Internal goal sink: `source: 'internal'`, `goal_step` check, ask linked to a goal      | unchanged: the goal's ask                                                                                                             |
-| `neo.todo.add` from Neo (`role: 'neo'`, `sessionId` = Neo's bound session), no `input` | placement                                                                                                                             |
-| `neo.ask.propose` with todos, from Neo, into an existing cardless open ask             | placement, with that ask as the named ask                                                                                             |
-| `neo.ask.propose` with todos, from any other caller, into an existing cardless ask     | refuse `not_owned`                                                                                                                    |
-| Anything else with no `input` (for example a local RPC call, which has no role)        | refuse `input_required`: as today without `askId`; **a deliberate narrowing** with `askId`, which today joins that ask for any caller |
+| Caller and shape                                                                       | Branch                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any caller with `input`                                                                | unchanged: `planNeoInputAsk` and its provenance check                                                                                                                     |
+| Internal goal sink: `source: 'internal'`, `goal_step` check, ask linked to a goal      | unchanged: the goal's ask                                                                                                                                                 |
+| `neo.todo.add` from Neo (`role: 'neo'`, `sessionId` = Neo's bound session), no `input` | placement                                                                                                                                                                 |
+| `neo.ask.propose` with todos, from Neo, into an existing cardless open ask             | placement, with that ask as the named ask                                                                                                                                 |
+| `neo.ask.propose` with todos, from any other caller, into an existing cardless ask     | refuse `not_owned`                                                                                                                                                        |
+| Anything else with no `input` (for example a local RPC call, which has no role)        | refuse `input_required`; without `askId` today's schema refuses it as `invalid_input`; **a deliberate narrowing** with `askId`, which today joins that ask for any caller |
 
 - The goal sink already calls with `{ source: 'internal', role: 'neo' }` (`goal-sink.ts`), and
-  a local RPC caller has no role (`operations/rpc-adapter.ts`), so the branches are told apart
+  a local RPC caller has no role (`lib/operations/rpc-adapter.ts`), so the branches are told apart
   by recorded caller facts, not by the input shape.
 - The draft loop of `neo.ask.propose` (`ask-record-operations.ts`) already refuses todos
   `proposal_todos` when the call opens a proposal, when no ask exists yet, and when the
@@ -199,7 +201,7 @@ Notes:
 ### Through the write
 
 A todo is added by one of two routes in `admitNeoTodo` (`todo-add-operation.ts`): the DB
-writer (`commitAdd`, `neo-todo-add-write.ts`) for packs it covers, and the fallback
+writer (`commitAdd`, `storage/repositories/neo-todo-add-write.ts`) for packs it covers, and the fallback
 `recordNeoTodo` (`todo-operations.ts`) for the rest. Both insert, and both can bind the todo
 to a worker, which marks it started, before `recordNeoTodoAdmission` sends to that worker.
 
@@ -283,7 +285,7 @@ happens if the human drops it. Any of them can be vetoed.
 | The origin lookup reads every ask status, not `findAsk`                                                                                                                                                             | Codex review                                                             | A follower could open a second ask after the first was dropped or settled                                                           |
 | Joins keep every refusal that runs today (`source_plan_fixed`, destination acceptance)                                                                                                                              | Codex review                                                             | Placement could admit a join today's checks refuse                                                                                  |
 | **Disputed by Codex review:** a new ask from finished work needs no fresh human action                                                                                                                              | human decision, kept                                                     | Each such follow-up would need a card or a reply, as today                                                                          |
-| A live step in a settled ask opens a new ask                                                                                                                                                                        | review bot                                                               | That case has no answer                                                                                                             |
+| A recently finished step in a settled ask opens a new ask                                                                                                                                                           | review bot                                                               | That case has no answer                                                                                                             |
 
 Unchanged from today: empty `after` with no human message needs a proposal; a settled ask
 is never joined; work that moves money, changes an account, or sends or publishes outside
@@ -309,7 +311,9 @@ Each slice is off fresh `dev`, near 300 production lines.
    committed ask returned for binding. Race tests where the ask settles before the insert,
    on each route; a retried follower.
 3. **Wire:** the placement stage in `neo.todo.add` before `resolveNeoInputAsk` and in the
-   `neo.ask.propose` todo branch. Parity tests for the input path, the goal sink and the
+   `neo.ask.propose` todo branch. The `Add` schema's refinement that requires `askId` or
+   `input` moves into that stage: a Neo call with neither reaches placement, and any other
+   caller with neither is refused `input_required` there. Parity tests for the input path, the goal sink and the
    proposal draft loop; an RPC caller test for `input_required`; a worker proposal test for
    `not_owned`. Prompt text. In the same slice, migrate verify setup calls that add todos
    through RPC with `askId` and no `input` to MCP under the fixture's bound Neo session.
