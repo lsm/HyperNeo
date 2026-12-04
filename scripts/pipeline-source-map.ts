@@ -6,7 +6,7 @@ type FunctionBody = ts.SignatureDeclaration & { body: ts.ConciseBody };
 type PureCall = { file: string; name: string; tests: string[] };
 type Stage = { kind: 'pure' | 'effect'; functions: PureCall[] };
 
-function functionBody(node: ts.Node | undefined): FunctionBody | undefined {
+export function functionBody(node: ts.Node | undefined): FunctionBody | undefined {
   return node && ts.isFunctionLike(node) && 'body' in node && node.body
     ? (node as FunctionBody)
     : undefined;
@@ -24,11 +24,7 @@ const intrinsicMethods =
 const callbackMethods = /^(every|filter|find|findIndex|flatMap|map|reduce|some)$/;
 export const isTestSource = (file: string) => /\.(test|spec)\.tsx?$/.test(file);
 
-export function describeSourceStages(
-  sources: ReadonlyMap<string, string>,
-  module: string,
-  exported: string
-): Stage[] {
+export function createPipelineSourceReader(sources: ReadonlyMap<string, string>) {
   const path = (file: string) => posix.resolve('/', file);
   const zod = resolve('packages/daemon/node_modules/zod');
   const options: ts.CompilerOptions = {
@@ -93,6 +89,34 @@ export function describeSourceStages(
     }
     return false;
   }
+
+  return {
+    path,
+    program,
+    checker,
+    declaration,
+    resolveFunction,
+    functionFromDeclaration,
+    importFrom,
+    isLibrary,
+  };
+}
+
+export function describeSourceStages(
+  sources: ReadonlyMap<string, string>,
+  module: string,
+  exported: string
+): Stage[] {
+  const {
+    path,
+    program,
+    checker,
+    declaration,
+    resolveFunction,
+    functionFromDeclaration,
+    importFrom,
+    isLibrary,
+  } = createPipelineSourceReader(sources);
 
   function isSchema(expression: ts.Expression): boolean {
     const target = declaration(expression);

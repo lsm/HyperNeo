@@ -1,0 +1,245 @@
+import ts from 'typescript';
+import { unwrapPipelineExpression as unwrap } from './pipeline-route-resolver.ts';
+import { createPipelineSourceReader, functionBody } from './pipeline-source-map.ts';
+
+export const effectKeys = ['outside', 'shell', 'web'] as const;
+type Group = (typeof effectKeys)[number] | 'webCovered';
+type Scope = ts.SourceFile | NonNullable<ReturnType<typeof functionBody>>;
+
+function nameOf(node: ts.Node | undefined): string | undefined {
+  if (node && (ts.isIdentifier(node) || ts.isStringLiteralLike(node))) return node.text;
+  if (node && ts.isPropertyAccessExpression(node)) return node.name.text;
+}
+
+const fileWrites =
+  /^(?:(?:writeFile|appendFile|rename|copyFile|truncate|unlink|mkdir|rm)(?:Sync)?|createWriteStream)$/;
+const request =
+  /^(request|callIfConnected|invokeOperation|sendRequest|sendNotification|sendMessage|sendUserMessage|sendToSession|sendToDriver|sendToRef|enqueueDelivery)$/;
+const sqlWrite =
+  /(?:^|;)\s*(?:--[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|VACUUM)\b/i;
+
+export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
+  const {
+    program,
+    checker,
+    declaration,
+    resolveFunction,
+    functionFromDeclaration,
+    importFrom,
+    isLibrary,
+  } = createPipelineSourceReader(sources);
+  const entries: Record<Group, Set<string>> = {
+    outside: new Set(),
+    shell: new Set(),
+    web: new Set(),
+    webCovered: new Set(),
+  };
+  const links = new Map<Scope, Set<Scope>>();
+  const stages = new Set<Scope>();
+  const called = new Set<Scope>();
+  const effects = new Set<Scope>();
+  const calls = new Map<ts.CallExpression, Scope>();
+  const factories = new Map<Scope, { nameSlot: number; slots: number[] }>();
+  const stageCalls = new Set<ts.CallExpression>();
+  const fileOf = (node: ts.Node) => node.getSourceFile().fileName.slice(1);
+  const web = (node: ts.Node) => fileOf(node).startsWith('packages/web/src/');
+  const location = (node: ts.Node) =>
+    node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1;
+  function record(group: Group, node: ts.Node, name?: string) {
+    const parent = node.parent;
+    const binding =
+      parent && (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent))
+        ? nameOf(parent.name)
+        : undefined;
+    const label =
+      binding ??
+      nameOf(functionBody(node)?.name) ??
+      (ts.isSourceFile(node) ? '<module>' : '<callback>');
+    entries[group].add(`${fileOf(node)} ${name ?? `${label}:${location(node)}`}`);
+  }
+
+  function value(expression: ts.Expression | undefined) {
+    if (!expression) return;
+    const node = unwrap(expression);
+    const target = ts.isIdentifier(node) && declaration(node);
+    return target &&
+      ts.isVariableDeclaration(target) &&
+      target.parent.flags & ts.NodeFlags.Const &&
+      target.initializer
+      ? unwrap(target.initializer)
+      : node;
+  }
+
+  function writesSql(expression: ts.Expression | undefined) {
+    const node = value(expression);
+    return (
+      !!node &&
+      (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) &&
+      sqlWrite.test(ts.isTemplateExpression(node) ? node.head.text : node.text)
+    );
+  }
+
+  function isEffect(call: ts.CallExpression) {
+    const callee = unwrap(call.expression);
+    const member = ts.isPropertyAccessExpression(callee) ? callee.expression : undefined;
+    const binding = ts.isIdentifier(callee) ? declaration(callee, false) : undefined;
+    const name =
+      nameOf(
+        binding && ts.isImportSpecifier(binding) ? (binding.propertyName ?? binding.name) : callee
+      ) ?? '';
+    if (
+      fileWrites.test(name) &&
+      ['node:fs', 'node:fs/promises', 'fs', 'fs/promises'].some((module) =>
+        importFrom(binding ?? (member && declaration(member, false)), module)
+      )
+    )
+      return true;
+    if (name === 'fetch')
+      return member
+        ? /^(window|globalThis)$/.test(nameOf(member) ?? '')
+        : !binding || isLibrary(binding.getSourceFile().fileName);
+    if (request.test(name) && (member || !binding || ts.isImportSpecifier(binding))) return true;
+    if (
+      /^(send|submit|steer)$/.test(name) &&
+      member &&
+      /driver|session|transport/i.test(member.getText())
+    )
+      return true;
+    if (name === 'write' && nameOf(member) === 'Bun') return true;
+    if (/^(exec|execute|run)$/.test(name) && writesSql(call.arguments[0])) return true;
+    if (!/^(run|get|all|iterate|values)$/.test(name)) return false;
+    const statement = value(member);
+    return (
+      statement &&
+      ts.isCallExpression(statement) &&
+      /^(prepare|query)$/.test(nameOf(statement.expression) ?? '') &&
+      writesSql(statement.arguments[0])
+    );
+  }
+
+  function readPipeline(terminal: ts.CallExpression, scope: Scope) {
+    if (!/^(end|endAsync)$/.test(nameOf(terminal.expression) ?? '')) return;
+    const pipes: ts.CallExpression[] = [];
+    let root: ts.Expression = terminal;
+    while (ts.isCallExpression(root) && ts.isPropertyAccessExpression(root.expression)) {
+      if (root.expression.name.text === 'pipe' && root.arguments[0]) pipes.unshift(root);
+      root = unwrap(root.expression.expression);
+    }
+    if (!ts.isCallExpression(root) || !root.arguments[0]) return;
+    const builder = unwrap(root.expression);
+    if (
+      !ts.isCallExpression(builder) ||
+      !importFrom(declaration(builder.expression, false), 'superpipe')
+    )
+      return;
+    const configuration = builder.arguments[0];
+    const slots: number[] = [];
+    const name = root.arguments[0];
+    const shell = pipes.length === 2 && (nameOf(pipes[0].arguments[2]) ?? '').startsWith('result:');
+    for (const pipe of pipes) {
+      stageCalls.add(pipe);
+      const stage = unwrap(pipe.arguments[0]);
+      const property =
+        ts.isStringLiteral(stage) && configuration && ts.isObjectLiteralExpression(configuration)
+          ? configuration.properties.find(
+              (item) => nameOf(item.name) === stage.text.replace(/^[!?]/, '')
+            )
+          : undefined;
+      const fn =
+        property && ts.isShorthandPropertyAssignment(property)
+          ? functionFromDeclaration(
+              checker.getShorthandAssignmentValueSymbol(property)?.valueDeclaration
+            )
+          : resolveFunction(
+              property && ts.isPropertyAssignment(property) ? property.initializer : stage
+            );
+      if (fn) stages.add(fn);
+      const parameter = declaration(stage);
+      if (
+        !ts.isSourceFile(scope) &&
+        parameter &&
+        ts.isParameter(parameter) &&
+        parameter.parent === scope
+      )
+        slots.push(scope.parameters.indexOf(parameter));
+    }
+    if (ts.isStringLiteralLike(name)) {
+      let owner: ts.Node = terminal;
+      while (ts.isExpression(owner.parent) && !ts.isCallExpression(owner.parent))
+        owner = owner.parent;
+      if (web(terminal))
+        record(
+          'webCovered',
+          owner,
+          nameOf(ts.isVariableDeclaration(owner.parent) ? owner.parent.name : undefined) ??
+            name.text
+        );
+      if (shell) record('shell', terminal, name.text);
+    }
+    if (!ts.isSourceFile(scope)) {
+      const nameSlot = shell
+        ? scope.parameters.indexOf(declaration(name) as ts.ParameterDeclaration)
+        : -1;
+      if (slots.length || nameSlot >= 0) factories.set(scope, { nameSlot, slots });
+    }
+  }
+
+  for (const file of program.getSourceFiles()) {
+    if (file.isDeclarationFile) continue;
+    function scan(node: ts.Node, enclosing: Scope) {
+      const scope = functionBody(node) ?? enclosing;
+      if (!links.has(scope)) links.set(scope, new Set());
+      if (ts.isCallExpression(node)) {
+        calls.set(node, scope);
+        readPipeline(node, scope);
+      }
+      ts.forEachChild(node, (child) => scan(child, scope));
+    }
+    scan(file, file);
+  }
+
+  for (const [call, scope] of calls) {
+    if (isEffect(call)) effects.add(scope);
+    if (stageCalls.has(call)) continue;
+    const callee = resolveFunction(call.expression);
+    const factory = callee && factories.get(callee);
+    if (factory && factory.nameSlot >= 0) {
+      const name = value(call.arguments[factory.nameSlot]);
+      if (name && ts.isStringLiteralLike(name)) record('shell', call, name.text);
+    }
+    const aim = (target: Scope | undefined) => {
+      if (!target) return;
+      links.get(scope)?.add(target);
+      called.add(target);
+    };
+    aim(callee);
+    call.arguments.forEach((argument, index) => {
+      const fn = resolveFunction(argument);
+      if (fn && factory?.slots.includes(index)) stages.add(fn);
+      else aim(fn);
+    });
+  }
+
+  function reachable(roots: Iterable<Scope>) {
+    const seen = new Set<Scope>();
+    const pending = [...roots];
+    while (pending.length) {
+      const scope = pending.pop()!;
+      if (seen.has(scope)) continue;
+      seen.add(scope);
+      for (const callee of links.get(scope) ?? []) pending.push(callee);
+    }
+    return seen;
+  }
+  const inside = reachable(stages);
+  const outside = reachable(
+    [...links.keys()].filter((scope) => !called.has(scope) && !stages.has(scope))
+  );
+  for (const scope of effects) {
+    if (inside.has(scope) && web(scope)) record('webCovered', scope);
+    if (!inside.has(scope) || outside.has(scope)) record(web(scope) ? 'web' : 'outside', scope);
+  }
+  return Object.fromEntries(
+    Object.entries(entries).map(([key, rows]) => [key, [...rows].sort()])
+  ) as Record<Group, string[]>;
+}
