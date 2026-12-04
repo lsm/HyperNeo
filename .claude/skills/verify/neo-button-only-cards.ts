@@ -238,6 +238,15 @@ try {
     evidence.push({ name: operation, refused });
     assert.deepEqual(refused, { ok: false, reason: 'human_apply_required' });
   }
+  for (const [operation, questionId, table] of [
+    ['neo.rule.applyAnswer', pendingRule.questionId, 'neo_rule_proposals'],
+    ['pack.preferences.applyAnswer', pendingPreference.questionId, 'neo_pack_preference_proposals'],
+  ] as const) {
+    db.prepare(`UPDATE ${table} SET applied_at=? WHERE question_id=?`).run(Date.now(), questionId);
+    const retried = await neo(operation, { questionId });
+    evidence.push({ name: operation, retried });
+    assert.deepEqual(retried, { ok: true }, 'A previously applied proposal must acknowledge a retry');
+  }
   assert(!app.db.getGlobalSettings().neo?.standingRules?.includes('Historical chat cannot save this rule.'));
   assert(!db.prepare("SELECT 1 FROM neo_pack_preferences WHERE scope_key='synthetic/legacy'").get());
 
@@ -258,7 +267,7 @@ try {
   assert(kept.ok && kept.todo && ['todo', 'doing', 'blocked'].includes(kept.todo.state));
   evidence.push({ name: 'legacy Remove', kept });
   console.log(`PASS: ${Object.keys(cases).length} cards kept their buttons; ordinary chat stayed open until Neo recorded its answer and exact words.`);
-  console.log('PASS: historical chat applied neither a standing rule nor a pack setting, and the refresh kept the todo.');
+  console.log('PASS: historical chat applied neither a standing rule nor a pack setting, acknowledged previously applied proposals without replay, and kept the todo on refresh.');
 } finally {
   try {
     await transport.close();
