@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
@@ -87,7 +86,7 @@ try {
     JSON.parse((await neo({ name, input })).content[0].text);
   app.jobProcessor.start();
   const ask = new NeoAskTodoRepository(sql);
-  const desktopTodo = async (title: string) => {
+  const desktopTodo = async (title: string, identity: Record<string, string> = {}) => {
     const opened = await fromNeo('neo.ask.propose', { title, sourcePlan: null, request: `${title}?`, desktopApps: ['com.apple.calculator'] });
     assert(opened.ok, JSON.stringify(opened));
     const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
@@ -97,11 +96,13 @@ try {
     return fromNeo('neo.todo.add', {
       askId: opened.ask.id, title, plan: false, after: [], instruction: `${title}.`, desktopApps: ['com.apple.calculator'],
       check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'done') } },
-      target: { verb: 'start', adapter: 'hyperneo', place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } },
+      target: { verb: 'start', adapter: 'hyperneo', ...identity },
     });
   };
 
-  const added = await desktopTodo('Read the Calculator display');
+  const added = await desktopTodo('Read the Calculator display', {
+    model: 'desk-second', provider: 'custom:desk-second', effort: 'think16k',
+  });
   assert(added.ok && added.todo, JSON.stringify(added));
   const ref = new NeoTodoSessionRepository(sql).readRef(added.todo.id);
   assert(ref, JSON.stringify(added));
