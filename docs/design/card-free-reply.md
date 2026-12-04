@@ -142,23 +142,27 @@ or `chat`). Proposal acceptance and archive approval already do.
 
 Two effects outlive their card, so they are checked wherever they resume.
 
-**Codex setup** (`codex-setup.ts`) persists its decision and card id. A
-card-backed setup is pending while the state still carries `decision`
-and `questionId`; today it writes `enabled` with `decision: 'approved'`
-before the host change finishes, and only a finished apply rewrites the
-state without them. A completed setup (no `questionId`) and a manual one
-(enabled without a card) are not pending and start as today.
+**Codex setup** (`codex-setup.ts`) persists its decision and card id.
+Today it writes `enabled` with `decision: 'approved'` before the host
+change finishes, and only a finished apply rewrites the state without
+them. So a setup is pending, never completed, while it is `approved` with
+a `questionId`. A completed setup (no decision), a manual one (enabled
+without a card) and a completed one re-asked after a transient
+`configured()` failure (`asked`, keeping its `enabled`, lines 139-144) are
+not pending.
 
 New: one check, `pendingSetupApproved(state)`, passes any state that is
 not pending, and a pending one only if its card was answered by button
-with `Set up Codex`. A decline is terminal: `Keep current setup` (button)
-writes `decision: 'declined'` with `enabled: false`, where today it keeps
-the `enabled` it found, so no path can resume a partial setup after it.
-It guards all three paths that can resume a pending setup:
+with `Set up Codex`. It guards all three paths that can resume a pending
+setup:
 
-- the check loop: a failing `approved` state resets to `asked` with a new
-  card instead of applying, and an `asked` state whose card is retired or
-  missing gets a new card, so setup never waits on a closed card;
+- the check loop: a failing pending state resets to `asked` with a new
+  card and `enabled: false`, since that setup never completed; an `asked`
+  state whose card is retired or missing gets a new card, so setup never
+  waits on a closed card. `Keep current setup` keeps the `enabled` it
+  finds, as today: it stays off for a reset setup that never completed,
+  and stays on for a completed setup re-asked after drift, so `login()`
+  and `recover()` still restore it;
 - `login()` at startup, which today resumes any `enabled` state before the
   check loop runs: on failure it does not set the environment or start the
   bridge, and the check loop asks again;
@@ -242,9 +246,11 @@ Tests call the intake pipeline or the named operation.
    as `approved` or as `asked` with a retired card, asks again with a new
    card and changes nothing through the check loop, `login()` or a direct
    `recover()`; a completed and a manual setup still start at login. A
-   chat-backed partial setup re-asked and declined by button with `Keep
-current setup` is left disabled: a later `login()` or `recover()`
-   starts nothing; an outgoing
+   chat-backed partial setup reset and then declined by button with `Keep
+   current setup` stays disabled: a later `login()` or `recover()` starts
+   nothing. A completed setup re-asked after a transient `configured()`
+   failure and declined the same way stays enabled: `login()` and
+   `recover()` still restore it; an outgoing
    protected commit or conflict resolution confirmed by chat, left local
    by a failed push, blocks the next document push. A legacy chat answer
    with no provenance reaches its worker as a chat reply, unquoted. `neo.question.retire` on
