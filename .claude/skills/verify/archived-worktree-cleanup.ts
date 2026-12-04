@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { createServer } from 'node:http';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { getProjectShortKey } from '../../../packages/daemon/src/lib/worktree-path-utils.ts';
@@ -169,18 +169,32 @@ try {
     { key: 'ignored-local-settings', removed: false, path: '.claude/settings.local.json' },
     { key: 'staged-finder', removed: false, path: '.DS_Store' },
     { key: 'open-finder', removed: false, path: '.DS_Store' },
+    { key: 'wrangler-pages', removed: false, path: '.wrangler/cache/pages.json' },
+    { key: 'wrangler-account', removed: false, path: '.wrangler/cache/wrangler-account.json' },
+    { key: 'unqualified-cargo', removed: false, path: 'sdk/rust/target/debug/local' },
+    { key: 'unqualified-ts', removed: false, path: 'trader/web/tsconfig.node.tsbuildinfo' },
+    { key: 'qualified-ts', removed: true, path: 'trader/web/tsconfig.node.tsbuildinfo' },
   ];
   const starter = [];
   for (const { key, removed, path } of starterCases) {
+    if (key === 'qualified-ts') {
+      const project = 'trader/web';
+      mkdirSync(join(source, project), { recursive: true });
+      writeFileSync(join(source, project, 'tsconfig.node.json'), '{}\n');
+      writeFileSync(join(source, project, 'package.json'), '{}\n');
+      git(source, 'add', '--', project);
+      git(source, 'commit', '-qm', 'add tracked project files');
+      git(source, 'push', '-q', 'origin', 'dev');
+    }
     const id = crypto.randomUUID();
     const tree = await manager.createWorktree({ sessionId: id, repoPath: source });
     assert(tree);
     const directory = tree.worktreePath;
     await app.db.createSession({ ...session, id, workspacePath: directory, worktree: tree });
     if (key === 'ignored-local-settings') {
-      mkdirSync(join(directory, '.claude'));
       writeFileSync(join(source, '.git/info/exclude'), '.claude/settings.local.json\n');
     }
+    mkdirSync(dirname(join(directory, path)), { recursive: true });
     writeFileSync(join(directory, path), 'synthetic local content');
     if (key === 'staged-finder') git(directory, 'add', '--', path);
     const descriptor = key === 'open-finder' ? openSync(join(directory, path), 'r') : undefined;
@@ -362,7 +376,7 @@ try {
     assert.equal(git(source, 'rev-parse', tree.branch), head);
   }
   evidence.squash = squashResults;
-  console.log('PASS: seven published worktrees and two new eligible worktrees were removed. The exact squash was accepted and its branch preserved. A different squash, ignored local settings, staged metadata and an open file were kept.');
+  console.log('PASS: seven published worktrees and three new eligible worktrees were removed. Finder metadata, qualified TypeScript build info and the exact squash passed. Ignored settings, Wrangler caches, unqualified output, staged metadata and an open file were kept.');
 
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
