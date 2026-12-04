@@ -21,16 +21,24 @@ const workspace = join(run, 'workspace');
 const sdk = await import(
   '../../../packages/daemon/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs'
 );
-const starts: { model: string; replayedToolUse: unknown[] }[] = [];
+const returnToAnthropic = process.argv.includes('--return-to-anthropic');
+const mcpBlocks = [
+  { type: 'mcp_tool_use', id: 'mcpu_synthetic', name: 'lookup', input: { query: 'weather' } },
+  {
+    type: 'mcp_tool_result',
+    tool_use_id: 'mcpu_synthetic',
+    content: [{ type: 'text', text: 'Sunny' }],
+  },
+];
+const starts: { model: string; replayedBlocks: { type: string; text?: string }[] }[] = [];
 const releases: (() => void)[] = [];
 let sdkSessionId = '';
-const toolUseBlocks = () =>
+const replayedBlocks = () =>
   readFileSync(getSDKSessionFilePath(workspace, sdkSessionId), 'utf8')
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
-    .flatMap((line) => (Array.isArray(line.message?.content) ? line.message.content : []))
-    .filter((block: { type?: string }) => block.type === 'tool_use');
+    .flatMap((line) => (Array.isArray(line.message?.content) ? line.message.content : []));
 mock.module('@anthropic-ai/claude-agent-sdk', () => ({
   ...sdk,
   query: ({
@@ -45,12 +53,15 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
       release = done;
       releases.push(done);
     });
-    const first = typeof prompt !== 'string' && starts.length === 0;
+    const turn = starts.length;
+    const first = turn === 0;
+    const backOnAnthropic = returnToAnthropic && turn === 2;
+    const history = typeof prompt === 'string' || first ? [] : replayedBlocks();
+    const rejected =
+      backOnAnthropic &&
+      history.some((block: { type: string }) => mcpBlocks.some((mcp) => block.type === mcp.type));
     if (typeof prompt !== 'string')
-      starts.push({
-        model: options?.model ?? '',
-        replayedToolUse: first ? [] : toolUseBlocks(),
-      });
+      starts.push({ model: options?.model ?? '', replayedBlocks: history });
     return {
       async *[Symbol.asyncIterator]() {
         if (typeof prompt === 'string') {
@@ -91,6 +102,16 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
             }) + '\n'
           );
         }
+        if (returnToAnthropic && turn === 1) {
+          appendFileSync(
+            getSDKSessionFilePath(workspace, sdkSessionId),
+            JSON.stringify({
+              type: 'assistant',
+              uuid: crypto.randomUUID(),
+              message: { role: 'assistant', content: mcpBlocks },
+            }) + '\n'
+          );
+        }
         yield {
           type: 'system',
           subtype: 'init',
@@ -114,8 +135,14 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
           uuid: crypto.randomUUID(),
           session_id: sdkSessionId,
           parent_tool_use_id: null,
-          is_error: first,
-          result: first ? 'API Error: 429 rate_limit_error: too many requests' : 'SWITCH_RECOVERED',
+          is_error: first || rejected,
+          result: first
+            ? 'API Error: 429 rate_limit_error: too many requests'
+            : rejected
+              ? "API Error: 400 messages: Input tag 'mcp_tool_use' does not match any expected tags"
+              : backOnAnthropic
+                ? 'ANTHROPIC_RECOVERED'
+                : 'SWITCH_RECOVERED',
           duration_ms: 1,
           duration_api_ms: 1,
           num_turns: 1,
@@ -200,7 +227,7 @@ try {
   for (const server of registry.servers)
     await hub.request('mcp.registry.setEnabled', { id: server.id, enabled: false });
   await app.settingsManager.updateGlobalSettingsAsync({
-    fallbackModels: [{ provider: 'glm', model: 'glm-5' }],
+    fallbackModels: [{ provider: 'glm', model: returnToAnthropic ? 'glm-5.3' : 'glm-5' }],
   });
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: workspace,
@@ -217,9 +244,33 @@ try {
   evidence.session = (await hub.request<{ session: Session }>('session.get', { sessionId })).session;
   assert.equal((evidence.session as Session).config.provider, 'glm');
   assert.equal(starts.length, 2);
-  assert.deepEqual(starts[1].replayedToolUse, [
+  assert.deepEqual(starts[1].replayedBlocks.filter((block) => block.type === 'tool_use'), [
     { type: 'tool_use', id: 'toolu_synthetic', name: 'Bash', input: { command: 'ls' } },
   ]);
+  if (returnToAnthropic) {
+    const switched = await hub.request<{ success: boolean; error?: string }>(
+      'session.model.switch',
+      { sessionId, model: 'opus', provider: 'anthropic' }
+    );
+    assert.equal(switched.success, true, switched.error);
+    await hub.request('message.send', { sessionId, content: 'What did the tool find?' });
+    await until(async () => {
+      const { sdkMessages } = await hub.request<{
+        sdkMessages: { type: string; result?: string }[];
+      }>('message.sdkMessages', { sessionId });
+      const result = sdkMessages.find(
+        (m) => m.type === 'result' && /ANTHROPIC_RECOVERED|API Error: 400/.test(m.result ?? '')
+      );
+      if (!result) return false;
+      evidence.returnResult = result.result;
+      return true;
+    }, 'The turn after switching back never settled');
+    assert.equal(evidence.returnResult, 'ANTHROPIC_RECOVERED');
+    assert.equal(starts.length, 3);
+    const history = starts[2].replayedBlocks;
+    assert(history.some((block) => block.type === 'text' && block.text?.includes('lookup')));
+    assert(history.some((block) => block.type === 'text' && block.text?.includes('Sunny')));
+  }
   evidence.passed = true;
 } finally {
   await transport.close();
