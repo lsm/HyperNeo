@@ -18,6 +18,7 @@ const workers = new Set([
   'storage/repositories/remote-daemon-secret-worker.ts',
   'storage/repositories/mailbox-delivery-read-worker.ts',
   'storage/repositories/neo-ask-input-worker.ts',
+  'storage/repositories/neo-answered-card-read.ts',
   'storage/repositories/neo-front-input-worker.ts',
   'storage/repositories/neo-front-refusal-worker.ts',
   'storage/repositories/neo-ask-topic-read.ts',

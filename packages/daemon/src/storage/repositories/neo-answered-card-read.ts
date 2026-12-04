@@ -1,6 +1,9 @@
+import type { NeoAnsweredCard } from '@hyperneo/shared/types/neo-answered-card';
+import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import type { Database } from '../sqlite-compat.ts';
 import { NEO_ANSWERED_CARDS_LIMIT } from '../../lib/neo/answered-cards.ts';
 
-export const ASK_FAMILY_IN_CONVERSATION = `FROM neo_asks a
+const ASK_FAMILY_IN_CONVERSATION = `FROM neo_asks a
   LEFT JOIN neo_asks parent ON parent.id = a.parent_id
   WHERE (COALESCE(parent.session_id, a.session_id) = ?1
     OR substr(COALESCE(parent.session_id, a.session_id), 1, 4) <> 'neo:')`;
@@ -12,3 +15,29 @@ export const NEO_RECENT_ANSWERS = `SELECT q.id, q.ask_id AS askId, q.kind, q.tex
   WHERE q.answered_by IS NOT NULL AND q.answered_at IS NOT NULL
     AND EXISTS (SELECT 1 ${ASK_FAMILY_IN_CONVERSATION} AND a.id = q.ask_id)
   ORDER BY q.answered_at DESC, q.id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}`;
+
+type RecentAnswerRow = Pick<
+  NeoQuestion,
+  'id' | 'askId' | 'cause' | 'text' | 'yesLabel' | 'noLabel'
+> &
+  Pick<NeoAnsweredCard, 'kind' | 'answeredAt' | 'answeredBy'> & {
+    options: string | null;
+    todos: string;
+    answer: string | null;
+  };
+
+export function readNeoConversationAskIds(
+  db: Database,
+  root: string | null,
+  ids: readonly string[]
+) {
+  const rows = db
+    .prepare(`SELECT a.id ${ASK_FAMILY_IN_CONVERSATION}
+    AND a.id IN (SELECT value FROM json_each(?2))`)
+    .all(root, JSON.stringify(ids)) as { id: string }[];
+  return new Set(rows.map(({ id }) => id));
+}
+
+export function readNeoRecentAnswerRows(db: Database, root: string | null) {
+  return db.prepare(NEO_RECENT_ANSWERS).all(root) as RecentAnswerRow[];
+}
