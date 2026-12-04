@@ -41,7 +41,8 @@ approved action card; every other click, key and edit runs without one.
    Example GmbH"). The writer (`createNeoWorkerQuestionWriter`) refuses an
    `app` outside the todo's apps (`action_app_not_approved`). It asks the host to read
    the target without dispatching and stores the call, the target's role,
-   title and a crop of the window around it on the card as `action_json`
+   title, a crop of the window around it and the window's text (every
+   static text and field value in its UI tree, in order) on the card as `action_json`
    (one new `neo_questions` column, like `archive_json`). It sets the
    options itself to Approve and Don't approve in the human's language.
    The card shows the kind, the app, the summary, the crop with the
@@ -70,9 +71,13 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    the daemon reads the window fresh and finds the stored element there by
    role, title and position. It dispatches with the fresh element token and
    `ui_tree_revision`, since the revision moves on every repaint and would
-   otherwise refuse most approvals. Only when no element in the same app
-   and window matches is the call refused `target_changed`; the worker
-   gets the not-done note and asks again. A failed dispatch after the
+   otherwise refuse most approvals. It also compares the fresh window
+   text with the card's: a changed amount, recipient or any other shown
+   text refuses the call `context_changed`, so a page that updated while
+   the human read the card needs a fresh approval. When no element in the
+   same app and window matches, the call is refused `target_changed`. In
+   both cases nothing is claimed, the worker gets the not-done note and
+   asks again with a new card. A failed dispatch after the
    claim does not restore it; the worker asks again.
 4. **Answer.** The delivery sends `neoQuestionAnsweredNote` through
    `work.send`. That note names how every worker question was answered:
@@ -112,6 +117,9 @@ This is the narrow version. It does not gate every effect:
 - An effect the worker does not declare, through a keyboard shortcut, an
   autosaving field or such a control, is not gated. It rests on the
   worker following its instructions, as today.
+- The context check reads text only. A change shown only in an image is not
+  caught, and a window whose text keeps changing (a clock, a countdown)
+  refuses every approval until the worker asks from a steadier view.
 
 What it does guarantee: a declared action and a labelled control run only
 from a button the human pressed on a card that showed the exact call, once,
@@ -130,10 +138,11 @@ every call either way.
 3. Button Approve dispatches the stored call exactly once; two concurrent
    deliveries of one answer dispatch once.
 4. Not dispatched: a declined card, a chat answer (refused), a changed
-   target element or title (`target_changed`); a repaint that only
-   moves the revision still dispatches, and a target in
+   target element or title (`target_changed`), a changed amount or
+   recipient in the window text (`context_changed`), and a target in
    another app, including 1Password when the card's app is a browser and
-   the todo grants both (`app_not_in_todo_scope`).
+   the todo grants both (`app_not_in_todo_scope`). A repaint that leaves
+   the window text unchanged and only moves the revision still dispatches.
 5. An approved card to send one message cannot cause a different input in
    the same app: the daemon dispatches only the stored call, and the
    worker's own click on another "Send" button is refused
