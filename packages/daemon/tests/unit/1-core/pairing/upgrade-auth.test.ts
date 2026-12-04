@@ -68,7 +68,11 @@ describe('upgrade authentication', () => {
         }
         if (channel === 'cookie') headers.origin = 'https://daemon.example';
         const identity = await authenticate(upgrade(headers), '127.0.0.1');
-        expect(identity).toEqual(expected ? { deviceId: paired?.device.id, kind: expected } : null);
+        if (expected === null) expect(identity).toBeNull();
+        else {
+          expect(identity?.kind).toBe(expected);
+          expect(identity?.deviceId).toBe(paired?.device.id);
+        }
       } finally {
         db.close();
       }
