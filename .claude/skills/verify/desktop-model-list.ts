@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { MessageHub, WebSocketClientTransport, type GlobalSettings } from '../../../packages/shared/src/mod.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -8,6 +8,7 @@ import { NeoRepository } from '../../../packages/daemon/src/storage/repositories
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { configureLogger, LogLevel, subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
 
 const run = resolve(process.argv.at(-1)!);
 const eligibilityOnly = process.argv.slice(2, -1).includes('--eligibility-only');
@@ -96,6 +97,34 @@ async function verifySettingsSave() {
   assert.match(refusal ?? '', /desktopControlModels\[1\]\.thinkingLevel.*medium.*think16k/);
   assert.deepEqual(saved, valid);
   console.log('desktop thinking save PASS accepted=1 refused=1 rows=2');
+
+  await endpoint('desk-first', 'anthropic-messages');
+  await hub.request('models.list', { forceRefresh: true });
+  const legacyEntry = { ...valid[0], thinkingLevel: 'medium' };
+  app.db.updateGlobalSettings({
+    desktopControlModels: [legacyEntry, valid[1]] as unknown as GlobalSettings['desktopControlModels'],
+  });
+  configureLogger({ globalLevel: LogLevel.WARN });
+  const warnings: string[] = [];
+  const unsubscribe = subscribeToStructuredLogs(({ level, module, message }) => {
+    if (level === 'warn' && module === 'hyperneo:daemon:desktop-model-list') warnings.push(message);
+  });
+  try {
+    const sessionId = await app.sessionManager.createSession({
+      title: 'Desktop thinking verification',
+      workerTemplate: 'worker.desktop',
+    });
+    const worker = (await app.sessionManager.getSessionAsync(sessionId))!.getSessionData();
+    const { model, thinkingLevel } = worker.config;
+    writeFileSync(join(run, 'evidence/desktop-thinking-legacy.json'), JSON.stringify({ model, thinkingLevel, warnings }, null, 2));
+    assert.equal(model, 'desk-first');
+    assert.equal(thinkingLevel, 'off');
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /desk-first.*medium.*Off/);
+    console.log('desktop thinking legacy PASS model=desk-first level=off warnings=1');
+  } finally {
+    unsubscribe();
+  }
 }
 
 async function verifyDesktopStart() {

@@ -5,6 +5,7 @@ import type {
   ProviderCapabilities,
   ProviderRecord,
 } from '@hyperneo/shared';
+import { normalizeThinkingLevel } from '@hyperneo/shared';
 import { resolveCustomEndpointType } from '@hyperneo/shared/types/custom-endpoint';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { entryKey } from '../agent/fallback-recovery.ts';
@@ -18,6 +19,7 @@ import {
   resolveModelCapabilities,
 } from '../providers/custom-endpoint-provider.ts';
 import { pickCatalogModel } from './new-session-model.ts';
+import { desktopThinkingLevelRefusal } from './desktop-thinking-level.ts';
 
 const log = new Logger('desktop-model-list');
 
@@ -98,7 +100,9 @@ export function desktopControlChain(
     const canonical = {
       provider: found.provider,
       model: found.id,
-      ...(entry.thinkingLevel ? { thinkingLevel: entry.thinkingLevel } : {}),
+      ...(entry.thinkingLevel === undefined
+        ? {}
+        : { thinkingLevel: normalizeThinkingLevel(entry.thinkingLevel) }),
     };
     if (chain.has(entryKey(canonical))) continue;
     if (seesScreenshots(canonical, endpoints, provider(canonical.provider)))
@@ -138,6 +142,13 @@ async function readCatalog(sources: DesktopModelSources): Promise<ModelInfo[]> {
   }
 }
 
+function warnStoredDesktopThinkingLevels(entries: readonly FallbackModelEntry[]): void {
+  for (const entry of entries) {
+    const reason = desktopThinkingLevelRefusal(entry.thinkingLevel, entryKey(entry));
+    if (reason) log.warn(reason, 'The worker uses Off for this saved level.');
+  }
+}
+
 function buildChain(
   entries: readonly FallbackModelEntry[],
   endpoints: readonly CustomEndpointConfig[] | undefined,
@@ -169,6 +180,7 @@ export async function canSwitchToDesktopModel(
   endpoints: readonly CustomEndpointConfig[] | undefined,
   sources: DesktopModelSources
 ): Promise<boolean> {
+  warnStoredDesktopThinkingLevels([entry]);
   const models = await readCatalog(sources);
   const [eligible] = desktopControlChain([entry], models, endpoints ?? [], (id) =>
     sources.provider(id)
@@ -184,6 +196,7 @@ export const selectDesktopControlModel = (
   superpipe({})('select-desktop-control-model') as PipelineAPI
 )
   .input(['entries', 'endpoints', 'sources'])
+  .pipe(warnStoredDesktopThinkingLevels, 'entries')
   .pipe(readCatalog, 'sources', 'models')
   .pipe(buildChain, ['entries', 'endpoints', 'models', 'sources'], 'chain')
   .pipe(firstRunnable, ['chain', 'models', 'sources'], 'selection')

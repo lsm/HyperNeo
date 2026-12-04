@@ -50,3 +50,21 @@ fails, because the worker stays on `desk-first`.
 
 The model server is synthetic. The journey does not drive Calculator or test a
 production provider.
+
+## Thinking levels at settings save
+
+```bash
+TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
+  /absolute/fresh/evidence-directory .claude/skills/verify/desktop-model-list.ts \
+  --settings-only
+```
+
+The helper saves two rows through the live settings RPC. A subsequent save
+with `medium` is refused with the field, value, and supported levels, and the
+prior list stays saved. The helper then seeds a pre-upgrade row in the
+synthetic DB and creates a desktop worker through the session lifecycle. The
+worker is assigned Off and the daemon emits a warning identifying the row.
+
+Pass prints `desktop thinking save PASS` and `desktop thinking legacy PASS`.
+The RPC refusal and saved rows are in `desktop-thinking-save.json`. The
+worker configuration and warning are in `desktop-thinking-legacy.json`.
