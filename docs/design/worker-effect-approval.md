@@ -156,8 +156,11 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    "The human pressed Don't approve for: <summary>. Do not do it." Text Neo
    writes with `work.send`, or a chat note, dispatches nothing.
 5. **Preferences.** The delegation pack's `payment` and `commitments`
-   values change only the worker's text. Under `payment` `self`, the worker
-   fills the form and tells the human to press pay themselves. No
+   values change only the worker's text. Their meanings stay as defined in
+   `packs/delegation/pack.ts`: under `payment` `self` the worker stays off
+   the payment entirely; under `fillStop` it fills the form and tells the
+   human to press pay themselves; under `confirmed` it asks with an action
+   card for the final press. No
    preference lets a sensitive action skip the card.
 
 ## Todos approved before the change
