@@ -43,6 +43,7 @@ import {
   requestCodexDesktopCompaction,
   steerCodexDesktopTurn,
 } from './codex-desktop-handoff.ts';
+import { codexInterruptFailure } from './codex-interrupt-failure.ts';
 import { selectCodexConfiguration } from './codex-start-configuration.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
@@ -1756,15 +1757,10 @@ export async function interruptCodexTurn(
       return { ok: true, value: { stopped: true } };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('thread not found')) {
-        return reject(
-          'unsupported',
-          `Codex Desktop runs thread ${threadId} itself; stop it in the app.`
-        );
-      }
-      return (await readActiveCodexTurn(detail.thread.rolloutPath)) === turnId
-        ? reject('not_delivered', message)
-        : { ok: true, value: { stopped: false } };
+      const activeTurnAfter = message.includes('thread not found')
+        ? undefined
+        : await readActiveCodexTurn(detail.thread.rolloutPath);
+      return codexInterruptFailure({ threadId, turnId, message, activeTurnAfter });
     }
   });
 }
