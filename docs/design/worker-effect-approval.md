@@ -118,7 +118,12 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
 
    The outcome is recorded so no step can strand it. The claim writes
    `outcome: pending`; the dispatch result replaces it with `done`,
-   `not_done` or `unknown`. At startup, a claimed card still `pending`
+   `not_done` or `unknown`, read from the driver's
+   `structuredContent.effect` (`desktop_delivery.rs`), not from the
+   `allowed && reason === null` test `desktop.call` uses: `confirmed` is
+   `done`; a host refusal or effect `refused` is `not_done`;
+   `suspected_noop`, a missing effect or a throw is `unknown`, since the
+   click may still have acted. At startup, a claimed card still `pending`
    becomes `unknown`, since the host may have acted. The worker note is
    sent by the card's answer route, which stays pending
    (`questionAnswers.pending`) until the note is accepted, and is always
@@ -252,8 +257,9 @@ unlabelled control runs without a card, like an undeclared one.
 6. A card for `type_text` shows the stored `text` verbatim even when the
    summary names a different value, and Approve types exactly the shown
    text.
-7. Approve then done, Approve then refused, Approve then a dispatch that
-   throws, and Don't approve each deliver their own note; button, chat and Neo answers to a worker question each
+7. Approve then done (effect `confirmed`), Approve then refused (effect
+   `refused`), Approve then effect `suspected_noop` (recorded `unknown`,
+   never `done`), Approve then a dispatch that throws, and Don't approve each deliver their own note; button, chat and Neo answers to a worker question each
    deliver a note naming that method.
 8. An approved dispatch writes one `desktop.call` audit row naming the
    card, also when `dispatchDesktopCall` throws after sending (recorded
