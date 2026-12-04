@@ -137,7 +137,7 @@ Each change is made at its existing call site, inside the pipeline that already 
 | Codex setup                    | `lib/drivers/codex-setup-question.ts`, called from `lib/rpc-handlers/index.ts`                                                                   | a new card opens with an owner, no ask. `lib/drivers/codex-setup.ts` keeps polling the answer and applying |
 | Home sync conflict             | `reportHomeConflict`, a stage of `neo.home.read` and `neo.home.save`                                                                             | opens with an owner, no ask; `requireHomeChoice` reads `questionOwner`                                     |
 
-The button-only rule in `card-free-reply.md` (#12271) recognises a Codex setup card by its
+The button-only rule in the #12271 design recognises a Codex setup card by its
 ask id, `neoDerivedId('codex-setup:' + question.id)`. A standalone Codex setup card has no
 ask, so it opens with `cause = 'button-only'` (the cause that design adds), and a chat reply
 to it is still refused. Rule, settings and home conflict cards are recognised by their own
