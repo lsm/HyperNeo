@@ -24,29 +24,43 @@ async function checkStandalone(context) {
   const queue = page.locator('[data-human-queue]');
   const card = queue.locator('#neo-ref-question-standalone-card');
   const questionId = 'standalone-card';
+  const standaloneItem = (snapshot) => snapshot.humanQueue?.items.find((item) => item.questionId === questionId);
   const before = rpc('neo.snapshot', {});
   await page.screenshot({ path: join(evidence, 'standalone-open.png'), animations: 'disabled' });
   observations.push({ items: before.humanQueue?.items, needsYou: before.needsYou });
-  assert.deepEqual(before.humanQueue?.items, [
-    { step: 'you', questionId, text: 'Keep the inbox preference?', todos: [] },
-  ]);
-  assert.equal(before.needsYou, 1);
+  assert.deepEqual(standaloneItem(before), { step: 'you', questionId, text: 'Keep the inbox preference?', todos: [] });
+  assert.equal(before.needsYou, 2);
   assert.equal(before.standaloneQuestions?.[0]?.id, questionId);
   assert.equal('askId' in before.standaloneQuestions[0], false);
   assert.match(before.standaloneQuestions[0].sessionId, /^neo:/);
-  await queue.getByRole('button', { name: 'Waiting on you 1', exact: true }).click();
+  await queue.getByRole('button', { name: 'Waiting on you 2', exact: true }).click();
   await card.getByText('Keep the inbox preference?', { exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, 'standalone-open.png'), animations: 'disabled' });
+  const topics = queue.getByRole('group', { name: 'Topic', exact: true });
+  const states = queue.getByRole('group', { name: 'State', exact: true });
+  await topics.getByRole('button', { name: 'Travel 1', exact: true }).click();
+  await card.waitFor({ state: 'hidden' });
+  await states.getByRole('button', { name: 'All 2', exact: true }).click();
+  await topics.waitFor({ state: 'hidden' });
+  try {
+    await card.waitFor();
+  } finally {
+    const allShowsStandalone = await card.isVisible();
+    observations.push({ allShowsStandalone });
+    await page.screenshot({ path: join(evidence, 'standalone-all.png'), animations: 'disabled' });
+  }
+  await states.getByRole('button', { name: /^Waiting on you / }).click();
+  await topics.getByRole('button', { name: 'All 2', exact: true }).click();
   await card.getByRole('button', { name: 'Hold', exact: true }).click();
   await queue.getByRole('button', { name: 'On hold 1', exact: true }).click();
   await card.getByRole('button', { name: 'Take back' }).waitFor();
   const held = rpc('neo.snapshot', {});
-  assert.equal(held.humanQueue?.items[0]?.step, 'held');
-  assert.equal(held.needsYou, 0);
+  assert.equal(standaloneItem(held)?.step, 'held');
+  assert.equal(held.needsYou, 1);
   observations.push({ held: held.humanQueue.items });
   await page.screenshot({ path: join(evidence, 'standalone-held.png'), animations: 'disabled' });
   await card.getByRole('button', { name: 'Take back' }).click();
-  await queue.getByRole('button', { name: 'Waiting on you 1', exact: true }).click();
+  await queue.getByRole('button', { name: 'Waiting on you 2', exact: true }).click();
   await card.getByRole('button', { name: 'Agree', exact: true }).click();
   await card.waitFor({ state: 'hidden' });
   const read = rpc('neo.question.get', { questionId });
@@ -54,8 +68,8 @@ async function checkStandalone(context) {
   assert.equal(read.question?.answer, 'yes');
   assert.equal('askId' in read.question || 'sessionId' in read.question, false);
   observations.push({ read, remaining: rpc('neo.snapshot', {}).needsYou });
-  assert.equal(observations.at(-1).remaining, 0);
-  console.log('PASS: standalone card appears, holds, returns and records the answer');
+  assert.equal(observations.at(-1).remaining, 1);
+  console.log('PASS: All shows a standalone card after selecting a topic; it also holds, returns and records the answer');
 }
 async function checkCardWait(context, theme) {
   const page = await context.newPage();
