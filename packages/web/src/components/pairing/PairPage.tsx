@@ -14,6 +14,8 @@ function pairFailureMessage(
   status: number,
   body: { error?: unknown; retryAfterMs?: unknown }
 ): string {
+  if (status === 400 && body.error === 'daemon_code_in_browser')
+    return 'This code is for a remote daemon. Use a human pairing code for this browser.';
   if (status === 403) return 'Approval was refused. Use an already paired phone or browser.';
   if (status === 401 && body.error === 'code_denied')
     return 'This code was denied. Make a new one with hyperneo pair.';

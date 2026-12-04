@@ -64,8 +64,18 @@ try {
     body: JSON.stringify({ code: daemonPair.code, name: 'Synthetic remote' }),
   });
   assert.equal(remote.status, 200);
-  observed.daemonCodeStillUsable = (await remote.json()).kind === 'daemon';
+  const remoteDevice = await remote.json();
+  observed.daemonCodeStillUsable = remoteDevice.kind === 'daemon';
   assert.equal(observed.daemonCodeStillUsable, true);
+  await unpaired.addCookies([{
+    name: 'hyperneo_device', value: remoteDevice.credential, url: base, httpOnly: true,
+  }]);
+  await wrongBrowser.goto(`${base}/neo`);
+  await wrongBrowser.waitForURL(`${base}/pair`);
+  await wrongBrowser.getByRole('button', { name: 'Pair this browser' }).waitFor();
+  observed.existingDaemonCookieRedirect = new URL(wrongBrowser.url()).pathname;
+  observed.pairedHumanSnapshot = ownerCall('neo.snapshot', {}).ok;
+  assert.equal(observed.pairedHumanSnapshot, true);
   for (const [name, path, neo] of [
     ['root', '/', true],
     ['root-query', '/?source=entry&x=a%20b#message', true],

@@ -17,6 +17,12 @@ the legacy app at `/sessions`, its session deep link and Settings Devices.
 The browser cookie must be HttpOnly and SameSite Strict, and the consumed
 pairing fragment must disappear. Codes stay out of screenshots and logs.
 
+Submit an approved remote-daemon code from a fresh browser. The form explains
+that it needs a human pairing code and sets no cookie. The intended remote-daemon
+client can still redeem its code. Before the fix the form reported success and
+the Neo page showed an operation refusal. An existing daemon cookie directs
+the browser back to pairing, and a human identity can still read the snapshot.
+
 The helper saves route results and screenshots, closes Chromium, stops and
 waits for its daemon, then lets with-run.sh remove its temporary data. Retain
 the before failure where `/` opens the legacy app and becomes `/sessions`.

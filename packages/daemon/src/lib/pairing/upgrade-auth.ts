@@ -1,6 +1,7 @@
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import { Logger } from '../logger.ts';
 import { isAgentReadRequest } from './read-page.ts';
+import { canUseDeviceCookie } from './device-cookie.ts';
 import {
   recordUnpaired,
   touchDevice,
@@ -36,14 +37,28 @@ export interface UpgradeAuthDeps {
   readonly now: () => number;
 }
 
-export function readDeviceCredential(req: Request): string | null {
+function presentedDeviceCredential(req: Request) {
   const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1];
-  if (bearer) return bearer;
+  if (bearer) return { value: bearer, cookie: false };
   for (const part of (req.headers.get('cookie') ?? '').split(';')) {
     const [name, ...value] = part.trim().split('=');
-    if (name === DEVICE_COOKIE && value.length) return value.join('=');
+    if (name === DEVICE_COOKIE && value.length) return { value: value.join('='), cookie: true };
   }
   return null;
+}
+
+export function readDeviceCredential(req: Request): string | null {
+  return presentedDeviceCredential(req)?.value ?? null;
+}
+
+function resolveUpgradeIdentity(
+  device: { id: string; kind: DeviceKind } | null,
+  cookie: boolean,
+  allowAgentRead: boolean
+): UpgradeIdentity | null {
+  if (!device || (cookie && !canUseDeviceCookie(device.kind))) return null;
+  if (device.kind === 'agent' && !allowAgentRead) return null;
+  return { deviceId: device.id, kind: device.kind };
 }
 
 async function lookUpDevice(db: DbGateway, credential: string, host: string | null, at: number) {
@@ -67,12 +82,18 @@ export function createUpgradeAuthenticator({ db, now, agentRead = false }: Upgra
   };
   return async (req: Request, remoteAddress: string | null): Promise<UpgradeIdentity | null> => {
     try {
-      const credential = readDeviceCredential(req);
+      const credential = presentedDeviceCredential(req);
       const host = req.headers.get('host');
       const at = now();
-      const device = credential ? await lookUpDevice(db(), credential, host, at) : null;
-      if (device && (device.kind !== 'agent' || (agentRead && isAgentReadRequest(req))))
-        return { deviceId: device.id, kind: device.kind };
+      const device = credential?.value
+        ? await lookUpDevice(db(), credential.value, host, at)
+        : null;
+      const identity = resolveUpgradeIdentity(
+        device,
+        credential?.cookie ?? false,
+        agentRead && isAgentReadRequest(req)
+      );
+      if (identity) return identity;
       const origin = req.headers.get('origin');
       void db()
         .run(recordUnpaired, {

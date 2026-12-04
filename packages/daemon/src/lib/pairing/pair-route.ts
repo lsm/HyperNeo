@@ -113,20 +113,22 @@ export function createPairRoute({ repo, limiter, now, waits, daemonId }: PairRou
       limiter.fail(now());
       return answer(400, { error: 'invalid_request' });
     }
+    const request = { ...parsed.data, browser: !!req.headers.get('origin') };
     let at = now();
-    let outcome = await repo.redeemAsync(parsed.data, at);
+    let outcome = await repo.redeemAsync(request, at);
     const { hold } = outcome;
     if (
       hold &&
       (await waits.hold(hold.codeId, Math.min(PAIR_HOLD_MS, hold.expiresAt - at), req.signal))
     ) {
       at = now();
-      outcome = await repo.redeemAsync(parsed.data, at);
+      outcome = await repo.redeemAsync(request, at);
     }
     const { paired, awaitingApproval, usedElsewhere, refusal } = outcome;
     if (paired) return answerPaired(req, paired, daemonId);
     if (awaitingApproval) return answer(403, { error: 'awaiting_approval' });
     limiter.fail(at);
+    if (refusal === 'daemon_code_in_browser') return answer(400, { error: refusal });
     return usedElsewhere
       ? answer(409, { error: 'code_used_elsewhere' })
       : answer(401, { error: refusal ?? 'invalid_code' });
