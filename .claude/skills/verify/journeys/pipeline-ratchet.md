@@ -42,16 +42,19 @@ bash .claude/skills/verify/pipeline-ratchet.sh "$RUN/evidence"
 ```
 
 The proof checks `neo.restart`, `neo.todo.retarget` and a covered web runner.
-Temporary sources add five outside effects, a shell and an uncovered web request.
-The effects include a write after a SQL common table expression and two callbacks
-on the same line. The check must exit one with the exact increases and entries.
-A read-only query and a write called only by a stage contribute no increase.
+Temporary sources add nine outside effects, a shell and an uncovered web request.
+The effects include a CTE write, same-line callbacks, a file permission change,
+writable opens and a handle write. The check must exit one with the exact increases
+and entries. A read-only query, a read-only open and a write called only by a stage
+contribute no increase.
 The script removes its fixture sources and checks the baseline again.
 
 The inventory is static. It follows resolved calls and callbacks from superpipe
 stages, including stage parameters of factories. A helper used both in a stage
-and from a direct path still counts. Effect markers cover filesystem mutators,
-literal SQL writes, fetch and the repository's named request and delivery calls.
+and from a direct path still counts. Effect markers cover named Node filesystem
+mutators, opens with writable string flags, and writes on handles traced to a
+Node filesystem open. They also cover literal SQL writes, fetch and the
+repository's named request and delivery calls.
 Web paths are named runners and functions with these effects. Dynamically
 assembled SQL, runtime dispatch and UI-only decisions without a named runner
 are outside this scan's coverage.

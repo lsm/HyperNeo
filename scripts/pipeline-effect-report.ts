@@ -12,7 +12,10 @@ function nameOf(node: ts.Node | undefined): string | undefined {
 }
 
 const fileWrites =
-  /^(?:(?:writeFile|appendFile|rename|copyFile|truncate|unlink|mkdir|rm)(?:Sync)?|createWriteStream)$/;
+  /^(?:(?:write|writev|writeFile|appendFile|rename|copyFile|cp|[f]?truncate|unlink|mkdir|mkdtemp|rmdir|rm|symlink|link|[fl]?chmod|[fl]?chown|[fl]?utimes)(?:Sync)?|createWriteStream)$/;
+const handleWrites =
+  /^(write|writev|writeFile|appendFile|truncate|chmod|chown|utimes|createWriteStream)$/;
+const fsModules = ['node:fs', 'node:fs/promises', 'fs', 'fs/promises'];
 const request =
   /^(request|callIfConnected|invokeOperation|sendRequest|sendNotification|sendMessage|sendUserMessage|sendToSession|sendToDriver|sendToRef|enqueueDelivery)$/;
 const sqlWrite = /^(INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|VACUUM)$/;
@@ -100,21 +103,44 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
     return !!node && ts.isStringLiteralLike(node) && isSqlWrite(node.text);
   }
 
-  function isEffect(call: ts.CallExpression) {
-    const callee = unwrap(call.expression);
+  function callTarget(expression: ts.Expression) {
+    const callee = unwrap(expression);
     const member = ts.isPropertyAccessExpression(callee) ? callee.expression : undefined;
     const binding = ts.isIdentifier(callee) ? declaration(callee, false) : undefined;
     const name =
       nameOf(
         binding && ts.isImportSpecifier(binding) ? (binding.propertyName ?? binding.name) : callee
       ) ?? '';
-    if (
-      fileWrites.test(name) &&
-      ['node:fs', 'node:fs/promises', 'fs', 'fs/promises'].some((module) =>
-        importFrom(binding ?? (member && declaration(member, false)), module)
-      )
-    )
-      return true;
+    return { member, binding, name };
+  }
+
+  function fromFs({ member, binding }: ReturnType<typeof callTarget>) {
+    const owner =
+      member && ts.isPropertyAccessExpression(member) && member.name.text === 'promises'
+        ? member.expression
+        : member;
+    return fsModules.some((module) =>
+      importFrom(binding ?? (owner && declaration(owner, false)), module)
+    );
+  }
+
+  function isEffect(call: ts.CallExpression) {
+    const target = callTarget(call.expression);
+    const { member, binding, name } = target;
+    if (fileWrites.test(name) && fromFs(target)) return true;
+    if (/^open(?:Sync)?$/.test(name) && fromFs(target)) {
+      const flags = value(call.arguments[1]);
+      if (flags && ts.isStringLiteralLike(flags) && /^(?:[aw]|rs?\+|sr\+)/.test(flags.text))
+        return true;
+    }
+    if (member && handleWrites.test(name)) {
+      const handle = value(member);
+      const opened = handle && ts.isAwaitExpression(handle) ? unwrap(handle.expression) : handle;
+      if (opened && ts.isCallExpression(opened)) {
+        const method = callTarget(opened.expression);
+        if (method.name === 'open' && fromFs(method)) return true;
+      }
+    }
     if (name === 'fetch')
       return member
         ? /^(window|globalThis)$/.test(nameOf(member) ?? '')
