@@ -584,6 +584,10 @@ describe('SessionLifecycle.create', () => {
   });
 
   describe('desktop-control model list', () => {
+    const desktopControlModels: NonNullable<Session['metadata']['desktopControlChain']> = [
+      { provider: 'desk-a', model: 'a1', thinkingLevel: 'think8k' },
+      { provider: 'desk-b', model: 'b1', thinkingLevel: 'think16k' },
+    ];
     const seeing = (id: string) =>
       ({
         id,
@@ -609,12 +613,7 @@ describe('SessionLifecycle.create', () => {
       );
       availableProviders.clear();
       availableProviders.add('desk-b');
-      extraSettings = {
-        desktopControlModels: [
-          { provider: 'desk-a', model: 'a1', thinkingLevel: 'think8k' },
-          { provider: 'desk-b', model: 'b1', thinkingLevel: 'think16k' },
-        ],
-      };
+      extraSettings = { desktopControlModels };
     });
 
     afterEach(() => {
@@ -649,7 +648,7 @@ describe('SessionLifecycle.create', () => {
         expect(createdSessions[0]!.config).toMatchObject({ model, provider });
         if (effort) expect(createdSessions[0]!.config.thinkingLevel).toBe(effort);
         expect(createdSessions[0]!.metadata.desktopControlChain).toEqual(
-          list === 'configured' ? extraSettings.desktopControlModels : undefined
+          list === 'configured' ? desktopControlModels : undefined
         );
       }
     );
