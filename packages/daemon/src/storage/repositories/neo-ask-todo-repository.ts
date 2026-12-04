@@ -1355,7 +1355,7 @@ export class NeoAskTodoRepository {
         for (const { todo, patch } of effects)
           this.commitState(todo.id, patch, now, { state: 'no_opinion' }, false);
         this.recomputeCardSteps(this.getQuestion(question.id)!.todos, now);
-        queueNeoGoalAnswer(new JobQueueRepository(this.db), this.db, question.id, answer);
+        queueNeoGoalAnswer(new JobQueueRepository(this.db), this.db, question.id, answer, by);
         this.pruneQuestions(question.askId, now);
         const preferences = applyPackPreferenceAnswer(this.db, question.id);
         if (preferences.ok && preferences.applied) settingsChanged = 'preferences';

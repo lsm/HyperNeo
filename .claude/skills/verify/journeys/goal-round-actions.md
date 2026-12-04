@@ -16,7 +16,8 @@ an unanswered yes/no card, configures Neo's todo sink and seeds rounds owned
 by one real session. The round actions run as that session, whose caller role
 resolves to `goal_round`; the card answer goes over RPC:
 
-- `goal.round.wait` with no open step is `nothing_open`.
+- `goal.round.wait` with no open step is `nothing_open`. A met reading
+  without a confirmed answer is `met_needs_confirm`.
 - `goal.round.step` hands one step over, and a second action on the same round
   is `round_closed`. The daemon's `goal.step.submit` job holds the step: it
   stays open with no sink ref and an `ask_not_accepted` note.

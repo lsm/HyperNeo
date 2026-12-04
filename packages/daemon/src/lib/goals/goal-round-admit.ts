@@ -5,7 +5,6 @@ export const GOAL_ROUND_START = 'goal.round.start';
 export const GOAL_NEEDS_HUMAN = 'goal.needs.human';
 export const MAX_OPEN_STEPS = 3;
 export const MAX_UNCHANGED_TIMED_WAITS = 3;
-export const GOAL_CONFIRM_CARDS_WIRED = false;
 const MAX_WAIT_MS = 30 * 86_400_000;
 
 export const roundPromptUuid = (roundId: string) => `goal-round:${roundId}`;
@@ -64,7 +63,10 @@ function confirmed(
   );
   const answer = events.find(
     ({ kind, detail }) =>
-      kind === 'answer' && detail.questionId === confirm.id && detail.answer === 'yes'
+      kind === 'answer' &&
+      detail.questionId === confirm.id &&
+      detail.answer === 'yes' &&
+      detail.answeredBy === 'button'
   );
   return (
     !!answer &&
@@ -113,7 +115,6 @@ export function admitRoundAction(
     if (openSteps > 0) return 'steps_open: wait for the open steps to settle.';
   }
   if (
-    GOAL_CONFIRM_CARDS_WIRED &&
     met &&
     (action === 'step' ||
       (action === 'wait' && openSteps === 0) ||
