@@ -9,6 +9,12 @@ import { Logger } from '../logger.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import type { Result, WorkArchived } from './types.ts';
 import { releaseWorkerWorkFolders } from './worker-sandbox.ts';
+import {
+  canRemoveExpandedWorktree,
+  fetchVerificationTips,
+  headMatchesLandedSquash,
+  readGeneratedPaths,
+} from './worktree-cleanup-facts.ts';
 
 const log = new Logger('work-placement');
 const execFileAsync = promisify(execFile);
@@ -135,7 +141,8 @@ type ProcReader = {
 
 export async function procFolderInUse(
   root: string,
-  proc: ProcReader = { readdir, readFile, readlink }
+  proc: ProcReader = { readdir, readFile, readlink },
+  includeOpenFiles = false
 ): Promise<boolean> {
   const uid = process.getuid?.();
   const pids = (await proc.readdir('/proc')).filter((name) => /^\d+$/.test(name));
@@ -146,7 +153,23 @@ export async function procFolderInUse(
         if (!ids) return true;
         const [real, effective] = ids[1].split(/\s+/);
         if (real !== String(uid) && effective !== String(uid)) return false;
-        return `${await proc.readlink(`/proc/${pid}/cwd`)}/`.startsWith(`${root}/`);
+        const inside = (path: string) => `${path}/`.startsWith(`${root}/`);
+        if (inside(await proc.readlink(`/proc/${pid}/cwd`))) return true;
+        if (!includeOpenFiles) return false;
+        const fd = `/proc/${pid}/fd`;
+        return (
+          await Promise.all(
+            (
+              await proc.readdir(fd)
+            ).map(async (name) => {
+              try {
+                return inside(await proc.readlink(`${fd}/${name}`));
+              } catch (error) {
+                return !['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '');
+              }
+            })
+          )
+        ).includes(true);
       } catch (error) {
         return !['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '');
       }
@@ -172,7 +195,7 @@ async function testRunProcesses(): Promise<string[]> {
   });
 }
 
-export async function folderInUse(directory: string): Promise<boolean> {
+export async function folderInUse(directory: string, includeOpenFiles = false): Promise<boolean> {
   const root = realpathSync(directory);
   const inside = (path: string) => `${path}/`.startsWith(`${root}/`);
   if (process.platform === 'linux')
@@ -180,18 +203,60 @@ export async function folderInUse(directory: string): Promise<boolean> {
       root,
       process.env.NODE_ENV === 'test' && process.env.HYPERNEO_TEST_OWN_PROCESSES === '1'
         ? { readdir: testRunProcesses, readFile, readlink }
-        : undefined
+        : undefined,
+      includeOpenFiles
     );
   const uid = String(process.getuid?.() ?? '');
-  const { stdout } = await execFileAsync('lsof', ['-w', '-a', '-d', 'cwd', '-u', uid, '-Fn']);
-  return stdout.split('\n').some((line) => line.startsWith('n') && inside(line.slice(1)));
+  const selection = includeOpenFiles ? ['+D', root] : ['-w', '-d', 'cwd'];
+  try {
+    const { stdout } = await execFileAsync('lsof', ['-a', ...selection, '-u', uid, '-Fn'], {
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: 10_000,
+    });
+    return stdout.split('\n').some((line) => line.startsWith('n') && inside(line.slice(1)));
+  } catch (error) {
+    const failure = error as { code?: number; stderr?: string; stdout?: string };
+    if (includeOpenFiles && failure.code === 1 && !failure.stderr && !failure.stdout) return false;
+    throw error;
+  }
 }
 
 function remoteVerificationGit(directory: string): SimpleGit {
   return simpleGit({
     baseDir: directory,
     abort: AbortSignal.timeout(REMOTE_VERIFICATION_TIMEOUT_MS),
-  }).env({ ...process.env, GIT_TERMINAL_PROMPT: '0' });
+  }).env({
+    ...process.env,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_NO_REPLACE_OBJECTS: '1',
+    GIT_NO_LAZY_FETCH: '1',
+  });
+}
+
+function linkedCleanupStatus(directory: string) {
+  return execFileAsync(
+    'git',
+    [
+      '--no-optional-locks',
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'core.filemode=true',
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--no-renames',
+      '--untracked-files=all',
+      '--ignored=traditional',
+      '--ignore-submodules=none',
+    ],
+    {
+      cwd: directory,
+      timeout: 10_000,
+      maxBuffer: 16 * 1024 * 1024,
+      env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
+    }
+  ).then(({ stdout }) => stdout);
 }
 
 async function fetchCanonicalBranches(git: SimpleGit, source: string): Promise<void> {
@@ -249,20 +314,7 @@ async function remoteContainsHead(git: SimpleGit, remote: string, head: string):
     ...new Set(refs.flatMap(([oid, ref]) => (ref?.startsWith('refs/heads/') ? [oid] : []))),
   ];
   if (!tips.length) return false;
-  await git.raw([
-    'fetch',
-    '--quiet',
-    '--no-prune',
-    '--no-prune-tags',
-    '--no-tags',
-    '--no-write-fetch-head',
-    '--no-recurse-submodules',
-    '--no-auto-maintenance',
-    '--refmap=',
-    '--',
-    remote,
-    ...tips,
-  ]);
+  await fetchVerificationTips(git, remote, tips);
   return (await git.raw(['rev-list', '--count', head, '--not', ...tips])).trim() === '0';
 }
 
@@ -313,7 +365,11 @@ async function readCleanupFacts(
   )
     return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
 
-  const git = simpleGit(canonical);
+  const git = simpleGit(canonical).env({
+    ...process.env,
+    GIT_NO_REPLACE_OBJECTS: '1',
+    GIT_NO_LAZY_FETCH: '1',
+  });
   if (realpathSync((await git.revparse(['--show-toplevel'])).trim()) !== canonical)
     return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
   const common = (await git.revparse(['--path-format=absolute', '--git-common-dir'])).trim();
@@ -333,7 +389,9 @@ async function readCleanupFacts(
     await fetchCanonicalBranches(remoteVerificationGit(canonical), cloneSource);
   const state = clone ? await cloneState(git) : '';
   const [status, pushed, submodules, stash, worktrees] = await Promise.all([
-    git.raw(['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none']),
+    clone
+      ? git.raw(['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'])
+      : linkedCleanupStatus(canonical),
     clone
       ? git
           .raw([
@@ -352,6 +410,24 @@ async function readCleanupFacts(
     clone ? git.raw(['worktree', 'list', '--porcelain']) : '',
   ]);
   const inUse = await folderInUse(canonical).catch(() => true);
+  let generated = false;
+  let squash = false;
+  if (!clone && options.protection && !submodules && !inUse && (status || !pushed)) {
+    const paths = await readGeneratedPaths(git, canonical, status);
+    if (
+      paths &&
+      (status || branch) &&
+      (await canRemoveExpandedWorktree(git, canonical, own, head))
+    ) {
+      generated = paths.length > 0;
+      squash =
+        !pushed &&
+        !!branch &&
+        (await headMatchesLandedSquash(remoteVerificationGit(canonical), canonical, head).catch(
+          () => false
+        ));
+    }
+  }
   return {
     value: {
       git,
@@ -362,9 +438,12 @@ async function readCleanupFacts(
       head,
       branch,
       state,
+      status,
+      generated,
+      squash,
       facts: {
-        dirty: status.trim() !== '',
-        pushed,
+        dirty: status.trim() !== '' && !generated,
+        pushed: pushed || squash,
         submodules,
         inUse,
         otherCloneState: !!stash.trim() || (worktrees.match(/^worktree /gm)?.length ?? 0) > 1,
@@ -395,31 +474,62 @@ type CheckedWorktree = NonNullable<Awaited<ReturnType<typeof readCleanupFacts>>[
 async function removeCheckedWorktree(
   directory: string,
   checked: CheckedWorktree,
-  { protection, branch }: CleanupOptions
+  roots: readonly string[],
+  options: CleanupOptions
 ): Promise<Cleanup> {
+  const { protection, branch } = options;
+  const expanded = checked.generated || checked.squash;
+  if (expanded) {
+    const fresh = await readCleanupFacts(directory, roots, options);
+    if (fresh.reason) return fresh.reason;
+    const plan = planOwnedWorktreeCleanup(fresh.value.facts);
+    if ('reason' in plan) return kept(directory, plan.reason);
+    if (
+      checked.head !== fresh.value.head ||
+      checked.status !== fresh.value.status ||
+      checked.branch !== fresh.value.branch ||
+      checked.common !== fresh.value.common ||
+      checked.canonical !== fresh.value.canonical ||
+      checked.generated !== fresh.value.generated ||
+      checked.squash !== fresh.value.squash
+    )
+      return kept(directory, WORKTREE_CHANGED);
+  }
   const reason = await protection?.(directory, checked.project);
   if (reason) return kept(directory, reason);
   const { canonical, git, clone, state, common, head } = checked;
   if (realpathSync(directory) !== canonical) return kept(directory, WORKTREE_CHANGED);
-  if (await folderInUse(canonical).catch(() => true)) return kept(directory, WORKTREE_IN_USE);
+  if (await folderInUse(canonical, expanded).catch(() => true))
+    return kept(directory, WORKTREE_IN_USE);
   if (clone) {
     if ((await cloneState(git)) !== state) return kept(directory, WORKTREE_CHANGED);
     await rm(canonical, { recursive: true, force: true });
   } else {
-    if ((await git.revparse(['HEAD'])).trim() !== head) return kept(directory, WORKTREE_CHANGED);
+    if (
+      (await git.revparse(['HEAD'])).trim() !== head ||
+      (await linkedCleanupStatus(canonical)) !== checked.status
+    )
+      return kept(directory, WORKTREE_CHANGED);
     const worktreeGit = simpleGit(dirname(canonical));
     const args = ['--git-dir', common, 'worktree'];
-    const unlocked = await worktreeGit.raw([...args, 'unlock', canonical]).then(
-      () => true,
-      () => false
-    );
+    const unlocked =
+      !expanded &&
+      (await worktreeGit.raw([...args, 'unlock', canonical]).then(
+        () => true,
+        () => false
+      ));
     try {
-      await worktreeGit.raw([...args, 'remove', canonical]);
+      await worktreeGit.raw([
+        ...args,
+        'remove',
+        ...(checked.generated ? ['--force'] : []),
+        canonical,
+      ]);
     } catch (error) {
       if (unlocked) await worktreeGit.raw([...args, 'lock', canonical]).catch(() => {});
       throw error;
     }
-    if (branch && branch === checked.branch && branch.startsWith('session/'))
+    if (!expanded && branch && branch === checked.branch && branch.startsWith('session/'))
       await dropPublishedSessionBranch(worktreeGit, common, branch, head).catch((error) =>
         log.warn('Could not drop the published session branch:', error)
       );
@@ -438,13 +548,14 @@ const runOwnedWorktreeCleanup = (superpipe({})('worker-worktree-cleanup') as Pip
     ['outcome', 'directory'],
     'result:outcome'
   )
-  .pipe(removeCheckedWorktree, ['directory', 'outcome', 'options'], 'outcome')
+  .pipe(removeCheckedWorktree, ['directory', 'outcome', 'roots', 'options'], 'outcome')
   .endAsync('outcome') as (
   directory: string,
   roots: readonly string[],
   options: CleanupOptions
 ) => Promise<Cleanup>;
 
+const cleanupLeases = new Set<string>();
 export async function cleanupOwnedWorktree(
   directory: string,
   roots: readonly string[],
@@ -452,9 +563,21 @@ export async function cleanupOwnedWorktree(
 ): Promise<Cleanup | undefined> {
   if (!isAbsolute(directory) || !roots.some((root) => inside(resolve(root), resolve(directory))))
     return undefined;
+  let key: string;
+  try {
+    key = lstatSync(directory, { throwIfNoEntry: false })
+      ? realpathSync(directory)
+      : resolve(directory);
+  } catch (error) {
+    return kept(directory, worktreeUnverified(error));
+  }
+  if (cleanupLeases.has(key)) return kept(directory, WORKTREE_IN_USE);
+  cleanupLeases.add(key);
   try {
     return await runOwnedWorktreeCleanup(directory, roots, options);
   } catch (error) {
     return kept(directory, worktreeUnverified(error));
+  } finally {
+    cleanupLeases.delete(key);
   }
 }
