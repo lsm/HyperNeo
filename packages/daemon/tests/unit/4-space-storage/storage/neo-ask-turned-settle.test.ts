@@ -604,6 +604,35 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     expect(await sweep()).toEqual(['ask']);
   });
 
+  test('a Neo-recorded reply lets its ask settle without a relayed-answer note', async () => {
+    coordinator();
+    add('finished', 'done');
+    consumedWake('ask');
+    const card = store.askQuestion(
+      'reply',
+      'ask',
+      {
+        kind: 'reply',
+        text: 'Where?',
+        options: null,
+        multiple: false,
+        yesLabel: null,
+        noLabel: null,
+      },
+      2
+    );
+    store.answerQuestion(card, 'Staging', 'chat', 3, undefined, {
+      words: 'Staging',
+      via: 'neo-chat',
+      viaName: 'Neo',
+      where: 'message',
+      when: new Date(3).toISOString(),
+      at: 3,
+    });
+    expect(await sweep()).toEqual(['ask']);
+    expect(store.getAsk('ask')).toMatchObject({ status: 'done' });
+  });
+
   test('an unfinished turn in Neo’s session keeps the ask open', async () => {
     coordinator();
     add('finished', 'done');

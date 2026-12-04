@@ -14,7 +14,7 @@ const families = {
   neo_todo: ['neo.todo', ['add', 'continue', 'edit', 'remove', 'hold', 'wait', 'done']],
   neo_publish: ['neo.publication', ['publish']],
   neo_ask: ['neo.ask', ['read', 'settle', 'propose', 'topic', 'search', 'outcome']],
-  neo_question: ['neo.question', ['ask', 'get', 'retire']],
+  neo_question: ['neo.question', ['ask', 'get', 'retire', 'recordReply']],
   neo_session: ['neo.session', ['archive']],
   neo_speech: ['neo.speech', ['say']],
 } as const;

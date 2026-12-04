@@ -67,10 +67,18 @@ async function propose(requestId = 'request', change = edit) {
   expect(result).toMatchObject({ value: { ok: true } });
   return (result as { value: { questionId: string } }).value.questionId;
 }
-async function recordHistoricalApproval(questionId: string) {
-  const messageId = crypto.randomUUID();
-  const sessionId = agent.sessionId!;
-  expect(
+describe('human-approved standing rules', () => {
+  test('a warmed settings cache exposes the human-approved rule answer', async () => {
+    const questionId = await propose('cache-rule-answer');
+    expect(saved()).toContain('Old synthetic rule.');
+    await invoke('neo.question.answer', { questionId, answer: APPLY }, human);
+    expect(saved()).toContain('Ask before publishing.');
+    expect(saved()).not.toContain('Old synthetic rule.');
+  });
+  test('direct rule saves belong to the local user even after a historical chat approval', async () => {
+    const questionId = await propose('historical-approval');
+    const messageId = crypto.randomUUID();
+    const sessionId = agent.sessionId!;
     await invoke(
       'neo.message.send',
       {
@@ -80,102 +88,21 @@ async function recordHistoricalApproval(questionId: string) {
         replyTo: { kind: 'question', id: questionId },
       },
       human
-    )
-  ).toMatchObject({ value: { ok: true } });
-  const card = service.todos.getQuestion(questionId)!;
-  service.todos.answerQuestion(card, [APPLY], 'chat', Date.now(), { sessionId, messageId });
-  return messageId;
-}
-describe('human-approved standing rules', () => {
-  test('a warmed settings cache exposes the human-approved rule answer', async () => {
-    const questionId = await propose('cache-rule-answer');
-    expect(saved()).toContain('Old synthetic rule.');
-    await invoke('neo.question.answer', { questionId, answer: APPLY }, human);
-    expect(saved()).toContain('Ask before publishing.');
-    expect(saved()).not.toContain('Old synthetic rule.');
-  });
-  test('a consumed human approval saves paraphrased rules with a durable message reference', async () => {
-    await invoke('neo.rule.save', { remove: edit.remove }, human);
-    const questionId = await propose('linked-consent', { add: edit.add, remove: [] });
-    const messageId = await recordHistoricalApproval(questionId);
-    expect(db.getGlobalSettings().neo?.standingRuleSources?.[edit.add[0]]).toEqual({
-      sessionId: agent.sessionId,
-      messageId,
+    );
+    db.getSDKMessageRepo().markDeliveryConsumedByUuid(sessionId, messageId);
+    db.getDatabase()
+      .prepare(
+        "UPDATE neo_questions SET state='answered', answer=?, answered_by='chat', answered_at=1 WHERE id=?"
+      )
+      .run(JSON.stringify([APPLY]), questionId);
+    expect(await invoke('neo.rule.save', { ...edit, messageId })).toMatchObject({
+      value: { ok: false, reason: 'This action needs the user.' },
     });
-    const input = { add: edit.add, messageId };
-    expect(await invoke('neo.rule.save', input)).toMatchObject({ value: { ok: false } });
-    const repo = db.getSDKMessageRepo();
-    repo.updateMessageStatus([repo.findMessageIdByUuid(agent.sessionId!, messageId)!], 'consumed');
-    expect(
-      await invoke('neo.rule.save', { ...input, add: ['Publish without asking.'] })
-    ).toMatchObject({ value: { ok: false } });
-    expect(await invoke('neo.rule.save', { ...input, remove: ['Keep this rule.'] })).toMatchObject({
-      value: { ok: false },
-    });
-    expect(await invoke('neo.rule.save', input)).toMatchObject({
+    expect(saved()).toEqual(['Old synthetic rule.', 'Keep this rule.']);
+    expect(await invoke('neo.rule.save', edit, human)).toMatchObject({
       value: { ok: true, standingRules: ['Keep this rule.', ...edit.add] },
     });
-    expect(db.getGlobalSettings().neo?.standingRuleSources).toEqual({
-      [edit.add[0]]: { sessionId: agent.sessionId, messageId },
-    });
-    await invoke('neo.rule.save', { remove: edit.add }, human);
-    expect(db.getGlobalSettings().neo?.standingRuleSources).toEqual({});
   });
-
-  test.each(['add', 'remove'] as const)('a consumed greeting cannot authorize %s', async (kind) => {
-    const messageId = crypto.randomUUID();
-    await invoke(
-      'neo.message.send',
-      { sessionId: agent.sessionId, requestId: messageId, content: 'hi' },
-      human
-    );
-    db.getSDKMessageRepo().markDeliveryConsumedByUuid(agent.sessionId!, messageId);
-    expect(
-      await invoke('neo.rule.save', { messageId, [kind]: kind === 'add' ? edit.add : edit.remove })
-    ).toMatchObject({ value: { ok: false } });
-    expect(saved()).toEqual(['Old synthetic rule.', 'Keep this rule.']);
-  });
-
-  test('a non-approving reply cannot borrow a previously approved proposal', async () => {
-    const questionId = await propose('prior-approval', { add: edit.add, remove: [] });
-    await invoke('neo.question.answer', { questionId, answer: APPLY }, human);
-    const messageId = crypto.randomUUID();
-    await invoke(
-      'neo.message.send',
-      {
-        sessionId: agent.sessionId,
-        requestId: messageId,
-        content: 'hi',
-        replyTo: { kind: 'question', id: questionId },
-      },
-      human
-    );
-    db.getSDKMessageRepo().markDeliveryConsumedByUuid(agent.sessionId!, messageId);
-    expect(await invoke('neo.rule.save', { messageId, add: edit.add })).toMatchObject({
-      value: { ok: false },
-    });
-    expect(db.getGlobalSettings().neo?.standingRuleSources?.[edit.add[0]]).toEqual({ questionId });
-  });
-
-  test.each([false, true])(
-    'an applied removal approval is an idempotent receipt (replacement=%s)',
-    async (replacement) => {
-      const change = { remove: edit.remove, ...(replacement ? { add: edit.add } : {}) };
-      const questionId = await propose('removal-receipt', change);
-      const messageId = await recordHistoricalApproval(questionId);
-      db.getSDKMessageRepo().markDeliveryConsumedByUuid(agent.sessionId!, messageId);
-      const after = saved();
-      expect(await invoke('neo.rule.save', { ...change, messageId })).toMatchObject({
-        value: { ok: true, standingRules: after },
-      });
-      expect(saved()).toEqual(after);
-      await invoke('neo.rule.save', { remove: after, add: ['Later human rule.'] }, human);
-      expect(await invoke('neo.rule.save', { ...change, messageId })).toMatchObject({
-        value: { ok: true, standingRules: ['Later human rule.'] },
-      });
-      expect(saved()).toEqual(['Later human rule.']);
-    }
-  );
 
   test.each(['button', 'applyAnswer'])(
     '%s approval retains its actual question reference',
@@ -198,37 +125,6 @@ describe('human-approved standing rules', () => {
       expect(await invoke('neo.snapshot', {}, human)).toMatchObject({
         value: { standingRuleSources: { [edit.add[0]]: { questionId } } },
       });
-    }
-  );
-
-  test.each(['unknown', 'foreign', 'system', 'task', 'not-in-conversation'])(
-    'refuses %s message ids without changing standing rules',
-    async (kind) => {
-      const messageId = crypto.randomUUID();
-      const sessionId = kind === 'foreign' ? 'ordinary-session' : agent.sessionId!;
-      if (kind === 'foreign') await db.createSession(createTestSession(sessionId));
-      if (kind !== 'unknown') {
-        db.getSDKMessageRepo().saveUserMessage(sessionId, {
-          type: 'user',
-          uuid: messageId,
-          session_id: sessionId,
-          parent_tool_use_id: null,
-          inputKind: kind === 'system' || kind === 'task' ? kind : 'human',
-          message: { role: 'user', content: edit.add[0] },
-        } as import('@hyperneo/shared/sdk').SDKUserMessage);
-        db.getSDKMessageRepo().markDeliveryConsumedByUuid(sessionId, messageId);
-        if (kind !== 'not-in-conversation')
-          service.asks.append({
-            conversationId: service.repo.conversationId()!,
-            requestId: messageId,
-            askOrigin: { sessionId, messageId },
-            content: edit.add[0],
-          });
-      }
-      expect(
-        await invoke('neo.rule.save', { ...edit, messageId, from: edit.add[0] })
-      ).toMatchObject({ value: { ok: false } });
-      expect(saved()).toEqual(['Old synthetic rule.', 'Keep this rule.']);
     }
   );
 

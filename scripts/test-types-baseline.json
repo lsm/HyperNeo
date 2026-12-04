@@ -186,7 +186,6 @@
     "packages/daemon/tests/unit/1-core/operations/neo-publication-spoken.test.ts": 3,
     "packages/daemon/tests/unit/1-core/operations/neo-reorganize.test.ts": 1,
     "packages/daemon/tests/unit/1-core/operations/neo-restart.test.ts": 3,
-    "packages/daemon/tests/unit/1-core/operations/neo-rule-answers.test.ts": 3,
     "packages/daemon/tests/unit/1-core/operations/neo-service-packs.test.ts": 3,
     "packages/daemon/tests/unit/1-core/operations/neo-session-watch.test.ts": 3,
     "packages/daemon/tests/unit/1-core/operations/neo-snapshot-batch.test.ts": 24,

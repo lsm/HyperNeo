@@ -5,6 +5,7 @@ import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { codexSetupQuestion } from '../../../packages/daemon/src/lib/drivers/codex-setup-question.ts';
+import { planNeoHoldCard } from '../../../packages/daemon/src/lib/neo/daemon-cards.ts';
 import { neoDerivedId } from '../../../packages/daemon/src/lib/neo/derived-id.ts';
 import { reportHomeConflict } from '../../../packages/daemon/src/lib/neo/home/conflicts.ts';
 import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
@@ -183,13 +184,35 @@ try {
   assert.equal(recorded.ok, true);
   assert.deepEqual(recorded.answer, ['Apply']);
   assert.equal(recorded.words, words);
-  assert.equal(read.question?.answeredBy, 'chat');
+  assert.equal(read.answeredByHuman, true);
   const source = read.question?.answerProvenance;
   assert.equal(source?.words, words);
   assert.equal(source?.via, 'neo-chat');
   assert.equal(source?.viaName, 'Neo');
   assert.equal(source?.where, messageId);
   assert.equal(source?.at, Date.parse(source?.when ?? ''));
+  const todo = store.addTodo('synthetic-held-step', askId, {
+    title: 'Prepare synthetic work', doneWhen: 'Prepared', instruction: 'Prepare it', check: null, named: null,
+  }, Date.now());
+  const hold = planNeoHoldCard(todo, [], 'Start the synthetic step?');
+  assert('value' in hold);
+  const heldCard = 'synthetic-hold';
+  store.askQuestion(heldCard, askId, hold.value, Date.now());
+  assert.equal(store.getTodo(todo.id)?.state, 'blocked');
+  const holdMessageId = crypto.randomUUID();
+  assert.equal((await send(heldCard, holdMessageId, 'Start it now')).ok, true);
+  const remove = await neo('neo.question.recordReply', {
+    questionId: heldCard, messageId: holdMessageId, answer: 'Remove',
+  });
+  assert.match(remove.reason ?? '', /^button_required:/);
+  assert.equal(store.getQuestion(heldCard)?.state, 'open');
+  const start = await neo('neo.question.recordReply', {
+    questionId: heldCard, messageId: holdMessageId, answer: 'Start',
+  });
+  assert.deepEqual(start, { ok: true, answer: ['Start'], words: 'Start it now' });
+  const started = store.getTodo(todo.id);
+  assert.equal(started?.blockedBy, null);
+  evidence.push({ name: 'hold', remove, start, started });
   console.log(`PASS: ${Object.keys(cases).length} cards kept their buttons; ordinary chat stayed open until Neo recorded its answer and exact words.`);
 } finally {
   try {

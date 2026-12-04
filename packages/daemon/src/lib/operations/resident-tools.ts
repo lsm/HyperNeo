@@ -27,7 +27,7 @@ export const NEO_RESIDENT_FAMILIES = [
   {
     name: 'neo_question',
     prefix: 'neo.question',
-    actions: ['ask', 'get', 'retire'],
+    actions: ['ask', 'get', 'retire', 'recordReply'],
   },
   {
     name: 'neo_session',

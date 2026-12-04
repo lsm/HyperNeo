@@ -140,29 +140,13 @@ for (const phase of ['initial', 'restart']) {
     }
     assert.deepEqual((await rpc('neo.snapshot', {})).standingRuleSources?.[edit.add[0]], { questionId });
     if (phase === 'initial') {
-      const pendingRule = 'Previously approved synthetic rule.';
+      const pendingRule = 'Pending historical synthetic rule.';
       const pending = await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'historical-pending', add: [pendingRule] });
       assert.equal(pending.ok, true);
-      const pendingMessage = crypto.randomUUID();
-      const pendingSession = 'neo:10000000-0000-4000-8000-000000000002';
-      await rpc('neo.message.send', { sessionId: pendingSession, requestId: pendingMessage, content: 'A', replyTo: { kind: 'question', id: pending.questionId } });
-      consume(pendingSession, pendingMessage);
       app.db.getDatabase().prepare("UPDATE neo_questions SET state='answered', answer=?, answered_by='chat', answered_at=? WHERE id=?").run(JSON.stringify(['Apply these rule changes']), Date.now(), pending.questionId);
-      assert.equal((await mcp('neo.rule.save', { add: ['Different rule.'], messageId: pendingMessage })).ok, false);
-      assert.equal((await mcp('neo.rule.save', { add: [pendingRule], messageId: pendingMessage })).ok, true, 'unapplied historical approval authorizes its exact edit');
-      assert((await rpc('neo.snapshot', {})).standingRules.includes(pendingRule), 'approved rule is saved');
-      await rpc('neo.rule.save', { remove: [pendingRule] });
-      const historical = await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'historical-letter', add: ['Historical synthetic rule.'] });
-      assert.equal(historical.ok, true);
-      const messageId = crypto.randomUUID();
-      const sessionId = 'neo:10000000-0000-4000-8000-000000000002';
-      await rpc('neo.message.send', { sessionId, requestId: messageId, content: 'A', replyTo: { kind: 'question', id: historical.questionId } });
-      consume(sessionId, messageId);
-      const db = app.db.getDatabase();
-      db.prepare("UPDATE neo_questions SET state='answered', answer=?, answered_by='chat', answered_at=? WHERE id=?").run(JSON.stringify(['Apply these rule changes']), Date.now(), historical.questionId);
-      db.prepare('UPDATE neo_rule_proposals SET applied_at=? WHERE question_id=?').run(Date.now(), historical.questionId);
-      assert.equal((await mcp('neo.rule.save', { add: ['Historical synthetic rule.'], messageId })).ok, true, 'historical letter approval remains a valid receipt');
-      assert.equal((await mcp('neo.rule.save', { add: ['Different rule.'], messageId })).ok, false, 'historical receipt cannot authorize a different edit');
+      const refused = await mcp('neo.rule.save', { add: [pendingRule] });
+      assert.deepEqual(refused, { ok: false, reason: 'This action needs the user.' });
+      assert(!(await rpc('neo.snapshot', {})).standingRules.includes(pendingRule));
     }
   } finally { ws?.close(); await app.cleanup(); writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2)); }
 }

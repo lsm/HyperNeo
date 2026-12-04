@@ -135,7 +135,7 @@ describe('root Neo system prompt', () => {
     expect(NEO_ROOT_TURN_END).toContain(
       'When you are waiting on something, end the turn; the event wakes you'
     );
-    expect(NEO_ROOT_PROMPT.split(/\s+/).length).toBeLessThan(350);
+    expect(NEO_ROOT_PROMPT.split(/\s+/).length).toBeLessThan(420);
     expect(NEO_ROOT_PROMPT).toContain('talking with the human, coordinating work');
     expect(NEO_ROOT_PROMPT).toContain('current across restarts');
     expect(NEO_ROOT_PROMPT).toContain('A `<session-message>` is not human');
@@ -143,7 +143,9 @@ describe('root Neo system prompt', () => {
     expect(NEO_ROOT_PROMPT).toContain('follow the naming rule in neo.todo.add');
     expect(NEO_ROOT_TURN_END).toContain('neo.publication.publish');
     expect(NEO_ROOT_PROMPT).not.toContain('triggerId');
-    for (const fact of ['work.find', 'work.send', 'neo.rule.save'])
+    expect(NEO_ROOT_PROMPT).toContain('respond and leave the card open');
+    expect(NEO_ROOT_PROMPT).toContain('Recorded: <answer>, from your words: <words>');
+    for (const fact of ['work.find', 'work.send', 'neo.rule.ask', 'neo.question.recordReply'])
       expect(NEO_ROOT_PROMPT).toContain(fact);
     expect(NEO_ROOT_PROMPT).not.toContain('Everything for the human goes through');
     expect(NEO_ROOT_PROMPT).not.toContain('Plain assistant text shows only');
