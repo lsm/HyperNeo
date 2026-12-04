@@ -1,0 +1,121 @@
+# One vocabulary for thinking strength
+
+Status: proposed. Investigation base: `523a742a8c23e1f1948928e40854fefbd9ff3a72`
+(`origin/dev`, 2026-12-04). This page changes no runtime behavior.
+
+## Problem
+
+HyperNeo has two ways to say how hard a model thinks, plus several private tables
+that convert between them. A value that is valid in one place is silently read as
+`off` in another.
+
+- Sessions, settings and Space agents store a **ThinkingLevel**: `off`, `think8k`,
+  `think16k`, `think24k`, `think32k`, `think48k`, `think64k`.
+- Todo targets, work starts, goals, routing and provenance carry an **effort**
+  string. HyperNeo accepts a level or its label (`low`, `medium`, `high`,
+  `extra high`, `max`, `ultra`). Other adapters pass it to their own app.
+- Providers expose a third set, **ThinkingEffort**: `low`, `medium`, `high`,
+  `xhigh`, `max`.
+
+`scripts/thinking-levels-probe.ts` (in `packages/daemon`) runs the real
+converters. On the base commit it prints:
+
+| input | `normalizeThinkingLevel` | `resolveHyperneoThinking` | bridge thinking |
+| --- | --- | --- | --- |
+| `medium` | `off` | `think16k` | disabled |
+| `high` | `off` | `think24k` | disabled |
+| `xhigh` | `off` | none, so refused | disabled |
+| `extra high` | `off` | `think32k` | disabled |
+| `think16k` | `think16k` | `think16k` | 16000 tokens |
+
+So `effort: medium` starts a HyperNeo worker at 16k. But the same `medium` saved
+into `desktopControlModels[].thinkingLevel` runs with thinking off. `xhigh` is a
+provider effort that the HyperNeo effort parser refuses.
+
+## Inventory
+
+Types and value sets:
+
+- `packages/shared/src/types.ts:143` sets `THINKING_LEVELS`. `:155` maps levels to tokens (`think32k` is 31999 and `think64k` is 63999). `:165` gives the labels Off/Low/Medium/High/Extra High/Max/Ultra. `:175` sets `PROVIDER_THINKING_MODES` to off, on or granular.
+- `types.ts:195` defines `ThinkingEffort`. `:205` maps levels to efforts, with both `think48k` and `think64k` mapping to `max`.
+- `packages/shared/src/models.ts:22-23` declares `codexReasoning.levels` (native strings) and `effortLevels`. `provider/types.ts:167,171` declare `getModelEffortLevels` and `getModelDefaultEffort`.
+- `packages/shared/src/types/sdk-config.ts:3` defines the SDK `ThinkingConfig`: adaptive, enabled with a budget, or disabled.
+- `packages/shared/src/types/custom-endpoint.ts:7` defines `ThinkingOffEffort` (`none`, `minimal`, `low`) and the `namedEffort` capability.
+
+Stored settings and RPC fields:
+
+- `types/settings.ts:77-81` defines `FallbackModelEntry.thinkingLevel`, used by `fallbackModels` and `desktopControlModels` (`:239`). `GlobalSettings.thinkingLevel` and `SessionConfig.thinkingLevel` (`types.ts:251`) are the other saved levels.
+- `rpc-handlers/settings-handlers.ts:86` accepts `settings.global.update` as an unchecked `Partial<GlobalSettings>`. No thinking value is validated, which is how `medium` got saved.
+- Validated as levels: `neo/operations.ts:227,233` (`z.enum(THINKING_LEVELS)`), `agents/field-validation.ts:3`, `workflows/workflow-record-schemas.ts:67,77,191`, and the `space_agents.thinking_level` and `space_agent_templates.thinking_level` columns.
+- Free strings: `neo/model-preference.ts:25` (normalized at `:58`), `drivers/types.ts:85,87` (`effort`, `thinkingLevel`), `goals/session-goal-operations.ts:89` (planner effort), `neo/packs/coding/assignments.ts:26` and `stage-preferences.ts:14` (stage effort).
+- The `session.thinking.set` and `session.thinking.get` RPCs (`rpc-handlers/session-handlers.ts:844,860`) normalize, so an unknown value becomes `off`.
+
+Conversions. Each one is a separate private table or rule:
+
+- `normalizeThinkingLevel` (`types.ts:189`) turns `auto` and anything unknown into `off`. It is called 19 times, including `query-options-builder.ts:934`, `providers/shared/session-thinking.ts:6`, `neo/model-preference.ts:58,91,102,107,117` and web `ModelsSettings.tsx:1137`, `NeoPreferences.tsx:60`, `TemplateModelFields.tsx:46`, `serialization.ts:61,261,273` and `NodeConfigPanel.tsx:46`.
+- `resolveHyperneoThinking` (`drivers/start-configuration.ts:21`) maps a level or label to a level, and an unknown value to `undefined`. It is used at `hyperneo-adapter.ts:761`, `work-reconfigure.ts:69`, `family-operations/drivers.ts:234`, `goal-round-start.ts:25` and `runtime-settings-operations.ts:170`. `goal-round-start.ts` and `drivers.ts:234` drop an unknown effort without refusing it.
+- Level back to effort uses the label: `hyperneo-adapter.ts:764`, `work-reconfigure.ts:129`, `family-operations/drivers.ts:396` and `model-routing/pack.ts:135`. It reports `extra high` and `ultra`, which are not provider efforts.
+- `effortForThinkingLevel` (`types.ts:215`) and `offEffort` (`agent/query-options-builder.ts:333`) step down to the highest effort the model supports. `query-options-builder.ts:849-855` decides between adaptive and an effort. `:775` builds a budget, and Kimi K2 forces 16k at `:879`.
+- `liveThinkingUpdate` (`query-options-builder.ts:342`) converts to tokens, falling back to 8k.
+- `codexEfforts` (`types/oxap-harnesses.ts:183`) is a second level-to-effort table. It maps `off` to `none` and has no `think64k`. `oxapCodexReasoning` is at `:201`, and `agent/session-engine.ts:209` refuses `ultra`.
+- Copilot uses `LEVEL_EFFORTS` (`anthropic-copilot/reasoning-effort.ts:7`), which maps `off` to `low`, so thinking can never be off. An unknown value is dropped.
+- Custom endpoints (`custom-endpoint-provider.ts:299,312`) offer `low`, `medium` and `high` for named-effort models. An unknown level sends no thinking config at all.
+- Token budgets are mapped back to efforts in `openai-chat-bridge/server.ts:320` (adaptive becomes `medium`; over 16k becomes `high`) and `openai-responses-bridge/server.ts:516`, which has a model allow-list for `xhigh`.
+- External adapters pass the effort through unchanged: `claude-code-background.ts:88` (`--effort`), `codex-desktop-adapter.ts:1569` (`model_reasoning_effort`), `copilot-worker.ts:259`, and the ACP `thought_level` option in `cursor-configuration.ts:18` and `antigravity-configuration.ts:18`. Each matches against the native list its app publishes.
+- Provenance accepts `none|off|minimal|low|medium|high|extra high|xhigh|max|ultra` (`neo/packs/coding/stage-facts.ts:152`).
+
+Web: every picker lists `THINKING_OPTIONS` (`ModelPicker.tsx`, `NeoModelMenu.tsx`, `ModelPoolEditor.tsx`, `TemplateModelFields.tsx`, `NodeConfigPanel.tsx`). `ModelsSettings.tsx:1072` filters the options by `THINKING_LEVEL_EFFORT`. The web UI only ever writes valid levels.
+
+Prompts: `neo.todo.add.md:8-9` says a target needs an effort but not which values. `work.reconfigure.md` says "thinking level". `neo.preferences.set.md` says "thinking level". `worker-provenance-exact-id.md` says "thinking effort".
+
+## Proposal
+
+Use one vocabulary everywhere: the effort names apps already use.
+
+```ts
+export const THINKING = ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type Thinking = (typeof THINKING)[number];
+```
+
+Put it in one pure module, `packages/shared/src/thinking.ts`, and delete every other table:
+
+- `parseThinking(value: unknown): Thinking | undefined` accepts canonical names only, after trimming and lowercasing. Unknown input returns `undefined`, and every caller refuses with `unsupported_thinking`. Nothing becomes `off` silently.
+- `thinkingBudget(t)` returns tokens: `off` is none, `low` 8000, `medium` 16000, `high` 24000, `xhigh` 31999 and `max` 63999.
+- `thinkingForBudget(tokens)` is the single reverse map for the OpenAI bridges.
+- `fitThinking(t, supported)` returns the highest supported value at or below `t`, or `undefined`. It replaces `effortForThinkingLevel`, `fitReasoningEffort` and the Responses `xhigh` allow-list.
+- `toNative(t, published)` gives `t` when the app publishes it. Otherwise it gives the `fitThinking` result over the published list. For `off` it gives the first published value from `none`, `minimal` and `low`. It replaces `codexEfforts`, `LEVEL_EFFORTS` and the custom-endpoint off map.
+- `THINKING_LABELS` covers display text only. Labels are never parsed.
+
+The rules:
+
+- Store a `Thinking` in every saved field. Keep the field names (`thinkingLevel` in config, `effort` in targets) so no RPC shape changes. Only the value set changes.
+- Validate at the edge with `z.enum(THINKING)`. That covers `settings.global.update` for `thinkingLevel`, `fallbackModels` and `desktopControlModels`, plus the todo target, goal planner, stage preference and `neo/model-preference.ts`.
+- External adapters call `toNative` with their published list, and refuse when it returns `undefined`. Native-only names such as Codex `minimal` or `ultra` are not reachable. Nothing today needs them, because OXAP already refuses `ultra`.
+- Provenance prints the stored `Thinking`, so the stage-facts regex shrinks to the six names.
+- Prompts say "thinking: off, low, medium, high, xhigh or max" once, in `neo.todo.add.md` and `work.reconfigure.md`.
+
+## Migrating saved values
+
+One rewrite migration maps the old names: `think8k` to `low`, `think16k` to `medium`, `think24k` to `high`, `think32k` to `xhigh`, and both `think48k` and `think64k` to `max`. It also turns the labels `extra high` and `ultra` into `xhigh` and `max`. Any other value, including `auto`, is removed so the setting falls back to the inherited default.
+
+The migration updates these places:
+
+- `space_agents.thinking_level` and `space_agent_templates.thinking_level`.
+- `$.thinkingLevel` in `sessions.config`.
+- In `global_settings`: `thinkingLevel`, `fallbackModels[*]`, `desktopControlModels[*]`, and the Neo preference entries and their fallbacks.
+- The `thinkingLevel` fields in workflow node JSON.
+
+Behavior changes:
+
+- `think48k` budgets rise from 48000 to 63999 tokens. The effort was already `max`, so effort-based models see no change.
+- Rows saved with `medium`, which ran at `off`, start running at `medium`.
+
+This rewrite is data-handling code, which a standing rule normally excludes. It is kept because removing the old names would otherwise break reads on unconverted databases. The human chose the same trade-off for a removed todo state. The other option is for the human to fix the rows by hand.
+
+## Slices
+
+1. Build: add the `thinking.ts` module and its tests. Nothing calls it yet.
+2. Wire the edges: add `z.enum(THINKING)` to settings, targets, goals and preferences, and make HyperNeo start and reconfigure use `parseThinking`.
+3. Wire the providers: the query builder, bridges, Copilot, OXAP Codex and custom endpoints move to `thinkingBudget`, `fitThinking` and `toNative`.
+4. Run the migration and switch stored types and web pickers to `THINKING`.
+5. Delete `THINKING_LEVELS`, `normalizeThinkingLevel`, `resolveHyperneoThinking`, `codexEfforts`, `LEVEL_EFFORTS` and the label parsing.
