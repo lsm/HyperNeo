@@ -1,4 +1,4 @@
-import { cleanupOwnedWorktree } from './work-placement.ts';
+import { cleanupOwnedWorktree, type WorktreeProtection } from './work-placement.ts';
 import {
   ClaudeDesktopRecordSchema,
   type ClaudeDesktopRecord,
@@ -1811,6 +1811,7 @@ export async function startClaudeSession(
       ...toClaudeWork(imported.value, new Map(), deps.machine),
       ...withClaudeIdentity(await readClaudeTranscript(location, deps)),
       place: { machine: deps.machine, folder, name: request.place.name },
+      ...workExecutionLocation(imported.value.cwd, deps.machine),
       status: 'queued',
     },
   };
@@ -1944,7 +1945,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         ? { ok: true, value: { turns: await readClaudeTurnFacts(path, cursor, limit) } }
         : reject('not_found', `No transcript for Claude Desktop session ${ref.id}.`);
     },
-    archive: (ref, admit) => archiveClaudeSession(ref, admit, deps),
+    archive: (ref, admit, protection) => archiveClaudeSession(ref, admit, deps, protection),
     unarchive: (ref) => unarchiveClaudeSession(ref, deps),
   };
 }
@@ -1971,7 +1972,8 @@ async function unarchiveClaudeSession(
 async function archiveClaudeSession(
   ref: WorkRef,
   admit: ArchiveAdmission,
-  deps: ClaudeDesktopAdapterDeps
+  deps: ClaudeDesktopAdapterDeps,
+  protection?: WorktreeProtection
 ): Promise<Result<WorkArchived>> {
   const records: ClaudeRecordCache = new Map();
   await readClaudeDesktopRecords(deps.sessionsDir, records);
@@ -2001,7 +2003,8 @@ async function archiveClaudeSession(
           cwd,
           basename(dirname(cwd)) === 'worktrees' && basename(dirname(dirname(cwd))) === '.claude'
             ? [dirname(cwd)]
-            : [join(getDataDir(), 'claude-worktrees')]
+            : [join(getDataDir(), 'claude-worktrees')],
+          { protection }
         )
       : Promise.resolve(undefined);
   if (record.isArchived && record.archiveSetAtMs) {

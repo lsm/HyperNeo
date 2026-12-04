@@ -163,6 +163,48 @@ describe('Copilot owned archive', () => {
     });
   });
 
+  test('passes protection to the Copilot Desktop archive delegate', async () => {
+    const directory = '/desktop/worker';
+    const desktop: WorkAdapter = {
+      id: 'copilot-desktop',
+      capabilities: ['find', 'status', 'archive'],
+      find: () => [],
+      status: async (ref) => ({
+        ok: true,
+        value: {
+          ref,
+          title: 'Desktop worker',
+          place: { name: 'Desktop worker', folder: directory, machine: 'test' },
+          status: 'stopped',
+          lastActivityAt: 0,
+        },
+      }),
+      archive: async (_ref, admit, protection) => {
+        const refused = admit();
+        if (refused) return refused;
+        const reason = await protection?.(directory);
+        return {
+          ok: true,
+          value: { archived: true, worktree: { directory, removed: !reason, reason } },
+        };
+      },
+    };
+    const f = setup('', desktop);
+    expect(
+      await f.adapter.archive!(
+        { adapter: 'copilot-cli', id: 'desktop-owned' },
+        () => null,
+        async (folder) => (folder === directory ? 'Open card references the checkout.' : undefined)
+      )
+    ).toEqual({
+      ok: true,
+      value: {
+        archived: true,
+        worktree: { directory, removed: false, reason: 'Open card references the checkout.' },
+      },
+    });
+  });
+
   test('refuses to unarchive a Copilot Desktop session in HyperNeo', async () => {
     const desktop: WorkAdapter = {
       id: 'copilot-desktop',

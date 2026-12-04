@@ -1,4 +1,9 @@
-import { prepareWorkerFolder, cleanupOwnedWorktree, type GitCheckout } from './work-placement.ts';
+import {
+  prepareWorkerFolder,
+  cleanupOwnedWorktree,
+  type GitCheckout,
+  type WorktreeProtection,
+} from './work-placement.ts';
 import { spawnProcess, type SpawnFn } from '../runtime-spawn/index.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import * as fs from 'node:fs';
@@ -585,7 +590,10 @@ export function createCopilotAdapter(
     const refused = admit();
     return refused ? { reason: refused } : { value: record };
   };
-  const applyArchive = async (record: Record): Promise<W.Result<W.WorkArchived>> => {
+  const applyArchive = async (
+    record: Record,
+    protection?: WorktreeProtection
+  ): Promise<W.Result<W.WorkArchived>> => {
     const archived = !record.archived;
     if (archived) {
       const { mtime } = fs.statSync(path(record.work.ref.id));
@@ -595,20 +603,23 @@ export function createCopilotAdapter(
     }
     await live.get(record.work.ref.id)?.close();
     live.delete(record.work.ref.id);
-    const worktree = await cleanupOwnedWorktree(record.directory, [
-      deps.worktreesDir ?? join(deps.directory, 'worktrees'),
-    ]);
+    const worktree = await cleanupOwnedWorktree(
+      record.directory,
+      [deps.worktreesDir ?? join(deps.directory, 'worktrees')],
+      { protection }
+    );
     return { ok: true, value: { archived, ...(worktree ? { worktree } : {}) } };
   };
   const archive = (superpipe({})('copilot-archive') as PipelineAPI)
-    .input(['ref', 'admit'])
+    .input(['ref', 'admit', 'protection'])
     .pipe(lookup, 'ref', 'result:archived')
     .pipe(refresh, 'archived', 'archived')
     .pipe(admitArchive, ['archived', 'admit'], 'result:archived')
-    .pipe(applyArchive, 'archived', 'archived')
+    .pipe(applyArchive, ['archived', 'protection'], 'archived')
     .endAsync('archived') as (
     ref: W.WorkRef,
-    admit: W.ArchiveAdmission
+    admit: W.ArchiveAdmission,
+    protection?: WorktreeProtection
   ) => Promise<W.Result<W.WorkArchived>>;
   const applyUnarchive = (record: Record): W.Result<W.WorkUnarchived> => {
     if (!record.archived) return { ok: true, value: { unarchived: false } };
@@ -856,12 +867,12 @@ export function createCopilotAdapter(
           record.value.snapshot.inputs
         );
       }, ref.id),
-    archive: (ref, admit) =>
+    archive: (ref, admit, protection) =>
       mutate(
         ref,
         'archive',
-        () => archive(ref, admit),
-        () => deps.desktop?.archive?.(ref, admit)
+        () => archive(ref, admit, protection),
+        () => deps.desktop?.archive?.(ref, admit, protection)
       ),
     unarchive: (ref) =>
       mutate(

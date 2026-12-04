@@ -358,6 +358,7 @@ export function createCodingPack(deps: {
     readFacts: todos.readFacts,
     judge: todos.judge,
     attention: { kinds: CODING_ATTENTION_KINDS, scan: scanCodingIdleOpenPrs(deps.todoPrs) },
+    finishedWorktreeOwners: () => deps.prLedger.read('finishedWorktreeOwners'),
     sweep: async (now) => {
       const transitions = await reconcileCodingPrLedger(
         deps.prLedger,

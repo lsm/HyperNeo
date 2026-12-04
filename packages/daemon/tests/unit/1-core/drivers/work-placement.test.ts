@@ -15,6 +15,12 @@ import { createPushedWorkerRepo } from '../../../helpers/native-worker-worktree'
 import {
   cleanupOwnedWorktree,
   planWorkPlacement,
+  planOwnedWorktreeCleanup,
+  WORKTREE_IN_USE,
+  WORKTREE_MARKED,
+  WORKTREE_REFERENCED,
+  WORKTREE_SUBMODULES,
+  WORKTREE_UNSAVED,
   procFolderInUse,
 } from '../../../../src/lib/drivers/work-placement';
 import { workerWorkKey, workerWorkLocations } from '../../../../src/lib/work-locations';
@@ -35,6 +41,36 @@ describe('planWorkPlacement', () => {
     ],
   ] as const)('%s', (_label, checkout, expected) => {
     expect(planWorkPlacement(checkout)).toEqual(expected);
+  });
+});
+
+describe('planOwnedWorktreeCleanup', () => {
+  const facts = {
+    dirty: false,
+    pushed: true,
+    submodules: false,
+    inUse: false,
+    otherCloneState: false,
+  };
+  test.each([
+    ['clean and published', {}, { value: true }],
+    ['unsaved edits', { dirty: true }, { reason: WORKTREE_UNSAVED[0] }],
+    ['unpublished commit', { pushed: false }, { reason: WORKTREE_UNSAVED[1] }],
+    [
+      'clone stash or secondary worktree',
+      { otherCloneState: true },
+      { reason: WORKTREE_UNSAVED[2] },
+    ],
+    ['submodule', { submodules: true }, { reason: WORKTREE_SUBMODULES }],
+    ['running process', { inUse: true }, { reason: WORKTREE_IN_USE }],
+    [
+      'open card or session',
+      { protectedReason: WORKTREE_REFERENCED },
+      { reason: WORKTREE_REFERENCED },
+    ],
+    ['existing keep marker', { protectedReason: WORKTREE_MARKED }, { reason: WORKTREE_MARKED }],
+  ] as const)('%s', (_label, overrides, expected) => {
+    expect(planOwnedWorktreeCleanup({ ...facts, ...overrides })).toEqual(expected);
   });
 });
 
