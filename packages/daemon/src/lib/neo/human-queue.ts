@@ -116,7 +116,7 @@ export function neoHumanQueue(input: {
       )
       .map((card) => ({
         step: card.heldAt ? ('held' as const) : ('you' as const),
-        askId: card.askId,
+        ...(card.askId !== undefined ? { askId: card.askId } : {}),
         questionId: card.id,
         text: card.text,
         todos: input.todos

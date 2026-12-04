@@ -72,7 +72,7 @@ import {
   type NeoSessionNotice,
 } from './session-watch.ts';
 import { findNeoSessionNotice } from './session-track.ts';
-import { createNeoQuestionOperations } from './question-operations.ts';
+import { createNeoQuestionOperations, StandaloneQuestionSchema } from './question-operations.ts';
 import type { NeoInputReads } from './input-ask.ts';
 import {
   createNeoTodoOperations,
@@ -155,13 +155,14 @@ const SnapshotOk = z.object({
   wakes: z.array(NeoConversationWakeSchema).optional(),
   todoAsks: z.array(NeoAskEntrySchema.extend({ inConversation: z.boolean() })).optional(),
   answeredCards: NeoAnsweredCardsSchema.optional(),
+  standaloneQuestions: z.array(StandaloneQuestionSchema).optional(),
   humanQueue: z
     .object({
       items: z.array(
         z.union([
           z.object({
             step: z.enum(['you', 'held']),
-            askId: z.string(),
+            askId: z.string().optional(),
             questionId: z.string(),
             text: z.string(),
             todos: z.array(z.object({ id: z.string(), title: z.string() })),
@@ -657,7 +658,8 @@ export function createNeoOperations(
       ? (service.repo.projectMerges.resolve(requested) ?? requested)
       : undefined;
     const detailed = caller.source === 'rpc';
-    const humanQueue = detailed ? await service.humanQueue() : null;
+    const standaloneQuestions = await service.todos.read('standaloneQuestions');
+    const humanQueue = detailed ? await service.humanQueue(standaloneQuestions) : null;
     const conversationId = detailed
       ? service.repo.conversationId()
       : service.repo.readConversationId();
@@ -680,7 +682,7 @@ export function createNeoOperations(
       10,
       true,
       undefined,
-      Object.keys(humanQueue?.counts ?? {}),
+      [...new Set(humanQueue?.items.flatMap(({ askId }) => (askId === undefined ? [] : [askId])))],
       { id: membershipId, readAnswers: detailed }
     );
     const { todoAsks, pinned } = neoSnapshotAskEntries(
@@ -739,6 +741,7 @@ export function createNeoOperations(
     );
     const sessionId = service.defaultSessionId() ?? null;
     const counts = neoWorkCounts(openWork.todos, openWork.questions, openWork.awaitingNeo);
+    counts.needsYou += standaloneQuestions.filter((question) => !question.heldAt).length;
     if (!detailed && cursor) {
       return {
         ok: true as const,
@@ -801,6 +804,7 @@ export function createNeoOperations(
       ...(detailed ? { packPreferences: service.packPreferences() } : {}),
       todoAsks: entries,
       ...(answeredCards ? { answeredCards } : {}),
+      ...(standaloneQuestions.length ? { standaloneQuestions } : {}),
       ...(humanQueue ? { humanQueue: { ...humanQueue, topics: queueTopics } } : {}),
       ...counts,
       historyCursor,
@@ -1107,12 +1111,12 @@ export function createNeoOperations(
     ),
     ...createNeoQuestionOperations(
       service.todos,
-      (ask, question, note) =>
+      (owner, question, note) =>
         service.deliverForward(
-          ask.sessionId,
+          owner,
           `${NEO_ANSWER_NOTE.button}${question.id}`,
           note,
-          ask.sessionId,
+          owner,
           'event'
         ),
       (caller, id) => !!caller.sessionId && !!receivedNeoHumanInput(service, caller.sessionId, id),

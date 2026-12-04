@@ -9,6 +9,7 @@ import {
   type NeoHumanQueueItem,
   type NeoHumanQueueState,
   neoHumanQueueCounts,
+  neoHumanQueueKey as queueKey,
 } from '@hyperneo/shared/types/neo-snapshot';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -42,6 +43,7 @@ const tone = (on: boolean) =>
 
 export function NeoHumanQueue({
   queue,
+  standaloneQuestions,
   onState,
   entries,
   disabled,
@@ -57,6 +59,7 @@ export function NeoHumanQueue({
   renderAsk,
 }: {
   queue: Queue;
+  standaloneQuestions?: readonly NeoQuestionEntry[];
   onState?: (state: NeoInboxTab) => void;
   entries: readonly NeoAskEntry[];
   disabled?: boolean;
@@ -77,7 +80,7 @@ export function NeoHumanQueue({
   const [topic, setTopic] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, NeoAskEntry>>({});
   const title = (id: string) => {
-    const item = queue.items.find((candidate) => candidate.askId === id);
+    const item = queue.items.find((candidate) => queueKey(candidate) === id);
     return (
       entries.find((entry) => entry.ask.id === id)?.ask.title ??
       details[id]?.ask.title ??
@@ -128,7 +131,7 @@ export function NeoHumanQueue({
     return !!request && !request.pending && current(request) && !card(askId);
   };
   const focused = focus && queue.items.find((item) => holds(item, focus));
-  const focusReady = !!focused && !!card(focused.askId);
+  const focusReady = !!focused?.askId && !!card(focused.askId);
   const outside = focus && !focused ? focus.askId : null;
   useEffect(() => {
     if (topic !== null && !topics.has(topic)) setTopic(null);
@@ -144,7 +147,10 @@ export function NeoHumanQueue({
   useEffect(() => {
     const request = revealed.current;
     if (!focus || !focused || !request || request.reveal !== reveal || request.done) return;
-    if ((focused.step ?? 'all') !== state || (topic !== null && topicKey(focused.askId) !== topic))
+    if (
+      (focused.step ?? 'all') !== state ||
+      (topic !== null && topicKey(queueKey(focused)) !== topic)
+    )
       return;
     let restore = () => {};
     const frame = requestAnimationFrame(() => {
@@ -161,7 +167,7 @@ export function NeoHumanQueue({
       target.classList.add('ring-2', 'ring-accent');
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: 'center' });
-      if (focusReady || failed(focused.askId)) request.done = true;
+      if (focusReady || !focused.askId || failed(focused.askId)) request.done = true;
       restore = () => {
         target.classList.remove('ring-2', 'ring-accent');
         if (prior === null) target.removeAttribute('tabindex');
@@ -182,20 +188,18 @@ export function NeoHumanQueue({
   const choices = [...topics].filter(([key]) => key === topic || count(state, key) > 0);
   const overflow = choices.slice(SHOWN_TOPICS);
   const selectedOverflow = overflow.some(([key]) => key === topic) ? (topic ?? '') : '';
-  const items = queue.items.filter(
-    (item) => item.step === state && (topic === null || topicKey(item.askId) === topic)
+  const items = queue.items.filter((item) =>
+    state === 'all'
+      ? item.askId === undefined
+      : item.step === state && (topic === null || topicKey(queueKey(item)) === topic)
   );
-  const groups = [...new Set(items.map((item) => item.askId))];
+  const groups = [...new Set(items.flatMap(({ askId }) => (askId ? [askId] : [])))];
   const runs: { id: string; first: boolean; items: NeoHumanQueueItem[] }[] = [];
   for (const item of items) {
+    const id = queueKey(item);
     const last = runs.at(-1);
-    if (last?.id === item.askId) last.items.push(item);
-    else
-      runs.push({
-        id: item.askId,
-        first: !runs.some((run) => run.id === item.askId),
-        items: [item],
-      });
+    if (last?.id === id) last.items.push(item);
+    else runs.push({ id, first: !runs.some((run) => run.id === id), items: [item] });
   }
   const inState = (entry: NeoAskEntry): NeoAskEntry => {
     const own = items.filter((item) => item.askId === entry.ask.id);
@@ -245,6 +249,7 @@ export function NeoHumanQueue({
   const closed = queue.items.some(
     (item) =>
       'questionId' in item &&
+      item.askId &&
       !!card(item.askId)?.questions.some(
         (question) => question.id === item.questionId && question.state !== 'open'
       )
@@ -350,6 +355,22 @@ export function NeoHumanQueue({
         </div>
       )}
       {runs.map(({ id, first, items: run }) => {
+        if (run[0].askId === undefined) {
+          const question = standaloneQuestions?.find((candidate) => candidate.id === id);
+          return (
+            question && (
+              <QuestionBox
+                key={id}
+                question={question}
+                disabled={disabled}
+                onAnswer={(answer) => onAnswer(id, answer)}
+                hold={{ held: !!question.heldAt, toggle: () => onHold(id, !question.heldAt) }}
+                onOpen={onOpen}
+                onReply={onReply && (() => onReply(question))}
+              />
+            )
+          );
+        }
         const validated = renderAsk && id !== outside ? card(id) : undefined;
         if (validated) shown.current[id] = validated;
         const full = renderAsk && id !== outside && (validated ?? shown.current[id]);

@@ -106,6 +106,7 @@ export function planNeoQuestionPrune(
   )
     return { value: { retire: 'the step is finished' } };
   if (
+    question.askId !== undefined &&
     question.cause === neoAskTurnOverdueCause(question.askId) &&
     family.some(
       (todo) => todo.askId === question.askId && ['todo', 'doing', 'blocked'].includes(todo.state)

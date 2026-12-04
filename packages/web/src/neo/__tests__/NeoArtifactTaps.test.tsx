@@ -12,6 +12,8 @@ import { NeoPublicConversation } from '../NeoPublicConversation.tsx';
 import { projectNeoPublicConversation } from '../public-conversation.ts';
 import { testAskEntry, testTodo } from './neo-test-views.ts';
 
+type AttachedQuestionEntry = NeoQuestionEntry & { askId: string };
+
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/connection-manager.ts', () => ({
@@ -148,7 +150,7 @@ describe('Neo artifact taps', () => {
     });
 
     it('derives question cards from public body/document text, not worker metadata', async () => {
-      const question: NeoQuestionEntry = {
+      const question: AttachedQuestionEntry = {
         id: 'file-question',
         askId: 'ask',
         text: `Read \`/synthetic/report.md\`, [the PR](https://github.com/acme/demo/pull/7) and [the blob](https://github.com/acme/demo/blob/${'a'.repeat(40)}/file.md).`,
@@ -412,7 +414,7 @@ describe('Neo artifact taps', () => {
           replacedBy: null,
           createdAt: 1,
           artifacts: [report],
-        } as NeoQuestionEntry,
+        } as AttachedQuestionEntry,
       ],
     };
     render(<NeoAskTodos entry={entry} onAnswer={() => {}} />);

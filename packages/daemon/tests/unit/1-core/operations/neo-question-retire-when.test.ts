@@ -334,9 +334,11 @@ test('two simultaneous sweeps retire and notify once, while another open card ke
   const f = fixture();
   try {
     const card = await f.ask({ retireWhen: f.check });
+    const { askId } = card.question;
+    if (askId === undefined) throw new Error('Expected an attached question');
     f.store.askQuestion(
       'other-card',
-      card.question.askId,
+      askId,
       {
         text: 'Other human choice',
         todos: [f.todo.id],

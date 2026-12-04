@@ -44,6 +44,34 @@ afterEach(() => {
   db.close();
 });
 const snapshot = (input: unknown = {}) => invokeOperation(registry, 'neo.snapshot', input, caller);
+
+test('a standalone card appears in project snapshots and counts until held', async () => {
+  const input = { projectId: 'synthetic-project' };
+  const before = read(await snapshot(input));
+  const questionId = 'standalone';
+  const sessionId = 'neo:standalone-owner';
+  const text = 'Keep this preference?';
+  db.getDatabase()
+    .prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
+      VALUES (?, ?, ?, 'yesno', 1)`)
+    .run(questionId, sessionId, text);
+  const pending = read(await snapshot(input));
+  expect(pending.standaloneQuestions).toMatchObject([{ id: questionId, sessionId, text }]);
+  expect(pending.humanQueue?.items).toContainEqual({ step: 'you', questionId, text, todos: [] });
+  expect(pending.needsYou).toBe((before.needsYou ?? 0) + 1);
+  expect(
+    await invokeOperation(
+      registry,
+      'neo.question.hold',
+      { questionId, held: true, requestId: crypto.randomUUID() },
+      caller
+    )
+  ).toMatchObject({ kind: 'completed', value: { ok: true } });
+  const held = read(await snapshot(input));
+  expect(held.humanQueue?.items).toContainEqual({ step: 'held', questionId, text, todos: [] });
+  expect(held.needsYou).toBe(before.needsYou);
+});
+
 test('paired relays can open summarized cards without gaining mutation access', async () => {
   const relay = { ...caller, device: { deviceId: 'relay', kind: 'relay' as const } };
   const detail = await invokeOperation(registry, 'neo.ask.read', { askId: 'ask-18' }, relay);
@@ -178,7 +206,17 @@ const childTables = () =>
     .map((query) => query.sql.match(/from (neo_\w+) where (?:ask_id|todo_id)/)?.[1])
     .sort();
 
-test('a 231-todo snapshot reads todos, cards and sessions once for its rows and once for step owners', async () => {
+const childTablesPerBuild = [
+  'neo_questions',
+  'neo_questions',
+  'neo_questions',
+  'neo_todo_sessions',
+  'neo_todo_sessions',
+  'neo_todos',
+  'neo_todos',
+];
+
+test('a 231-todo snapshot batches its rows, step owners and standalone cards', async () => {
   const value = read(await snapshot());
   const todos = value.todoAsks.flatMap((entry) => entry.todos);
   expect(value.todoAsks).toHaveLength(60);
@@ -189,14 +227,7 @@ test('a 231-todo snapshot reads todos, cards and sessions once for its rows and 
     link: '/session/synthetic-230',
     instruction: null,
   });
-  expect(childTables()).toEqual([
-    'neo_questions',
-    'neo_questions',
-    'neo_todo_sessions',
-    'neo_todo_sessions',
-    'neo_todos',
-    'neo_todos',
-  ]);
+  expect(childTables()).toEqual(childTablesPerBuild);
 });
 
 test('the snapshot makes the same number of reads however many cards are open', async () => {
@@ -263,7 +294,7 @@ test('overlapping snapshots build once and the next read sees later edits', asyn
   ).toBe(true);
   expect(values.every((value) => JSON.stringify(value) === JSON.stringify(values[0]))).toBe(true);
   expect(observer.queries.filter((query) => query.build)).toHaveLength(1);
-  expect(observer.queries.filter((query) => query.child)).toHaveLength(6);
+  expect(childTables()).toEqual(childTablesPerBuild);
   db.getDatabase()
     .prepare("UPDATE neo_todos SET title='Changed after burst' WHERE id='todo-230'")
     .run();
@@ -287,7 +318,7 @@ test('different scopes stay distinct and revision responses remain per request',
   expect(a.todoAsks.map((entry) => entry.ask.id)).toEqual(['ask-18']);
   expect(b.todoAsks.map((entry) => entry.ask.id)).toEqual(['ask-17']);
   expect(all.todoAsks).toHaveLength(60);
-  expect(observer.queries.filter((query) => query.child)).toHaveLength(18);
+  expect(childTables()).toHaveLength(3 * childTablesPerBuild.length);
   observer.reset();
   const [same, full] = await Promise.all([snapshot({ sinceRev: all.rev }), snapshot()]);
   expect(same).toMatchObject({ kind: 'completed', value: { unchanged: true, rev: all.rev } });

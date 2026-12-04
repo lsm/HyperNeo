@@ -17,7 +17,8 @@ export function requireArchiveApproval(
     question.kind === 'choice' &&
     question.options?.length === 1 &&
     [question.answer].flat().join('\n') === question.options[0] &&
-    ask?.id === question.askId &&
+    !!ask &&
+    ask.id === question.askId &&
     ask.sessionId === callerSessionId &&
     !!question.archive?.refs.some(
       (listed) => listed.adapter === ref.adapter && listed.id === ref.id && !listed.daemon

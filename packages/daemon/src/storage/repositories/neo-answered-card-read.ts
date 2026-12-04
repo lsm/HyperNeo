@@ -17,7 +17,7 @@ export const NEO_RECENT_ANSWERS = `SELECT q.id, q.ask_id AS askId, q.kind, q.tex
   ORDER BY q.answered_at DESC, q.id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}`;
 
 type RecentAnswerRow = Pick<
-  NeoQuestion,
+  Extract<NeoQuestion, { askId: string }>,
   'id' | 'askId' | 'cause' | 'text' | 'yesLabel' | 'noLabel'
 > &
   Pick<NeoAnsweredCard, 'kind' | 'answeredAt' | 'answeredBy'> & {

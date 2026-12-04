@@ -22,6 +22,10 @@ approvals and acknowledge already-applied decisions without rewriting current
 settings. The real driver refresh consumes a historical chat Remove without
 removing the todo.
 
+The standalone fixture also verifies that only its owning Neo can retire it,
+that a hold survives a refused retirement, and that both receipts carry the
+owner session without an ask id.
+
 Keep `button-only-cards.json`, the proof log and the wrapper's exit status.
 This journey exercises daemon card operations and the driver refresh. It
 does not run model turns or render clients.

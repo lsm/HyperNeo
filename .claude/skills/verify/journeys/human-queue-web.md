@@ -74,3 +74,13 @@ Use `card-wait` for a started step while a card names it. Open the card under
 Waiting on you, confirm it lists the deployment step, then answer with Agree.
 Working shows that same step and the card is gone. The paired browser
 captures `card-wait-you-light.png` and `card-wait-working-light.png`.
+
+Use `standalone` for a seeded card with its own Neo session and no ask. The
+snapshot lists it under Waiting on you without an ask id. Select the Travel
+topic to hide it, then switch to All and confirm the standalone card, attached
+card, and attached todo are visible together in the Inbox. Hold moves it to
+On hold, Take back returns it, and Agree removes it from the queue. Reading
+the question returns the recorded answer and the same public fields as for
+questions in asks. The browser and RPC evidence is saved as
+`standalone-open.png`, `standalone-all.png`, `standalone-held.png` and
+`human-queue-web.json`.

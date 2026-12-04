@@ -178,7 +178,9 @@ export interface NeoAnswerProvenance {
   at: number;
 }
 
-export interface NeoQuestion {
+type NeoQuestionOwner = { askId: string; sessionId?: never } | { askId?: never; sessionId: string };
+
+export type NeoQuestion = NeoQuestionOwner & {
   answerProvenance?: NeoAnswerProvenance;
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
   retireWhen?: NeoTodoCheck;
@@ -190,7 +192,6 @@ export interface NeoQuestion {
   actionsAppliedAt?: number | null;
   heldAt?: number | null;
   id: string;
-  askId: string;
   text: string;
   kind: NeoQuestionKind;
   options: string[] | null;
@@ -209,7 +210,7 @@ export interface NeoQuestion {
   retiredReason: string | null;
   replacedBy: string | null;
   createdAt: number;
-}
+};
 
 export function neoOptionLabels(options: readonly string[]): string[] {
   return options.map((_, index) => String(index + 1));
@@ -301,11 +302,11 @@ export interface NeoTodoEntry extends NeoTodo {
 
 export type NeoAskEntryState = 'waiting' | 'doing' | 'done' | 'dropped' | 'todo';
 
-export interface NeoQuestionEntry extends NeoQuestion {
+export type NeoQuestionEntry = NeoQuestion & {
   textCodes?: NeoStatusCode[];
   optionLabels?: string[];
   optionCodes?: NeoStatusCode[];
-}
+};
 
 export interface NeoAskEntry {
   inConversation?: boolean;
@@ -319,5 +320,5 @@ export interface NeoAskEntry {
   state: NeoAskEntryState;
   todos: NeoTodoEntry[];
   doneCount: number;
-  questions: NeoQuestionEntry[];
+  questions: (NeoQuestionEntry & { askId: string })[];
 }

@@ -196,6 +196,7 @@ export function createNeoQuestionAnswerDelivery(
     )
     .endAsync('outcome') as (route: Route) => Promise<boolean>;
   const apply = async (card: NeoQuestion) => {
+    if (card.askId === undefined) return;
     const [picked] = [card.answer].flat();
     for (const action of planNeoDaemonCardActions(card, store.listFamilyTodos(card.askId))) {
       const todo = store.getTodo(action.todoId);

@@ -1,6 +1,6 @@
 import type { NeoAnsweredCard } from './neo-answered-card.ts';
 import type { ModelHold } from './model-hold.ts';
-import type { NeoAskEntry, NeoStatusCode, NeoTopicLabel } from './neo-ask.ts';
+import type { NeoAskEntry, NeoQuestion, NeoStatusCode, NeoTopicLabel } from './neo-ask.ts';
 import type { NeoProject } from './neo-context.ts';
 import type { NeoConversationWake } from './neo-wake.ts';
 import type { NeoRuleSource } from './settings';
@@ -200,6 +200,7 @@ export interface NeoSnapshot {
   working?: NeoWorkingSession[];
   todoAsks?: NeoAskEntry[];
   answeredCards?: NeoAnsweredCard[];
+  standaloneQuestions?: Extract<NeoQuestion, { sessionId: string }>[];
   humanQueue?: NeoHumanQueue;
   needsYou?: number;
   neoUnhandled?: number;
@@ -217,7 +218,7 @@ export type NeoHumanQueueState = 'you' | 'working' | 'waiting' | 'held';
 export type NeoHumanQueueItem =
   | {
       step: 'you' | 'held';
-      askId: string;
+      askId?: string;
       questionId: string;
       text: string;
       todos: { id: string; title: string }[];
@@ -238,10 +239,13 @@ export interface NeoHumanQueue {
   topics?: Record<string, NeoTopicLabel>;
 }
 
+export const neoHumanQueueKey = (item: NeoHumanQueueItem): string =>
+  item.askId ?? ('questionId' in item ? item.questionId : item.todoId);
+
 export function neoHumanQueueCounts(queue: Pick<NeoHumanQueue, 'items'>): NeoHumanQueue['counts'] {
   const counts: NeoHumanQueue['counts'] = {};
   for (const item of queue.items) {
-    const ask = (counts[item.askId] ??= { you: 0, working: 0, waiting: 0, held: 0 });
+    const ask = (counts[neoHumanQueueKey(item)] ??= { you: 0, working: 0, waiting: 0, held: 0 });
     if (item.step === 'you') ask.you = 1;
     else if (item.step) ask[item.step]++;
   }

@@ -81,7 +81,7 @@ export function neoQuestionCodes(
 }
 
 type AnsweredQuestion = Pick<
-  NeoQuestion,
+  Extract<NeoQuestion, { askId: string }>,
   'id' | 'askId' | 'text' | 'yesLabel' | 'noLabel' | 'cause' | 'todos' | 'options' | 'answer'
 > &
   Pick<NeoAnsweredCard, 'kind' | 'answeredAt' | 'answeredBy'>;
