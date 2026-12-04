@@ -92,9 +92,12 @@ direct RPC included, gets `card_only`. The Goals UI answers the Neo card
 itself (`neo.question.answer`), so nothing is lost. Neo opens the confirm
 card with a new cause, `NEO_GOAL_CONFIRM`:
 
-- `requireNeoQuestionReplaceable` refuses replacing it while open, as it
-  does for `NEO_PLAN_SIGNOFF`, so a yes always answers the card that
-  shows its own round's `observed`. A later `met` reading asks a new
+- While it is open, Neo cannot replace or retire it, as for
+  `NEO_PLAN_SIGNOFF`: `requireNeoQuestionReplaceable` refuses replacing,
+  `neo.question.retire` refuses retiring (`human_decision_required`) and
+  `neo.question.retire-when` skips it. So a yes always answers the card
+  that shows its own round's `observed`, and the card is never left
+  unanswerable. A later `met` reading asks a new
   confirm question bound to its own round.
 - The card follows #12271's general free-reply rule with no exception (and
   #12271's goal confirm note points here): a button press or a chat reply
@@ -236,7 +239,8 @@ One migration adds `goal_rounds.measure`, `goal_rounds.wait_until`,
 `goal_questions.purpose` and `goal_questions.round_id`; existing rows
 keep null. In `lib/neo`: the goal card handler (`goal-sink.ts`) opens a
 yes/no `NEO_GOAL_CONFIRM` card for a `confirm` question,
-`question-operations.ts` refuses replacing it, `queueNeoGoalAnswer`
+`question-operations.ts` refuses replacing or retiring it,
+`question-retirement.ts` skips it, `queueNeoGoalAnswer`
 carries `answeredBy`, `intake.ts` skips the
 confirm card, and `todo-runner.ts` calls the reopen write before
 it continues a goal-step todo.
@@ -274,8 +278,9 @@ Tests call the named operation; 11 is an isolated-daemon run.
    `reply: 'yes'` for those same words, `complete` is accepted and the
    goal completes: the residual risk above, codified as designed.
    `goal.session.update {status: 'completed'}` on a planner
-   goal returns `complete_via_round`; replacing an open confirm card
-   returns `human_decision_required`.
+   goal returns `complete_via_round`; replacing or retiring an open
+   confirm card returns `human_decision_required`, and
+   `neo.question.retire-when` leaves it open.
 4. Goals A and B both have seq 1, and only B has seq 5. A's `ask` with
    verdict `met` returns `bad_measure` for `from: [5]` or `from: []`, and
    is accepted with `from: [1]`.
