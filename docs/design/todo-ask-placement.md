@@ -144,12 +144,13 @@ status. `findAsk` is not reused: it skips dropped asks and most settled ones, wh
 let a follower open a second ask. The lookup and the insert run in the same write (below),
 so a retried or concurrent follower cannot open a second ask.
 
-**The draft's `after` in an origin-keyed ask.** The predecessor stays in its original ask.
+**The draft's `after` when it joins or opens an ask.** The predecessor stays in its original ask.
 Placement first validates the **original** `after` as today's check does on its own terms:
 a duplicate id refuses `duplicate_dependency`, an unknown or removed id refuses
-`dependency_not_found`. Only then, when a follower joins or opens an origin-keyed ask, does
-placement rewrite its `after` to drop
-the finished prerequisites that sit in other asks; the origin key holds that link, and
+`dependency_not_found`. Only then, whenever a follower joins any ask (a live join or an
+origin-keyed ask) or opens one, does placement rewrite its `after` to drop the finished
+prerequisites that sit in other asks, since today's `neoTodoAfterRefusal` reads only the
+destination ask's todos and would refuse them; the origin key holds that link, and
 nothing waits on a done step. Each add route keeps the original `after` for its own
 write-time placement decision, and hands the rewritten list to its dependency writer
 (`neoTodoAfterRefusal`, `planNeoTodoDependencies`) only after that decision succeeds. A
@@ -160,7 +161,9 @@ not done are never dropped; they make the case `after_spans_asks` or `not_author
 
 A prerequisite is **live** when its ask is open, owned by the caller's session, and the
 step is unfinished, finished within the last 24 hours (`finished_at >= now - 24h`), or a
-`produces_follow_up` todo with no successor yet.
+`produces_follow_up` todo with no successor yet, or the done `plan: true` todo of an ask that
+carries a source plan (`neoSourcePlanRefusal` in `source-plan.ts` requires every later todo
+of that ask to list the plan in `after`, so the plan stays live while its ask is open).
 
 ### Placement table (Neo, no `input`)
 
@@ -346,6 +349,10 @@ Each slice is off fresh `dev`, near 300 production lines.
 - A prerequisite with a target that never started, failed or closed unverified cannot open
   a new ask: refused `not_authorized`. A finished step Neo did itself, with no target, can.
 - Two followers whose `after` lists the same two steps in different orders join one ask.
+- A follower naming a live step in ask A and a done step in ask B joins A with the B step
+  dropped from its `after`.
+- Two days after its plan todo finished, a step added to an open source-plan ask with the plan
+  in `after` joins that ask.
 - An origin chain whose middle step is a session-request reply todo gives no authority.
 - A worker calls `neo.ask.propose` with todos for a cardless ask: refused `not_owned`.
 - Neo names an ask with a source plan and passes `sourcePlan`: refused `source_plan_fixed`,
