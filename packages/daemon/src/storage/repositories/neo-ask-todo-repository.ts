@@ -1269,13 +1269,24 @@ export class NeoAskTodoRepository {
     answer: NeoQuestionAnswer,
     by: 'button' | 'chat',
     now: number,
-    approval?: { sessionId: string; messageId: string }
+    provenance?: NeoAnswerProvenance,
+    requireUnheld = false
   ): NeoQuestion | null | string {
     if (question.cause !== NEO_REMOVED_PREREQUISITE)
-      return this.answerQuestion(question, answer, by, now, approval);
+      return this.answerQuestion(
+        question,
+        answer,
+        by,
+        now,
+        undefined,
+        provenance,
+        [],
+        requireUnheld
+      );
     return this.inTransaction(() => {
       const current = this.getQuestion(question.id);
-      if (!current || current.state !== 'open') return null;
+      if (!current || current.state !== 'open' || (requireUnheld && current.heldAt != null))
+        return null;
       const family = this.listFamilyTodos(current.askId);
       const effects = planNeoRemovedPrerequisiteAnswer(current, family, answer, now);
       return (
@@ -1284,7 +1295,7 @@ export class NeoAskTodoRepository {
           this.getAsk(current.askId) ?? {},
           neoTodosAfterWrites(family, effects).filter((todo) => todo.askId === current.askId)
         ) ??
-        this.answerQuestion(current, answer, by, now, approval, undefined, effects)
+        this.answerQuestion(current, answer, by, now, undefined, provenance, effects, requireUnheld)
       );
     });
   }
@@ -1296,7 +1307,8 @@ export class NeoAskTodoRepository {
     now: number,
     approval?: { sessionId: string; messageId: string },
     provenance?: NeoAnswerProvenance,
-    effects: readonly { todo: NeoTodo; patch: NeoTodoPatch }[] = []
+    effects: readonly { todo: NeoTodo; patch: NeoTodoPatch }[] = [],
+    requireUnheld = false
   ): NeoQuestion | null {
     let settingsChanged: 'rules' | 'preferences' | undefined;
     const changed = this.db.transaction(() => {
@@ -1309,7 +1321,8 @@ export class NeoAskTodoRepository {
           answered_at: now,
           answer_provenance_json: provenance ? JSON.stringify(provenance) : null,
         },
-        'open'
+        'open',
+        requireUnheld
       );
       if (answered) {
         if (question.id === proposalQuestionId(question.askId) && answer === 'no') {

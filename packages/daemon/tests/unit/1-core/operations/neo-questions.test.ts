@@ -797,6 +797,9 @@ describe('neoQuestionAnsweredNote', () => {
       createdAt: 1,
     };
     expect(neoQuestionAnsweredNote(card)).toBe('The human answered "Send it?": yes.');
+    expect(neoQuestionAnsweredNote({ ...card, answeredBy: 'chat' })).toBe(
+      'The human replied in chat to "Send it?"; it was recorded as yes.'
+    );
     expect(neoQuestionAnsweredNote({ ...card, answer: 'no' })).toBe(
       'The human answered "Send it?": no.'
     );

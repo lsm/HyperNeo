@@ -98,6 +98,27 @@ describe('selectDesktopControlModel', () => {
       await expect(pick(endpoint)).rejects.toThrow(DesktopModelsExhaustedError);
   });
 
+  test('judges a custom node from its provider row when global settings do not list it', async () => {
+    const provider = 'custom:desktop-proof';
+    const configured = {
+      ...node('anthropic-messages', true),
+      id: 'desktop-proof',
+      name: 'Desktop proof',
+      baseUrl: 'http://endpoint.example',
+    };
+    const pick = (endpoint: CustomEndpointConfig) =>
+      selectDesktopControlModel(
+        [{ provider, model: 'bonsai' }],
+        [],
+        sources([model('bonsai', provider)], { [provider]: seeing(true, { endpoint }) })
+      );
+    expect((await pick(configured)).selected.model).toBe('bonsai');
+    await expect(pick({ ...configured, type: 'openai-chat' })).rejects.toThrow(
+      DesktopModelsExhaustedError
+    );
+    await expect(pick({ ...configured, id: 'other' })).rejects.toThrow(DesktopModelsExhaustedError);
+  });
+
   test('keeps a temporarily unavailable model in the snapshot and treats a throwing check as unavailable', async () => {
     const result = await selectDesktopControlModel(
       [

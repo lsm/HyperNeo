@@ -585,6 +585,7 @@ async function listRoutes(root: string): Promise<void> {
 const USAGE = `Usage:
   bun run system-map routes <module> <export>  describe an exported runner
   bun run system-map routes list               list discoverable runners
+  bun run system-map effects                   list effects and pipeline coverage
   bun run system-map where <name>            who defines, calls, reads or writes an operation,
                                              RPC method, event or table
   bun run system-map impact <file>...        what the planned files are linked to outside the plan
@@ -594,6 +595,16 @@ const USAGE = `Usage:
 async function main(args: readonly string[]): Promise<number> {
   const root = process.cwd();
   const [command, ...rest] = args;
+  if (command === 'effects' && !rest.length) {
+    const { reportPipelineEffects } = await import('./pipeline-effect-report.ts');
+    for (const [key, entries] of Object.entries(
+      reportPipelineEffects(readRepositorySources(root, true))
+    )) {
+      console.log(`${key}: ${entries.length}`);
+      for (const entry of entries) console.log(`  ${entry}`);
+    }
+    return 0;
+  }
   if (command === 'map' && (!rest.length || (rest[0] === '--diff' && rest.length <= 2))) {
     const changed = rest[0] === '--diff' ? changedSources(root, rest[1]) : [];
     const sources = readRepositorySources(root, true);
