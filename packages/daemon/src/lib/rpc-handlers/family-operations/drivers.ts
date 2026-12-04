@@ -150,6 +150,7 @@ import {
   type WorkVerbDeps,
 } from '../../drivers/work-operations.ts';
 import { sessionSender } from '../../messaging/message-send.ts';
+import { uncertainHandoffMessage } from '../../drivers/uncertain-handoff.ts';
 import { renderAddress } from '../../mailbox/address.ts';
 import { createWorkerOwnershipBackfillOperations } from '../../neo/worker-ownership-backfill.ts';
 import { createWorkReconfigureOperation } from '../../drivers/work-reconfigure.ts';
@@ -1128,22 +1129,15 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       value: Parameters<NonNullable<WorkVerbDeps['recordWorkerReuse']>>[1]
     ) => new NeoTodoSessionRepository(db()).write('recordWorkerReuse', todoId, value),
     reportUncertain: async (report: WorkSendUncertainty) => {
-      const to = sessionSender(report.from) ?? new NeoRepository(db()).defaultBinding()?.sessionId;
-      if (!to) throw new Error('No originating session or default Neo for the uncertainty report.');
-      const completion =
-        report.lastCompletion === undefined
-          ? 'unavailable'
-          : new Date(report.lastCompletion).toISOString();
+      const message = uncertainHandoffMessage(
+        report,
+        new NeoRepository(db()).defaultBinding()?.sessionId
+      );
+      if (!message.ok) throw new Error(message.error);
       const outcome = await invokeOperation(
         context.deps.sessionManager.getOperationRegistry(),
         'message.send',
-        {
-          to,
-          kind: 'blocked',
-          text: `Codex Desktop handoff uncertain for ${report.ref.id}. ${report.detail} Last confirmed engine completion: ${completion}. Inspect work.status and the Desktop queue; do not automatically replay or start another writer. Engine completion does not prove this input was consumed.`,
-          idempotencyKey: `desktop-send-uncertain:${report.id}`,
-          from: `session:codex-desktop:${report.ref.id}`,
-        },
+        message.input,
         { source: 'rpc' }
       );
       if (outcome.kind !== 'completed' || (outcome.value as { kind: string }).kind !== 'accepted')
