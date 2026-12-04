@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { countPipelineRoutes, readRepositorySources } from './system-map.ts';
+import { readRepositorySources, reportPipelineRoutes } from './system-map.ts';
 import { effectKeys, reportPipelineEffects } from './pipeline-effect-report.ts';
 
 const baselinePath = 'scripts/pipeline-ratchet-baseline.json';
@@ -48,18 +48,12 @@ try {
       : parseBaseline(previousText, routeKeys)
     : {};
   const sources = readRepositorySources(root, true);
-  const rows = reportPipelineEffects(sources);
-  const current = {
-    ...countPipelineRoutes(sources),
-    outside: rows.outside.length,
-    shell: rows.shell.length,
-    web: rows.web.length,
-  };
+  const rows = { ...reportPipelineRoutes(sources), ...reportPipelineEffects(sources) };
+  const current = Object.fromEntries(keys.map((key) => [key, rows[key].length])) as Counts;
   let failed = false;
   for (const key of keys) {
     console.log(`${key}: ${current[key]} (baseline ${baseline[key]})`);
-    if (key in rows)
-      for (const entry of rows[key as (typeof effectKeys)[number]]) console.log(`  ${entry}`);
+    for (const entry of rows[key]) console.log(`  ${entry}`);
     const ceiling = previous[key];
     if (ceiling !== undefined && baseline[key] > ceiling) {
       console.error(`${key}: baseline may only decrease (${ceiling} -> ${baseline[key]})`);

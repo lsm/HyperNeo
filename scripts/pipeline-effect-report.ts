@@ -1,6 +1,10 @@
 import ts from 'typescript';
 import { unwrapPipelineExpression as unwrap } from './pipeline-route-resolver.ts';
-import { createPipelineSourceReader, functionBody } from './pipeline-source-map.ts';
+import {
+  createPipelineSourceReader,
+  functionBody,
+  pipelineSourceLabel,
+} from './pipeline-source-map.ts';
 
 export const effectKeys = ['outside', 'shell', 'web'] as const;
 type Group = (typeof effectKeys)[number] | 'webCovered';
@@ -65,6 +69,8 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
   const calls = new Map<ts.CallExpression, Scope>();
   const factories = new Map<Scope, { nameSlot: number; slots: number[] }>();
   const stageCalls = new Set<ts.CallExpression>();
+  const webRunners = new Set<ts.CallExpression>();
+  const webWrappers = new Set<Scope>();
   const fileOf = (node: ts.Node) => node.getSourceFile().fileName.slice(1);
   const web = (node: ts.Node) => fileOf(node).startsWith('packages/web/src/');
   function record(group: Group, node: ts.Node, name?: string) {
@@ -78,8 +84,13 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
       nameOf(functionBody(node)?.name) ??
       (ts.isSourceFile(node) ? '<module>' : '<callback>');
     const { line, character } = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart());
-    const display = `${fileOf(node)} ${name ?? `${label}:${line + 1}:${character + 1}`}`;
-    entries[group].set(name === undefined ? node : display, display);
+    const location = `:${line + 1}:${character + 1}`;
+    const entry =
+      group === 'shell'
+        ? `${name} ${pipelineSourceLabel(node)}${location}`
+        : (name ?? `${label}${location}`);
+    const display = `${fileOf(node)} ${entry}`;
+    entries[group].set(group === 'webCovered' && name !== undefined ? display : node, display);
   }
 
   function value(expression: ts.Expression | undefined) {
@@ -214,13 +225,15 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
       let owner: ts.Node = terminal;
       while (ts.isExpression(owner.parent) && !ts.isCallExpression(owner.parent))
         owner = owner.parent;
-      if (web(terminal))
+      if (web(terminal)) {
+        webRunners.add(terminal);
         record(
           'webCovered',
           owner,
           nameOf(ts.isVariableDeclaration(owner.parent) ? owner.parent.name : undefined) ??
             name.text
         );
+      }
       if (shell) record('shell', terminal, name.text);
     }
     if (!ts.isSourceFile(scope)) {
@@ -245,8 +258,26 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
     scan(file, file);
   }
 
+  function directlyRunsWebPipeline(call: ts.CallExpression, scope: Scope) {
+    if (ts.isSourceFile(scope) || !web(scope) || call.flags & ts.NodeFlags.OptionalChain)
+      return false;
+    let returned: ts.Expression | undefined;
+    if (ts.isBlock(scope.body)) {
+      const [statement] = scope.body.statements;
+      if (scope.body.statements.length === 1 && ts.isReturnStatement(statement))
+        returned = statement.expression;
+    } else returned = scope.body;
+    if (!returned) return false;
+    const expression = unwrap(returned);
+    const result = ts.isAwaitExpression(expression) ? unwrap(expression.expression) : expression;
+    if (result !== call) return false;
+    const runner = value(call.expression);
+    return runner && ts.isCallExpression(runner) && webRunners.has(runner);
+  }
+
   for (const [call, scope] of calls) {
     if (isEffect(call)) effects.add(scope);
+    if (directlyRunsWebPipeline(call, scope)) webWrappers.add(scope);
     if (stageCalls.has(call)) continue;
     const callee = resolveFunction(call.expression);
     const factory = callee && factories.get(callee);
@@ -285,6 +316,9 @@ export function reportPipelineEffects(sources: ReadonlyMap<string, string>) {
   for (const scope of effects) {
     if (inside.has(scope) && web(scope)) record('webCovered', scope);
     if (!inside.has(scope) || outside.has(scope)) record(web(scope) ? 'web' : 'outside', scope);
+  }
+  for (const scope of webWrappers) {
+    if (!effects.has(scope)) record('webCovered', scope);
   }
   return Object.fromEntries(
     Object.entries(entries).map(([key, rows]) => [key, [...rows.values()].sort()])

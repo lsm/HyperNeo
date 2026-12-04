@@ -7,7 +7,7 @@ import {
   directTryReturn,
   unwrapPipelineExpression,
 } from './pipeline-route-resolver.ts';
-import { describeSourceStages, isTestSource } from './pipeline-source-map.ts';
+import { describeSourceStages, isTestSource, pipelineSourceLabel } from './pipeline-source-map.ts';
 
 export { createLocalPipelineResolver } from './pipeline-route-resolver.ts';
 
@@ -693,12 +693,46 @@ export function countPipelineRoutes(
   strictCalls = false,
   sourceContext: ReadonlyMap<string, string> = sources
 ): PipelineCounts {
-  const counts: PipelineCounts = { missing: 0, misnamed: 0, dynamic: 0, unreadable: 0 };
+  const rows = reportPipelineRoutes(sources, strictCalls, sourceContext);
+  return {
+    missing: rows.missing.length,
+    misnamed: rows.misnamed.length,
+    dynamic: rows.dynamic.length,
+    unreadable: rows.unreadable.length,
+  };
+}
+
+export function reportPipelineRoutes(
+  sources: Map<string, string>,
+  strictCalls = false,
+  sourceContext: ReadonlyMap<string, string> = sources
+) {
+  const rows: Record<keyof PipelineCounts, string[]> = {
+    missing: [],
+    misnamed: [],
+    dynamic: [],
+    unreadable: [],
+  };
   for (const [file, source] of sources) {
     if (!isSource(file)) continue;
     const tokens = pipelineTokens(source);
+    let parsedCalls: ts.SourceFile | undefined;
+    const parse = () =>
+      (parsedCalls ??= ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true));
+    const record = (kind: keyof PipelineCounts, index: number, name?: string) => {
+      const parsed = parse();
+      const offset = tokens[index].offset;
+      const locate = (node: ts.Node): ts.Node =>
+        ts.forEachChild(node, (child) =>
+          child.pos <= offset && offset < child.end ? locate(child) : undefined
+        ) ?? node;
+      const label = pipelineSourceLabel(locate(parsed));
+      const { line, character } = parsed.getLineAndCharacterOfPosition(offset);
+      const route = name ? ` (${name})` : '';
+      rows[kind].push(`${file} ${label}:${line + 1}:${character + 1}${route}`);
+    };
     let resolveLocal: ReturnType<typeof createLocalPipelineResolver> | undefined;
-    const countResolved = (name: string) => {
+    const recordResolved = (index: number, name: string) => {
       const resolved = (resolveLocal ??= createLocalPipelineResolver(
         source,
         file,
@@ -706,17 +740,11 @@ export function countPipelineRoutes(
         sourceContext
       ))(name);
       if (resolved.kind !== 'named' || (!strictCalls && resolved.name !== name))
-        counts.unreadable++;
-      else if (resolved.name !== name && !resolved.terminal) counts.misnamed++;
+        record('unreadable', index, name);
+      else if (resolved.name !== name && !resolved.terminal) record('misnamed', index, name);
     };
-    let parsedCalls: ts.SourceFile | undefined;
     const hasTypedDirectCall = (start: number): boolean => {
-      const parsed = (parsedCalls ??= ts.createSourceFile(
-        file,
-        source,
-        ts.ScriptTarget.Latest,
-        true
-      ));
+      const parsed = parse();
       const offset = tokens[start].offset;
       let execute: ts.ArrowFunction | undefined;
       const find = (node: ts.Node) => {
@@ -747,12 +775,7 @@ export function countPipelineRoutes(
       );
     };
     const hasUnconditionalCall = (start: number, name: string, inlineOffset?: number): boolean => {
-      const parsed = (parsedCalls ??= ts.createSourceFile(
-        file,
-        source,
-        ts.ScriptTarget.Latest,
-        true
-      ));
+      const parsed = parse();
       const offset = tokens[start].offset;
       let execute: ts.Node | undefined;
       const find = (node: ts.Node) => {
@@ -964,8 +987,8 @@ export function countPipelineRoutes(
       }
       pipelines.push({ index: i, name, variable });
       if (!name) {
-        if (end === close + 3 && isParameter(i, tokens[close + 2]?.text)) counts.unreadable++;
-        else counts.dynamic++;
+        if (end === close + 3 && isParameter(i, tokens[close + 2]?.text)) record('unreadable', i);
+        else record('dynamic', i);
       }
     }
     for (let i = 0; i < tokens.length; i++) {
@@ -982,8 +1005,8 @@ export function countPipelineRoutes(
         const arg = tokens.slice(i + 2, comma).map((token) => token.text);
         if (arg.length === 1 && stringToken(arg[0])) continue;
         if ((arg.length === 1 && isParameter(i, arg[0])) || (arg.length === 3 && arg[1] === '.'))
-          counts.unreadable++;
-        else counts.dynamic++;
+          record('unreadable', i);
+        else record('dynamic', i);
       }
       if (
         tokens[i].text !== 'defineOperation' ||
@@ -993,7 +1016,7 @@ export function countPipelineRoutes(
         continue;
       const end = closeToken(tokens, i + 2);
       if (end < 0) {
-        counts.unreadable++;
+        record('unreadable', i);
         continue;
       }
       let name: string | undefined;
@@ -1040,14 +1063,14 @@ export function countPipelineRoutes(
         !ambiguousProperties
       ) {
         const resolved = createLocalPipelineResolver(source, file, true, sourceContext)(name);
-        if (resolved.kind !== 'named') counts.unreadable++;
-        else if (resolved.name !== name) counts.misnamed++;
+        if (resolved.kind !== 'named') record('unreadable', i, name);
+        else if (resolved.name !== name) record('misnamed', i, name);
         i = end;
         continue;
       }
       if ((strictCalls && ambiguousProperties) || !name || executeStart < 0 || executeEnd < 0) {
-        if (strictCalls && name && !ambiguousProperties) countResolved(name);
-        else counts.unreadable++;
+        if (strictCalls && name && !ambiguousProperties) recordResolved(i, name);
+        else record('unreadable', i, name);
         i = end;
         continue;
       }
@@ -1096,11 +1119,11 @@ export function countPipelineRoutes(
                 body[index + 3] === '('))
         );
         if (arrow && !call) {
-          counts.missing++;
-        } else countResolved(name);
-      } else if (!reached.some((pipeline) => pipeline.name === name)) counts.misnamed++;
+          record('missing', i, name);
+        } else recordResolved(i, name);
+      } else if (!reached.some((pipeline) => pipeline.name === name)) record('misnamed', i, name);
       i = end;
     }
   }
-  return counts;
+  return rows;
 }

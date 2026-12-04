@@ -88,7 +88,7 @@ test.each([
   f.put('packages/demo/src/added.ts', source);
   const result = f.run();
   expect(result.code).toBe(1);
-  expect(result.output).toContain('  packages/demo/src/added.ts <module>:');
+  expect(result.output).toMatch(/  packages\/demo\/src\/added\.ts (?:<module>|route):\d+:\d+/);
   expect(result.output).toContain(`${kind}: 1 > baseline 0`);
 });
 
@@ -449,6 +449,27 @@ test.each([
   expect(result.output).toContain(`${file} ${name}`);
 });
 
+test('separate shell factory calls with the same name both count', () => {
+  const f = fixture();
+  const file = 'packages/daemon/src/shells.ts';
+  f.put(
+    file,
+    `import pipe from 'superpipe';
+    function path(name, action) {
+      return pipe({})(name).pipe(() => ({ value: true }), [], 'result:admission')
+        .pipe(action, 'input', 'admission').end();
+    }
+    export const first = path('demo.shell', () => 1);
+    export const second = path('demo.shell', () => 2);`
+  );
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('shell: 2 > baseline 0');
+  for (const name of ['first', 'second']) {
+    expect(result.output).toContain(`${file} demo.shell ${name}:`);
+  }
+});
+
 test('raising a new count baseline cannot hide a regression', () => {
   const f = fixture();
   f.put(
@@ -563,10 +584,12 @@ test('read-only SQL, a local lookalike and effects reached only in stages pass',
     'packages/web/src/stage.ts',
     `import pipe from 'superpipe';
     export const run = pipe({})('demo.read').pipe((client) => client.request('demo.read')).end();
-    export function load(client) { return run(client); }`
+    export function load(client) { return run(client); }
+    export function maybeLoad(client, enabled) { return enabled && run(client); }`
   );
   const result = f.run();
   expect(result.code).toBe(0);
   expect(result.output).toContain('packages/web/src/stage.ts run');
   expect(result.output).toContain('packages/web/src/stage.ts load:');
+  expect(result.output).not.toContain('packages/web/src/stage.ts maybeLoad:');
 });
