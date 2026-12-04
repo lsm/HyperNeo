@@ -221,9 +221,10 @@ Neo creates planner goals, so its `goal.session.create` template in
 `doneTest` field description in `session-goal-operations.ts` becomes
 "Required for a planner goal, or when metrics are empty."
 
-One migration adds `goal_rounds.measure`, `goal_rounds.wait_until`,
-`goal_questions.purpose` and `goal_questions.round_id`; existing rows
-keep null. In `lib/neo`: the goal card handler (`goal-sink.ts`) opens a
+Migrations 561 (`goal_rounds.measure`, `goal_questions.purpose` and
+`goal_questions.round_id`) and 562 (`goal_rounds.wait_until`), both on
+`dev`, add the columns; existing rows keep null, and no further
+migration is needed. In `lib/neo`: the goal card handler (`goal-sink.ts`) opens a
 yes/no `NEO_GOAL_CONFIRM` card for a `confirm` question,
 `question-operations.ts` refuses replacing or retiring it,
 `question-retirement.ts` skips it, `queueNeoGoalAnswer`
