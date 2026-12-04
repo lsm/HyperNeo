@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
-import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
-import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
-import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -59,55 +54,57 @@ const transport = new WebSocketClientTransport({
   createSocket: (url) => createLocalSocket(url),
 });
 hub.registerTransport(transport);
-const endpoint = (id: string, type: 'anthropic-messages' | 'openai-chat') =>
-  hub.request('customEndpoints.add', { endpoint: {
-    id, name: id, type, baseUrl: `http://127.0.0.1:${mock.port}`, models: [{ id, name: id }],
-  } });
+const endpoint = (id: string, type: 'anthropic-messages' | 'openai-chat') => {
+  const baseUrl = `http://127.0.0.1:${mock.port}`;
+  return hub.request('providers.create', {
+    params: {
+      providerId: `custom:${id}`,
+      displayName: id,
+      kind: 'custom_endpoint',
+      authType: 'none',
+      isEnabled: true,
+      baseUrl,
+      customEndpointConfigJson: JSON.stringify({
+        id, name: id, type, baseUrl, models: [{ id, name: id }],
+      }),
+    },
+  });
+};
 try {
-  await app.jobProcessor.stop();
   await transport.connect();
   await endpoint('eyes-off', 'openai-chat');
   await endpoint('desk-first', 'anthropic-messages');
   await endpoint('desk-second', 'anthropic-messages');
-  await hub.request('models.list', { forceRefresh: true });
+  const { endpoints } = await hub.request<{ endpoints: unknown[] }>('customEndpoints.list', {});
+  assert.deepEqual(endpoints, []);
+  const catalog = await hub.request<{
+    models: { id: string; provider: string; desktopControlEligible: boolean }[];
+  }>('models.list', { forceRefresh: true });
   const list = [
     { provider: 'custom:eyes-off', model: 'eyes-off' },
     { provider: 'custom:desk-first', model: 'desk-first', thinkingLevel: 'think8k' },
     { provider: 'custom:desk-second', model: 'desk-second' },
   ];
   await hub.request('settings.global.update', { updates: { desktopControlModels: list } });
-  const sql = app.db.getDatabase();
-  const now = new Date().toISOString();
-  const root = `neo:${crypto.randomUUID()}`;
-  sql.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic Neo', ?, ?, ?, 'active', ?, '{}')")
-    .run(root, run, now, now, JSON.stringify({ model: 'desk-second', provider: 'custom:desk-second' }));
-  new NeoRepository(sql).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-  const neo = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: root, role: 'neo' }));
-  const fromNeo = async (name: string, input: Record<string, unknown>) =>
-    JSON.parse((await neo({ name, input })).content[0].text);
-  app.jobProcessor.start();
-  const ask = new NeoAskTodoRepository(sql);
-  const desktopTodo = async (title: string) => {
-    const opened = await fromNeo('neo.ask.propose', { title, sourcePlan: null, request: `${title}?`, desktopApps: ['com.apple.calculator'] });
-    assert(opened.ok, JSON.stringify(opened));
-    const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
-      name: 'neo.question.answer', input: { questionId: ask.listQuestions(opened.ask.id)[0]!.id, answer: 'yes' },
-    });
-    assert(answered.ok, JSON.stringify(answered));
-    return fromNeo('neo.todo.add', {
-      askId: opened.ask.id, title, plan: false, after: [], instruction: `${title}.`, desktopApps: ['com.apple.calculator'],
-      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'done') } },
-      target: { verb: 'start', adapter: 'hyperneo', place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } },
-    });
-  };
-
-  const added = await desktopTodo('Read the Calculator display');
-  assert(added.ok && added.todo, JSON.stringify(added));
-  const ref = new NeoTodoSessionRepository(sql).readRef(added.todo.id);
-  assert(ref, JSON.stringify(added));
-  const worker = (await app.sessionManager.getSessionAsync(ref.id))!.getSessionData();
+  const eligible = list.map(({ model, provider }) =>
+    catalog.models.find((entry) => entry.id === model && entry.provider === provider)?.desktopControlEligible
+  );
+  const createWorker = (title: string) => app.sessionManager.createSession({
+    title, workspacePath: run, workerTemplate: 'worker.desktop', toolProfile: 'desktop',
+    config: { settingSources: [], sdkToolsPreset: [], coordinatorMode: false },
+  });
+  const sessionId = await createWorker('Read the Calculator display').catch((error: unknown) => {
+    writeFileSync(join(run, 'evidence/desktop-model-list-admission.json'), JSON.stringify({
+      settingsEndpoints: endpoints.length, eligible, reason: String(error),
+    }, null, 2));
+    throw error;
+  });
+  assert.deepEqual(eligible, [false, true, true]);
+  const worker = app.sessionManager.getSession(sessionId)!.getSessionData();
+  await hub.request('message.send', { sessionId, content: 'Reply with ok.' });
   for (let i = 0; i < 300 && !seen.length; i++) await delay(100);
   const started = {
+    eligible,
     template: worker.metadata.workerTemplate,
     model: worker.config.model,
     provider: worker.config.provider,
@@ -117,6 +114,7 @@ try {
   };
   writeFileSync(join(run, 'evidence/desktop-model-list-start.json'), JSON.stringify(started, null, 2));
   assert.deepEqual(started, {
+    eligible: [false, true, true],
     template: 'worker.desktop',
     model: 'desk-first',
     provider: 'custom:desk-first',
@@ -128,15 +126,14 @@ try {
 
   overloaded.add('desk-first');
   const before = seen.length;
-  const moved = await desktopTodo('Read the Calculator memory');
-  assert(moved.ok && moved.todo, JSON.stringify(moved));
-  const movedRef = new NeoTodoSessionRepository(sql).readRef(moved.todo.id)!;
+  const movedId = await createWorker('Read the Calculator memory');
+  await hub.request('message.send', { sessionId: movedId, content: 'Reply with ok again.' });
   for (let i = 0; i < 3000; i++) {
-    const data = (await app.sessionManager.getSessionAsync(movedRef.id))!.getSessionData();
+    const data = (await app.sessionManager.getSessionAsync(movedId))!.getSessionData();
     if (data.config.model === 'desk-second') break;
     await delay(100);
   }
-  const movedData = (await app.sessionManager.getSessionAsync(movedRef.id))!.getSessionData();
+  const movedData = (await app.sessionManager.getSessionAsync(movedId))!.getSessionData();
   const recovered = {
     model: movedData.config.model,
     provider: movedData.config.provider,
@@ -152,20 +149,16 @@ try {
 
   await hub.request('settings.global.update', { updates: { desktopControlModels: list.slice(0, 1) } });
   const requestsBefore = seen.length;
-  const refused = await desktopTodo('Read the Calculator display again');
-  const refusedTodo = refused.todo ? ask.getTodo(refused.todo.id) : null;
+  const refusedId = crypto.randomUUID();
+  await assert.rejects(app.sessionManager.createSession({
+    sessionId: refusedId, workspacePath: run, workerTemplate: 'worker.desktop', toolProfile: 'desktop',
+  }), /desktop-control model list/);
   const outcome = {
-    added: refused.ok,
-    bound: refused.todo ? !!new NeoTodoSessionRepository(sql).readRef(refused.todo.id) : false,
-    state: refusedTodo?.state ?? null,
-    blockedReason: refusedTodo?.blockedReason ?? null,
-    error: refused.error ?? refused.reason ?? null,
+    created: !!app.sessionManager.getSessionFromDB(refusedId),
     modelRequests: seen.slice(requestsBefore),
   };
   writeFileSync(join(run, 'evidence/desktop-model-list-refused.json'), JSON.stringify(outcome, null, 2));
-  assert.equal(outcome.bound, false, JSON.stringify(outcome));
-  assert(!outcome.modelRequests.includes('eyes-off'), JSON.stringify(outcome));
-  assert.match(JSON.stringify(outcome), /desktop-control model list/, JSON.stringify(outcome));
+  assert.deepEqual(outcome, { created: false, modelRequests: [] });
   console.log('desktop model list exhausted PASS refused without the default model');
 } finally {
   transport.disconnect?.();
