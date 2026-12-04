@@ -1738,7 +1738,7 @@ export class NeoService {
     registerNeoTurnContext(this.db, {
       now: Date.now,
       read: async (now) => {
-        const facts = await this.todoSessions.read('neoStepFacts');
+        const facts = await this.todoSessions.read('neoStepFacts', { includeFinishedAsks: true });
         const steps = await readNeoSteps(
           facts,
           {
@@ -1753,7 +1753,7 @@ export class NeoService {
           this.log.warn('Neo turn list pack waits failed', error);
           return null;
         });
-        return steps ? neoTurnListOf(steps, facts.cards, now) : [];
+        return steps ? neoTurnListOf(steps, facts, now) : [];
       },
       lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
       markShown: (at) => this.runDbOp(neoTurnMarkShown, at),

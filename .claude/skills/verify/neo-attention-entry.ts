@@ -24,7 +24,7 @@ const app = await createDaemonApp({
   config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
   verbose: false,
 });
-const HOUR = 3_600_000;
+const RUNG = 4 * 3_600_000;
 try {
   await app.jobProcessor.stop();
   const registry = app.sessionManager.getOperationRegistry();
@@ -54,10 +54,10 @@ try {
     dropped: (event, reason) => drops.push(`${event.kind}: ${reason}`),
   });
   const step: NeoAttentionEvent = {
-    kind: 'todo.follow_up_missing',
-    subject: { type: 'ask', id: 'synthetic-ask' },
+    kind: 'todo.stalled',
+    subject: { type: 'todo', id: 'synthetic-todo' },
     since: 1_000,
-    facts: { title: 'Synthetic step', todoId: 'synthetic-todo', askTitle: 'Synthetic ask' },
+    facts: { text: 'The synthetic step is stalled.' },
   };
   const blocked: NeoAttentionEvent = {
     ...step,
@@ -67,23 +67,23 @@ try {
   const before = { wakes: jobs('mailbox').length, digests: jobs('neo_notes').length };
   const outcomes = [
     await tell(step, 1_000),
-    await tell(step, 1_000 + HOUR - 1),
-    await tell(step, 1_000 + HOUR),
-    await tell(step, 1_000 + HOUR + 1),
+    await tell(step, 1_000 + RUNG - 1),
+    await tell(step, 1_000 + RUNG),
+    await tell(step, 1_000 + RUNG + 1),
     await tell(blocked, 1_000),
     await tell(blocked, 2_000),
   ];
   covered = true;
-  outcomes.push(await tell(step, 1_000 + 4 * HOUR));
+  outcomes.push(await tell(step, 1_000 + 2 * RUNG));
   const wakes = jobs('mailbox').slice(before.wakes);
   const digests = jobs('neo_notes').slice(before.digests);
   const evidence = { root, outcomes, wakes, digests, drops };
   writeFileSync(join(run, 'evidence/neo-attention-entry.json'), JSON.stringify(evidence, null, 2));
   console.log(JSON.stringify({ wakes: wakes.length, digests: digests.length, drops }));
-  assert.equal(wakes.length, 2, 'step 0 and the 1 h rung each reach the mailbox once');
-  assert(wakes.every((text) => text.startsWith('Todo "Synthetic step" (synthetic-todo) in ask "Synthetic ask" (synthetic-ask) finished')));
+  assert.equal(wakes.length, 2, 'step 0 and the 4 h rung each reach the mailbox once');
+  assert(wakes.every((text) => text === 'The synthetic step is stalled.'));
   assert.deepEqual(digests, ['Todo "Synthetic step" is blocked: synthetic reason.']);
-  assert.deepEqual(drops, ['todo.follow_up_missing: covered by card']);
+  assert.deepEqual(drops, ['todo.stalled: covered by card']);
   console.log('PASS');
 } finally {
   await app.cleanup();
