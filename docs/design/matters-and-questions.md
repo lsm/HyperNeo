@@ -155,8 +155,12 @@ are not changed by this design; each gets its own issue:
 
 - `lib/neo/request-todo.ts` (`recordNeoRequestTodo`, called from `lib/neo/service.ts`) opens
   an ask and a reply todo for another session's request, inline.
-- `storage/repositories/neo-ask-settlement.ts` (`settleReadyAsks`) and `listStalledAsks`
-  decide what blocks settlement in SQL, with no pure function or table test.
+- `settleReadyAsks` (`storage/repositories/neo-ask-settlement.ts`) and `listStalledAsks`
+  (`storage/repositories/neo-ask-todo-repository.ts`) choose their candidates in SQL `WHERE`
+  clauses: open todos, open non-advisory questions, active goals. The pure checks in
+  `neo-ask-settlement.ts` (`requireNeoAskSettlement`, `requireNeoAskTurnedSettle`) run only on
+  rows the SQL already chose, and the tests reach those rules through a database. The
+  selection rules have no pure function or table test of their own.
 - `lib/drivers/codex-setup-question.ts` is a plain object of effects; part 1 changes only
   what it writes.
 
