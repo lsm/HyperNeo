@@ -23,3 +23,14 @@ The regular verdict also checks the typed goal-session executor.
 The worker checks reject a returned runner with an effectful argument.
 The regular verdict also checks that the shorthand executor of `work.health`
 is recognized as a named pipeline.
+
+The route proof checks two pure inline stages in `neoFileQuestionText`, the
+evidence reader and planner in `settleNeoDriverWork`, and the planner's
+`decideCardLiveStatus` call and test file. The regular report must resolve
+`device.revoke` as named, and the ratchet must pass at the lower unreadable
+baseline.
+
+Stage labels come from source analysis. It recognizes resolved calls, a set of
+deterministic built-ins, schema validation and private weak-map caches. An
+unresolved callback is shown as an effect. Test paths point to direct calls
+resolved to the same function, including aliased imports.

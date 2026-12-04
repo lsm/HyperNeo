@@ -75,13 +75,17 @@ function unknownOperationMessage(
     : `Unknown operation: ${name}. Did you mean: ${suggestions.join(', ')}?`;
 }
 
-const forbiddenOperation = (name: string): { reason: OperationFailure } => ({
-  reason: {
-    kind: 'failed',
-    code: 'forbidden',
-    message: `Operation ${name} is not available to this caller`,
-  },
-});
+function forbiddenOperation(name: string, caller?: OperationCaller): { reason: OperationFailure } {
+  const kind = caller?.device?.kind;
+  const recipient = kind && kind !== 'human' ? `a paired ${kind} device` : 'this caller';
+  return {
+    reason: {
+      kind: 'failed',
+      code: 'forbidden',
+      message: `Operation ${name} is not available to ${recipient}`,
+    },
+  };
+}
 
 export function resolveOperation(
   registry: OperationRegistry,
@@ -89,7 +93,7 @@ export function resolveOperation(
   caller?: OperationCaller
 ): Gate<OperationDefinition> {
   if (caller?.profile === 'desktop' && !DESKTOP_OPERATIONS.has(name))
-    return forbiddenOperation(name);
+    return forbiddenOperation(name, caller);
   const operation = registry.get(name);
   return operation
     ? { value: operation }
@@ -193,7 +197,7 @@ export function admitOperationCaller(
   const enabled = caller.role === 'neo' && operation.pack ? enabledOperationPacks(registry) : [];
   return isOperationAdmitted(operation, caller, enabled)
     ? { value: operation }
-    : forbiddenOperation(operation.name);
+    : forbiddenOperation(operation.name, caller);
 }
 
 export async function executeOperation(
