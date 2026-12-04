@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { describeSourceStages } from './pipeline-source-map.ts';
 import {
   buildSystemMap,
   countPipelineRoutes,
@@ -297,6 +298,7 @@ test('routes prints an exported pipeline and rejects a missing runner', () => {
   expect(route.stdout.toString()).toContain('neo-file-question-text');
   expect(route.stdout.toString()).toContain('path');
   expect(route.stdout.toString()).toContain('reference');
+  expect(route.stdout.toString().match(/\[pure\]/g)).toHaveLength(2);
   const missing = Bun.spawnSync([
     'bun',
     'scripts/system-map.ts',
@@ -306,6 +308,62 @@ test('routes prints an exported pipeline and rejects a missing runner', () => {
   ]);
   expect(missing.exitCode).not.toBe(0);
   expect(missing.stderr.toString()).toContain('not describable:');
+}, 30_000);
+
+test('routes shows pure decision calls and their test files', () => {
+  const result = Bun.spawnSync([
+    'bun',
+    'scripts/system-map.ts',
+    'routes',
+    'packages/daemon/src/lib/neo/settle-driver-work.ts',
+    'settleNeoDriverWork',
+  ]);
+  expect(result.exitCode).toBe(0);
+  const output = result.stdout.toString();
+  expect(output).toContain('readNeoDriverSettleEvidence [effect]');
+  expect(output).toContain('planNeoDriverSettlement [pure]');
+  expect(output).toMatch(
+    /planNeoDriverSettlement \[pure\][^\n]*\n(?: {4}[^\n]+\n)* {4}decideCardLiveStatus[^\n]*neo-driver-work\.test\.ts/
+  );
+}, 30_000);
+
+test('stage labels follow aliased functions and reject names that hide effects', () => {
+  const runner = 'packages/demo/src/runner.ts';
+  const helper = 'packages/demo/src/helpers.ts';
+  const testPath = 'packages/demo/src/runner.test.ts';
+  const sources = new Map([
+    [
+      runner,
+      `
+      import superpipe from 'superpipe';
+      import { decide as decideInput, planWithClock } from './helpers.ts';
+      export const run = superpipe({})('demo.route')
+        .pipe((input: number) => decideInput(input))
+        .pipe(planWithClock)
+        .end();
+    `,
+    ],
+    [
+      helper,
+      `
+      export function decide(input: number) { return input > 0; }
+      export function planWithClock() { return Date.now(); }
+    `,
+    ],
+    [
+      testPath,
+      `
+      import { decide as observed } from './helpers.ts';
+      function decide() { return false; }
+      decide(); observed(1); observed(0);
+    `,
+    ],
+    ['packages/demo/src/other.test.ts', 'function decide() { return false; } decide();'],
+  ]);
+  expect(describeSourceStages(sources, runner, 'run')).toEqual([
+    { kind: 'pure', functions: [{ name: 'decide', file: helper, tests: [testPath] }] },
+    { kind: 'effect', functions: [] },
+  ]);
 });
 
 test('operation route delimiters ignore object prototype method names', () => {
