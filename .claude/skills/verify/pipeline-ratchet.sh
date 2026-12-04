@@ -6,7 +6,7 @@ mkdir -p "$run"
 bun run system-map effects > "$run/effects.log" 2>&1
 bun run check:pipeline-ratchet > "$run/baseline.log" 2>&1
 echo 'Committed baseline exit 0'
-for name in neo.ask.history neo.front.set neo.open neo.pack.read neo.restart neo.session.link neo.snapshot neo.todo.retarget; do
+for name in neo.restart neo.todo.retarget; do
   grep -Fx "  packages/daemon/src/lib/neo/operations.ts $name" "$run/effects.log"
 done
 grep -F '  packages/web/src/neo/neo-intake.ts submitNeoDraft' "$run/effects.log"

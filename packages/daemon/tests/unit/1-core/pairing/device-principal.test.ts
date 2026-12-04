@@ -46,14 +46,15 @@ function connectedAs(device: UpgradeIdentity | null) {
   return (name: string) => handler({ name, input: {} }, context);
 }
 
-async function refused(pending: unknown) {
+async function refused(pending: unknown, operation: string, kind?: UpgradeIdentity['kind']) {
   const error = await Promise.resolve(pending).then(
     () => null,
     (caught: unknown) => caught
   );
   expect(error).toBeInstanceOf(MessageHubHandlerError);
   expect((error as MessageHubHandlerError).code).toBe(ErrorCode.HANDLER_ERROR);
-  expect((error as Error).message).toContain('is not available to this caller');
+  const recipient = kind ? `a paired ${kind} device` : 'this caller';
+  expect((error as Error).message).toBe(`Operation ${operation} is not available to ${recipient}`);
 }
 
 describe('operation callers from paired devices', () => {
@@ -67,13 +68,13 @@ describe('operation callers from paired devices', () => {
       'work.status',
       'session.archive',
     ]) {
-      await refused(call(name));
+      await refused(call(name), name, 'agent');
     }
   });
   test('an unpaired RPC connection cannot call owner operations', async () => {
     const call = connectedAs(null);
-    await refused(call('session.archive'));
-    await refused(call('client.list'));
+    await refused(call('session.archive'), 'session.archive');
+    await refused(call('client.list'), 'client.list');
   });
 
   test('a paired human device calls everything as the local user and is known by its kind', async () => {
@@ -86,14 +87,14 @@ describe('operation callers from paired devices', () => {
     expect(await call('neo.snapshot')).toEqual({ principal: 'local', kind: 'relay' });
     expect(await call('neo.ask.read')).toEqual({ principal: 'local', kind: 'relay' });
     expect(await call('client.list')).toEqual({ principal: 'local', kind: 'relay' });
-    await refused(call('session.archive'));
+    await refused(call('session.archive'), 'session.archive', 'relay');
   });
 
   test('a paired daemon keeps the calls daemons make on each other and nothing else', async () => {
     const call = connectedAs({ deviceId: 'imac', kind: 'daemon' });
     expect(await call('message.send')).toEqual({ principal: 'local', kind: 'daemon' });
     expect(await call('work.status')).toEqual({ principal: 'local', kind: 'daemon' });
-    await refused(call('client.list'));
-    await refused(call('session.archive'));
+    await refused(call('client.list'), 'client.list', 'daemon');
+    await refused(call('session.archive'), 'session.archive', 'daemon');
   });
 });

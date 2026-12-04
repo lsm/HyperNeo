@@ -16,6 +16,7 @@ type Outcome = {
   awaitingApproval: boolean;
   usedElsewhere?: true;
   refusal?: 'code_denied' | 'code_expired';
+  browserCodeKind?: PairRequestRecord['kind'];
   hold?: { codeId: string; expiresAt: number };
 };
 type Facts = {
@@ -45,6 +46,7 @@ const applyStep: Record<PairRequestStep, (facts: Facts) => Outcome> = {
   voided: () => ({ ...refused, usedElsewhere: true }),
   denied: () => ({ ...refused, refusal: 'code_denied' }),
   expired: () => ({ ...refused, refusal: 'code_expired' }),
+  non_human_code_in_browser: ({ record }) => ({ ...refused, browserCodeKind: record.kind }),
   redeem: ({ repo, request, now }) => ({
     paired: repo.redeem(request.code, request.name, now),
     awaitingApproval: false,

@@ -6,8 +6,8 @@ The helper seeds only a synthetic Git identity/ask/history in its own HOME and
 DB, then uses real question ask/get/answer, chat reply (`neo.message.send`) and
 home init/save RPCs. The proposal is a one-option choice. Missing, open,
 other-words (a chat reply that is not the option), wrong-path and wrong-hash
-confirmations must refuse without changing HEAD or either file. The option,
-picked by its letter in chat, must commit the exact mandate bytes
+confirmations must refuse without changing HEAD or either file. A chat reply
+leaves the card open. Pressing the option must commit the exact mandate bytes
 and append to its sibling decisions.md in one commit with the question trailer.
 Root direction uses root decisions.md; focused contracts cover that path too.
 

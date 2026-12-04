@@ -5,7 +5,7 @@ import {
   NEO_GOAL_ANSWER,
   runNeoGoalAnswer,
   runNeoGoalNeedsHuman,
-  syncGoalCards,
+  planGoalCardSync,
 } from '../../../../src/lib/neo/goal-sink.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -280,26 +280,27 @@ describe('Neo goal card handler', () => {
   });
 });
 
-describe('syncGoalCards', () => {
-  test('stopping a goal retires its open card, and resuming it opens the card again', async () => {
-    const { db, store, goal, needsHuman, ask, cards } = setup();
-    try {
-      ask('q1', 'Which city?');
-      await needsHuman();
-      const jobs = new JobQueueRepository(db);
-      syncGoalCards(store, jobs, db, { ...goal, status: 'archived' }, 3);
-      expect(cards()).toEqual([]);
-      expect(store.getQuestion('q1')).toMatchObject({
-        state: 'retired',
-        retiredReason: 'the goal was stopped',
-      });
-      syncGoalCards(store, jobs, db, { ...goal, status: 'active' }, 4);
-      await needsHuman();
-      expect(cards().map(({ text, state }) => ({ text, state }))).toEqual([
-        { text: 'Ten paying users: Which city?', state: 'open' },
-      ]);
-    } finally {
-      db.close();
-    }
+describe('planGoalCardSync', () => {
+  const cases: {
+    status: Parameters<typeof planGoalCardSync>[0];
+    open: string[];
+    retire: string[];
+  }[] = [
+    { status: 'paused', open: [], retire: [] },
+    { status: undefined, open: [], retire: [] },
+    { status: 'active', open: ['q1', 'q2', 'q3'], retire: [] },
+    { status: 'completed', open: [], retire: ['q1-current'] },
+    { status: 'archived', open: [], retire: ['q1-current'] },
+  ];
+
+  test.each(cases)('plans cards when the status change is $status', ({ status, open, retire }) => {
+    const plan = planGoalCardSync(status, [
+      { id: 'q1', answeredAt: null, card: { id: 'q1-current', state: 'open' } },
+      { id: 'q2', answeredAt: null, card: { id: 'q2', state: 'retired' } },
+      { id: 'q3', answeredAt: null, card: null },
+      { id: 'q4', answeredAt: 5, card: { id: 'q4', state: 'open' } },
+    ]);
+    expect(plan.open).toEqual(open);
+    expect(plan.retire.map(({ id }) => id)).toEqual(retire);
   });
 });

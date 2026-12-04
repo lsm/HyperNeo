@@ -7,6 +7,7 @@ import { neoFolderPath } from '../../../folder.ts';
 import { readNeoQuestion } from '../../../question-operations.ts';
 import type { NeoService } from '../../../service.ts';
 import { NeoHomeRepository } from './repository.ts';
+import { readHomeGithubProposal } from './github-proposal.ts';
 import { applyOrKeepCard, humanPickedApply, openHumanCard } from '../../../human-card.ts';
 
 const Input = z.union([
@@ -22,12 +23,6 @@ const Result = z.union([
     repository: z.string().nullable(),
   }),
 ]);
-type Proposal = {
-  question_id: string | null;
-  repository: string | null;
-  question_text: string | null;
-  state: 'local' | 'proposed' | 'creating' | 'created';
-};
 const fail = (reason: string) => ({ reason: { ok: false as const, reason } });
 
 export function createNeoHomeGithubOperation(
@@ -35,9 +30,8 @@ export function createNeoHomeGithubOperation(
   home = new NeoHomeRepository(neoFolderPath(), service.repo)
 ) {
   const db = service.db.getDatabase();
-  const prior = () =>
-    db.prepare('SELECT * FROM neo_home_github WHERE id=1').get() as Proposal | undefined;
-  const receipt = (row: Proposal) =>
+  const prior = () => readHomeGithubProposal(db);
+  const receipt = (row: NonNullable<ReturnType<typeof prior>>) =>
     row.state === 'creating'
       ? {
           ok: false as const,

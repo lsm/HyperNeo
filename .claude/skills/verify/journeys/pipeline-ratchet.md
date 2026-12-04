@@ -41,7 +41,7 @@ for each of these new counts. On the repository's tree, run:
 bash .claude/skills/verify/pipeline-ratchet.sh "$RUN/evidence"
 ```
 
-The proof checks the eight named Neo shells and a covered web runner. Temporary
+The proof checks `neo.restart`, `neo.todo.retarget` and a covered web runner. Temporary
 sources add two outside effects, a shell and an uncovered web request. The check
 must exit one with the exact count increases and file and function entries. A
 write called only by a pipeline stage contributes no increase. The script removes

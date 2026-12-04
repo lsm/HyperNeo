@@ -81,6 +81,19 @@ describe('HTTP pairing redemption writer', () => {
     expect(mainSql).toBe(0);
   });
 
+  test.each(['relay', 'daemon', 'agent'] as const)(
+    'a browser cannot consume a %s code or receive a device cookie',
+    async (kind) => {
+      const code = repo.createCode(kind, null, true, now);
+      const response = await pair(code.code, 'https://localhost');
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'non_human_code_in_browser', kind });
+      expect(response.headers.has('set-cookie')).toBe(false);
+      expect((await pair(code.code)).status).toBe(200);
+      expect(mainSql).toBe(0);
+    }
+  );
+
   test('pending approval stays HTTP 403 without consuming the failure limit', async () => {
     const code = repo.createCode('human', null, false, now);
     for (let i = 0; i < 6; i++) {
