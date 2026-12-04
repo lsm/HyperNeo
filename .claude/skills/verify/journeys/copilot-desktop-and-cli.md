@@ -46,8 +46,10 @@ read window and confirm the next completed turn is still returned. In `both`
 mode, search for a Desktop session whose title and workspace name are missing.
 
 Use `control` and `both-control` with the same command to attach a synthetic
-authenticated Desktop peer. Its synthetic database uses WAL so the peer can
-write while the daemon reads. `control` uses the App 1.5 repository protocol.
+authenticated Desktop peer. Its synthetic database uses WAL so background
+discovery reads can overlap the peer's session insert during `create_session`.
+A lock on that insert prevents the peer from acknowledging startup.
+`control` uses the App 1.5 repository protocol.
 `both-control` closes the repository probe and confirms the legacy App 1.4
 protocol with a project-list reply. Check the probe happens before either creation command.
 Start work through HyperNeo with a model and effort.
