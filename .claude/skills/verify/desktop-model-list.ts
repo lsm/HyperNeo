@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
@@ -87,7 +86,7 @@ try {
     JSON.parse((await neo({ name, input })).content[0].text);
   app.jobProcessor.start();
   const ask = new NeoAskTodoRepository(sql);
-  const desktopTodo = async (title: string) => {
+  const desktopTodo = async (title: string, identity: Record<string, string> | null = {}) => {
     const opened = await fromNeo('neo.ask.propose', { title, sourcePlan: null, request: `${title}?`, desktopApps: ['com.apple.calculator'] });
     assert(opened.ok, JSON.stringify(opened));
     const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
@@ -97,11 +96,13 @@ try {
     return fromNeo('neo.todo.add', {
       askId: opened.ask.id, title, plan: false, after: [], instruction: `${title}.`, desktopApps: ['com.apple.calculator'],
       check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'done') } },
-      target: { verb: 'start', adapter: 'hyperneo', place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } },
+      ...(identity ? { target: { verb: 'start', adapter: 'hyperneo', ...identity } } : {}),
     });
   };
 
-  const added = await desktopTodo('Read the Calculator display');
+  const added = await desktopTodo('Read the Calculator display', {
+    model: 'desk-second', provider: 'custom:desk-second', effort: 'think16k',
+  });
   assert(added.ok && added.todo, JSON.stringify(added));
   const ref = new NeoTodoSessionRepository(sql).readRef(added.todo.id);
   assert(ref, JSON.stringify(added));
@@ -126,6 +127,30 @@ try {
   });
   console.log('desktop model list start PASS model=desk-first chain=2 skipped=eyes-off');
 
+  await hub.request('settings.global.update', {
+    updates: { desktopControlModels: [], model: 'desk-first', modelProvider: 'custom:desk-first' },
+  });
+  const beforeDefault = seen.length;
+  const defaultTodo = await desktopTodo('Read Calculator with the session default', null);
+  assert(defaultTodo.ok && defaultTodo.todo, JSON.stringify(defaultTodo));
+  const defaultRef = new NeoTodoSessionRepository(sql).readRef(defaultTodo.todo.id);
+  assert(defaultRef, JSON.stringify(defaultTodo));
+  assert.notEqual(defaultRef.id, ref.id);
+  const defaultWorker = (await app.sessionManager.getSessionAsync(defaultRef.id))!.getSessionData();
+  for (let i = 0; i < 300 && seen.length === beforeDefault; i++) await delay(100);
+  const defaulted = {
+    template: defaultWorker.metadata.workerTemplate,
+    model: defaultWorker.config.model,
+    chain: defaultWorker.metadata.desktopControlChain ?? null,
+    modelRequests: seen.slice(beforeDefault),
+  };
+  writeFileSync(join(run, 'evidence/desktop-model-list-default.json'), JSON.stringify(defaulted, null, 2));
+  assert.deepEqual(defaulted, {
+    template: 'worker.desktop', model: 'desk-first', chain: null, modelRequests: ['desk-first'],
+  });
+  console.log('desktop model list empty PASS model=desk-first chain=0');
+
+  await hub.request('settings.global.update', { updates: { desktopControlModels: list } });
   overloaded.add('desk-first');
   const before = seen.length;
   const moved = await desktopTodo('Read the Calculator memory');
