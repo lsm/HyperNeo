@@ -248,6 +248,7 @@ try {
     { type: 'tool_use', id: 'toolu_synthetic', name: 'Bash', input: { command: 'ls' } },
   ]);
   if (returnToAnthropic) {
+    assert.match((evidence.session as Session).config.model, /^glm-5\.3/);
     const switched = await hub.request<{ success: boolean; error?: string }>(
       'session.model.switch',
       { sessionId, model: 'opus', provider: 'anthropic' }
@@ -267,6 +268,10 @@ try {
     }, 'The turn after switching back never settled');
     assert.equal(evidence.returnResult, 'ANTHROPIC_RECOVERED');
     assert.equal(starts.length, 3);
+    const { session } = await hub.request<{ session: Session }>('session.get', { sessionId });
+    assert.equal(session.config.provider, 'anthropic');
+    assert.match(session.config.model, /opus/);
+    evidence.returnSession = { provider: session.config.provider, model: session.config.model };
     const history = starts[2].replayedBlocks;
     assert(history.some((block) => block.type === 'text' && block.text?.includes('lookup')));
     assert(history.some((block) => block.type === 'text' && block.text?.includes('Sunny')));
