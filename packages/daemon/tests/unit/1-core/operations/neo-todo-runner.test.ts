@@ -3909,7 +3909,7 @@ describe('retrying a goal step while a met round can complete', () => {
       h.db
         .prepare(`INSERT INTO goal_rounds
         (id, goal_id, number, session_id, started_at, ended_at, outcome, observed_revision, event_cursor, measure)
-        VALUES ('confirming', ?, 1, 'planner', 4, 5, 'ask', 1, 2)`)
+        VALUES ('confirming', ?, 1, 'planner', 4, 5, 'ask', 1, 2, ?)`)
         .run(goal.id, JSON.stringify(reading));
       insertGoalQuestion(h.db, {
         id: 'confirm-invoice',
