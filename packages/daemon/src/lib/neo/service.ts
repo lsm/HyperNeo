@@ -66,6 +66,7 @@ import {
   neoRequestAskId,
   recordNeoRequestTodo,
 } from './request-todo.ts';
+import { planRequestReplyRoute } from './request-reply-route.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import {
   workCleanupReads,
@@ -1530,25 +1531,11 @@ export class NeoService {
 
   async deliverRequestReply(job: Job): Promise<Record<string, unknown>> {
     const reply = job.payload as NeoRequestReply;
-    const remote = parseRemoteAddress(reply.to);
-    const ref = sessionWorkerRef(remote?.sessionId ?? reply.to, false);
-    const workRef =
-      ref.id &&
-      (ref.adapter === 'claude-code' || ref.adapter === 'claude-desktop') &&
-      (remote || !this.db.getSession(reply.to))
-        ? { ...ref, ...(remote ? { daemon: remote.daemonId } : {}) }
-        : null;
-    const idempotencyKey = reply.key ?? `neo-request-reply:${reply.todoId}`;
+    const route = planRequestReplyRoute(reply, !!this.db.getSession(reply.to));
     const sent = await invokeOperation(
       this.sessions.getOperationRegistry(),
-      workRef ? 'work.send' : 'message.send',
-      workRef
-        ? { ref: workRef, notice: true, message: reply.text, idempotencyKey }
-        : {
-            sessionId: reply.to,
-            idempotencyKey,
-            message: { type: 'user', message: { content: reply.text }, parent_tool_use_id: null },
-          },
+      route.verb,
+      route.input,
       { source: 'internal', sessionId: reply.from ?? undefined, role: 'neo' }
     ).catch((error: unknown) => ({ kind: 'failed' as const, message: String(error) }));
     if (sent.kind === 'failed' && job.retryCount < job.maxRetries) throw new Error(sent.message);
@@ -1558,8 +1545,8 @@ export class NeoService {
         kind: 'failed',
         reason: `${sent.message} (gave up after ${job.retryCount + 1} attempts)`,
       };
-    } else if (workRef) {
-      const work = readDriverOutcome({ verb: 'send', ref: workRef }, sent);
+    } else if (route.verb === 'work.send') {
+      const work = readDriverOutcome({ verb: 'send', ref: route.ref }, sent);
       result =
         'failure' in work ? { kind: 'rejected', reason: work.failure } : { kind: 'accepted' };
     } else {
@@ -1582,7 +1569,7 @@ export class NeoService {
           subject: { type: 'request_reply', id: reply.todoId },
           since: job.createdAt,
           facts: {
-            text: `Your answer to request todo ${reply.todoId} did not reach session ${reply.to}: ${result.reason ?? result.kind}. Tell it yourself with ${workRef ? 'work.send with notice: true' : 'message.send'}.`,
+            text: `Your answer to request todo ${reply.todoId} did not reach session ${reply.to}: ${result.reason ?? result.kind}. Tell it yourself with ${route.verb === 'work.send' ? 'work.send with notice: true' : 'message.send'}.`,
           },
         },
         Date.now()
