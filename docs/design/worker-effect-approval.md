@@ -55,14 +55,16 @@ an approved action card; every other click, key and edit runs without one.
    `ui_tree_revision`). `kind` is one of the four kinds;
    `summary` is one line of at most 200 characters ("Pay 42.10 EUR to
    Example GmbH"). The writer (`createNeoWorkerQuestionWriter`) refuses an
-   `app` outside the todo's apps (`action_app_not_approved`) and a
-   `press_key` call without an `element_token`
-   (`action_target_required`), so an approved key lands on that element,
+   `app` outside the todo's apps (`action_app_not_approved`) and any
+   action call with neither an `element_token` nor a point
+   (`action_target_required`), so an approved key, text or value lands on
+   that element,
    never on whatever has focus when the human presses Approve. It asks the host to read
    the target without dispatching and stores the call, the target's role,
    title, a crop of the window around it and the action's context: the window
-   title and all of the window's static text and field values, in order,
-   except inside scroll areas and lists that do not contain the target,
+   title, every field value in the window, and all static text, in order,
+   except static text inside scroll areas and lists that do not contain
+   the target,
    such as a chat transcript or a feed. A header naming the recipient or
    the open conversation stays in on the card as `action_json`
    (one new `neo_questions` column, like `archive_json`). It sets the
@@ -199,9 +201,12 @@ This is the narrow version. It does not gate every effect:
   other than Return (Cmd+D, a Delete key), an autosaving field or such a
   control, is not gated. It rests on the
   worker following its instructions, as today.
-- The context check reads text only and skips lists that do not contain
-  the target. A change shown only in an image, or only inside such a list,
-  is not caught. Text outside them that keeps changing
+- The context check reads text only and skips static text inside scroll
+  areas and lists that do not contain the target. A change shown only in
+  an image, or only as static text inside such an area, is not caught: in
+  a browser whose Pay button sits in a fixed footer outside the page's
+  scroll area, a changed amount shown as text in the page is not
+  compared. Field values are always compared. Text outside them that keeps changing
   (a clock, a countdown) refuses every approval until the worker asks from
   a steadier view.
 
@@ -266,6 +271,6 @@ unlabelled control runs without a card, like an undeclared one.
    `context_changed` because the window title or header naming the
    recipient changed.
 10. A worker-bound card answered before the change dispatches nothing.
-11. An action `press_key` without `element_token` is refused
-    `action_target_required`. `set_value` with a multi-line value in a
+11. An action `press_key`, `type_text` or `set_value` with neither
+    `element_token` nor a point is refused `action_target_required`. `set_value` with a multi-line value in a
     text field dispatches without a card.
