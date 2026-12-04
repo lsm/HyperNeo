@@ -1,6 +1,6 @@
 # Matters, and questions that hold no work
 
-Status: proposal, 2026-12-03, revision 4. Design only. Changes `neo-asks-the-human.md`
+Status: proposal, 2026-12-03, revision 5. Design only. Changes `neo-asks-the-human.md`
 (where a daemon card lives). Paths without a prefix are under `packages/daemon/src/`.
 
 ## Why
@@ -106,8 +106,12 @@ opens no work.` The chat answer itself is recorded as today.
 - Search: `neo.ask.search` keeps today's shape by leaving standalone hits out, filtered in
   its SQL (`ask_id IS NOT NULL`) before pagination. A standalone card becomes searchable in
   slice 2, where `neo.matter.search` returns a hit keyed either by `matterId` or, for a
-  standalone card, by `questionId` alone, and the web search, which moves to it in that
-  slice, opens a standalone hit in the inbox instead of loading a matter.
+  standalone card, by `questionId` alone. Search keeps indexing a card after it is answered
+  or retired, so a hit may be closed, or close between search and selection. The web search,
+  which moves to `neo.matter.search` in that slice, opens a standalone hit by reading it with
+  `neo.question.get`, which reads a card by id whatever its matter and state and returns the
+  union card of part 1: an open card opens in the inbox, a closed one shows read-only with its
+  answer or retirement.
 
 ### Cards already open at the upgrade
 
@@ -245,6 +249,9 @@ The placement design in #12313 is redone after the follow-up design for proposal
   attached card's results are unchanged.
 - `neo.ask.search` never returns a standalone card and pages as today; after slice 2,
   `neo.matter.search` finds it by `questionId` and the web search opens it in the inbox.
+- A search for the answer text of an answered standalone card returns it, and the web shows
+  it read-only with its answer. A card retired between search and selection opens read-only
+  as retired, never as an open card.
 - A chat answer to a standalone rule card from the owning Neo session is accepted with its
   provenance; from another session it is refused, as for a card in a matter today.
 - A standalone card cannot be replaced by a card of another owner, nor by a card in a matter.
