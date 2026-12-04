@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { MessageHub, WebSocketClientTransport, type GlobalSettings } from '../../../packages/shared/src/mod.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -8,9 +8,11 @@ import { NeoRepository } from '../../../packages/daemon/src/storage/repositories
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { configureLogger, LogLevel, subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
 
 const run = resolve(process.argv.at(-1)!);
 const eligibilityOnly = process.argv.slice(2, -1).includes('--eligibility-only');
+const settingsOnly = process.argv.slice(2, -1).includes('--settings-only');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -75,9 +77,57 @@ const endpoint = (id: string, type: 'anthropic-messages' | 'openai-chat') => {
     },
   });
 };
-try {
-  await app.jobProcessor.stop();
-  await transport.connect();
+async function verifySettingsSave() {
+  const valid = [
+    { provider: 'custom:desk-first', model: 'desk-first', thinkingLevel: 'think16k' },
+    { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
+  ];
+  const invalid = [valid[0], { ...valid[1], thinkingLevel: 'medium' }];
+  const save = (desktopControlModels: typeof valid) =>
+    hub.request('settings.global.update', { updates: { desktopControlModels } });
+  await save(valid);
+  let refusal: string | null = null;
+  try {
+    await save(invalid);
+  } catch (error) {
+    refusal = String(error);
+  }
+  const saved = app.db.getGlobalSettings().desktopControlModels;
+  writeFileSync(join(run, 'evidence/desktop-thinking-save.json'), JSON.stringify({ refusal, saved }, null, 2));
+  assert.match(refusal ?? '', /desktopControlModels\[1\]\.thinkingLevel.*medium.*think16k/);
+  assert.deepEqual(saved, valid);
+  console.log('desktop thinking save PASS accepted=1 refused=1 rows=2');
+
+  await endpoint('desk-first', 'anthropic-messages');
+  await hub.request('models.list', { forceRefresh: true });
+  const legacyEntry = { ...valid[0], thinkingLevel: 'medium' };
+  app.db.updateGlobalSettings({
+    desktopControlModels: [legacyEntry, valid[1]] as unknown as GlobalSettings['desktopControlModels'],
+  });
+  configureLogger({ level: LogLevel.WARN });
+  const warnings: string[] = [];
+  const unsubscribe = subscribeToStructuredLogs(({ level, module, message }) => {
+    if (level === 'warn' && module === 'hyperneo:daemon:desktop-model-list') warnings.push(message);
+  });
+  try {
+    const sessionId = await app.sessionManager.createSession({
+      title: 'Desktop thinking verification',
+      workerTemplate: 'worker.desktop',
+    });
+    const worker = (await app.sessionManager.getSessionAsync(sessionId))!.getSessionData();
+    const { model, thinkingLevel } = worker.config;
+    writeFileSync(join(run, 'evidence/desktop-thinking-legacy.json'), JSON.stringify({ model, thinkingLevel, warnings }, null, 2));
+    assert.equal(model, 'desk-first');
+    assert.equal(thinkingLevel, 'off');
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /desk-first.*medium.*Off/);
+    console.log('desktop thinking legacy PASS model=desk-first level=off warnings=1');
+  } finally {
+    unsubscribe();
+  }
+}
+
+async function verifyDesktopStart() {
   await endpoint('eyes-off', 'openai-chat');
   await endpoint('desk-first', 'anthropic-messages');
   await endpoint('desk-second', 'anthropic-messages');
@@ -221,6 +271,13 @@ try {
     assert(recovered.modelRequests.filter((model) => model === 'desk-first').length > 1, JSON.stringify(recovered));
     console.log(`desktop model list overload PASS moved desk-first -> desk-second with no model limit recorded`);
   }
+}
+
+try {
+  await app.jobProcessor.stop();
+  await transport.connect();
+  if (settingsOnly) await verifySettingsSave();
+  else await verifyDesktopStart();
 } finally {
   transport.disconnect?.();
   await app.cleanup?.();
