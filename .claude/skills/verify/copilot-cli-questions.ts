@@ -132,10 +132,12 @@ try {
   assert.equal((await status()).turnQuestion?.id, 'user_input:first');
   events({ type: 'tool.execution_complete', data: { toolCallId: 'finished-tool', result: {} } });
   assert.equal((await status()).status, 'running');
-  events(
-    { type: 'user_input.requested', data: { requestId: 'aborted', question: 'Still there?' } },
-    { type: 'session.idle', data: { aborted: true } },
-  );
+  const longQuestion = 'Which deployment target should the release use? '.repeat(6).trim();
+  events({ type: 'user_input.requested', data: { requestId: 'aborted', question: longQuestion } });
+  const longStatus = await status();
+  assert.equal(longStatus.waitingFor, longQuestion.slice(0, 200));
+  assert.equal(longStatus.turnQuestion?.text, longQuestion);
+  events({ type: 'session.idle', data: { aborted: true } });
   const aborted = await status();
   assert.equal(aborted.status, 'stopped');
   assert.equal(aborted.turnQuestion, undefined);
