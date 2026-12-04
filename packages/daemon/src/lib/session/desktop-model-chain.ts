@@ -27,7 +27,6 @@ export interface DesktopProviderFacts {
   capabilities: Pick<ProviderCapabilities, 'vision' | 'functionCalling'>;
   sdk: boolean;
   isAvailable(): Promise<boolean> | boolean;
-  /** The endpoint config the live custom provider was built from (its provider row). */
   endpoint?: CustomEndpointConfig;
 }
 
@@ -74,7 +73,6 @@ export function seesScreenshots(
   if (!provider?.sdk) return false;
   if (!isCustomEndpointProviderId(entry.provider))
     return provider.capabilities.vision && provider.capabilities.functionCalling;
-  // Custom endpoints live in provider rows; global settings may not list them.
   const endpoint =
     endpoints.find(({ id }) => customProviderIdFor(id) === entry.provider) ??
     (provider.endpoint && customProviderIdFor(provider.endpoint.id) === entry.provider
