@@ -46,7 +46,7 @@ Stored settings and RPC fields:
 
 - `types/settings.ts:77-81` defines `FallbackModelEntry.thinkingLevel`, used by `fallbackModels` and `desktopControlModels` (`:239`). `GlobalSettings.thinkingLevel` and `SessionConfig.thinkingLevel` (`types.ts:251`) are the other saved levels.
 - `rpc-handlers/settings-handlers.ts:86` accepts `settings.global.update` as an unchecked `Partial<GlobalSettings>`. No thinking value is validated, which is how `medium` got saved.
-- Validated as levels: `neo/operations.ts:227,233` (`z.enum(THINKING_LEVELS)`), `agents/field-validation.ts:3`, `workflows/workflow-record-schemas.ts:67,77,191` (model pool entries, node agents and template snapshots), and the `space_agents.thinking_level` and `space_agent_templates.thinking_level` columns.
+- Validated as levels: `neo/operations.ts:227,233` (`z.enum(THINKING_LEVELS)`), `agents/field-validation.ts:3`, `workflows/workflow-record-schemas.ts:67,77,191` (model pool entries, node agents and template snapshots), and the `thinking_level` columns of `space_agents`, `space_agent_templates` and `space_long_horizon_agents`.
 - Model pools hold a level per entry in the `model_pool` JSON of `space_agents`, `space_agent_templates` and `space_long_horizon_agents`, and in workflow node `modelPool`.
 - Pinned runs keep their workflow, including `templateSnapshots` (`workflows/run-template-snapshot.ts:22`), in `space_workflow_definition_versions.payload`. The row is keyed by a SHA-256 of the payload (`workflows/definition-version.ts:38`), and `getWorkflowForRun` refuses a payload whose hash no longer matches (`space-workflow-repository.ts:235`).
 - Free strings: `neo/model-preference.ts:25` (normalized at `:58`), `drivers/types.ts:85,87` (`effort`, `thinkingLevel`), `goals/session-goal-operations.ts:89` (planner effort), `neo/packs/coding/assignments.ts:26` and `stage-preferences.ts:14` (stage effort).
@@ -59,7 +59,7 @@ Conversions. Each one is a separate private table or rule:
 - Level back to effort uses the label: `hyperneo-adapter.ts:764`, `work-reconfigure.ts:129`, `family-operations/drivers.ts:396` and `model-routing/pack.ts:135`. It reports `extra high` and `ultra`, which are not provider efforts.
 - `effortForThinkingLevel` (`types.ts:215`) and `offEffort` (`agent/query-options-builder.ts:333`) step down to the highest effort the model supports. `query-options-builder.ts:849-855` decides between adaptive and an effort. `:775` builds a budget, and Kimi K2 forces 16k at `:879`.
 - `liveThinkingUpdate` (`query-options-builder.ts:342`) converts to tokens, falling back to 8k.
-- `codexEfforts` (`types/oxap-harnesses.ts:183`) is a second level-to-effort table. It maps `off` to `none` and has no `think64k`. `oxapCodexReasoning` is at `:201`, and `agent/session-engine.ts:209` refuses `ultra`.
+- `codexEfforts` (`types/oxap-harnesses.ts:183`) is a second level-to-effort table. It maps `off` to `none` and has no `think64k`. `oxapCodexReasoning` (`:201`) sends that `none` as `off`, and `updateOxapReasoning` (`oxap/oxap-query-hub.ts:107`) requires the hub to echo the exact value, and `agent/session-engine.ts:209` refuses `ultra`.
 - Copilot uses `LEVEL_EFFORTS` (`anthropic-copilot/reasoning-effort.ts:7`), which maps `off` to `low`, so thinking can never be off. An unknown value is dropped.
 - Custom endpoints (`custom-endpoint-provider.ts:299,312`) offer `low`, `medium` and `high` for named-effort models. An unknown level sends no thinking config at all.
 - Token budgets are mapped back to efforts in `openai-chat-bridge/server.ts:321` (adaptive becomes `medium`; over 16k becomes `high`, never `xhigh`) and `openai-responses-bridge/server.ts:516`, which sends `xhigh` over 24k only for models in `MODELS_SUPPORTING_XHIGH_REASONING` (`:507`). Neither bridge receives the model's `effortLevels`; these two rules are their only capability source.
@@ -85,7 +85,7 @@ Put it in one pure module, `packages/shared/src/thinking.ts`, and delete every o
 - `thinkingBudget(t)` returns tokens: `off` is none, `low` 8000, `medium` 16000, `high` 24000, `xhigh` 31999 and `max` 63999.
 - `thinkingForBudget(tokens)` is the single reverse map for the OpenAI bridges.
 - `fitThinking(t, supported)` returns the highest supported value at or below `t`, else the lowest supported value, as `fitReasoningEffort` does today (`anthropic-copilot/reasoning-effort.ts:27-28`). It returns `undefined` only when `supported` is absent or empty, and the caller then sends no effort, as Copilot does today when `listModels` fails (`reasoning-effort.ts:53`, `server.ts:383-385`). It never refuses. It replaces `effortForThinkingLevel` and `fitReasoningEffort`. Each caller passes its own capability list; the module holds none.
-- `toNative(t, published)` gives `t` when the app publishes it. Otherwise it gives the `fitThinking` result over the published list. For `off` it gives the first published value from `none`, `minimal` and `low`. It replaces `codexEfforts`, `LEVEL_EFFORTS` and the custom-endpoint off map.
+- `toNative(t, published)` gives `t` when the app publishes it. Otherwise it gives the `fitThinking` result over the published list. For `off` it gives the first published value from `none`, `minimal` and `low`. It replaces `codexEfforts`, `LEVEL_EFFORTS` and the custom-endpoint off map. OXAP Codex keeps its wire rewrite: a `none` from `toNative` is sent as `off`, as today.
 - `THINKING_LABELS` covers display text only. Labels are never parsed.
 
 The rules:
@@ -103,7 +103,7 @@ One rewrite migration maps the old names: `think8k` to `low`, `think16k` to `med
 
 The migration updates these places:
 
-- `space_agents.thinking_level` and `space_agent_templates.thinking_level`.
+- `thinking_level` in `space_agents`, `space_agent_templates` and `space_long_horizon_agents`.
 - `$.thinkingLevel` in `sessions.config`.
 - In `global_settings`: `thinkingLevel`, `fallbackModels[*]`, `desktopControlModels[*]`, and the Neo preference entries and their fallbacks.
 - The `thinkingLevel` fields in workflow node JSON and each `modelPool[*].thinkingLevel`, in workflow nodes and in the `model_pool` column of `space_agents`, `space_agent_templates` and `space_long_horizon_agents`.
