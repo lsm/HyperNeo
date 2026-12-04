@@ -17,6 +17,9 @@ credentials are used. It preserves only statuses and boolean outcomes:
 - A browser pairs through POST /pair, receives only an HttpOnly cookie, and reads
   owner RPC with that cookie. A paired daemon uses Bearer and its work allowlist;
   owner operations remain refused for that kind.
+- The upgrade contract tests cover rejection of an existing daemon cookie and
+  preservation of the daemon kind for a proxied Bearer connection. The
+  [Neo web entry journey](neo-root-entry.md) covers browser redemption.
 - A random peer credential is unknown to device authentication and cannot open WS.
 - No token is written to proof output; sockets and daemon close before cleanup.
 

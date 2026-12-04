@@ -1,4 +1,3 @@
-import { neoTurnList } from './attention/turn-list.ts';
 import {
   neoTurnLastShown,
   neoTurnMarkShown,
@@ -145,8 +144,14 @@ import {
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
 import type { NeoPack, NeoPackBrief, NeoPackRuntime } from './pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
-import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
-import { neoHumanQueue, neoStepPlace } from './human-queue.ts';
+import {
+  createNeoAttentionSweep,
+  neoStepOwners,
+  neoTurnListOf,
+  readNeoSteps,
+} from './attention/sweep.ts';
+import { neoTurnEffects } from './attention/turn-beat.ts';
+import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
 import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
 import { neoAskPlanGap } from './todo-follow-up.ts';
@@ -448,6 +453,7 @@ export class NeoService {
       })),
       failed: (event, error) =>
         this.log.warn(`Attention ${event.kind} ${event.subject.id} pending`, error),
+      turns: neoTurnEffects(this.todos, this.runDbOp),
     });
     const runtime = composePacks(this);
     this.builtinPacks = runtime.packs;
@@ -829,7 +835,8 @@ export class NeoService {
     ref: WorkRef,
     report: unknown,
     stored?: (question: NeoQuestion) => void,
-    cause?: string
+    cause?: string,
+    answerInApp = false
   ) {
     return createNeoWorkerQuestionWriter(
       this.todos,
@@ -837,7 +844,8 @@ export class NeoService {
       () => this.db.getGlobalSettings().language,
       (source) => this.readQuestionSource(source),
       stored,
-      cause
+      cause,
+      answerInApp
     )(ref, report);
   }
 
@@ -847,7 +855,8 @@ export class NeoService {
     cause?: string
   ) {
     const todo = this.todos.getTodo(input.todoId);
-    const staged = this.todoSessions.readNudge(input.todoId)?.workerQuestion;
+    const incident = this.todoSessions.readNudge(input.todoId);
+    const staged = incident?.workerQuestion;
     const ref = this.todoSessions.readRef(input.todoId);
     if (!todo || !staged || !ref || this.todos.getAsk(todo.askId)?.sessionId !== sessionId)
       return {
@@ -858,16 +867,28 @@ export class NeoService {
     const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
     if ('reason' in card) return card.reason;
     const language = expectedReportLanguage(setting);
-    const result = await this.storeWorkerQuestion(
+    const { fromTurn, answerInApp, ...report } = staged;
+    const turnId = incident?.turnQuestion;
+    return this.storeWorkerQuestion(
       ref,
-      { ...staged, ...input, language },
-      undefined,
-      cause
+      { ...report, ...input, language },
+      (question) => {
+        const current = this.todoSessions.readNudge(input.todoId);
+        if (
+          current &&
+          current.turnQuestion === turnId &&
+          JSON.stringify(current.workerQuestion) === JSON.stringify(staged)
+        )
+          this.todoSessions.recordNudge(input.todoId, {
+            ...current,
+            workerQuestion: undefined,
+            ...(fromTurn &&
+              turnId && { turnQuestionCard: { questionId: turnId, cardId: question.id } }),
+          });
+      },
+      cause,
+      answerInApp
     );
-    const current = this.todoSessions.readNudge(input.todoId);
-    if (result.ok && current && JSON.stringify(current.workerQuestion) === JSON.stringify(staged))
-      this.todoSessions.recordNudge(input.todoId, { ...current, workerQuestion: undefined });
-    return result;
   }
 
   readonly relaySessionQuestion = (superpipe({})('neo.question.relaySession') as PipelineAPI)
@@ -1613,7 +1634,6 @@ export class NeoService {
       (caller, name, input) =>
         invokeOperation(this.sessions.getOperationRegistry(), name, input, caller),
       this.deliverForward.bind(this),
-      this.todoRunner.recompute,
       warn
     )(questionId).catch(warn);
     if (questionId) await this.todoRunner.advance().catch(warn);
@@ -1730,27 +1750,7 @@ export class NeoService {
           this.log.warn('Neo turn list pack waits failed', error);
           return null;
         });
-        if (!steps) return [];
-        const owners = new Map(
-          steps.flatMap(({ todo, facts: stepFacts }) => {
-            const cards = facts.cards.filter((card) => card.todos.includes(todo.id));
-            const parked = cards.length > 0 && cards.every((card) => card.heldAt !== null);
-            const place = neoStepPlace({ ...stepFacts, todo, parked });
-            return place.state === 'working' && place.mover === 'neo'
-              ? [
-                  [
-                    todo.id,
-                    { owner: 'neo' as const, reason: place.reason, since: place.since },
-                  ] as const,
-                ]
-              : [];
-          })
-        );
-        return neoTurnList(
-          steps.map((row) => row.todo),
-          owners,
-          now
-        );
+        return steps ? neoTurnListOf(steps, facts.cards, now) : [];
       },
       lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
       markShown: (at) => this.runDbOp(neoTurnMarkShown, at),

@@ -646,7 +646,12 @@ describe('unfinished prerequisites of a started step', () => {
       );
       store.updateTodo(
         todo,
-        { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Waiting for the human' },
+        {
+          state: 'blocked',
+          blockedBy: 'waiting',
+          wait: { since: 2 },
+          blockedReason: 'Waiting for the human',
+        },
         Date.now()
       );
       const before = sent.length;
@@ -672,7 +677,7 @@ describe('unfinished prerequisites of a started step', () => {
         Date.now()
       );
       expect(store.getQuestion(card.id)?.state).toBe('open');
-      expect(store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+      expect(store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
       store.answerQuestion(store.getQuestion(card.id)!, ['First'], 'button', Date.now());
       expect(
         (await invoke('neo.todo.continue', { todoId: todo.id, message: 'Follow up' })).ok

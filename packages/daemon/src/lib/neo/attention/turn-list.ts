@@ -13,10 +13,9 @@ const DAY = 24 * HOUR;
 const SHOW_EVERY = 30 * MINUTE;
 export const NEO_TURN_LIST_BUDGET = 4_096;
 
-const REASONS: Record<NeoStepReason, string> = {
+export const NEO_TURN_REASONS: Record<NeoStepReason, string> = {
   failed: 'it failed',
   prerequisite_gone: 'a prerequisite failed or was removed',
-  unanswered: 'it waits on an answer and no card is open',
   no_worker: 'it is ready and the daemon cannot start it',
   work_missing: 'it has no instruction',
   environment: 'its worker hit an environment blocker',
@@ -74,7 +73,7 @@ export function renderNeoTurnList(list: readonly NeoTurnEntry[], now: number): s
   let used = bytes(kept[0]);
   for (const [index, item] of list.entries()) {
     const age = now - item.since;
-    const line = `- Todo "${item.title}" (${item.id}): ${REASONS[item.reason]}; waiting ${waited(age)}${age < SHOW_EVERY ? '; new' : ''}.`;
+    const line = `- Todo "${item.title}" (${item.id}): ${NEO_TURN_REASONS[item.reason]}; waiting ${waited(age)}${age < SHOW_EVERY ? '; new' : ''}.`;
     const more = list.length - index - 1;
     const reserve = more ? 1 + bytes(overflowLine(more)) : 0;
     if (used + 1 + bytes(line) + reserve > NEO_TURN_LIST_BUDGET) {

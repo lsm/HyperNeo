@@ -48,13 +48,14 @@ try {
   seedPrOwner(db, repo, { adapter: 'hyperneo', id: worker });
   const now = Date.now();
   for (const minutes of [0, 20, 40, 60]) await pack.sweep!(now + minutes * 60_000);
-  const jobs = db.prepare("SELECT payload FROM job_queue WHERE queue='mailbox' ORDER BY id").all().map((row: { payload: string }) => JSON.parse(row.payload));
-  const result = { state: ledger.list()[0]?.state, messages, escalations, ownerMailboxCount: jobs.length };
+  const ownerJobs = db.prepare("SELECT count(*) AS count FROM job_queue WHERE queue='mailbox' AND json_extract(payload, '$.to.sessionId') = ?").get(worker) as { count: number };
+  const result = { state: ledger.list()[0]?.state, messages, escalations, ownerMailboxCount: ownerJobs.count };
   writeFileSync(join(run, 'evidence/ci-notices.json'), JSON.stringify(result, null, 2));
   assert.equal(result.state, 'waiting_ci');
   if (mode === 'reproduce') assert(messages.some(text => text.includes('CI is still running')));
   else {
-    assert.equal(messages.length, 0); assert.equal(escalations.length, 1);
+    assert.equal(messages.length, 0); assert.equal(escalations.length, 0);
+    assert.equal(result.ownerMailboxCount, 0);
     const url = `https://github.com/${repo}/pull/1`, head = 'a'.repeat(40);
     await ledger.write('daemonMerge', { kind: 'begin', url, head, actor: 'daemon:coding-sweep', at: now + 1 });
     await ledger.write('daemonMerge', { kind: 'finish', url, head, commit: 'b'.repeat(40), at: now + 2 });

@@ -850,23 +850,17 @@ describe('neo.question.retire and replaces', () => {
       }
     }
   );
-  test('a card on a todo waiting for the human closes only with its todo', async () => {
+  test('Neo can retire a regular card using the human’s words', async () => {
     const { store, call, asked, fix: todo } = setup();
     const card = await asked({ kind: 'reply', text: 'Approve the merge?', todoId: todo.id });
-    store.updateTodo(
-      store.getTodo(todo.id)!,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Awaiting approval' },
-      Date.now()
-    );
-    expect(await call('neo.question.retire', { questionId: card.id, reason: 'merged' })).toEqual({
-      ok: false,
-      reason: expect.stringContaining('todo_waiting'),
-    });
-    expect(store.getQuestion(card.id)?.state).toBe('open');
-    store.updateTodo(store.getTodo(todo.id)!, { state: 'removed' }, Date.now());
+    expect(store.getTodo(todo.id)?.blockedBy).toBe('waiting');
     expect(
-      await call('neo.question.retire', { questionId: card.id, reason: 'merged' })
+      await call('neo.question.retire', {
+        questionId: card.id,
+        reason: 'The human said the decision is no longer needed.',
+      })
     ).toMatchObject({ ok: true, question: { state: 'retired' } });
+    expect(store.getTodo(todo.id)).toMatchObject({ state: 'todo', blockedBy: null });
   });
 
   test('a card on a todo with no work and no check closes only with its todo', async () => {

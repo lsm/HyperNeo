@@ -50,6 +50,16 @@ try {
   new NeoAskTodoRepository(db).openAsk({ id: askId, goalId: null, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
   const planner = { provider, model: config.model, effort };
   const sink = { id: 'neo.todo', settings: { target: { verb: 'start', adapter: 'hyperneo', provider, model: config.model, effort } } };
+  const draft = { ownerSessionId, title: 'Incomplete goal', doneTest: 'Ten invoices paid' };
+  const incomplete = async (settings: object) =>
+    call('goal.session.create', { ...draft, ...settings }).catch((error: Error) => ({ error: error.message }));
+  const missingPlanner = await incomplete({ sink });
+  const missingSink = await incomplete({ planner });
+  const goalsAfterRejections = await call('goal.session.list', { ownerSessionId });
+  evidence.rejections = { missingPlanner, missingSink, goals: goalsAfterRejections.goals };
+  assert.match(missingPlanner.error ?? '', /planner is required/i, JSON.stringify(missingPlanner));
+  assert.match(missingSink.error ?? '', /sink is required/i, JSON.stringify(missingSink));
+  assert.deepEqual(goalsAfterRejections.goals, []);
   const created = await call('goal.session.create', { ownerSessionId, askId, title: 'Ten paying users', doneTest: 'Ten invoices paid', planner, sink });
   assert(created.accepted, JSON.stringify(created));
   const goalId = created.goal.id;
@@ -60,7 +70,7 @@ try {
   const state = await call('goal.state.get', { goalId });
   assert(['think', 'thinking'].includes(state.place), JSON.stringify(state));
   evidence.created = { planner: created.goal.planner, sink: created.goal.sink, askId, place: state.place, rounds: rounds() };
-  console.log(`PASS Neo’s root prompt tells it to create goals with a planner and a neo.todo start sink, and that call with Neo’s own model links the ask and opens round 1 on a real daemon. ${run}/evidence/goal-create-prompt.json`);
+  console.log(`PASS the isolated daemon rejected each missing setting without creating a goal. A valid call as described in Neo’s prompt linked the ask and opened round 1. ${run}/evidence/goal-create-prompt.json`);
 } finally {
   writeFileSync(join(run, 'evidence/goal-create-prompt.json'), JSON.stringify(evidence, null, 2));
   await transport.close();

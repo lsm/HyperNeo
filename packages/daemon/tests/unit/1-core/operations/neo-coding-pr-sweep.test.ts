@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import {
   CodingPrSweepRepository,
   codingFindingsText,
-  codingPrNudgeText,
   planCodingPrNudge,
   sweepCodingPrs,
 } from '../../../../src/lib/neo/packs/coding/pr-sweep.ts';
@@ -164,14 +163,14 @@ describe('PR sweep ladder', () => {
     await at(20);
     expect(told).toHaveLength(1);
     db.prepare(
-      "UPDATE pack_coding_pr_ledger SET state = 'waiting_review', state_since = ?, nudges = 0"
+      "UPDATE pack_coding_pr_ledger SET state = 'changes_requested', state_since = ?, nudges = 0"
     ).run(35 * MIN);
     await at(54);
     expect(told).toHaveLength(1);
     await at(55);
     expect(told.map((item) => item.key.split(':').slice(-2).join(':'))).toEqual([
       'failing:1',
-      'waiting_review:1',
+      'changes_requested:1',
     ]);
     db.close();
   });
@@ -238,31 +237,8 @@ describe('sweepCodingPrs', () => {
   });
 });
 
-describe('codingPrNudgeText', () => {
-  test('pending CI text never tells the owner to merge', () => {
-    expect(
-      codingPrNudgeText(
-        {
-          repo: 'lsm/open-agent-protocol',
-          number: 1266,
-          title: 'hub',
-          head: 'abcdef1234',
-          state: 'approved_pending',
-          stateSince: 0,
-          readAt: 0,
-          nudges: 0,
-          owner,
-        },
-        65 * MIN
-      )
-    ).toBe(
-      'lsm/open-agent-protocol#1266 "hub" has been approved with CI still pending for 65 min on head abcdef1. CI is still running; fix it if it fails.'
-    );
-  });
-});
-
 describe('planCodingPrNudge', () => {
-  test('uses the same 20 minute interval for every actionable state', () => {
+  test('keeps review, running CI, and inactive PR states quiet', () => {
     const row = (state: string, minutes: number) =>
       planCodingPrNudge(
         {
@@ -281,10 +257,11 @@ describe('planCodingPrNudge', () => {
     expect(row('approved_pending', 19)).toBeNull();
     expect(row('approved_pending', 20)).toBeNull();
     expect(row('waiting_ci', 40)).toBeNull();
-    expect(row('approved_pending', 60)).toEqual({ kind: 'escalate', nudges: 3 });
-    expect(row('waiting_ci', 60)).toEqual({ kind: 'escalate', nudges: 3 });
+    expect(row('approved_pending', 60)).toBeNull();
+    expect(row('waiting_ci', 60)).toBeNull();
     expect(row('waiting_review', 19)).toBeNull();
-    expect(row('waiting_review', 20)).toEqual({ kind: 'remind', nudges: 1 });
+    expect(row('waiting_review', 20)).toBeNull();
+    expect(row('waiting_review', 60)).toBeNull();
     expect(row('merged', 600)).toBeNull();
     expect(row('unreviewed', 600)).toBeNull();
   });

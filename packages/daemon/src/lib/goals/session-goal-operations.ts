@@ -66,7 +66,7 @@ const Fields = {
     .min(1)
     .nullable()
     .optional()
-    .describe('Written test that says when the goal is met. Required when metrics are empty.'),
+    .describe('Written test that says when the goal is met. Required for goals with a planner.'),
   summary: z.string().optional(),
   progress: z.number().int().min(0).max(100).optional(),
   mandateRef: z
@@ -78,10 +78,16 @@ const Fields = {
 };
 
 const Planner = z
-  .object({ provider: z.string().min(1), model: z.string().min(1), effort: z.string().min(1) })
+  .object(
+    { provider: z.string().min(1), model: z.string().min(1), effort: z.string().min(1) },
+    { error: (issue) => (issue.input === undefined ? 'Planner is required' : undefined) }
+  )
   .strict();
 const GoalSinkSchema = z
-  .object({ id: z.string().min(1), settings: z.record(z.string(), z.unknown()) })
+  .object(
+    { id: z.string().min(1), settings: z.record(z.string(), z.unknown()) },
+    { error: (issue) => (issue.input === undefined ? 'Sink is required' : undefined) }
+  )
   .strict();
 
 const Create = z
@@ -94,18 +100,11 @@ const Create = z
       .min(1)
       .optional()
       .describe('Open ask that created the goal; its review cards appear there.'),
-    planner: Planner.optional().describe(
-      'Provider, model and effort for the goal’s round sessions. A goal with a planner runs in rounds.'
-    ),
-    sink: GoalSinkSchema.optional().describe(
+    planner: Planner.describe('Provider, model and effort for the goal’s round sessions.'),
+    sink: GoalSinkSchema.describe(
       'Where the goal’s steps go, e.g. { id: "neo.todo", settings: { target } }.'
     ),
-    ownSession: z
-      .boolean()
-      .default(false)
-      .describe(
-        'Start a dedicated session that owns the goal and runs its wakes; it reports reviews to the creating session.'
-      ),
+    ownSession: z.boolean().default(false).describe('Start a dedicated session to own the goal.'),
   })
   .strict();
 const Get = z.object({ ...Owner, goalId: z.string().min(1) }).strict();
@@ -229,8 +228,12 @@ export function requireGoalAccess(goal: SessionGoal, caller: OperationCaller): G
 
 export function requireGoalDoneTest<T>(
   value: T,
-  goal: { metrics?: Record<string, unknown>; metric?: unknown; doneTest?: string | null }
+  goal: Partial<Pick<SessionGoal, 'doneTest' | 'planner' | 'metrics'>> & { metric?: unknown }
 ): Gate<T> {
+  if (goal.planner)
+    return goal.doneTest?.trim()
+      ? { value }
+      : refuse('done_test_required: give the goal a written doneTest.');
   return goal.doneTest || goal.metric || Object.keys(goal.metrics ?? {}).length
     ? { value }
     : refuse('done_test_required: give the goal metrics or a written doneTest.');
@@ -371,8 +374,13 @@ export function createSessionGoalOperations({
       'result:outcome'
     )
     .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Update>) =>
-        requireGoalDoneTest(goal, { ...goal, ...patchOf(input, goal) }),
+      (goal: SessionGoal, input: z.infer<typeof Update>) => {
+        const patched = { ...goal, ...patchOf(input, goal) };
+        if ((goal.planner || patched.planner) && input.status === 'completed')
+          return refuse('complete_via_round: complete a planner goal through goal.round.complete.');
+        if (goal.planner && input.doneTest === undefined) return { value: goal };
+        return requireGoalDoneTest(goal, { ...patched, planner: patched.planner ?? goal.planner });
+      },
       ['outcome', 'input'],
       'result:outcome'
     )
@@ -424,7 +432,7 @@ export function createSessionGoalOperations({
     defineOperation({
       name: 'goal.session.create',
       description:
-        'Create a goal. Give a planner (provider, model, effort) and a sink so the goal runs in rounds; a goal without a planner never runs. Give metrics or a written doneTest. askId links the open ask the goal works through.',
+        'Create a goal. A planner (provider, model, effort) and a sink are required so the goal runs in rounds. Give a written doneTest. askId links the open ask the goal works through.',
       policy: OWNER_WRITE_POLICY,
       inputSchema: Create,
       resultSchema: GoalResult,

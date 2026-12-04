@@ -7,6 +7,7 @@ import {
   InternalEventBus,
 } from '../../../../src/lib/internal-event-bus.ts';
 import { stageNeoWorkerQuestion } from '../../../../src/lib/neo/question-operations.ts';
+import { NEO_HUMAN_STEP } from '../../../../src/lib/neo/daemon-cards.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   createOperationRegistry,
@@ -111,6 +112,24 @@ const readTodo = () => invoke('neo.todo.read', { todoId });
 const readCard = (questionId: string) => invoke('neo.question.get', { questionId }, human);
 const answerCard = (questionId: string, answer: string | string[]) =>
   invoke('neo.question.answer', { questionId, answer }, human);
+const cardWait = { state: 'blocked', blockedBy: 'waiting', wait: { since: expect.any(Number) } };
+
+function openCard(id: string) {
+  return service.todos.askQuestion(
+    id,
+    'ask',
+    {
+      text: `Answer ${id}?`,
+      kind: 'reply',
+      options: null,
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+      todos: [todoId],
+    },
+    Date.now()
+  );
+}
 
 function addStep(started = false) {
   const todo = service.todos.addTodo(
@@ -134,7 +153,7 @@ function addStep(started = false) {
   }
 }
 
-async function relay() {
+async function relay(beforeCard?: () => Promise<void>) {
   addStep(true);
   workerStatus = 'done';
   expect(
@@ -154,6 +173,8 @@ async function relay() {
       () => {}
     )
   ).toEqual({ ok: true });
+  expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
+  await beforeCard?.();
   const result = await invoke('neo.question.ask', {
     kind: 'relay',
     todoId,
@@ -170,7 +191,9 @@ async function relay() {
 
 test('the button answer on a relayed worker question reaches the worker and resumes the step', async () => {
   const questionId = await relay();
-  expect(await readTodo()).toMatchObject({ value: { todo: { state: 'blocked' } } });
+  expect(await readTodo()).toMatchObject({
+    value: { todo: { state: 'blocked', blockedBy: 'waiting' } },
+  });
   expect(received).toEqual([]);
 
   expect(await answerCard(questionId, ['Staging'])).toMatchObject({
@@ -179,6 +202,237 @@ test('the button answer on a relayed worker question reaches the worker and resu
 
   expect(received).toEqual([{ ref: worker, message: expect.stringContaining('Staging') }]);
   expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
+});
+
+test.each([false, true])(
+  'the last card releases the step in its transaction (started %s)',
+  async (started) => {
+    addStep(started);
+    const first = openCard('first');
+    const second = openCard('second');
+    expect(await readTodo()).toMatchObject({
+      value: { todo: { state: 'blocked', blockedBy: 'waiting' } },
+    });
+
+    service.todos.answerQuestion(first, 'Yes', 'button', Date.now());
+    expect(await readTodo()).toMatchObject({
+      value: { todo: { state: 'blocked', blockedBy: 'waiting' } },
+    });
+    service.todos.retireQuestion(second, 'No longer needed', null, Date.now());
+    expect(await readTodo()).toMatchObject({
+      value: { todo: { state: started ? 'doing' : 'todo', blockedBy: null } },
+    });
+  }
+);
+
+test('a failed card transaction rolls back both the card and its wait', async () => {
+  addStep(true);
+  expect(() =>
+    service.todos.inTransaction(() => {
+      openCard('rolled-back');
+      expect(service.todos.getTodo(todoId)).toMatchObject(cardWait);
+      throw new Error('abort card transaction');
+    })
+  ).toThrow('abort card transaction');
+  expect(service.todos.getQuestion('rolled-back')).toBeNull();
+  expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
+});
+
+test.each(['failure', 'check', 'environment', 'stalled', 'worker'] as const)(
+  'a card prevents start or nudge while the step is blocked by %s',
+  async (blockedBy) => {
+    addStep(true);
+    workerStatus = 'done';
+    service.todos.updateTodo(
+      service.todos.getTodo(todoId)!,
+      { state: 'blocked', blockedBy },
+      Date.now()
+    );
+    openCard('covers-blocker');
+    expect(await service.todoRunner.start(todoId)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('question_open'),
+    });
+    await service.todoRunner.refresh((_message, error) => {
+      throw error;
+    });
+    expect(await readTodo()).toMatchObject({ value: { todo: { state: 'blocked', blockedBy } } });
+    expect(received).toEqual([]);
+  }
+);
+
+test('narrowing a daemon card releases only the steps it drops', () => {
+  const seed = {
+    title: 'Verify release',
+    doneWhen: 'Verified',
+    instruction: null,
+    named: null,
+    check: { pack: 'core', kind: 'evidence', params: {} },
+  };
+  const first = service.todos.addTodo('first', 'ask', seed, 1);
+  service.todos.addTodo('second', 'ask', seed, 1);
+  const card = service.todos.askQuestion(
+    'daemon-card',
+    'ask',
+    {
+      text: 'Did the steps finish?',
+      kind: 'choice',
+      options: ['Mark done', 'Remove'],
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+      cause: NEO_HUMAN_STEP,
+      todos: ['first', 'second'],
+    },
+    2
+  );
+  expect(service.todos.getTodo(first.id)).toMatchObject(cardWait);
+  service.todos.updateTodo(first, { instruction: 'Verify the release.' }, 3);
+  expect(service.todos.getQuestion(card.id)).toMatchObject({ state: 'open', todos: ['second'] });
+  expect(service.todos.getTodo(first.id)).toMatchObject({ state: 'todo', blockedBy: null });
+  expect(service.todos.getTodo('second')).toMatchObject(cardWait);
+});
+
+test('a started step under a card still reserves its assigned worker', async () => {
+  const questionId = await relay();
+  workerStatus = 'running';
+  const other = service.todos.addTodo(
+    'other-step',
+    'ask',
+    {
+      title: 'Announce',
+      instruction: 'Announce the release.',
+      doneWhen: 'Announced',
+      approvedAt: 1,
+      check: null,
+      named: null,
+    },
+    3
+  );
+  service.todoSessions.create(other.id, { verb: 'send', ref: worker });
+  await service.todoRunner.advance();
+  expect(await readCard(questionId)).toMatchObject({ value: { question: { state: 'open' } } });
+  expect(service.todos.getTodo(other.id)).toMatchObject({ state: 'todo', startedAt: null });
+  expect(received).toEqual([]);
+});
+
+async function startSeparateWait(wait: 'hold' | 'condition') {
+  if (wait === 'hold') {
+    expect(await invoke('neo.todo.hold', { todoId, reason: 'After review.' }, human)).toMatchObject(
+      { value: { ok: true } }
+    );
+    return;
+  }
+  const review = service.todos.addTodo(
+    'review',
+    'ask',
+    {
+      title: 'Review the release',
+      instruction: 'Review it.',
+      doneWhen: 'Reviewed',
+      check: null,
+      named: null,
+    },
+    3
+  );
+  expect(
+    await invoke('neo.todo.wait', {
+      todoId,
+      reason: 'After review.',
+      until: { pack: 'core', kind: 'todo_done', params: { todoId: review.id } },
+    })
+  ).toMatchObject({ value: { ok: true } });
+}
+
+async function endSeparateWait(wait: 'hold' | 'condition') {
+  if (wait === 'hold') {
+    expect(await invoke('neo.todo.hold', { todoId, reason: null }, human)).toMatchObject({
+      value: { ok: true },
+    });
+    return;
+  }
+  const review = service.todos.getTodo('review')!;
+  const now = Date.now();
+  service.todos.updateTodo(review, { state: 'done', finishedAt: now }, now);
+  await service.todoRunner.refresh((_message, error) => {
+    throw error;
+  });
+}
+
+test.each(['hold', 'condition'] as const)(
+  'ending a %s leaves an open card in charge of the step',
+  async (wait) => {
+    const questionId = await relay(() => startSeparateWait(wait));
+    await endSeparateWait(wait);
+    const queueItem = (step: string) => ({
+      value: {
+        humanQueue: {
+          items: expect.arrayContaining([
+            {
+              step,
+              questionId,
+              askId: 'ask',
+              text: questionText,
+              todos: [{ id: todoId, title: 'Deploy' }],
+            },
+          ]),
+        },
+      },
+    });
+    expect(service.todos.getTodo(todoId)).toMatchObject(cardWait);
+    expect(await invoke('neo.snapshot', {}, human)).toMatchObject(queueItem('you'));
+    await invoke(
+      'neo.question.hold',
+      { questionId, held: true, requestId: crypto.randomUUID() },
+      human
+    );
+    expect(service.todos.getTodo(todoId)).toMatchObject(cardWait);
+    expect(await invoke('neo.snapshot', {}, human)).toMatchObject(queueItem('held'));
+  }
+);
+
+test.each(
+  (['button', 'chat'] as const).flatMap((source) =>
+    (['card', 'hold', 'condition'] as const).map((wait) => ({ source, wait }))
+  )
+)('$wait defers the worker answer given by $source', async ({ source, wait }) => {
+  const questionId = await relay(wait === 'card' ? undefined : () => startSeparateWait(wait));
+  const other = wait === 'card' ? openCard('other') : null;
+  const delivery = spyOn(service, 'deliverQuestionAnswers');
+  try {
+    if (source === 'button') await answerCard(questionId, ['Staging']);
+    else
+      await invoke(
+        'neo.message.send',
+        {
+          sessionId,
+          requestId: crypto.randomUUID(),
+          content: 'Staging',
+          replyTo: { kind: 'question', id: questionId },
+        },
+        human
+      );
+    await Promise.all(delivery.mock.results.map(({ value }) => value));
+    expect(await readCard(questionId)).toMatchObject({
+      value: { question: { state: 'answered' }, answerDelivery: [{ state: 'pending' }] },
+    });
+    expect(await readTodo()).toMatchObject({
+      value: { todo: { state: 'blocked', blockedBy: wait === 'hold' ? 'held' : 'waiting' } },
+    });
+    expect(received).toEqual([]);
+
+    await service.deliverQuestionAnswers();
+    expect(received).toEqual([]);
+    if (other) await answerCard(other.id, 'Yes');
+    if (wait !== 'card') await endSeparateWait(wait);
+    await service.deliverQuestionAnswers();
+    expect(received).toEqual([{ ref: worker, message: expect.stringContaining('Staging') }]);
+    expect(await readCard(questionId)).toMatchObject({
+      value: { answerDelivery: [{ state: 'accepted' }] },
+    });
+  } finally {
+    delivery.mockRestore();
+  }
 });
 
 test('chat quoting a relayed question sends the human’s words to the worker and resumes the step', async () => {
@@ -216,6 +470,20 @@ test('chat quoting a relayed question sends the human’s words to the worker an
 test('neo.todo.continue sends the worker on and retires its unanswered card', async () => {
   const questionId = await relay();
   const message = 'Use the destination specified in the release plan.';
+  expect(
+    await invoke(
+      'neo.message.send',
+      {
+        sessionId,
+        requestId: crypto.randomUUID(),
+        content: message,
+      },
+      human
+    )
+  ).toMatchObject({ value: { ok: true } });
+  expect(await readCard(questionId)).toMatchObject({ value: { question: { state: 'open' } } });
+  expect(service.todos.getTodo(todoId)).toMatchObject(cardWait);
+  expect(received).toEqual([]);
   expect(await invoke('neo.todo.continue', { todoId, message })).toMatchObject({
     value: { ok: true },
   });

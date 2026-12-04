@@ -9,7 +9,7 @@ import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { GoalRoundRepository } from '../../storage/repositories/goal-round-repository.ts';
 import { type GoalQuestion, GoalRoundRows } from '../../storage/repositories/goal-round-worker.ts';
-import { GoalStepRows } from '../../storage/repositories/goal-step-worker.ts';
+import { type GoalStepReopen, GoalStepRows } from '../../storage/repositories/goal-step-worker.ts';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
@@ -106,6 +106,79 @@ export function planNeoGoalStepReport(
   return { stepId, revision, ...now };
 }
 
+function bumpTodoReportRevision(db: Database, todoId: string): number {
+  const { revision } = db
+    .prepare('UPDATE neo_todos SET revision = revision + 1 WHERE id = ? RETURNING revision')
+    .get(todoId) as { revision: number };
+  return revision;
+}
+
+export type GoalStepReopenResult = { value: GoalStepReopen | null } | { reason: string };
+
+export function reopenNeoGoalStep(db: Database, todo: NeoTodo): GoalStepReopenResult {
+  const stepId = neoGoalStepId(todo);
+  if (!stepId) return { value: null };
+  const rows = new GoalStepRows(db);
+  const step = rows.get(stepId);
+  const goal =
+    step &&
+    (db.prepare('SELECT status FROM neo_goals WHERE id = ?').get(step.goalId) as {
+      status: string;
+    } | null);
+  if (!step || !goal) return { reason: 'not_found: the goal step or its goal no longer exists.' };
+  if (goal.status === 'completed' || goal.status === 'archived')
+    return { reason: 'goal_completed: this goal has finished.' };
+  const keepStatus = step.status === 'open' && !settledAs(todo);
+  const filed = rows.filedHandoff(stepId);
+  const revision = bumpTodoReportRevision(db, todo.id);
+  const reopened = rows.saveStatus(
+    stepId,
+    {
+      status: 'open',
+      working: keepStatus && step.working,
+      note: keepStatus ? step.note : '',
+      outcome: null,
+      handoff: null,
+      reportRevision: revision,
+      settledAt: null,
+    },
+    'neo'
+  );
+  return { value: reopened ? { step, filed, revision } : null };
+}
+
+export function restoreNeoGoalStep(
+  db: Database,
+  reopen: GoalStepReopen,
+  todo: NeoTodo | null,
+  now: number
+): void {
+  const rows = new GoalStepRows(db);
+  const { step } = reopen;
+  if (
+    !rows.restoreReopen(reopen) ||
+    step.status !== 'open' ||
+    !todo ||
+    neoGoalStepId(todo) !== step.id
+  )
+    return;
+  const outcome = settledAs(todo);
+  if (!outcome) return;
+  rows.saveStatus(
+    step.id,
+    {
+      status: 'settled',
+      working: false,
+      note: '',
+      outcome,
+      handoff: rows.filedHandoff(step.id)?.handoff ?? todoHandoff(todo),
+      reportRevision: bumpTodoReportRevision(db, todo.id),
+      settledAt: now,
+    },
+    'neo'
+  );
+}
+
 export function queueNeoGoalStepReport(
   db: Database,
   before: NeoTodo | null,
@@ -176,6 +249,7 @@ export function planGoalCard(
 ): { value: CardPlan } | { reason: { skipped: string } } {
   const { question, card, goal, asks } = facts;
   if (!question || !goal) return { reason: { skipped: 'gone' } };
+  if (question.purpose === 'confirm') return { reason: { skipped: 'confirm_pending' } };
   if (goal.status === 'completed' || goal.status === 'archived')
     return { reason: { skipped: 'finished' } };
   if (question.answeredAt !== null) return { reason: { skipped: 'answered' } };

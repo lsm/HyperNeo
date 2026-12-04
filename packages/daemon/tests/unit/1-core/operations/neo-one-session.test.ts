@@ -97,7 +97,7 @@ describe('Neo as one session', () => {
     expect(owners('neo_asks', 'session_id')).toEqual({ mine: root, open: root, settled: holder });
   });
 
-  test('root works a moved ask and its failed todo reaches root as one Neo step', async () => {
+  test('root works a moved ask and its failed todo reaches root on Neo’s list', async () => {
     openAsk('open', holder);
     runMigration393(db.getDatabase());
     const invoke = (name: string, input: unknown, as: OperationCaller) =>
@@ -126,7 +126,8 @@ describe('Neo as one session', () => {
         .getJobQueueRepo()
         .listActiveByPayload('mailbox', { 'to.sessionId': root })
         .map((job) => JSON.stringify(job.payload.message))
-    ).toEqual([expect.stringContaining(`(${id}) needs your next step: it failed`)]);
+        .filter((text) => text.includes('Steps waiting on your next move'))
+    ).toEqual([expect.stringContaining(`(${id}): it failed`)]);
   });
 
   test('opening Neo always returns root and never creates a holder session', async () => {

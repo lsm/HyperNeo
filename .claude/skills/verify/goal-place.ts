@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
@@ -52,10 +53,9 @@ try {
   assert.equal(rounds(goalId).length, 1, 'a running round was started twice');
   evidence.placeJobs = placeJobs(goalId);
 
-  const legacy = await call('goal.session.create', { ownerSessionId, title: 'Old goal', doneTest: 'Done' });
-  assert(legacy.accepted, JSON.stringify(legacy));
-  await until(() => placeJobs(legacy.goal.id).every((status) => status === 'completed') && placeJobs(legacy.goal.id).length === 1, 'the legacy place job');
-  assert.deepEqual(rounds(legacy.goal.id), [], 'a goal without a planner started a round');
+  const legacy = new SessionGoalRepository(db).create(ownerSessionId, { title: 'Old goal', doneTest: 'Done' }, Date.now());
+  await until(() => placeJobs(legacy.id).every((status) => status === 'completed') && placeJobs(legacy.id).length === 1, 'the legacy place job');
+  assert.deepEqual(rounds(legacy.id), [], 'a goal without a planner started a round');
 
   const roundSession = await app.sessionManager.createSession({ title: 'Goal round 1' });
   const stranger = await app.sessionManager.createSession({ title: 'Someone else' });
@@ -69,7 +69,7 @@ try {
   const brief = await asRound(roundSession, scope, 'goal.round.brief', { roundId: first.id });
   assert.equal(brief.kind, 'completed', JSON.stringify(brief));
   const revision = (brief as { value: { revision: number } }).value.revision;
-  const ask = { roundId: first.id, revision, note: 'Need a city.', summary: 'Four users pay.', question: 'Which city first?' };
+  const ask = { roundId: first.id, revision, note: 'Need a city.', summary: 'Four users pay.', question: 'Which city first?', measure: { observed: 'No current reading.', verdict: 'unknown', from: [] } };
   const denied = await asRound(stranger, strangerScope, 'goal.round.ask', ask);
   assert(denied.kind !== 'completed' || (denied as { value: { accepted: boolean; reason: string } }).value.reason.startsWith('not_round_session'), JSON.stringify(denied));
   const edit = await asRound(roundSession, scope, 'goal.session.update', { ownerSessionId, goalId, summary: 'x' });

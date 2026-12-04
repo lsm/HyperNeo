@@ -26,6 +26,14 @@ step and a missing instruction come before the pack wait. A todo under a card is
 It also calls `neo.todo.add` with no instruction over the same RPC door and
 expects the `work_missing` refusal.
 
+For the legacy card-blocker cleanup, run
+`python3 .claude/skills/verify/legacy-card-blockers.py` from the repository root.
+It must report zero stored blocker references outside historical migrations.
+Run `python3 .claude/skills/verify/legacy-card-blockers-test.py` to check that
+raw SQL comparisons and writes are caught while historical migrations are skipped.
+Run the `card-wait` phase of [the web journey](human-queue-web.md) to confirm
+that the Inbox still moves the step to Working after the card is answered.
+
 `evidence/observed.json` keeps every RPC reply; `evidence/cleanup.json`
 confirms owned daemon cleanup. This proves the snapshot field, not any client
 view, which later steps add.

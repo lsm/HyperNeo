@@ -75,9 +75,8 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
         if (!session) return 'not_found';
         if (sessionUnavailable(session.status)) return 'not_open';
       }
-      return result.value.status === 'needs_you' && result.value.turnQuestion
-        ? 'done'
-        : result.value.status;
+      const { status, turnQuestion } = result.value;
+      return status === 'needs_you' && turnQuestion && !turnQuestion.answerInApp ? 'done' : status;
     },
     deliver: async (
       schedule: SessionSchedule,

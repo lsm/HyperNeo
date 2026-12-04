@@ -1,0 +1,197 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
+import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
+import {
+  createNeoAttention,
+  neoAttentionDelivery,
+} from '../../../../src/lib/neo/attention/tell.ts';
+import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import {
+  NeoAskTodoRepository,
+  type NeoTodoDraft,
+} from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
+import { neoTurnMarkShown } from '../../../../src/storage/repositories/neo-turn-list-worker.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const T0 = 1_000_000;
+const ROOT = 'neo:root';
+const draft: NeoTodoDraft = {
+  title: 'Ship it',
+  doneWhen: 'Shipped',
+  check: null,
+  named: null,
+  instruction: null,
+  approvedAt: T0,
+  dependsOn: [],
+};
+
+describe('the Neo turn list beat and one-day card', () => {
+  let db: Database;
+  let store: NeoAskTodoRepository;
+  let sessions: NeoTodoSessionRepository;
+  let sweep: (now: number) => Promise<void>;
+
+  const lists = () =>
+    (
+      db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox'").all() as {
+        payload: string;
+      }[]
+    )
+      .map((row) => String(JSON.parse(row.payload).message.message.content))
+      .filter((text) => text.startsWith('Steps waiting on your next move'));
+  const cards = () =>
+    store.listQuestions('ask-1').map(({ text, todos, state }) => ({ text, todos, state }));
+  const add = (id: string, title = 'Ship it', at = T0) =>
+    store.addTodo(id, 'ask-1', { ...draft, title, approvedAt: at }, at);
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    runMigrations(db, () => {});
+    createTables(db);
+    store = new NeoAskTodoRepository(db);
+    store.openAsk({
+      id: 'ask-1',
+      title: 'Cache layer',
+      request: 'Build the cache layer',
+      sessionId: ROOT,
+      projectId: null,
+      originMessageId: null,
+      createdAt: T0,
+    });
+    sessions = new NeoTodoSessionRepository(db);
+    const run = gatewayFor(db).run.bind(gatewayFor(db));
+    sweep = createNeoAttentionSweep({
+      sessions,
+      packs: () => [],
+      limits: () => ({ running: 6, perGroup: 3 }),
+      scan: async () => [],
+      tell: createNeoAttention({
+        kinds: () => NEO_ATTENTION_KINDS,
+        read: () => ({ covered: false, latestReportAt: null }),
+        ...neoAttentionDelivery(
+          db,
+          () => ROOT,
+          () => false
+        ),
+        dropped: () => {},
+      }),
+      failed: (_event, error) => {
+        throw error;
+      },
+      turns: neoTurnEffects(store, run),
+    });
+  });
+  afterEach(() => db.close());
+
+  test('ten steps waiting on Neo are one list message per 30 minutes', async () => {
+    for (let index = 0; index < 10; index++) add(`todo-${index}`, `Step ${index}`);
+    await sweep(T0);
+    await sweep(T0 + 10 * MINUTE);
+    expect(lists()).toHaveLength(1);
+    expect(lists()[0].split('\n')).toHaveLength(11);
+    expect(lists()[0]).toContain('- Todo "Step 0" (todo-0): it has no instruction');
+    await sweep(T0 + 30 * MINUTE);
+    expect(lists()).toHaveLength(2);
+  });
+
+  test('the beat stays quiet while the list was shown less than 30 minutes ago', async () => {
+    add('todo-1');
+    await gatewayFor(db).run(neoTurnMarkShown, T0 - 5 * MINUTE);
+    await sweep(T0);
+    expect(lists()).toEqual([]);
+    await sweep(T0 + 25 * MINUTE);
+    expect(lists()).toHaveLength(1);
+  });
+
+  test('an empty list sends nothing', async () => {
+    await sweep(T0 + DAY);
+    expect(lists()).toEqual([]);
+  });
+
+  test('a step on the list for one day opens one human card, and no second card', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY - MINUTE);
+    expect(cards()).toEqual([]);
+    await sweep(T0 + DAY);
+    expect(cards()).toEqual([
+      {
+        text: 'Neo has not moved "Ship it" for a day: it has no instruction. What should happen to it?',
+        todos: [],
+        state: 'open',
+      },
+    ]);
+    store.answerQuestion(store.listQuestions('ask-1')[0], 'Leave it', 'chat', T0 + DAY + MINUTE);
+    await sweep(T0 + 3 * DAY);
+    expect(cards()).toHaveLength(1);
+  });
+
+  test("the card does not park the step: it stays on Neo's list and Neo can move it", async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    await sweep(T0 + DAY + 30 * MINUTE);
+    expect(lists().at(-1)).toContain('(todo-1)');
+    expect(store.getTodo('todo-1')).toMatchObject({ state: 'todo', blockedBy: null });
+    store.updateTodo(store.getTodo('todo-1')!, { instruction: 'Go.' }, T0 + DAY + 31 * MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['open']);
+  });
+
+  test.each([
+    ['removed', { state: 'removed' }],
+    ['done', { state: 'done', finishedAt: T0 + DAY + MINUTE }],
+  ] as const)('a carded step that is %s closes its card', async (_name, change) => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    store.updateTodo(store.getTodo('todo-1')!, change, T0 + DAY + MINUTE);
+    expect(cards().map((card) => card.state)).toEqual(['retired']);
+  });
+
+  test('a card Neo retires is never reopened for the same step', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    store.retireQuestion(store.listQuestions('ask-1')[0], 'Neo took it', null, T0 + DAY + MINUTE);
+    await sweep(T0 + 3 * DAY);
+    expect(cards().map((card) => card.state)).toEqual(['retired']);
+  });
+
+  test('a step back with Neo after its card was answered waits a day from the answer', async () => {
+    add('todo-1');
+    store.askQuestion(
+      'neo-card',
+      'ask-1',
+      {
+        text: 'Which cache?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos: ['todo-1'],
+      },
+      T0 + MINUTE
+    );
+    store.answerQuestion(store.getQuestion('neo-card')!, 'Redis', 'chat', T0 + 2 * DAY);
+    await sweep(T0 + 2 * DAY + 5 * MINUTE);
+    expect(cards()).toHaveLength(1);
+    await sweep(T0 + 3 * DAY);
+    expect(cards()).toHaveLength(2);
+  });
+
+  test('a step back with Neo after its hold was released waits a day from the release', async () => {
+    add('todo-1');
+    const held = store.updateTodo(
+      store.getTodo('todo-1')!,
+      { state: 'blocked', blockedBy: 'held' },
+      T0 + MINUTE
+    );
+    store.updateTodo(held, { state: 'todo', blockedBy: null }, T0 + 2 * DAY);
+    await sweep(T0 + 2 * DAY + 5 * MINUTE);
+    expect(cards()).toEqual([]);
+    await sweep(T0 + 3 * DAY);
+    expect(cards()).toHaveLength(1);
+  });
+});

@@ -226,6 +226,24 @@ describe('blocked worker attention on refresh', () => {
 });
 
 describe('a doing todo never sits idle without someone on it', () => {
+  test('an idle focused conversation stays doing without reminders or a replacement', async () => {
+    const w = (current = world());
+    const todo = w.add();
+    await w.runner.start(todo.id);
+    const ref = w.sessions.readRef(todo.id)!;
+    w.store.focusAsk(
+      todo.askId,
+      { ...ref, name: null, label: 'Focused conversation', provider: 'claude', link: null },
+      Date.now()
+    );
+
+    for (const minutes of [20, 40, 60, 120]) await w.at(minutes);
+
+    expect(w.todo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+    expect(w.named('work.send')).toHaveLength(0);
+    expect(w.named('work.start')).toHaveLength(1);
+  });
+
   test('an idle worker is reminded, then the todo goes to a fresh worker once, then stalls loudly', async () => {
     const w = (current = world());
     const todo = w.add();
@@ -360,15 +378,15 @@ describe('a doing todo never sits idle without someone on it', () => {
       Date.now()
     );
     for (const minutes of [20, 40, 60, 80, 120]) await w.at(minutes);
-    expect(w.todo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'question' });
+    expect(w.todo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
     expect(w.named('work.send')).toHaveLength(0);
     expect(w.named('work.start')).toHaveLength(1);
     w.store.answerQuestion(card, [], 'button', Date.now());
     await w.at(130);
     expect(w.todo(todo.id).state).toBe('doing');
-    await w.at(149);
+    await w.at(139);
     expect(w.named('work.send')).toHaveLength(0);
-    await w.at(151);
+    await w.at(141);
     expect(w.named('work.send')).toHaveLength(1);
   });
 
@@ -423,7 +441,7 @@ describe('a doing todo never sits idle without someone on it', () => {
     expect(w.todo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'stalled' });
   });
 
-  test('a stalled todo with an open human card waits on the human instead', async () => {
+  test('an open human card leaves a stalled blocker in place', async () => {
     const w = (current = world());
     const todo = w.adopt(null, 'tracked');
     await w.at(60);
@@ -443,9 +461,9 @@ describe('a doing todo never sits idle without someone on it', () => {
       Date.now()
     );
     await w.at(65);
-    expect(w.todo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'question' });
+    expect(w.todo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'stalled' });
     await w.at(200);
-    expect(w.todo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'question' });
+    expect(w.todo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'stalled' });
   });
 
   test('a backlog of long-idle workers is moved to fresh workers one per sweep', async () => {
@@ -686,7 +704,7 @@ describe('a doing todo never sits idle without someone on it', () => {
   });
 });
 
-describe('an idle worker with an open pull request is timed from when it went idle', () => {
+describe('idle-worker reminders for failing CI are timed from when the worker went idle', () => {
   const setup = () => {
     const packs: NeoPack[] = [];
     const w = (current = world(packs));
@@ -717,7 +735,7 @@ describe('an idle worker with an open pull request is timed from when it went id
       .prepare(
         `INSERT INTO pack_coding_pr_ledger
            (repo, number, title, branch, head, state, state_since, closed_at, read_at)
-         VALUES ('acme/app', 7, 'Ship it', 'ship', 'abc1234', 'waiting_review', ?, NULL, ?)`
+         VALUES ('acme/app', 7, 'Ship it', 'ship', 'abc1234', 'failing', ?, NULL, ?)`
       )
       .run(Date.now(), Date.now());
     const status = (value: string) => {

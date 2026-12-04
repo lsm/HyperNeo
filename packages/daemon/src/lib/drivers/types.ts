@@ -1,3 +1,4 @@
+import type { WorktreeProtection } from './work-placement.ts';
 import { WorkerIdentitySchema } from './worker-identity-schema.ts';
 import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import { z } from 'zod';
@@ -270,10 +271,12 @@ export const WorkTurnQuestionSchema = z.object({
   at: z.number(),
   text: z.string(),
   actions: z.array(z.string()),
+  answerInApp: z.literal(true).optional(),
 });
 export type WorkTurnQuestion = z.infer<typeof WorkTurnQuestionSchema>;
 
 export const WorkDetailSchema = WorkSummarySchema.extend({
+  startupNotice: z.string().optional(),
   turnEnds: z.array(WorkTurnEndSchema).optional(),
   inputEvidence: WorkInputEvidenceSchema.optional(),
   startReceipt: WorkInputReceiptSchema.optional(),
@@ -281,7 +284,7 @@ export const WorkDetailSchema = WorkSummarySchema.extend({
   lastReplyAt: z.number().optional(),
   waitingFor: z.string().max(200).optional(),
   turnQuestion: WorkTurnQuestionSchema.optional().describe(
-    'The worker ended its turn on this question. It is idle, so a reply is a normal next turn.'
+    'The worker is waiting on this question. When answerInApp is true, the answer belongs in the native prompt.'
   ),
   recentInputs: z.array(WorkInputSchema).optional(),
   exchange: z.array(WorkExchangeEntrySchema).optional(),
@@ -475,6 +478,10 @@ export interface WorkAdapter {
     context: WorkCallContext
   ) => Promise<Result<{ compacted: boolean }>>;
   readonly cacheUntil?: (ref: WorkRef) => Promise<number | null>;
-  readonly archive?: (ref: WorkRef, admit: ArchiveAdmission) => Promise<Result<WorkArchived>>;
+  readonly archive?: (
+    ref: WorkRef,
+    admit: ArchiveAdmission,
+    protection?: WorktreeProtection
+  ) => Promise<Result<WorkArchived>>;
   readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }

@@ -16,7 +16,6 @@ const facts = (change: Partial<NeoStepFacts> = {}): NeoStepFacts => ({
   held: false,
   prerequisites: [],
   answerPending: false,
-  cardClosedAt: null,
   failedAt: null,
   worker: null,
   packWaiting: false,
@@ -87,13 +86,13 @@ describe('nextStepOwner', () => {
     ],
     [
       'an answer still being delivered',
-      facts({ todo: blocked('needs-human'), answerPending: true, worker: idle }),
+      facts({ todo: doing, answerPending: true, worker: idle }),
       { owner: 'daemon' },
     ],
     [
-      'blocked on a question with no open card, even with a start target',
-      facts({ todo: blocked('question'), cardClosedAt: 70, start: 'ready', worker: idle }),
-      { owner: 'neo', reason: 'unanswered', since: 70 },
+      'an idle worker with no pending answer, even with a start target',
+      facts({ todo: doing, start: 'ready', worker: idle }),
+      { owner: 'neo', reason: 'idle_worker', since: 50 },
     ],
     [
       'unknown live status',

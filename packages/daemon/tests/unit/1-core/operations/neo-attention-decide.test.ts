@@ -20,13 +20,12 @@ const event = (
   facts: Record<string, unknown> = {},
   since = 1_000
 ): NeoAttentionEvent => ({ kind, subject: { type: 'todo', id: 'todo-1' }, since, facts });
-const step = event('todo.neo_step', { title: 'Ship it', reason: 'no_worker' });
+const step = event('todo.follow_up_missing', { title: 'Ship it', todoId: 'todo-1' });
 const decide = (item: NeoAttentionEvent, facts = known(), now = item.since) =>
   decideNeoAttention(item, facts, now, NEO_ATTENTION_KINDS);
 
 describe('the attention decision', () => {
   test.each<[string, NeoAttentionEvent, ReturnType<typeof decide>]>([
-    ['a Neo step wakes', step, { value: { action: 'wake', step: 0 } }],
     [
       'a done or running report is a digest item',
       event('turn.report', { status: 'done' }),
@@ -46,6 +45,11 @@ describe('the attention decision', () => {
       'a report on a blocked todo wakes',
       event('turn.report', { status: 'running', todoState: 'blocked' }),
       { value: { action: 'wake', step: 0 } },
+    ],
+    [
+      'a report on a todo waiting out a usage limit is a digest item',
+      event('turn.report', { status: 'done', todoState: 'blocked', limitWait: true }),
+      { value: { action: 'digest', step: 0 } },
     ],
     [
       'a failed report wakes',
@@ -113,7 +117,7 @@ describe('the attention decision', () => {
     expect(decide(item)).toEqual(decision);
   });
 
-  test.each(['todo.neo_step', 'todo.blocked', 'turn.report', 'todo.stalled'])(
+  test.each(['todo.follow_up_missing', 'todo.blocked', 'turn.report', 'todo.stalled'])(
     'a %s whose subject an open card covers is dropped',
     (kind) => {
       expect(decide(event(kind, { status: 'failed' }), known({ covered: true }))).toEqual({
@@ -142,10 +146,8 @@ describe('the attention decision', () => {
     [4 * HOUR, 2],
     [24 * HOUR - 1, 2],
     [24 * HOUR, 3],
-    [48 * HOUR - 1, 3],
-    [48 * HOUR, 4],
-    [72 * HOUR, 5],
-  ])('a Neo step %i ms old is on step %i, daily after its last rung', (age, expected) => {
+    [72 * HOUR, 3],
+  ])('a missing follow-up %i ms old is on step %i', (age, expected) => {
     expect(decide(step, known(), step.since + age)).toEqual({
       value: { action: 'wake', step: expected },
     });
@@ -175,34 +177,6 @@ describe('renderNeoAttention', () => {
     );
   });
 
-  test("a Neo step names the todo, why the step is Neo's and the action that unblocks it", () => {
-    expect(renderNeoAttention(step, NEO_ATTENTION_KINDS)).toBe(
-      'Todo "Ship it" (todo-1) needs your next step: it is ready and the daemon cannot start it. Do it yourself, give it a target with neo.todo.edit, or remove it.'
-    );
-  });
-
-  test('a step with no instruction asks Neo to give it one, or to settle it once started', () => {
-    expect(
-      renderNeoAttention(
-        event('todo.neo_step', { title: 'Ship it', reason: 'work_missing' }),
-        NEO_ATTENTION_KINDS
-      )
-    ).toBe(
-      'Todo "Ship it" (todo-1) needs your next step: it has no instruction, so nobody was told to do it. If it has not started, give it one with neo.todo.edit; if it has, continue it with what to finish, mark it done, or remove it.'
-    );
-  });
-
-  test('a failed step carries the failure', () => {
-    expect(
-      renderNeoAttention(
-        event('todo.neo_step', { title: 'Ship it', reason: 'failed', detail: 'CI keeps failing' }),
-        NEO_ATTENTION_KINDS
-      )
-    ).toBe(
-      'Todo "Ship it" (todo-1) needs your next step: it failed: CI keeps failing. Continue it with new direction, start a fresh worker, or remove it.'
-    );
-  });
-
   test('a carried report renders its own words', () => {
     expect(
       renderNeoAttention(
@@ -226,21 +200,5 @@ describe('neoAttentionUuids', () => {
     expect(neoAttentionUuids(report, NEO_ATTENTION_KINDS)).toEqual([
       neoAttentionUuid(report, 0, 'Opened #12'),
     ]);
-  });
-});
-
-describe('neoAttentionUuid', () => {
-  test('a wait keeps one id per wait and reason, whatever the text or step start', () => {
-    const wait = (since: number, waitSince: number, reason = 'wait_review') =>
-      event('todo.neo_step', { waitSince, reason }, since);
-    expect(neoAttentionUuid(wait(1_000, 500), 0, 'a')).toBe(
-      neoAttentionUuid(wait(2_000, 500), 0, 'b')
-    );
-    expect(neoAttentionUuid(wait(1_000, 500), 0, 'a')).not.toBe(
-      neoAttentionUuid(wait(1_000, 600), 0, 'a')
-    );
-    expect(neoAttentionUuid(wait(1_000, 500), 0, 'a')).not.toBe(
-      neoAttentionUuid(wait(1_000, 500, 'wait_failed'), 0, 'a')
-    );
   });
 });

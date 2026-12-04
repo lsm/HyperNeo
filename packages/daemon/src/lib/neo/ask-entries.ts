@@ -25,7 +25,7 @@ import {
 } from './status-codes.ts';
 import { NeoQuestionSchema } from './question-operations.ts';
 import { NeoTodoSchema } from './todo-operations.ts';
-import { neoTodoPlace } from './todo-state.ts';
+import { isNeoCardWait, neoTodoPlace } from './todo-state.ts';
 import { todoEvidenceFile } from '../work-locations.ts';
 
 function internalCompletionEvidence(todo: NeoTodo): boolean {
@@ -101,16 +101,19 @@ export function neoAskEntryState(
     todos.some((todo) => neoTodoPlace(todo, unheld) === 'waiting')
   )
     return 'waiting';
-  if (todos.some((todo) => todo.state === 'doing' || todo.state === 'blocked')) return 'doing';
+  if (
+    todos.some(
+      (todo) =>
+        todo.state === 'doing' ||
+        (todo.state === 'blocked' && (!isNeoCardWait(todo) || todo.startedAt !== null))
+    )
+  )
+    return 'doing';
   const live = todos.filter((todo) => todo.state !== 'removed');
   return live.length && live.every((todo) => todo.state === 'done') ? 'done' : 'todo';
 }
 
-const NEO_OWNED_BLOCKERS: readonly NeoTodo['blockedBy'][] = [
-  'needs-human',
-  'stalled',
-  'environment',
-];
+const NEO_OWNED_BLOCKERS: readonly NeoTodo['blockedBy'][] = ['stalled', 'environment'];
 const neoHandlesBlocker = (todo: Pick<NeoTodo, 'state' | 'blockedBy'>) =>
   todo.state === 'blocked' && NEO_OWNED_BLOCKERS.includes(todo.blockedBy);
 

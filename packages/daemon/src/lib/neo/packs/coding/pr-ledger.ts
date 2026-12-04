@@ -1,3 +1,4 @@
+import { WorkRefSchema } from '../../../drivers/types.ts';
 import { CODING_DAEMON_MERGE_MAX_ATTEMPTS } from './daemon-merge-attempt.ts';
 import { codingNoChecksNeedsHuman } from './daemon-merge-gates.ts';
 import { codingHumanHandoffs } from './human-merge-notice.ts';
@@ -554,7 +555,10 @@ export class CodingPrLedgerRepository {
   read(method: 'lastReads'): Promise<ReturnType<CodingPrLedgerRepository['lastReads']>>;
   read(method: 'list'): Promise<ReturnType<CodingPrLedgerRepository['list']>>;
   read(method: 'humanHandoffs'): Promise<ReturnType<CodingPrLedgerRepository['humanHandoffs']>>;
-  read(method: 'lastReads' | 'list' | 'humanHandoffs') {
+  read(
+    method: 'finishedWorktreeOwners'
+  ): Promise<ReturnType<CodingPrLedgerRepository['finishedWorktreeOwners']>>;
+  read(method: 'lastReads' | 'list' | 'humanHandoffs' | 'finishedWorktreeOwners') {
     return gatewayFor(this.db).call(codingLedgerReads, method);
   }
 
@@ -992,6 +996,20 @@ export class CodingPrLedgerRepository {
     );
   }
 
+  finishedWorktreeOwners() {
+    const rows = this.db
+      .prepare(`SELECT DISTINCT terminal.owner FROM pack_coding_pr_ledger terminal
+      WHERE terminal.state IN ('merged', 'closed') AND terminal.owner IS NOT NULL
+        AND json_extract(terminal.owner, '$.daemon') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pack_coding_pr_ledger live
+          WHERE live.state NOT IN ('merged', 'closed')
+            AND json_extract(live.owner, '$.adapter') = json_extract(terminal.owner, '$.adapter')
+            AND json_extract(live.owner, '$.id') = json_extract(terminal.owner, '$.id')
+            AND json_extract(live.owner, '$.daemon') IS NULL)`)
+      .all() as { owner: string }[];
+    return rows.map(({ owner }) => WorkRefSchema.parse(JSON.parse(owner)));
+  }
+
   list(): (CodingLedgerRow & { stateSince: number; readAt: number })[] {
     const rows = this.db
       .prepare(
@@ -1177,6 +1195,7 @@ export const codingLedgerReads = defineRepositoryOp(
   [
     'lastReads',
     'list',
+    'finishedWorktreeOwners',
     'humanHandoffs',
     'readHealth',
     'healthDelivery',

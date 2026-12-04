@@ -364,7 +364,8 @@ describe('a held todo', () => {
       w.todo(id),
       {
         state: 'blocked',
-        blockedBy: 'question',
+        blockedBy: 'waiting',
+        wait: { since: 2 },
         blockedReason: 'Waiting for the human to start it.',
         nextAction: 'Answer the start question.',
       },

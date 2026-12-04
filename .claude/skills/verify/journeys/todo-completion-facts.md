@@ -31,6 +31,11 @@ merged PR owned by the same todo. An owned open replacement must keep it waiting
 unrelated extra PRs remain optional. Named checks can complete while a worker
 turn is still incomplete: the required PR facts, not turn completion, decide.
 
+Pass `plan` to exercise a declared plan with no dependent steps. Its merged PR
+must finish the todo through the scheduled refresh, retain its plan type in the
+ask read, and let the ask settle through `neo.ask.settle`. The baseline shows
+the todo blocked with `plan_steps_missing`.
+
 A synthetic legacy pack is installed at the test daemon's pack seam and returns
 both done and an explicit failure. The scheduled refresh must preserve failure
 precedence: the public ask read shows the todo blocked by `failure` with that reason. This fixture does

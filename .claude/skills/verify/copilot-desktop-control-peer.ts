@@ -7,7 +7,9 @@ import { WebSocketServer } from 'ws';
 import type { Result, WorkDetail, WorkStarted, WorkDelivery } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
-export async function startCopilotDesktopPeer(home: string, state: string, compaction: 'applied' | 'failed' | 'refused' = 'applied', legacy = false) {
+type StartupPolicy = 'permission-fallback' | 'mode-fallback' | 'permission-rejected' | 'mode-rejected' | 'managed-defaults';
+
+export async function startCopilotDesktopPeer(home: string, state: string, compaction: 'applied' | 'failed' | 'refused' = 'applied', legacy = false, startupPolicy?: StartupPolicy) {
   const dir = join(home, '.copilot/run');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const secret = randomUUID();
@@ -43,6 +45,9 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
   }
   let active = false;
   let kickoff = true;
+  let sessionMode = 'interactive';
+  let permissionMode = 'manual';
+  let kickoffSettings: { sessionMode: string; permissionMode: string } | undefined;
   let path: string;
   let title: string;
   const startCommand = legacy ? 'create_project_from_path' : 'create_repository_from_path';
@@ -76,6 +81,16 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
         assert.equal(message.workspace_id, workspace);
         assert.equal(message.cwd, path);
         if (message.reasoning_effort === 'high') {
+          if ((startupPolicy === 'permission-rejected' || startupPolicy === 'managed-defaults') && message.permission_mode === 'allow-all') {
+            return reply('error', { session_id: undefined, message: 'Managed settings disable Approve all for this session.' });
+          }
+          if (startupPolicy === 'managed-defaults' && message.permission_mode === 'assisted') {
+            return reply('error', { session_id: undefined, message: 'Managed settings disable Assisted approvals for this session.' });
+          }
+        }
+        permissionMode = startupPolicy === 'permission-fallback' ? 'assisted' : message.permission_mode ?? 'manual';
+        sessionMode = startupPolicy?.startsWith('mode-') || startupPolicy === 'managed-defaults' ? 'plan' : 'interactive';
+        if (message.reasoning_effort === 'high') {
           db.prepare("INSERT INTO sessions VALUES (?, ?, ?, 0, 0, NULL, 'local', 0, ?, ?)").run(
             ref.id, title, new Date().toISOString(), message.model, message.reasoning_effort
           );
@@ -83,7 +98,14 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
             workspace, ref.id, project, title
           );
         }
-        return reply('session_created', { workspace_id: workspace, model: message.model, reasoning_effort: 'high' });
+        return reply('session_created', { workspace_id: workspace, model: message.model, reasoning_effort: 'high', ...(!legacy && { effective_permission_mode: permissionMode, session_mode: sessionMode }) });
+      case 'set_session_mode':
+        assert(!legacy);
+        if (startupPolicy === 'mode-rejected' || startupPolicy === 'managed-defaults') {
+          return reply('error', { message: 'Failed to set session mode: Autopilot is not allowed by policy.' });
+        }
+        if (startupPolicy !== 'mode-fallback') sessionMode = message.mode;
+        return reply('session_mode_result', { mode: sessionMode });
       case 'send_message': {
         assert.equal(message.session_id, ref.id);
         if (message.mode === 'immediate') {
@@ -95,6 +117,7 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
         assert.equal(message.mode, 'enqueue');
         if (kickoff) {
           kickoff = false;
+          kickoffSettings = { sessionMode, permissionMode };
           active = true;
           db.prepare('UPDATE sessions SET is_running = 1 WHERE id = ?').run(ref.id);
           journal('user.message', { messageId: 'kickoff', interactionId: 'kickoff', content: message.prompt });
@@ -151,8 +174,10 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
   }));
   return {
     startCommand,
+    startupPolicy,
     messages,
     ref,
+    get kickoffSettings() { return kickoffSettings; },
     async close() {
       for (const client of server.clients) client.terminate();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -166,7 +191,8 @@ export async function verifyCopilotDesktopControl(
   run: string,
   peer: Awaited<ReturnType<typeof startCopilotDesktopPeer>>,
   copilotClient: 'auto' | 'desktop',
-  verifyCompaction: (work: WorkStarted) => Promise<void>
+  verifyCompaction: ((work: WorkStarted) => Promise<void>) | undefined,
+  permissionOverride?: 'default'
 ) {
   const folder = join(run, 'desktop-workspace');
   mkdirSync(folder);
@@ -182,7 +208,8 @@ export async function verifyCopilotDesktopControl(
     : ['list_repositories', peer.startCommand];
   assert.deepEqual(peer.messages.slice(0, expectedStartup.length), expectedStartup);
   assert(!peer.messages.includes('send_message'));
-  const started = await rpc<Result<WorkStarted>>('work.start', { ...request, copilotClient });
+  const startOffset = peer.messages.length;
+  const started = await rpc<Result<WorkStarted>>('work.start', { ...request, copilotClient, permissionMode: permissionOverride });
   assert(started.ok, JSON.stringify(started));
   assert.equal(started.value.copilotClient, 'desktop');
   const { ref } = started.value;
@@ -190,6 +217,28 @@ export async function verifyCopilotDesktopControl(
   assert.equal(started.value.model, request.model);
   assert.equal(started.value.effort, request.effort);
   assert.equal(started.value.receipt?.inputId, 'kickoff');
+  if (peer.startCommand === 'create_repository_from_path') {
+    const permissionLimited = peer.startupPolicy?.startsWith('permission-');
+    const managedDefaults = peer.startupPolicy === 'managed-defaults';
+    const modeLimited = managedDefaults || peer.startupPolicy?.startsWith('mode-');
+    const permissionMode = permissionLimited ? 'assisted' : permissionOverride || managedDefaults ? 'manual' : 'allow-all';
+    const sessionMode = modeLimited ? 'plan' : 'autopilot';
+    assert.deepEqual(peer.kickoffSettings, { sessionMode, permissionMode });
+    assert.equal(started.value.permissionMode, permissionLimited ? 'assisted' : managedDefaults ? 'default' : permissionOverride ?? 'bypassPermissions');
+    const status = await rpc<Result<WorkDetail>>('work.status', { ref });
+    assert(status.ok, JSON.stringify(status));
+    assert.equal(status.value.startupNotice, managedDefaults
+      ? 'Copilot Desktop autopilot and Approve all are not available for this session. Running in plan with manual approvals.'
+      : permissionLimited
+      ? 'Copilot Desktop Approve all is not available for this session. Running in autopilot with assisted approvals.'
+      : modeLimited
+        ? 'Copilot Desktop autopilot is not available for this session. Running in plan with Approve all.'
+        : undefined);
+    const startup = peer.messages.slice(startOffset);
+    assert.equal(startup.filter(message => message === 'create_session').length, managedDefaults ? 3 : peer.startupPolicy === 'permission-rejected' ? 2 : 1);
+    assert.equal(startup.filter(message => message === 'send_message').length, 1);
+    console.log(JSON.stringify({ check: 'first Desktop prompt', sessionMode, permissionMode, notice: status.value.startupNotice, creates: startup.filter(message => message === 'create_session').length, prompts: 1 }));
+  }
   const steered = await rpc<Result<WorkDelivery>>('work.send', { ref, message: 'Adjust focus', mode: 'steer' });
   assert(steered.ok && steered.value.receipt && !steered.value.delivered, JSON.stringify(steered));
   assert.equal(steered.value.unconfirmed, undefined, 'The App already acknowledged the input');
@@ -208,7 +257,7 @@ export async function verifyCopilotDesktopControl(
   assert(sent.ok && sent.value.receipt, JSON.stringify(sent));
   const status = await rpc<Result<WorkDetail>>('work.status', { ref, receipt: sent.value.receipt });
   assert(status.ok && status.value.lastReply === 'DESKTOP REPLY', JSON.stringify(status));
-  await verifyCompaction(started.value);
+  await verifyCompaction?.(started.value);
   const afterCompaction = await rpc<Result<WorkDetail>>('work.status', { ref, receipt: sent.value.receipt });
   assert(afterCompaction.ok && afterCompaction.value.lastReply === 'DESKTOP REPLY');
   const renamed = await rpc<Result<{ title: string }>>('work.rename', { ref, title: 'Renamed' });
@@ -217,5 +266,5 @@ export async function verifyCopilotDesktopControl(
   assert(archived.ok && archived.value.archived, JSON.stringify(archived));
   const after = await rpc<Result<WorkDetail>>('work.status', { ref });
   assert(after.ok && after.value.archived && after.value.title === 'Renamed', JSON.stringify(after));
-  console.log('PASS Desktop model, effort, kickoff, queue, withdrawal, stop, follow-up, compaction, rename and archive.');
+  console.log('PASS Desktop model, effort, kickoff, queue, withdrawal, stop, follow-up, rename and archive.');
 }

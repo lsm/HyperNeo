@@ -90,7 +90,15 @@ export interface NeoTodoWait {
   until?: NeoTodoCheck;
   reviewAt?: number;
   failed?: { at: number; url: string; reason: string };
+  driverLimit?: 'continue' | 'start';
+  resumeWorker?: true;
 }
+
+export const isNeoCardWait = (todo: Pick<NeoTodo, 'blockedBy' | 'wait'>) =>
+  todo.blockedBy === 'waiting' &&
+  !!todo.wait &&
+  todo.wait.until === undefined &&
+  todo.wait.reviewAt === undefined;
 
 export type NeoTodoState = 'todo' | 'doing' | 'blocked' | 'done' | 'removed';
 
@@ -100,8 +108,6 @@ export type NeoTodoBlocker =
   | 'check'
   | 'worker'
   | 'failure'
-  | 'question'
-  | 'needs-human'
   | 'environment'
   | 'stalled'
   | 'held'

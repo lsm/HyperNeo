@@ -35,7 +35,18 @@ try {
   const card = (id: string, askId: string, text: string, todoId?: string) =>
     store.askQuestion(id, askId, { text, kind: 'yesno', options: null, multiple: false, noLabel: 'Not now', yesLabel: 'Agree', ...(todoId ? { todoId } : {}) }, now);
   const phase = process.argv[3];
-  if (phase === 'short-topics') {
+  if (phase === 'card-wait') {
+    ask('running', 'Synthetic deployment', null);
+    const step = todo('running-step', 'running', 'Publish the deployment');
+    const ref = { adapter: 'hyperneo', id: root };
+    const sessions = new NeoTodoSessionRepository(db);
+    sessions.create(step.id, { verb: 'send', ref });
+    sessions.recordRef(step.id, ref, now);
+    sessions.recordNudge(step.id, { since: now, nudges: 0, live: 'running', liveSince: now });
+    store.updateTodo(step, { state: 'doing', startedAt: now }, now);
+    card('running-card', 'running', 'Publish this deployment?', step.id);
+    assert.equal(store.getTodo(step.id)?.blockedBy, 'waiting');
+  } else if (phase === 'short-topics') {
     for (const [id, title] of [
       ['payments', 'Payments'],
       ['app', 'HyperNeo'],

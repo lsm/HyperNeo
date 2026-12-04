@@ -65,7 +65,7 @@ async function snapshot(caller = mcp as typeof mcp | typeof rpc, input: unknown 
 }
 test('an MCP snapshot with 200 large asks lists 30 and says how many more, with a cursor that returns the rest', async () => {
   seed(200);
-  db.getDatabase().exec("UPDATE neo_todos SET state = 'blocked', blocked_by = 'needs-human'");
+  db.getDatabase().exec("UPDATE neo_todos SET state = 'blocked', blocked_by = 'environment'");
   const first = await snapshot();
   expect(first.todoAsks).toHaveLength(30);
   expect(first.neoUnhandled).toBe(200);

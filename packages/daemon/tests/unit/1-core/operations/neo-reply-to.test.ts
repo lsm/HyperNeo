@@ -63,7 +63,9 @@ import { runMigration555 } from '../../../../src/storage/schema/m555-neo-questio
 import { runMigration557 } from '../../../../src/storage/schema/m557-neo-source-plan.ts';
 import { runMigration457 } from '../../../../src/storage/schema/m457-neo-question-answers.ts';
 import { createNeoGoalsTable } from '../../../../src/storage/schema/m444-neo-goals.ts';
+import { runMigration546 } from '../../../../src/storage/schema/m546-goal-rounds.ts';
 import { runMigration548 } from '../../../../src/storage/schema/m548-goal-questions.ts';
+import { runMigration561 } from '../../../../src/storage/schema/m561-goal-round-measure.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 
@@ -118,7 +120,9 @@ describe('neo.message.send replyTo', () => {
     runMigration555(mailbox.db);
     runMigration557(mailbox.db);
     createNeoGoalsTable(mailbox.db);
+    runMigration546(mailbox.db);
     runMigration548(mailbox.db);
+    runMigration561(mailbox.db);
     createNeoPublicationTable(mailbox.db);
     runMigration344(mailbox.db);
     prepareCodingTodoStorage(mailbox.db);
@@ -398,6 +402,34 @@ describe('neo.message.send replyTo', () => {
     expect(store.getTodo('next')?.state).toBe('removed');
   });
 
+  test('continuing without a removed prerequisite leaves a second card in control of the wait', async () => {
+    removedPrerequisiteCard();
+    store.askQuestion(
+      'other',
+      'ask',
+      {
+        text: 'Which destination?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos: ['next'],
+      },
+      2
+    );
+    await send(crypto.randomUUID(), '1', { kind: 'question', id: 'removed' });
+    expect(store.getQuestion('removed')).toMatchObject({ state: 'answered' });
+    expect(store.getTodo('next')).toMatchObject({
+      dependsOn: [],
+      state: 'blocked',
+      blockedBy: 'waiting',
+      wait: { since: 1 },
+    });
+    await send(crypto.randomUUID(), 'Staging', { kind: 'question', id: 'other' });
+    expect(store.getTodo('next')).toMatchObject({ state: 'todo', blockedBy: null });
+  });
+
   test('a refused chat pick publishes why the card is still open', async () => {
     removedPrerequisiteCard(true);
     const requestId = crypto.randomUUID();
@@ -550,7 +582,6 @@ describe('neo.message.send replyTo', () => {
         held: false,
         prerequisites: [],
         answerPending: false,
-        cardClosedAt: null,
         failedAt: null,
         worker: { status: 'idle', since: 3 },
         packWaiting: false,

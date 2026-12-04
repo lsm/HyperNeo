@@ -7,6 +7,7 @@ import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposa
 import { neoTodoPolicies } from '../../../packages/daemon/src/lib/neo/packs/todo-policies.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
@@ -35,16 +36,15 @@ try {
   hub.registerTransport(transport); await transport.initialize();
   const call = (name: string, input: unknown = {}) => hub.request<any>('operation.invoke', { name, input });
   const sessionId = (await call('neo.open')).sessionId; assert(sessionId);
-  const created = await call('goal.session.create', { ownerSessionId: sessionId, title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.' });
-  assert(created.accepted, JSON.stringify(created));
   const db = app.db.getDatabase();
+  const goal = new SessionGoalRepository(db).create(sessionId, { title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.' }, Date.now());
   const asks = new NeoAskTodoRepository(db);
   for (const id of ['open-ask', 'card-ask'])
     asks.openAsk({ id, projectId: null, sessionId, originMessageId: `m-${id}`, title: 'Ten paying users', request: 'Ten paying users', createdAt: Date.now() });
   asks.askQuestion(proposalQuestionId('card-ask'), 'card-ask', { text: 'Start it?', kind: 'yesno', options: null, multiple: false, noLabel: null, yesLabel: null }, Date.now());
   const seed = (id: string) => {
-    db.prepare('INSERT INTO goal_steps (id, goal_id, title, done_when, instruction, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, created.goal.id, 'Price the paid plan', 'The pricing page lists the paid plan', 'Put the paid plan on the pricing page.', Date.now());
-    return { stepId: id, goalId: created.goal.id, title: 'Price the paid plan', doneWhen: 'The pricing page lists the paid plan', instruction: 'Put the paid plan on the pricing page.', plan: false };
+    db.prepare('INSERT INTO goal_steps (id, goal_id, title, done_when, instruction, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, goal.id, 'Price the paid plan', 'The pricing page lists the paid plan', 'Put the paid plan on the pricing page.', Date.now());
+    return { stepId: id, goalId: goal.id, title: 'Price the paid plan', doneWhen: 'The pricing page lists the paid plan', instruction: 'Put the paid plan on the pricing page.', plan: false };
   };
   const step = (id: string) => db.prepare('SELECT status, working, note, outcome, handoff, report_revision AS revision FROM goal_steps WHERE id = ?').get(id) as Record<string, unknown>;
   const invoke = (name: string, input: unknown, caller: Parameters<typeof invokeOperation>[3]) => invokeOperation(app!.sessionManager.getOperationRegistry(), name, input, caller);

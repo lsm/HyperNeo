@@ -20,7 +20,7 @@ Pass means all of these hold:
 - the goal owner is a new session titled `Goal: <title>` whose parent is root Neo;
 - Neo's goal list includes the goal;
 - creating the goal made no schedule;
-- the goal session can complete the goal, and its session stays active.
+- the goal session can archive the goal, and its session stays active.
 
 Evidence: `evidence/goal-own-session.json`. Set `VERIFY_KEEP_RUN=1` to copy
 it out before the run directory is removed.

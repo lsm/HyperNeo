@@ -170,13 +170,9 @@ try {
     'Todo "unapproved-step" (unapproved-step) cannot start: it was not approved. Review it with neo.todo.read.';
   const first = await pass('two sweeps at the start', 0, () => service!.sweepPacks());
   const steps = first.wakes.filter((text) => text !== finished);
-  assert.equal(steps.length, 1, 'the failed start is one wake');
+  assert.equal(steps.length, 1, 'the failed start is on one list');
   assert.equal(first.wakes.length, 2, 'the finished ask is not told again');
-  assert(
-    steps[0]!.startsWith(
-      'Todo "interrupted-step" (interrupted-step) needs your next step: it failed: Start was interrupted'
-    )
-  );
+  assert(steps[0]!.includes('- Todo "interrupted-step" (interrupted-step): it failed;'));
   assert.deepEqual(first.digest, [unapproved], 'the unapproved todo is one digest line');
   assert(![...first.wakes, ...first.digest].some((text) => text.includes('confirmed-step')));
 

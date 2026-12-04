@@ -184,7 +184,7 @@ import {
 } from '../../../../src/lib/session/session-lifecycle';
 import type { ToolsConfigManager } from '../../../../src/lib/session/tools-config';
 import { WorktreeManager } from '../../../../src/lib/worktree-manager';
-import { WORKTREE_IN_USE } from '../../../../src/lib/drivers/work-placement';
+import { WORKTREE_IN_USE, WORKTREE_UNVERIFIED } from '../../../../src/lib/drivers/work-placement';
 import { spawn } from 'node:child_process';
 import { getWorktreeBaseDir } from '../../../../src/lib/worktree-path-utils';
 import { createPushedWorkerRepo } from '../../../helpers/native-worker-worktree';
@@ -252,6 +252,7 @@ describe('SessionLifecycle', () => {
     createdSessions = [];
 
     mockDb = {
+      gateway: { call: mock(async () => undefined) },
       writeSDKMessage: writeThroughRepo,
       createSession: mock((session: Session) => {
         createdSessions.push(session);
@@ -1567,18 +1568,6 @@ describe('SessionLifecycle', () => {
   });
 
   describe('archiveResources (UI-only: session.archive + task.archive)', () => {
-    it('removes the work folders of an archived worktree session', async () => {
-      const fixture = sessionWithRemovableWorktree('archive-id');
-      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(fixture.session);
-      (mockWorktreeManager.removeWorktree as ReturnType<typeof mock>).mockImplementation(
-        fixture.removeWorktree
-      );
-
-      await lifecycle.archiveResources('archive-id', 'ui_session_archive');
-
-      expectWorkFoldersReleased(fixture.places);
-    });
-
     it('should NOT delete the DB row — archive preserves conversation history', async () => {
       (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
         id: 'archive-id',
@@ -1806,13 +1795,14 @@ describe('SessionLifecycle', () => {
       expect(readFileSync(join(folder, 'unsaved.txt'), 'utf8')).toBe('local work');
     });
 
-    it('a daemon archive removes a clean worktree whose base has no origin', async () => {
+    it('a daemon archive keeps a clean worktree whose base has no origin', async () => {
       const folder = sessionWithUnsavedWorktree('local-base', false, false);
       expect(await lifecycle.archiveResources('local-base', 'work_archive')).toEqual({
         directory: folder,
-        removed: true,
+        removed: false,
+        reason: expect.stringContaining(WORKTREE_UNVERIFIED),
       });
-      expect(existsSync(folder)).toBe(false);
+      expect(existsSync(folder)).toBe(true);
     });
 
     it('a daemon archive keeps a busy worktree on the session for a later cleanup', async () => {
@@ -1841,7 +1831,10 @@ describe('SessionLifecycle', () => {
           removed: true,
         });
         expect(existsSync(folder)).toBe(false);
-        expect(mockDb.updateSession).toHaveBeenCalledWith('busy-archive', { worktree: undefined });
+        expect(mockDb.updateSession).toHaveBeenCalledWith(
+          'busy-archive',
+          expect.objectContaining({ worktree: undefined })
+        );
       } finally {
         busy.kill();
       }
@@ -2132,6 +2125,7 @@ describe('SessionLifecycle - generateTitleAndRenameBranch', () => {
 
   beforeEach(() => {
     mockDb = {
+      gateway: { call: mock(async () => undefined) },
       writeSDKMessage: writeThroughRepo,
       createSession: mock(() => {}),
       updateSession: mock(() => {}),
@@ -2280,6 +2274,7 @@ describe('SessionLifecycle - completeWorktreeChoice edge cases', () => {
 
   beforeEach(() => {
     mockDb = {
+      gateway: { call: mock(async () => undefined) },
       writeSDKMessage: writeThroughRepo,
       createSession: mock(() => {}),
       updateSession: mock(() => {}),
@@ -2391,6 +2386,7 @@ describe('SessionLifecycle - session creation with worktree', () => {
 
   beforeEach(() => {
     mockDb = {
+      gateway: { call: mock(async () => undefined) },
       writeSDKMessage: writeThroughRepo,
       createSession: mock(() => {}),
       updateSession: mock(() => {}),
@@ -2522,6 +2518,7 @@ describe('SessionLifecycle - setWorkspace', () => {
 
   beforeEach(() => {
     mockDb = {
+      gateway: { call: mock(async () => undefined) },
       writeSDKMessage: writeThroughRepo,
       createSession: mock(() => {}),
       updateSession: mock(() => {}),

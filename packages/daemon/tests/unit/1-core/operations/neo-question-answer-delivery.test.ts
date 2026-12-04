@@ -22,6 +22,8 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { createNeoQuestionAnswerDelivery } from '../../../../src/lib/neo/question-answer-delivery.ts';
+import { nextStepOwner } from '../../../../src/lib/neo/attention/owner.ts';
+import { neoDerivedId } from '../../../../src/lib/neo/derived-id.ts';
 import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
 import type { NeoTodoRunnerDeps } from '../../../../src/lib/neo/todo-runner.ts';
 import { handoffPromptToMailbox } from '../../../../src/lib/mailbox/handoff.ts';
@@ -109,7 +111,6 @@ async function deliveryFixture() {
     async (_session, key, content) => {
       notes.set(key, String(content));
     },
-    async (todo) => f.store.recompute(todo, {}, 8, { state: 'no_opinion' }, async () => {}),
     (error) => {
       throw error;
     }
@@ -148,17 +149,64 @@ test('a HyperNeo answer reaches the bound session and releases its hold once', a
   }
 });
 
-test('a refused HyperNeo admission stays held until a successful retry', async () => {
+test('a refused HyperNeo admission keeps its answer pending until a successful retry', async () => {
   const f = await deliveryFixture();
   try {
     f.fail(true);
     await f.flush();
-    expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo('todo')?.state).toBe('doing');
     expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending' }] });
     f.fail(false);
     await f.flush();
     expect(f.inputs.size).toBe(1);
     expect(f.store.getTodo('todo')?.state).toBe('doing');
+  } finally {
+    f.db.close();
+  }
+});
+
+test('a card that opens during answer notification defers worker delivery before the claim', async () => {
+  const f = await fixture();
+  try {
+    f.store.answerQuestion(f.question, ['Staging'], 'button', 4);
+    const sends: string[] = [];
+    let opened = false;
+    const flush = createNeoQuestionAnswerDelivery(
+      f.store,
+      new NeoTodoSessionRepository(f.db),
+      async (_caller, name) => {
+        sends.push(name);
+        return { kind: 'completed', value: { ok: true, value: { delivered: true } } };
+      },
+      async () => {
+        if (opened) return;
+        opened = true;
+        f.store.askQuestion(
+          'second-card',
+          'ask',
+          {
+            text: 'Ready to proceed?',
+            kind: 'reply',
+            options: null,
+            multiple: false,
+            noLabel: null,
+            yesLabel: null,
+            todos: ['todo'],
+          },
+          5
+        );
+      },
+      (error) => {
+        throw error;
+      }
+    );
+    await flush();
+    expect(sends).toEqual([]);
+    expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending', receipt: null }] });
+    f.store.answerQuestion(f.store.getQuestion('second-card')!, 'Ready', 'button', 6);
+    await flush();
+    expect(sends).toEqual(['work.send']);
+    expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'accepted' }] });
   } finally {
     f.db.close();
   }
@@ -192,7 +240,6 @@ test('a lost acknowledgement resends the same key and the mailbox admits it once
         return { kind: 'completed', value: { ok: true, value: { delivered: true } } };
       },
       async () => {},
-      async (todo) => f.store.recompute(todo, {}, 8, { state: 'no_opinion' }, async () => {}),
       (error) => {
         warnings.push(error);
       }
@@ -201,7 +248,7 @@ test('a lost acknowledgement resends the same key and the mailbox admits it once
     await createDelivery()();
     expect(warnings).toHaveLength(1);
     expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending' }] });
-    expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo('todo')?.state).toBe('doing');
     loseReply = false;
     await createDelivery()();
     expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'accepted' }] });
@@ -218,7 +265,7 @@ test('an old accepted answer cannot release a newer unanswered worker card', asy
     await f.flush();
     await f.write(f.source, { ...f.report, title: 'Choose the next destination' });
     f.store.updateTodo(f.store.getTodo('todo')!, { state: 'doing' }, 9);
-    expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo('todo')?.blockedBy).toBe('waiting');
   } finally {
     f.db.close();
   }
@@ -245,10 +292,36 @@ function externalDelivery(
     new NeoTodoSessionRepository(f.db),
     invoke,
     async () => {},
-    async (todo) => f.store.recompute(todo, {}, 8, { state: 'no_opinion' }, async () => {}),
     warn
   );
 }
+
+test('an external answer claimed before a crash leaves the idle step with Neo', async () => {
+  const f = await externalFixture();
+  try {
+    const [route] = f.store.questionAnswers.pending(f.question.id);
+    const { adapter, id, daemon } = route.sourceSession;
+    const key = neoDerivedId(JSON.stringify([route.id, adapter, id, daemon]));
+    expect(f.store.questionAnswers.claim(route.id, key)).toBe(true);
+    const sessions = new NeoTodoSessionRepository(f.db);
+    sessions.noteWorkerStatus('todo', f.peer, 'done', 5);
+    f.store.updateTodo(f.store.getTodo('todo')!, { instruction: 'Publish the report.' }, 5);
+    const calls: string[] = [];
+    await externalDelivery(f, async (_caller, name) => {
+      calls.push(name);
+      return { kind: 'completed', value: { ok: false, reason: 'not_found' } };
+    })();
+    expect(calls).toEqual(['work.read']);
+    expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending', receipt: key }] });
+    const { todo, facts } = sessions.neoStepFacts().steps.find(({ todo }) => todo.id === 'todo')!;
+    expect(nextStepOwner({ ...facts, todo, now: 5 })).toMatchObject({
+      owner: 'neo',
+      reason: 'idle_worker',
+    });
+  } finally {
+    f.db.close();
+  }
+});
 
 test.each([
   { delivered: true },
@@ -296,7 +369,7 @@ test.each([
   try {
     await flush();
     expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending' }] });
-    expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(f.store.getTodo('todo')?.state).toBe('doing');
     await flush();
     expect(attempts).toBe(2);
     expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'accepted' }] });
@@ -398,7 +471,7 @@ test.each(
     try {
       await externalDelivery(f, invoke, (error) => warnings.push(error))();
       expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending' }] });
-      expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+      expect(f.store.getTodo('todo')?.state).toBe('doing');
       f.db.close();
       reopened = new Database(path);
       const store = new NeoAskTodoRepository(reopened);
@@ -410,14 +483,13 @@ test.each(
         new NeoTodoSessionRepository(reopened),
         invoke,
         async () => {},
-        async (todo) => store.recompute(todo, {}, 10, { state: 'no_opinion' }, async () => {}),
         (error) => {
           throw error;
         }
       );
       await flush();
       expect(sends).toBe(1);
-      expect(store.getTodo('todo')?.blockedBy).toBe('needs-human');
+      expect(store.getTodo('todo')?.state).toBe('doing');
       visible = true;
       await flush();
       await flush();
@@ -481,7 +553,7 @@ test.each(['session', 'adapter', 'marker', 'agent', 'partial', 'missing-echo'])(
       await flush();
       await flush();
       expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending' }] });
-      expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+      expect(f.store.getTodo('todo')?.state).toBe('doing');
       expect(sends).toBe(1);
       valid = true;
       await flush();
@@ -524,7 +596,6 @@ test('a button answer never waits for an unrelated unavailable HyperNeo session'
   const blocked = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const resumed: string[] = [];
   const flush = createNeoQuestionAnswerDelivery(
     f.store,
     sessions,
@@ -544,10 +615,6 @@ test('a button answer never waits for an unrelated unavailable HyperNeo session'
       };
     },
     async () => {},
-    async (todo) => {
-      resumed.push(todo.id);
-      return f.store.recompute(todo, {}, 5, { state: 'no_opinion' }, async () => {});
-    },
     (error) => {
       throw error;
     }
@@ -571,8 +638,8 @@ test('a button answer never waits for an unrelated unavailable HyperNeo session'
       'target'
     );
     await running;
-    expect(resumed).toEqual(['todo']);
-    expect(f.store.getTodo('other')?.blockedBy).toBe('needs-human');
+    expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'accepted' }] });
+    expect(f.store.getTodo('other')?.state).toBe('doing');
   } finally {
     release();
     await running;
@@ -679,7 +746,7 @@ test.each(['space', 'opencode'])(
       await flush();
       await flush();
       expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending' }] });
-      expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+      expect(f.store.getTodo('todo')?.state).toBe('doing');
       visible = true;
       await flush();
       await flush();
@@ -797,7 +864,7 @@ test.each(['hyperneo', 'codex-desktop'])(
       expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending' }] });
       await flush();
       expect(sends).toBe(1);
-      expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+      expect(f.store.getTodo('todo')?.state).toBe('doing');
       await inputs.recordOutcome(inputId, { ref, delivery: { delivered: true } }, Date.now());
       await flush();
       expect(sends).toBe(1);
@@ -848,7 +915,7 @@ test.each([true, false])(
       await flush();
       expect(sends).toBe(notSent ? 2 : 1);
       expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending' }] });
-      expect(f.store.getTodo('todo')?.blockedBy).toBe('needs-human');
+      expect(f.store.getTodo('todo')?.state).toBe('doing');
       if (notSent) {
         await inputs.recordOutcome(inputId, { ref, delivery: { delivered: true } }, Date.now());
         await flush();

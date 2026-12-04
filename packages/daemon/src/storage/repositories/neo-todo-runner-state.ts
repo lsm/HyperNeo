@@ -1,4 +1,10 @@
-import { recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
+import type { GoalStepReopen } from './goal-step-worker.ts';
+import {
+  type GoalStepReopenResult,
+  reopenNeoGoalStep,
+  restoreNeoGoalStep,
+} from '../../lib/neo/goal-sink.ts';
+import { type NeoWorkerBlocker, recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { recoverNeoTodoStart } from './neo-todo-start-recovery.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -7,7 +13,7 @@ import type { NeoDriverTarget } from '../../lib/neo/driver-work.ts';
 import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import { requireNeoTodoStartable } from '../../lib/neo/todo-runner.ts';
 import { neoTodoStartRefusal } from '../../lib/neo/todo-start-gate.ts';
-import { neoPlanRefusal, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
+import { neoPlanCompletion, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
 import { sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
 import { neoDoneByDoer, type NeoDoerDecision } from '../../lib/neo/todo-remaining.ts';
 import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
@@ -95,21 +101,29 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
     (
       store: NeoAskTodoRepository,
       todo: NeoTodo | null,
+      change: NeoTodoPatch,
+      judgement: NeoTodoJudgement
+    ) =>
+      todo?.plan && (change.state === 'done' || judgement.state === 'done')
+        ? neoRecordedPlanFacts(
+            todo,
+            store.listFamilyTodos(todo.askId),
+            store.listQuestions(todo.askId)
+          )
+        : null,
+    ['store', 'outcome', 'change', 'judgement'],
+    'planFacts'
+  )
+  .pipe(neoPlanCompletion, ['planFacts', 'judgement'], 'planCompletion')
+  .pipe(
+    (
+      store: NeoAskTodoRepository,
       id: string,
       change: NeoTodoPatch,
       now: number,
-      judgement: NeoTodoJudgement
+      judgement: NeoTodoJudgement,
+      { reason, standalone }: ReturnType<typeof neoPlanCompletion>
     ) => {
-      const reason =
-        todo?.plan && (change.state === 'done' || judgement.state === 'done')
-          ? neoPlanRefusal(
-              neoRecordedPlanFacts(
-                todo,
-                store.listFamilyTodos(todo.askId),
-                store.listQuestions(todo.askId)
-              )
-            )
-          : null;
       return reason
         ? store.commitState(
             id,
@@ -117,9 +131,14 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
             now,
             { state: 'no_opinion' }
           )
-        : store.commitState(id, change, now, judgement);
+        : store.commitState(
+            id,
+            standalone ? { ...change, producesFollowUp: undefined } : change,
+            now,
+            judgement
+          );
     },
-    ['store', 'outcome', 'id', 'change', 'now', 'judgement'],
+    ['store', 'id', 'change', 'now', 'judgement', 'planCompletion'],
     'outcome'
   )
   .end('outcome') as (
@@ -142,18 +161,25 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
     ['store', 'sessions', 'id'],
     'facts'
   )
-  .pipe(requireNeoTodoStartable, 'facts', 'result:outcome')
   .pipe(
-    (store: NeoAskTodoRepository, plan: Start, trackerHold: string | null) => {
-      const reason = neoTodoStartRefusal(
-        plan.todo,
-        store.listFamilyTodos(plan.ask.id),
-        store.gateQuestions(plan.ask),
-        trackerHold
-      );
-      return reason ? { reason: { ok: false as const, reason } } : { value: plan };
+    (
+      store: NeoAskTodoRepository,
+      facts: Parameters<typeof requireNeoTodoStartable>[0],
+      trackerHold: string | null
+    ) => {
+      const { todo, ask } = facts;
+      const reason =
+        todo &&
+        ask?.status === 'open' &&
+        neoTodoStartRefusal(
+          todo,
+          store.listFamilyTodos(ask.id),
+          store.gateQuestions(ask),
+          trackerHold
+        );
+      return reason ? { reason: { ok: false as const, reason } } : requireNeoTodoStartable(facts);
     },
-    ['store', 'outcome', 'trackerHold'],
+    ['store', 'facts', 'trackerHold'],
     'result:outcome'
   )
   .pipe(
@@ -181,7 +207,7 @@ class NeoTodoRunnerState {
   private readonly doers: Doers;
   private changed = false;
   constructor(
-    db: Database,
+    private readonly db: Database,
     private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {
     const notify = (table: string) => {
@@ -221,10 +247,27 @@ class NeoTodoRunnerState {
     ref: WorkRef,
     dispatchId: string,
     turn: { id: string; at: number; message: string },
-    now: number
+    now: number,
+    blocker: NeoWorkerBlocker
   ) {
-    const result = recordWorkerBlocker(this.store, this.sessions, todo, ref, dispatchId, turn, now);
+    const result = recordWorkerBlocker(
+      this.store,
+      this.sessions,
+      todo,
+      ref,
+      dispatchId,
+      turn,
+      now,
+      blocker
+    );
     return { todo: result, changed: this.changed };
+  }
+  reopenGoalStep(id: string): GoalStepReopenResult {
+    const todo = this.store.getTodo(id);
+    return todo ? reopenNeoGoalStep(this.db, todo) : { reason: 'not_found: no such todo.' };
+  }
+  restoreGoalStep(id: string, reopen: GoalStepReopen, now: number) {
+    restoreNeoGoalStep(this.db, reopen, this.store.getTodo(id), now);
   }
   recover(id: string, now: number) {
     const recovery = recoverNeoTodoStart(this.store, this.sessions, id, now);
@@ -237,5 +280,5 @@ export const neoTodoRunnerWrites = defineRepositoryOp(
   'neo.todoRunnerWrites',
   'write',
   NeoTodoRunnerState,
-  ['recompute', 'claim', 'recover', 'blocker']
+  ['recompute', 'claim', 'recover', 'blocker', 'reopenGoalStep', 'restoreGoalStep']
 );

@@ -1,0 +1,186 @@
+process.env.HYPERNEO_SPACE ??= 'on';
+import assert from 'node:assert/strict';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
+
+const run = resolve(process.argv[2]);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+for (const dir of ['workspace', 'bin', 'evidence']) mkdirSync(join(run, dir), { recursive: true });
+copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
+process.env.PATH = join(run, 'bin') + ':' + process.env.PATH;
+globalThis.fetch = (() => {
+  throw new Error('External HTTP is disabled');
+}) as typeof fetch;
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const at = Date.now();
+const realNow = Date.now;
+let clock = at;
+Date.now = () => clock;
+const evidence: Record<string, unknown> = { checks: [] };
+let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
+let service: ReturnType<typeof createNeoService> | undefined;
+try {
+  app = await createDaemonApp({
+    config: {
+      ...getConfig({
+        port: 0,
+        host: '127.0.0.1',
+        dbPath: join(run, 'data/daemon.db'),
+        workspaceRoot: join(run, 'workspace'),
+      }),
+      disableWorktrees: true,
+      disableGoalProcessing: true,
+    },
+    verbose: false,
+  });
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  assert.notEqual(app.server.port, 8399);
+  service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  const db = app.db.getDatabase();
+  const root = 'neo:00000000-0000-4000-8000-00000000b347';
+  db.prepare(
+    'INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)'
+  ).run(
+    root,
+    'Synthetic Neo',
+    'general',
+    join(run, 'workspace'),
+    new Date(at).toISOString(),
+    new Date(at).toISOString(),
+    'active',
+    '{}',
+    '{}'
+  );
+  db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
+  const { todos, todoSessions } = service;
+  todos.openAsk({
+    id: 'ask',
+    sessionId: root,
+    projectId: null,
+    originMessageId: null,
+    title: 'Synthetic ask',
+    request: 'Synthetic work',
+    createdAt: at,
+  });
+  const add = (id: string, when: number) =>
+    todos.addTodo(
+      id,
+      'ask',
+      {
+        title: id,
+        doneWhen: 'Observed',
+        check: null,
+        named: null,
+        instruction: null,
+        approvedAt: when,
+        dependsOn: [],
+      },
+      when
+    );
+  for (let index = 0; index < 10; index++) add(`step-${index}`, at);
+  const messages = () =>
+    (
+      db
+        .prepare(
+          `SELECT json_extract(payload, '$.message.message.content') AS text
+             FROM job_queue WHERE queue = 'mailbox'
+              AND json_extract(payload, '$.to.sessionId') = ? ORDER BY created_at, rowid`
+        )
+        .all(root) as { text: string }[]
+    ).map((row) => String(row.text));
+  const lists = () => messages().filter((text) => text.startsWith('Steps waiting on your next move'));
+  const cards = () =>
+    todos.listQuestions('ask').map(({ text, todos: covered, state, cause }) => ({
+      step: cause?.replace('neo_turn_overdue:', ''),
+      text,
+      covered,
+      state,
+    }));
+  const sweep = async (name: string, minutes: number) => {
+    clock = at + minutes * MINUTE;
+    await service!.sweepPacks();
+    await service!.sweepPacks();
+    const seen = { name, minutes, lists: lists(), cards: cards() };
+    (evidence.checks as unknown[]).push(seen);
+    return seen;
+  };
+
+  let seen = await sweep('two sweeps at the start', 0);
+  assert.equal(seen.lists.length, 1, 'ten waiting steps are one list message');
+  assert.equal(seen.lists[0]!.split('\n').length, 11, 'the list names all ten steps');
+  assert.equal((await sweep('two sweeps ten minutes later', 10)).lists.length, 1);
+  assert.equal((await sweep('two sweeps at 30 minutes', 30)).lists.length, 2);
+
+  todos.updateTodo(todos.getTodo('step-9')!, { state: 'removed', reason: 'Synthetic' }, clock);
+  seen = await sweep('a removed step leaves the next list', 60);
+  assert.equal(seen.lists.length, 3);
+  assert(!seen.lists[2]!.includes('(step-9)'));
+  assert.equal(seen.lists[2]!.split('\n').length, 10);
+
+  add('late-step', at + DAY - 10 * MINUTE);
+  assert.equal((await sweep('just before one day', DAY / MINUTE - 1)).cards.length, 0);
+  seen = await sweep('at one day', DAY / MINUTE);
+  assert.equal(seen.cards.length, 9, 'each step still on the list after one day opens a card');
+  assert.equal(
+    seen.cards.find((card) => card.step === 'step-0')?.text,
+    'Neo has not moved "step-0" for a day: it has no instruction. What should happen to it?'
+  );
+  assert(seen.cards.every((card) => card.covered.length === 0), 'the cards cover no step');
+  seen = await sweep('30 minutes after one day', DAY / MINUTE + 30);
+  const last = seen.lists.at(-1)!;
+  assert(last.startsWith('Steps waiting on your next move (10):'), 'carded steps stay with Neo');
+
+  for (const card of todos.listQuestions('ask'))
+    todos.answerQuestion(card, 'Leave it with Neo', 'chat', clock);
+  seen = await sweep('two days, after every card was answered', (2 * DAY) / MINUTE);
+  assert.equal(seen.cards.length, 10, 'only late-step gets its first card; no second card');
+  assert.equal(seen.cards.filter((card) => card.step === 'step-0').length, 1);
+
+  const worker = { adapter: 'hyperneo', id: 'synthetic-idle-worker' };
+  db.prepare(
+    'INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)'
+  ).run(
+    worker.id,
+    'Synthetic idle worker',
+    'general',
+    join(run, 'workspace'),
+    new Date(at).toISOString(),
+    new Date(at).toISOString(),
+    'active',
+    '{}',
+    '{}'
+  );
+  add('idle-step', clock);
+  todos.updateTodo(todos.getTodo('idle-step')!, { instruction: 'Do it.' }, clock);
+  todoSessions.create('idle-step', { verb: 'send', ref: worker });
+  todoSessions.recordRef('idle-step', worker, clock);
+  todos.updateTodo(todos.getTodo('idle-step')!, { state: 'doing', startedAt: clock }, clock);
+  todoSessions.recordNudge('idle-step', { since: clock, nudges: 0, live: 'done' });
+  const idleCard = () =>
+    todos.listQuestions('ask').find((card) => card.cause === 'neo_turn_overdue:idle-step')?.state;
+  await sweep('a started step with an idle worker at one day', (3 * DAY) / MINUTE + 1);
+  assert.equal(idleCard(), 'open', 'the idle running step gets its card');
+  clock = at + 3 * DAY + 2 * MINUTE;
+  await service.todoRunner.refresh((message, error) => {
+    throw new Error(message, { cause: error });
+  });
+  assert.notEqual(todos.getTodo('idle-step')?.blockedBy, 'question', 'the runner does not park it');
+  await sweep('after the runner ran', (3 * DAY) / MINUTE + 3);
+  assert.equal(idleCard(), 'open', 'the card stays open for the human');
+  evidence.passed = true;
+  console.log('PASS');
+} catch (error) {
+  evidence.error = String(error);
+  throw error;
+} finally {
+  await service?.dispose();
+  await app?.cleanup();
+  Date.now = realNow;
+  writeFileSync(join(run, 'evidence/neo-turn-beat.json'), JSON.stringify(evidence, null, 2));
+}

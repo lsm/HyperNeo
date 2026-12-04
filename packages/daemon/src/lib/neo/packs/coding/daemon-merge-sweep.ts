@@ -98,6 +98,7 @@ export function createCodingDaemonMergeSweep(
     if (
       facts.ok &&
       facts.mergeable !== 'UNKNOWN' &&
+      facts.passingCommitStatus &&
       facts.files !== null &&
       key &&
       revision === holdRevision

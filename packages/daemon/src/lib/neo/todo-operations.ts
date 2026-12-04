@@ -36,6 +36,7 @@ import {
 } from './driver-work.ts';
 import { type NeoInputReads, noNeoInputReads, resolveNeoInputAsk } from './input-ask.ts';
 import {
+  neoAcceptsTodoWait,
   neoTodoRepository,
   type NeoPack,
   type NeoTodoPolicyScope,
@@ -362,6 +363,8 @@ type EditPlan = Omit<z.infer<typeof Edit>, 'hold' | 'wait'> & {
   wait?: string | null;
   until?: NeoTodoCheck;
   reviewAt?: number;
+  driverLimit?: 'continue' | 'start';
+  resumeWorker?: true;
   waitResult?: { since: number; failure?: { url: string; reason: string } };
 };
 
@@ -382,6 +385,52 @@ const Wait = z.object({
       'Epoch milliseconds. Alone, the todo resumes then. With until, Neo looks again then if the condition is still unmet.'
     ),
 });
+
+type WaitRequest = z.infer<typeof Wait>;
+type WaitFacts = Omit<WaitRequest, 'until'> & { until?: NeoTodoCheck | null };
+
+export function readNeoTodoWait(input: WaitRequest, packs: readonly NeoPack[]): WaitFacts {
+  if (input.until === undefined) return { ...input, until: undefined };
+  if (input.reason === null) return { ...input, until: null };
+  const condition = TodoCheck.strict().safeParse(input.until);
+  return {
+    ...input,
+    until:
+      condition.success && neoAcceptsTodoWait(packs, condition.data, input.todoId)
+        ? condition.data
+        : null,
+  };
+}
+
+export function admitNeoTodoWait(
+  input: WaitFacts,
+  now: number
+): Gate<Parameters<WriteNeoTodoPause>[0]> {
+  const hasEnd = input.until !== undefined || input.reviewAt !== undefined;
+  if (input.reason === null)
+    return hasEnd
+      ? fail('invalid_wait: stopping a wait takes only todoId and reason null.')
+      : { value: { todoId: input.todoId, wait: null } };
+  if (!hasEnd)
+    return fail(
+      'wait_needs_end: pass until for a condition (another todo: {pack: "core", kind: "todo_done", params: {todoId}}) or reviewAt for a time.'
+    );
+  if (input.until === null)
+    return fail('unsupported_until: use a supported wait condition with valid parameters.');
+  if (
+    input.reviewAt !== undefined &&
+    (input.reviewAt < now || input.reviewAt > now + 30 * 24 * 3_600_000)
+  )
+    return fail('invalid_review_at: reviewAt must be within the next 30 days.');
+  return {
+    value: {
+      todoId: input.todoId,
+      wait: input.reason,
+      ...(input.until ? { until: input.until } : {}),
+      ...(input.reviewAt !== undefined ? { reviewAt: input.reviewAt } : {}),
+    },
+  };
+}
 
 function neoTodoHolder(caller: OperationCaller): NeoTodoHolder {
   return isLocalUser(caller) && (!caller.device || caller.device.kind === 'human')
@@ -428,17 +477,7 @@ export const NeoTodoSchema = z.object({
   blockedReason: z.string().nullable(),
   nextAction: z.string().nullable(),
   blockedBy: z
-    .enum([
-      'check',
-      'worker',
-      'failure',
-      'question',
-      'needs-human',
-      'environment',
-      'stalled',
-      'held',
-      'waiting',
-    ])
+    .enum(['check', 'worker', 'failure', 'environment', 'stalled', 'held', 'waiting'])
     .nullable(),
   priority: TodoPriority,
   dependsOn: z.array(z.string()).nullable(),
@@ -573,6 +612,8 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
                 ...(input.reviewAt || input.until
                   ? { reviewAt: input.reviewAt ?? since + 7 * 24 * 3_600_000 }
                   : {}),
+                ...(input.driverLimit ? { driverLimit: input.driverLimit } : {}),
+                ...(input.resumeWorker ? { resumeWorker: true } : {}),
               },
               blockedReason: input.wait,
               nextAction: 'It resumes when the wait ends.',
@@ -998,42 +1039,13 @@ export function createNeoTodoOperations(
   const wait = (superpipe({})('neo.todo.wait') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
-      (input: z.infer<typeof Wait>) => {
-        const hasEnd = input.until !== undefined || input.reviewAt !== undefined;
-        if (input.reason === null)
-          return hasEnd
-            ? fail('invalid_wait: stopping a wait takes only todoId and reason null.')
-            : { value: { todoId: input.todoId, wait: null } };
-        if (!hasEnd)
-          return fail(
-            'wait_needs_end: pass until for a condition (another todo: {pack: "core", kind: "todo_done", params: {todoId}}) or reviewAt for a time.'
-          );
-        const condition =
-          input.until === undefined ? undefined : TodoCheck.strict().safeParse(input.until);
-        if (
-          condition &&
-          (!condition.success ||
-            !packs()
-              .find((pack) => pack.id === condition.data.pack)
-              ?.todos?.wait?.accepts(condition.data, input.todoId))
-        )
-          return fail('unsupported_until: use a supported wait condition with valid parameters.');
-        const now = Date.now();
-        if (
-          input.reviewAt !== undefined &&
-          (input.reviewAt < now || input.reviewAt > now + 30 * 24 * 3_600_000)
-        )
-          return fail('invalid_review_at: reviewAt must be within the next 30 days.');
-        return {
-          value: {
-            todoId: input.todoId,
-            wait: input.reason,
-            ...(condition ? { until: condition.data } : {}),
-            ...(input.reviewAt !== undefined ? { reviewAt: input.reviewAt } : {}),
-          },
-        };
-      },
+      (input: WaitRequest) => ({ ...readNeoTodoWait(input, packs()), now: Date.now() }),
       'input',
+      'facts'
+    )
+    .pipe(
+      (facts: WaitFacts & { now: number }) => admitNeoTodoWait(facts, facts.now),
+      'facts',
       'result:outcome'
     )
     .pipe(pause, ['outcome', 'caller'], 'outcome')

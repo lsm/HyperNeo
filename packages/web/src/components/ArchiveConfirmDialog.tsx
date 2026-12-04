@@ -40,7 +40,7 @@ export function ArchiveConfirmDialog({
           ))}
         </div>
         <p class="text-sm text-warning mb-4">
-          These commits will be lost when the worktree is removed. Continue?
+          Archiving keeps unpublished commits in the worktree. Continue?
         </p>
         <div class="flex gap-3">
           <Button onClick={onCancel} variant="secondary" class="flex-1">

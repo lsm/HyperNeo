@@ -6,6 +6,8 @@ export interface StagedWorkerQuestion {
   options: string[];
   language: 'en' | 'zh-Hans';
   report: string;
+  fromTurn?: true;
+  answerInApp?: true;
 }
 
 export type FollowThroughIncident = {
@@ -16,6 +18,7 @@ export type FollowThroughIncident = {
     sessionId?: string;
   };
   turnQuestion?: string;
+  turnQuestionCard?: { questionId: string; cardId: string };
   workerQuestion?: StagedWorkerQuestion;
   blockerReport?: {
     id: string;
@@ -35,6 +38,20 @@ export type FollowThroughIncident = {
 
 export function mayRedispatch(running: number, lastMovedAt: number, now: number, limit: number) {
   return running < limit && now - lastMovedAt >= 60_000;
+}
+
+export function preserveFollowThroughStatus(
+  incident: FollowThroughIncident,
+  prior: FollowThroughIncident | null
+): FollowThroughIncident {
+  const blockerReport = incident.blockerReport ?? prior?.blockerReport;
+  const liveSince =
+    incident.liveSince ?? (prior?.live === incident.live ? prior?.liveSince : undefined);
+  return {
+    ...incident,
+    ...(blockerReport ? { blockerReport } : {}),
+    ...(liveSince !== undefined ? { liveSince } : {}),
+  };
 }
 
 function continuesIncident(prior: FollowThroughIncident, since: number) {

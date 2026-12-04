@@ -76,8 +76,9 @@ try {
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(observed, null, 2));
   assert.equal(first, 'answer-returned', 'an unrelated pending route must not delay this human answer RPC');
   assert.equal(observed.target.answerDelivery[0].state, 'pending');
-  assert.equal(store.getTodo('target')?.blockedBy, 'needs-human');
-  assert.equal(store.getTodo('unrelated')?.blockedBy, 'needs-human');
+  assert.equal(observed.unrelated.answerDelivery[0].receipt, null);
+  assert.equal(store.getTodo('target')?.state, 'doing');
+  assert.equal(store.getTodo('unrelated')?.state, 'doing');
   console.log('PASS: answer RPC returns without starting an unrelated unavailable worker');
 } finally {
   release();

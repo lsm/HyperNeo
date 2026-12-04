@@ -18059,6 +18059,40 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "measure": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "description": "Event seqs from this goal. Only unknown may cite none.",
+                "items": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "observed": {
+                "description": "What was observed, in the terms of the goal’s done test.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "verdict": {
+                "enum": [
+                  "met",
+                  "near",
+                  "far",
+                  "unknown"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "observed",
+              "verdict",
+              "from"
+            ],
+            "type": "object"
+          },
           "note": {
             "description": "What this round saw, what it decided and why.",
             "minLength": 1,
@@ -18088,6 +18122,7 @@
           "roundId",
           "revision",
           "note",
+          "measure",
           "summary",
           "question"
         ],
@@ -18203,9 +18238,39 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "evidence": {
-            "minLength": 1,
-            "type": "string"
+          "measure": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "description": "Event seqs from this goal. Only unknown may cite none.",
+                "items": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "observed": {
+                "description": "What was observed, in the terms of the goal’s done test.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "verdict": {
+                "enum": [
+                  "met",
+                  "near",
+                  "far",
+                  "unknown"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "observed",
+              "verdict",
+              "from"
+            ],
+            "type": "object"
           },
           "note": {
             "description": "What this round saw, what it decided and why.",
@@ -18232,8 +18297,8 @@
           "roundId",
           "revision",
           "note",
-          "summary",
-          "evidence"
+          "measure",
+          "summary"
         ],
         "type": "object"
       },
@@ -18287,6 +18352,40 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "measure": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "description": "Event seqs from this goal. Only unknown may cite none.",
+                "items": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "observed": {
+                "description": "What was observed, in the terms of the goal’s done test.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "verdict": {
+                "enum": [
+                  "met",
+                  "near",
+                  "far",
+                  "unknown"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "observed",
+              "verdict",
+              "from"
+            ],
+            "type": "object"
+          },
           "note": {
             "description": "What this round saw, what it decided and why.",
             "minLength": 1,
@@ -18345,6 +18444,7 @@
           "roundId",
           "revision",
           "note",
+          "measure",
           "summary",
           "steps"
         ],
@@ -18400,6 +18500,40 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "measure": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "description": "Event seqs from this goal. Only unknown may cite none.",
+                "items": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "observed": {
+                "description": "What was observed, in the terms of the goal’s done test.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "verdict": {
+                "enum": [
+                  "met",
+                  "near",
+                  "far",
+                  "unknown"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "observed",
+              "verdict",
+              "from"
+            ],
+            "type": "object"
+          },
           "note": {
             "description": "What this round saw, what it decided and why.",
             "minLength": 1,
@@ -18423,12 +18557,17 @@
             "description": "The rewritten summary; fold in anything older than the recent rounds.",
             "minLength": 1,
             "type": "string"
+          },
+          "until": {
+            "description": "Unix time in milliseconds, after now and at most 30 days ahead.",
+            "type": "number"
           }
         },
         "required": [
           "roundId",
           "revision",
           "note",
+          "measure",
           "summary",
           "reason"
         ],
@@ -18502,7 +18641,7 @@
                 "type": "null"
               }
             ],
-            "description": "Written test that says when the goal is met. Required when metrics are empty."
+            "description": "Written test that says when the goal is met. Required for goals with a planner."
           },
           "mandateRef": {
             "description": "Mandate section that defines the goal, e.g. \"mandate.md#adoption\"",
@@ -18535,7 +18674,7 @@
           },
           "ownSession": {
             "default": false,
-            "description": "Start a dedicated session that owns the goal and runs its wakes; it reports reviews to the creating session.",
+            "description": "Start a dedicated session to own the goal.",
             "type": "boolean"
           },
           "ownerSessionId": {
@@ -18545,7 +18684,7 @@
           },
           "planner": {
             "additionalProperties": false,
-            "description": "Provider, model and effort for the goal’s round sessions. A goal with a planner runs in rounds.",
+            "description": "Provider, model and effort for the goal’s round sessions.",
             "properties": {
               "effort": {
                 "minLength": 1,
@@ -18620,7 +18759,9 @@
           }
         },
         "required": [
-          "title"
+          "title",
+          "planner",
+          "sink"
         ],
         "type": "object"
       },
@@ -19471,7 +19612,7 @@
                 "type": "null"
               }
             ],
-            "description": "Written test that says when the goal is met. Required when metrics are empty."
+            "description": "Written test that says when the goal is met. Required for goals with a planner."
           },
           "goalId": {
             "minLength": 1,
@@ -23429,8 +23570,6 @@
                             "check",
                             "worker",
                             "failure",
-                            "question",
-                            "needs-human",
                             "environment",
                             "stalled",
                             "held",
@@ -24606,8 +24745,6 @@
                                   "check",
                                   "worker",
                                   "failure",
-                                  "question",
-                                  "needs-human",
                                   "environment",
                                   "stalled",
                                   "held",
@@ -25252,8 +25389,6 @@
                             "check",
                             "worker",
                             "failure",
-                            "question",
-                            "needs-human",
                             "environment",
                             "stalled",
                             "held",
@@ -26257,8 +26392,6 @@
                             "check",
                             "worker",
                             "failure",
-                            "question",
-                            "needs-human",
                             "environment",
                             "stalled",
                             "held",
@@ -27406,8 +27539,6 @@
                                     "check",
                                     "worker",
                                     "failure",
-                                    "question",
-                                    "needs-human",
                                     "environment",
                                     "stalled",
                                     "held",
@@ -28178,8 +28309,6 @@
                             "check",
                             "worker",
                             "failure",
-                            "question",
-                            "needs-human",
                             "environment",
                             "stalled",
                             "held",
@@ -28765,8 +28894,6 @@
                             "check",
                             "worker",
                             "failure",
-                            "question",
-                            "needs-human",
                             "environment",
                             "stalled",
                             "held",
@@ -33684,6 +33811,10 @@
                                 },
                                 "type": "array"
                               },
+                              "answerInApp": {
+                                "const": true,
+                                "type": "boolean"
+                              },
                               "at": {
                                 "default": 0,
                                 "type": "number"
@@ -33816,6 +33947,10 @@
                             "type": "string"
                           },
                           "type": "array"
+                        },
+                        "answerInApp": {
+                          "const": true,
+                          "type": "boolean"
                         },
                         "at": {
                           "default": 0,
@@ -34759,8 +34894,6 @@
                                   "check",
                                   "worker",
                                   "failure",
-                                  "question",
-                                  "needs-human",
                                   "environment",
                                   "stalled",
                                   "held",
@@ -38327,7 +38460,6 @@
                   "type": "string"
                 },
                 "maxItems": 6,
-                "minItems": 2,
                 "type": "array"
               },
               "session": {
@@ -42584,6 +42716,10 @@
                                 },
                                 "type": "array"
                               },
+                              "answerInApp": {
+                                "const": true,
+                                "type": "boolean"
+                              },
                               "at": {
                                 "default": 0,
                                 "type": "number"
@@ -42716,6 +42852,10 @@
                             "type": "string"
                           },
                           "type": "array"
+                        },
+                        "answerInApp": {
+                          "const": true,
+                          "type": "boolean"
                         },
                         "at": {
                           "default": 0,
@@ -43659,8 +43799,6 @@
                                   "check",
                                   "worker",
                                   "failure",
-                                  "question",
-                                  "needs-human",
                                   "environment",
                                   "stalled",
                                   "held",
@@ -44941,8 +45079,6 @@
                           "check",
                           "worker",
                           "failure",
-                          "question",
-                          "needs-human",
                           "environment",
                           "stalled",
                           "held",
@@ -45338,8 +45474,6 @@
                           "check",
                           "worker",
                           "failure",
-                          "question",
-                          "needs-human",
                           "environment",
                           "stalled",
                           "held",
@@ -45735,8 +45869,6 @@
                           "check",
                           "worker",
                           "failure",
-                          "question",
-                          "needs-human",
                           "environment",
                           "stalled",
                           "held",
@@ -46478,8 +46610,6 @@
                           "check",
                           "worker",
                           "failure",
-                          "question",
-                          "needs-human",
                           "environment",
                           "stalled",
                           "held",
@@ -46888,8 +47018,6 @@
                           "check",
                           "worker",
                           "failure",
-                          "question",
-                          "needs-human",
                           "environment",
                           "stalled",
                           "held",
@@ -47318,8 +47446,6 @@
                           "check",
                           "worker",
                           "failure",
-                          "question",
-                          "needs-human",
                           "environment",
                           "stalled",
                           "held",
@@ -47730,8 +47856,6 @@
                           "check",
                           "worker",
                           "failure",
-                          "question",
-                          "needs-human",
                           "environment",
                           "stalled",
                           "held",
@@ -48145,8 +48269,6 @@
                           "check",
                           "worker",
                           "failure",
-                          "question",
-                          "needs-human",
                           "environment",
                           "stalled",
                           "held",
@@ -48558,8 +48680,6 @@
                           "check",
                           "worker",
                           "failure",
-                          "question",
-                          "needs-human",
                           "environment",
                           "stalled",
                           "held",
@@ -64648,6 +64768,9 @@
                     ],
                     "type": "object"
                   },
+                  "startupNotice": {
+                    "type": "string"
+                  },
                   "status": {
                     "enum": [
                       "queued",
@@ -64698,13 +64821,17 @@
                   },
                   "turnQuestion": {
                     "additionalProperties": false,
-                    "description": "The worker ended its turn on this question. It is idle, so a reply is a normal next turn.",
+                    "description": "The worker is waiting on this question. When answerInApp is true, the answer belongs in the native prompt.",
                     "properties": {
                       "actions": {
                         "items": {
                           "type": "string"
                         },
                         "type": "array"
+                      },
+                      "answerInApp": {
+                        "const": true,
+                        "type": "boolean"
                       },
                       "at": {
                         "type": "number"
