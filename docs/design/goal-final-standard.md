@@ -217,9 +217,9 @@ the human for it and nothing else, since the answer becomes it; when a
 slow reading cannot change before a later date, wait until then.
 
 Neo creates planner goals, so its `goal.session.create` template in
-`neo/system/root.md` gains `doneTest:<the human's done-when>`, and the
-`doneTest` field description in `session-goal-operations.ts` becomes
-"Required for a planner goal, or when metrics are empty."
+`neo/system/root.md` gains `doneTest:<the human's done-when>`. The
+`doneTest` field description in `session-goal-operations.ts` already
+reads "Required for goals with a planner." on `dev`.
 
 Migrations 561 (`goal_rounds.measure`, `goal_questions.purpose` and
 `goal_questions.round_id`) and 562 (`goal_rounds.wait_until`), both on
