@@ -66,6 +66,7 @@ import {
   neoRequestAskId,
   recordNeoRequestTodo,
 } from './request-todo.ts';
+import { decideRequestReplyOutcome } from './request-reply-outcome.ts';
 import { planRequestReplyRoute } from './request-reply-route.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import {
@@ -1538,43 +1539,41 @@ export class NeoService {
       route.input,
       { source: 'internal', sessionId: reply.from ?? undefined, role: 'neo' }
     ).catch((error: unknown) => ({ kind: 'failed' as const, message: String(error) }));
-    if (sent.kind === 'failed' && job.retryCount < job.maxRetries) throw new Error(sent.message);
-    let result: { kind: string; reason?: string };
-    if (sent.kind === 'failed') {
-      result = {
-        kind: 'failed',
-        reason: `${sent.message} (gave up after ${job.retryCount + 1} attempts)`,
-      };
-    } else if (route.verb === 'work.send') {
-      const work = readDriverOutcome({ verb: 'send', ref: route.ref }, sent);
-      result =
-        'failure' in work ? { kind: 'rejected', reason: work.failure } : { kind: 'accepted' };
-    } else {
-      result = sent.value as z.infer<typeof SendMessageResultSchema>;
-    }
-    const deferred = reply.deferred ?? 0;
-    if (/^(rate_limited|duplicate):/.test(result.reason ?? '') && deferred < 10) {
+    const work =
+      sent.kind === 'completed' && route.verb === 'work.send'
+        ? readDriverOutcome({ verb: 'send', ref: route.ref }, sent)
+        : undefined;
+    const outcome = decideRequestReplyOutcome({
+      sent,
+      viaWork: route.verb === 'work.send',
+      workFailure: work && 'failure' in work ? work.failure : undefined,
+      retryCount: job.retryCount,
+      maxRetries: job.maxRetries,
+      deferred: reply.deferred ?? 0,
+    });
+    if (outcome.action === 'retry') throw new Error(outcome.error);
+    if (outcome.action === 'defer') {
       this.db.getJobQueueRepo().enqueue({
         queue: NEO_REQUEST_REPLY,
-        payload: { ...reply, deferred: deferred + 1 } satisfies NeoRequestReply,
+        payload: { ...reply, deferred: outcome.deferred } satisfies NeoRequestReply,
         runAt: Date.now() + 10 * 60_000,
         maxRetries: job.maxRetries,
       });
       return { kind: 'deferred' };
     }
-    if (result.kind !== 'accepted')
+    if (outcome.attentionReason !== undefined)
       await this.attention(
         {
           kind: 'request.reply_failed',
           subject: { type: 'request_reply', id: reply.todoId },
           since: job.createdAt,
           facts: {
-            text: `Your answer to request todo ${reply.todoId} did not reach session ${reply.to}: ${result.reason ?? result.kind}. Tell it yourself with ${route.verb === 'work.send' ? 'work.send with notice: true' : 'message.send'}.`,
+            text: `Your answer to request todo ${reply.todoId} did not reach session ${reply.to}: ${outcome.attentionReason}. Tell it yourself with ${route.verb === 'work.send' ? 'work.send with notice: true' : 'message.send'}.`,
           },
         },
         Date.now()
       );
-    return { kind: result.kind };
+    return { kind: outcome.kind };
   }
 
   async sweepPacks(): Promise<void> {
