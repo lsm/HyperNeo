@@ -99,8 +99,9 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    changed title, header or other text outside those lists, refuses the call `context_changed`, so a page that updated while
    the human read the card needs a fresh approval. When no element in the
    same app and window matches, the call is refused `target_changed`. In
-   both cases nothing is dispatched, and the same conditional update that
-   would claim the card records the refusal instead: it sets
+   both cases, and for every other refusal before the claim (the todo and
+   consent checks below), nothing is dispatched, and the same conditional
+   update that would claim the card records the refusal instead: it sets
    `actions_applied_at` and writes `outcome: {refused: <reason>}` into
    `action_json`. The card is spent, so the periodic answer sweep
    (`refreshDriverWork` calls `deliverQuestionAnswers()` with no id) can
@@ -124,7 +125,10 @@ answered_by = 'button' AND actions_applied_at IS NULL`, continuing only
    the approved dispatch runs them itself. Before claiming, it reads the
    todo's desktop rows as `desktop.call` does and refuses with the same
    reason (`desktop_consent_outdated`, `todo_not_active`,
-   `desktop_not_enabled`) when the todo no longer allows that app. It
+   `desktop_not_enabled`) when the todo no longer allows that app. Like
+   the target and context refusals, this spends the card with
+   `outcome: {refused: <reason>}` in the same update, so restoring the
+   approval later does not revive it. It
    writes the `desktop.call` row in `mcp_audit_log`, the same fields plus
    the card id and the call id, whether `dispatchDesktopCall` returns or
    throws (a timeout, a lost connection or a reply that does not match the
@@ -205,7 +209,10 @@ unlabelled control runs without a card, like an undeclared one.
 3. Button Approve dispatches the stored call exactly once; two concurrent
    deliveries of one answer dispatch once. A card refused
    `context_changed` or `target_changed` never dispatches later, even
-   when the window matches again on the next sweep. A restart after the
+   when the window matches again on the next sweep. The same holds for
+   `desktop_consent_outdated`, `todo_not_active` and
+   `desktop_not_enabled`: after the approval is restored, a later sweep
+   does not dispatch the card. A restart after the
    claim and before the dispatch, and one after the dispatch and before
    the note, each end in one note (`unknown` or the recorded result) and
    no second dispatch. A relayed action question shows the daemon-built text, not
