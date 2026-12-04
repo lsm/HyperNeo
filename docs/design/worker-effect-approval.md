@@ -227,7 +227,9 @@ This is the narrow version. It does not gate every effect:
   host acts. A change that lands between that read and the dispatch (an
   amount or recipient edited in place, which need not move
   `ui_tree_revision`) is not compared, and the approved call acts on the
-  changed page. The gap is the time of one host round trip.
+  changed page. The gap spans the claim's database write and the host
+  round trip, and contention, scheduling or a stall can stretch it; it has
+  no fixed bound.
 
 What it does guarantee, against a worker that acts only through
 `desktop.call`: a labelled control and Return in a text field run only
