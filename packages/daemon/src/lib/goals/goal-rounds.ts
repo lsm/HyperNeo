@@ -170,7 +170,7 @@ export function createGoalRoundOperations({
         questions: GoalCardQuestion[]
       ) => ({
         accepted: true as const,
-        place: place ? placeOf(place.facts) : null,
+        place: place ? placeOf(place.facts, Date.now()) : null,
         questions,
         rounds: recent,
         steps: all,

@@ -5,6 +5,8 @@ import {
   GOAL_PLACE,
   GOAL_ROUND_START,
   GOAL_STEP_SUBMIT,
+  GOAL_WAKE,
+  MAX_UNCHANGED_TIMED_WAITS,
   admitRoundAction,
   placeOf,
   roundPromptUuid,
@@ -33,6 +35,7 @@ export interface GoalRound {
   outcome: GoalRoundOutcome | null;
   note: string;
   measure: GoalMeasure | null;
+  waitUntil: number | null;
 }
 
 export interface GoalEvent {
@@ -46,7 +49,7 @@ export interface GoalEvent {
 
 const ROUND = `SELECT id, goal_id AS goalId, number, session_id AS sessionId, started_at AS startedAt,
   ended_at AS endedAt, observed_revision AS observedRevision, event_cursor AS eventCursor, outcome,
-  note, measure FROM goal_rounds`;
+  note, measure, wait_until AS waitUntil FROM goal_rounds`;
 
 type RoundRow = Omit<GoalRound, 'measure'> & { measure: string | null };
 
@@ -140,6 +143,7 @@ export interface GoalRoundActWrite {
   steps: { id: string; title: string; doneWhen: string; instruction: string; plan: boolean }[];
   question: { id: string; text: string } | null;
   measure: GoalMeasure;
+  until?: number;
   by: string;
   sessionId: string | null;
   now: number;
@@ -148,7 +152,7 @@ export interface GoalRoundActWrite {
 export class GoalRoundRows {
   constructor(private readonly db: Database) {}
 
-  actFacts(roundId: string, complete = false): GoalRoundActFacts {
+  actFacts(roundId: string, action: GoalRoundAction, until?: number): GoalRoundActFacts {
     const round = this.get(roundId);
     const goal = round
       ? (this.db
@@ -162,7 +166,7 @@ export class GoalRoundRows {
       .get(round?.goalId ?? '') as { open: number };
     const events = round ? this.eventsAfter(round.goalId, 0, -1) : [];
     const confirm =
-      round && complete
+      round && action === 'complete'
         ? (this.db
             .prepare(
               `SELECT q.id, q.answer, r.event_cursor AS eventCursor, r.measure
@@ -180,20 +184,35 @@ export class GoalRoundRows {
       ...confirm,
       measure: confirm.measure === null ? null : JSON.parse(confirm.measure),
     };
-    return { round, goal, openSteps: open.open, events, latestConfirm };
+    const recentRounds =
+      round && action === 'wait' && until !== undefined
+        ? this.before(round.goalId, round.number, MAX_UNCHANGED_TIMED_WAITS)
+        : [];
+    return { round, goal, openSteps: open.open, events, latestConfirm, recentRounds };
   }
 
   act(write: GoalRoundActWrite): string | null {
-    const facts = this.actFacts(write.roundId, write.action === 'complete');
-    const refusal = admitRoundAction(facts, { ...write, steps: write.steps.length });
+    const facts = this.actFacts(write.roundId, write.action, write.until);
+    const refusal = admitRoundAction(facts, {
+      ...write,
+      steps: write.steps.length,
+      now: Date.now(),
+    });
     if (refusal) return refusal;
     const goalId = facts.goal!.id;
     const complete = write.action === 'complete' ? 1 : 0;
     this.db
       .prepare(
-        'UPDATE goal_rounds SET outcome = ?, note = ?, observed_revision = ?, measure = ? WHERE id = ?'
+        'UPDATE goal_rounds SET outcome = ?, note = ?, observed_revision = ?, measure = ?, wait_until = ? WHERE id = ?'
       )
-      .run(write.action, write.note, write.revision, JSON.stringify(write.measure), write.roundId);
+      .run(
+        write.action,
+        write.note,
+        write.revision,
+        JSON.stringify(write.measure),
+        write.until ?? null,
+        write.roundId
+      );
     this.db
       .prepare(
         `UPDATE neo_goals SET summary = ?1, revision = revision + 1, updated_at = ?2,
@@ -203,6 +222,8 @@ export class GoalRoundRows {
       .run(write.summary, write.now, complete, goalId);
     const steps = new GoalStepRows(this.db);
     const jobs = new JobQueueRepository(this.db);
+    if (write.until !== undefined)
+      jobs.enqueue({ queue: GOAL_WAKE, payload: { goalId }, runAt: write.until });
     for (const step of write.steps) {
       steps.create({ ...step, goalId, roundId: write.roundId, createdAt: write.now });
       jobs.enqueue({
@@ -254,6 +275,7 @@ export class GoalRoundRows {
       ),
       running: !!last && last.endedAt === null,
       lastCursor: last?.eventCursor ?? null,
+      waitUntil: last?.waitUntil ?? null,
       lastSeq: count('SELECT COALESCE(MAX(seq), 0) AS n FROM goal_events WHERE goal_id = ?'),
       openSteps: count(
         "SELECT COUNT(*) AS n FROM goal_steps WHERE goal_id = ? AND status = 'open'"
@@ -270,7 +292,7 @@ export class GoalRoundRows {
     const read = this.placeFacts(goalId);
     if (!read) return { place: null };
     const { revision, last, facts } = read;
-    const place = placeOf(facts);
+    const place = placeOf(facts, now);
     if (place !== 'think') return { place };
     this.db
       .prepare(

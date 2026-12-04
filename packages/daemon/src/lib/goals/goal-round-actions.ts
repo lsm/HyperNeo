@@ -53,15 +53,25 @@ const StepDraft = z
 const Inputs = {
   step: z.object({ ...Common, steps: z.array(StepDraft).min(1).max(MAX_OPEN_STEPS) }).strict(),
   ask: z.object({ ...Common, question: Text }).strict(),
-  wait: z.object({ ...Common, reason: Text }).strict(),
+  wait: z
+    .object({
+      ...Common,
+      reason: Text,
+      until: z
+        .number()
+        .optional()
+        .describe('Unix time in milliseconds, after now and at most 30 days ahead.'),
+    })
+    .strict(),
   complete: z.object(Common).strict(),
 };
-type Input = z.infer<(typeof Inputs)['step']> & Partial<{ question: string; reason: string }>;
+type Input = z.infer<(typeof Inputs)['step']> &
+  Partial<{ question: string; reason: string; until: number }>;
 
 const DESCRIPTIONS: Record<GoalRoundAction, string> = {
   step: `End the round by handing one or more steps to the goal’s sink; at most ${MAX_OPEN_STEPS} steps may then be open.`,
   ask: 'End the round by asking the human one short question (it becomes a Neo card titled with the goal, so the title, a colon and the question must stay within 400 characters, in the human’s language, with no internal ids); the goal waits in the human’s queue until it is answered.',
-  wait: 'End the round waiting for an open step to settle; refused when no step is open.',
+  wait: 'End the round waiting for an open step to settle or until a slow reading can change. Supply until when no step is open.',
   complete: 'End the round and the goal with a met reading backed by cited goal events.',
 };
 
@@ -89,6 +99,7 @@ export function planRoundAction(
     steps: (input.steps ?? []).map((step) => ({ ...step, id: generateUUID() })),
     question: input.question ? { id: generateUUID(), text: input.question } : null,
     measure: input.measure,
+    until: input.until,
     by: goalActor(caller),
     sessionId: caller.sessionId ?? null,
     now,
@@ -119,11 +130,7 @@ export function createGoalRoundActions({
   const act = (pipeline: PipelineAPI, action: GoalRoundAction) =>
     pipeline
       .input(['input', 'caller'])
-      .pipe(
-        (input: Input) => rounds.actFacts(input.roundId, action === 'complete'),
-        'input',
-        'facts'
-      )
+      .pipe((input: Input) => rounds.actFacts(input.roundId, action, input.until), 'input', 'facts')
       .pipe(
         (facts: GoalRoundActFacts, input: Input, caller: OperationCaller) => {
           const reason = admitRoundAction(facts, {
@@ -131,6 +138,8 @@ export function createGoalRoundActions({
             revision: input.revision,
             steps: input.steps?.length ?? 0,
             measure: input.measure,
+            until: input.until,
+            now: Date.now(),
             sessionId: caller.sessionId ?? null,
           });
           return reason ? refuse(reason) : { value: input };
