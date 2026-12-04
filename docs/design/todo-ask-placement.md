@@ -92,8 +92,9 @@ should need a fresh human touch; that is listed below for the human to veto.
 `refuse <reason>`. It reads only recorded facts:
 
 - the caller's role, source and session;
-- the named ask, if any: owner session, status, whether any of its todos has finished
-  (`finished_at` set);
+- the named ask, if any: owner session, status, whether any of its todos is `done`. Not
+  `finished_at`: removal stamps it too (`todo-removal.ts`), and removing a step that never
+  ran must not close the window;
 - each prerequisite in `after`: its ask's owner session, status, project, topic and
   authority; its state, `finished_at`, `produces_follow_up`, whether it already has a
   successor, and whether it is a session-request reply todo (`named.requestFrom`,
@@ -188,11 +189,11 @@ applies after the table picks opening a new ask.
 | `after` names an unknown or removed todo                                         | refuse, as today (`neoTodoAfterRefusal`)                       |
 | the named ask, or a prerequisite's ask, is owned by another session              | refuse `not_owned`                                             |
 | `after` names a session-request reply todo                                       | refuse `request_only`: open a proposal to act on a request     |
-| `askId` given, no todo of that ask has finished, `after` empty or inside that ask | join, then today's destination checks                          |
+| `askId` given, no todo of that ask is `done`, `after` empty or inside that ask    | join, then today's destination checks                          |
 | `askId` given, every live prerequisite is in that ask, and at least one is live  | join, then today's destination checks                          |
 | `askId` given, otherwise                                                         | refuse `not_in_ask`: name the step it continues, or omit askId |
 | no `askId`, empty `after`                                                        | refuse `proposal_required`: use `neo.ask.propose`              |
-| no `askId`, all live prerequisites in one open ask                               | join that ask, then today's destination checks                 |
+| no `askId`, all live prerequisites in one open ask, and at least one is live     | join that ask, then today's destination checks                 |
 | no `askId`, live prerequisites in more than one ask                              | refuse `after_spans_asks`                                      |
 | no `askId`, none live, every prerequisite can open, all in one project           | the origin-key rule above: join, refuse or open                |
 | no `askId`, none live, some prerequisite cannot open                             | refuse `not_authorized`                                        |
@@ -201,13 +202,14 @@ applies after the table picks opening a new ask.
 
 Notes:
 
-- The row "no todo of that ask has finished" keeps today's flow working: after a proposal's
+- The row "no todo of that ask is `done`" keeps today's flow working: after a proposal's
   yes, or after a human message opens an ask, Neo adds all its steps. The window cannot
   close on a start: an add with a start target awaits `controls.advance()`
   (`todo-operations.ts`, `todo-add-operation.ts`), the runner claims a ready todo at once
   and stamps `started_at` (`claimStart`), and a bind target starts on add. So Neo's second
   independent step, added right after the first, still joins. The window closes when a step
-  of the ask finishes; after that a new step names the step it continues. Today `askId`
+  of the ask is `done`, not on a removal or a failure; after that a new step names the step
+  it continues. Today `askId`
   alone joins at any time, so this row only narrows. A settled ask is never joined.
 - A new ask opened here gets the project and topic of the canonical predecessor's ask, the
   todo's title, its origin key, and a request line naming every step it follows. Its
@@ -328,7 +330,8 @@ it is left out, because the caller's own declaration cannot prove an effect is a
 Each slice is off fresh `dev`, near 300 production lines.
 
 1. **Build:** `planNeoTodoPlacement`, with a table test row for every row above, plus an
-   add, claim, add sequence on one ask, a prerequisite in a dropped ask, an open ask
+   add, claim, add sequence on one ask, an add after removing an unstarted step, an `after`
+   whose only step finished two days ago in an open ask, a prerequisite in a dropped ask, an open ask
    of the same matter, the
    24-hour boundary, a step finished within 24 hours in a done ask, a mixed live and old
    set, and a research todo with and without a successor.
