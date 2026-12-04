@@ -338,7 +338,7 @@ export function createCopilotAdapter(
                   replyAvailability: input.replyAvailability,
                 }
             : undefined,
-        ...(turnQuestion ? { waitingFor: turnQuestion.text, turnQuestion } : {}),
+        ...(turnQuestion ? { waitingFor: turnQuestion.text.slice(0, 200), turnQuestion } : {}),
       },
     };
   };

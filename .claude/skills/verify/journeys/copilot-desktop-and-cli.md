@@ -132,3 +132,7 @@ reminder must report `skipped_needs_you` without a delivery. A matching
 retire the card. No real app session or model credential is used. The proof
 uses the real daemon RPC and mailbox with a scripted Neo tool invocation.
 Retain `observed.json`, `proof.log` and the wrapper exit code.
+
+The journal proof also exercises explicit ask-user and elicitation events.
+An unrelated completion leaves both prompts available. Matching completions
+clear each request, including an older ask-user tool record for the same prompt.

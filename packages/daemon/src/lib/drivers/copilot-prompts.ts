@@ -4,7 +4,7 @@ import type { WorkTurnQuestion } from './types.ts';
 
 const PermissionPrompt = z.object({ intention: z.string().trim().min(1) });
 
-export function copilotPermissionPrompt(request: unknown) {
+function copilotPermissionPrompt(request: unknown) {
   const parsed = PermissionPrompt.safeParse(request);
   const intention = parsed.success ? parsed.data.intention.slice(0, 200) : undefined;
   return {
@@ -15,15 +15,20 @@ export function copilotPermissionPrompt(request: unknown) {
   };
 }
 
-type PendingPrompt = { question: WorkTurnQuestion; toolCallId?: string };
+type PendingPrompt = { question: WorkTurnQuestion; toolCallId?: string; waitingFor?: string };
 type PromptState = PendingPrompt[];
 
+const AskUser = z.object({
+  question: z.string().trim().min(1),
+  choices: z.array(z.string()).optional(),
+});
 const ElicitationChoices = z.object({ enum: z.array(z.string()).optional() });
 
 export function projectCopilotPrompts(
   pending: PromptState,
   event: SessionEvent,
-  autoApproved: boolean
+  autoApproved: boolean,
+  source: 'live' | 'journal' = 'live'
 ): PromptState {
   switch (event.type) {
     case 'session.idle':
@@ -47,10 +52,33 @@ export function projectCopilotPrompts(
   }
   const at = Date.parse(event.timestamp);
   switch (event.type) {
+    case 'tool.execution_start': {
+      const { toolName, arguments: args, toolCallId } = event.data;
+      if (
+        source !== 'journal' ||
+        toolName !== 'ask_user' ||
+        !toolCallId ||
+        pending.some(
+          (prompt) => prompt.toolCallId === toolCallId && isNativeInput(prompt.question.id)
+        )
+      )
+        return pending;
+      const parsed = AskUser.safeParse(args);
+      return parsed.success
+        ? addPrompt(
+            pending,
+            `ask:${toolCallId}`,
+            at,
+            parsed.data.question,
+            parsed.data.choices ?? [],
+            toolCallId
+          )
+        : pending;
+    }
     case 'permission.requested': {
       const { requestId, permissionRequest, promptRequest, resolvedByHook } = event.data;
       if (resolvedByHook || autoApproved || !requestId) return pending;
-      const { text } = copilotPermissionPrompt(promptRequest ?? permissionRequest);
+      const { text, waitingFor } = copilotPermissionPrompt(promptRequest ?? permissionRequest);
       const toolCallId =
         typeof permissionRequest?.toolCallId === 'string'
           ? permissionRequest.toolCallId
@@ -60,8 +88,9 @@ export function projectCopilotPrompts(
         `permission:${requestId}`,
         at,
         text,
-        ['Approve once', 'Deny'],
-        toolCallId
+        source === 'journal' ? [] : ['Approve once', 'Deny'],
+        toolCallId,
+        waitingFor
       );
     }
     case 'user_input.requested': {
@@ -88,13 +117,16 @@ export function projectCopilotPrompts(
   }
 }
 
+const isNativeInput = (id: string) => id.startsWith('user_input:') || id.startsWith('elicitation:');
+
 function addPrompt(
   pending: PromptState,
   id: string,
   at: number,
   text: string,
   actions: string[],
-  toolCallId?: string
+  toolCallId?: string,
+  waitingFor?: string
 ): PromptState {
   if (
     typeof text !== 'string' ||
@@ -103,5 +135,12 @@ function addPrompt(
     pending.some(({ question }) => question.id === id)
   )
     return pending;
-  return [...pending, { question: { id, at, text, actions, answerInApp: true }, toolCallId }];
+  const previous =
+    isNativeInput(id) && toolCallId
+      ? pending.filter(({ question }) => question.id !== `ask:${toolCallId}`)
+      : pending;
+  return [
+    ...previous,
+    { question: { id, at, text, actions, answerInApp: true }, toolCallId, waitingFor },
+  ];
 }
