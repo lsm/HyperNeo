@@ -28,7 +28,7 @@ import type { ContextTracker } from './context-tracker.ts';
 import type { MessageQueue } from './message-queue.ts';
 import type { ProcessingStateManager } from './processing-state-manager.ts';
 import type { QueryLifecycleManager } from './query-lifecycle-manager.ts';
-import type { QueryLike } from './query-like.ts';
+import { queryCompactionSettings, type QueryLike } from './query-like.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { sessionSdkPath } from '../session/sdk-path.ts';
 import { decideSwitch, engineForProvider, oxapModelSwitchRefusal } from './session-engine.ts';
@@ -326,6 +326,8 @@ export class ModelSwitchHandler {
         config: { ...session.config, model: newModel, provider: newProvider as Provider },
       }),
     ]);
+    if (this.ctx.queryObject !== queryObject) return false;
+    const activeCompaction = queryCompactionSettings.get(queryObject);
     const efforts = getProviderRegistry().get(newProvider);
     const scoped = providerSessionConfigForSession(session);
     const scopedWindow = (model: string, fallbackWindow: number | undefined) => {
@@ -340,7 +342,9 @@ export class ModelSwitchHandler {
         provider,
         contextWindow: scopedWindow(session.config.model, current.modelInfo?.contextWindow),
         effortLevels: efforts?.getModelEffortLevels?.(session.config.model, scoped),
-        autoCompactPercent: session.config.autoCompactPercent,
+        autoCompactPercent: activeCompaction
+          ? activeCompaction.autoCompactPercent
+          : session.config.autoCompactPercent,
       },
       {
         provider: newProvider,

@@ -48,7 +48,7 @@ import { isNetworkUnreachableError } from './network-outage-pause.ts';
 import type { ProcessingStateManager } from './processing-state-manager.ts';
 import { QueryAttemptRegistry, type QueryAttemptToken } from './query-attempt-token.ts';
 import { ObservedToolInventory } from './observed-tool-inventory.ts';
-import type { QueryLike } from './query-like.ts';
+import { queryCompactionSettings, type QueryLike } from './query-like.ts';
 import { createOxapQuery, type OxapQueryHub } from '../oxap/oxap-query.ts';
 import { OxapReopenDeliveryError, oxapReopenDeliveryFailure } from '../oxap/oxap-reopen.ts';
 import { OxapCodexLaunchError } from '../oxap/oxap-codex-login.ts';
@@ -1080,6 +1080,7 @@ export class QueryRunner {
       }
 
       let desktopTurn = new DesktopTurn();
+      let autoCompactPercent: number | undefined;
       const deadline = Date.now() + Math.min(inactivityBackstopMs, 60_000);
       const pendingOptions = runLagPhase('sdk:options_build', () =>
         optionsBuilder.build({
@@ -1088,6 +1089,9 @@ export class QueryRunner {
           operationInputOrigin: () => humanInputs.origin(),
           desktopTurn: () => (live() ? desktopTurn : null),
           session: providerSession,
+          onCompactionConfigured: (percent) => {
+            autoCompactPercent = percent;
+          },
         })
       );
 
@@ -1260,6 +1264,7 @@ export class QueryRunner {
           options: queryOptions,
         })
       );
+      queryCompactionSettings.set(queryObject, { autoCompactPercent });
       this.ctx.queryObject = queryObject;
 
       if (neoCoordinatorBinding(this.ctx.db, session.id)) {

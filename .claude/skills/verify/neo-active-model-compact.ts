@@ -148,12 +148,45 @@ try {
   while ((!live.queryObject || previousQuery === live.queryObject) && Date.now() < switchDeadline)
     await new Promise((resolve) => setTimeout(resolve, 25));
   assert.notEqual(live.queryObject, previousQuery);
-  const explicit = await live.queryObject?.getContextUsage();
+  const explicitQuery = live.queryObject;
+  const explicit = await explicitQuery?.getContextUsage();
   evidence.explicit = { model: explicit?.model, threshold: explicit?.autoCompactThreshold };
   assert.match(explicit?.model ?? '', /sonnet/);
   assert.equal(explicit?.autoCompactThreshold, 420_000);
   assert(startupLogs.some((line) => line.includes('sonnet') && line.includes('threshold=350000')));
   assert(startupLogs.some((line) => line.includes('sonnet') && line.includes('threshold=420000')));
+  const restarted = await live.restart({
+    skipTranscriptGuard: true,
+    beforeStart: async () => {
+      await live.stateManager.setProcessing('synthetic-pending-preference');
+      assert.equal(
+        (await call('neo.preferences.set', {
+          ...fallback,
+          autoCompactPercent: 55,
+          fallbacks: [{ ...primary, autoCompactPercent: 42 }],
+        })).ok,
+        true
+      );
+    },
+  });
+  assert.equal(restarted.blocked, false);
+  const restartDeadline = Date.now() + 20_000;
+  while ((!live.queryObject || live.queryObject === explicitQuery) && Date.now() < restartDeadline)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  const restartedQuery = live.queryObject;
+  assert(restartedQuery && restartedQuery !== explicitQuery);
+  assert.equal((await restartedQuery.getContextUsage?.())?.autoCompactThreshold, 550_000);
+  await live.stateManager.setIdle({ suppressIdleCallback: true });
+  assert.equal(live.getSessionData().config.autoCompactPercent, 42);
+  assert.equal(live.getSessionData().metadata.pendingAutoCompactPercent, 55);
+  assert.equal((await live.requestModelSwitch(primary.model, primary.provider)).success, true);
+  const staleSwitchDeadline = Date.now() + 20_000;
+  while (!live.queryObject && Date.now() < staleSwitchDeadline)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  const afterPending = await live.queryObject?.getContextUsage();
+  evidence.afterPending = { model: afterPending?.model, threshold: afterPending?.autoCompactThreshold };
+  assert.match(afterPending?.model ?? '', /opus/);
+  assert.equal(afterPending?.autoCompactThreshold, 420_000);
   evidence.passed = true;
 } finally {
   await transport?.close();

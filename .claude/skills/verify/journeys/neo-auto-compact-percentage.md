@@ -17,7 +17,10 @@ The isolated daemon saves Neo's 35% default through authenticated RPC. On a
 1M Sonnet fallback without a percentage the SDK reports 350,000 tokens. Switch
 from the running primary to the same fallback after giving it an explicit 42%
 and require a fresh SDK query at 420,000 tokens. Both values must appear in
-the startup log. Read `neo-active-model-compact.json` and `run-status.json`.
+the startup log. Save 55% during a restart while the ordinary session config
+still says 42%. Once the SDK is running at 550,000 tokens, switch to the model
+configured for 42% before applying the pending session setting. The new SDK
+must report 420,000. Read `neo-active-model-compact.json` and `run-status.json`.
 
 Run the repeatable RPC proof and focused contracts from the worktree root:
 

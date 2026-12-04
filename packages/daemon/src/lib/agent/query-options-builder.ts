@@ -455,6 +455,7 @@ export class QueryOptionsBuilder {
     operationInputOrigin?: QuestionInputOriginSource;
     desktopTurn?: () => DesktopTurn | null;
     session?: import('@hyperneo/shared').Session;
+    onCompactionConfigured?: (autoCompactPercent: number | undefined) => void;
   }): Promise<Options> {
     const session = overrides?.session ?? this.ctx.session;
     const neoCompactPercent = neoSessionCompactPercent(this.ctx.db, session);
@@ -766,6 +767,7 @@ export class QueryOptionsBuilder {
       Object.entries(queryOptions).filter(([, v]) => v !== undefined)
     ) as Options;
 
+    overrides?.onCompactionConfigured?.(neoCompactPercent);
     return cleanedOptions;
   }
 
