@@ -210,7 +210,7 @@ describe('Home sync conflict questions', () => {
     const first = await read();
     expect(first).toMatchObject({ ok: false, reason: expect.stringContaining('conflict') });
     const store = new NeoAskTodoRepository(db.getDatabase());
-    const questions = store.listAsks(undefined, 100).flatMap((ask) => store.listQuestions(ask.id));
+    const questions = store.standaloneQuestions();
     expect(questions).toHaveLength(1);
     const question = questions[0] as (typeof questions)[number] & { document: string };
     expect(question.text.length).toBeLessThan(1800);
@@ -235,12 +235,10 @@ describe('Home sync conflict questions', () => {
       new NeoRepository(db.getDatabase()),
       new NeoAskTodoRepository(db.getDatabase())
     );
-    await read();
+    expect(await read()).toMatchObject({ questionId: question.id });
     store.answerQuestion(question, ['Keep local'], 'button', Date.now());
-    await read();
-    expect(
-      store.listAsks(undefined, 100).flatMap((ask) => store.listQuestions(ask.id))
-    ).toHaveLength(1);
+    expect(await read()).toMatchObject({ questionId: question.id });
+    expect(store.standaloneQuestions()).toHaveLength(0);
     expect(store.getQuestion(question.id)).toMatchObject({
       state: 'answered',
       document: question.document,
@@ -262,7 +260,7 @@ describe('Conflict document filenames', () => {
     await git(peer, 'push', 'origin', 'main');
     expect(await read()).toMatchObject({ ok: false, reason: expect.stringContaining('conflict') });
     const store = new NeoAskTodoRepository(db.getDatabase());
-    const questions = store.listAsks(undefined, 100).flatMap((ask) => store.listQuestions(ask.id));
+    const questions = store.standaloneQuestions();
     expect(questions).toHaveLength(1);
     expect(questions[0].document).toContain('File: " notes.md"');
     expect(questions[0].document).toContain('Local complete text\n');
