@@ -1,6 +1,7 @@
 import { proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
 import type { NeoAsk, NeoDesktopApp, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { type DesktopAppName, resolveDesktopApps } from '../desktop/app-scope.ts';
+import { withoutDesktopWorkerIdentity } from '../desktop/worker-profile.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { z } from 'zod';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
@@ -29,6 +30,22 @@ export const DESKTOP_CONTROL_REFUSAL = {
   reason:
     'desktop_control_requires_permission: Leave desktopControl out. A todo uses only the apps in its own desktopApps; call desktop.access.request {app} first so the Mac asks the human for that app.',
 };
+
+function planTodoWorker(
+  input: AddInput
+): { value: AddInput } | { reason: Extract<Result, { ok: false }> } {
+  if (input.named?.desktopControl === true) return { reason: DESKTOP_CONTROL_REFUSAL };
+  if (!input.desktopApps) return { value: input };
+  const target = input.target ?? { verb: 'start', adapter: 'hyperneo' };
+  if (target.verb !== 'start' || target.adapter !== 'hyperneo' || target.place?.daemon)
+    return {
+      reason: {
+        ok: false,
+        reason: 'desktop_worker_required: Use a local HyperNeo start target for desktopApps.',
+      },
+    };
+  return { value: { ...input, target: withoutDesktopWorkerIdentity(target) } };
+}
 
 export function requireNeoTodoAddAsk(
   ask: NeoAsk | null,
@@ -175,18 +192,19 @@ export function wireNeoTodoAdd(
       'result:outcome'
     )
     .pipe(
-      async (_ask: NeoAsk, input: AddInput) => {
-        const { resolveNeoTodoDraft } = await import('./todo-operations.ts');
-        return resolveNeoTodoDraft(input, controls.resolveTarget, controls.identity);
-      },
+      (_ask: NeoAsk, input: AddInput) => planTodoWorker(input),
       ['outcome', 'input'],
       'result:outcome'
     )
     .pipe(
-      (draft: ResolvedNeoTodoDraft) =>
-        draft.named?.desktopControl === true
-          ? { reason: DESKTOP_CONTROL_REFUSAL }
-          : { value: draft },
+      async (input: AddInput) => {
+        const { resolveNeoTodoDraft } = await import('./todo-operations.ts');
+        return resolveNeoTodoDraft(
+          input,
+          controls.resolveTarget,
+          input.desktopApps ? undefined : controls.identity
+        );
+      },
       'outcome',
       'result:outcome'
     )
