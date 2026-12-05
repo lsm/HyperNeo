@@ -29,6 +29,7 @@ const neo = 'fixture-neo';
 const worker = 'fixture-worker';
 const askId = 'fixture-ask';
 const todoId = 'fixture-todo';
+const spaceId = 'fixture-space';
 const chrome = 'com.google.Chrome';
 const helper = 'com.1password.1password';
 const args = { pid: 42, window_id: 7, key: 'Return', ui_tree_revision: 5 };
@@ -41,6 +42,7 @@ const action = {
 const requests: { apps: string[]; tool: string; arguments: unknown }[] = [];
 const receipts: unknown[] = [];
 let hostRefusal: string | null = null;
+let hostDisconnect = false;
 const host = createServer((socket) => {
   let line = '';
   socket.on('data', (chunk) => {
@@ -48,6 +50,10 @@ const host = createServer((socket) => {
     if (!line.includes('\n')) return;
     const read = JSON.parse(line);
     requests.push(read);
+    if (hostDisconnect) {
+      socket.end();
+      return;
+    }
     socket.end(JSON.stringify({ ok: true, result: {
       call_id: read.callId, bundle_id: chrome, class: 'observe',
       decision: hostRefusal ? 'refused' : 'allowed', reason: hostRefusal, dispatched: !hostRefusal,
@@ -85,6 +91,7 @@ try {
   const db = app.db.getDatabase();
   for (const id of [neo, worker])
     db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, ?, ?, '2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z', 'active', '{}', '{}')`).run(id, id, run);
+  db.prepare('UPDATE sessions SET session_context = ? WHERE id = ?').run(JSON.stringify({ spaceId }), worker);
   new NeoRepository(db).reserveBinding({ sessionId: neo, projectId: null, kind: 'neo' });
   const store = new NeoAskTodoRepository(db);
   store.openAsk({ id: askId, sessionId: neo, projectId: null, originMessageId: null, title: 'Fixture', request: 'Send a message', createdAt: 1 });
@@ -106,6 +113,9 @@ try {
   hostRefusal = 'app_not_in_todo_scope';
   assert.deepEqual(await report(action), { kind: 'rejected', reason: hostRefusal });
   hostRefusal = null;
+  hostDisconnect = true;
+  assert.equal((await report(action)).kind, 'failed');
+  hostDisconnect = false;
   const { key: _key, ...window } = args;
   assert.equal((await report({ ...action, call: { tool: 'click', args: { ...window, x: 0, y: 0 } } })).kind, 'accepted');
   const drag = await report({ ...action, call: { tool: 'drag', args: { ...window, from_x: 0, from_y: 0, to_x: 2, to_y: 2 } } });
@@ -118,7 +128,7 @@ try {
   }, { source: 'mcp', sessionId: neo, role: 'neo' });
   receipts.push(relay);
   assert.deepEqual(relay, { kind: 'completed', value: { ok: false, reason: 'action_card_unavailable: ask the human to perform the desktop action themselves.' } });
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, 6);
   for (const read of requests) {
     assert.deepEqual(read.apps, [chrome]);
     assert.equal(read.tool, 'get_window_state');
@@ -130,7 +140,34 @@ try {
       assert(!(key in readArgs));
   }
   assert.equal(store.listQuestions(askId).length, 0);
-  console.log('PASS worker action input: scope and target refusals=3 schema refusals=2 host refusals=1 scoped window reads=5 effect calls=0 cards=0');
+  const auditRpc = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'space.audit.list', JSON.stringify({ spaceId, sessionId: worker })], {
+    env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
+  });
+  const { reply: audit } = JSON.parse(await new Response(auditRpc.stdout).text());
+  assert.equal(await auditRpc.exited, 0);
+  receipts.push(audit);
+  assert.equal(audit.ok, true, JSON.stringify(audit));
+  const entries = audit.entries.filter((entry: { toolName: string }) => entry.toolName === 'desktop.call');
+  assert.equal(entries.length, 6, 'Each host read attempt needs a desktop.call entry');
+  const summaries = entries.map((entry: { sessionId: string; paramsSummary: string }) => {
+    assert.equal(entry.sessionId, worker);
+    const summary = JSON.parse(entry.paramsSummary);
+    assert.deepEqual(Object.keys(summary).sort(), ['app', 'class', 'decision', 'dispatched', 'reason', 'session', 'todo', 'tool']);
+    assert.equal(summary.todo, todoId);
+    assert.equal(summary.session, worker);
+    assert.equal(summary.tool, 'get_window_state');
+    assert.equal(summary.app, chrome);
+    assert.equal(summary.class, 'observe');
+    return summary;
+  });
+  for (const [decision, reason, dispatched, count] of [
+    ['allowed', null, true, 4],
+    ['refused', 'app_not_in_todo_scope', false, 1],
+    ['unknown', 'desktop_host_error', 'unknown', 1],
+  ]) assert.equal(summaries.filter((summary: { decision: string; reason: string | null; dispatched: boolean | string }) =>
+    summary.decision === decision && summary.reason === reason && summary.dispatched === dispatched
+  ).length, count);
+  console.log('PASS worker action input: scope and target refusals=3 schema refusals=2 host refusals=1 host disconnects=1 scoped window reads=6 audit entries=6 effect calls=0 cards=0');
 } finally {
   if (host.listening) await new Promise<void>((resolve) => host.close(() => resolve()));
   await app.cleanup();
