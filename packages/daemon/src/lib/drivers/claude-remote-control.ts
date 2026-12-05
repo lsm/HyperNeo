@@ -1062,7 +1062,7 @@ async function sendRemoteControlOff(
       deps.now(),
       asked
     );
-    if (!still.length) continue;
+    if (!still.length || (await deps.linkedSession?.(target.sessionId, deps.now()))) continue;
     const message = fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, {
       state: 'off',
       sessionId: target.sessionId,
@@ -1101,10 +1101,14 @@ export const runClaudeRemoteControlIdleOff = (
         deps.now(),
         offAskedAt.get(deps)
       );
-      const owned = await Promise.all(
-        idle.map((target) => deps.trustedWorker?.(target.sessionId) ?? false)
+      const eligible = await Promise.all(
+        idle.map(
+          async ({ sessionId }) =>
+            (await deps.trustedWorker?.(sessionId)) &&
+            !(await deps.linkedSession?.(sessionId, deps.now()))
+        )
       );
-      const targets = idle.filter((_, index) => owned[index]);
+      const targets = idle.filter((_, index) => eligible[index]);
       return targets.length ? { value: targets } : nothingToTurnOff;
     },
     ['records', 'liveSessions', 'deps'],

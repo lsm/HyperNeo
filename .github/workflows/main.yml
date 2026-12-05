@@ -607,6 +607,16 @@ jobs:
           name: desktop-wake-recovery
           path: ${{ runner.temp }}/desktop-wake-recovery
 
+      - name: Verify idle Remote Control protection for Neo session links
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/desktop-link-protection"
+          status=0
+          TMPDIR=/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/claude-desktop-link-protection.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
   # ============================================
   # WEB TESTS
   # Run on: PR to dev (web paths), push to dev, workflow_dispatch

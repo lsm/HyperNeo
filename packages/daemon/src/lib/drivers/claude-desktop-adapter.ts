@@ -166,6 +166,7 @@ export interface ClaudeDesktopAdapterDeps {
   archiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   trustedWorker?: (sessionId: string) => Promise<boolean>;
+  linkedSession?: (sessionId: string, now: number) => Promise<boolean>;
   processCap?: number;
   slotWorkers?: () => Promise<readonly { id: string; released: boolean; named: boolean }[]>;
   usageLimited?: DriverLimitRecorder;
