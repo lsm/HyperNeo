@@ -153,9 +153,11 @@ or expired with no grant), the phone discards its pin and asks for a new QR. A r
 ticket's expiry plus 10 minutes is deleted and its relay endpoint revoked.
 
 **Lost credential reply.** The grant is recovered, not repeated. The phone keeps
-its pin and retry state (v2: request ID and phone key; v1: code and request ID)
-in Keychain or Keystore until its first successful `auth`, so a restart can
-retry. Until that first `auth`, and for up to 24 hours after the grant whatever
+its pin and retry state in Keychain or Keystore until its first successful
+`auth`, so a restart can retry. For v2 that is the signed `complete` body
+(request ID, phone key, and the signature over request ID and bind nonce),
+saved before it is first sent; the nonce comes only from the bind reply. For v1
+it is the code and request ID. Until that first `auth`, and for up to 24 hours after the grant whatever
 the code or ticket expiry, a repeated v2 `complete` with a valid proof, or a
 repeated v1 `/pair` with the same code, from the same bound peer replaces the
 device's credential hash and returns the new credential. The device and its
@@ -163,15 +165,17 @@ owner flag stay as granted. After 24 hours an unconfirmed device is revoked
 through the normal revoke write, which also removes its pin. If it was the first
 device, `hyperneo devices reset-human` reopens first-device pairing, as it does
 for a lost phone today. Tests, for both versions: drop the reply right after the
-grant commits, then retry at once, after a phone restart, and after the code or
-ticket has expired; and an unconfirmed grant revoked at 24 hours.
+grant commits, then retry at once, and once after both a phone restart and the
+code or ticket expiry; and an unconfirmed grant revoked at 24 hours.
 
 **Approval from a relay-only phone.** An authenticated phone calls
 `/pair2/pending`, `/pair2/approve` and `/pair2/deny` over `http`. The existing
 `mayApprove` check applies unchanged because the synthetic request carries its
-credential. Over the relay the pending reply lists at most the 20 oldest
-requests, which fits the 16 KiB cap; the phone approves or denies them and asks
-again.
+credential. Over the relay the pending reply lists the oldest requests that fit
+the 16 KiB cap, measured on the encoded envelope after JSON escaping and base64.
+One worst-case row is under 1 KiB encoded, so every page holds at least one
+request. The phone approves or denies them and asks again. Test: 20 bound
+requests with 80-character names of escaped control characters.
 
 **Revocation.** Both revoke writes, `pairing.device.revoke`
 (`pairing-revoke-write.ts`) and the human-device reset (`resetHumanDevices`),
