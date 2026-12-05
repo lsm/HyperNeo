@@ -2141,11 +2141,19 @@ esac
             first = pool.submit(self.dispatch, 'click', {'pid': pid}, workDir=str(self.work))
             wait_until(lambda: self.dialogs() == before + 1)
             second = pool.submit(self.dispatch, 'type_text', {'pid': pid}, workDir=str(self.work))
-            self.dialogs('mock-allow')
             replies = [first.result(timeout=10)['result'], second.result(timeout=10)['result']]
-        self.assertTrue(all(reply['dispatched'] for reply in replies), replies)
+        for reply in replies:
+            self.assertEqual(reply['reason'], 'waiting_for_owner', reply)
+            self.assertFalse(reply['dispatched'], reply)
         self.assertEqual(self.dialogs(), before + 1)
-        print('simultaneous_classes=one_dialog both_dispatched=1')
+
+        self.dialogs('mock-allow')
+        wait_until(lambda: 'value' in self.resolve('click', {'pid': pid}, action='resolve'))
+        for tool in ('click', 'type_text'):
+            reply = self.dispatch(tool, {'pid': pid}, workDir=str(self.work))['result']
+            self.assertTrue(reply['dispatched'], reply)
+        self.assertEqual(self.dialogs(), before + 1)
+        print('simultaneous_classes=one_dialog pending_refused=2 approved_dispatched=2')
 
     def test_driver_error_reaches_the_caller_with_its_body(self):
         pid = finder()
