@@ -1061,6 +1061,39 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       expect(sent.map(([id]) => id)).toEqual(['cli-rc']);
     });
 
+    test('a neo-helper whose conversation was compacted is replaced and archived', async () => {
+      helpers();
+      live.push({ sessionId: 'cli-t1', status: 'idle', name: 't1', pid: 3, owner: 'desktop' });
+      const project = join(dir, 'projects/-Users-test');
+      mkdirSync(project, { recursive: true });
+      const summary = {
+        type: 'user',
+        isCompactSummary: true,
+        message: { content: 'Archive only.' },
+      };
+      writeFileSync(join(project, 'cli-rc.jsonl'), `${JSON.stringify(summary)}\n`);
+      const sent: Array<[string, string]> = [];
+      const send = inbox(sent);
+      const outcome = await runClaudeRemoteControlRequest(
+        target,
+        {
+          ...deps(),
+          sendInbox: (sessionId: string, message: string) =>
+            sessionId === 'cli-rc'
+              ? inbox([], false)(sessionId, message)
+              : send(sessionId, message),
+        },
+        new Map(),
+        context
+      );
+      expect(outcome).toEqual({ ok: true, value: { delivered: true } });
+      const prepare = spawned.find((call) => call.args.includes('--session-id'))!.args;
+      expect(prepare[prepare.indexOf('-n') + 1]).toBe('neo-helper');
+      expect(sent.map(([id]) => id)).toEqual(['new-rc', 'new-rc']);
+      expect(sent[0][1]).toContain('Please archive the Claude Code session local_rc');
+      expect(sent[1][1]).toContain('Please turn on Remote Control for the Claude Code session');
+    });
+
     describe('when Claude Desktop has no free slot', () => {
       const now = 60 * 60_000;
       const held = { bridgeSessionIds: ['session_01Abc'], remoteControlUserEnabled: true };
