@@ -10,6 +10,7 @@ import {
   NEO_SHORT_TEXT_LIMIT,
   type NeoCardReply,
   type NeoPublication,
+  type NeoPublicationCard,
 } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { invokeOperation } from '../lib/operations.ts';
@@ -198,6 +199,12 @@ function publication(value: unknown, page: Cursor): NeoPublication | null {
         !row.replyTo.every((id) => typeof id === 'string' && uuid.test(id))))
   )
     return null;
+  const reference = object(row.card);
+  const card: NeoPublicationCard | undefined =
+    reference && text(reference.askId, 160) && text(reference.questionId, 160)
+      ? { askId: reference.askId, questionId: reference.questionId }
+      : undefined;
+  if (row.card !== undefined && !card) return null;
   const cardReply = object(row.cardReply);
   if (
     row.cardReply !== undefined &&
@@ -252,6 +259,7 @@ function publication(value: unknown, page: Cursor): NeoPublication | null {
     ...(ask ? { askOrigin: ask } : {}),
     ...(producer ? { producerInput: producer } : {}),
     links,
+    ...(card ? { card } : {}),
     ...(cardReply ? { cardReply: cardReply as unknown as NeoCardReply } : {}),
     ...(row.replyTo !== undefined ? { replyTo: row.replyTo as string[] } : {}),
     ...(typeof row.editedAt === 'string' ? { editedAt: row.editedAt } : {}),

@@ -25,3 +25,27 @@ card from the retry conflicts. A later quote revision keeps the earlier
 card-bearing request retryable and omits the card from public revision history.
 The wrapper records receipts in
 `observed.json` and requires exit 0.
+
+## Web timeline
+
+Build the current web tree with `cd packages/web && bun run build`. From the
+repository root, use the [shared browser setup](../SKILL.md#launch) and run both
+locales with separate fresh evidence directories:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE_EN" .claude/skills/verify/message-card-reference-web.ts en
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE_ZH" .claude/skills/verify/message-card-reference-web.ts zh-Hans
+```
+
+The helper publishes through the real Neo operation, then pairs a browser
+with the isolated daemon. In chat, the original row yields to the message's
+buttons. Click Confirm and check that the single answer sits after the human
+message. Two references to the same replacement show one chip and one set of
+buttons. Click the chip to open the replacement in Work, return to chat, and
+answer it there. The chip disappears. An aged-out answer appears once under
+the newer message and the older quote still jumps. A retired card shows its
+withdrawn result. The daemon records both clicks as button answers.
+
+Review `open-*.png`, `answered-*.png`, `replacement-*.png`, `work-*.png`,
+`result-*.png` and `withdrawn-*.png`. Wrapper exit 0 is required, and
+`reference-*.json` holds the on-screen text.

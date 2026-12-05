@@ -1512,3 +1512,160 @@ describe('card reply inside the card', () => {
     expect(lines.map((item) => item.textContent)).toEqual(['Asked: Send the fictional draft?']);
   });
 });
+
+describe('card under a Neo publication', () => {
+  const card = (questionId: string, sequence: number, createdAt?: string) =>
+    publication({
+      publicationId: `p${sequence}`,
+      sequence,
+      createdAt: createdAt ?? '2026-09-30T12:00:01Z',
+      shortText: 'Please review the plan.',
+      fullText: 'Please review the plan.',
+      links: [],
+      card: { askId: 'ask-card', questionId },
+    });
+  const question = (id: string, fields: Partial<NeoAskEntry['questions'][number]> = {}) =>
+    ({
+      id,
+      askId: 'ask-card',
+      text: 'Proceed with the plan?',
+      kind: 'yesno',
+      state: 'open',
+      answer: null,
+      replacedBy: null,
+      createdAt: Date.parse('2026-09-30T12:00:00Z'),
+      ...fields,
+    }) as NeoAskEntry['questions'][number];
+  const entry = (...questions: NeoAskEntry['questions']) =>
+    ({
+      ask: { id: 'ask-card', title: 'Review the plan' },
+      state: 'waiting',
+      todos: [],
+      doneCount: 0,
+      inConversation: true,
+      questions,
+    }) as unknown as NeoAskEntry;
+  const onAnswer = vi.fn();
+  const onOpenWork = vi.fn();
+  const show = (
+    publications: NeoPublication[],
+    cards: NeoAskEntry[],
+    read: NeoAskEntry[] = [],
+    answers: NeoAnsweredCard[] = []
+  ) => {
+    const projected = projectNeoPublicConversation(
+      root,
+      {
+        conversationId,
+        status: 'ready',
+        items: [ask()],
+        hasMore: false,
+        hasEarlier: false,
+        nextAfter: 1,
+      },
+      {
+        conversationId,
+        status: 'ready',
+        items: publications,
+        hasMore: false,
+        hasEarlier: false,
+        nextAfter: publications.length,
+      },
+      [],
+      [],
+      cards,
+      answers
+    );
+    return render(
+      <NeoPublicConversation
+        conversation={projected}
+        cardReplyLines={neoCardReplyLines(
+          projected.entries,
+          cards,
+          new Map(read.map((item) => [item.ask.id, item]))
+        )}
+        onOpenWork={onOpenWork}
+        questions={{ disabled: false, onAnswer, onHold: vi.fn() }}
+      />
+    ).container;
+  };
+  const message = (container: Element, id: string) =>
+    within(container.querySelector<HTMLElement>(`[data-message-ref="${id}"]`) as HTMLElement);
+
+  it('puts a single set of controls under the highest sequence and opens the replacement from the older chip', () => {
+    const open = entry(question('current'));
+    const read = entry(
+      question('first', { state: 'retired', replacedBy: 'current' }),
+      question('second', { state: 'retired', replacedBy: 'current' })
+    );
+    const container = show(
+      [card('first', 1, '2026-09-30T12:00:05Z'), card('second', 2)],
+      [open],
+      [read]
+    );
+    expect(screen.getAllByRole('button', { name: 'Confirm' })).toHaveLength(1);
+    fireEvent.click(message(container, 'p2').getByRole('button', { name: 'Confirm' }));
+    expect(onAnswer).toHaveBeenCalledWith('current', 'yes');
+    fireEvent.click(
+      message(container, 'p1').getByRole('button', { name: /Review the plan.*Open/ })
+    );
+    expect(onOpenWork).toHaveBeenCalledWith('neo-ref-question-current');
+  });
+
+  it('keeps the original row and quote anchor when the newest publication is a card reply', () => {
+    const { card: reference, ...plain } = card('current', 2);
+    const quoted: NeoPublication = {
+      ...plain,
+      cardReply: { ...reference!, sourceMessageIds: ['original'], mutationId: 'notice' },
+    };
+    const container = show(
+      [card('current', 1), quoted],
+      [entry(question('current', { replyTo: ['original'] }))]
+    );
+    const row = within(container.querySelector<HTMLElement>('[data-chat-question="current"]')!);
+    expect(row.getByRole('button', { name: 'Confirm' })).toBeTruthy();
+    expect(row.getByRole('button', { name: /Re: Compare/ })).toBeTruthy();
+    expect(message(container, 'p1').queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect(container.querySelector('[data-message-ref="p2"]')?.textContent).toBe('');
+  });
+
+  it.each([
+    [{ state: 'answered', answer: 'yes', answeredBy: 'button' }, 'You chose: Confirm'],
+    [{ heldAt: 10 }, 'Set aside'],
+    [{ state: 'retired' }, 'Withdrawn'],
+  ] as const)('shows just the newest result for %o', (fields, result) => {
+    const { card: reference, ...plain } = card('current', 1);
+    const quoted: NeoPublication = {
+      ...plain,
+      cardReply: { ...reference!, sourceMessageIds: ['original'], mutationId: 'notice' },
+    };
+    const container = show([quoted, card('current', 2)], [], [entry(question('current', fields))]);
+    expect(
+      message(container, 'p2').getByText(`Asked: Proceed with the plan? · ${result}`)
+    ).toBeTruthy();
+    expect(container.querySelector('[data-message-ref="p1"]')?.textContent).toBe('');
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+  });
+
+  it('yields to the answer record and leaves an unreadable card silent', () => {
+    const container = show(
+      [card('current', 1), card('missing', 2)],
+      [],
+      [],
+      [
+        {
+          questionId: 'current',
+          askId: 'ask-card',
+          answeredAt: Date.parse('2026-09-30T12:00:05Z'),
+          answeredBy: 'button',
+          kind: 'yesno',
+          text: 'Proceed with the plan?',
+          picked: [{ value: 'yes' }],
+          more: 0,
+        },
+      ]
+    );
+    expect(screen.getAllByText(/Asked:/)).toHaveLength(1);
+    expect(message(container, 'p2').queryByText(/Asked:/)).toBeNull();
+  });
+});

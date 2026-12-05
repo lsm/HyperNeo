@@ -7,8 +7,9 @@ export async function verifyAnsweredCardsWeb(
   app: DaemonAppContext,
   run: string,
   language: 'en' | 'zh-Hans',
-  phase: 'answers' | 'recent',
-  pairCode: string
+  phase: 'answers' | 'recent' | 'reference',
+  pairCode: string,
+  script = 'answered-card-records-web.mjs'
 ) {
   const dist = resolve('packages/web/dist');
   const front = Bun.serve({
@@ -36,7 +37,7 @@ export async function verifyAnsweredCardsWeb(
     const child = Bun.spawn(
       [
         'node',
-        join(import.meta.dir, 'answered-card-records-web.mjs'),
+        join(import.meta.dir, script),
         String(front.port),
         String(app.server.port),
         run,

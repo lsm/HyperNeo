@@ -14,7 +14,7 @@ import {
   PendingAsk,
 } from './NeoPublicConversation.tsx';
 import type {
-  NeoCardReplyLine,
+  NeoPublicationCardLine,
   NeoPublicConversation as PublicConversation,
 } from './public-conversation.ts';
 
@@ -42,7 +42,7 @@ export function NeoConversation({
 }: {
   store: SessionStore;
   questions?: NeoChatQuestionActions;
-  cardReplyLines?: ReadonlyMap<string, NeoCardReplyLine | null>;
+  cardReplyLines?: ReadonlyMap<string, NeoPublicationCardLine | null>;
   onQuote?: (quote: NeoQuote) => void;
   onOpenWork?: (anchor: string) => void;
   onOpenSession?: (link: string, label: string) => void;
