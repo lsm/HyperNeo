@@ -33,13 +33,14 @@ the question once and refuses the whole publication:
 - `card_not_open` when the question is answered, retired or held. The detail
   names its state so Neo can drop the field or ask a new card.
 
-The gate runs only when no publication is stored yet for the `requestId`.
-A retry after a lost result keeps today's receipt rules (an identical retry
-returns the stored publication, a changed one is `publication_conflict`), so
-a card answered in between never refuses that retry. A refused publication
-is not stored, so Neo retries it with the same `requestId`. Front publications (`publishedBy: 'front'`) do not get the
-field. No other field changes, and `card` combines with `cardReply`,
-`session`, links and artifacts as they already combine.
+The gate runs only when no publication is stored yet for the `requestId`. A
+retry after a lost result keeps today's receipt rules (an identical retry
+returns the stored publication, a changed one is `publication_conflict`), so a
+card answered in between never refuses that retry. A refused publication is
+not stored, so Neo retries it with the same `requestId`. Front publications
+(`publishedBy: 'front'`) do not get the field. No other field changes, and
+`card` combines with `cardReply`, `session`, links and artifacts as they
+already combine.
 
 ## What clients read
 
@@ -67,20 +68,26 @@ Web generalizes `cardReplyTarget` and `neoCardReplyReads` to take either
 | retired with no answer    | The faint line `Asked: <question> · Withdrawn` (`chat.cardReplyWithdrawn`) |
 | unreadable                | Nothing extra; the message text stands alone                               |
 
-No new strings. The answer text uses the same formatter as the card-reply line and answered
-records: option labels, yes/no labels, todo titles or typed text, never a raw
-`yes`. Button-only cards (yes/no with labels, choice without reply) render
-exactly as their card row does; a press records `answeredBy: 'button'` through
-`neo.question.answer`, so Neo learns the answer through the same note.
+One new string, the chip's open state (`chat.cardChipOpen`: Open / 待回答); the
+other states reuse `ask.answered`, `chat.cardReplyHeld` and
+`chat.cardReplyWithdrawn`. The answer text uses the same formatter as the
+card-reply line and answered records: option labels, yes/no labels, todo
+titles or typed text, never a raw `yes`. Button-only cards (yes/no with
+labels, choice without reply) render exactly as their card row does; a press
+records `answeredBy: 'button'` through `neo.question.answer`, so Neo learns
+the answer through the same note.
 
 One place per card. Clients reconcile by the resolved question ID, the one
 reached after following `replacedBy`, the same way the card-reply line does:
 
 - `card` and `cardReply` publications form one pool. Among loaded messages
   in it that resolve to the same question ID, the newest (highest
-  publication sequence) decides; older ones, including ones that named a
-  different retired card leading to the same replacement, show nothing
-  extra. A `cardReply` publication keeps its quote anchor either way.
+  publication sequence) decides. A `cardReply` publication keeps its quote
+  anchor either way.
+- Older `card` messages, including ones that named a different retired card
+  leading to the same replacement, show a compact chip: the card title and
+  its state (open, answered, set aside or withdrawn). A tap opens that card
+  in Work. Older `cardReply` messages show nothing extra, as today.
 - Open card, newest is a `card` message: it renders the buttons and the
   standalone open row (`kind: 'question'` entry) is hidden.
 - Open card, newest is a `cardReply`: no message renders buttons; the open
@@ -128,14 +135,14 @@ Ships with the server slice, in `neo.publication.publish.md`:
   stored publication.
 - **Isolated daemon and web journey**
   (`.claude/skills/verify/journeys/message-card-reference.md`): Neo asks a
-  yes/no card, then publishes a message naming it. The buttons show under
-  the message and the old row is gone. A human message follows; then
-  Confirm is pressed. The answer record sits after the human message and the
-  publication shows no buttons and no second answered line. Two messages name
-  two cards retired into the same open replacement: only the newer shows
-  buttons. A question named first by a `cardReply` and then by a `card`
-  message, with its answer record past the newest 30, shows one answered
-  line, under the newer message, and the quote still jumps. A card retired
-  without replacement shows the withdrawn line. Screenshots in en and
-  zh-Hans.
+  yes/no card, then publishes a message naming it. The buttons show under the
+  message and the old row is gone. A human message follows; then Confirm is
+  pressed. The answer record sits after the human message and the publication
+  shows no buttons and no second answered line. Two messages name two cards
+  retired into the same open replacement: only the newer shows buttons; the
+  older shows the chip, and tapping it opens the card in Work. A question
+  named first by a `cardReply` and then by a `card` message, with its answer
+  record past the newest 30, shows one answered line, under the newer message,
+  and the quote still jumps. A card retired without replacement shows the
+  withdrawn line. Screenshots in en and zh-Hans.
 - **Phones:** the same flow through each app's verify skill.
