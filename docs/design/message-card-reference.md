@@ -115,7 +115,9 @@ Ships with the server slice, in `neo.publication.publish.md`:
 1. Daemon, shared and prompt: draft field, stored field, the gate and the
    guidance.
 2. Web: resolver generalization, the card under the message, row hiding.
-3. iOS, then Android.
+   It follows the web slice of answered-card records, which adds the answer
+   entry the record-wins rule needs.
+3. iOS, then Android, each after its own answered-card records slice.
 
 ## Acceptance
 
