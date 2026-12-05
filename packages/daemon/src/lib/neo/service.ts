@@ -861,8 +861,7 @@ export class NeoService {
     );
     const holds = new Map<string, { daemon: string; id: string; until: number }>();
     for (const row of rows) {
-      const ref =
-        row.publication === undefined ? row.ref : sessionWorkerRef(row.publication, false);
+      const ref = row.ref ?? sessionWorkerRef(row.publication, false);
       if (ref.adapter !== 'claude-desktop' || !ref.daemon || !remoteDaemons.has(ref.daemon))
         continue;
       if (only && (only.daemon !== ref.daemon || only.id !== ref.id)) continue;
