@@ -137,15 +137,20 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
             ? 'not_found'
             : 'unavailable'
         );
+      const remoteControl =
+        ref.adapter === 'claude-desktop' ? current.data.value.remoteControl : undefined;
+      const remoteLink = neoSafeSessionLink(current.data.value.remoteLink, true);
       return {
         value: {
           status: 'found',
           source: {
             ...workerIdentity(ref, current.data.value.title),
             provider: workerEngine(ref.adapter),
+            ...(remoteControl === undefined ? {} : { remoteControl }),
             link:
+              (remoteControl ? remoteLink : null) ??
               neoSafeSessionLink(current.data.value.link, !!ref.daemon) ??
-              neoSafeSessionLink(current.data.value.remoteLink, true),
+              (remoteControl === false ? null : remoteLink),
           },
         },
       };

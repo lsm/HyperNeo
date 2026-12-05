@@ -62,6 +62,7 @@ export function NeoSessionOpen({
   disabled,
   busy,
   title,
+  text,
 }: {
   kind: NeoSessionKind | null;
   label: string;
@@ -69,6 +70,7 @@ export function NeoSessionOpen({
   disabled?: boolean;
   busy?: boolean;
   title?: string;
+  text?: string;
 }) {
   return (
     <button
@@ -81,7 +83,7 @@ export function NeoSessionOpen({
       title={title}
     >
       <NeoSessionMark kind={kind} />
-      {t('todo.open')}
+      {text ?? t('todo.open')}
     </button>
   );
 }
