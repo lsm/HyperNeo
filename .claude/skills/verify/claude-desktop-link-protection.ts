@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { readLiveClaudeSessions } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
+import { readLiveClaudeSessions, type ClaudeDesktopAdapterDeps } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
+import { isClaudeDesktopLinkProtected } from '../../../packages/daemon/src/lib/drivers/claude-desktop-link-hold.ts';
 import { runClaudeRemoteControlIdleOff } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
 import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
@@ -119,10 +120,15 @@ try {
     hub.request('operation.invoke', {
       name: 'work.remoteControl.hold', input: { ref, until },
     }).catch((error) => ({ error: String(error) }));
-  const held = await hold(attachedWorker, Date.now() + minute);
+  const denied = await invokeOperation(registry, 'work.remoteControl.hold', {
+    ref: unlinked, until: Date.now() + minute,
+  }, caller);
+  assert(denied.kind === 'completed');
+  assert.deepEqual(denied.value, { ok: false, reason: 'forbidden' });
+  const held = await hold(attachedWorker, Date.now() + 120 * minute);
   const expired = await hold(expiredHold, Date.now() - minute);
   const untrusted = await hold({ ...attachedWorker, id: 'unknown-worker' }, Date.now() + minute);
-  outcomes.push({ held, expired, untrusted });
+  outcomes.push({ held, expired, untrusted, denied: denied.value });
   for (const [ref, age] of [[publication, 59], [oldPublication, 60]] as const) {
     const saved = await invoke('neo.publication.publish', {
       requestId: ref.id,
@@ -144,7 +150,8 @@ try {
       .run(now - age * minute, saved.question.id);
     if (ref === closedCard) assert(store.answerQuestion(saved.question, 'Continue', 'chat', now));
   }
-  const sweep = await runClaudeRemoteControlIdleOff({
+  let sweepAt = now;
+  const deps: ClaudeDesktopAdapterDeps = {
     sessionsDir,
     projectsDir: join(home, '.claude/projects'),
     homeDir: home,
@@ -155,13 +162,14 @@ try {
     makeFolder: mkdirSync,
     gitCheckout: async () => null,
     newId: () => crypto.randomUUID(),
-    now: () => now,
+    now: () => sweepAt,
     sleep: async () => {},
     trustedWorker: (id) => app.db.gateway.call(workStartedSessionReads, 'trustedWorker', { adapter: 'claude-desktop', id }),
-    linkedSession: (id, at) => app.db.gateway.call(workStartedSessionReads, 'linkedClaudeSession', id, at),
-  });
+    linkedSession: (id, at) => isClaudeDesktopLinkProtected(app.db.gateway, id, at),
+  };
+  const sweep = await runClaudeRemoteControlIdleOff(deps);
   outcomes.push({ sweep });
-  for (const [ref, remoteControl] of [[attachedWorker, true], [expiredHold, false], [publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const) {
+  async function observeStatus(ref: typeof attachedWorker, remoteControl: boolean) {
     const result = await invokeOperation(registry, 'work.status', { ref }, caller);
     assert(result.kind === 'completed', JSON.stringify(result));
     const status = result.value as Result<WorkDetail>;
@@ -169,11 +177,19 @@ try {
     outcomes.push({ title: status.value.title, remoteControl: status.value.remoteControl });
     assert.equal(status.value.remoteControl, remoteControl, status.value.title);
   }
+  for (const [ref, remoteControl] of [[attachedWorker, true], [expiredHold, false], [publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const)
+    await observeStatus(ref, remoteControl);
   assert.deepEqual(sweep, { ok: true, value: { requested: 5 } });
   assert.deepEqual(held, { ok: true });
   assert.deepEqual(expired, { ok: false, reason: 'expired' });
   assert.deepEqual(untrusted, { ok: false, reason: 'not_found' });
-  console.log('Remote Control kept: 3. Idle shutoffs: 5. Local links and paired-daemon holds verified.');
+  await peer.close();
+  sweepAt = Date.now() + 2 * minute;
+  const later = await runClaudeRemoteControlIdleOff(deps);
+  outcomes.push({ afterHoldExpired: later });
+  assert.deepEqual(later, { ok: true, value: { requested: 3 } });
+  await observeStatus(attachedWorker, false);
+  console.log('Remote Control kept: 3. First idle shutoffs: 5. Second idle shutoffs: 3. The attached hold expired without renewal.');
 } finally {
   await peer?.close();
   hub.cleanup();

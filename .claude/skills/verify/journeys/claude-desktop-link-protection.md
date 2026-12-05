@@ -16,7 +16,10 @@ at 119 minutes. At 60 and 120 minutes respectively, the normal sweep applies.
 A closed card and an unlinked worker are eligible for the normal sweep.
 Send a hold over an authenticated daemon socket to model an attached daemon
 reporting a linked worker. The owner keeps that worker on, applies the normal
-sweep to a worker with an expired hold, and rejects a hold for an unknown worker.
+sweep to a worker with an expired hold, and rejects a hold for an unknown worker
+or one sent by a local non-daemon caller. Disconnect the peer and advance past
+the two-minute hold window. The next sweep turns the attached worker off even
+though the peer requested a longer hold.
 
 Keep `observed.json`, `native-events.jsonl` and the wrapper exit status. The
 synthetic Desktop CLI records the requested changes without opening real apps or
