@@ -75,31 +75,34 @@ Prompts: `neo.todo.add.md:8-9` says a target needs an effort but not which value
 Use one vocabulary everywhere: the effort names apps already use.
 
 ```ts
-export const THINKING = ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export const THINKING = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
 export type Thinking = (typeof THINKING)[number];
 ```
 
-Put it in one pure module, `packages/shared/src/thinking.ts`, and delete every other table:
+`ultra` is a real effort today. Codex CLI 0.171.0 (`codex debug models`) publishes `low`, `medium`, `high`, `xhigh`, `max` and `ultra` for `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-5.6-sol` and `gpt-5.6-terra`, and stops at `max` for `gpt-6-luna`, `gpt-5.6-luna`, `gpt-reserve` and `codex-auto-review`. Claude Code does not: `claude --help` for 2.1.336 lists `--effort` as `low, medium, high, xhigh, max`, the vendored SDK typings allow the same five (`packages/shared/src/sdk/sdk.d.ts`), and the binary's `ultra` is a separate flag stored beside `effort`, not an effort value. So `ultra` is canonical, and a Claude model fits it down to `max`.
 
-- `parseThinking(value: unknown): Thinking | undefined` trims and lowercases, then accepts canonical names and, until the last slice, the legacy aliases (`think8k`..`think64k`, `extra high`, `ultra`, mapped as in the migration below). Unknown input returns `undefined`, and every caller refuses with `unsupported_thinking`. Nothing becomes `off` silently.
-- `thinkingBudget(t)` returns tokens: `off` is none, `low` 8000, `medium` 16000, `high` 24000, `xhigh` 31999 and `max` 63999.
+Put it in one pure module, `packages/shared/src/thinking.ts`, and delete every other table. Every question about thinking, from parsing and labels to budgets, support and native names, is answered there and nowhere else:
+
+- `parseThinking(value: unknown): Thinking | undefined` trims and lowercases, then accepts canonical names and, until the last slice, the legacy aliases (`think8k`..`think64k` and `extra high`, mapped as in the migration below). Unknown input returns `undefined`, and every caller refuses with `unsupported_thinking`. Nothing becomes `off` silently.
+- `thinkingBudget(t)` returns tokens: `off` is none, `low` 8000, `medium` 16000, `high` 24000, `xhigh` 31999, `max` 48000 and `ultra` 63999. These are today's `THINKING_LEVEL_TOKENS` (`types.ts:155`), so no budget changes.
+- `supportedThinking(target)` is the one capability source. `target` names the provider, harness and model, plus the list the app published at runtime when there is one (the Codex catalog, the SDK's `supportedEffortLevels`, Copilot's `listModels`). Callers fetch that list but never filter, extend or replace it. The fixed rules that live in callers today move in here: the Chat bridge's `low`..`high`, the Responses bridge's `xhigh` allow-list (`MODELS_SUPPORTING_XHIGH_REASONING`, which also leaves `xhigh` on when no model is named), OXAP Codex never offering `ultra` (`session-engine.ts:219`), and Copilot's `low`..`xhigh`. Pickers, `oxapThinkingOptions` and the `ModelsSettings.tsx:1072` filter read the same function.
 - `thinkingForBudget(tokens)` is the single reverse map for the OpenAI bridges.
-- `fitThinking(t, supported)` returns the highest supported value at or below `t`, else the lowest supported value, as `fitReasoningEffort` does today (`anthropic-copilot/reasoning-effort.ts:27-28`). It returns `undefined` only when `supported` is absent or empty, and the caller then sends no effort, as Copilot does today when `listModels` fails (`reasoning-effort.ts:53`, `server.ts:383-385`). It never refuses. It replaces `effortForThinkingLevel` and `fitReasoningEffort`. Each caller passes its own capability list; the module holds none.
-- `toNative(t, published)` gives `t` when the app publishes it. Otherwise it gives the `fitThinking` result over the published list. For `off` it gives the first published value from `none`, `minimal` and `low`. It replaces `codexEfforts`, `LEVEL_EFFORTS` and the custom-endpoint off map. OXAP Codex keeps its wire rewrite: a `none` from `toNative` is sent as `off`, as today.
+- `fitThinking(t, supported)` returns the highest supported value at or below `t`, else the lowest supported value, as `fitReasoningEffort` does today (`anthropic-copilot/reasoning-effort.ts:27-28`). It returns `undefined` only when `supported` is absent or empty, and the caller then sends no effort, as Copilot does today when `listModels` fails (`reasoning-effort.ts:53`, `server.ts:383-385`). It never refuses. It replaces `effortForThinkingLevel` and `fitReasoningEffort`. Its `supported` argument always comes from `supportedThinking`.
+- `toNative(t, target)` gives `t` when `supportedThinking(target)` contains it. Otherwise it gives the `fitThinking` result over that list. For `off` it gives the first published value from `none`, `minimal` and `low`. It replaces `codexEfforts`, `LEVEL_EFFORTS` and the custom-endpoint off map. OXAP Codex keeps its wire rewrite: a `none` from `toNative` is sent as `off`, as today.
 - `THINKING_LABELS` covers display text only. Labels are never parsed.
 
 The rules:
 
 - Store a `Thinking` in every saved field. Keep the field names (`thinkingLevel` in config, `effort` in targets) so no RPC shape changes. Only the value set changes.
 - Validate at the edge with `parseThinking`, so the edges accept both what the current UI writes and the new names. That covers `settings.global.update` for `thinkingLevel`, `fallbackModels` and `desktopControlModels`, plus the todo target, goal planner, stage preference and `neo/model-preference.ts`.
-- External adapters call `toNative` with their published list. With no published list they pass the canonical name through, as they do today. Native-only names such as Codex `minimal` or `ultra` are not reachable. Nothing today needs them, because OXAP already refuses `ultra`.
-- The bridges keep their capability sources. The Chat bridge fits `thinkingForBudget` into `low`, `medium`, `high`, and the Responses bridge into `low`..`xhigh` for allow-listed models (or when no model is named, as today) and `low`..`high` otherwise. Requests see the same effort as today.
+- External adapters call `toNative` with their target. With no published list they pass the canonical name through, as they do today. Codex `minimal` is the only native name left unreachable; nothing today needs it.
+- The bridges call `fitThinking(thinkingForBudget(tokens), supportedThinking(target))`. The rules moved into `supportedThinking` are the ones they use today, so requests see the same effort as today.
 - Provenance is not part of this change. It records the effort that actually ran, in the runtime's native name, so the stage-facts regex and `actual_effort` stay as they are.
-- Prompts say "thinking: off, low, medium, high, xhigh or max" once, in `neo.todo.add.md` and `work.reconfigure.md`.
+- Prompts say "thinking: off, low, medium, high, xhigh, max or ultra" once, in `neo.todo.add.md` and `work.reconfigure.md`.
 
 ## Migrating saved values
 
-One rewrite migration maps the old names: `think8k` to `low`, `think16k` to `medium`, `think24k` to `high`, `think32k` to `xhigh`, and both `think48k` and `think64k` to `max`. It also turns the labels `extra high` and `ultra` into `xhigh` and `max`. Any other value, including `auto`, is removed so the setting falls back to the inherited default.
+One rewrite migration maps the old names: `think8k` to `low`, `think16k` to `medium`, `think24k` to `high`, `think32k` to `xhigh`, `think48k` to `max` and `think64k` to `ultra`. It also turns the label `extra high` into `xhigh`; the label `ultra` is already canonical. Any other value, including `auto`, is removed so the setting falls back to the inherited default.
 
 The migration updates these places:
 
@@ -111,7 +114,7 @@ The migration updates these places:
 
 Behavior changes:
 
-- `think48k` budgets rise from 48000 to 63999 tokens. The effort was already `max`, so effort-based models see no change.
+- `think64k` (labelled Ultra) becomes `ultra`. Budget models still get 63999 tokens. Claude effort models fit it to `max`, as `THINKING_LEVEL_EFFORT` does today. Codex routes whose model publishes `ultra` receive `ultra`; OXAP Codex still never offers it.
 - Rows saved with `medium`, which ran at `off`, start running at `medium`.
 - None for Copilot: the step-up and the no-effort fallback above are kept, so an unknown or empty support list still sends no effort instead of refusing.
 
