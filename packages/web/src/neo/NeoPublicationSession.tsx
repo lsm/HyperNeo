@@ -7,12 +7,19 @@ import { NeoSessionOpen } from './NeoCardParts.tsx';
 import { neoSessionKind } from './work-driver.ts';
 
 const FOLLOW_TIMEOUT_MS = 300_000;
+type SessionRef = Pick<NeoQuestionSource, 'adapter' | 'daemon' | 'id'>;
+
+function matchesSession(session: string | SessionRef, ref: SessionRef): boolean {
+  return typeof session === 'string'
+    ? !ref.daemon && (session === ref.id || session === `${ref.adapter}:${ref.id}`)
+    : session.adapter === ref.adapter && session.id === ref.id && session.daemon === ref.daemon;
+}
 
 export function NeoPublicationSession({
   session,
   onOpen,
 }: {
-  session: string;
+  session: string | SessionRef;
   onOpen: (link: string, label: string) => void;
 }) {
   const [source, setSource] = useState<NeoQuestionSource | null>();
@@ -21,31 +28,44 @@ export function NeoPublicationSession({
   const [ready, setReady] = useState<{ link: string; label: string } | null>(null);
   useEffect(() => {
     let current = true;
+    let unsubscribe: (() => void) | undefined;
+    let version = 0;
     void connectionManager
       .getHub()
-      .then((hub) =>
-        invokeOperation<NeoQuestionSource | null | { ok: false; reason: string }>(
-          hub,
-          'neo.session.link',
-          { session }
-        )
-      )
-      .then((value) => {
-        if (current) setSource(value && 'link' in value ? value : null);
+      .then((hub) => {
+        if (!current) return;
+        const refresh = async () => {
+          const read = ++version;
+          const value = await invokeOperation<
+            NeoQuestionSource | null | { ok: false; reason: string }
+          >(hub, 'neo.session.link', { session }).catch(() => null);
+          if (!current || read !== version) return;
+          const resolved = value && 'link' in value ? value : null;
+          setSource(resolved);
+          if (resolved?.remoteControl === true) setRefusal(null);
+        };
+        unsubscribe = hub.onEvent<SessionRef>('neo.session.link.changed', (ref) => {
+          if (matchesSession(session, ref)) void refresh();
+        });
+        return refresh();
       })
       .catch(() => {
         if (current) setSource(null);
       });
     return () => {
       current = false;
+      unsubscribe?.();
     };
   }, [session]);
   return (
     <NeoSessionOpen
       kind={source ? neoSessionKind(source.adapter, source.link) : null}
-      label={t('question.openSessionTitle', { name: source?.name ?? session })}
+      label={t('question.openSessionTitle', {
+        name: source?.name ?? (typeof session === 'string' ? session : session.id),
+      })}
       disabled={!source?.link}
       busy={source === undefined || following}
+      text={source?.remoteControl === false && !ready ? t('session.remoteControlOff') : undefined}
       title={
         refusal ??
         (ready
@@ -57,6 +77,10 @@ export function NeoPublicationSession({
       onOpen={() => {
         if (ready) {
           onOpen(ready.link, ready.label);
+          return;
+        }
+        if (source?.remoteControl === true && source.link) {
+          onOpen(source.link, source.label);
           return;
         }
         if (!source?.link || following) return;

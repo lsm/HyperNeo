@@ -238,6 +238,8 @@ export class NeoService {
   private readonly noteWorking: () => void;
   private workingKey = '';
   readonly notifyPublicationsChanged: (conversationId: string) => void;
+  private readonly notifySessionLinkChanged: (ref: WorkRef) => void;
+  private readonly warmingSessionLinks = new Set<string>();
   private triggerTimer?: ReturnType<typeof setTimeout>;
   private readonly triggerDeliveryRetryAt = new Map<string, number>();
   private opening: Promise<string> | null = null;
@@ -262,6 +264,7 @@ export class NeoService {
     this.notifyPublicationsChanged = (conversationId) => {
       hub.event('neo.publications.changed', { conversationId });
     };
+    this.notifySessionLinkChanged = (ref) => hub.event('neo.session.link.changed', ref);
     this.sessionWatcher = new NeoSessionWatcher({
       db,
       defaultSessionId: () => this.defaultSessionId(),
@@ -517,8 +520,12 @@ export class NeoService {
       hasProject: (id) => !!this.repo.getProject(id),
       publication: (conversation, id) => this.publications.get(conversation, id),
       lookupSession: async (id) => (await this.resolveSessionSource(id)).status,
-      append: (input, speaker) =>
-        this.db.gateway.call(neoPublicationWrites, 'append', input, speaker),
+      append: async (input, speaker) => {
+        const saved = await this.db.gateway.call(neoPublicationWrites, 'append', input, speaker);
+        if (saved.accepted && (saved.created || saved.versionCreated))
+          this.warmLinkedSession(saved.publication.session);
+        return saved;
+      },
       speech: (sessionId, version, text) => this.speech.publish(sessionId, version, text),
       notify: notifyPublication,
       artifact: createArtifactRefReader(() => this.db.getDatabase()),
@@ -817,18 +824,50 @@ export class NeoService {
     return workerIdentity(ref, await this.db.gateway.call(neoTodoSessionReads, 'workerName', ref));
   }
 
-  resolveSessionSource(session: string | WorkRef, follow = false) {
+  resolveSessionSource(session: string | WorkRef, follow = false, sessionId?: string) {
     return readNeoSessionSource(
       session,
       (id) => this.db.getSession(id),
       (name, input) =>
-        invokeOperation(this.sessions.getOperationRegistry(), name, input, { source: 'internal' }),
+        invokeOperation(this.sessions.getOperationRegistry(), name, input, {
+          source: 'internal',
+          sessionId,
+        }),
       follow
     );
   }
 
   async readQuestionSource(ref: WorkRef): Promise<NeoQuestionSource | null> {
-    return (await this.resolveSessionSource(ref)).source;
+    const { source } = await this.resolveSessionSource(ref);
+    if (!source) return null;
+    const { remoteControl: _remoteControl, ...saved } = source;
+    return saved;
+  }
+
+  warmLinkedSession(session: string | WorkRef | undefined) {
+    if (!session || (typeof session !== 'string' && session.adapter !== 'claude-desktop')) return;
+    void this.resolveSessionSource(session)
+      .then(async ({ source }) => {
+        if (
+          this.disposed ||
+          source?.adapter !== 'claude-desktop' ||
+          !source.link ||
+          source.remoteControl !== false
+        )
+          return;
+        const { adapter, id, daemon } = source;
+        const ref = { adapter, id, ...(daemon ? { daemon } : {}) };
+        const key = JSON.stringify(ref);
+        if (this.warmingSessionLinks.has(key)) return;
+        this.warmingSessionLinks.add(key);
+        try {
+          await this.resolveSessionSource(ref, true, this.defaultSessionId() ?? undefined);
+        } finally {
+          this.warmingSessionLinks.delete(key);
+          if (!this.disposed) this.notifySessionLinkChanged(ref);
+        }
+      })
+      .catch((error) => this.log.warn('Could not warm a linked Desktop session', error));
   }
 
   presentPublications(items: NeoPublication[]) {
@@ -852,7 +891,8 @@ export class NeoService {
       (source) => this.readQuestionSource(source),
       stored,
       cause,
-      answerInApp
+      answerInApp,
+      (source) => this.warmLinkedSession(source)
     )(ref, report);
   }
 

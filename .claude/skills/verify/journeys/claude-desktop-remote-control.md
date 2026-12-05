@@ -75,6 +75,11 @@ replacement`.
 
 ## Opening a worker turns Remote Control on
 
+A new linked publication or source card requests activation in the background.
+The [link warmup journey](claude-desktop-link-warmup.md) checks that both writes
+finish before activation and the background request confirms `work.status`.
+The link indicates when Remote Control is off and uses HTTPS once it is on.
+
 The publication Open button calls `neo.session.follow`. For work whose status
 shows `remoteControl: false` it calls `work.remoteControl`, waits until status
 shows it on and only then returns the link; otherwise it returns `ok: false`

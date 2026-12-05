@@ -54,6 +54,7 @@ import {
 import { neoTopicColor } from './topic-color.ts';
 import { neoTopicLabel } from './topic-label.ts';
 import { neoSessionKind } from './work-driver.ts';
+import { NeoPublicationSession } from './NeoPublicationSession.tsx';
 
 const states = {
   waiting: ['ask.state.waiting', 'text-warning', 'font-semibold'],
@@ -658,19 +659,23 @@ export function QuestionBox({
         <NeoTime at={question.createdAt} />
         {question.sourceSession?.link && onOpen && (
           <span class="ml-auto flex" data-question-source>
-            <button
-              type="button"
-              class={neoSecondaryClass}
-              aria-label={t('question.openSessionTitle', {
-                name: question.sourceSession.name ?? question.sourceSession.id,
-              })}
-              onClick={() => onOpen(question.sourceSession!.link!, question.sourceSession!.label)}
-            >
-              <NeoSessionMark
-                kind={neoSessionKind(question.sourceSession.adapter, question.sourceSession.link)}
-              />
-              {t('question.open')}
-            </button>
+            {question.sourceSession.adapter === 'claude-desktop' ? (
+              <NeoPublicationSession session={question.sourceSession} onOpen={onOpen} />
+            ) : (
+              <button
+                type="button"
+                class={neoSecondaryClass}
+                aria-label={t('question.openSessionTitle', {
+                  name: question.sourceSession.name ?? question.sourceSession.id,
+                })}
+                onClick={() => onOpen(question.sourceSession!.link!, question.sourceSession!.label)}
+              >
+                <NeoSessionMark
+                  kind={neoSessionKind(question.sourceSession.adapter, question.sourceSession.link)}
+                />
+                {t('question.open')}
+              </button>
+            )}
           </span>
         )}
       </div>

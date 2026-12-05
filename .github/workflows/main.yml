@@ -617,6 +617,16 @@ jobs:
           cat "$evidence/proof.log" "$evidence/run-status.json"
           exit "$status"
 
+      - name: Verify background Remote Control for new Neo session links
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/desktop-link-warmup"
+          status=0
+          TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/claude-desktop-link-warmup.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
   # ============================================
   # WEB TESTS
   # Run on: PR to dev (web paths), push to dev, workflow_dispatch

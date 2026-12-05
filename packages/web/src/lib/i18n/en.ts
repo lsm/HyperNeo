@@ -497,6 +497,7 @@ export const en = {
   'link.openFailed': 'Could not open the link. You can copy it and open it in your browser.',
   'session.loadFailed': 'This chat didn’t open.',
   'session.followReady': 'Remote Control is on. Tap Open again.',
+  'session.remoteControlOff': 'Open · Remote Control off',
   'session.openExternalFailed': 'Could not open the session link.',
   'session.loadEarlierFailed': 'Couldn’t load earlier messages. Try again',
   'composer.stop': 'Stop',
