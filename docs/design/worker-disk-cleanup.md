@@ -23,6 +23,8 @@ No path in this design deletes unpushed work, user content or a database. Every 
    - `prepareClaudeWorkEnvironment` skips the write when Git tracks the settings file (`git ls-files --error-unmatch`). The worker still gets the same paths in its Runtime Location brief (`workerWorkLocationsBrief`). Codex and SDK workers already get the variables from launch config, not a checkout file.
    - `readGeneratedPaths` accepts an untracked or ignored `.claude/settings.local.json` only when its parsed content equals exactly what the daemon writes into an empty file for that folder: `{ env: workerWorkEnvironment(directory) }`. Any other key or value, such as a permission the human granted or a sandbox policy, keeps the worktree. Every other ignored path, including `node_modules/`, still counts as dirty.
 2. **An hourly sweep for sessions archived anywhere.** A new job `worker.worktree.sweep`, scheduled like `neo.work.driver.refresh` (`scheduleDriverRefresh`, `enqueueUniquePending`) with a one-hour `runAt`. It lists each local desktop adapter's sessions with `includeClosed`. For every archived one whose folder still exists, it calls that adapter's existing archive path, which already runs only `cleanupOwnedWorktree` when the session is archived. The sweep takes no new delete path and no session-less folders. It then removes empty child folders of the Codex worktree root.
+
+   Cleanup refuses a checkout when it or any of its work folders (`builds`, `scratch`, `gh-config` from `workerWorkLocations`) holds a database file, ignored or not. Today that path removes managed clones without looking at ignored files (`readCleanupFacts` runs clone status without `--ignored`), and `releaseWorkerWorkFolders` removes the work folders without any Git check. The check is one more fact in `readCleanupFacts`, `holdsDatabase`, and `planOwnedWorktreeCleanup` keeps the checkout when it is true. It therefore covers the sweep, step 3 and the archives that run today. A database file is one whose name ends in `.db`, `.sqlite`, `.sqlite3`, `-wal`, `-shm` or `-journal`, or whose first 16 bytes are the SQLite header. The walk does not follow symlinks; an unreadable entry counts as a database. A kept checkout stays for the human.
 3. **Archive the worker when its todo is done and its matter has ended.** `requireNeoWorkerFolder` stops ending the release: with no folder, the release still calls `neo.session.archive` and skips only the probe-session step that needs the folder. The worktree, if any, is then the sweep's job. `kept_for_reuse` stays as it is: it already releases when the matter's ask closes.
 4. **Cargo output outside the worktree.** `workerWorkEnvironment` (`packages/daemon/src/lib/work-locations.ts`) adds `CARGO_TARGET_DIR=<HYPERNEO_BUILDS>/cargo`. All adapters already take their env from this function. The builds folder is already removed with the worktree (`releaseWorkerWorkFolders`). It is per worker, not one machine-wide target, because Cargo locks its target directory and parallel workers would wait on each other. Step 1's exact-content check reads the same function, so the new key stays in the match.
 
@@ -34,7 +36,7 @@ No path in this design deletes unpushed work, user content or a database. Every 
 
 ## Slices
 
-Each item is one PR in this order: 1, 4, 3, 2. Item 1 stops new settings edits first.
+Each is one PR in this order: 1, the `holdsDatabase` fact from step 2, 4, 3, the sweep. Item 1 stops new settings edits first; the database fact lands before anything archives more.
 
 ## Not in scope
 
