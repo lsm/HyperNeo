@@ -454,7 +454,8 @@ function ChatQuestionRow({
   );
 }
 
-const cardReplyLineClass = 'max-w-[94%] break-words px-px text-sm text-fg-faint max-md:max-w-full';
+const cardReplyLineClass = 'break-words px-px text-sm text-fg-faint';
+const chatRecapWidth = 'max-w-[94%] max-md:max-w-full';
 
 function CardReplyText({ asked, outcome }: { asked: string; outcome: string }) {
   return (
@@ -479,7 +480,7 @@ function AnsweredCardLine({
     <button
       type="button"
       data-chat-answer={card.questionId}
-      class={`block text-left hover:underline ${cardReplyLineClass}`}
+      class={`block text-left hover:underline ${chatRecapWidth} ${cardReplyLineClass}`}
       disabled={!onOpen}
       onClick={() => onOpen?.(`neo-ref-question-${card.questionId}`)}
     >
@@ -514,13 +515,13 @@ function CardReplyLine({
     <button
       type="button"
       data-card-reply-line
-      class={`block text-left hover:underline ${cardReplyLineClass}`}
+      class={`block max-w-full text-left hover:underline ${cardReplyLineClass}`}
       onClick={onOpen}
     >
       <CardReplyText asked={asked} outcome={outcome} />
     </button>
   ) : (
-    <p data-card-reply-line {...anchor} class={cardReplyLineClass}>
+    <p data-card-reply-line {...anchor} class={`${chatRecapWidth} ${cardReplyLineClass}`}>
       <CardReplyText asked={asked} outcome={outcome} />
     </p>
   );
