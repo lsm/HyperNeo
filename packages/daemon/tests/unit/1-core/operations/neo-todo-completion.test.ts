@@ -11,7 +11,9 @@ import {
 } from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import {
+  NEO_TODO_CHECK_ALREADY_MET,
   readNeoTodoCompletion,
+  requireNeoTodoCheckUnmet,
   requireNeoTodoMayFinish,
 } from '../../../../src/lib/neo/todo-completion.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
@@ -556,6 +558,66 @@ describe('coding todo PR ownership through add and edit', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe('a todo check that already holds', () => {
+  const merged = (urls: string[]) => ({ pack: 'coding', kind: 'pr_merged', params: { urls } });
+
+  test('add refuses a check that already passes and accepts one that does not', async () => {
+    const { db, store, call } = setup();
+    try {
+      const base = { plan: false, after: [], askId: 'ask', instruction: 'Switch the pool' };
+      expect(
+        await call('neo.todo.add', { ...base, title: 'Switch', check: merged([url(1)]) })
+      ).toEqual({ ok: false, reason: NEO_TODO_CHECK_ALREADY_MET });
+      expect(store.listTodos('ask')).toEqual([]);
+      expect(
+        await call('neo.todo.add', { ...base, title: 'Switch', check: merged([url(2)]) })
+      ).toMatchObject({ ok: true, todo: { state: 'todo' } });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('edit refuses a passing check on an unstarted todo but not on a started one', async () => {
+    const { db, store, call } = setup();
+    try {
+      const draft = {
+        title: 'Switch',
+        doneWhen: 'Merged',
+        check: merged([url(2)]),
+        instruction: 'Switch the pool',
+        named: null,
+      };
+      const waiting = store.addTodo('waiting', 'ask', draft, 1);
+      expect(await call('neo.todo.edit', { todoId: waiting.id, check: merged([url(1)]) })).toEqual({
+        ok: false,
+        reason: NEO_TODO_CHECK_ALREADY_MET,
+      });
+      expect(store.getTodo(waiting.id)?.check).toEqual(merged([url(2)]));
+      const started = store.addTodo('started', 'ask', draft, 1);
+      store.updateTodo(started, { state: 'doing', startedAt: 2 }, 2);
+      expect(
+        await call('neo.todo.edit', { todoId: started.id, check: merged([url(1)]) })
+      ).toMatchObject({ ok: true });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a failed or unmet check result does not refuse', () => {
+    const draft = { title: 'Switch' };
+    expect(requireNeoTodoCheckUnmet(draft, null)).toEqual({ value: draft });
+    expect(requireNeoTodoCheckUnmet(draft, { done: false, evidence: null })).toEqual({
+      value: draft,
+    });
+    expect(
+      requireNeoTodoCheckUnmet(draft, { done: true, evidence: 'x', failed: 'closed' })
+    ).toEqual({ value: draft });
+    expect(requireNeoTodoCheckUnmet(draft, { done: true, evidence: 'x' }, 5)).toEqual({
+      value: draft,
+    });
   });
 });
 

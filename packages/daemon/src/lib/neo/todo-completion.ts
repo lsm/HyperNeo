@@ -39,3 +39,26 @@ export function requireNeoTodoMayFinish<T extends { todo: NeoTodo; patch?: NeoTo
     },
   };
 }
+
+export const NEO_TODO_CHECK_ALREADY_MET =
+  'check_already_met: this check already passes, so the todo would close without its work. Name the outcome this work produces, such as the pull request it will open, not one that is already done.';
+
+export async function readNeoTodoDraftCheck(
+  packs: readonly NeoPack[],
+  draft: Pick<NeoTodo, 'check'> & { id?: string }
+): Promise<NeoTodoCheckResult | null> {
+  const rule = draft.check ? packs.find((pack) => pack.id === draft.check?.pack)?.todos : null;
+  if (!rule) return null;
+  const probe = { id: crypto.randomUUID(), ...draft } as NeoTodo;
+  return rule.check(probe, { readOnly: true }).catch(() => null);
+}
+
+export function requireNeoTodoCheckUnmet<T>(
+  draft: T,
+  held: NeoTodoCheckResult | null,
+  startedAt: number | null = null
+): Gate<T> {
+  return startedAt === null && held?.done && !held.failed
+    ? { reason: { ok: false, reason: NEO_TODO_CHECK_ALREADY_MET } }
+    : { value: draft };
+}
