@@ -1,6 +1,7 @@
 import { generateUUID, type Session } from '@hyperneo/shared';
 import type { SDKSystemMessage } from '@hyperneo/shared/sdk';
 import type { OxapInitDetails } from '@hyperneo/shared/types/oxap-harnesses';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import type { OxapHubClient } from './oxap-hub-client.ts';
 import { OXAP_VERSION } from './oxap-install.ts';
 import { publishOxapMessage } from './oxap-notice.ts';
@@ -11,7 +12,7 @@ import {
   type OxapReopenStore,
 } from './oxap-reopen.ts';
 
-type Source = { id: string; kind: string; display_name?: string };
+type Source = { id: string; protocol?: string; display_name?: string };
 type State = { current_model_id?: string; sources?: Source[] };
 type Capabilities = {
   endpoint?: { name?: string };
@@ -19,6 +20,23 @@ type Capabilities = {
 };
 type ToolCatalog = { tools?: { name: string }[]; sources?: Source[] };
 type ModelCatalog = { models?: { id: string; context_window?: number }[] };
+
+function selectMcpSources(tools: ToolCatalog | undefined, state: State | undefined) {
+  return (tools?.sources ?? state?.sources)?.filter(({ protocol }) => protocol === 'mcp');
+}
+
+function nameMcpServers(sources: Source[] | undefined) {
+  return sources?.map(({ id, display_name }) => ({ name: display_name || id }));
+}
+
+const listMcpServers = (superpipe({})('oap.init.mcpServers') as PipelineAPI)
+  .input(['tools', 'state'])
+  .pipe(selectMcpSources, ['tools', 'state'], 'sources')
+  .pipe(nameMcpServers, ['sources'], 'servers')
+  .end('servers') as (
+  tools: ToolCatalog | undefined,
+  state: State | undefined
+) => ReturnType<typeof nameMcpServers>;
 
 async function readPayload<T>(
   client: OxapHubClient,
@@ -59,7 +77,6 @@ export async function recordOxapInit(
     version: OXAP_VERSION,
     contextWindow,
   };
-  const mcpServers = (tools?.sources ?? state?.sources)?.filter(({ kind }) => kind === 'mcp');
   const message = {
     type: 'system',
     subtype: 'init',
@@ -70,7 +87,7 @@ export async function recordOxapInit(
     permissionMode,
     oxap,
     tools: tools?.tools?.map(({ name }) => name),
-    mcp_servers: mcpServers?.map(({ id, display_name }) => ({ name: display_name || id })),
+    mcp_servers: listMcpServers(tools, state),
   } as unknown as SDKSystemMessage;
   await publishOxapMessage(session.id, message, db, hub, ensureLive);
 }
