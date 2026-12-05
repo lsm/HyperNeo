@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; media-src 'none'; connect-src 'none'; font-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-MERMAID_NONCE'; base-uri 'none'; form-action 'none'"
+    >
+    <style>
+      body { margin: 0; }
+      svg { display: block; height: auto; max-width: 100%; margin: auto; }
+    </style>
+  </head>
+  <body inert>
+    <main id="diagram"></main>
+    <script nonce="MERMAID_NONCE">
+      const nonce = document.currentScript.nonce;
+      let failed = false;
+      const fail = () => {
+        if (failed) return;
+        failed = true;
+        parent.postMessage({ kind: 'mermaid-error' }, '*');
+      };
+      document.addEventListener('securitypolicyviolation', fail);
+      window.addEventListener('error', fail);
+      window.addEventListener('unhandledrejection', fail);
+
+      async function render(event) {
+        if (event.source !== parent || event.data?.kind !== 'render-mermaid') return;
+        window.removeEventListener('message', render);
+        try {
+          const { bundle, source, theme, maxTextSize } = event.data;
+          const library = document.createElement('script');
+          library.nonce = nonce;
+          library.text = bundle;
+          document.head.append(library);
+          const mermaid = globalThis.mermaid;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            theme,
+            layout: 'dagre',
+            look: 'classic',
+            maxTextSize,
+            maxEdges: 500,
+            suppressErrorRendering: true,
+            secure: [...mermaid.mermaidAPI.defaultConfig.secure, 'dompurifyConfig'],
+          });
+          const { svg } = await mermaid.render('artifact-diagram', source);
+          if (failed) return;
+          const output = document.getElementById('diagram');
+          output.innerHTML = svg;
+          const size = new ResizeObserver(() => {
+            if (!failed) parent.postMessage({ kind: 'mermaid-size', height: output.offsetHeight }, '*');
+          });
+          size.observe(output);
+        } catch {
+          fail();
+        }
+      }
+      window.addEventListener('message', render);
+      parent.postMessage({ kind: 'mermaid-ready' }, '*');
+    </script>
+  </body>
+</html>

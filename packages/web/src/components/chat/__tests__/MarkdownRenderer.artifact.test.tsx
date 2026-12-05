@@ -7,7 +7,10 @@ vi.mock('mermaid', () => ({
   default: { initialize: vi.fn(), parse: vi.fn(async () => true), run: mermaidRun },
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const document = [
   '# Report',
@@ -86,10 +89,12 @@ describe('MarkdownRenderer artifact links', () => {
     expect(anchor?.getAttribute('data-external-href')).toBe('https://example.com/spoof');
   });
 
-  it('shows a Mermaid block as its source instead of running the diagram renderer', async () => {
+  it('keeps the code block available when the isolated Mermaid renderer is unavailable', async () => {
+    const fetchBundle = vi.fn(async () => new Response(null, { status: 503 }));
+    vi.stubGlobal('fetch', fetchBundle);
     const source = 'graph TD\n  A[Start] --> B[End]';
     const container = await renderArtifact(`# Flow\n\n\`\`\`mermaid\n${source}\n\`\`\``);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => expect(fetchBundle).toHaveBeenCalledOnce());
     expect(mermaidRun).not.toHaveBeenCalled();
     expect(container.querySelector('pre code')?.textContent?.trim()).toBe(source);
   });
