@@ -81,10 +81,16 @@ python3 packages/desktop/tests/worker-drivers.py "$RUN/host" -v -k test_locked_u
 ```
 
 The real Desktop dispatch code receives simulated guardian replies. Confirm the
-worker sees the first missing setup step, unrelated refusals still return
-`screen_locked`, and no input dispatches. The fixture changes no privacy grants,
-plugin installation or lock state. In an attended test account, repeat with the
-signed app and one prerequisite absent at a time to verify real macOS detection.
+worker sees the first missing setup step and Desktop requests the setup window.
+Unrelated refusals still return `screen_locked` without requesting the window.
+Both refuse input. The fixture changes no privacy grants, plugin installation
+or lock state.
+
+On an attended test account with both HyperNeo grants and the setup window
+dismissed, repeat a worker call with the Mac locked and one Locked Use prerequisite
+missing. Check the worker's refusal, unlock manually and confirm the setup window
+opens and shows the missing step. Repeat with the window visible and another app in
+front to check that the refusal does not raise it.
 
 Close the owned app and stop its owned sidecar. Report missing display access,
 permission states, successful dispatch or screenshots as unverified; a successful
