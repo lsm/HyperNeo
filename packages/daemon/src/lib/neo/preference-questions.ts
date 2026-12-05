@@ -8,8 +8,8 @@ import { neoAskInputReads } from '../../storage/repositories/neo-ask-input-worke
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { applyPackPreferenceAnswer } from '../../storage/repositories/pack-preference-answer.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { openCardOnOwnAsk, requireCardAskSession } from './card-ask.ts';
-import { choiceCard } from './human-card.ts';
+import { requireCardAskSession } from './card-ask.ts';
+import { choiceCard, openHumanCard } from './human-card.ts';
 import { PackPreferenceInput, validatePackPreference } from './preference-operations.ts';
 import { formatPreferenceChoice, formatPreferenceProposal } from './preference-proposal.ts';
 import { getNeoPackPreference } from './preferences.ts';
@@ -125,14 +125,7 @@ export function createPackPreferenceQuestions(
           if (new Set(options).size !== options.length)
             return { ok: false as const, reason: 'duplicate_alternative' };
           const { text } = card;
-          openCardOnOwnAsk(
-            store,
-            questionId,
-            sessionId,
-            'settings',
-            choiceCard(text, options),
-            Date.now()
-          );
+          openHumanCard(store, questionId, { sessionId }, choiceCard(text, options), Date.now());
           db.prepare(`INSERT INTO neo_pack_preference_proposals (question_id, request_id, values_json, question_text)
         VALUES (?, ?, ?, ?)`).run(questionId, input.requestId, json, text);
           return { ok: true as const, questionId };

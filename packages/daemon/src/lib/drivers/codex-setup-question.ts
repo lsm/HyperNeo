@@ -1,8 +1,7 @@
 import { choiceCard, openHumanCard } from '../neo/human-card.ts';
-import { neoDerivedId } from '../neo/derived-id.ts';
+import { NEO_BUTTON_ONLY } from '../neo/button-only-card.ts';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 
-const title = 'Set up the shared Codex server';
 const approve = 'Set up Codex';
 const decline = 'Keep current setup';
 const text =
@@ -23,20 +22,15 @@ export function codexSetupQuestion(store: NeoAskTodoRepository, ensureNeo: () =>
   return {
     async open(id: string) {
       if (store.getQuestion(id)) return;
-      const askId = neoDerivedId(`codex-setup:${id}`);
-      const now = Date.now();
-      const ask =
-        store.getAsk(askId) ??
-        store.openAsk({
-          id: askId,
-          sessionId: await ensureNeo(),
-          projectId: null,
-          originMessageId: null,
-          title,
-          request: text,
-          createdAt: now,
-        });
-      openHumanCard(store, id, ask.id, { ...choiceCard(text, [approve, decline]), todos: [] }, now);
+      const sessionId = await ensureNeo();
+      if (store.getQuestion(id)) return;
+      openHumanCard(
+        store,
+        id,
+        { sessionId },
+        { ...choiceCard(text, [approve, decline]), cause: NEO_BUTTON_ONLY },
+        Date.now()
+      );
     },
     answer(id: string) {
       const question = store.getQuestion(id);

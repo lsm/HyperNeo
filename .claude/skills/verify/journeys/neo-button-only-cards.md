@@ -25,6 +25,10 @@ removing the todo.
 The standalone fixture also verifies that only its owning Neo can retire it,
 that a hold survives a refused retirement, and that both receipts carry the
 owner session without an ask id.
+The rule, preference, Codex setup, and Home conflict producers each open an
+ask-less card. Their owners still receive a button-only refusal for chat
+answers. Other Neo sessions receive the owner refusal first. The retained
+Codex setup fixture reuses an attached question and settles its old ask.
 
 Keep `button-only-cards.json`, the proof log and the wrapper's exit status.
 This journey exercises daemon card operations and the driver refresh. It

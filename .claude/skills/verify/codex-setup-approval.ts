@@ -102,7 +102,8 @@ const cli = (...flags: string[]) => child([process.execPath, 'packages/cli/main.
 const read = () => app.settingsManager.getGlobalSettings().codexAppServerBridge;
 async function cards() {
   const snapshot = await rpc('neo.snapshot') as NeoSnapshot;
-  return (snapshot.todoAsks ?? []).flatMap((entry) => entry.questions).filter((card) => card.state === 'open' && card.options?.includes('Set up Codex'));
+  return [...(snapshot.standaloneQuestions ?? []), ...(snapshot.todoAsks ?? []).flatMap((entry) => entry.questions)]
+    .filter((card) => card.state === 'open' && card.options?.includes('Set up Codex'));
 }
 async function until<T>(probe: () => Promise<T | undefined>, label: string): Promise<T> {
   const deadline = Date.now() + 8000;
@@ -131,6 +132,8 @@ try {
   db.close();
   assert.equal((await send()).ok, true);
   const pending = await oneCard();
+  assert.equal('askId' in pending, false);
+  assert.match(pending.sessionId ?? '', /^neo:/);
   assert(pending.text.includes('private server') && pending.text.includes('Desktop or phone'));
   assert.deepEqual(effects, []);
   await assert.rejects(stat(tokenFile), { code: 'ENOENT' });

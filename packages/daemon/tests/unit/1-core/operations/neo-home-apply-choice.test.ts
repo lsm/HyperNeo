@@ -19,6 +19,7 @@ import { createTestDb } from '../../../helpers/database.ts';
 
 const human: OperationCaller = { source: 'rpc', principal: 'local' };
 const owner: OperationCaller = { source: 'mcp', role: 'neo', sessionId: 'neo:root' };
+const writeAsk = 'home-write';
 let run: string, root: string, peer: string, remote: string;
 let db: Awaited<ReturnType<typeof createTestDb>>,
   home: NeoHomeRepository,
@@ -77,19 +78,21 @@ async function conflict(path = 'notes.md') {
   const result = await call('neo.home.read', { path });
   expect(result.reason).toContain('conflict');
   const question = store.getQuestion(result.questionId!);
-  if (!question?.askId) throw new Error('Expected an attached conflict question');
+  if (!question) throw new Error('Expected a conflict question');
+  expect(question.sessionId).toBe(owner.sessionId);
+  expect(question).not.toHaveProperty('askId');
   return { question, local, other };
 }
 async function approve(questionId: string, answer: string | string[] = ['Use remote']) {
   expect((await call('neo.question.answer', { questionId, answer })).ok).toBe(true);
 }
-async function confirmation(askId: string, path: string, content: string) {
+async function confirmation(path: string, content: string) {
   const confirm = { path, sha256: createHash('sha256').update(content).digest('hex') };
   const result = await call(
     'neo.question.ask',
     {
       retireWhen: pendingTodoCheck,
-      askId,
+      askId: writeAsk,
       kind: 'choice',
       text: `Save ${path}\nSHA-256: ${confirm.sha256}`,
       options: ['Use these exact bytes'],
@@ -158,6 +161,15 @@ beforeEach(async () => {
   await git(peer, 'remote', 'add', 'origin', remote);
   db = await createTestDb();
   store = new NeoAskTodoRepository(db.getDatabase());
+  store.openAsk({
+    id: writeAsk,
+    sessionId: owner.sessionId!,
+    projectId: null,
+    originMessageId: null,
+    title: 'Write a home file',
+    request: 'Confirm the exact file contents.',
+    createdAt: 1,
+  });
   home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()), store);
   expect(await home.init(remote)).toMatchObject({ ok: true });
 });
@@ -172,12 +184,12 @@ afterEach(async () => {
 
 describe('Human-recorded conflict version saves', () => {
   test('does not cite an unrelated answered question as a home conflict choice', async () => {
-    const { question } = await conflict();
+    await conflict();
     const unrelated = await call(
       'neo.question.ask',
       {
         retireWhen: pendingTodoCheck,
-        askId: question.askId,
+        askId: writeAsk,
         kind: 'choice',
         text: 'Which version?',
         options: ['Keep local', 'Use remote'],
@@ -254,12 +266,12 @@ describe('Human-recorded conflict version saves', () => {
         reason: expect.stringContaining('confirmation_required'),
       });
       expect(await state()).toEqual(before);
-      const wrong = await confirmation(question.askId, path, localText);
+      const wrong = await confirmation(path, localText);
       expect(await call('neo.home.save', { ...input, questionId: wrong })).toMatchObject({
         ok: false,
         reason: expect.stringContaining('confirmation_required'),
       });
-      const yes = await confirmation(question.askId, path, remoteText);
+      const yes = await confirmation(path, remoteText);
       expect(await call('neo.home.save', { ...input, questionId: yes })).toMatchObject({
         ok: true,
       });
@@ -516,7 +528,7 @@ describe('Conflict choice application', () => {
     await approve(question.id);
     await writeFile(join(root, '.git', 'info', 'exclude'), 'decisions.md\n');
     await writeFile(join(root, 'decisions.md'), 'Human private decision history\n');
-    const yes = await confirmation(question.askId, 'direction.md', remoteText);
+    const yes = await confirmation('direction.md', remoteText);
     const before = await state();
     expect(
       await call('neo.home.save', {

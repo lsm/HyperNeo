@@ -26,25 +26,14 @@ export function reportHomeConflict<T extends { ok: boolean }>(
     if (
       existing.answeredBy === 'chat' &&
       existing.options &&
-      store.getAsk(existing.askId)?.sessionId === sessionId
+      store.questionOwner(existing) === sessionId
     )
       store.reopenChatApproval(existing, choice ? [choice] : existing.options, Date.now());
   } else {
-    const askId = neoDerivedId(`home-conflict-ask:${conflict.id}`);
-    if (!store.getAsk(askId))
-      store.openAsk({
-        id: askId,
-        projectId: null,
-        sessionId,
-        originMessageId: null,
-        title: 'Resolve Neo home sync conflict',
-        request: 'Review both preserved versions before proposing a resolution.',
-        createdAt: Date.now(),
-      });
     openHumanCard(
       store,
       questionId,
-      askId,
+      { sessionId },
       {
         text: conflict.text,
         document: conflict.document,
@@ -75,7 +64,7 @@ export function requireHomeChoice(
     question.kind !== 'choice' ||
     question.answeredAt === null ||
     !sessionId ||
-    store.getAsk(question.askId)?.sessionId !== sessionId ||
+    store.questionOwner(question) !== sessionId ||
     !choice
   )
     return {

@@ -51,6 +51,7 @@ type Reply = {
   answer?: string | string[];
   words?: string;
   todo?: { state: string };
+  preference?: { value: unknown };
 };
 const human = async (name: string, input: unknown) => {
   const reply = await hub.request<Reply & { value?: Reply }>('operation.invoke', { name, input });
@@ -123,8 +124,20 @@ try {
       { ...choice, options: [...choice.options], multiple: false, noLabel: null, yesLabel: null, ...fields },
       Date.now()
     );
-  const codexId = 'legacy-codex';
-  await codexSetupQuestion(store, async () => sessionId).open(codexId);
+  const codexId = 'standalone-codex';
+  const codex = codexSetupQuestion(store, async () => sessionId);
+  await codex.open(codexId);
+  const legacyCodex = 'legacy-codex';
+  const legacyCodexAsk = neoDerivedId(`codex-setup:${legacyCodex}`);
+  store.openAsk({
+    id: legacyCodexAsk, sessionId, projectId: null, originMessageId: null,
+    title: 'Legacy Codex setup', request: 'Approve setup.', createdAt: Date.now(),
+  });
+  store.askQuestion(legacyCodex, legacyCodexAsk, {
+    ...choice, options: ['Set up Codex', 'Keep current setup'], multiple: false,
+    noLabel: null, yesLabel: null, todos: [],
+  }, Date.now());
+  await codex.open(legacyCodex);
   const local = 'a'.repeat(40), remote = 'b'.repeat(40);
   const conflict = reportHomeConflict(
     {
@@ -143,13 +156,22 @@ try {
   const marked = await neo('neo.question.ask', { ...input, buttonOnly: true });
   assert.equal(marked.question?.cause, 'button-only');
   const rule = await neo('neo.rule.ask', { requestId: 'rule', add: ['Synthetic rule.'] });
-  const preference = await neo('pack.preferences.ask', {
+  const setting = { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/example' }, key: 'mergePolicy' };
+  const proposal = {
     requestId: 'preference',
-    values: [{ pack: 'coding', scope: { kind: 'repo', key: 'synthetic/example' }, key: 'mergePolicy', value: 'ci_only' }],
+    values: [{ ...setting, value: 'ci_only' }],
+  };
+  const rejectedPreference = await neo('pack.preferences.ask', {
+    ...proposal, values: [{ ...setting, value: 'invalid' }],
   });
+  assert.equal(rejectedPreference.ok, false);
+  const preference = await neo('pack.preferences.ask', proposal);
+  assert.equal((await neo('pack.preferences.ask', proposal)).questionId, preference.questionId);
+  evidence.push({ name: 'preference retry', rejectedPreference, preference });
   const cases = {
     marked: marked.question?.id,
     codex: codexId,
+    legacyCodex,
     conflict: conflict.questionId,
     repository: homeRepo.id,
     rule: rule.questionId,
@@ -162,18 +184,24 @@ try {
   };
   const send = (questionId: string, requestId: string, content: string) =>
     human('neo.message.send', { sessionId, requestId, content, replyTo: { kind: 'question', id: questionId } });
+  const standaloneCases = new Set(['codex', 'conflict', 'rule', 'preference']);
   for (const [name, questionId] of Object.entries(cases)) {
     assert(questionId, name);
     const card = store.getQuestion(questionId)!;
     const content = card.options?.[0] ?? 'yes';
     const requestId = crypto.randomUUID();
     const sent = await send(questionId, requestId, name === 'marked' ? '1' : content);
+    if (standaloneCases.has(name)) {
+      const stranger = await neo('neo.question.recordReply', { questionId, messageId: requestId, answer: content }, `neo:${crypto.randomUUID()}`);
+      evidence.push({ name, stranger });
+      assert.match(stranger.reason ?? '', /^other_session:/, name);
+    }
     const recorded = await neo('neo.question.recordReply', { questionId, messageId: requestId, answer: content });
     const read = await human('neo.question.get', { questionId });
     const prompts = app.db.getSDKMessageRepo().getStoredPromptsByUuid(sessionId, requestId);
     const prompt = JSON.stringify(prompts[0]);
     const retired = await neo('neo.question.retire', { questionId, reason: 'Synthetic retirement' });
-    const replaced = await neo('neo.question.ask', { ...input, askId: card.askId, replaces: questionId });
+    const replaced = await neo('neo.question.ask', { ...input, askId: card.askId ?? askId, replaces: questionId });
     evidence.push({ name, sent, read, prompt, retired, replaced, recorded });
     assert.equal(sent.ok, true, name);
     assert.equal(read.question?.state, 'open', name);
@@ -181,11 +209,22 @@ try {
     assert.equal(prompts.length, 1, name);
     assert(prompt.includes(questionId) && prompt.includes(card.text.split('\n')[0]), name);
     assert.match(retired.reason ?? '', /^human_decision_required:/, name);
-    assert.match(replaced.reason ?? '', /^human_decision_required:/, name);
+    assert.match(replaced.reason ?? '', standaloneCases.has(name) ? /^other_ask:/ : /^human_decision_required:/, name);
     const answered = await human('neo.question.answer', { questionId, answer: content });
     evidence.push({ name, answered });
     assert.equal(answered.question?.answeredBy, 'button', name);
+    if (standaloneCases.has(name)) {
+      assert.equal(answered.question.sessionId, sessionId, name);
+      assert.equal('askId' in answered.question, false, name);
+    }
   }
+  assert.equal(codex.answer(legacyCodex), true);
+  codex.retire(legacyCodex, true);
+  assert.equal(store.getAsk(legacyCodexAsk)?.status, 'done');
+  const savedPreference = await human('pack.preferences.get', setting);
+  evidence.push({ name: 'applied preference', savedPreference });
+  assert.equal(savedPreference.preference?.value, 'ci_only');
+  console.log('PASS: all four producers returned owner-only button receipts; the reused Codex card settled its legacy ask.');
   const ordinary = await neo('neo.question.ask', { ...input, text: 'Choose an ordinary option' });
   const questionId = ordinary.question!.id;
   for (const words of ['1', 'Apply', 'Which teams?']) {

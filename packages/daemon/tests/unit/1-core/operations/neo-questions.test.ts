@@ -905,6 +905,40 @@ describe('neoQuestionAnsweredNote', () => {
 });
 
 describe('neo.question.retire and replaces', () => {
+  test('a standalone replacement keeps its owner and refuses linked todos', () => {
+    const { db, store } = setup();
+    try {
+      const sessionId = 'neo:standalone-owner';
+      const draft = {
+        text: 'Proceed?',
+        kind: 'yesno' as const,
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+      };
+      const card = store.askQuestion('standalone', { sessionId }, draft, 1);
+      for (const link of [{ todoId: 't1' }, { todos: ['t1'] }]) {
+        expect(() => store.replaceQuestion(card, 'invalid', { ...draft, ...link }, 2)).toThrow(
+          'A standalone question cannot link todos.'
+        );
+        expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', sessionId });
+        expect(store.getQuestion('invalid')).toBeNull();
+      }
+      expect(store.replaceQuestion(card, 'replacement', draft, 2)).toMatchObject({
+        sessionId,
+        todos: [],
+      });
+      expect(store.getQuestion(card.id)).toMatchObject({
+        state: 'retired',
+        replacedBy: 'replacement',
+      });
+      expect(store.getQuestion('replacement')).not.toHaveProperty('askId');
+    } finally {
+      db.close();
+    }
+  });
+
   test('a button-only question stays open until the human answers it', async () => {
     const { db, call, asked } = setup();
     try {
