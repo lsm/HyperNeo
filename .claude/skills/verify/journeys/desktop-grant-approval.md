@@ -19,10 +19,11 @@ python3 packages/desktop/tests/worker-drivers.py \
   -k owner_approval_covers -k owner_decline_is -k owner_wait_is -k simultaneous_classes
 ```
 
-Pass means four tests report `OK`: one approval covers pointer and keyboard,
-concurrent requests share a dialog, decline and timeout return to the caller,
-and a targetless window listing reaches the fake driver. This does not verify
-the signed host or the real dialog.
+Pass means four tests report `OK`. Pending pointer and keyboard requests share
+one held dialog and return `waiting_for_owner` without dispatch. After approval,
+both actions dispatch using the same grant. Decline and timeout return to their
+callers, and a targetless window listing reaches the fake driver. The signed
+host and real dialog have a separate attended check below.
 
 ```bash
 cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml \
