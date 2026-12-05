@@ -520,8 +520,10 @@ export class NeoService {
       hasProject: (id) => !!this.repo.getProject(id),
       publication: (conversation, id) => this.publications.get(conversation, id),
       lookupSession: async (id) => (await this.resolveSessionSource(id)).status,
-      append: async (input, speaker) => {
-        const saved = await this.db.gateway.call(neoPublicationWrites, 'append', input, speaker);
+      append: async (input, speaker, cardQuestionId) => {
+        const saved = await this.db.gateway.call(neoPublicationWrites, 'append', input, speaker, {
+          cardQuestionId,
+        });
         if (saved.accepted && (saved.created || saved.versionCreated))
           this.warmLinkedSession(saved.publication.session);
         return saved;

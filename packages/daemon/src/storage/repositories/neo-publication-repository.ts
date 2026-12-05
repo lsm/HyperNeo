@@ -9,6 +9,7 @@ import type { NeoAsk } from '@hyperneo/shared/types/neo-snapshot';
 import type {
   NeoPublication,
   NeoPublicationAppendResult,
+  NeoPublicationCard,
   NeoPublicationInput,
 } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -17,8 +18,14 @@ import { admitNeoPublication, workerSession } from '../../lib/neo/publication.ts
 import type { Database } from '../sqlite-compat.ts';
 import type { OperationCaller } from '../../lib/operations/registry.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
+import { readNeoConversationQuestion } from './neo-answered-card-read.ts';
 
+type CardRefusal = Extract<
+  NeoPublicationAppendResult,
+  { reason: 'unknown_card' | 'card_not_open' }
+>;
 export type NeoPublicationWriteResult = NeoPublicationAppendResult & { versionCreated?: true };
+type AppendOptions = { unownedReplyTo?: boolean; cardQuestionId?: string };
 
 type Row = { sequence: number; payloadJson: string; createdAt: string };
 const columns = 'sequence, payload_json AS payloadJson, created_at AS createdAt';
@@ -63,40 +70,87 @@ function hasTrigger(
     .get(conversationId, triggerId, publicationId);
 }
 
-function appendImmutable(
+function findCardReply(
+  db: Database,
+  conversationId: string,
+  reply: NonNullable<NeoPublicationInput['cardReply']>
+): Row | null {
+  return db
+    .prepare(`SELECT ${columns} FROM neo_publications WHERE conversation_id = ?
+      AND (json_extract(payload_json, '$.cardReply.mutationId') = ? OR
+        (json_extract(payload_json, '$.cardReply.askId') = ? AND
+         json_extract(payload_json, '$.cardReply.sourceMessageIds') = ?)) ORDER BY sequence LIMIT 1`)
+    .get(
+      conversationId,
+      reply.mutationId,
+      reply.askId,
+      JSON.stringify(reply.sourceMessageIds)
+    ) as Row | null;
+}
+
+function resolvePublicationCard(
   db: Database,
   input: NeoPublicationInput,
-  payload: string,
+  questionId: string
+):
+  | { value: NeoPublicationCard }
+  | {
+      reason: CardRefusal | { accepted: false; reason: 'publication_conflict' };
+    } {
+  const prior = new NeoPublicationRepository(db).publicationReceipt(
+    input.conversationId,
+    input.publicationId,
+    input.cardReply
+  );
+  if (prior)
+    return prior.card?.questionId === questionId
+      ? { value: prior.card }
+      : { reason: { accepted: false, reason: 'publication_conflict' } };
+  const question = readNeoConversationQuestion(db, `neo:${input.conversationId}`, questionId);
+  if (!question) return { reason: { accepted: false, reason: 'unknown_card' } };
+  const state = question.state !== 'open' ? question.state : question.heldAt ? 'held' : 'open';
+  return state === 'open'
+    ? { value: { questionId, askId: question.askId } }
+    : {
+        reason: {
+          accepted: false,
+          reason: 'card_not_open',
+          detail: `Card ${questionId} is ${state}. Drop card or ask a new card, then retry the same requestId.`,
+        },
+      };
+}
+
+function appendImmutable(
+  db: Database,
+  draft: NeoPublicationInput,
   speaker?: string,
-  options?: { unownedReplyTo?: boolean }
+  options?: AppendOptions
 ): NeoPublicationWriteResult {
+  const mode = options?.cardQuestionId ? 'immediate' : undefined;
   return db.transaction((): NeoPublicationWriteResult => {
     if (
       speaker &&
       !isPublicationSpeaker(
-        input.conversationId,
+        draft.conversationId,
         speaker,
         new SettingsRepository(db).getGlobalSettings().neo?.front?.enabled === true
       )
     )
       return { accepted: false, reason: 'publication_superseded' };
+    let input = draft;
+    if (options?.cardQuestionId) {
+      const card = resolvePublicationCard(db, draft, options.cardQuestionId);
+      if ('reason' in card) return card.reason;
+      const { card: _card, ...fields } = draft;
+      input = { card: card.value, ...fields };
+    }
     if (input.cardReply) {
       const target = db
         .prepare('SELECT ask_id FROM neo_questions WHERE id = ?')
         .get(input.cardReply.questionId) as { ask_id: string } | null;
       if (target?.ask_id !== input.cardReply.askId)
         return { accepted: false, reason: 'invalid_publication' };
-      const prior = db
-        .prepare(`SELECT ${columns} FROM neo_publications WHERE conversation_id = ?
-        AND (json_extract(payload_json, '$.cardReply.mutationId') = ? OR
-          (json_extract(payload_json, '$.cardReply.askId') = ? AND
-           json_extract(payload_json, '$.cardReply.sourceMessageIds') = ?)) ORDER BY sequence LIMIT 1`)
-        .get(
-          input.conversationId,
-          input.cardReply.mutationId,
-          input.cardReply.askId,
-          JSON.stringify(input.cardReply.sourceMessageIds)
-        ) as Row | null;
+      const prior = findCardReply(db, input.conversationId, input.cardReply);
       if (prior) {
         const current = decode(prior);
         if (
@@ -105,16 +159,24 @@ function appendImmutable(
             JSON.stringify(input.cardReply.sourceMessageIds)
         )
           return { accepted: false, reason: 'publication_conflict' };
-        if (
-          input.publicationId === (current.revisionId ?? current.publicationId) ||
-          current.revisions?.some(
-            (revision) =>
-              revision.revisionId === input.publicationId ||
-              (input.cardReply!.mutationId !== current.cardReply!.mutationId &&
-                revision.revisionId === input.cardReply!.mutationId)
+        const receipt =
+          input.publicationId === (current.revisionId ?? current.publicationId)
+            ? current
+            : current.revisions?.find(
+                (revision) =>
+                  revision.revisionId === input.publicationId ||
+                  (input.cardReply!.mutationId !== current.cardReply!.mutationId &&
+                    revision.revisionId === input.cardReply!.mutationId)
+              );
+        if (receipt) {
+          if (
+            receipt.card?.questionId !== input.card?.questionId ||
+            (receipt.card &&
+              (receipt.shortText !== input.shortText || receipt.fullText !== input.fullText))
           )
-        )
+            return { accepted: false, reason: 'publication_conflict' };
           return { accepted: true, created: false, publication: current };
+        }
         if (
           input.artifacts &&
           current.artifacts?.some(
@@ -132,6 +194,7 @@ function appendImmutable(
           if (revisions.some((revision) => revision.revisionId === revisionId)) continue;
           revisions.push({
             revisionId,
+            card: current.card,
             shortText: current.shortText,
             fullText: current.fullText,
             session: current.session,
@@ -148,6 +211,7 @@ function appendImmutable(
           artifacts: input.artifacts ?? current.artifacts,
           links: input.links,
           session: input.session,
+          card: input.card,
           cardReply: input.cardReply,
           revisionId: input.publicationId,
           revisions,
@@ -182,6 +246,7 @@ function appendImmutable(
           reason: 'publication_superseded',
         };
     }
+    const payload = JSON.stringify(input);
     const inserted = db
       .prepare(`INSERT INTO neo_publications(conversation_id, publication_id, payload_json, created_at)
         VALUES (?, ?, ?, ?) ON CONFLICT(conversation_id, publication_id) DO NOTHING
@@ -216,6 +281,7 @@ function appendImmutable(
     const initial = first
       ? {
           ...original,
+          card: first.card,
           shortText: first.shortText,
           fullText: first.fullText,
           session: workerSession(first.session),
@@ -226,7 +292,7 @@ function appendImmutable(
       (initial && JSON.stringify(admitNeoPublication(initial)) === JSON.stringify({ value: input }))
       ? { accepted: true, created: !!inserted, publication: decode(row) }
       : { accepted: false, reason: 'publication_conflict' };
-  })();
+  }, mode)();
 }
 
 const append = (superpipe({})('neo-publication-append') as PipelineAPI)
@@ -258,13 +324,12 @@ const append = (superpipe({})('neo-publication-append') as PipelineAPI)
     ['append', 'speaker'],
     'append'
   )
-  .pipe(JSON.stringify, 'append', 'payload')
-  .pipe(appendImmutable, ['db', 'append', 'payload', 'speaker', 'options'], 'append')
+  .pipe(appendImmutable, ['db', 'append', 'speaker', 'options'], 'append')
   .end('append') as (
   input: unknown,
   db: Database,
   speaker?: string,
-  options?: { unownedReplyTo?: boolean }
+  options?: AppendOptions
 ) => NeoPublicationWriteResult | 'invalid_publication';
 
 const readPage = (superpipe({})('neo-publication-page') as PipelineAPI)
@@ -307,11 +372,7 @@ export class NeoPublicationRepository {
     });
   }
 
-  append(
-    input: unknown,
-    speaker?: string,
-    options?: { unownedReplyTo?: boolean }
-  ): NeoPublicationWriteResult {
+  append(input: unknown, speaker?: string, options?: AppendOptions): NeoPublicationWriteResult {
     const result = append(input, this.db, speaker, options);
     if (result === 'invalid_publication') return { accepted: false, reason: result };
     return result;
@@ -324,6 +385,25 @@ export class NeoPublicationRepository {
       )
       .get(conversationId, publicationId) as Row | null;
     return row ? decode(row) : null;
+  }
+
+  publicationReceipt(
+    conversationId: string,
+    publicationId: string,
+    reply?: NeoPublicationInput['cardReply']
+  ) {
+    const exact = this.get(conversationId, publicationId);
+    if (!reply) return exact;
+    const row = exact
+      ? null
+      : findCardReply(this.db, conversationId, {
+          ...reply,
+          sourceMessageIds: [...new Set(reply.sourceMessageIds)].sort(),
+        });
+    const publication = exact ?? (row && decode(row));
+    if (!publication) return null;
+    if ((publication.revisionId ?? publication.publicationId) === publicationId) return publication;
+    return publication.revisions?.find(({ revisionId }) => revisionId === publicationId) ?? null;
   }
 
   toldForAsk(

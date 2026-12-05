@@ -41,3 +41,13 @@ export function readNeoConversationAskIds(
 export function readNeoRecentAnswerRows(db: Database, root: string | null) {
   return db.prepare(NEO_RECENT_ANSWERS).all(root) as RecentAnswerRow[];
 }
+
+export function readNeoConversationQuestion(db: Database, root: string, id: string) {
+  const question = db
+    .prepare('SELECT ask_id AS askId, state, held_at AS heldAt FROM neo_questions WHERE id = ?')
+    .get(id) as { askId: string | null; state: NeoQuestion['state']; heldAt: number | null } | null;
+  return question?.askId &&
+    readNeoConversationAskIds(db, root, [question.askId]).has(question.askId)
+    ? { ...question, askId: question.askId }
+    : null;
+}

@@ -31478,6 +31478,24 @@
                               "maxLength": 500,
                               "type": "string"
                             },
+                            "card": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "askId": {
+                                  "maxLength": 160,
+                                  "type": "string"
+                                },
+                                "questionId": {
+                                  "maxLength": 160,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "questionId",
+                                "askId"
+                              ],
+                              "type": "object"
+                            },
                             "cardReply": {
                               "additionalProperties": false,
                               "properties": {
@@ -37196,6 +37214,19 @@
             "maxLength": 500,
             "type": "string"
           },
+          "card": {
+            "additionalProperties": false,
+            "properties": {
+              "questionId": {
+                "maxLength": 160,
+                "type": "string"
+              }
+            },
+            "required": [
+              "questionId"
+            ],
+            "type": "object"
+          },
           "cardReply": {
             "additionalProperties": false,
             "properties": {
@@ -37538,6 +37569,24 @@
                   "awaiting": {
                     "maxLength": 500,
                     "type": "string"
+                  },
+                  "card": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "askId": {
+                        "maxLength": 160,
+                        "type": "string"
+                      },
+                      "questionId": {
+                        "maxLength": 160,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "questionId",
+                      "askId"
+                    ],
+                    "type": "object"
                   },
                   "cardReply": {
                     "additionalProperties": false,
@@ -38145,6 +38194,24 @@
                     "awaiting": {
                       "maxLength": 500,
                       "type": "string"
+                    },
+                    "card": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "askId": {
+                          "maxLength": 160,
+                          "type": "string"
+                        },
+                        "questionId": {
+                          "maxLength": 160,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "questionId",
+                        "askId"
+                      ],
+                      "type": "object"
                     },
                     "cardReply": {
                       "additionalProperties": false,

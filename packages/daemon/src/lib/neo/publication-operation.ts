@@ -17,6 +17,7 @@ export function publicationIdFor(sessionId: string, requestId: string): string {
 }
 import {
   foldPublicationDetails,
+  NeoPublicationCardDraft,
   NeoPublicationObject,
   NeoPublicationReplyFields,
   NeoPublicationResultSchema,
@@ -25,6 +26,7 @@ import {
 } from './publication.ts';
 
 export const NeoPublicationDraft = NeoPublicationObject.omit({
+  card: true,
   conversationId: true,
   publicationId: true,
   askOrigin: true,
@@ -45,6 +47,7 @@ export const NeoPublicationDraft = NeoPublicationObject.omit({
 })
   .extend({
     ...NeoPublicationReplyFields,
+    card: NeoPublicationCardDraft.optional(),
     requestId: z.string().min(1).max(160),
     deliverable: z
       .literal(true)
@@ -100,7 +103,11 @@ interface NeoPublicationRuntime {
     publicationId: string
   ): Pick<NeoPublicationInput, 'session'> | null;
   sourceSession(sessionId: string): string | undefined;
-  append(input: NeoPublicationInput, speaker?: string): Receipt | Promise<Receipt>;
+  append(
+    input: NeoPublicationInput,
+    speaker: string,
+    cardQuestionId?: string
+  ): Receipt | Promise<Receipt>;
   speech(
     sessionId: string,
     version: string,
@@ -304,6 +311,14 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
       'draft'
     )
     .pipe(
+      (draft: Draft, proof: Proof): { value: Proof } | { reason: Rejection } =>
+        draft.card && proof.binding.sessionId === frontSessionId(proof.root.sessionId.slice(4))
+          ? { reason: { accepted: false, reason: 'invalid_publication' } }
+          : { value: proof },
+      ['draft', 'publication'],
+      'result:publication'
+    )
+    .pipe(
       (proof: Proof, caller: OperationCaller) =>
         requirePublicationLifetime(
           proof,
@@ -318,6 +333,7 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
       (draft: Draft, proof: Proof, workOn?: boolean) => {
         const {
           requestId,
+          card,
           spoken: _spoken,
           progress,
           deliverable: _deliverable,
@@ -355,7 +371,8 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
             conversationId: proof.root.sessionId.slice(4),
             ...(workOn === undefined ? {} : { workOn }),
           },
-          proof.binding.sessionId
+          proof.binding.sessionId,
+          card?.questionId
         );
       },
       ['draft', 'publication', 'workOn'],

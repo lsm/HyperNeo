@@ -127,7 +127,7 @@ try {
     goalId, questionId: question.id, answer: 'yes', answeredBy: 'button',
   });
   assert.equal(direct.accepted, false);
-  assert.match(direct.reason, /^human_only:/);
+  assert.match(direct.reason, /^card_only:/);
   const directComplete = await rpc<{ accepted: boolean; reason: string }>('goal.session.update', {
     ownerSessionId: sessionId, goalId, status: 'completed',
   });
