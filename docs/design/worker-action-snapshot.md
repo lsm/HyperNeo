@@ -54,8 +54,9 @@ New `lib/desktop/approval-snapshot.ts`:
 - `approvalSnapshot(structured, call)` returns `{ value }` or `{ reason }`
   for the staging read. It merges `elements` and `observations` by
   `walk_order` and finds the target: the row at `located` for a token
-  call, or for a point, the smallest row frame that holds it. No target is
-  `target_unverified`; `truncated: true` or any
+  call, or for a point, the smallest `elements` row frame that holds it.
+  The target is always an `elements` row, since only those carry a token;
+  an `observations` row never is. No target is `target_unverified`; `truncated: true` or any
   `degraded_reason` is `context_incomplete`. The value is
   `{ window, target, rows }`: the window title, the target's
   `{ role, label, at, scroll_path }` with `at` its frame relative to the
@@ -70,7 +71,8 @@ New `lib/desktop/approval-snapshot.ts`:
   not change them.
 - `matchTarget(stored, freshRows)` re-identifies the target on a later
   read without any index: a new transcript row shifts indices. It keeps
-  the fresh rows with the stored role and label whose `at` equals the stored `at`.
+  the fresh `elements` rows with the stored role and label whose `at`
+  equals the stored `at`.
   Exactly one is the target; none, or more than one, is `target_changed`.
 - `sameContext(stored, fresh)` is true when the window title and `rows`
   are equal in order.
@@ -120,7 +122,8 @@ dispatches, as the parent design says.
 3. Pure: after a new transcript row shifts indices, `matchTarget` picks
    the control at the stored position, never the one at the old index. Two
    fresh controls with the stored role, label and position, or one that
-   moved, are `target_changed`.
+   moved, are `target_changed`. A point over a static text label inside
+   a button picks the button, not the label.
 4. Driver: a collapsed unnamed `AXScrollArea` still adds its id to its
    descendants' `scroll_path`; `walk_order` interleaves both arrays;
    `locate` finds a token's element after a row was inserted above it, and
