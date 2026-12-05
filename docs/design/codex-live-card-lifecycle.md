@@ -39,8 +39,8 @@ described as the wait-boundary opt-in.
 The observer keeps, per thread, the rollout turn id and its last `wait`. This is
 retained identity, kept apart from freshness: a socket drop clears facts and
 prompts but not `wait`. A daemon restart starts at 0. Readers compare `wait` for
-inequality, never order, and ignore 0, so a clock that did not advance across a
-restart cannot hide a boundary.
+inequality, never order, and ignore a live `wait` of 0, so a clock that did not
+advance across a restart cannot hide a boundary.
 
 `wait` advances only on a boundary the observer witnessed in the same turn:
 
@@ -76,11 +76,15 @@ question with `wait`: `turnQuestionWait`, the staged boundary, and
 
 `neoTurnQuestionDue` for a question with `wait`:
 
-- due when `id !== noted`; or when `wait !== 0`, `turnQuestionWait` is set and
-  `wait !== turnQuestionWait`;
+- due when `id !== noted`; or when `wait !== 0`,
+  `turnQuestionWait !== undefined` and `wait !== turnQuestionWait`;
 - no anchor check. A settled wait is live now, so a turn that started before the
   todo's anchor still blocks the worker. (The strict `at > anchor` rule would
   reject it forever.)
+
+A question with `wait` always writes `turnQuestionWait` when staged, 0 included;
+only the live `wait` is ignored at 0. So a turn first noted at 0 after a restart
+still re-notes at the next witnessed boundary.
 
 Questions without `wait` keep today's rule. A record without `turnQuestionWait`
 never re-notes. That covers records written before the upgrade. Copilot's
@@ -185,11 +189,11 @@ events keep their ids.
 `NeoSessionSeen` gains `wait?: number`, stored in a new nullable
 `neo_session_seen.question_wait` column. In `planNeoSessionNotice` and
 `planNeoSessionRevisit`, a question counts as asked when its id changed, or when
-it has `wait`, `wait !== 0`, `prior.wait` is set and `wait !== prior.wait`. A
-`wait` change counts as an observer change under the merged `lastActivityAt`
-rule, so the fingerprint changes and the watcher reads the thread.
-`relaySessionQuestion` stages the notice's question with its `wait`, so the
-reuse rule above applies to the tracked todo.
+it has `wait`, `wait !== 0`, `prior.wait !== undefined` (0 included) and
+`wait !== prior.wait`. A `wait` change counts as an observer change under the
+merged `lastActivityAt` rule, so the fingerprint changes and the watcher reads
+the thread. `relaySessionQuestion` stages the notice's question with its `wait`,
+so the reuse rule above applies to the tracked todo.
 
 ## Tests
 
@@ -200,6 +204,8 @@ reuse rule above applies to the tracked todo.
   returned, not `card_open`.
 - Turn started before the todo's anchor, first seen waiting: noted.
 - Restart while waiting, same turn already noted: no note.
+- Restart, then a turn first noted at `wait = 0` (`turnQuestionWait = 0`), then
+  a witnessed boundary: noted again.
 - Rule 2: A resolved, then B recorded in one attachment with no status change:
   `wait` advances.
 - A Copilot question re-read with a later `at`, and a stored incident without
