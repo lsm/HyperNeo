@@ -235,6 +235,7 @@ describe('Writer-backed todo operation activation', () => {
     db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/example/old', 'ask');
     workerRemotes = ['https://github.com/example/new.git'];
     advance = async () => undefined;
+    checkDone = false;
     expect(
       await call('neo.todo.edit', {
         todoId: 'first',

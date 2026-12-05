@@ -9,7 +9,8 @@ import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-to
 import type { OperationCaller, OperationDefinition } from '../operations/registry.ts';
 import { neoUserFolder } from './folder.ts';
 import { type NeoInputReads, resolveNeoInputAsk } from './input-ask.ts';
-import type { NeoPack } from './pack-contract.ts';
+import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
+import { readNeoTodoDraftCheck, requireNeoTodoCheckUnmet } from './todo-completion.ts';
 import type {
   NeoTodoControls,
   NeoTodoDraftSchema,
@@ -217,6 +218,18 @@ export function wireNeoTodoAdd(
           : { value: { ...draft, desktopScope: scope.value } };
       },
       ['outcome', 'ask', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      (draft: ResolvedNeoTodoDraft, ask: NeoAsk) =>
+        readNeoTodoDraftCheck(packs(), { ...draft, askId: ask.id }),
+      ['outcome', 'ask'],
+      'held'
+    )
+    .pipe(
+      (draft: ResolvedNeoTodoDraft, held: NeoTodoCheckResult | null) =>
+        requireNeoTodoCheckUnmet(draft, held),
+      ['outcome', 'held'],
       'result:outcome'
     )
     .pipe(

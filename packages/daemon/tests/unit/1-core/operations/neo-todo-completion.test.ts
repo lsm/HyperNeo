@@ -1,4 +1,5 @@
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
+import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { describe, expect, test } from 'bun:test';
@@ -11,12 +12,19 @@ import {
 } from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import {
+  NEO_TODO_CHECK_ALREADY_MET,
   readNeoTodoCompletion,
+  requireNeoTodoCheckUnmet,
   requireNeoTodoMayFinish,
 } from '../../../../src/lib/neo/todo-completion.ts';
+import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
-import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
+import {
+  createOperationRegistry,
+  type OperationCaller,
+} from '../../../../src/lib/operations/registry.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -27,7 +35,11 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 const owner: OperationCaller = { source: 'mcp', sessionId: 'neo', role: 'neo' };
 const url = (n: number) => `https://github.com/lsm/HyperNeo/pull/${n}`;
 
-function setup(stop: () => Promise<string | null> = async () => null, judged = false) {
+function setup(
+  stop: () => Promise<string | null> = async () => null,
+  judged = false,
+  more: (db: Database) => NeoPack[] = () => []
+) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -63,6 +75,7 @@ function setup(stop: () => Promise<string | null> = async () => null, judged = f
     ...(judged ? { readFacts: todos.readFacts, judge: todos.judge } : {}),
   };
   coding.todos.schema(db);
+  const extra = more(db);
   const told: string[] = [];
   const runner = createNeoTodoRunner({
     limits: () => ({ running: 99, perGroup: 99 }),
@@ -70,34 +83,62 @@ function setup(stop: () => Promise<string | null> = async () => null, judged = f
     store,
     sessions,
     invoke: async () => ({ kind: 'completed', value: null }) as never,
-    packs: () => [coding],
+    packs: () => [coding, ...extra],
     tell: async () => {},
     attend: async (event) => {
       told.push(String(event.facts.text));
     },
     changed: () => {},
   });
+  const controls = {
+    resolveTarget: existingTodoTarget,
+    recompute: runner.recompute,
+    advance: async () => {},
+    proceed: async () => ({ ok: false as const, reason: 'no session' }),
+    retry: async () => ({ ok: false as const, reason: 'not failed' }),
+    stop,
+  };
+  const packs = () => [coding, ...extra];
   const ops = Object.fromEntries(
-    createNeoTodoOperations(
-      store,
-      sessions,
-      {
-        resolveTarget: existingTodoTarget,
-        recompute: runner.recompute,
-        advance: async () => {},
-        proceed: async () => ({ ok: false as const, reason: 'no session' }),
-        retry: async () => ({ ok: false as const, reason: 'not failed' }),
-        stop,
-      },
-      () => [coding],
-      () => null
-    ).map((op) => [op.name, op])
+    createNeoTodoOperations(store, sessions, controls, packs, () => null).map((op) => [op.name, op])
   );
+  const gateway = gatewayFor(db);
+  const registry = createOperationRegistry(
+    wireNeoTodoMutations(
+      (writeHold) =>
+        createNeoTodoOperations(
+          store,
+          sessions,
+          controls,
+          packs,
+          () => null,
+          undefined,
+          undefined,
+          writeHold
+        ),
+      {
+        gateway,
+        write: gateway.run.bind(gateway),
+        packs,
+        artifact: () => null,
+        stop,
+        userFolder: '/synthetic',
+        resolveTarget: existingTodoTarget,
+        advance: async () => {},
+        changed: () => {},
+        project: async (todos) => [...todos],
+      }
+    )
+  );
+  const wired = async (name: string, input: unknown) => {
+    const outcome = await invokeOperation(registry, name, input as Record<string, unknown>, owner);
+    return outcome.kind === 'completed' ? outcome.value : outcome;
+  };
   const call = async (name: string, input: unknown) =>
     (await ops[name].execute(ops[name].inputSchema.parse(input), owner)) as
       | { ok: true; todo: NeoTodo }
       | { ok: false; reason: string };
-  return { db, store, states, runner, call, told, coding, repo };
+  return { db, store, states, runner, call, wired, told, coding, repo };
 }
 
 describe('one completion rule for Neo todos', () => {
@@ -556,6 +597,102 @@ describe('coding todo PR ownership through add and edit', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe('a todo check that already holds', () => {
+  const merged = (urls: string[]) => ({ pack: 'coding', kind: 'pr_merged', params: { urls } });
+
+  test('add refuses a check that already passes and accepts one that does not', async () => {
+    const { db, store, call } = setup();
+    try {
+      const base = { plan: false, after: [], askId: 'ask', instruction: 'Switch the pool' };
+      expect(
+        await call('neo.todo.add', { ...base, title: 'Switch', check: merged([url(1)]) })
+      ).toEqual({ ok: false, reason: NEO_TODO_CHECK_ALREADY_MET });
+      expect(store.listTodos('ask')).toEqual([]);
+      expect(
+        await call('neo.todo.add', { ...base, title: 'Switch', check: merged([url(2)]) })
+      ).toMatchObject({ ok: true, todo: { state: 'todo' } });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('edit refuses a passing check on an unstarted todo but not on a started one', async () => {
+    const { db, store, wired } = setup();
+    try {
+      const draft = {
+        title: 'Switch',
+        doneWhen: 'Merged',
+        check: merged([url(2)]),
+        instruction: 'Switch the pool',
+        named: null,
+      };
+      const waiting = store.addTodo('waiting', 'ask', draft, 1);
+      expect(await wired('neo.todo.edit', { todoId: waiting.id, check: merged([url(1)]) })).toEqual(
+        {
+          ok: false,
+          reason: NEO_TODO_CHECK_ALREADY_MET,
+        }
+      );
+      expect(store.getTodo(waiting.id)?.check).toEqual(merged([url(2)]));
+      const started = store.addTodo('started', 'ask', draft, 1);
+      store.updateTodo(started, { state: 'doing', startedAt: 2 }, 2);
+      expect(
+        await wired('neo.todo.edit', { todoId: started.id, check: merged([url(1)]) })
+      ).toMatchObject({ ok: true });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('add refuses a human confirmation the human already gave on this ask', async () => {
+    const { db, store, call } = setup(undefined, false, (db) => [
+      createCoreTodoPack(db, async () => false),
+    ]);
+    try {
+      const card = store.askQuestion(
+        'card',
+        'ask',
+        {
+          text: 'Go ahead?',
+          kind: 'yesno',
+          options: null,
+          multiple: false,
+          noLabel: 'No',
+          yesLabel: 'Yes',
+        },
+        1
+      );
+      store.answerQuestion(card, 'yes', 'button', 2);
+      expect(
+        await call('neo.todo.add', {
+          plan: false,
+          after: [],
+          askId: 'ask',
+          title: 'Apply',
+          instruction: 'Apply the approved change',
+          check: { pack: 'core', kind: 'human_confirmed', params: { questionId: card.id } },
+        })
+      ).toEqual({ ok: false, reason: NEO_TODO_CHECK_ALREADY_MET });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a failed or unmet check result does not refuse', () => {
+    const draft = { title: 'Switch' };
+    expect(requireNeoTodoCheckUnmet(draft, null)).toEqual({ value: draft });
+    expect(requireNeoTodoCheckUnmet(draft, { done: false, evidence: null })).toEqual({
+      value: draft,
+    });
+    expect(
+      requireNeoTodoCheckUnmet(draft, { done: true, evidence: 'x', failed: 'closed' })
+    ).toEqual({ value: draft });
+    expect(requireNeoTodoCheckUnmet(draft, { done: true, evidence: 'x' }, 5)).toEqual({
+      value: draft,
+    });
   });
 });
 
