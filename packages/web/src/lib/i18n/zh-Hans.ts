@@ -241,6 +241,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.relayedBy': '经 {name} 转达',
   'question.readAll': '阅读全文',
   'question.reply': '在聊天里回复',
+  'question.actionReviewOnly': '这些按钮会记录你的决定。如需执行此操作，请直接在应用中操作。',
   'question.confirm': '确定',
   'question.cancel': '取消',
   'question.none': '都不要',

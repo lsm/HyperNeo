@@ -181,6 +181,13 @@ export interface NeoAnswerProvenance {
 
 type NeoQuestionOwner = { askId: string; sessionId?: never } | { askId?: never; sessionId: string };
 
+export interface NeoQuestionAction {
+  kind: 'payment' | 'account' | 'send' | 'delete';
+  app: string;
+  summary: string;
+  call: { tool: string; args: Record<string, unknown> };
+}
+
 export type NeoQuestion = NeoQuestionOwner & {
   answerProvenance?: NeoAnswerProvenance;
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
@@ -204,6 +211,7 @@ export type NeoQuestion = NeoQuestionOwner & {
   todos: string[];
   confirm?: { path: string; sha256: string } | null;
   archive?: { refs: Pick<WorkerIdentity, 'adapter' | 'id' | 'daemon'>[] } | null;
+  action?: NeoQuestionAction;
   state: NeoQuestionState;
   answer: NeoQuestionAnswer | null;
   answeredBy: 'button' | 'chat' | null;

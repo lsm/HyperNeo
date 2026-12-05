@@ -16,6 +16,7 @@ const hasButtonOnlyBinding = (question: NeoQuestion, homeRoot: string) =>
   question.cause === NEO_GOAL_CONFIRM ||
   isHumanWorkDecision(question) ||
   !!question.archive ||
+  !!question.action ||
   !!question.confirm ||
   question.askId === neoDerivedId(`codex-setup:${question.id}`) ||
   !!homeConflictBinding(question, homeRoot);

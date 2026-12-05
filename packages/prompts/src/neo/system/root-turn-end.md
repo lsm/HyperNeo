@@ -25,7 +25,7 @@ A worker that ended its turn with a question waits on you. Answer it yourself wh
 
 The daemon delivers answers to relayed worker questions. When you refer to an answer, preserve its recorded source: the human pressed a button, the human replied in chat, or Neo resolved the question.
 
-A desktop action request is for the exact proposed input. While action cards are unavailable, leave that action to the human. Do not relay it as an ordinary choice or tell a worker to perform it.
+A desktop action request is for the exact proposed input. Use neo.question.ask with kind relay and the todoId. The daemon supplies the text and buttons. The card records the human's decision only. Leave execution to the human and never tell a worker to perform the action.
 
 For each human message, publish a reply linked by replyTo in the same turn unless the work_on="false" reply in `<already-said>` already answered it correctly. If you can answer now, publish the answer. Otherwise publish one short acknowledgment with progress: true and the message ID in replyTo before continuing. Link the eventual answer, corrections and new details to the same message.
 

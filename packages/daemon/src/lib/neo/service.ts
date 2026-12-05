@@ -960,14 +960,16 @@ export class NeoService {
         reason: 'no_worker_question: this todo has no worker question to relay.',
       };
     const setting = this.db.getGlobalSettings().language;
-    const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
-    if ('reason' in card) return card.reason;
+    if (!staged.action) {
+      const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
+      if ('reason' in card) return card.reason;
+    }
     const language = expectedReportLanguage(setting);
     const { fromTurn, answerInApp, ...report } = staged;
     const turnId = incident?.turnQuestion;
     return this.storeWorkerQuestion(
       ref,
-      { ...report, ...input, language },
+      { ...report, ...(report.action ? { todoId: input.todoId } : input), language },
       (question) => {
         const current = this.todoSessions.readNudge(input.todoId);
         if (
@@ -1345,7 +1347,7 @@ export class NeoService {
             wake(
               reportId,
               question.action
-                ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nAction cards are unavailable. Leave the action to the human.`
+                ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nUse neo.question.ask with kind relay. The card records the decision. Leave any execution to the human.`
                 : `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`
             )
         );

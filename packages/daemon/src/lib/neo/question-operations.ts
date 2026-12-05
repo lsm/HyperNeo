@@ -64,6 +64,24 @@ const WorkerQuestion = z.strictObject({
     .refine((text) => text.trim().length > 0),
 });
 
+function workerActionCard(
+  action: WorkerAction,
+  language: z.infer<typeof WorkerQuestion>['language']
+) {
+  const kind = {
+    payment: ['Payment', '付款'],
+    account: ['Account change', '账户更改'],
+    send: ['Send', '发送'],
+    delete: ['Delete', '删除'],
+  }[action.kind];
+  return language === 'zh-Hans'
+    ? { text: `${kind[1]} · ${action.app}\n${action.summary}`, options: ['批准', '不批准'] }
+    : {
+        text: `${kind[0]} · ${action.app}\n${action.summary}`,
+        options: ['Approve', "Don't approve"],
+      };
+}
+
 export const expectedReportLanguage = (configured: LanguageSetting | undefined) =>
   configured === 'system' || !configured
     ? Intl.DateTimeFormat().resolvedOptions().locale.startsWith('zh')
@@ -172,14 +190,6 @@ export function createNeoWorkerQuestionWriter(
       'outcome',
       'result:outcome'
     )
-    .pipe(
-      (input: z.infer<typeof WorkerQuestion>) =>
-        input.action
-          ? fail('action_card_unavailable: ask the human to perform the desktop action themselves.')
-          : { value: input },
-      'outcome',
-      'result:outcome'
-    )
     .pipe((input: z.infer<typeof WorkerQuestion>) => input, 'outcome', 'input')
     .pipe(
       async (ref: WorkRef) => {
@@ -219,20 +229,26 @@ export function createNeoWorkerQuestionWriter(
             .filter((q) => q.todoId === todo.id && q.state === 'open');
           const others = open.filter((q) => !isNeoTodoStalledCard(q.text));
           const inChinese = input.language === 'zh-Hans';
-          const text = answerInApp
-            ? `${input.title} ${inChinese ? '请在应用中回答。' : 'Answer in the app.'}`
-            : input.title;
-          const options = answerInApp
-            ? [inChinese ? '已在应用中回答' : 'I answered in the app']
-            : input.options;
-          const document = answerInApp
-            ? [input.report, ...input.options.map((option) => `- ${option}`)].join('\n')
-            : input.report;
+          const action = input.action;
+          const { text, options } = action
+            ? workerActionCard(action, input.language)
+            : answerInApp
+              ? {
+                  text: `${input.title} ${inChinese ? '请在应用中回答。' : 'Answer in the app.'}`,
+                  options: [inChinese ? '已在应用中回答' : 'I answered in the app'],
+                }
+              : { text: input.title, options: input.options };
+          const document = action
+            ? null
+            : answerInApp
+              ? [input.report, ...input.options.map((option) => `- ${option}`)].join('\n')
+              : input.report;
           const existing =
             others.find(
               (q) =>
                 q.text === text &&
                 q.document === document &&
+                JSON.stringify(q.action) === JSON.stringify(action) &&
                 JSON.stringify(q.options) === JSON.stringify(options) &&
                 (answerInApp
                   ? q.sourceSession?.id === source.id &&
@@ -244,9 +260,10 @@ export function createNeoWorkerQuestionWriter(
             rejection = `card_open: card ${others[0].id} is already open on this todo; wait for its answer.`;
             return null;
           }
-          const allowed = existing
-            ? null
-            : requireHumanCard({ text, kind: 'choice' as const }, language());
+          const allowed =
+            existing || action
+              ? null
+              : requireHumanCard({ text, kind: 'choice' as const }, language());
           if (allowed && 'reason' in allowed) {
             rejection = allowed.reason.reason;
             return null;
@@ -270,6 +287,7 @@ export function createNeoWorkerQuestionWriter(
                 sourceSession: source,
                 document,
                 cause,
+                ...(action ? { action } : {}),
               },
               Date.now()
             );
@@ -507,6 +525,9 @@ export const NeoQuestionSchema = z.object({
   todos: z.array(z.string()),
   confirm: Confirmation.nullable().optional(),
   archive: ArchiveRefs.nullable().optional(),
+  action: WorkerActionSchema.extend({
+    call: z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) }),
+  }).optional(),
   state: z.enum(['open', 'answered', 'retired']),
   answer: z.union([z.string(), z.array(z.string())]).nullable(),
   answerProvenance: z
@@ -809,6 +830,8 @@ export function requireNeoQuestionAnswered(written: {
 }
 
 export function neoQuestionAnsweredNote(question: NeoQuestion): string {
+  if (question.action)
+    return `The human pressed ${[question.answer].flat().join(', ')} for "${question.action.summary}". The button recorded a decision only. Desktop action execution is unavailable.`;
   const answer = question.answer ?? '';
   const label = answer === 'yes' ? question.yesLabel : question.noLabel;
   const said =
