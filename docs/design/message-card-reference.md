@@ -73,10 +73,12 @@ exactly as their card row does; a press records `answeredBy: 'button'` through
 One place per card. Clients reconcile by the resolved question ID, the one
 reached after following `replacedBy`, the same way the card-reply line does:
 
-- Among loaded messages whose `card` resolves to the same question ID, only
-  the newest (highest publication sequence) renders anything; older ones,
+- `card` and `cardReply` publications form one pool. Among loaded messages
+  in it that resolve to the same question ID, only the newest (highest
+  publication sequence) renders buttons or an answered line; older ones,
   including ones that named a different retired card leading to the same
-  replacement, show nothing extra.
+  replacement, show nothing extra. A `cardReply` publication keeps its quote
+  anchor either way.
 - While that message renders the open card's buttons, the standalone open row
   for the resolved question (`kind: 'question'` entry) is hidden.
 - The answered-card record keeps its place at answer time. While that record
@@ -123,6 +125,9 @@ Ships with the server slice, in `neo.publication.publish.md`:
   Confirm is pressed. The answer record sits after the human message and the
   publication shows no buttons and no second answered line. Two messages name
   two cards retired into the same open replacement: only the newer shows
-  buttons. A card retired without replacement shows the withdrawn line.
-  Screenshots in en and zh-Hans.
+  buttons. A question named first by a `cardReply` and then by a `card`
+  message, with its answer record past the newest 30, shows one answered
+  line, under the newer message, and the quote still jumps. A card retired
+  without replacement shows the withdrawn line. Screenshots in en and
+  zh-Hans.
 - **Phones:** the same flow through each app's verify skill.
