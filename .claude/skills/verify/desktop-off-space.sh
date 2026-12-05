@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: desktop-off-space.sh <evidence-dir> <app-name>
+# Usage: desktop-off-space.sh <evidence-dir> <app-name> [window-id]
 # Reads a real window of <app-name> that sits on another macOS desktop through the
 # host and the pinned driver, as a worker would while nobody uses the Mac. Needs an
 # unlocked Mac and APPLE_SIGNING_IDENTITY (name or SHA-1) of a Developer ID
@@ -8,6 +8,7 @@ set -euo pipefail
 
 evidence="$(mkdir -p "$1" && cd "$1" && pwd)"
 app_name="$2"
+window_id="${3:-}"
 identity="${APPLE_SIGNING_IDENTITY:?set APPLE_SIGNING_IDENTITY}"
 repo="$(cd "$(dirname "$0")/../../.." && pwd)"
 desktop="$repo/packages/desktop"
@@ -42,13 +43,13 @@ env -i HOME="$root" PATH=/usr/bin:/bin:/usr/sbin:/sbin NODE_ENV=test \
 host_pid=$!
 for _ in $(seq 100); do grep -q ready "$evidence/host.log" && break; sleep 0.1; done
 
-python3 - "$root" "$evidence" "$app_name" "$(dirname "$0")/desktop-spaces.swift" <<'PY'
+python3 - "$root" "$evidence" "$app_name" "$(dirname "$0")/desktop-spaces.swift" "$window_id" <<'PY'
 import base64, json, os, subprocess, socket, sys, time
-root, evidence, app_name, spaces = sys.argv[1:]
+root, evidence, app_name, spaces, window_id = sys.argv[1:]
 json.dump({'pid': os.getpid(), 'host': '127.0.0.1', 'port': 9283, 'url': 'http://127.0.0.1:9283',
            'version': 'verify', 'startedAt': int(time.time() * 1000)},
           open(os.path.join(root, 'runtime.json'), 'w'))
-pid = int(subprocess.check_output(['/usr/bin/pgrep', '-x', app_name]).split()[0])
+pid = int(subprocess.check_output(['/usr/bin/pgrep', '-ix', app_name]).split()[0])
 bundle = subprocess.check_output(['/usr/bin/osascript', '-e', f'id of app "{app_name}"'], text=True).strip()
 
 def call(action, **params):
@@ -78,12 +79,15 @@ windows = listing.get('structuredContent', {}).get('windows', [])
 off = [w for w in windows if w.get('on_current_space') is False and w.get('layer') == 0]
 report['off_space_windows'] = [{k: w.get(k) for k in ('window_id', 'title', 'space_ids')} for w in off]
 assert off, f'no {app_name} window on another desktop: {windows}'
-target = off[0]
+target = next(w for w in off if not window_id or str(w['window_id']) == window_id)
 report['space_before'] = active_space()
 read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id'], 'fixture_away': True,
                                      'capture_mode': 'vision'})
 report['space_after'] = active_space()
 report['read_reason'] = read.get('reason')
+# The fixture build forwards fixture_away to the real driver, which refuses it: read the raised
+# window again for its image.
+read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id'], 'capture_mode': 'vision'})
 after = dispatch('list_windows', {'pid': pid}).get('structuredContent', {}).get('windows', [])
 report['target_on_current_space_after'] = next(
     (w.get('on_current_space') for w in after if w['window_id'] == target['window_id']), None)
@@ -91,6 +95,7 @@ images = [block for block in read.get('content', []) if block.get('type') == 'im
 if images:
     open(os.path.join(evidence, 'read.png'), 'wb').write(base64.b64decode(images[0]['data']))
 report['image_saved'] = bool(images)
+report['screenshot_error'] = read.get('structuredContent', {}).get('screenshot_error')
 report['stop'] = call('stop')
 json.dump(report, open(os.path.join(evidence, 'desktop-off-space.json'), 'w'), indent=2)
 print(json.dumps(report, indent=2))
