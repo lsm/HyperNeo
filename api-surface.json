@@ -24795,6 +24795,57 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "action": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "app": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "call": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "args": {
+                                    "additionalProperties": {},
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "tool": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "tool",
+                                  "args"
+                                ],
+                                "type": "object"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "payment",
+                                  "account",
+                                  "send",
+                                  "delete"
+                                ],
+                                "type": "string"
+                              },
+                              "summary": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "app",
+                              "summary",
+                              "call"
+                            ],
+                            "type": "object"
+                          },
                           "answer": {
                             "anyOf": [
                               {
@@ -27587,6 +27638,57 @@
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "action": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "app": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "call": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "args": {
+                                  "additionalProperties": {},
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "type": "object"
+                                },
+                                "tool": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "tool",
+                                "args"
+                              ],
+                              "type": "object"
+                            },
+                            "kind": {
+                              "enum": [
+                                "payment",
+                                "account",
+                                "send",
+                                "delete"
+                              ],
+                              "type": "string"
+                            },
+                            "summary": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "app",
+                            "summary",
+                            "call"
+                          ],
+                          "type": "object"
+                        },
                         "answer": {
                           "anyOf": [
                             {
@@ -34891,6 +34993,57 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "action": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "app": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "call": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "args": {
+                              "additionalProperties": {},
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "tool": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "tool",
+                            "args"
+                          ],
+                          "type": "object"
+                        },
+                        "kind": {
+                          "enum": [
+                            "payment",
+                            "account",
+                            "send",
+                            "delete"
+                          ],
+                          "type": "string"
+                        },
+                        "summary": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "app",
+                        "summary",
+                        "call"
+                      ],
+                      "type": "object"
+                    },
                     "answer": {
                       "anyOf": [
                         {
@@ -35560,6 +35713,57 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "action": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "app": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "call": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "args": {
+                                    "additionalProperties": {},
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "tool": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "tool",
+                                  "args"
+                                ],
+                                "type": "object"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "payment",
+                                  "account",
+                                  "send",
+                                  "delete"
+                                ],
+                                "type": "string"
+                              },
+                              "summary": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "app",
+                              "summary",
+                              "call"
+                            ],
+                            "type": "object"
+                          },
                           "answer": {
                             "anyOf": [
                               {
@@ -39342,6 +39546,57 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "action": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "call": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "args": {
+                                "additionalProperties": {},
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "tool": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tool",
+                              "args"
+                            ],
+                            "type": "object"
+                          },
+                          "kind": {
+                            "enum": [
+                              "payment",
+                              "account",
+                              "send",
+                              "delete"
+                            ],
+                            "type": "string"
+                          },
+                          "summary": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "app",
+                          "summary",
+                          "call"
+                        ],
+                        "type": "object"
+                      },
                       "answer": {
                         "anyOf": [
                           {
@@ -39795,6 +40050,57 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "action": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "call": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "args": {
+                                "additionalProperties": {},
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "tool": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tool",
+                              "args"
+                            ],
+                            "type": "object"
+                          },
+                          "kind": {
+                            "enum": [
+                              "payment",
+                              "account",
+                              "send",
+                              "delete"
+                            ],
+                            "type": "string"
+                          },
+                          "summary": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "app",
+                          "summary",
+                          "call"
+                        ],
+                        "type": "object"
+                      },
                       "answer": {
                         "anyOf": [
                           {
@@ -40935,6 +41241,57 @@
               "question": {
                 "additionalProperties": false,
                 "properties": {
+                  "action": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "app": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "call": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "args": {
+                            "additionalProperties": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "tool": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "tool",
+                          "args"
+                        ],
+                        "type": "object"
+                      },
+                      "kind": {
+                        "enum": [
+                          "payment",
+                          "account",
+                          "send",
+                          "delete"
+                        ],
+                        "type": "string"
+                      },
+                      "summary": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "app",
+                      "summary",
+                      "call"
+                    ],
+                    "type": "object"
+                  },
                   "answer": {
                     "anyOf": [
                       {
@@ -41976,6 +42333,57 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "action": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "call": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "args": {
+                                "additionalProperties": {},
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "tool": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tool",
+                              "args"
+                            ],
+                            "type": "object"
+                          },
+                          "kind": {
+                            "enum": [
+                              "payment",
+                              "account",
+                              "send",
+                              "delete"
+                            ],
+                            "type": "string"
+                          },
+                          "summary": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "app",
+                          "summary",
+                          "call"
+                        ],
+                        "type": "object"
+                      },
                       "answer": {
                         "anyOf": [
                           {
@@ -42429,6 +42837,57 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "action": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "call": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "args": {
+                                "additionalProperties": {},
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "tool": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tool",
+                              "args"
+                            ],
+                            "type": "object"
+                          },
+                          "kind": {
+                            "enum": [
+                              "payment",
+                              "account",
+                              "send",
+                              "delete"
+                            ],
+                            "type": "string"
+                          },
+                          "summary": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "app",
+                          "summary",
+                          "call"
+                        ],
+                        "type": "object"
+                      },
                       "answer": {
                         "anyOf": [
                           {
@@ -43038,6 +43497,57 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "action": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "call": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "args": {
+                                "additionalProperties": {},
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "tool": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tool",
+                              "args"
+                            ],
+                            "type": "object"
+                          },
+                          "kind": {
+                            "enum": [
+                              "payment",
+                              "account",
+                              "send",
+                              "delete"
+                            ],
+                            "type": "string"
+                          },
+                          "summary": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "app",
+                          "summary",
+                          "call"
+                        ],
+                        "type": "object"
+                      },
                       "answer": {
                         "anyOf": [
                           {
@@ -43491,6 +44001,57 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "action": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "call": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "args": {
+                                "additionalProperties": {},
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "tool": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tool",
+                              "args"
+                            ],
+                            "type": "object"
+                          },
+                          "kind": {
+                            "enum": [
+                              "payment",
+                              "account",
+                              "send",
+                              "delete"
+                            ],
+                            "type": "string"
+                          },
+                          "summary": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "app",
+                          "summary",
+                          "call"
+                        ],
+                        "type": "object"
+                      },
                       "answer": {
                         "anyOf": [
                           {
@@ -45969,6 +46530,57 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "action": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "app": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "call": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "args": {
+                              "additionalProperties": {},
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "tool": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "tool",
+                            "args"
+                          ],
+                          "type": "object"
+                        },
+                        "kind": {
+                          "enum": [
+                            "payment",
+                            "account",
+                            "send",
+                            "delete"
+                          ],
+                          "type": "string"
+                        },
+                        "summary": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "app",
+                        "summary",
+                        "call"
+                      ],
+                      "type": "object"
+                    },
                     "answer": {
                       "anyOf": [
                         {
@@ -46638,6 +47250,57 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "action": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "app": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "call": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "args": {
+                                    "additionalProperties": {},
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "tool": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "tool",
+                                  "args"
+                                ],
+                                "type": "object"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "payment",
+                                  "account",
+                                  "send",
+                                  "delete"
+                                ],
+                                "type": "string"
+                              },
+                              "summary": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "app",
+                              "summary",
+                              "call"
+                            ],
+                            "type": "object"
+                          },
                           "answer": {
                             "anyOf": [
                               {

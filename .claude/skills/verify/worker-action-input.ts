@@ -27,7 +27,7 @@ const ghStub = join(run, 'bin/gh');
 copyFileSync(join(import.meta.dir, 'gh-stub.sh'), ghStub);
 chmodSync(ghStub, 0o700);
 
-const neo = 'fixture-neo';
+const neo = `neo:${crypto.randomUUID()}`;
 const worker = 'fixture-worker';
 const askId = 'fixture-ask';
 const todoId = 'fixture-todo';
@@ -106,13 +106,17 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: neo, projectId: null, kind: 'neo' });
   const store = new NeoAskTodoRepository(db);
   store.openAsk({ id: askId, sessionId: neo, projectId: null, originMessageId: null, title: 'Fixture', request: 'Send a message', createdAt: 1 });
-  const todo = store.addTodo(todoId, askId, { title: 'Send', doneWhen: 'Sent', instruction: null, check: null, named: null }, 1);
-  new NeoTodoSessionRepository(db).bind(todoId, { adapter: 'hyperneo', id: worker }, 2);
-  const appGrant = (bundleId: string) => ({ bundleId, seen: 'all' });
+  const appGrant = (bundleId: string) => ({ bundleId, name: bundleId, seen: 'all' });
+  const addFixtureTodo = (id: string) => {
+    const todo = store.addTodo(id, askId, { title: 'Send', doneWhen: 'Sent', instruction: null, check: null, named: null }, 1);
+    new NeoTodoSessionRepository(db).bind(id, { adapter: 'hyperneo', id: worker }, 2);
+    db.prepare("UPDATE neo_todos SET state = 'doing', approved_at = 2, desktop_apps = ? WHERE id = ?").run(JSON.stringify([appGrant(chrome)]), id);
+    return todo;
+  };
+  const todo = addFixtureTodo(todoId);
   db.prepare('UPDATE neo_asks SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([appGrant(chrome), appGrant(helper)]), askId);
-  db.prepare("UPDATE neo_todos SET state = 'doing', approved_at = 2, desktop_apps = ? WHERE id = ?").run(JSON.stringify([appGrant(chrome)]), todo.id);
-  const report = (approval: unknown) => send({ to: neo, kind: 'question', text: 'Message prepared.', question: {
-    todoId, title: 'Send the message?', options: ['Yes', 'No'], language: 'en', action: approval,
+  const report = (approval: unknown, language = 'en', id = todoId) => send({ to: neo, kind: 'question', text: 'Message prepared.', question: {
+    todoId: id, title: 'Send the message?', options: ['Yes', 'No'], language, action: approval,
   } });
   assert.deepEqual(await report({ ...action, app: helper }), { kind: 'rejected', reason: 'action_app_not_approved' });
   assert.deepEqual(await report({ ...action, call: { tool: 'press_key', args } }), { kind: 'rejected', reason: 'action_target_required' });
@@ -192,7 +196,7 @@ try {
     for (const [name, input, reason] of [
       ['neo.question.recordReply', { questionId: card.id, messageId: crypto.randomUUID(), answer: 'Approve' }, 'button_required'],
       ['neo.question.retire', { questionId: card.id, reason: 'Synthetic retirement' }, 'human_decision_required'],
-      ['neo.question.ask', { askId, todoId, kind: 'choice', text: 'Replace the action?', options: ['Replace'], replaces: card.id }, 'human_decision_required'],
+      ['neo.question.ask', { askId, todoId, kind: 'choice', text: 'Replace the action?', options: ['Replace'], replaces: card.id, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }, 'human_decision_required'],
     ] as const) {
       const result = await neoCall(name, input);
       receipts.push(result);
@@ -200,7 +204,9 @@ try {
     }
     const persisted = await rpc('neo.question.get', { questionId: card.id });
     assert.equal(persisted.question.state, 'open');
-    assert.deepEqual(persisted.question.action, proposed);
+    const openAsk = await rpc('neo.ask.read', { questionId: card.id });
+    assert(openAsk.ok, JSON.stringify(openAsk));
+    assert.deepEqual(openAsk.entry.questions.find((item: { id: string }) => item.id === card.id).action, proposed);
     const dist = resolve('packages/web/dist');
     assert(existsSync(join(dist, 'neo/index.html')), 'Build web before the card journey');
     const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request, server) {
@@ -219,20 +225,34 @@ try {
     try {
       const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic action-card browser' });
       assert(pair.ok);
+      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id: card.id, chrome, summary: proposed.summary, tool: proposed.call.tool, token: target.element_token, exactText };
       const browser = Bun.spawn(['node', join(import.meta.dir, 'worker-action-card-web.mjs'), run], {
-        stdin: 'pipe', stdout: 'inherit', stderr: 'inherit',
+        stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit',
       });
-      browser.stdin.end(JSON.stringify({ url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id: card.id, chrome, summary: proposed.summary, tool: proposed.call.tool, token: target.element_token, exactText }));
       assert.equal(await browser.exited, 0, 'Browser journey');
     } finally { front.stop(true); }
     const answered = await rpc('neo.question.get', { questionId: card.id });
     assert.deepEqual(answered.question.answer, ['Approve']);
     assert.equal(answered.answeredByHuman, true);
-    assert.deepEqual(answered.question.action, proposed);
+    const answeredAsk = await rpc('neo.ask.read', { questionId: card.id });
+    assert(answeredAsk.ok, JSON.stringify(answeredAsk));
+    assert.deepEqual(answeredAsk.entry.questions.find((item: { id: string }) => item.id === card.id).action, proposed);
     assert.equal(answered.answerDelivery[0].state, 'pending');
-    assert.equal(requests.length, 7);
+
+    await app.db.updateGlobalSettings({ language: 'zh-Hans' });
+    const localizedTodo = addFixtureTodo('fixture-localized-todo');
+    const localized = { ...action, summary: '发送准备好的消息' };
+    const localizedReport = await report(localized, 'zh-Hans', localizedTodo.id);
+    assert.equal(localizedReport.kind, 'accepted', JSON.stringify(localizedReport));
+    const localizedRelay = await ask({ kind: 'relay', todoId: localizedTodo.id, text: 'Review desktop action', options: [] });
+    receipts.push(localizedRelay);
+    assert(localizedRelay.kind === 'completed' && (localizedRelay.value as { ok?: boolean })?.ok, JSON.stringify(localizedRelay));
+    const localizedCard = (localizedRelay.value as { question: { text: string; options: string[] } }).question;
+    assert.equal(localizedCard.text, `发送 · ${chrome}\n${localized.summary}`);
+    assert.deepEqual(localizedCard.options, ['批准', '不批准']);
+    assert.equal(requests.length, 8);
     assert(requests.every(({ tool }) => tool === 'get_window_state'));
-    console.log('PASS worker action card: 1 approval recorded, 3 card mutations refused, 0 effect calls, 0 worker answer notes');
+    console.log('PASS worker action card: 2 card languages, 1 approval recorded, 3 card mutations refused, 0 effect calls, 0 worker answer notes');
   }
 } finally {
   if (host.listening) await new Promise<void>((resolve) => host.close(() => resolve()));

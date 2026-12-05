@@ -196,6 +196,7 @@ export type NeoQuestionDraft = Pick<
   | 'yesLabel'
   | 'confirm'
   | 'archive'
+  | 'action'
   | 'document'
   | 'replyTo'
   | 'todoId'
@@ -207,7 +208,7 @@ export type NeoQuestionDraft = Pick<
 const QUESTION_SELECT = `SELECT id, ask_id AS askId, session_id AS sessionId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
   answer_provenance_json AS answerProvenanceJson, answered_at AS answeredAt, retired_reason AS retiredReason, replaced_by AS replacedBy,
-  retire_when_json AS retireWhenJson, confirm_json AS confirmJson, archive_json AS archiveJson, reply_to_json AS replyToJson, artifacts_json AS artifactsJson, source_session_json AS sourceSessionJson, document, cause, actions_applied_at AS actionsAppliedAt, held_at AS heldAt, hold_requests AS holdRequests, created_at AS createdAt FROM neo_questions`;
+  retire_when_json AS retireWhenJson, confirm_json AS confirmJson, archive_json AS archiveJson, action_json AS actionJson, reply_to_json AS replyToJson, artifacts_json AS artifactsJson, source_session_json AS sourceSessionJson, document, cause, actions_applied_at AS actionsAppliedAt, held_at AS heldAt, hold_requests AS holdRequests, created_at AS createdAt FROM neo_questions`;
 
 type AttachedQuestion = Extract<NeoQuestion, { askId: string }>;
 type StandaloneQuestion = Extract<NeoQuestion, { sessionId: string }>;
@@ -231,6 +232,7 @@ type QuestionRow = Omit<
   | 'answer'
   | 'confirm'
   | 'archive'
+  | 'action'
   | 'replyTo'
   | 'artifacts'
   | 'sourceSession'
@@ -246,6 +248,7 @@ type QuestionRow = Omit<
   sourceSessionJson: string | null;
   confirmJson: string | null;
   archiveJson: string | null;
+  actionJson: string | null;
   replyToJson: string | null;
   options: string | null;
   optionDetailsJson: string | null;
@@ -264,6 +267,7 @@ const toQuestion = ({
   retireWhenJson,
   confirmJson,
   archiveJson,
+  actionJson,
   replyToJson,
   artifactsJson,
   sourceSessionJson,
@@ -297,6 +301,7 @@ const toQuestion = ({
   ...(replyToJson ? { replyTo: JSON.parse(replyToJson) as string[] } : {}),
   confirm: parsed<NonNullable<NeoQuestion['confirm']>>(confirmJson),
   ...(archiveJson ? { archive: JSON.parse(archiveJson) as NeoQuestion['archive'] } : {}),
+  ...(actionJson ? { action: JSON.parse(actionJson) as NeoQuestion['action'] } : {}),
   ...(row.kind === 'start'
     ? { kind: 'choice' as const, options: JSON.parse(row.todos) as string[], multiple: true }
     : { kind: row.kind, options: parsed<string[]>(row.options), multiple: row.multiple === 1 }),
@@ -1314,7 +1319,7 @@ export class NeoAskTodoRepository {
     this.db
       .prepare(
         `INSERT INTO neo_questions (id, ask_id, session_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
-           todos, confirm_json, archive_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           todos, confirm_json, archive_json, action_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -1331,6 +1336,7 @@ export class NeoAskTodoRepository {
         JSON.stringify(held),
         draft.confirm ? JSON.stringify(draft.confirm) : null,
         draft.archive ? JSON.stringify(draft.archive) : null,
+        draft.action ? JSON.stringify(draft.action) : null,
         draft.document ?? null,
         draft.replyTo ? JSON.stringify(draft.replyTo) : null,
         draft.todoId ?? null,
@@ -1403,6 +1409,7 @@ export class NeoAskTodoRepository {
           answered_by: by,
           answered_at: now,
           answer_provenance_json: provenance ? JSON.stringify(provenance) : null,
+          ...(question.action ? { actions_applied_at: now } : {}),
         },
         'open',
         requireUnheld

@@ -309,6 +309,7 @@ export function createNeoQuestionAnswerDelivery(
     }
     for (const route of store.questionAnswers.pending(questionId)) {
       const card = store.getQuestion(route.questionId);
+      if (card?.action) continue;
       if (!card || !neoDaemonCardChoice(card)) await deliver(route).catch(warn);
       else if (store.getTodo(route.todoId)?.state !== 'blocked')
         store.questionAnswers.accept(route.id, 'card-action', Date.now());

@@ -92,17 +92,19 @@ function ChoiceOptionText({
   const detail = question.optionDetails?.[option];
   return (
     <>
-      <span
-        data-choice-number
-        aria-hidden="true"
-        class={
-          question.multiple
-            ? 'shrink-0 tabular-nums font-semibold text-fg-muted'
-            : 'flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-bold tabular-nums text-accent-fg'
-        }
-      >
-        {question.optionLabels?.[index] ?? String(index + 1)}
-      </span>
+      {!question.action && (
+        <span
+          data-choice-number
+          aria-hidden="true"
+          class={
+            question.multiple
+              ? 'shrink-0 tabular-nums font-semibold text-fg-muted'
+              : 'flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-bold tabular-nums text-accent-fg'
+          }
+        >
+          {question.optionLabels?.[index] ?? String(index + 1)}
+        </span>
+      )}
       <span class="min-w-0">
         {neoQuestionOption(question, option)}
         {question.recommended === option && (
@@ -551,6 +553,28 @@ function QuestionMarkdown({ question, content }: { question: NeoQuestionEntry; c
   );
 }
 
+function QuestionAction({ question }: { question: NeoQuestionEntry }) {
+  if (!question.action) return null;
+  const { tool, args } = question.action.call;
+  return (
+    <div class="min-w-0 space-y-2 text-sm [overflow-wrap:anywhere]">
+      <p class="whitespace-pre-wrap">{question.text}</p>
+      <p class="font-mono">{tool}</p>
+      <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono">
+        {Object.entries(args).map(([key, value]) => (
+          <div key={key} class="contents">
+            <dt class="text-fg-muted">{key}</dt>
+            <dd class="whitespace-pre-wrap">
+              {typeof value === 'string' ? value : JSON.stringify(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p class="text-fg-muted">{t('question.actionReviewOnly')}</p>
+    </div>
+  );
+}
+
 function SettledQuestionBody({ question }: { question: NeoQuestionEntry }) {
   const text = neoQuestionText(question);
   const preview = text.match(/^.{0,300}/su)?.[0] ?? '';
@@ -561,6 +585,7 @@ function SettledQuestionBody({ question }: { question: NeoQuestionEntry }) {
     setOpen(false);
     trigger.current?.focus();
   };
+  if (question.action) return <QuestionAction question={question} />;
   return (
     <>
       <QuestionMarkdown question={question} content={clipped ? `${preview.trimEnd()} …` : text} />
@@ -637,7 +662,7 @@ export function QuestionBox({
   const [picked, setPicked] = useState<string[]>([]);
   const toggle = (value: string, on: boolean) =>
     setPicked((current) => (on ? [...current, value] : current.filter((item) => item !== value)));
-  const reply = onReply && (
+  const reply = !question.action && onReply && (
     <button
       type="button"
       class={question.kind === 'reply' ? outlineClass : neoPlainClass}
@@ -679,13 +704,19 @@ export function QuestionBox({
           </span>
         )}
       </div>
-      <QuestionMarkdown question={question} content={neoQuestionText(question)} />
-      <QuestionDocument question={question} />
-      <FileReferenceCards
-        source={{ kind: 'question', id: question.id }}
-        ownerHome={question.sourceSession?.daemon ? null : undefined}
-        text={[neoQuestionText(question), question.document ?? ''].join('\n')}
-      />
+      {question.action ? (
+        <QuestionAction question={question} />
+      ) : (
+        <>
+          <QuestionMarkdown question={question} content={neoQuestionText(question)} />
+          <QuestionDocument question={question} />
+          <FileReferenceCards
+            source={{ kind: 'question', id: question.id }}
+            ownerHome={question.sourceSession?.daemon ? null : undefined}
+            text={[neoQuestionText(question), question.document ?? ''].join('\n')}
+          />
+        </>
+      )}
       <ArtifactCards
         artifacts={question.artifacts}
         source={{ kind: 'question', id: question.id }}
