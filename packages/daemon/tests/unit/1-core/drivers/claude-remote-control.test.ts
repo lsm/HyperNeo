@@ -321,6 +321,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       busy: { lastActivityAt: 0 },
       off: { lastActivityAt: 0, remoteControlUserEnabled: false },
       stale: { lastActivityAt: 0, remoteControlUserEnabled: undefined },
+      named: { lastActivityAt: 0, titleSource: 'user' },
     };
     for (const [id, fields] of Object.entries(workers)) {
       write(
