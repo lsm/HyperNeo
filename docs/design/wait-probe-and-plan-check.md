@@ -36,9 +36,12 @@ decisions are pure functions; reads and effects stay at its ends.
 ## 1. A wait can carry a probe, run by the session scheduler
 
 `neo.todo.wait` gains `probe: {every, ask}`. `every` is minutes, 1 to 240. `ask` is
-the check the worker runs, for example "Is the queue idle? If it is, do the switch
-and report done; if not, end your turn without a report." An unmet probe sends
-nothing to Neo, so a short cadence does not wake Neo on every probe. The probe is stored
+a read-only check the worker runs, for example "Is the queue idle? If it is,
+report that it is; if not, end your turn without a report. Change nothing." An
+unmet probe sends nothing to Neo, so a short cadence does not wake Neo on every
+probe. A met probe sends one report; Neo then ends the wait and continues the
+step, so the step acts only on Neo's current authority. A probe that arrives
+late can at worst produce a stale report, never an action. The probe is stored
 on the wait (`wait_json`), like `until` and `reviewAt`. The status line reads the
 cadence and review time from there; nothing copies it into `blockedReason`.
 
@@ -61,8 +64,11 @@ keys each occurrence by one message id (`schedule:<id>:<occurrence>`), and ends 
   busy worker would keep rescheduling. With the liveness read first, a gone
   source ends the schedule at its next due time whatever the worker is doing.
 - The `neo.todo.wait` write step creates the schedule (cadence `every`, target the
-  todo's worker ref) in the same transaction as the wait. Only started todos with
-  a worker session are admitted with a probe.
+  todo's worker ref) in the same transaction as the wait. A probe is admitted only
+  for a started todo whose worker is a local external adapter (Codex or Claude
+  Desktop), the path whose queued inputs carry the expiry below. Other workers
+  are refused `probe_unsupported_worker`: a HyperNeo worker sets its own
+  `self_wake`, and a remote worker's queued input cannot be dispatched locally.
 
 A scheduled `work.send` to a local Codex or Claude Desktop worker can be accepted
 into the worker input queue (`delivered: false`) and dispatched later, behind
@@ -70,18 +76,15 @@ other turns. The scheduler counts that as fired, so its single pending job does
 not by itself bound the probes waiting in that queue. Each probe input therefore
 carries its wait generation (`sourceId`) and expiry (`reviewAt`). The queued
 input's pure `decide` in `worker-input-delivery.ts` re-reads the todo before
-dispatch and fails the input as `probe_expired` when the wait changed or
-`reviewAt` passed. A probe reaches the worker only while its own wait is still
-current, so no late probe acts for a cleared or replaced wait. A probe dispatched
-while its wait was current can still be acted on after the wait ends during that
-turn, so the ask tells the worker to check the condition itself before acting.
+dispatch and returns a new action, `expire`, when the wait changed or `reviewAt`
+passed. `expire` settles the input as `probe_expired` without the failure report
+that `fail` sends to Neo, so a routine cancellation wakes no one. The daemon does
+not parse replies.
 
-A worker that sees the condition met does the step and
-reports as for any other turn; the daemon does not parse replies.
-
-The two delivery paths differ. A local HyperNeo worker gets a mailbox entry under
-that message id. An external or remote worker's occurrence is reserved once,
-and an unconfirmed send is read back with `work.status` instead of resent.
+An unconfirmed send is recorded as `skipped_delivery_unconfirmed` and that
+occurrence is never resent. The next occurrence reserves a new message id, so no
+receipt is read back across occurrences; the review deadline is the fallback if
+probes keep going unconfirmed.
 
 If the daemon can observe the condition itself, a typed `until` reader is simpler
 and preferred. The probe is for conditions only the worker can see.
@@ -101,12 +104,12 @@ probe. A probed wait stays waiting, and `nextStepOwner` hands it to Neo:
   probe stops with it.
 
 Default deadline: a probed wait without `reviewAt` gets
-`since + max(1 h, 4 × every)`. It is an escalation budget, not a probe count. An
-every-schedule first runs one interval after creation, so an idle worker gets
-at least three probes and a full interval after the last one before review. At
-a 10-minute cadence the review is at one hour, after five probes (10 to 50 min).
-At 240 minutes it is at sixteen hours, after three probes (4, 8 and 12 h). Busy skips
-can leave fewer probes; Neo then reviews on time anyway. An explicit `reviewAt`
+`since + max(1 h, 4 × every)`. It is an escalation budget, not a probe count.
+The nominal slots are one interval apart from creation: five at a 10-minute
+cadence before the one-hour review (10 to 50 min), three at 240 minutes before
+the sixteen-hour review (4, 8 and 12 h). Each next run is computed from when the
+previous one settled, so delivery time, scheduler delay and busy skips can leave
+fewer probes. Neo reviews at the deadline regardless. An explicit `reviewAt`
 follows today's rule (future, within 30 days), so an urgent wait can ask for an
 earlier review. The cost of reviewing too early is one extra Neo turn; the cost
 of too late can be a night.
@@ -147,19 +150,21 @@ No change to removing a plan todo: with this change a valid check can pass.
 
 1. A wait with a probe every 10 min delivers `ask` to a Codex Desktop worker at
    each due time; a running or queued worker gets `skipped_busy`; an unconfirmed
-   external send is read back, not resent. An unmet probe sends no report to Neo.
+   send is recorded and that occurrence is not resent. An unmet probe sends no
+   report to Neo. A probe on a HyperNeo or remote worker is refused
+   `probe_unsupported_worker`.
 2. Clearing, replacing or reaching the review time of a probed wait ends its
    schedule as `source_gone` at its next due time, also while the worker is busy.
    A probe accepted into the worker input queue and still queued across a wait
-   replacement or `reviewAt` fails `probe_expired` and is never dispatched. A
-   second due time while a probe is queued sends nothing.
+   replacement or `reviewAt` settles `probe_expired`, is never dispatched, and
+   sends nothing to Neo. A second due time while a probe is queued sends nothing.
 3. A tick across `reviewAt` with the condition still unmet leaves the probed wait
    waiting, and `nextStepOwner` returns `neo('wait_review')`. Before `reviewAt` it
    returns `daemon`.
 4. A wait with only `reviewAt` still resumes at that time, unchanged.
 5. Default `reviewAt` is one hour at `every: 10` and sixteen hours at
-   `every: 240`; on an idle worker the third probe is dispatched before it. An
-   explicit earlier `reviewAt` is accepted.
+   `every: 240`. With runs skipped or slow, the wait still reaches Neo at that
+   time. An explicit earlier `reviewAt` is accepted.
 6. `hyperneo send <neo> --check pass --steps a,b "checked"` and the desktop
    `report` tool with `check` each record a plan check that passes
    `neoPlanRefusal(…, 'check')`.
