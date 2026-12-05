@@ -18,13 +18,17 @@ No desktop GUI is driven. The wrapper retains evidence and removes the synthetic
 data after the owned listeners stop.
 
 The browser first redeems a synthetic pairing code against the owned listener.
-The HTTP wrapper awaits the daemon request guard. The real `/neo` Mark done menu refuses an unfinished ask. Its card remains open
-and shows the unfinished-todo error locally. A separately seeded completed ask verifies that Mark done
+The HTTP wrapper awaits the daemon request guard. The real `/neo` Mark done menu
+refuses an unfinished ask. Its card stays open and lists only unfinished step
+titles in the user's language. A legacy removal with no titles to show gets the
+localized sentence without a list. A separately seeded completed ask verifies that Mark done
 settles the ask. Its actions menu then retains Copy link and Reply, with no Mark done or Drop.
 A separate synthetic unavailable worker makes stop fail: its ask stays
 open, the error appears inside that card, and Mark done remains retryable.
-Check desktop 1280 and mobile 390 widths; inspect `marked-done.png` and
-`card-error-*.png`. `browser.json` records the visible errors and retries;
+Inspect `unfinished-*.png` in English and Simplified Chinese, light and dark,
+at desktop width, plus the English mobile screenshot. Inspect `marked-done.png`
+and `card-error-*.png` for the existing desktop and mobile checks.
+`browser.json` records the visible errors and retries;
 `observed.json` records persisted ask states and cleanup. The card's progress badge
 is derived from its todos; it is not the ask's settled status. Component contracts
 also cover transport rejection/non-Error failures and clearing errors on retry.
