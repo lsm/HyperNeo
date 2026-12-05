@@ -6,6 +6,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NEO_DRIVER_REFRESH } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/registry.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 
 const run = process.argv.at(-1)!;
@@ -55,5 +56,9 @@ try {
   }
   console.log('Paired publisher opened a linked card and completed driver refresh.');
 } finally {
-  await app.cleanup();
+  try {
+    await remoteDaemons.detach('worker-owner');
+  } finally {
+    await app.cleanup();
+  }
 }
