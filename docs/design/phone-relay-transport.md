@@ -16,8 +16,10 @@ This design swaps the route for the signed end-to-end relay (protocol v0: pinned
 keys, `Noise_IKpsk2` pairing, `Noise_IK` sessions, at most 65,519 plaintext bytes
 per Noise transport frame, encrypted notifications). Both ends dial out on TLS
 443; the relay forwards ciphertext only between paired endpoints. The app
-protocol inside is unchanged. Prerequisite: the relay TypeScript and Swift SDKs
-are published publicly.
+protocol inside is unchanged. Prerequisite: the relay protocol v0 spec and the
+TypeScript and Swift SDKs are published publicly. Slice 2 adds the spec link and
+pins the SDK versions here, so the framing, reconnect and push claims can be
+checked against them.
 
 ## Shape
 
@@ -78,9 +80,12 @@ Pure decision, unit-tested over byte inputs:
 declared length. Messages decoded from one frame are dispatched one at a time,
 awaiting each handler, so `auth` always finishes before the next `hub` message.
 Outbound, the virtual socket follows the `RuntimeSocket` send contract the
-transport already handles: `send` returns `-1` above a per-phone high-water mark
-of unsent sealed bytes, the adapter calls `drain` below a low-water mark, and
-`0` after close. The transport's existing per-client queue (1,000 messages,
+transport already handles, with Bun's return values: `send` returns the byte
+count when the frame is sealed and handed to the relay link, `-1` when it is
+queued above a per-phone high-water mark of unsent sealed bytes, and `0` only
+after close, when `readyState` is no longer 1. The adapter calls the handlers'
+`drain` once unsent bytes fall below a low-water mark. It never returns
+`undefined`. The transport's existing per-client queue (1,000 messages,
 32 MiB) then bounds memory, and overflow closes that phone's session. The relay
 link writes sealed frames round-robin across phones and pauses while the relay
 WebSocket's buffered amount is above its own high-water mark, so one large
@@ -93,8 +98,8 @@ queue overflows and is cleaned up while another phone keeps working.
 ## Pairing
 
 The supported enrollment is the **v2 ticket flow** (`/pair2/*`), the one the web
-QR uses. The code flow (`/pair`, used by `hyperneo pair` and the web fallback)
-also works through the same `http` type, so its response, approval and
+QR uses when `HYPERNEO_PAIRING_V2=on`. The code flow (`/pair`, used by `hyperneo pair` and the web fallback)
+works through the same `http` type and is the enrollment when v2 is off, so its response, approval and
 `requestId` retry semantics stay unchanged. Both QR formats add the relay v0
 fields: relay host, E ID and keys, join credential ID, `r`, `p`. The phone scans
 them in the app's own scanner, never through a URL scheme. Then:
@@ -123,7 +128,7 @@ ticket's expiry plus 10 minutes is deleted and its relay endpoint revoked.
 `mayApprove` check applies unchanged because the synthetic request carries its
 credential.
 
-**Revocation.** `onDeviceRevoked` (`pairing/upgrade-auth.ts`) first deletes the
+**Revocation.** `onDeviceRevoked` (`lib/pairing/upgrade-auth.ts`) first deletes the
 device's pin and closes its session, in the same local transaction as the
 revocation, so it survives restart. It then revokes the relay endpoint and
 retries that on the next relay connection until acknowledged. Deleting the pin
