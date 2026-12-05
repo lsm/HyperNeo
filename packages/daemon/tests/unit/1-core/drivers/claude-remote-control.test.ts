@@ -330,6 +330,33 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(probes).toBe(0);
   });
 
+  test.each([
+    ['before the sweep', true],
+    ['during the sweep', false],
+  ] as const)('keeps Remote Control on for a worker linked %s', async (_when, initiallyLinked) => {
+    helperTranscript();
+    write(
+      record('linked', {
+        bridgeSessionIds: ['session_01Abc'],
+        remoteControlUserEnabled: true,
+      })
+    );
+    live.push({ sessionId: 'cli-linked', status: 'idle', pid: 10, owner: 'desktop' });
+    let linked = initiallyLinked;
+    const result = await runClaudeRemoteControlIdleOff({
+      ...deps(),
+      now: () => 60 * 60_000,
+      trustedWorker: async () => true,
+      linkedSession: async (id) => {
+        const protectedNow = linked && id === 'local_linked';
+        linked = true;
+        return protectedNow;
+      },
+    });
+    expect(result).toEqual({ ok: true, value: { requested: 0 } });
+    expect(relayed()).toBeUndefined();
+  });
+
   test('keeps Remote Control on for a worker the human opens while the sweep runs', async () => {
     helperTranscript();
     const now = 60 * 60_000;
