@@ -176,9 +176,6 @@ import mddriversCodexWorker from './drivers/codex-worker.md' with { type: 'text'
 import mddriversClaudeDesktopPrepare from './drivers/claude-desktop-prepare.md' with {
   type: 'text',
 };
-import mddriversClaudeDesktopWakeBrief from './drivers/claude-desktop-wake-brief.md' with {
-  type: 'text',
-};
 import mddriversClaudeDesktopUnifiedHelperBrief from './drivers/claude-desktop-unified-helper-brief.md' with {
   type: 'text',
 };
@@ -189,9 +186,6 @@ import mddriversClaudeRcToggleRequest from './drivers/claude-rc-toggle-request.m
   type: 'text',
 };
 import mddriversClaudeRcActivate from './drivers/claude-rc-activate.md' with { type: 'text' };
-import mddriversClaudeDesktopHelperBrief from './drivers/claude-desktop-helper-brief.md' with {
-  type: 'text',
-};
 import mddriversClaudeDesktopHelperArchiveRequest from './drivers/claude-desktop-helper-archive-request.md' with {
   type: 'text',
 };
@@ -493,12 +487,10 @@ const registry: Record<string, string> = {
   'drivers/claude-desktop-relay.md': mddriversClaudeDesktopRelay,
   'drivers/codex-worker.md': mddriversCodexWorker,
   'drivers/claude-desktop-prepare.md': mddriversClaudeDesktopPrepare,
-  'drivers/claude-desktop-wake-brief.md': mddriversClaudeDesktopWakeBrief,
   'drivers/claude-desktop-unified-helper-brief.md': mddriversClaudeDesktopUnifiedHelperBrief,
   'drivers/claude-desktop-wake-request.md': mddriversClaudeDesktopWakeRequest,
   'drivers/claude-rc-toggle-request.md': mddriversClaudeRcToggleRequest,
   'drivers/claude-rc-activate.md': mddriversClaudeRcActivate,
-  'drivers/claude-desktop-helper-brief.md': mddriversClaudeDesktopHelperBrief,
   'drivers/claude-desktop-helper-archive-request.md': mddriversClaudeDesktopHelperArchiveRequest,
   'drivers/claude-desktop-helper-unarchive-request.md':
     mddriversClaudeDesktopHelperUnarchiveRequest,
@@ -644,12 +636,10 @@ export const {
   CLAUDE_DESKTOP_RELAY,
   CODEX_WORKER_INSTRUCTIONS,
   CLAUDE_DESKTOP_PREPARE,
-  CLAUDE_DESKTOP_WAKE_BRIEF,
   CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
   CLAUDE_DESKTOP_WAKE_REQUEST,
   CLAUDE_RC_TOGGLE_REQUEST,
   CLAUDE_RC_ACTIVATE,
-  CLAUDE_DESKTOP_HELPER_BRIEF,
   CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,
   CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
   MAILBOX_DELIVERY_FAILED,
