@@ -197,6 +197,8 @@ export const en = {
   'ask.lessDone': 'Hide done todos',
   'ask.moreDoneFailed': 'Couldn’t load the done todos.',
   'ask.settleFailed': 'Couldn’t close this request. Please try again.',
+  'ask.unfinishedSteps': 'This request still has unfinished steps: {titles}',
+  'ask.unfinishedSteps.noTitles': 'This request still has unfinished steps.',
   'ask.moreDoneRefused': 'Couldn’t load the done todos: {reason}',
   'ask.todos': 'Todos',
   'ask.removed': 'Removed',

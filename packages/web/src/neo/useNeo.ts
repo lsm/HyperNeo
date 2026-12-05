@@ -6,8 +6,9 @@ import type {
   NeoWorkingEvent,
   NeoWorkingSession,
 } from '@hyperneo/shared/types/neo-snapshot';
-import type { NeoQuestionAnswer, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoAskEntry, NeoQuestionAnswer, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { connectionManager } from '../lib/connection-manager.ts';
+import { t } from '../lib/i18n/index.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { type NeoTodoControl, neoTodoControlCall } from './todo-controls.ts';
@@ -159,7 +160,23 @@ export function useNeo() {
         status,
         outcome: status === 'done' ? 'Closed by the user.' : 'Dropped by the user.',
       });
-      if (!result.ok) throw new Error(result.reason);
+      if (!result.ok) {
+        if (!result.reason.startsWith('todos_unfinished:')) throw new Error(result.reason);
+        const read = await invokeOperation<NeoResult<{ ok: true; entry: NeoAskEntry }>>(
+          hub,
+          'neo.ask.read',
+          { askId }
+        ).catch(() => null);
+        const titles = read?.ok
+          ? read.entry.todos
+              .filter(({ state, reason }) => state !== 'done' && !(state === 'removed' && reason))
+              .map(({ title }) => title)
+              .join(t('list.separator'))
+          : '';
+        throw new Error(
+          titles ? t('ask.unfinishedSteps', { titles }) : t('ask.unfinishedSteps.noTitles')
+        );
+      }
       await refresh();
     } finally {
       if (alive.current) setBusyWork(null);
