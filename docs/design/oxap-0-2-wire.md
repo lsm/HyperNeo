@@ -113,7 +113,10 @@ identity: `oap-hub-transport.ts`, `oap-workspace-wire.ts`,
 `oxap-codex-operations.ts` and `oxap-codex-thinking.ts` under
 `.claude/skills/verify/`. They import `OXAP_ENVELOPE` and use the
 `serve --config` launch instead of their own literals; otherwise the proof
-below fails against v0.2.0.
+below fails against v0.2.0. Every reader of `oap-serve.json` also moves to
+`agent.adapters`: `oap-workspace-wire.ts`, `oxap-copilot-chat.ts` and
+`oxap-deepseek-first-message.ts` in the verify skill, and
+`oxap-engine.test.ts`.
 
 Verify on the real daemon (verify skill), with an isolated `HOME`:
 
