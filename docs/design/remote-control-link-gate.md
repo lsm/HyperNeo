@@ -8,6 +8,8 @@ A card, question or publication may show a Claude Desktop "open session" link on
 - `claudeRemoteLink(record)` builds the link and `work.status.remoteControl` from the record file: `remoteControlUserEnabled !== false` and the last `bridgeSessionIds` entry. The record keeps old bridge ids after a quit, so the flag still says on.
 - `readNeoSessionSource` asks for Remote Control only when `follow` is true and `work.status` says off. After a quit it says on, so nothing is asked and the stale link is published.
 - `turnRemoteControlOn` confirms with `awaitRecord(... claudeRemoteLink)`. The same stale bridge id makes that check pass at once.
+- `work.remoteControl` never reaches Desktop for such a session: `requireDisconnectedTarget` returns "already set" when `claudeRemoteLink(record)` finds the stale id (#12441).
+- The sweep remembers its own turn-offs only in memory (`offAskedAt`). After a daemon restart, a session the sweep turned off reads as "switched off by the human", so it is left off for good (#12441).
 - Earlier work (holds for linked workers, Remote Control on at publish) keeps the idle sweep from turning a linked worker off. It does not detect that Desktop itself turned it off.
 
 ## What counts as "confirmed on"
@@ -31,7 +33,7 @@ One superpipe pipeline in `packages/daemon/src/lib/drivers/`, `claude-remote-con
    - `verify`: Desktop runs it and a bridge id exists, but there is no confirmation for this `pid`.
    - `needsTurn`: Desktop does not run the session.
    - `needsSwitch`: Desktop runs it and the last `get_session` said off.
-   - `blocked(reason)`: the human switched it off in Desktop (`remoteControlUserEnabled === false` and HyperNeo's idle sweep did not do it); the session is waiting on a native permission prompt; a turn runs outside Desktop (`requireNoOutsideTurn`).
+   - `blocked(reason)`: the human switched it off in Desktop (`remoteControlUserEnabled === false` and no sweep turn-off is recorded for it, see below); the session is waiting on a native permission prompt; a turn runs outside Desktop (`requireNoOutsideTurn`).
 3. **Act** on the plan, once each:
    - `needsTurn`: send the no-op turn (below) through the existing `relayWake`, then wait until Desktop runs it (`waitUntilLive`).
    - `needsSwitch`: free a slot if needed (`planDesktopSlot`, `freeDesktopSlots`), then send `CLAUDE_RC_TOGGLE_REQUEST` through the helper.
@@ -40,6 +42,10 @@ One superpipe pipeline in `packages/daemon/src/lib/drivers/`, `claude-remote-con
 5. **Re-plan once.** If still off after a turn, go to `needsSwitch`; if still off after a switch, stop with `blocked('not_connected')`. At most one no-op turn and two switch requests per ensure.
 
 Concurrent ensures for one session share one in-flight promise, like `pendingWakes` today.
+
+The ensure replaces `requireDisconnectedTarget` for `work.remoteControl`. A stale bridge id never short-circuits it: an explicit request reaches Desktop unless the plan is `on`.
+
+The idle sweep records each turn-off it sends in the daemon database (session id and time), and the ensure clears that row once it confirms on. This is the only fact here no other table holds. It survives restarts, so a session the sweep turned off is turned back on, and a session switched off by the human stays off.
 
 ## No-op turn rule
 
@@ -71,7 +77,8 @@ The note is cleared and the link shown as soon as a later ensure reaches `on`.
 
 ## Slices
 
-1. Pin: tests for the quit case (bridge id present, no Desktop process) showing today's stale `remoteControl: true`.
+1. Pin: tests for the quit case (bridge id present, no Desktop process) showing today's stale `remoteControl: true` and `work.remoteControl` returning "already set".
 2. Build: `planRemoteControl` and the `get_session` confirmation read, with the helper prompt.
-3. Wire: the ensure pipeline behind `work.remoteControl`, and the derived `work.status` flag.
-4. Wire: `readNeoSessionSource` gate, "connecting" state and the notes in the web card.
+3. Build: the durable sweep turn-off record (migration, write in the sweep, read in the plan).
+4. Wire: the ensure pipeline behind `work.remoteControl` in place of `requireDisconnectedTarget`, and the derived `work.status` flag. Closes #12441.
+5. Wire: `readNeoSessionSource` gate, "connecting" state and the notes in the web card.
