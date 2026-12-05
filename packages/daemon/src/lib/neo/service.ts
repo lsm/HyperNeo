@@ -21,6 +21,7 @@ import type { NeoWorkerNameSource } from './worker-name.ts';
 import { sweepNeoTrackerMirrors } from './tracker-mirror.ts';
 import { createQuestionRetirement } from './question-retirement.ts';
 import { neoStallReminderWrite } from '../../storage/repositories/neo-stall-reminder-write.ts';
+import { neoCardActionWrites } from '../../storage/repositories/neo-card-action-worker.ts';
 import { NeoSpeech } from './speech.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
@@ -32,6 +33,7 @@ import {
   neoAskTodosVersion,
 } from '../../storage/repositories/neo-ask-settlement.ts';
 import { createNeoQuestionAnswerDelivery } from './question-answer-delivery.ts';
+import { applyWorkerCardAction } from './worker-card-action.ts';
 import { wakeFailedHyperneoSession } from './query-failure.ts';
 import type { UUID } from 'node:crypto';
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
@@ -251,6 +253,7 @@ export class NeoService {
   private readonly triggerDeliveryRetryAt = new Map<string, number>();
   private opening: Promise<string> | null = null;
   private readonly deliveries = new Map<string, Promise<void>>();
+  private cardActionRecovery?: Promise<void>;
   private readonly log = new Logger('Neo');
   private readonly unsubscribe: () => void;
 
@@ -1580,6 +1583,12 @@ export class NeoService {
   }
 
   async recover(): Promise<void> {
+    this.cardActionRecovery ??= this.db.gateway
+      .call(neoCardActionWrites, 'recoverCardActions')
+      .catch((error) =>
+        this.log.warn('Interrupted desktop approvals could not be recovered', error)
+      );
+    await this.cardActionRecovery;
     await this.prepareFront().catch((error) =>
       this.log.warn('Front session not prepared during recovery', error)
     );
@@ -1736,13 +1745,18 @@ export class NeoService {
 
   async deliverQuestionAnswers(questionId?: string): Promise<void> {
     const warn = (error: unknown) => this.log.warn('Worker answer delivery pending', error);
+    await this.cardActionRecovery;
     await createNeoQuestionAnswerDelivery(
       this.todos,
       this.todoSessions,
       (caller, name, input) =>
         invokeOperation(this.sessions.getOperationRegistry(), name, input, caller),
       this.deliverForward.bind(this),
-      warn
+      warn,
+      (card) =>
+        applyWorkerCardAction(card, this.db.gateway, () => ({
+          refused: 'desktop_action_unavailable',
+        }))
     )(questionId).catch(warn);
     if (questionId) await this.todoRunner.advance().catch(warn);
     if (questionId)

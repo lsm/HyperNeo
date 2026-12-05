@@ -28,6 +28,7 @@ import {
   pairingRequestWrites,
 } from '../repositories/pairing-request-repository.ts';
 import { neoStallReminderWrite } from '../repositories/neo-stall-reminder-write.ts';
+import { neoCardActionWrites } from '../repositories/neo-card-action-worker.ts';
 import { neoTodoDesktopControlWrite } from '../repositories/neo-todo-desktop-control-write.ts';
 import { historySnapshotReads } from '../repositories/sdk-history-snapshot-read.ts';
 import { toolRecoveryWrites } from '../repositories/tool-continuation-recovery-repository.ts';
@@ -317,6 +318,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     workCleanupWrites,
     neoTodoSessionWrites,
     neoStallReminderWrite,
+    neoCardActionWrites,
     neoTodoDesktopControlWrite,
     codingTodoPrReads,
     neoAskInputReads,

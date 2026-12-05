@@ -1409,7 +1409,6 @@ export class NeoAskTodoRepository {
           answered_by: by,
           answered_at: now,
           answer_provenance_json: provenance ? JSON.stringify(provenance) : null,
-          ...(question.action ? { actions_applied_at: now } : {}),
         },
         'open',
         requireUnheld

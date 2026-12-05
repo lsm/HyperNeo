@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { applyWorkerCardAction } from '../../../packages/daemon/src/lib/neo/worker-card-action.ts';
+import { neoCardActionWrites } from '../../../packages/daemon/src/storage/repositories/neo-card-action-worker.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -51,31 +53,94 @@ try {
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
   });
   store.openAsk({ id: askId, sessionId, projectId: null, originMessageId: null, title: 'Fixture', request: 'Review an action', createdAt: 1 });
-  const questions = [
-    ['interrupted', 'pending'],
-    ['recorded', { done: 'Confirmed' }],
-    ['legacy', undefined],
-  ] as const;
-  for (const [id, outcome] of questions) {
-    store.askQuestion(id, askId, {
+  const open = (id: string) => store.askQuestion(id, askId, {
       action, kind: 'choice', text: action.summary, options: ['Approve', "Don't approve"],
       multiple: false, noLabel: null, yesLabel: null,
-    }, 2);
+  }, 2);
+  for (const id of ['interrupted', 'recorded', 'legacy', 'uncertain', 'unverifiable', 'missing', 'lost-reply', 'refused', 'host-refusal']) {
+    open(id);
     db.prepare(`UPDATE neo_questions SET state = 'answered', answered_by = 'button',
-      answer = '["Approve"]', answered_at = 3, actions_applied_at = 4, action_json = ? WHERE id = ?`)
-      .run(JSON.stringify({ ...action, outcome }), id);
+      answer = '["Approve"]', answered_at = 3, actions_applied_at = ?, action_json = ? WHERE id = ?`)
+      .run(id === 'legacy' ? 4 : null, JSON.stringify(action), id);
   }
+  const openApproval = open(crypto.randomUUID());
+  const openDecline = open(crypto.randomUUID());
+  await rpc('neo.question.answer', { questionId: openApproval.id, answer: ['Approve'] });
+  await rpc('neo.question.answer', { questionId: openDecline.id, answer: ["Don't approve"] });
+  const readCards = async () => {
+    const read = await rpc('neo.ask.read', { askId });
+    return Object.fromEntries(read.entry.questions.map(({ id, action }: {
+      id: string; action?: { outcome?: unknown };
+    }) => [id, action]));
+  };
+  const before = await readCards();
+  assert.deepEqual(before[openApproval.id], { ...action, outcome: { refused: 'desktop_action_unavailable' } });
+  assert.deepEqual(before[openDecline.id], action);
+
+  const calls: string[] = [];
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const replies = {
+    recorded: 'confirmed',
+    uncertain: 'suspected_noop',
+    unverifiable: 'unverifiable',
+    refused: 'refused',
+  } as Record<string, string>;
+  const apply = (question: ReturnType<typeof store.getQuestion>) => applyWorkerCardAction(question!, app.db.gateway, (card) => ({
+    async perform() {
+      calls.push(card.id);
+      if (card.id === 'recorded') {
+        started.resolve();
+        await release.promise;
+      }
+      if (card.id === 'lost-reply') throw new Error('Synthetic lost reply');
+      return {
+        call_id: card.id, bundle_id: action.app, class: 'input',
+        decision: card.id === 'host-refusal' ? 'refused' : 'allowed',
+        reason: card.id === 'host-refusal' ? 'wrong_app' : null,
+        dispatched: card.id !== 'host-refusal',
+        content: [{ type: 'text', text: 'Confirmed' }],
+        structuredContent: { effect: replies[card.id] },
+      };
+    },
+  }));
+  const recorded = store.getQuestion('recorded')!;
+  const first = apply(recorded);
+  try {
+    await Promise.race([started.promise, first.then(() => assert.fail('The approved effect was skipped'))]);
+    assert.equal((await readCards()).recorded.outcome, 'pending');
+    await apply(recorded);
+    assert.deepEqual(calls, ['recorded']);
+  } finally {
+    release.resolve();
+    await first;
+  }
+  for (const id of ['uncertain', 'unverifiable', 'missing', 'refused', 'host-refusal', 'lost-reply', 'legacy', openApproval.id, openDecline.id])
+    await apply(store.getQuestion(id)!);
+  assert.deepEqual(calls, ['recorded', 'uncertain', 'unverifiable', 'missing', 'refused', 'host-refusal', 'lost-reply']);
+  assert(await app.db.gateway.call(neoCardActionWrites, 'claimCardAction', 'interrupted', 4, 'pending'));
+
   await app.cleanup();
   app = await boot();
-  const read = await rpc('neo.ask.read', { askId });
-  const observed = Object.fromEntries(read.entry.questions.map(({ id, action }: {
-    id: string; action?: { outcome?: unknown };
-  }) => [id, action]));
-  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(observed, null, 2));
+  const restarted = new NeoAskTodoRepository(app.db.getDatabase());
+  const callsBeforeRestart = [...calls];
+  for (const id of ['interrupted', 'recorded', 'legacy', openApproval.id])
+    await apply(restarted.getQuestion(id));
+  assert.deepEqual(calls, callsBeforeRestart);
+  const observed = await readCards();
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ before, calls, observed }, null, 2));
   assert.deepEqual(observed.interrupted, { ...action, outcome: { unknown: 'Daemon restarted before recording the outcome.' } });
   assert.deepEqual(observed.recorded, { ...action, outcome: { done: 'Confirmed' } });
   assert.deepEqual(observed.legacy, action);
-  console.log('PASS: restart recovered one interrupted approval, retained the recorded result and left the legacy card spent');
+  assert.deepEqual(observed[openApproval.id], before[openApproval.id]);
+  assert.deepEqual(observed[openDecline.id], before[openDecline.id]);
+  assert.deepEqual(observed.uncertain.outcome, { unknown: 'suspected_noop' });
+  assert.deepEqual(observed.unverifiable.outcome, { unknown: 'unverifiable' });
+  assert.deepEqual(observed.missing.outcome, { unknown: 'Desktop host did not confirm the action.' });
+  assert.deepEqual(observed.refused.outcome, { not_done: 'Desktop host refused the action.' });
+  assert.deepEqual(observed['host-refusal'].outcome, { not_done: 'wrong_app' });
+  assert.deepEqual(observed['lost-reply'].outcome, { unknown: 'Desktop host did not return a usable reply.' });
+  console.log('PASS: one effect for overlapping claims, seven synthetic results, one recovered claim, one spent legacy card and one declined card');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/cleanup.json'), JSON.stringify({ stopped: true }));

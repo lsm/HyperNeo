@@ -181,11 +181,16 @@ export interface NeoAnswerProvenance {
 
 type NeoQuestionOwner = { askId: string; sessionId?: never } | { askId?: never; sessionId: string };
 
+export type NeoQuestionActionResult = { done: string } | { not_done: string } | { unknown: string };
+
+export type NeoQuestionActionOutcome = 'pending' | { refused: string } | NeoQuestionActionResult;
+
 export interface NeoQuestionAction {
   kind: 'payment' | 'account' | 'send' | 'delete';
   app: string;
   summary: string;
   call: { tool: string; args: Record<string, unknown> };
+  outcome?: NeoQuestionActionOutcome;
 }
 
 export type NeoQuestion = NeoQuestionOwner & {
