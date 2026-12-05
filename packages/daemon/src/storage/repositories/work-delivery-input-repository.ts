@@ -118,8 +118,8 @@ export class WorkDeliveryInputRepository {
     return (this.db.prepare(sql).all(...params) as (InputRow & { seq: number })[]).map(readInput);
   }
 
-  queuedFor(todoId: string, message: string, ref: WorkRef) {
-    return gatewayFor(this.db).run(findWorkDeliveryInput, { todoId, message, ref });
+  queuedFor(todoId: string, messages: readonly string[], ref: WorkRef) {
+    return gatewayFor(this.db).run(findWorkDeliveryInput, { todoId, messages, ref });
   }
 
   openWorkerRefs(): { ref: WorkRef; lastActivityAt: number | null }[] {
@@ -158,15 +158,19 @@ export class WorkDeliveryInputRepository {
 export const findWorkDeliveryInput = defineDbOp({
   name: 'work.deliveryInput.find',
   mode: 'read',
-  run: (db: Database, input: { todoId: string; message: string; ref: WorkRef }) =>
-    new WorkDeliveryInputRepository(db)
-      .list(input.todoId)
-      .findLast(
-        (row) =>
-          row.message === input.message.trim() &&
-          row.target.verb === 'send' &&
-          row.target.ref.adapter === input.ref.adapter &&
-          row.target.ref.id === input.ref.id &&
-          row.target.ref.daemon === input.ref.daemon
-      ) ?? null,
+  run: (db: Database, input: { todoId: string; messages: readonly string[]; ref: WorkRef }) => {
+    const messages = input.messages.map((message) => message.trim());
+    return (
+      new WorkDeliveryInputRepository(db)
+        .list(input.todoId)
+        .findLast(
+          (row) =>
+            messages.includes(row.message) &&
+            row.target.verb === 'send' &&
+            row.target.ref.adapter === input.ref.adapter &&
+            row.target.ref.id === input.ref.id &&
+            row.target.ref.daemon === input.ref.daemon
+        ) ?? null
+    );
+  },
 });

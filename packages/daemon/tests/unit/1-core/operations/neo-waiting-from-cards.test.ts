@@ -200,7 +200,9 @@ test('the button answer on a relayed worker question reaches the worker and resu
     value: { ok: true, question: { state: 'answered', answer: ['Staging'] } },
   });
 
-  expect(received).toEqual([{ ref: worker, message: expect.stringContaining('Staging') }]);
+  expect(received).toEqual([
+    { ref: worker, message: expect.stringContaining('The human pressed Staging on the card') },
+  ]);
   expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
 });
 

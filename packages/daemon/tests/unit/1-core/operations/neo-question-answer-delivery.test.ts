@@ -159,6 +159,34 @@ test('a refused HyperNeo admission keeps its answer pending until a successful r
   }
 });
 
+test('a button answer queued before provenance notes is accepted without sending again', async () => {
+  const f = await deliveryFixture();
+  try {
+    const [route] = f.store.questionAnswers.pending(f.question.id);
+    const { adapter, id, daemon } = route.sourceSession;
+    const key = neoDerivedId(JSON.stringify([route.id, adapter, id, daemon]));
+    expect(f.store.questionAnswers.claim(route.id, key)).toBe(true);
+    const inputs = new WorkDeliveryInputRepository(f.db);
+    const ref = { adapter, id };
+    const inputId = await inputs.accept(
+      route.todoId,
+      'neo',
+      { verb: 'send', ref },
+      `The human answered "${f.question.text}": 1 (Staging).\n[worker-answer:${key}]`,
+      Date.now()
+    );
+    await f.flush();
+    expect(f.inputs.size).toBe(0);
+    expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending', receipt: key }] });
+    await inputs.recordOutcome(inputId, { ref, delivery: { delivered: true } }, Date.now());
+    await f.flush();
+    expect(f.inputs.size).toBe(0);
+    expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'accepted', receipt: key }] });
+  } finally {
+    f.db.close();
+  }
+});
+
 test('a card that opens during answer notification defers worker delivery before the claim', async () => {
   const f = await fixture();
   try {
