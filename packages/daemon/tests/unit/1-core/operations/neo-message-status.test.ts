@@ -186,6 +186,29 @@ test.each([
   }
 );
 
+test('a linked acknowledgment remains distinct from the answer', async () => {
+  const id = await input();
+  const unrelated = await input();
+  for (const target of [id, unrelated]) delivered(target, 'consumed');
+  const replyTo = [id];
+  const acknowledgment = { requestId: 'ack', text: "I'll compare them.", replyTo, progress: true };
+  expect(await invoke('neo.publication.publish', acknowledgment, neo)).toMatchObject({
+    value: { accepted: true, created: true, publication: { replyTo } },
+  });
+  expect(await invoke('neo.publication.publish', acknowledgment, neo)).toMatchObject({
+    value: { accepted: true, created: false },
+  });
+  expect((await reads()).map((ask) => ask.messageStatus)).toEqual(['acknowledged', 'read']);
+  expect(
+    await invoke(
+      'neo.publication.publish',
+      { requestId: 'answer', text: 'Use draft B.', replyTo },
+      neo
+    )
+  ).toMatchObject({ value: { accepted: true, created: true } });
+  expect((await reads()).map((ask) => ask.messageStatus)).toEqual(['answered', 'read']);
+});
+
 test('a publication answers exactly its explicit consumed ids; asking back does not answer', async () => {
   const ids = [await input(), await input(), await input()];
   for (const id of ids) delivered(id, 'consumed');
