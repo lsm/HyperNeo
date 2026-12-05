@@ -15,6 +15,7 @@ describe('Neo goal guidance', () => {
       'neo.home.save',
       'goal.session.create',
       'mandateRev',
+      "doneTest:<the human's done-when>",
       'planner:{provider,model,effort}',
       'sink:{id:"neo.todo"',
       'verb:"start"',
