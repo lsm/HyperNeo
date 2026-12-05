@@ -9,6 +9,7 @@ import {
   CLAUDE_RC_TOGGLE_REQUEST,
   fillPrompt,
 } from '@hyperneo/prompts';
+import { open } from 'node:fs/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
 import {
@@ -19,6 +20,7 @@ import {
   claudeRemoteLink,
   importClaudeDesktopSession,
   loadClaudeDesktopRecords,
+  locateClaudeTranscript,
   probeLiveClaudeSessions,
   runToExit,
   requireClaudeRecord,
@@ -156,13 +158,98 @@ async function createHelper(
 type OpenHelper = Gate<{ record: RcToggle['record']; liveSessions: readonly ClaudeLiveSession[] }>;
 const openingHelpers = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, Promise<OpenHelper>>>();
 const createdHelpers = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, RcToggle['record']>>();
+const archiveRequests = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 const failedOpens = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
+
+const COMPACT_MARK = '"isCompactSummary":true';
+const compactScan = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number | true>>();
+
+async function compacted(record: RcToggle['record'], deps: ClaudeDesktopAdapterDeps) {
+  const scanned = compactScan.get(deps) ?? new Map<string, number | true>();
+  compactScan.set(deps, scanned);
+  const from = scanned.get(record.cliSessionId);
+  if (from === true) return true;
+  const path = await locateClaudeTranscript(deps.projectsDir, record);
+  const file = path ? await open(path).catch(() => null) : null;
+  if (!file) return false;
+  try {
+    let position = Math.max(0, (from ?? 0) - COMPACT_MARK.length);
+    const buffer = Buffer.alloc(1 << 20);
+    for (;;) {
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, position);
+      if (!bytesRead) break;
+      if (buffer.subarray(0, bytesRead).includes(COMPACT_MARK)) {
+        scanned.set(record.cliSessionId, true);
+        return true;
+      }
+      position += bytesRead;
+      scanned.set(record.cliSessionId, position);
+      if (bytesRead < buffer.length) break;
+      position -= COMPACT_MARK.length;
+    }
+    return false;
+  } finally {
+    await file.close();
+  }
+}
+
+export async function retireCompacted(
+  records: readonly ClaudeDesktopRecord[],
+  deps: ClaudeDesktopAdapterDeps,
+  title: string
+) {
+  const helpers = records.filter(
+    (record): record is RcToggle['record'] =>
+      record.title === title && !record.isArchived && !!record.cliSessionId
+  );
+  const stale = await Promise.all(helpers.map((record) => compacted(record, deps)));
+  const retired = helpers.filter((_, index) => stale[index]);
+  return {
+    usable: records.filter((record) => !retired.includes(record as RcToggle['record'])),
+    retired,
+  };
+}
+
+async function archiveRetired(
+  opened: OpenHelper,
+  retired: readonly RcToggle['record'][],
+  deps: ClaudeDesktopAdapterDeps,
+  context?: WorkCallContext
+): Promise<OpenHelper> {
+  if ('reason' in opened) return opened;
+  const requests = archiveRequests.get(deps) ?? new Map<string, number>();
+  archiveRequests.set(deps, requests);
+  for (const old of retired) {
+    const at = requests.get(old.sessionId);
+    if (at !== undefined && deps.now() - at < HELPER_ARCHIVE_RESEND_MS) continue;
+    const sent = await sendHelperArchiveRequest(opened.value, old, deps, context);
+    if (sent.ok) requests.set(old.sessionId, deps.now());
+    else log.warn(`Archive of compacted ${old.title} ${old.sessionId} not sent: ${sent.detail}`);
+  }
+  return opened;
+}
 
 export async function openRcToggle(
   records: readonly ClaudeDesktopRecord[],
   liveSessions: readonly ClaudeLiveSession[],
   deps: ClaudeDesktopAdapterDeps,
-  title = RC_TOGGLE_TITLE
+  title = RC_TOGGLE_TITLE,
+  context?: WorkCallContext
+): Promise<OpenHelper> {
+  const { usable, retired } = await retireCompacted(records, deps, title);
+  return archiveRetired(
+    await openUsableHelper(usable, liveSessions, deps, title),
+    retired,
+    deps,
+    context
+  );
+}
+
+async function openUsableHelper(
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[],
+  deps: ClaudeDesktopAdapterDeps,
+  title: string
 ): Promise<OpenHelper> {
   if (findRcToggle(records, liveSessions, title)?.live)
     return openHelper(records, liveSessions, deps, title);
@@ -184,7 +271,12 @@ export async function openRcToggle(
     const current = await loadClaudeDesktopRecords(deps, new Map());
     const live = await probeLiveClaudeSessions(deps);
     if ('reason' in live) return live;
-    return openHelper(current, live.value, deps, title);
+    return openHelper(
+      (await retireCompacted(current, deps, title)).usable,
+      live.value,
+      deps,
+      title
+    );
   })();
   opening.set(title, preparing);
   try {
@@ -313,7 +405,7 @@ export async function runInDesktop(
   )?.cliSessionId;
   const live = liveSessions.find((session) => session.sessionId === cliSessionId);
   if (!cliSessionId || live?.owner === 'desktop') return { value: liveSessions };
-  const wake = await openRcToggle(records, liveSessions, deps, 'desktop-wake');
+  const wake = await openRcToggle(records, liveSessions, deps, 'desktop-wake', context);
   if ('reason' in wake) return wake;
   const request = JSON.stringify({ session_id: target.sessionId, message: CLAUDE_RC_ACTIVATE });
   const sent = await sendClaudeMessage(
@@ -443,7 +535,7 @@ export async function freeDesktopSlots(
   context?: WorkCallContext
 ): Promise<Gate<readonly ClaudeLiveSession[]>> {
   if (!free.length) return { value: liveSessions };
-  const helper = await openRcToggle(records, liveSessions, deps);
+  const helper = await openRcToggle(records, liveSessions, deps, RC_TOGGLE_TITLE, context);
   if ('reason' in helper) return helper;
   const asked = offAskedAt.get(deps) ?? new Map<string, number>();
   offAskedAt.set(deps, asked);
@@ -494,7 +586,9 @@ export async function turnRemoteControlOn(
     if ('reason' in live) return live.reason;
     const own = requireNoOutsideTurn(target, records, live.value);
     if ('reason' in own) return own.reason;
-    const current = attempt ? await openRcToggle(records, own.value, deps) : { value: helper };
+    const current = attempt
+      ? await openRcToggle(records, own.value, deps, RC_TOGGLE_TITLE, context)
+      : { value: helper };
     if ('reason' in current) return current.reason;
     const running = await runInDesktop(target, records, own.value, deps, context);
     if ('reason' in running) return running.reason;
@@ -551,7 +645,16 @@ export const runClaudeRemoteControlRequest = (
   .pipe(freeDesktopSlots, ['outcome', 'records', 'probed', 'deps', 'context'], 'result:outcome')
   .pipe(requireNoOutsideTurn, ['target', 'records', 'outcome'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
-  .pipe(openRcToggle, ['records', 'liveSessions', 'deps'], 'result:outcome')
+  .pipe(
+    (
+      records: readonly ClaudeDesktopRecord[],
+      liveSessions: readonly ClaudeLiveSession[],
+      deps: ClaudeDesktopAdapterDeps,
+      context?: WorkCallContext
+    ) => openRcToggle(records, liveSessions, deps, RC_TOGGLE_TITLE, context),
+    ['records', 'liveSessions', 'deps', 'context'],
+    'result:outcome'
+  )
   .pipe(turnRemoteControlOn, ['outcome', 'target', 'deps', 'context'], 'outcome')
   .endAsync('outcome') as (
   target: RemoteControlTarget,
@@ -559,8 +662,6 @@ export const runClaudeRemoteControlRequest = (
   cache: ClaudeRecordCache,
   context?: WorkCallContext
 ) => Promise<Result<{ delivered: boolean }>>;
-
-const archiveRequests = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 
 export function admitArchiveRequest(
   target: RemoteControlTarget,
@@ -582,13 +683,14 @@ export function admitArchiveRequest(
 export function sendHelperArchiveRequest(
   helper: { record: RcToggle['record']; liveSessions: readonly ClaudeLiveSession[] },
   target: RemoteControlTarget,
-  deps: ClaudeDesktopAdapterDeps
+  deps: ClaudeDesktopAdapterDeps,
+  context?: WorkCallContext
 ): Promise<Result<WorkDelivery>> {
   const message = fillPrompt(CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST, {
     sessionId: target.sessionId,
     title: target.title,
   });
-  return sendClaudeMessage(helper.record, helper.liveSessions, message, deps);
+  return sendClaudeMessage(helper.record, helper.liveSessions, message, deps, context);
 }
 
 export async function awaitAppArchive(
