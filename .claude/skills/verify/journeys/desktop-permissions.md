@@ -23,16 +23,28 @@ It checks the embedded page and script at the window URL and rejects the extra
 `loading/` prefix. The second test checks that the settings opener is reaped.
 These checks do not prove that a webview renders.
 
-On a test account with either permission absent, confirm no desktop permissions
-window appears at startup. Approve a todo with desktop control and invoke
-`desktop.call` as its worker; confirm the permissions window appears and the
-call is refused without dispatch. While the guide is visible, switch to another
-app and repeat the call; confirm the guide does not steal focus. The Accessibility
-button must request access and open its System Settings pane. Confirm the guide
-advances to Screen Recording on its own when Accessibility is granted. The
-Screen Recording button opens its own pane. Confirm the guide closes on its own
-when both grants are visible to the app. If macOS requires a relaunch, follow
-the system prompt before retrying the worker call.
+On first launch with a fresh data directory, confirm Set up desktop control
+opens. On a test account, confirm it enables each missing step in order and
+keeps completed checks visible:
+
+1. Open Accessibility and turn on HyperNeo.
+2. Open Screen Recording and turn on HyperNeo. Follow any macOS relaunch prompt.
+3. Install the Locked Use plugin through the admin prompt. Cancel once and confirm
+   the two remaining buttons stay disabled. Only the owner enters the password.
+4. Open Accessibility and turn on HyperNeo Locked Use.
+5. Open Input Monitoring and turn on HyperNeo Locked Use.
+
+Check the all-granted state on a signed build with the real plugin and all four
+grants already in place. Capture just the setup window with all five checks in
+view. Click Done, relaunch with the same data directory, and confirm the guide
+opens again from **Set up desktop control…** in the menu bar. On a test account
+with Locked Use absent, **Skip Locked Use** becomes available once both HyperNeo
+grants are present. Confirm it closes the guide and desktop calls work unlocked.
+
+With either HyperNeo permission absent, approve a desktop-enabled todo and
+invoke `desktop.call` as its worker. Confirm the guide appears and the call is
+refused without dispatch. While the guide is visible, switch to another app
+and repeat the call. Confirm the guide does not steal focus.
 
 With both permissions granted, retry `desktop.call` as the opted-in worker
 against a test-owned app, allowing the requested app access in the owner dialog.

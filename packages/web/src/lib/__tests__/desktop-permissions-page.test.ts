@@ -43,21 +43,22 @@ describe('desktop permissions page', () => {
           expect(button(later).disabled).toBe(true);
         }
         expect(button('#finish-setup').disabled).toBe(index < 2);
+        expect(button('#finish-setup').textContent).toBe('Skip Locked Use');
         button(id).click();
         expect(invoke).toHaveBeenCalledWith(command, { permission });
 
         status = { ...status, [permission]: true };
         await refresh();
         expect(button(id).hidden).toBe(true);
-        expect(button(id).closest('li')?.querySelector('[role="status"]')?.textContent).toBe(
-          '✓ Complete'
-        );
+        const check = button(id).closest('li')?.querySelector('[role="status"]');
+        expect(check?.hasAttribute('hidden')).toBe(false);
+        expect(check?.textContent).toBe('✓ Complete');
       }
 
       expect(invoke).not.toHaveBeenCalledWith('plugin:window|close');
       expect(button('#finish-setup').textContent).toBe('Done');
       button('#finish-setup').click();
-      expect(invoke).toHaveBeenCalledWith('finish_desktop_setup');
+      expect(invoke).toHaveBeenCalledWith('finish_desktop_setup', undefined);
     } finally {
       await window.happyDOM.close();
     }

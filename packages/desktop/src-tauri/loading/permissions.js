@@ -1,37 +1,68 @@
 (function () {
   const invoke = window.__TAURI_INTERNALS__.invoke;
   const message = document.getElementById('message');
-  const accessibility = document.getElementById('accessibility-step');
-  const screenRecording = document.getElementById('screen-recording-step');
+  const finish = document.getElementById('finish-setup');
+  const steps = [...document.querySelectorAll('[data-permission]')].map(function (row, index) {
+    return {
+      permission: row.dataset.permission,
+      button: row.querySelector('button'),
+      check: row.querySelector('[role="status"]'),
+      hint: row.querySelector('small'),
+      command: index < 2 ? 'open_desktop_permission_settings' : 'setup_locked_use',
+    };
+  });
   let checkMessage = message.textContent;
+  let status;
+  let pending = false;
+
+  function render() {
+    let ready = true;
+    for (const { permission, button, check, hint } of steps) {
+      const complete = status[permission];
+      button.hidden = complete;
+      button.disabled = pending || !ready || complete;
+      check.hidden = !complete;
+      if (hint) hint.hidden = !ready || complete;
+      ready = ready && complete;
+    }
+    finish.textContent = ready ? 'Done' : 'Skip Locked Use';
+    finish.disabled = pending || !status.accessibility || !status.screenRecording;
+  }
+
   async function refresh() {
     try {
-      const status = await invoke('desktop_permission_status');
-      if (status.accessibility && status.screenRecording) {
-        await invoke('plugin:window|close');
-        return;
-      }
-      accessibility.hidden = status.accessibility;
-      screenRecording.hidden = !status.accessibility;
+      status = await invoke('desktop_setup_status');
+      render();
       if (message.textContent === checkMessage) message.textContent = '';
       checkMessage = '';
     } catch (error) {
-      checkMessage = 'Could not check permissions: ' + error;
+      checkMessage = 'Could not check desktop setup: ' + error;
       message.textContent = checkMessage;
     }
     window.setTimeout(refresh, 1000);
   }
-  function open(permission) {
+
+  async function act(command, args) {
+    pending = true;
+    render();
     message.textContent = '';
-    invoke('open_desktop_permission_settings', { permission }).catch(function (error) {
-      message.textContent = 'Could not open System Settings: ' + error;
+    try {
+      await invoke(command, args);
+    } catch (error) {
+      message.textContent = String(error);
+    } finally {
+      pending = false;
+      render();
+    }
+  }
+
+  for (const { permission, button, command } of steps) {
+    button.addEventListener('click', function () {
+      act(command, { permission });
     });
   }
-  document.getElementById('open-accessibility').addEventListener('click', function () {
-    open('accessibility');
-  });
-  document.getElementById('open-screen-recording').addEventListener('click', function () {
-    open('screenRecording');
+  finish.addEventListener('click', function () {
+    act('finish_desktop_setup');
   });
   refresh();
 })();
