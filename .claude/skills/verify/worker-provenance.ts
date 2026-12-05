@@ -17,7 +17,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLAUDE_DESKTOP_HELPER_BRIEF } from '../../../packages/prompts/src/mod.ts';
+import { desktopHelperTitle } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
+import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '../../../packages/prompts/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -47,7 +48,7 @@ const digest = (path: string) => createHash('sha256').update(readFileSync(path))
 const originalSettings = digest(settings);
 const rcId = crypto.randomUUID();
 for (const args of [
-  ['claude', '-p', '--session-id', rcId, '-n', 'neo-helper', '--permission-mode', 'auto', '--', CLAUDE_DESKTOP_HELPER_BRIEF],
+  ['claude', '-p', '--session-id', rcId, '-n', desktopHelperTitle(rcId), '--permission-mode', 'auto', '--', CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF],
   ['script', '-q', '/dev/null', 'claude', '--desktop', '--resume', rcId],
 ]) {
   const result = spawnSync(args[0], args.slice(1), { cwd: join(run, 'workspace'), encoding: 'utf8' });

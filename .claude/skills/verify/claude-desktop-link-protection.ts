@@ -60,7 +60,6 @@ function seed(title: string, remote: boolean) {
   }));
   return ref;
 }
-seed('neo-helper', false);
 const publication = seed('Recently published', true);
 const oldPublication = seed('Earlier publication', true);
 const card = seed('Open card', true);

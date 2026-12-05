@@ -6,21 +6,18 @@ import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import {
-  probeLiveClaudeSessions,
-  sendClaudeMessage,
   sharedLiveSessions,
   type ClaudeDesktopAdapterDeps,
 } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
-import { openCurrentDesktopHelper } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
+import {
+  desktopHelperTitle,
+  runClaudeHelperArchive,
+  runClaudeHelperUnarchive,
+} from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
 import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
-import {
-  CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
-  CLAUDE_DESKTOP_WAKE_BRIEF,
-  CLAUDE_DESKTOP_WAKE_REQUEST,
-  fillPrompt,
-} from '../../../packages/prompts/src/mod.ts';
+import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '../../../packages/prompts/src/mod.ts';
 
 const run = process.argv.at(-1)!;
 const home = join(run, 'home');
@@ -71,9 +68,12 @@ function seed(title: string, text: string, state: 'running' | 'stopped' | 'remot
   return id;
 }
 
-seed('neo-helper', 'Toggle Remote Control fixture', 'running');
-const refusing = seed('desktop-wake', 'Refusing wake fixture', 'stopped');
-const pinned = seed('desktop-wake', 'Refusing wake fixture', 'remote');
+const legacy = seed('neo-helper', 'Old lifecycle brief', 'running');
+const oldId = crypto.randomUUID();
+seed(`desktop-helper-000000000000-${oldId}`, 'Outdated brief', 'running', oldId);
+const refusing = crypto.randomUUID();
+seed(desktopHelperTitle(refusing), 'Refusing wake fixture', 'stopped', refusing);
+const pinned = seed('desktop-wake', 'Old forwarding brief', 'remote');
 const target = seed('Worker to open', 'Idle worker fixture', 'stopped');
 writeFileSync(join(evidence, 'fault'), 'wake-recovery');
 const app = await createDaemonApp({
@@ -119,15 +119,21 @@ try {
   const after = await rpc<Result<WorkDetail>>('work.status');
   assert(after.ok && after.value.remoteControl && after.value.remoteLink, JSON.stringify(after));
 
-  const events: { kind: string; id?: string; helper?: string; text?: string }[] = readFileSync(
-    join(evidence, 'native-events.jsonl'), 'utf8'
-  ).trim().split('\n').map((line) => JSON.parse(line));
+  const readEvents = (): { kind: string; id?: string; helper?: string; text?: string }[] =>
+    readFileSync(join(evidence, 'native-events.jsonl'), 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line));
+  const events = readEvents();
   const replacements = events.filter(
-    (event) => event.kind === 'prepare' && event.text === CLAUDE_DESKTOP_WAKE_BRIEF
+    (event) => event.kind === 'prepare' && event.text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
   );
   assert.equal(replacements.length, 1);
   assert.deepEqual(events.filter((event) => event.kind === 'wake-refused').map((event) => event.helper), [refusing]);
   assert.deepEqual(events.filter((event) => event.kind === 'native-send').map((event) => event.helper), [replacements[0].id]);
+  assert.deepEqual(
+    events.filter((event) => event.kind === 'relay' && event.text?.startsWith('Please turn on Remote Control'))
+      .map((event) => event.helper),
+    [replacements[0].id]
+  );
   assert(!events.some((event) => event.kind === 'relay' && event.helper === pinned));
   console.log('Wake refusals: 1. Fresh helpers: 1. Confirmed forwards: 1. Remote Control: on.');
   const headless = seed('Worker resumed outside Desktop', 'Competing headless start', 'stopped');
@@ -144,8 +150,6 @@ try {
   assert(!helperRecord.isArchived, 'A headless start must leave the healthy wake helper available');
   console.log('Competing headless starts: 1. Healthy helpers archived: 0.');
 
-  const oldId = crypto.randomUUID();
-  seed(`desktop-helper-000000000000-${oldId}`, 'Outdated brief', 'running', oldId);
   const deps: ClaudeDesktopAdapterDeps = {
     sessionsDir: join(scope, '..', '..'),
     projectsDir: join(home, '.claude', 'projects'),
@@ -160,42 +164,25 @@ try {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: Date.now,
   };
-  const first = await openCurrentDesktopHelper(deps);
-  assert('value' in first, JSON.stringify(first));
-  assert.notEqual(first.value.record.cliSessionId, oldId);
-  const isArchived = (id: string) =>
-    JSON.parse(readFileSync(join(scope, `local_${id}.json`), 'utf8')).isArchived;
-  assert.equal(isArchived(oldId), true);
-  const worker = seed('Worker for unified helper', 'Idle worker fixture', 'stopped');
-  const request = fillPrompt(CLAUDE_DESKTOP_WAKE_REQUEST, {
-    request: JSON.stringify({ session_id: `local_${worker}`, message: 'Reply only: ready' }),
+  const record = (id: string) =>
+    JSON.parse(readFileSync(join(scope, `local_${id}.json`), 'utf8'));
+  for (const id of [oldId, legacy, pinned, refusing]) assert.equal(record(id).isArchived, true);
+
+  const lifecycle = seed('Worker to archive and reopen', 'Idle worker fixture', 'stopped');
+  const lifecycleTarget = { sessionId: `local_${lifecycle}`, title: 'Worker to archive and reopen' };
+  assert.deepEqual(await runClaudeHelperArchive(lifecycleTarget, deps), {
+    ok: true, value: { archived: true },
   });
-  writeFileSync(join(evidence, 'fault'), 'unified-refuse');
-  await sendClaudeMessage(first.value.record, first.value.liveSessions, request, deps);
-  const stopped = await probeLiveClaudeSessions(deps);
-  assert('value' in stopped && !stopped.value.some((session) => session.sessionId === worker));
-  const replacement = await openCurrentDesktopHelper(deps, first.value.record.sessionId);
-  assert('value' in replacement, JSON.stringify(replacement));
-  assert.notEqual(replacement.value.record.sessionId, first.value.record.sessionId);
-  assert.equal(isArchived(first.value.record.cliSessionId), true);
-  writeFileSync(join(evidence, 'fault'), 'wake-recovery');
-  const forwarded = await sendClaudeMessage(
-    replacement.value.record, replacement.value.liveSessions, request, deps
-  );
-  assert(forwarded.ok && forwarded.value.delivered, JSON.stringify(forwarded));
-  const workerStatus = await rpc<Result<WorkDetail>>('work.status', { ...ref, id: `local_${worker}` });
-  assert(workerStatus.ok && workerStatus.value.ref.id === `local_${worker}`, JSON.stringify(workerStatus));
-  const running = await probeLiveClaudeSessions(deps);
-  assert('value' in running && running.value.some(
-    (session) => session.sessionId === worker && session.owner === 'desktop'
-  ));
-  const reused = await openCurrentDesktopHelper(deps);
-  assert('value' in reused && reused.value.record.sessionId === replacement.value.record.sessionId);
-  const prepares = readFileSync(join(evidence, 'native-events.jsonl'), 'utf8')
-    .trim().split('\n').map((line) => JSON.parse(line))
-    .filter((event) => event.kind === 'prepare' && event.text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF);
-  assert.equal(prepares.length, 2);
-  console.log('Old briefs retired: 1. Failed helpers replaced: 1. Current helpers reused: 1. Confirmed Desktop forwards: 1.');
+  assert.equal(record(lifecycle).isArchived, true);
+  assert.deepEqual(await runClaudeHelperUnarchive(lifecycleTarget, deps), {
+    ok: true, value: { unarchived: true },
+  });
+  assert.equal(record(lifecycle).isArchived, false);
+  const actions = readEvents().filter((event) => event.kind === 'relay' &&
+    (event.text?.startsWith(`Please archive the Claude Code session local_${lifecycle}`) ||
+      event.text?.startsWith(`Please unarchive the Claude Code session local_${lifecycle}`)));
+  assert.deepEqual(actions.map((event) => event.helper), [replacements[0].id, replacements[0].id]);
+  console.log('Retired helpers: 4. Worker archived and reopened using the same replacement.');
 } finally {
   socket.close();
   await app.cleanup();

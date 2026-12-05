@@ -13,10 +13,11 @@ chmod 700 "$RUN/bin/claude" "$RUN/bin/script" "$RUN/bin/copilot"
 mkdir -p "$RUN/copilot"
 export VERIFY_COPILOT_CLI_PATH="$RUN/bin/copilot"
 RC=$(uuidgen | tr 'A-Z' 'a-z')
-BRIEF=$(cd "$HERE/../../.." && bun -e "import { CLAUDE_DESKTOP_HELPER_BRIEF } from './packages/prompts/src/mod.ts'; process.stdout.write(CLAUDE_DESKTOP_HELPER_BRIEF)")
+BRIEF=$(cd "$HERE/../../.." && bun -e "import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from './packages/prompts/src/mod.ts'; process.stdout.write(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF)")
+HELPER_TITLE=$(cd "$HERE/../../.." && VERIFY_HELPER_ID="$RC" bun -e "import { desktopHelperTitle } from './packages/daemon/src/lib/drivers/claude-remote-control.ts'; process.stdout.write(desktopHelperTitle(process.env.VERIFY_HELPER_ID))")
 NATIVE_PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin"
 (cd "$RUN/workspace" && env -i HOME="$RUN/home" PATH="$NATIVE_PATH" \
-  claude -p --session-id "$RC" -n neo-helper --permission-mode bypassPermissions -- "$BRIEF")
+  claude -p --session-id "$RC" -n "$HELPER_TITLE" --permission-mode bypassPermissions -- "$BRIEF")
 (cd "$RUN/workspace" && env -i HOME="$RUN/home" PATH="$NATIVE_PATH" \
   script -q /dev/null claude --desktop --resume "$RC")
 trap '"$HERE/stop.sh" "$RUN"' EXIT
