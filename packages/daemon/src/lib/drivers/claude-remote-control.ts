@@ -971,7 +971,8 @@ const holdsRemoteControl = (record: ClaudeDesktopRecord) =>
   !record.isArchived &&
   record.remoteControlUserEnabled === true &&
   !!claudeRemoteLink(record) &&
-  !isDesktopHelper(record);
+  !isDesktopHelper(record) &&
+  record.titleSource !== 'user';
 
 function requireRemoteControlRecords(
   records: readonly ClaudeDesktopRecord[]
