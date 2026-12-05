@@ -33,8 +33,11 @@ the question once and refuses the whole publication:
 - `card_not_open` when the question is answered, retired or held. The detail
   names its state so Neo can drop the field or ask a new card.
 
-A retry or revision with the same `requestId` may change or drop `card`; the
-gate runs again. Front publications (`publishedBy: 'front'`) do not get the
+The gate runs only when no publication is stored yet for the `requestId`.
+A retry after a lost result keeps today's receipt rules (an identical retry
+returns the stored publication, a changed one is `publication_conflict`), so
+a card answered in between never refuses that retry. A refused publication
+is not stored, so Neo retries it with the same `requestId`. Front publications (`publishedBy: 'front'`) do not get the
 field. No other field changes, and `card` combines with `cardReply`,
 `session`, links and artifacts as they already combine.
 
@@ -74,13 +77,15 @@ One place per card. Clients reconcile by the resolved question ID, the one
 reached after following `replacedBy`, the same way the card-reply line does:
 
 - `card` and `cardReply` publications form one pool. Among loaded messages
-  in it that resolve to the same question ID, only the newest (highest
-  publication sequence) renders buttons or an answered line; older ones,
-  including ones that named a different retired card leading to the same
-  replacement, show nothing extra. A `cardReply` publication keeps its quote
-  anchor either way.
-- While that message renders the open card's buttons, the standalone open row
-  for the resolved question (`kind: 'question'` entry) is hidden.
+  in it that resolve to the same question ID, the newest (highest
+  publication sequence) decides; older ones, including ones that named a
+  different retired card leading to the same replacement, show nothing
+  extra. A `cardReply` publication keeps its quote anchor either way.
+- Open card, newest is a `card` message: it renders the buttons and the
+  standalone open row (`kind: 'question'` entry) is hidden.
+- Open card, newest is a `cardReply`: no message renders buttons; the open
+  row stays with its quote line, exactly as today.
+- Answered, held or withdrawn: the newest renders the result line.
 - The answered-card record keeps its place at answer time. While that record
   is rendered, the message's answered line is skipped, the same way a
   `cardReply` line yields to it. When the record is not rendered (before the
@@ -117,7 +122,8 @@ Ships with the server slice, in `neo.publication.publish.md`:
 - **Gate:** an open card of this conversation is accepted and stored with its
   `askId`; another conversation's card, a standalone question and an unknown
   ID return `unknown_card`; answered, retired and held cards return
-  `card_not_open`; a revision can drop the field.
+  `card_not_open`; an identical retry after the card is answered returns the
+  stored publication.
 - **Isolated daemon and web journey**
   (`.claude/skills/verify/journeys/message-card-reference.md`): Neo asks a
   yes/no card, then publishes a message naming it. The buttons show under
