@@ -17,9 +17,14 @@ import {
   requireNeoTodoCheckUnmet,
   requireNeoTodoMayFinish,
 } from '../../../../src/lib/neo/todo-completion.ts';
+import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
-import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
+import {
+  createOperationRegistry,
+  type OperationCaller,
+} from '../../../../src/lib/operations/registry.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -85,27 +90,55 @@ function setup(
     },
     changed: () => {},
   });
+  const controls = {
+    resolveTarget: existingTodoTarget,
+    recompute: runner.recompute,
+    advance: async () => {},
+    proceed: async () => ({ ok: false as const, reason: 'no session' }),
+    retry: async () => ({ ok: false as const, reason: 'not failed' }),
+    stop,
+  };
+  const packs = () => [coding, ...extra];
   const ops = Object.fromEntries(
-    createNeoTodoOperations(
-      store,
-      sessions,
-      {
-        resolveTarget: existingTodoTarget,
-        recompute: runner.recompute,
-        advance: async () => {},
-        proceed: async () => ({ ok: false as const, reason: 'no session' }),
-        retry: async () => ({ ok: false as const, reason: 'not failed' }),
-        stop,
-      },
-      () => [coding, ...extra],
-      () => null
-    ).map((op) => [op.name, op])
+    createNeoTodoOperations(store, sessions, controls, packs, () => null).map((op) => [op.name, op])
   );
+  const gateway = gatewayFor(db);
+  const registry = createOperationRegistry(
+    wireNeoTodoMutations(
+      (writeHold) =>
+        createNeoTodoOperations(
+          store,
+          sessions,
+          controls,
+          packs,
+          () => null,
+          undefined,
+          undefined,
+          writeHold
+        ),
+      {
+        gateway,
+        write: gateway.run.bind(gateway),
+        packs,
+        artifact: () => null,
+        stop,
+        userFolder: '/synthetic',
+        resolveTarget: existingTodoTarget,
+        advance: async () => {},
+        changed: () => {},
+        project: async (todos) => [...todos],
+      }
+    )
+  );
+  const wired = async (name: string, input: unknown) => {
+    const outcome = await invokeOperation(registry, name, input as Record<string, unknown>, owner);
+    return outcome.kind === 'completed' ? outcome.value : outcome;
+  };
   const call = async (name: string, input: unknown) =>
     (await ops[name].execute(ops[name].inputSchema.parse(input), owner)) as
       | { ok: true; todo: NeoTodo }
       | { ok: false; reason: string };
-  return { db, store, states, runner, call, told, coding, repo };
+  return { db, store, states, runner, call, wired, told, coding, repo };
 }
 
 describe('one completion rule for Neo todos', () => {
@@ -587,7 +620,7 @@ describe('a todo check that already holds', () => {
   });
 
   test('edit refuses a passing check on an unstarted todo but not on a started one', async () => {
-    const { db, store, call } = setup();
+    const { db, store, wired } = setup();
     try {
       const draft = {
         title: 'Switch',
@@ -597,15 +630,17 @@ describe('a todo check that already holds', () => {
         named: null,
       };
       const waiting = store.addTodo('waiting', 'ask', draft, 1);
-      expect(await call('neo.todo.edit', { todoId: waiting.id, check: merged([url(1)]) })).toEqual({
-        ok: false,
-        reason: NEO_TODO_CHECK_ALREADY_MET,
-      });
+      expect(await wired('neo.todo.edit', { todoId: waiting.id, check: merged([url(1)]) })).toEqual(
+        {
+          ok: false,
+          reason: NEO_TODO_CHECK_ALREADY_MET,
+        }
+      );
       expect(store.getTodo(waiting.id)?.check).toEqual(merged([url(2)]));
       const started = store.addTodo('started', 'ask', draft, 1);
       store.updateTodo(started, { state: 'doing', startedAt: 2 }, 2);
       expect(
-        await call('neo.todo.edit', { todoId: started.id, check: merged([url(1)]) })
+        await wired('neo.todo.edit', { todoId: started.id, check: merged([url(1)]) })
       ).toMatchObject({ ok: true });
     } finally {
       db.close();

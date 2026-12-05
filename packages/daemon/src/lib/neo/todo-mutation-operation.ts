@@ -21,7 +21,11 @@ import { neoTargetIdentityRefusal } from './driver-work.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { getDataDir } from '../data-dir.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
-import { readNeoTodoCompletion } from './todo-completion.ts';
+import {
+  readNeoTodoCompletion,
+  readNeoTodoDraftCheck,
+  requireNeoTodoCheckUnmet,
+} from './todo-completion.ts';
 import {
   NeoTodoDoneInput,
   TodoResult,
@@ -117,6 +121,20 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
         return reason ? { reason: { ok: false as const, reason } } : { value: plan };
       },
       ['outcome', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      (plan: Plan, input: Input) =>
+        input.kind === 'edit' && (input.check || input.addUrls)
+          ? readNeoTodoDraftCheck(deps.packs(), plan.todo)
+          : null,
+      ['outcome', 'input'],
+      'held'
+    )
+    .pipe(
+      (plan: Plan, held: NeoTodoCheckResult | null) =>
+        requireNeoTodoCheckUnmet(plan, held, plan.todo.startedAt),
+      ['outcome', 'held'],
       'result:outcome'
     )
     .pipe(

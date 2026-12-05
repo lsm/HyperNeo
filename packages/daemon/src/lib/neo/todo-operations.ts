@@ -39,15 +39,12 @@ import {
   neoAcceptsTodoWait,
   neoTodoRepository,
   type NeoPack,
-  type NeoTodoCheckResult,
   type NeoTodoPolicyScope,
   type NeoTodoRepositoryDraft,
 } from './pack-contract.ts';
 import { requireNeoTodoAddAsk, wireNeoTodoAdd } from './todo-add-operation.ts';
 import {
   readNeoTodoCompletion,
-  readNeoTodoDraftCheck,
-  requireNeoTodoCheckUnmet,
   requireNeoTodoMayFinish,
   sameNeoTodoCheck,
 } from './todo-completion.ts';
@@ -894,18 +891,6 @@ export function createNeoTodoOperations(
     )
     .pipe(requireNeoTodoArtifacts, ['outcome', 'registered'], 'result:outcome')
     .pipe(withCheck, ['outcome', 'input'], 'result:outcome')
-    .pipe(
-      (plan: TodoPlan, input: EditPlan) =>
-        input.check || input.addUrls ? readNeoTodoDraftCheck(packs(), plan.todo) : null,
-      ['outcome', 'input'],
-      'held'
-    )
-    .pipe(
-      (plan: TodoPlan, held: NeoTodoCheckResult | null) =>
-        requireNeoTodoCheckUnmet(plan, held, plan.todo.startedAt),
-      ['outcome', 'held'],
-      'result:outcome'
-    )
     .pipe(completion, 'outcome', 'completion')
     .pipe(requireNeoTodoMayFinish, ['outcome', 'completion'], 'result:outcome')
     .pipe(
