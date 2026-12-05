@@ -86,6 +86,7 @@ try {
     } else {
       assert.match(receipt.reason, new RegExp(`^${reason}: .+same requestId`));
     }
+    return receipt;
   };
 
   const first = await publish('original', 'open');
@@ -109,7 +110,9 @@ try {
     assert.equal(conflict.accepted, false);
     assert.match(conflict.reason, /^publication_conflict\b/);
   }
-  for (const id of ['unknown', 'foreign', 'standalone']) await refuse(id, 'unknown_card');
+  for (const id of ['unknown', 'foreign']) await refuse(id, 'unknown_card');
+  const standalone = await refuse('standalone', 'unknown_card');
+  assert.match(standalone.reason, /standalone questions in the Inbox/);
   for (const [id, state] of [['open', 'answered'], ['retired', 'retired'], ['held', 'held']]) {
     await refuse(id, 'card_not_open', state);
   }
