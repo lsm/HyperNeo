@@ -10,6 +10,7 @@
     "./types": "./src/types.ts",
     "./types/*": "./src/types/*.ts",
     "./models": "./src/models.ts",
+    "./thinking": "./src/thinking.ts",
     "./web-entry": "./src/web-entry.ts",
     "./provider": "./src/provider/index.ts",
     "./provider/*": "./src/provider/*.ts",
@@ -35,6 +36,7 @@
     "get-east-asian-width": "1.7.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
+    "superpipe": "0.21.0",
     "unified": "11.0.5"
   }
 }
