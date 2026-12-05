@@ -62,7 +62,7 @@ jobs:
     runs-on: macos-latest
     needs: [changes]
     if: always() && needs.changes.result != 'failure' && (github.event_name != 'pull_request' || needs.changes.outputs.desktop == 'true')
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - name: Check Locked Use covers with synthetic displays
