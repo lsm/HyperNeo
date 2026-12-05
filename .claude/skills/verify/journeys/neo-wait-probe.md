@@ -10,7 +10,9 @@ The helper uses `operation.invoke` to set and clear waits, reads the human-facin
 Work status and schedule history, and runs the daemon's registered scheduler and
 worker-input jobs at controlled due times. A synthetic Codex Desktop adapter
 represents the receiving thread. A synthetic unconfirmed send exercises the
-schedule's occurrence receipts. The helper checks that unsupported workers are
+schedule's occurrence receipts. The first wait interrupts a running turn, and
+the first probe reaches the still-open thread in `stopped` status. An archived
+thread ends the schedule without a send. The helper checks that unsupported workers are
 refused, busy wakes are skipped, repeated idle wakes reach the same thread,
 queued probes coalesce and expire, and the old schedule ends even while the
 worker is busy. It requires zero Neo messages for unmet or expired probes.

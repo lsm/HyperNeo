@@ -36,6 +36,8 @@ JobQueueProcessor.prototype.register = function (queue, handler, options) {
 const ref = { adapter: 'codex-desktop', id: 'synthetic-thread' };
 const submitted: string[] = [];
 let status: WorkStatus = 'done';
+let archived = false;
+let stops = 0;
 const adapter: WorkAdapter = {
   id: ref.adapter,
   capabilities: ['send', 'status', 'stop'],
@@ -47,10 +49,16 @@ const adapter: WorkAdapter = {
       title: 'Synthetic thread',
       place: { machine: 'local', name: 'synthetic' },
       status,
+      ...(archived ? { archived: true } : {}),
       lastActivityAt: 1,
     },
   }),
-  stop: async () => ({ ok: true, value: { stopped: true } }),
+  stop: async () => {
+    if (status !== 'running') return { ok: true, value: { stopped: false } };
+    stops++;
+    status = 'stopped';
+    return { ok: true, value: { stopped: true } };
+  },
   send: async (_target, message) => {
     submitted.push(message);
     return { ok: true, value: { delivered: true } };
@@ -142,6 +150,7 @@ try {
     1
   );
   todos.updateTodo(todo, { state: 'doing', startedAt: 2 }, 2);
+  sessions.create(todoId, { verb: 'send', ref });
   const ask = 'Check whether the queue is idle. Report only if idle. Change nothing.';
   const every = 10;
   let now = clock();
@@ -157,13 +166,13 @@ try {
     { adapter: 'hyperneo', id: 'local' },
     { ...ref, daemon: 'remote' },
   ]) {
-    sessions.bind(todoId, unsupported, 2);
+    sessions.recordRef(todoId, unsupported, 2);
     assert.deepEqual(await wait(now + 3_600_000), {
       ok: false,
       reason: 'probe_unsupported_worker',
     });
   }
-  sessions.bind(todoId, ref, 2);
+  sessions.recordRef(todoId, ref, 2);
 
   const schedules = async () =>
     (await call<{ schedules: SessionSchedule[] }>('schedule.session.list', { target: ref }))
@@ -221,13 +230,21 @@ try {
       },
     };
   };
+  status = 'running';
   assert((await wait(reviewAt)).ok);
+  assert.equal(stops, 1);
+  assert.equal(status, 'stopped');
   const visible = await call<{ entry: NeoAskEntry }>('neo.ask.read', { askId });
   const line = visible.entry.todos.find((entry) => entry.id === todoId)?.status;
   assert.match(line ?? '', /Checks every 10 min/);
   assert(line?.includes(new Date(reviewAt).toISOString()));
   steps.waitingStatus = line;
   assert.equal((await active()).nextRunAt, now + 600_000);
+  await fire(await active(), 'fired');
+  assert.equal(queue().length, 1);
+  await deliver();
+  assert.equal(submitted.length, 1);
+  steps.deliveredAfterInterrupt = true;
   status = 'running';
   await fire(await active(), 'skipped_busy');
   status = 'queued';
@@ -235,11 +252,9 @@ try {
   status = 'needs_you';
   await fire(await active(), 'skipped_needs_you');
   status = 'done';
-  for (let index = 0; index < 2; index++) {
-    await fire(await active(), 'fired');
-    assert.equal(queue().length, 1);
-    await deliver();
-  }
+  await fire(await active(), 'fired');
+  assert.equal(queue().length, 1);
+  await deliver();
   assert.equal(submitted.length, 2);
   assert(submitted.every((text) => text.includes(ask)));
   await fire(await active(), 'fired');
@@ -306,6 +321,14 @@ try {
     .get(root);
   assert.deepEqual(neoMessages, { count: 0 });
   steps.cleared = true;
+  status = 'done';
+  assert((await wait(now + 3_600_000)).ok);
+  archived = true;
+  status = 'stopped';
+  await fire(await active(), 'target_gone');
+  assert.equal(unconfirmed, 2);
+  assert.equal(queue().length, 0);
+  steps.archivedTargetGone = true;
   steps.neoMessages = 0;
   console.log(`wait-probe PASS ${JSON.stringify(steps)}`);
 } finally {
