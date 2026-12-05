@@ -55,26 +55,38 @@ Only the launch, the envelope identity and one event name move.
 
 ## Legacy state
 
-From 0.2, `oxap` exits before it reads or writes anything when only the old
-`~/.oapx` (or a workspace `.oapx/`) exists, and names both paths. It moves
-nothing; the user runs `mv ~/.oapx ~/.oxap` while no `oxap` runs
-([install guide, Where state lives](https://github.com/lsm/oxap/blob/055417e70c76cc00bd8b22b7d5ab01628ba89052/docs/install.md#where-state-lives)).
-HyperNeo passes `HOME` through, so a machine that ran 0.1 hits this.
+From 0.2, `oxap` exits with code 1 before it reads or writes anything when a
+base directory holds `.oapx/` and no `.oxap/`. It writes one stderr line,
+`oxap: <old> holds state from before 0.2 and needs a manual migration: move it
+to <new> (oxap moves and deletes nothing), then run oxap again`
+([startup guard](https://github.com/lsm/oxap/blob/055417e70c76cc00bd8b22b7d5ab01628ba89052/zig/src/tools/oxap.zig#L1969-L1992),
+[install guide](https://github.com/lsm/oxap/blob/055417e70c76cc00bd8b22b7d5ab01628ba89052/docs/install.md#where-state-lives)).
+
+The guard checks two bases at process start: `HOME` and the process's own
+working directory. HyperNeo passes `HOME` through, so a machine that ran 0.1
+hits it. HyperNeo spawns the hub with its own state directory as cwd
+(`writeConfig` in `oxap-engine.ts`), and sends each session's workspace later
+in `open`, so a `.oapx/` inside a session workspace does not trigger this
+refusal. HyperNeo keeps cwd and workspace handling as they are.
 
 HyperNeo reports it and does nothing else:
 
-- The hub client already puts the hub's stderr tail into the start failure
-  (`failureDiagnostic` in `oxap-hub-client.ts`). The session error shows oxap's
-  own line verbatim, so the user sees both paths and the move to make.
+- The session error carries oxap's line verbatim, so the user sees both paths
+  and the move to make. Today the first failure wins in `OxapHubClient.fail`:
+  a stdin write error can land before the child's `close` drains stderr and
+  freeze an empty tail. The fix stays in the hub client: a failure that
+  arrives while the child is still running waits for `close` (bounded by the
+  existing kill escalation) before it builds its diagnostic, so the first
+  error still wins but carries the full stderr tail.
 - HyperNeo never creates, moves, copies or deletes `~/.oapx`, `~/.oxap` or a
-  workspace `.oapx/`, and never sets `HOME` to dodge the check.
+  workspace `.oapx/`, and never sets `HOME` or cwd to dodge the check.
 - A failed start is retried as today: the v0.2.0 proof run logged a fresh hub
   spawn on each later attempt. Once the user moves the directory, the next
   attempt starts, with no HyperNeo restart.
 
 ## Pull requests
 
-One implementation PR, about 30 production lines plus tests. The pin, launch
+One implementation PR, about 40 production lines plus tests. The pin, launch
 and wire must switch together: any one alone leaves the hub unusable.
 
 Tests, Bun, in the existing `tests/unit/lib/oxap/` files:
@@ -83,15 +95,18 @@ Tests, Bun, in the existing `tests/unit/lib/oxap/` files:
 - Open and submit requests carry the 0.2 identity; no 0.1 literal remains.
 - `readEvent` drops `oxap-subscribed` and turns `oap-subscribed` into an error.
 - A start whose stderr is oxap's legacy-state line fails with that line in the
-  message.
+  message, including when a stdin write error fires before `close`.
 
 Verify on the real daemon (verify skill), with an isolated `HOME`:
 
-- Codex open, submit and cancel settle against v0.2.0.
-- A session opened under alpha.48 reopens; if its history is refused, the PR
-  stops and reports it rather than rewriting the file.
-- An isolated `HOME` holding only `.oapx/` shows oxap's legacy line in the
-  session, and the directory is untouched afterwards.
+- Codex open, submit, cancel, settings update and model switch settle against
+  v0.2.0.
+- A session opened under alpha.48 reopens the same native thread with its
+  existing MCP attachment, not a recovered new thread. If its history is
+  refused, the PR stops and reports it rather than rewriting the file.
+- An isolated `HOME` holding only `.oapx/`: the first real session request
+  shows oxap's full legacy line, and the directory is untouched afterwards.
+  After a manual `mv` to `.oxap/`, a retry succeeds without a HyperNeo restart.
 
 Steps 20 and 21 of the tools and skills design follow as their own PRs.
 
