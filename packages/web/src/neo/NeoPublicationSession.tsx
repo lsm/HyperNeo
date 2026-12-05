@@ -36,6 +36,7 @@ export function NeoPublicationSession({
   useEffect(() => {
     let current = true;
     let unsubscribe: (() => void) | undefined;
+    let unsubscribeConnection: (() => void) | undefined;
     let version = 0;
     void connectionManager
       .getHub()
@@ -49,10 +50,14 @@ export function NeoPublicationSession({
           if (!current || read !== version) return;
           const resolved = value && 'link' in value ? value : null;
           setSource(resolved);
+          if (!resolved?.link || resolved.remoteControl !== undefined) setReady(null);
           if (resolved?.remoteControl === true) setRefusal(null);
         };
         unsubscribe = hub.onEvent<SessionRef>('neo.session.link.changed', (ref) => {
           if (matchesSession(target, ref)) void refresh();
+        });
+        unsubscribeConnection = hub.onConnection((state) => {
+          if (state === 'connected') void refresh();
         });
         return refresh();
       })
@@ -62,6 +67,7 @@ export function NeoPublicationSession({
     return () => {
       current = false;
       unsubscribe?.();
+      unsubscribeConnection?.();
     };
   }, [target]);
   return (

@@ -183,9 +183,11 @@ describe('publication session Open', () => {
       provider: adapter,
       link,
     }));
-    const read = vi
-      .spyOn(connectionManager, 'getHub')
-      .mockResolvedValue({ request, onEvent: () => () => {} } as never);
+    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request,
+      onEvent: () => () => {},
+      onConnection: () => () => {},
+    } as never);
     try {
       const onOpen = vi.fn();
       const { container } = render(
@@ -237,9 +239,11 @@ describe('publication session Open', () => {
             link: 'claude://claude.ai/epitaxy/session',
           }
     );
-    const read = vi
-      .spyOn(connectionManager, 'getHub')
-      .mockResolvedValue({ request, onEvent: () => () => {} } as never);
+    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request,
+      onEvent: () => () => {},
+      onConnection: () => () => {},
+    } as never);
     try {
       const onOpen = vi.fn();
       render(
@@ -256,27 +260,82 @@ describe('publication session Open', () => {
       read.mockRestore();
     }
   });
-  it('marks a cold link and opens the confirmed HTTPS link when warmup finishes', async () => {
+  it.each(['event', 'reconnect'])(
+    'opens the confirmed HTTPS link after a %s refresh',
+    async (trigger) => {
+      const ref = { adapter: 'claude-desktop', id: 'session' };
+      const session = 'claude-desktop:session';
+      const remoteLink = 'https://claude.ai/code/session_ready';
+      let remoteControl = false;
+      let linkChanged: (value: typeof ref) => void = () => {};
+      let connectionChanged: (state: 'connected') => void = () => {};
+      const request = vi.fn(async () => ({
+        ...ref,
+        name: 'Named worker',
+        label: 'Named worker',
+        provider: 'Claude',
+        remoteControl,
+        link: remoteControl ? remoteLink : 'claude://claude.ai/epitaxy/session',
+      }));
+      const onEvent = (_name: string, listener: typeof linkChanged) => {
+        linkChanged = listener;
+        return () => {};
+      };
+      const onConnection = (listener: typeof connectionChanged) => {
+        connectionChanged = listener;
+        return () => {};
+      };
+      const read = vi
+        .spyOn(connectionManager, 'getHub')
+        .mockResolvedValue({ request, onEvent, onConnection } as never);
+      try {
+        const onOpen = vi.fn();
+        render(
+          <NeoPublicConversation
+            conversation={conversation([], [publication({ session, links: [] })])}
+            onOpenSession={onOpen}
+          />
+        );
+        const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
+        expect(button.textContent).toBe('Open · Remote Control off');
+        remoteControl = true;
+        if (trigger === 'event') linkChanged(ref);
+        else connectionChanged('connected');
+        await waitFor(() => expect(button.textContent).toBe('Open'));
+        fireEvent.click(button);
+        expect(onOpen).toHaveBeenCalledExactlyOnceWith(remoteLink, 'Named worker');
+        expect(request).toHaveBeenCalledTimes(2);
+      } finally {
+        read.mockRestore();
+      }
+    }
+  );
+  it('retries activation when a refresh says Remote Control went off after following', async () => {
     const ref = { adapter: 'claude-desktop', id: 'session' };
     const session = 'claude-desktop:session';
-    const remoteLink = 'https://claude.ai/code/session_ready';
-    let remoteControl = false;
-    let linkChanged: (value: typeof ref) => void = () => {};
-    const request = vi.fn(async () => ({
+    const source = {
       ...ref,
       name: 'Named worker',
       label: 'Named worker',
       provider: 'Claude',
-      remoteControl,
-      link: remoteControl ? remoteLink : 'claude://claude.ai/epitaxy/session',
+      remoteControl: false,
+      link: 'claude://claude.ai/epitaxy/session',
+    };
+    let linkChanged: (value: typeof ref) => void = () => {};
+    const follow = vi.fn(async () => ({
+      ...source,
+      remoteControl: true,
+      link: 'https://claude.ai/code/session_ready',
     }));
+    const request = async (_method: string, { name }: { name: string }) =>
+      name === 'neo.session.follow' ? follow() : source;
     const onEvent = (_name: string, listener: typeof linkChanged) => {
       linkChanged = listener;
       return () => {};
     };
     const read = vi
       .spyOn(connectionManager, 'getHub')
-      .mockResolvedValue({ request, onEvent } as never);
+      .mockResolvedValue({ request, onEvent, onConnection: () => () => {} } as never);
     try {
       const onOpen = vi.fn();
       render(
@@ -286,13 +345,15 @@ describe('publication session Open', () => {
         />
       );
       const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
-      expect(button.textContent).toBe('Open · Remote Control off');
-      remoteControl = true;
-      linkChanged(ref);
-      await waitFor(() => expect(button.textContent).toBe('Open'));
       fireEvent.click(button);
-      expect(onOpen).toHaveBeenCalledExactlyOnceWith(remoteLink, 'Named worker');
-      expect(request).toHaveBeenCalledTimes(2);
+      await waitFor(() =>
+        expect(button.getAttribute('title')).toBe('Remote Control is on. Tap Open again.')
+      );
+      linkChanged(ref);
+      await waitFor(() => expect(button.textContent).toBe('Open · Remote Control off'));
+      fireEvent.click(button);
+      await waitFor(() => expect(follow).toHaveBeenCalledTimes(2));
+      expect(onOpen).not.toHaveBeenCalled();
     } finally {
       read.mockRestore();
     }
@@ -321,9 +382,11 @@ describe('publication session Open', () => {
   ])(
     'leaves an unavailable session visible without inventing another target: %s',
     async (result) => {
-      const read = vi
-        .spyOn(connectionManager, 'getHub')
-        .mockResolvedValue({ request: async () => result, onEvent: () => () => {} } as never);
+      const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+        request: async () => result,
+        onEvent: () => () => {},
+        onConnection: () => () => {},
+      } as never);
       try {
         const onOpen = vi.fn();
         render(

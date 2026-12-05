@@ -601,7 +601,7 @@ describe('NeoAskTodos', () => {
     const onEvent = vi.fn(() => unsubscribe);
     const hub = vi
       .spyOn(connectionManager, 'getHub')
-      .mockResolvedValue({ request, onEvent } as never);
+      .mockResolvedValue({ request, onEvent, onConnection: () => () => {} } as never);
     const card = (text: string) => (
       <NeoAskTodos
         entry={entry({ questions: [question('source', { text, sourceSession: { ...source } })] })}
