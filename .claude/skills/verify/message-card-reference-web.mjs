@@ -31,11 +31,16 @@ try {
     await page.screenshot({ path: `${evidence}/${name}-${language}.png`, animations: 'disabled' });
     observed[name] = await target.innerText();
   };
+  const follows = (before, after) => before.evaluate(
+    (element, id) => !!(element.compareDocumentPosition(document.querySelector(id)) & Node.DOCUMENT_POSITION_FOLLOWING),
+    after
+  );
   const confirm = { name: zh ? '确定' : 'Confirm', exact: true };
   const release = message(zh ? '准备好后请确认发布。' : 'Please confirm when the plan is ready.');
   const human = message(zh ? '我已经检查过计划了。' : 'I’ve reviewed the plan.');
   await release.waitFor();
   await human.waitFor();
+  assert(await follows(release, `[data-message-ref="${await human.getAttribute('data-message-ref')}"]`));
   await release.getByRole('button', confirm).waitFor({ timeout: 5000 });
   assert.equal(await release.getByRole('button', confirm).count(), 1, 'the release message owns its Confirm button');
   assert.equal(await timeline.locator(':scope > [data-chat-question="release"]').count(), 0);
@@ -43,10 +48,6 @@ try {
   await snapshot(release, 'open');
   await release.getByRole('button', confirm).click();
   const answer = timeline.locator('[data-chat-answer="release"]');
-  const follows = (before, after) => before.evaluate(
-    (element, id) => !!(element.compareDocumentPosition(document.querySelector(id)) & Node.DOCUMENT_POSITION_FOLLOWING),
-    after
-  );
   await answer.waitFor();
   assert(await follows(human, '[data-chat-answer="release"]'));
   assert.equal(await release.getByRole('button', confirm).count(), 0);

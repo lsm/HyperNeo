@@ -115,6 +115,7 @@ try {
   await publish(zh ? '请确认备用场地。' : 'Please confirm the alternate venue.', 'old-venue-b');
   db.prepare("UPDATE neo_questions SET state = 'retired', replaced_by = 'venue' WHERE id IN ('old-venue-a', 'old-venue-b')").run();
   await publish(zh ? '准备好后请确认发布。' : 'Please confirm when the plan is ready.', 'release');
+  await Bun.sleep(5);
   await send(zh ? '我已经检查过计划了。' : 'I’ve reviewed the plan.');
   const pair = new DevicePairingRepository(db).createCode('human', null, true, Date.now());
   await verifyAnsweredCardsWeb(app, run, language, 'reference', pair.code, 'message-card-reference-web.mjs');
