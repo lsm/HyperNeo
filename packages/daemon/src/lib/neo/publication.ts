@@ -169,7 +169,8 @@ export const NeoPublicationOutputObject = NeoPublicationObject.extend({
   sessionSource: WorkerOpenSourceSchema.nullable().optional(),
   revisions: NeoPublicationObject.shape.revisions
     .unwrap()
-    .element.extend({ sessionSource: WorkerOpenSourceSchema.nullable().optional() })
+    .element.omit({ card: true })
+    .extend({ sessionSource: WorkerOpenSourceSchema.nullable().optional() })
     .array()
     .optional(),
 });
