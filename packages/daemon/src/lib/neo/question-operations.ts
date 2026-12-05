@@ -527,6 +527,15 @@ export const NeoQuestionSchema = z.object({
   archive: ArchiveRefs.nullable().optional(),
   action: WorkerActionSchema.extend({
     call: z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) }),
+    outcome: z
+      .union([
+        z.literal('pending'),
+        z.object({ refused: z.string() }),
+        z.object({ done: z.string() }),
+        z.object({ not_done: z.string() }),
+        z.object({ unknown: z.string() }),
+      ])
+      .optional(),
   }).optional(),
   state: z.enum(['open', 'answered', 'retired']),
   answer: z.union([z.string(), z.array(z.string())]).nullable(),

@@ -67,7 +67,8 @@ export function createNeoQuestionAnswerDelivery(
   sessions: NeoTodoSessionRepository,
   invoke: NeoTodoRunnerDeps['invoke'],
   tell: NeoService['deliverForward'],
-  warn: (error: unknown) => void
+  warn: (error: unknown) => void,
+  applyWorkerAction?: (card: NeoQuestion) => Promise<void>
 ) {
   const scope = (route: Route) => {
     const todo = store.getTodo(route.todoId);
@@ -287,6 +288,7 @@ export function createNeoQuestionAnswerDelivery(
           ...store.listCheckable().flatMap((todo) => store.todoCards(todo)),
           ...store.unappliedArchiveCards(),
         ];
+    if (questionId && cards[0]?.action) await applyWorkerAction?.(cards[0]).catch(warn);
     const unapplied = new Map(
       cards.flatMap((card) =>
         card?.state === 'answered' &&
@@ -309,7 +311,10 @@ export function createNeoQuestionAnswerDelivery(
     }
     for (const route of store.questionAnswers.pending(questionId)) {
       const card = store.getQuestion(route.questionId);
-      if (card?.action) continue;
+      if (card?.action) {
+        if (!questionId) await applyWorkerAction?.(card).catch(warn);
+        continue;
+      }
       if (!card || !neoDaemonCardChoice(card)) await deliver(route).catch(warn);
       else if (store.getTodo(route.todoId)?.state !== 'blocked')
         store.questionAnswers.accept(route.id, 'card-action', Date.now());

@@ -242,7 +242,10 @@ try {
     assert.equal(answered.answeredByHuman, true);
     const answeredAsk = await rpc('neo.ask.read', { questionId: card.id });
     assert(answeredAsk.ok, JSON.stringify(answeredAsk));
-    assert.deepEqual(answeredAsk.entry.questions.find((item: { id: string }) => item.id === card.id).action, proposed);
+    assert.deepEqual(answeredAsk.entry.questions.find((item: { id: string }) => item.id === card.id).action, {
+      ...proposed,
+      outcome: { refused: 'desktop_action_unavailable' },
+    });
     assert.equal(answered.answerDelivery[0].state, 'pending');
 
     await app.db.updateGlobalSettings({ language: 'zh-Hans' });

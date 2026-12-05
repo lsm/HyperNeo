@@ -24831,6 +24831,62 @@
                                 ],
                                 "type": "string"
                               },
+                              "outcome": {
+                                "anyOf": [
+                                  {
+                                    "const": "pending",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "refused": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "refused"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "done": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "done"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "not_done": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "not_done"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "unknown": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "unknown"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
                               "summary": {
                                 "maxLength": 200,
                                 "minLength": 1,
@@ -27673,6 +27729,62 @@
                                 "delete"
                               ],
                               "type": "string"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "const": "pending",
+                                  "type": "string"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "refused": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "refused"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "done": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "done"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "not_done": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "not_done"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "unknown": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "unknown"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
                             },
                             "summary": {
                               "maxLength": 200,
@@ -35029,6 +35141,62 @@
                           ],
                           "type": "string"
                         },
+                        "outcome": {
+                          "anyOf": [
+                            {
+                              "const": "pending",
+                              "type": "string"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "refused": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "refused"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "done": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "done"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "not_done": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "not_done"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "unknown": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "unknown"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
                         "summary": {
                           "maxLength": 200,
                           "minLength": 1,
@@ -35748,6 +35916,62 @@
                                   "delete"
                                 ],
                                 "type": "string"
+                              },
+                              "outcome": {
+                                "anyOf": [
+                                  {
+                                    "const": "pending",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "refused": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "refused"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "done": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "done"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "not_done": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "not_done"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "unknown": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "unknown"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
                               },
                               "summary": {
                                 "maxLength": 200,
@@ -39582,6 +39806,62 @@
                             ],
                             "type": "string"
                           },
+                          "outcome": {
+                            "anyOf": [
+                              {
+                                "const": "pending",
+                                "type": "string"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "refused": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "refused"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "not_done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "not_done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "unknown": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "unknown"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
                           "summary": {
                             "maxLength": 200,
                             "minLength": 1,
@@ -40085,6 +40365,62 @@
                               "delete"
                             ],
                             "type": "string"
+                          },
+                          "outcome": {
+                            "anyOf": [
+                              {
+                                "const": "pending",
+                                "type": "string"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "refused": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "refused"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "not_done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "not_done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "unknown": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "unknown"
+                                ],
+                                "type": "object"
+                              }
+                            ]
                           },
                           "summary": {
                             "maxLength": 200,
@@ -41277,6 +41613,62 @@
                         ],
                         "type": "string"
                       },
+                      "outcome": {
+                        "anyOf": [
+                          {
+                            "const": "pending",
+                            "type": "string"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "refused": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "refused"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "done": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "done"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "not_done": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "not_done"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "unknown": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "unknown"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
                       "summary": {
                         "maxLength": 200,
                         "minLength": 1,
@@ -42369,6 +42761,62 @@
                             ],
                             "type": "string"
                           },
+                          "outcome": {
+                            "anyOf": [
+                              {
+                                "const": "pending",
+                                "type": "string"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "refused": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "refused"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "not_done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "not_done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "unknown": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "unknown"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
                           "summary": {
                             "maxLength": 200,
                             "minLength": 1,
@@ -42872,6 +43320,62 @@
                               "delete"
                             ],
                             "type": "string"
+                          },
+                          "outcome": {
+                            "anyOf": [
+                              {
+                                "const": "pending",
+                                "type": "string"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "refused": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "refused"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "not_done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "not_done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "unknown": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "unknown"
+                                ],
+                                "type": "object"
+                              }
+                            ]
                           },
                           "summary": {
                             "maxLength": 200,
@@ -43533,6 +44037,62 @@
                             ],
                             "type": "string"
                           },
+                          "outcome": {
+                            "anyOf": [
+                              {
+                                "const": "pending",
+                                "type": "string"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "refused": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "refused"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "not_done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "not_done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "unknown": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "unknown"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
                           "summary": {
                             "maxLength": 200,
                             "minLength": 1,
@@ -44036,6 +44596,62 @@
                               "delete"
                             ],
                             "type": "string"
+                          },
+                          "outcome": {
+                            "anyOf": [
+                              {
+                                "const": "pending",
+                                "type": "string"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "refused": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "refused"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "not_done": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "not_done"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "unknown": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "unknown"
+                                ],
+                                "type": "object"
+                              }
+                            ]
                           },
                           "summary": {
                             "maxLength": 200,
@@ -46566,6 +47182,62 @@
                           ],
                           "type": "string"
                         },
+                        "outcome": {
+                          "anyOf": [
+                            {
+                              "const": "pending",
+                              "type": "string"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "refused": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "refused"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "done": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "done"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "not_done": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "not_done"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "unknown": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "unknown"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
                         "summary": {
                           "maxLength": 200,
                           "minLength": 1,
@@ -47285,6 +47957,62 @@
                                   "delete"
                                 ],
                                 "type": "string"
+                              },
+                              "outcome": {
+                                "anyOf": [
+                                  {
+                                    "const": "pending",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "refused": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "refused"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "done": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "done"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "not_done": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "not_done"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "unknown": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "unknown"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
                               },
                               "summary": {
                                 "maxLength": 200,
