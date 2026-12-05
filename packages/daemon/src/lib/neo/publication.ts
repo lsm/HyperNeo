@@ -22,8 +22,12 @@ const text = (max: number) =>
     .refine((value) => !!value.trim());
 const origin = z.object({ sessionId: text(160), messageId: text(160) }).strict();
 
+export const NeoPublicationCardDraft = z.object({ questionId: text(160) }).strict();
+const card = NeoPublicationCardDraft.extend({ askId: text(160) }).optional();
+
 export const NeoPublicationObject = z
   .object({
+    card,
     cardReply: z
       .object({
         sourceMessageIds: z.array(z.uuid()).min(1).max(100),
@@ -90,6 +94,7 @@ export const NeoPublicationObject = z
         z
           .object({
             revisionId: z.uuid(),
+            card,
             shortText: text(NEO_SHORT_TEXT_LIMIT).optional(),
             fullText: text(DELIVERABLE_CHAR_LIMIT),
             session: text(500).optional(),
@@ -164,7 +169,9 @@ export const NeoPublicationOutputObject = NeoPublicationObject.extend({
   sessionSource: WorkerOpenSourceSchema.nullable().optional(),
   revisions: NeoPublicationObject.shape.revisions
     .unwrap()
-    .element.extend({ sessionSource: WorkerOpenSourceSchema.nullable().optional() })
+    .element.omit({ card: true })
+    .strip()
+    .extend({ sessionSource: WorkerOpenSourceSchema.nullable().optional() })
     .array()
     .optional(),
 });

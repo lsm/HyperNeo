@@ -11,6 +11,7 @@ import { runMigration283 } from '../../../../src/storage/schema/m283-neo-work-or
 import { runMigration288 } from '../../../../src/storage/schema/m288-neo-publications.ts';
 import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { runMigration496 } from '../../../../src/storage/schema/m496-neo-front-inputs.ts';
+import { runMigration515 } from '../../../../src/storage/schema/m515-neo-question-held.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
@@ -20,6 +21,7 @@ import { publishHandoff, publicHandoffReference } from '../../../../src/lib/hand
 import { DELIVERABLE_CHAR_LIMIT } from '../../../../src/lib/neo/publication.ts';
 import { NEO_REPLY_CHAR_LIMIT, neoCharCount } from '@hyperneo/shared/types/neo-publication';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
+import { frontSessionId } from '../../../../src/lib/neo/front-mode.ts';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const root = { sessionId: `neo:${conversationId}`, kind: 'neo' as const, projectId: null };
@@ -33,6 +35,8 @@ const report = {
 };
 const video = { ...report, artifactId: 'video', kind: 'video' as const };
 const caller = { source: 'mcp' as const, sessionId: root.sessionId, role: 'neo' as const };
+
+const question = { id: 'question', askId: 'ask' };
 
 describe('Neo publication without runtime input attribution', () => {
   let mailbox: MailboxTestDb;
@@ -54,6 +58,7 @@ describe('Neo publication without runtime input attribution', () => {
     runMigration288(mailbox.db);
     runMigration387(mailbox.db);
     runMigration496(mailbox.db);
+    runMigration515(mailbox.db);
     const repo = new NeoRepository(mailbox.db);
     mailbox.db.prepare('INSERT INTO sessions(id) VALUES (?)').run(root.sessionId);
     repo.reserveBinding(root);
@@ -72,14 +77,14 @@ describe('Neo publication without runtime input attribution', () => {
       getBinding: (id) => repo.getBindingBySession(id),
       getRootBinding: () => repo.defaultBinding(),
       hasProject: (id) => !!repo.getProject(id),
-      publication: (conversation: string, id: string) => ledger.get(conversation, id),
+      publication: (conversation, id) => ledger.get(conversation, id),
       lookupSession: (id: string) =>
         id === 'worker' || id === root.sessionId ? 'found' : 'not_found',
       sourceSession: () => sourceSession,
-      append: async (input) => {
+      append: async (input, _speaker, cardQuestionId) => {
         if (held) await held;
         if (failWrite) throw new Error('writer failed');
-        return ledger.append(input);
+        return ledger.append(input, undefined, { cardQuestionId });
       },
       speech: async () => ({ listening: 'no', spokenDelivered: false }),
       notify,
@@ -97,6 +102,59 @@ describe('Neo publication without runtime input attribution', () => {
         payload_json: string;
       }
     ).payload_json;
+
+  test('refuses unavailable cards without taking the request ID', async () => {
+    const input = { ...draft, card: { questionId: question.id } };
+    expect(await publish(input, caller)).toEqual({ accepted: false, reason: 'unknown_card' });
+    mailbox.db
+      .prepare(
+        "INSERT INTO neo_asks(id, session_id, title, request, status, created_at, updated_at) VALUES (?, ?, 'Proceed', '', 'open', 1, 1)"
+      )
+      .run(question.askId, root.sessionId);
+    mailbox.db
+      .prepare(
+        "INSERT INTO neo_questions(id, ask_id, text, kind, start_todos, created_at) VALUES (?, ?, 'Proceed?', 'yesno', '[]', 1)"
+      )
+      .run(question.id, question.askId);
+    const setState = mailbox.db.prepare(
+      'UPDATE neo_questions SET state = ?, held_at = ? WHERE id = ?'
+    );
+    for (const [state, heldAt, reason] of [
+      ['open', 1, 'held'],
+      ['answered', null, 'answered'],
+      ['retired', null, 'retired'],
+    ] as const) {
+      setState.run(state, heldAt, question.id);
+      expect(await publish(input, caller)).toEqual({
+        accepted: false,
+        reason: 'card_not_open',
+        detail: expect.stringContaining('is ' + reason),
+      });
+    }
+    expect(ledger.list(conversationId)).toEqual([]);
+    setState.run('open', null, question.id);
+    const first = await publish(input, caller);
+    expect(first).toMatchObject({
+      accepted: true,
+      created: true,
+      publication: { card: { askId: question.askId, questionId: question.id } },
+    });
+    setState.run('answered', null, question.id);
+    expect(await publish(input, caller)).toMatchObject({ ...first, created: false });
+    expect(await publish({ ...input, card: { questionId: 'different' } }, caller)).toEqual({
+      accepted: false,
+      reason: 'publication_conflict',
+    });
+  });
+
+  test('refuses a card on a front publication even when front is the speaker', async () => {
+    const sessionId = frontSessionId(conversationId);
+    runtime.getBinding = () => ({ ...root, sessionId });
+    runtime.isPublicationSpeaker = (id) => id === sessionId;
+    expect(
+      await publish({ ...draft, card: { questionId: question.id } }, { ...caller, sessionId })
+    ).toEqual({ accepted: false, reason: 'invalid_publication' });
+  });
 
   test('presents successful operation receipts without changing internal publication', async () => {
     const present = vi.fn(async (items: NeoPublication[]) =>
