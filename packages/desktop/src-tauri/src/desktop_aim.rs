@@ -131,8 +131,9 @@ pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixels: &[(f
     })
 }
 
-/// Whether other apps' ordinary windows above it cover all of the window, so an app that
-/// stops painting while unseen, such as Firefox, shows a stale frame. Unknown values count as
+/// Whether the window sits on another Space, or other apps' ordinary windows above it cover all
+/// of it, so an app that stops painting while unseen, such as Firefox or Safari, shows a stale
+/// or blank frame. Unknown values count as
 /// visible, so HyperNeo never raises a window on a guess.
 pub(super) fn hidden(listing: &Value, window: u64) -> bool {
     let rect = |listed: &Value| {
@@ -149,6 +150,9 @@ pub(super) fn hidden(listing: &Value, window: u64) -> bool {
     else {
         return false;
     };
+    if target["on_current_space"] == false {
+        return true;
+    }
     let (Some(area), Some(z)) = (rect(target), target["z_index"].as_i64()) else {
         return false;
     };
