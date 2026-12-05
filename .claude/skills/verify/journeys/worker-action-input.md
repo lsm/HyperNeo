@@ -22,7 +22,12 @@ app. A host refusal reaches the worker. When the read succeeds, click, drag
 and zoom each stage a report using their own coordinate fields, and Return
 stages one using an element token. Zoom's observation schema has no revision
 field. Neo's relay refusal tells the caller to ask the human to perform the
-action. The host receives zero
-effect calls. Keep `observed.json`, `cleanup.json` and the wrapper exit status.
+action. The host receives zero effect calls.
+
+Read `space.audit.list` over the human RPC door. Each scoped host read creates
+one `desktop.call` entry naming the worker, todo, tool, app and outcome. A
+host refusal keeps its reason. A closed connection records an unknown outcome.
+Window data and proposed call arguments stay out of the audit log.
+Keep `observed.json`, `cleanup.json` and the wrapper exit status.
 The synthetic host proves the daemon protocol and app scope. The real Desktop
 host, card rendering and approved dispatch have separate verification.

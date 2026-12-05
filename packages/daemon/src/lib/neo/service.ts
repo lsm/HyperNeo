@@ -79,6 +79,7 @@ import {
 import { statfs } from 'node:fs/promises';
 import { getDataDir } from '../data-dir.ts';
 import { closeEndedDesktopTabs } from '../desktop/close-ended.ts';
+import { desktopCallAuditWrite } from '../desktop/call-audit.ts';
 import { desktopTodosRead, liveDesktopTodos } from '../desktop/opt-in.ts';
 import { readWorkerActionTarget } from '../desktop/worker-action.ts';
 import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.ts';
@@ -1332,7 +1333,12 @@ export class NeoService {
               rows.find((row) => row.id === todoId && row.worker === sender),
               worker?.worktree?.worktreePath ?? worker?.workspacePath ?? null,
               liveDesktopTodos(rows, (id) => this.db.getSession(id)),
-              getDataDir()
+              getDataDir(),
+              (entry) =>
+                this.runDbOp(desktopCallAuditWrite, {
+                  ...entry,
+                  spaceId: worker?.context?.spaceId,
+                })
             );
           },
           (staged, question, reportId) =>

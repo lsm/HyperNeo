@@ -7,6 +7,7 @@ import { McpAuditLogRepository } from '../../storage/repositories/mcp-audit-log-
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { desktopCallAuditEntry } from './call-audit.ts';
 import { DesktopCallInput as Input } from './call-input.ts';
 import { DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
 import {
@@ -143,20 +144,9 @@ export function createDesktopCallOperation(
         caller: OperationCaller
       ) => {
         audit.createEntry({
-          sessionId: binding.worker,
+          ...desktopCallAuditEntry({ ...binding, tool: input.tool }, reply),
           agentName: caller.agentName,
           spaceId: caller.spaceId,
-          toolName: 'desktop.call',
-          paramsSummary: JSON.stringify({
-            todo: binding.todo,
-            session: binding.worker,
-            tool: input.tool,
-            app: reply.bundle_id,
-            class: reply.class,
-            decision: reply.decision,
-            reason: reply.reason,
-            dispatched: reply.dispatched,
-          }),
         });
         return {
           ...redactDesktopResult(reply),
