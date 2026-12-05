@@ -2028,13 +2028,16 @@ describe('QueryOptionsBuilder', () => {
       expect(result.resume).toBe('sdk-session-123');
     });
 
-    it('should add thinking tokens based on thinkingLevel', async () => {
-      mockSession.config.thinkingLevel = 'think24k';
-      const options = await builder.build();
-      const result = builder.addSessionStateOptions(options);
+    it.each(['think24k', 'high'] as const)(
+      'sends the same 24k thinking budget with %s',
+      async (thinkingLevel) => {
+        Object.assign(mockSession.config, { thinkingLevel });
+        const options = await builder.build();
+        const result = builder.addSessionStateOptions(options);
 
-      expect(result.thinking).toEqual({ type: 'enabled', budgetTokens: 24000 });
-    });
+        expect(result.thinking).toEqual({ type: 'enabled', budgetTokens: 24000 });
+      }
+    );
 
     it('sends a GLM level as its effort for Neo and ordinary sessions alike', () => {
       const sqlite = new BunDatabase(':memory:');

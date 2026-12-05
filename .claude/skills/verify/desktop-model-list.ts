@@ -80,9 +80,9 @@ const endpoint = (id: string, type: 'anthropic-messages' | 'openai-chat') => {
 async function verifySettingsSave() {
   const valid = [
     { provider: 'custom:desk-first', model: 'desk-first', thinkingLevel: 'think16k' },
-    { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
+    { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'medium' },
   ];
-  const invalid = [valid[0], { ...valid[1], thinkingLevel: 'medium' }];
+  const invalid = [valid[0], { ...valid[1], thinkingLevel: 'bogus' }];
   const save = (desktopControlModels: typeof valid) =>
     hub.request('settings.global.update', { updates: { desktopControlModels } });
   await save(valid);
@@ -94,7 +94,7 @@ async function verifySettingsSave() {
   }
   const saved = app.db.getGlobalSettings().desktopControlModels;
   writeFileSync(join(run, 'evidence/desktop-thinking-save.json'), JSON.stringify({ refusal, saved }, null, 2));
-  assert.match(refusal ?? '', /desktopControlModels\[1\]\.thinkingLevel.*medium.*think16k/);
+  assert.match(refusal ?? '', /desktopControlModels\[1\]\.thinkingLevel.*bogus.*medium/);
   assert.deepEqual(saved, valid);
   console.log('desktop thinking save PASS accepted=1 refused=1 rows=2');
 
@@ -118,10 +118,9 @@ async function verifySettingsSave() {
     const { model, thinkingLevel } = worker.config;
     writeFileSync(join(run, 'evidence/desktop-thinking-legacy.json'), JSON.stringify({ model, thinkingLevel, warnings }, null, 2));
     assert.equal(model, 'desk-first');
-    assert.equal(thinkingLevel, 'off');
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /desk-first.*medium.*Off/);
-    console.log('desktop thinking legacy PASS model=desk-first level=off warnings=1');
+    assert.equal(thinkingLevel, 'medium');
+    assert.equal(warnings.length, 0);
+    console.log('desktop thinking legacy PASS model=desk-first level=medium warnings=0');
   } finally {
     unsubscribe();
   }
