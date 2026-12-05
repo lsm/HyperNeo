@@ -133,7 +133,8 @@ check refuses.
 Firefox stops painting while other windows cover all of it, so a background
 read keeps returning the same frame and `ui_tree_revision`. Before a
 `get_window_state`, while nobody is at the Mac, the host lists windows and,
-when other apps' layer-0 windows above it cover the whole window, takes the
+when the window sits on another desktop or other apps' layer-0 windows above it
+cover the whole window, takes the
 foreground lock and calls the driver's `bring_to_front` for that window, then
 reads. A partly visible window, unknown stacking or bounds, or a person at the
 Mac (checked again after the lock) leaves the window behind.
@@ -146,7 +147,8 @@ python3 packages/desktop/tests/worker-drivers.py \
 ```
 
 Pass prints `hidden_and_away=raised_then_read person_present=read_behind
-partly_visible=read_behind`, then `OK`.
+partly_visible=read_behind other_space_and_away=raised_then_read`, then `OK`.
+For a real window on another desktop, see `desktop-off-space-window.md`.
 
 Live check, on a Mac running a signed HyperNeo Desktop with a worker allowed
 to use Firefox: cover Firefox completely with another app's window, switch its

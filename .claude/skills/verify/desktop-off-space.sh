@@ -81,13 +81,13 @@ report['off_space_windows'] = [{k: w.get(k) for k in ('window_id', 'title', 'spa
 assert off, f'no {app_name} window on another desktop: {windows}'
 target = next(w for w in off if not window_id or str(w['window_id']) == window_id)
 report['space_before'] = active_space()
-read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id'], 'fixture_away': True,
-                                     'capture_mode': 'vision'})
-report['space_after'] = active_space()
-report['read_reason'] = read.get('reason')
+raise_read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id'],
+                                           'fixture_away': True, 'capture_mode': 'vision'})
 # The fixture build forwards fixture_away to the real driver, which refuses it: read the raised
-# window again for its image.
+# window again right away, as production reads right after bring_to_front.
 read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id'], 'capture_mode': 'vision'})
+report['space_after'] = active_space()
+report['read_reason'] = raise_read.get('reason')
 after = dispatch('list_windows', {'pid': pid}).get('structuredContent', {}).get('windows', [])
 report['target_on_current_space_after'] = next(
     (w.get('on_current_space') for w in after if w['window_id'] == target['window_id']), None)
