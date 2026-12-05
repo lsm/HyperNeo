@@ -42,7 +42,10 @@ Only the launch, the envelope identity and one event name move.
    The mapping is oxap's own
    ([server config migration](https://github.com/lsm/oxap/blob/055417e70c76cc00bd8b22b7d5ab01628ba89052/docs/server-config-migration.md)).
    The existing `writeConfig` effect in `oap.engine.prepare` writes it; no
-   new pipeline.
+   new pipeline. Its managed DeepSeek-home guard reads
+   `config.config.adapters.deepseek`, so it moves to
+   `config.config.agent.adapters.deepseek`; left alone it would throw on
+   every launch.
 3. Envelopes. One shared constant holds the identity from the bundled schema
    ([envelope.schema.json](https://github.com/lsm/oxap/blob/055417e70c76cc00bd8b22b7d5ab01628ba89052/schema/v0.1/envelope.schema.json#L8-L10)):
    `protocol: "oxap"`, `version: "0.2"`, `profile: "oxap.agent-control-core"`.
@@ -93,6 +96,8 @@ and wire must switch together: any one alone leaves the hub unusable.
 Tests, Bun, in the existing `tests/unit/lib/oxap/` files:
 
 - `hubLaunch` returns the config-only args and the `agent` document above.
+- A DeepSeek launch with a managed model provider still runs the home guard
+  under the nested document.
 - Open and submit requests carry the 0.2 identity; no 0.1 literal remains.
 - `readEvent` drops `oxap-subscribed` and turns `oap-subscribed` into an error.
 - A start whose stderr is oxap's legacy-state line fails with that line in the
