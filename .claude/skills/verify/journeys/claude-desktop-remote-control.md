@@ -14,8 +14,9 @@ a headless turn. A real phone connection needs a separate live check.
 The daemon prefers a live, unarchived helper with the current brief. It skips
 helpers pinned by Remote Control and compacted or failed helpers. A replacement
 starts under a distinct relay name and retires the old helper once it can receive
-requests. At the Desktop process cap, the daemon reports when it cannot open a
-replacement. Read-only selection check:
+requests. For wake, the daemon checks its Desktop process estimate before
+opening a helper. Idle shutoff, archive, and reopen let Desktop try the helper
+open directly and report a refusal if it cannot start. Read-only selection check:
 
 ```bash
 bun .claude/skills/verify/claude-desktop-helper-pick.ts [sessionsDir]

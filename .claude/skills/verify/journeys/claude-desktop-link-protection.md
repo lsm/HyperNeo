@@ -10,7 +10,9 @@ TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.
 
 Publish linked workers and open source cards through Neo's MCP door. Run the
 idle sweep at the recorded fixture time, then read the resulting Remote Control
-state through `work.status`. Expect three workers kept on and five turned off.
+state through `work.status`. The fixture starts with Remote Control workers
+filling HyperNeo's estimated Desktop process cap and no helper running. Expect
+the helper to open and the sweep to keep three workers on and turn five off.
 A publication at 59 minutes protects its worker. An open card still protects
 at 119 minutes. At 60 and 120 minutes respectively, the normal sweep applies.
 A closed card and an unlinked worker are eligible for the normal sweep.

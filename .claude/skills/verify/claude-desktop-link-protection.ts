@@ -68,6 +68,7 @@ const closedCard = seed('Closed card', true);
 const unlinked = seed('Unlinked worker', true);
 const attachedWorker = seed('Worker linked from an attached daemon', true);
 const expiredHold = seed('Worker with an expired attached link', true);
+const workers = [publication, oldPublication, card, oldCard, closedCard, unlinked, attachedWorker, expiredHold];
 const app = await createDaemonApp({
   config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(data, 'daemon.db') }),
   verbose: false,
@@ -95,8 +96,7 @@ try {
   };
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
-  for (const ref of [publication, oldPublication, card, oldCard, closedCard, unlinked, attachedWorker, expiredHold])
-    recordWorkerStarted(db, ref);
+  for (const ref of workers) recordWorkerStarted(db, ref);
   const { code } = new DevicePairingRepository(db).createCode('daemon', 'Synthetic peer', true, Date.now());
   const base = `http://127.0.0.1:${app.server.port}`;
   const redeemed = await fetch(`${base}/pair`, {
@@ -155,6 +155,7 @@ try {
     projectsDir: join(home, '.claude/projects'),
     homeDir: home,
     machine: 'synthetic',
+    processCap: workers.length,
     spawn: spawnProcess,
     liveSessions: () => readLiveClaudeSessions(spawnProcess),
     folderExists: existsSync,
@@ -168,6 +169,7 @@ try {
   };
   const sweep = await runClaudeRemoteControlIdleOff(deps);
   outcomes.push({ sweep });
+  assert.deepEqual(sweep, { ok: true, value: { requested: 5 } });
   async function observeStatus(ref: typeof attachedWorker, remoteControl: boolean) {
     const result = await invokeOperation(registry, 'work.status', { ref }, caller);
     assert(result.kind === 'completed', JSON.stringify(result));
@@ -178,7 +180,6 @@ try {
   }
   for (const [ref, remoteControl] of [[attachedWorker, true], [expiredHold, false], [publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const)
     await observeStatus(ref, remoteControl);
-  assert.deepEqual(sweep, { ok: true, value: { requested: 5 } });
   assert.deepEqual(held, { ok: true });
   assert.deepEqual(expired, { ok: false, reason: 'expired' });
   assert.deepEqual(untrusted, { ok: false, reason: 'not_found' });
