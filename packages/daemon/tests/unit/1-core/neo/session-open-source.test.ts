@@ -205,7 +205,7 @@ describe('readNeoSessionSource', () => {
         )
       ).toMatchObject({
         status: 'found',
-        source: { title: 'busy-thread', link: 'codex://threads/busy-thread' },
+        source: { name: 'busy-thread', link: 'codex://threads/busy-thread' },
       });
     expect(finds[0]).toEqual({
       idPrefix: thread.id,
@@ -261,7 +261,7 @@ describe('readNeoSessionSource', () => {
     }) as never;
     expect(await readNeoSessionSource(thread, () => null, read)).toMatchObject({
       status: 'found',
-      source: { title: 'remote' },
+      source: { name: 'remote', link: 'codex://threads/remote' },
     });
     expect(finds).toEqual([
       {
