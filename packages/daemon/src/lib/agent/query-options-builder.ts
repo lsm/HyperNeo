@@ -1,3 +1,10 @@
+import {
+  fitThinking,
+  parseThinking,
+  supportedThinking,
+  thinkingBudget,
+  type Thinking,
+} from '@hyperneo/shared/thinking';
 import { neoTurnContext } from '../neo/turn-context.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
 import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
@@ -24,12 +31,9 @@ import type {
   ValidationResult,
 } from '@hyperneo/shared';
 import {
-  effortForThinkingLevel,
   isMcpServerSkillConfig,
-  normalizeThinkingLevel,
   PROVIDER_THINKING_MODES,
   resolveAutoCompactPercent,
-  THINKING_LEVEL_TOKENS,
   type ThinkingEffort,
 } from '@hyperneo/shared';
 import type { PermissionMode } from '@hyperneo/shared/types/settings';
@@ -350,7 +354,7 @@ export function liveThinkingUpdate(
       ? 0
       : thinking.type === 'enabled'
         ? thinking.budgetTokens
-        : (THINKING_LEVEL_TOKENS[level] ?? THINKING_LEVEL_TOKENS.think8k);
+        : (thinkingBudget(parseThinking(level) ?? 'off') ?? thinkingBudget('low'));
   return {
     maxThinkingTokens,
     effortLevel: effort,
@@ -772,14 +776,14 @@ export class QueryOptionsBuilder {
   }
 
   private thinkingLevelToThinkingConfig(
-    level: ThinkingLevel,
+    level: Thinking,
     thinkingModes: 'off' | 'on' | 'granular'
   ): ThinkingConfig | undefined {
     if (thinkingModes === 'off') {
       return undefined;
     }
 
-    const tokens = THINKING_LEVEL_TOKENS[level];
+    const tokens = thinkingBudget(level);
 
     if (tokens === undefined) {
       return { type: 'disabled' };
@@ -850,7 +854,11 @@ export class QueryOptionsBuilder {
       thinkingModes === 'granular' && effortLevels?.length
         ? thinkingLevel === 'off'
           ? (defaultEffort ?? offEffort(providerId, effortLevels))
-          : effortForThinkingLevel(thinkingLevel, effortLevels)
+          : (fitThinking(
+              thinkingLevel,
+              supportedThinking({ provider: providerId, publishedEfforts: effortLevels }),
+              'down'
+            ) as ThinkingEffort | undefined)
         : undefined;
     let thinkingConfig: ThinkingConfig | undefined =
       effort && (thinkingLevel !== 'off' || defaultEffort)
@@ -876,10 +884,10 @@ export class QueryOptionsBuilder {
         !primaryIsK2;
       const fixedBudgetNeeded = primaryIsK2
         ? thinkingConfig?.type !== 'enabled' ||
-          thinkingConfig.budgetTokens !== THINKING_LEVEL_TOKENS['think16k']
+          thinkingConfig.budgetTokens !== thinkingBudget('medium')
         : mixedChain && (!thinkingConfig || thinkingConfig.type === 'disabled');
       if (fixedBudgetNeeded) {
-        thinkingConfig = { type: 'enabled', budgetTokens: THINKING_LEVEL_TOKENS['think16k']! };
+        thinkingConfig = { type: 'enabled', budgetTokens: thinkingBudget('medium') };
         effort = undefined;
       }
     }
@@ -928,11 +936,13 @@ export class QueryOptionsBuilder {
     );
   }
 
-  getEffectiveThinkingLevel(): ThinkingLevel {
+  getEffectiveThinkingLevel(): Thinking {
     const persisted = this.ctx.db?.getSession(this.ctx.session.id)?.config?.thinkingLevel;
     const globalSettings = this.ctx.settingsManager.getGlobalSettings();
-    return normalizeThinkingLevel(
-      persisted ?? this.ctx.session.config.thinkingLevel ?? globalSettings.thinkingLevel
+    return (
+      parseThinking(
+        persisted ?? this.ctx.session.config.thinkingLevel ?? globalSettings.thinkingLevel
+      ) ?? 'off'
     );
   }
 

@@ -1,5 +1,5 @@
 import type { Provider, Session, ThinkingLevel } from '@hyperneo/shared';
-import { PROVIDER_THINKING_MODES } from '@hyperneo/shared';
+import { acceptedThinkingLevel, PROVIDER_THINKING_MODES } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type {
@@ -15,7 +15,6 @@ import {
   thinkingRefusal,
   type SessionEngine,
 } from '../agent/session-engine.ts';
-import { resolveHyperneoThinking } from '../drivers/start-configuration.ts';
 import { matchModelIdOrName, usableModels } from '../usable-models.ts';
 import { getAvailableModels, isCuratedOutModel } from '../model-service.ts';
 import { inferProviderForModel } from '../providers/registry.ts';
@@ -167,7 +166,7 @@ function gateReady(
 }
 
 function resolveSettings(target: Target, input: Input) {
-  const thinkingLevel = resolveHyperneoThinking(input.thinkingLevel)?.value;
+  const thinkingLevel = acceptedThinkingLevel(input.thinkingLevel);
   if (input.thinkingLevel !== undefined && thinkingLevel === undefined)
     return { reason: { ok: false, reason: 'invalid_thinking_level' } as Failure };
   const available =

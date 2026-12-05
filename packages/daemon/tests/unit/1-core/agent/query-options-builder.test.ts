@@ -2180,7 +2180,10 @@ describe('QueryOptionsBuilder', () => {
       mockSession.config.thinkingLevel = 'think8k';
       mockContext.db!.getSession = mock(() => null) as never;
 
-      expect(builder.getEffectiveThinkingLevel()).toBe('think8k');
+      expect(builder.resolveThinkingOptions().thinking).toEqual({
+        type: 'enabled',
+        budgetTokens: 8000,
+      });
     });
 
     it('should omit thinking config for providers with thinkingModes=off', async () => {

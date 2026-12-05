@@ -25,7 +25,7 @@ assert(rpc('rpc:providers.create', {
 const catalog = rpc('rpc:models.list', { forceRefresh: true }).models;
 const model = catalog.find((entry) => entry.provider === 'anthropic' && entry.id.includes('sonnet'));
 assert(model, JSON.stringify(catalog));
-rpc('rpc:settings.global.update', { updates: { model: model.id, modelProvider: 'anthropic', thinkingLevel: 'think8k' } });
+rpc('rpc:settings.global.update', { updates: { model: model.id, modelProvider: 'anthropic', thinkingLevel: 'low' } });
 const neoThinkingBefore = rpc('neo.snapshot').preferences?.thinkingLevel ?? null;
 const before = settings();
 const evidence = { model, before, neoThinkingBefore, observations: [] };
@@ -56,6 +56,7 @@ try {
   await select.waitFor();
   await page.waitForFunction((name) => document.body.innerText.includes(`${name} · `), model.display_name);
   await valueOf(page, 'think8k');
+  assert.equal(await select.locator('option:checked').textContent(), 'Low');
   assert.equal(await select.locator('option').count(), 7);
   assert(!(await page.locator('body').innerText()).includes('support for this model is unknown'));
   assert.deepEqual(sent, [], 'opening Settings must not write');

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { THINKING_LEVEL_LABELS } from '@hyperneo/shared';
+import { THINKING_LABELS } from '@hyperneo/shared/thinking';
 import { withCodingWorkerProvenance } from '../../../../src/lib/neo/packs/coding/worker-provenance.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -134,7 +134,7 @@ describe('coding stage facts', () => {
 });
 
 describe('coding provenance policy', () => {
-  test.each(Object.values(THINKING_LEVEL_LABELS).map((label) => label.toLowerCase()))(
+  test.each(Object.values(THINKING_LABELS).map((label) => label.toLowerCase()))(
     'accepts the emitted HyperNeo signature with recorded effort %s',
     (effort) => {
       const { db, ledger } = setup();

@@ -1,11 +1,10 @@
-import { generateUUID, type Provider } from '@hyperneo/shared';
+import { acceptedThinkingLevel, generateUUID, type Provider } from '@hyperneo/shared';
 import { fillPrompt, GOAL_ROUND } from '@hyperneo/prompts';
 import type { GoalRoundRepository } from '../../storage/repositories/goal-round-repository.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import { renderAddress } from '../mailbox/address.ts';
 import type { MailboxHandoffArgs, MailboxHandoffOutcome } from '../mailbox/handoff.ts';
 import type { CreateSessionParams } from '../session/session-lifecycle.ts';
-import { resolveHyperneoThinking } from '../drivers/start-configuration.ts';
 import { roundPromptUuid } from './goal-round-admit.ts';
 
 export interface GoalRoundStartDeps {
@@ -22,7 +21,7 @@ export async function runGoalRoundStart(job: Job, deps: GoalRoundStartDeps) {
   const facts = await deps.rounds.startFacts(roundId);
   if (!facts) return { roundId, skipped: true };
   const { provider, model, effort } = facts.planner;
-  const thinkingLevel = resolveHyperneoThinking(effort)?.value;
+  const thinkingLevel = acceptedThinkingLevel(effort);
   if (!deps.sessionExists(roundId))
     await deps.createSession({
       sessionId: roundId,

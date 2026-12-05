@@ -1,3 +1,4 @@
+import { parseThinking } from '@hyperneo/shared/thinking';
 import { COMPACT_SUMMARY_COMMAND } from '../agent/message-queue.ts';
 import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 import type { AgentSession } from '../agent/agent-session.ts';
@@ -26,7 +27,7 @@ import { DesktopModelsExhaustedError } from '../session/desktop-model-chain.ts';
 import { matchChatsBy } from './match-chats.ts';
 import { withChatEvidence } from './places.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
-import { resolveHyperneoThinking, workStartConfiguration } from './start-configuration.ts';
+import { workStartConfiguration } from './start-configuration.ts';
 import type {
   FindQuery,
   PlaceGroup,
@@ -758,15 +759,14 @@ async function requireHyperneoStartConfiguration(
   request: StartRequest,
   deps: HyperneoAdapterDeps
 ): Promise<Gate<HyperneoStartRequest>> {
-  const thinking = resolveHyperneoThinking(request.effort);
+  const thinking = parseThinking(request.effort);
   if (request.effort !== undefined && !thinking)
     return { reason: reject('unsupported_effort', `Unknown HyperNeo effort ${request.effort}.`) };
-  const configured = { ...request, ...(thinking ? { effort: thinking.label.toLowerCase() } : {}) };
-  if (request.model === undefined) return { value: configured };
+  if (request.model === undefined) return { value: request };
   try {
     const model = await deps.sessions.resolveModel(request.model, request.provider);
     return model
-      ? { value: { ...configured, model: model.id, provider: model.provider } }
+      ? { value: { ...request, model: model.id, provider: model.provider } }
       : { reason: reject('unsupported_model', `No available model matches ${request.model}.`) };
   } catch (error) {
     if (error instanceof ModelUnavailableError)
@@ -781,11 +781,14 @@ function confirmHyperneoStart(
   deps: HyperneoAdapterDeps
 ): Gate<{ sessionId: string; model: string | null; effort: string | null }> {
   const model = deps.sessions.model(sessionId);
-  const effort = deps.sessions.effort?.(sessionId) ?? null;
-  const confirmed = workStartConfiguration.confirm(request, {
-    ...(model ? { model } : {}),
-    ...(effort ? { effort } : {}),
-  });
+  const effort = parseThinking(deps.sessions.effort?.(sessionId)) ?? null;
+  const confirmed = workStartConfiguration.confirm(
+    { ...request, effort: parseThinking(request.effort) },
+    {
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
+    }
+  );
   return confirmed.ok
     ? { value: { sessionId, model, effort } }
     : {

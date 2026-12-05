@@ -38,8 +38,8 @@ import type {
 import { generateUUID, DEFAULT_WORKER_FEATURES as WORKER_FEATURES } from '@hyperneo/shared';
 import type { McpSetServersResult } from '@hyperneo/shared/sdk';
 import type { SessionToolInventory } from '@hyperneo/shared/types/observed-tool-inventory';
-import { isOxapHarness, oxapCodexReasoning } from '@hyperneo/shared/types/oxap-harnesses';
-import { sdkFallbackProviders } from './session-engine.ts';
+import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
+import { savedOxapCodexReasoning, sdkFallbackProviders } from './session-engine.ts';
 import type { Database } from '../../storage/database.ts';
 import type { SDKTranscriptCheck } from '../sdk-session-file-manager.ts';
 import { AgentChildProcessRepository } from '../../storage/repositories/agent-child-process-repository.ts';
@@ -1924,7 +1924,7 @@ export class AgentSession
     const result =
       effort === undefined
         ? await switchModel()
-        : await this.commitThinkingLevel(effort, switchModel);
+        : await this.commitThinkingLevel(effort, switchModel, newModel);
     if (result.success) {
       if (thinkingLevel !== undefined) await this.applyThinkingLevel();
       await this.rateLimitWatchdog.forgetModelLimits();
@@ -2044,10 +2044,12 @@ export class AgentSession
 
   commitThinkingLevel<T extends { success: boolean }>(
     level: ThinkingLevel,
-    persist: () => Promise<T>
+    persist: () => Promise<T>,
+    model = this.session.config.model
   ): Promise<T> {
-    const reasoning = oxapCodexReasoning(level);
-    return this.session.config.harness === 'oxap-codex' && reasoning && this.oxap?.commitThinking
+    const reasoning =
+      this.session.config.harness === 'oxap-codex' && savedOxapCodexReasoning(model, level);
+    return reasoning && this.oxap?.commitThinking
       ? this.oxap.commitThinking(reasoning, persist)
       : persist();
   }

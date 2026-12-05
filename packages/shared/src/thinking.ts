@@ -48,7 +48,17 @@ export function parseThinking(value: unknown): Thinking | undefined {
   return decodeLegacyThinking(value, 'effort');
 }
 
-export function thinkingBudget(thinking: Thinking): number | undefined {
+export function thinkingRank(value: unknown): number {
+  return THINKING.indexOf(parseThinking(value) ?? 'off');
+}
+
+export function sameEffort(a: unknown, b: unknown, adapter: string): boolean {
+  if (adapter !== 'hyperneo') return a === b;
+  const effort = decodeLegacyThinking(a, 'effort');
+  return effort !== undefined && effort === decodeLegacyThinking(b, 'effort');
+}
+
+export function thinkingBudget<T extends Thinking>(thinking: T): (typeof BUDGETS)[T] {
   return BUDGETS[thinking];
 }
 
@@ -83,6 +93,21 @@ export interface ThinkingTarget {
   reopening?: boolean;
 }
 
+export function supportedThinking(
+  target: ThinkingTarget & { bridge: 'openai-chat'; harness?: undefined }
+): typeof CHAT_THINKING;
+export function supportedThinking(
+  target: ThinkingTarget & { bridge: 'openai-responses'; harness?: undefined }
+): readonly (typeof XHIGH_THINKING)[number][];
+export function supportedThinking(
+  target: ThinkingTarget & {
+    namedEffort: true;
+    bridge?: undefined;
+    harness?: undefined;
+    provider?: undefined;
+  }
+): readonly (typeof CHAT_THINKING)[number][];
+export function supportedThinking(target: ThinkingTarget): readonly Thinking[];
 export function supportedThinking(target: ThinkingTarget): readonly Thinking[] {
   const { bridge, harness, model, namedEffort, provider, publishedEfforts, reopening } = target;
   if (harness === 'oxap-codex') {
@@ -100,20 +125,18 @@ export function supportedThinking(target: ThinkingTarget): readonly Thinking[] {
   return efforts.filter((effort) => publishedEfforts.includes(effort));
 }
 
-export function fitThinking(
+export function fitThinking<T extends Thinking>(
   thinking: Thinking,
-  supported: readonly Thinking[] | undefined,
+  supported: readonly T[] | undefined,
   policy: 'down' | 'up' | 'exact'
-): Thinking | undefined {
+): T | undefined {
   if (!supported?.length) return undefined;
-  if (policy === 'exact') return supported.includes(thinking) ? thinking : undefined;
+  if (policy === 'exact') return supported.find((effort) => effort === thinking);
 
-  const fitted = THINKING.slice(0, THINKING.indexOf(thinking) + 1).findLast((effort) =>
-    supported.includes(effort)
-  );
-  return (
-    fitted ?? (policy === 'up' ? THINKING.find((effort) => supported.includes(effort)) : undefined)
-  );
+  const supports = (effort: Thinking): effort is T =>
+    (supported as readonly Thinking[]).includes(effort);
+  const fitted = THINKING.slice(0, THINKING.indexOf(thinking) + 1).findLast(supports);
+  return fitted ?? (policy === 'up' ? THINKING.find(supports) : undefined);
 }
 
 function selectNativeThinking(

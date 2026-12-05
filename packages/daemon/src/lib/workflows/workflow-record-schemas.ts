@@ -1,5 +1,5 @@
+import { ThinkingLevelSchema } from '../operations/thinking-level-schema.ts';
 import {
-  THINKING_LEVELS,
   type NodeExecution,
   type SpaceWorkflow,
   type SpaceWorkflowRun,
@@ -30,8 +30,6 @@ export const WorkflowSummarySchema = z.object({
   createdAt: z.number(),
   updatedAt: z.number(),
 }) satisfies z.ZodType<SpaceWorkflowSummary>;
-
-const ThinkingLevelSchema = z.enum(THINKING_LEVELS);
 
 const HeaderMapSchema = z.record(z.string(), z.string());
 

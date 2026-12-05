@@ -16,7 +16,7 @@ import type {
 import {
   DEFAULT_LOBBY_FEATURES,
   DEFAULT_WORKER_FEATURES,
-  normalizeThinkingLevel,
+  legacyThinkingLevel,
 } from '@hyperneo/shared';
 import type { SDKMessage, SDKSystemMessage } from '@hyperneo/shared/sdk/sdk.d.ts';
 import { useSignalEffect } from '@preact/signals';
@@ -1370,7 +1370,7 @@ export default function ChatContainer({
         provider={session?.config?.provider}
         thinkingLevel={
           session?.config?.thinkingLevel
-            ? normalizeThinkingLevel(session.config.thinkingLevel)
+            ? legacyThinkingLevel(session.config.thinkingLevel)
             : undefined
         }
         isProcessing={isProcessing}

@@ -1,7 +1,14 @@
+import {
+  fitThinking,
+  parseThinking,
+  supportedThinking,
+  THINKING_LABELS,
+} from '@hyperneo/shared/thinking';
 import { neoToolDescription } from '@hyperneo/prompts';
 import {
   PROVIDER_THINKING_MODES,
-  THINKING_LEVEL_EFFORT,
+  THINKING_EFFORTS,
+  acceptedThinkingLevel,
   type Provider,
   type Session,
 } from '@hyperneo/shared';
@@ -19,7 +26,7 @@ import { thinkingRefusal } from '../agent/session-engine.ts';
 import { setSessionThinkingLevel } from '../session/runtime-settings-operations.ts';
 import type { SessionManager } from '../session/session-manager.ts';
 import { usableModels } from '../usable-models.ts';
-import { resolveHyperneoThinking, workStartConfiguration } from './start-configuration.ts';
+import { workStartConfiguration } from './start-configuration.ts';
 import { type Rejected, WorkRefSchema, workResultSchema } from './types.ts';
 import { reject } from './work-operations.ts';
 
@@ -66,7 +73,7 @@ async function admitTarget(
 }
 
 async function resolveChange(session: Session, input: Input) {
-  const thinking = resolveHyperneoThinking(input.effort);
+  const thinking = parseThinking(input.effort);
   if (input.effort !== undefined && !thinking)
     return refuse('unsupported_effort', 'Use a thinking level offered by the session.');
   if (input.model === undefined && thinking === undefined)
@@ -79,7 +86,7 @@ async function resolveChange(session: Session, input: Input) {
     return refuse('unsupported_model', 'Choose an available model ID.');
   const selected = offer ?? (await resolveSessionContextModelInfo(session)).modelInfo;
   const model = offer?.id ?? current.model;
-  const refusal = thinkingRefusal(current.harness, thinking?.value, model);
+  const refusal = thinkingRefusal(current.harness, thinking, model);
   if (refusal) return refuse('unsupported_effort', refusal);
   const provider = offer?.provider ?? current.provider;
   const driver = provider && getProviderRegistry().get(provider);
@@ -92,13 +99,19 @@ async function resolveChange(session: Session, input: Input) {
     driver.capabilities?.thinkingModes ??
     PROVIDER_THINKING_MODES[provider as Provider];
   const levels = driver.getModelEffortLevels?.(model, config) ?? selected?.effortLevels;
-  const effort = thinking && THINKING_LEVEL_EFFORT[thinking.value];
-  if (effort && (mode === 'off' || (levels?.length && !levels.includes(effort))))
+  const effort = thinking && fitThinking(thinking, THINKING_EFFORTS, 'down');
+  if (
+    thinking &&
+    effort &&
+    (mode === 'off' ||
+      (levels?.length &&
+        !supportedThinking({ provider, publishedEfforts: levels }).includes(effort)))
+  )
     return refuse(
       'unsupported_effort',
-      `The chosen model does not support ${thinking.label} thinking.`
+      `The chosen model does not support ${THINKING_LABELS[thinking]} thinking.`
     );
-  return { value: { model, provider, thinking } } as const;
+  return { value: { model, provider, level: acceptedThinkingLevel(input.effort) } } as const;
 }
 type Change = Extract<Awaited<ReturnType<typeof resolveChange>>, { value: unknown }>['value'];
 
@@ -111,7 +124,7 @@ async function switchSettings(change: Change, input: Input, deps: Deps) {
   const previous = identity(config);
   if (!input.model && (config.model !== model || config.provider !== provider))
     return reject('not_delivered', 'The current model changed. Read status and try again.');
-  const level = change.thinking?.value;
+  const { level } = change;
   const result =
     !input.model && level !== undefined
       ? await setSessionThinkingLevel(deps.sessions, agent, level)
@@ -126,7 +139,7 @@ async function switchSettings(change: Change, input: Input, deps: Deps) {
 }
 
 function identity({ model, thinkingLevel }: Pick<Session['config'], 'model' | 'thinkingLevel'>) {
-  return { model, effort: resolveHyperneoThinking(thinkingLevel)?.label.toLowerCase() ?? null };
+  return { model, effort: parseThinking(thinkingLevel) ?? null };
 }
 
 const runReconfigure = (superpipe({})('work.reconfigure') as PipelineAPI)

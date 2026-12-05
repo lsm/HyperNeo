@@ -18,6 +18,8 @@ upstream that records the `/v1/messages` body the endpoint receives.
   disabled thinking and no HyperNeo-chosen effort.
 - A model without the capability keeps the fixed budget: Low arrives as
   enabled thinking with `budget_tokens` 8000.
+- Canonical `xhigh` and `low` match the wire requests for `think32k` on the
+  named-effort model and `think8k` on the budget model, respectively.
 
 Retain `result.json` with `verified` and `resourcesClosed` true and wrapper
 exit 0.

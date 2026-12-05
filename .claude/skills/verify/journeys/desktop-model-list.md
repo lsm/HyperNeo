@@ -59,11 +59,11 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
   --settings-only
 ```
 
-The helper saves two rows through the live settings RPC. A subsequent save
-with `medium` is refused with the field, value, and supported levels, and the
-prior list stays saved. The helper then seeds a pre-upgrade row in the
+The helper saves `think16k` and `medium` through the live settings RPC. A
+subsequent save with `bogus` is refused with the field, value and supported
+levels, and the prior list stays saved. The helper then seeds `medium` in the
 synthetic DB and creates a desktop worker through the session lifecycle. The
-worker is assigned Off and the daemon emits a warning identifying the row.
+worker is assigned Medium without a warning.
 
 Pass prints `desktop thinking save PASS` and `desktop thinking legacy PASS`.
 The RPC refusal and saved rows are in `desktop-thinking-save.json`. The

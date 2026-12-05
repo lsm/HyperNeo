@@ -1,9 +1,5 @@
-import {
-  THINKING_LEVELS,
-  THINKING_OPTIONS,
-  type ModelInfo,
-  type ThinkingLevel,
-} from '@hyperneo/shared';
+import { thinkingRank } from '@hyperneo/shared/thinking';
+import { THINKING_OPTIONS, type ModelInfo, type ThinkingLevel } from '@hyperneo/shared';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -264,11 +260,11 @@ function nearestOptionIndex(
   level: ThinkingLevel | null,
   options: { value: ThinkingLevel }[]
 ): number {
-  const rank = THINKING_LEVELS.indexOf(level ?? 'off');
+  const rank = thinkingRank(level);
   let best = 0;
   options.forEach((option, index) => {
-    const distance = Math.abs(THINKING_LEVELS.indexOf(option.value) - rank);
-    if (distance < Math.abs(THINKING_LEVELS.indexOf(options[best].value) - rank)) best = index;
+    const distance = Math.abs(thinkingRank(option.value) - rank);
+    if (distance < Math.abs(thinkingRank(options[best].value) - rank)) best = index;
   });
   return best;
 }
@@ -292,7 +288,11 @@ function ThinkingSlider({
   const shownLabel = level === null && preview === null ? 'Choose' : options[shown].label;
   const pick = (index: number) => {
     setPreview(null);
-    if (options[index] && options[index].value !== level) onThinking(options[index].value);
+    if (
+      options[index] &&
+      (level === null || thinkingRank(options[index].value) !== thinkingRank(level))
+    )
+      onThinking(options[index].value);
   };
   return (
     <div class={`flex items-center gap-3 ${compact ? '' : 'rounded-xl bg-surface px-3 py-2'}`}>

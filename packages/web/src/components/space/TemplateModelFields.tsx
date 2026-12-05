@@ -1,5 +1,5 @@
 import type { ThinkingLevel } from '@hyperneo/shared';
-import { normalizeThinkingLevel, THINKING_OPTIONS } from '@hyperneo/shared';
+import { legacyThinkingLevel, THINKING_OPTIONS } from '@hyperneo/shared';
 import {
   WorkflowModelSelect,
   type WorkflowModelSelection,
@@ -43,7 +43,7 @@ export function TemplateModelFields({
     const raw = (e.currentTarget as HTMLSelectElement).value as '' | ThinkingLevel;
     onChange({
       ...value,
-      thinkingLevel: raw ? normalizeThinkingLevel(raw) : null,
+      thinkingLevel: raw ? legacyThinkingLevel(raw) : null,
     });
   }
 
@@ -73,7 +73,7 @@ export function TemplateModelFields({
         </label>
         <select
           id={thinkingSelectId}
-          value={value.thinkingLevel || ''}
+          value={value.thinkingLevel ? legacyThinkingLevel(value.thinkingLevel) : ''}
           onChange={handleThinkingLevelChange}
           onInput={handleThinkingLevelChange}
           data-testid={thinkingSelectId}

@@ -1,9 +1,8 @@
-import { THINKING_LEVELS, type SpaceAgentStatus } from '@hyperneo/shared';
-
-const VALID_THINKING_LEVELS = new Set<string>(THINKING_LEVELS);
+import type { SpaceAgentStatus } from '@hyperneo/shared';
+import { parseThinking } from '@hyperneo/shared/thinking';
 
 export function isValidThinkingLevel(value: unknown): boolean {
-  return typeof value === 'string' && VALID_THINKING_LEVELS.has(value);
+  return parseThinking(value) !== undefined;
 }
 
 const SETTING_SOURCES = new Set(['user', 'project', 'local']);

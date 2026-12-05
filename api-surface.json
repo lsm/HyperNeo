@@ -522,15 +522,6 @@
                       "type": "string"
                     },
                     "thinkingLevel": {
-                      "enum": [
-                        "off",
-                        "think8k",
-                        "think16k",
-                        "think24k",
-                        "think32k",
-                        "think48k",
-                        "think64k"
-                      ],
                       "type": "string"
                     }
                   },
@@ -1059,15 +1050,6 @@
           },
           "thinkingLevel": {
             "description": "Thinking level override",
-            "enum": [
-              "off",
-              "think8k",
-              "think16k",
-              "think24k",
-              "think32k",
-              "think48k",
-              "think64k"
-            ],
             "type": "string"
           },
           "tools": {
@@ -1162,22 +1144,9 @@
                           "type": "string"
                         },
                         "thinkingLevel": {
-                          "anyOf": [
-                            {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
+                          "type": [
+                            "string",
+                            "null"
                           ]
                         },
                         "weight": {
@@ -1242,22 +1211,9 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "toolPermissions": {
@@ -1437,22 +1393,9 @@
                           "type": "string"
                         },
                         "thinkingLevel": {
-                          "anyOf": [
-                            {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
+                          "type": [
+                            "string",
+                            "null"
                           ]
                         },
                         "weight": {
@@ -1517,22 +1460,9 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "toolPermissions": {
@@ -1721,22 +1651,9 @@
                                 "type": "string"
                               },
                               "thinkingLevel": {
-                                "anyOf": [
-                                  {
-                                    "enum": [
-                                      "off",
-                                      "think8k",
-                                      "think16k",
-                                      "think24k",
-                                      "think32k",
-                                      "think48k",
-                                      "think64k"
-                                    ],
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
+                                "type": [
+                                  "string",
+                                  "null"
                                 ]
                               },
                               "weight": {
@@ -1801,22 +1718,9 @@
                           ]
                         },
                         "thinkingLevel": {
-                          "anyOf": [
-                            {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
+                          "type": [
+                            "string",
+                            "null"
                           ]
                         },
                         "toolPermissions": {
@@ -1890,22 +1794,9 @@
                           ]
                         },
                         "thinkingLevel": {
-                          "anyOf": [
-                            {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
+                          "type": [
+                            "string",
+                            "null"
                           ]
                         },
                         "updatedAt": {
@@ -2601,22 +2492,9 @@
                       "type": "string"
                     },
                     "thinkingLevel": {
-                      "anyOf": [
-                        {
-                          "enum": [
-                            "off",
-                            "think8k",
-                            "think16k",
-                            "think24k",
-                            "think32k",
-                            "think48k",
-                            "think64k"
-                          ],
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
+                      "type": [
+                        "string",
+                        "null"
                       ]
                     },
                     "weight": {
@@ -2695,24 +2573,11 @@
             "description": "Suggested autonomy level 1-5; defaults to 2"
           },
           "thinkingLevel": {
-            "anyOf": [
-              {
-                "enum": [
-                  "off",
-                  "think8k",
-                  "think16k",
-                  "think24k",
-                  "think32k",
-                  "think48k",
-                  "think64k"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Thinking level override"
+            "description": "Thinking level override",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tools": {
             "anyOf": [
@@ -2791,22 +2656,9 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
-                              "anyOf": [
-                                {
-                                  "enum": [
-                                    "off",
-                                    "think8k",
-                                    "think16k",
-                                    "think24k",
-                                    "think32k",
-                                    "think48k",
-                                    "think64k"
-                                  ],
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "null"
-                                }
+                              "type": [
+                                "string",
+                                "null"
                               ]
                             },
                             "weight": {
@@ -2876,22 +2728,9 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "tools": {
@@ -3091,15 +2930,6 @@
           },
           "thinkingLevel": {
             "description": "Thinking level override",
-            "enum": [
-              "off",
-              "think8k",
-              "think16k",
-              "think24k",
-              "think32k",
-              "think48k",
-              "think64k"
-            ],
             "type": "string"
           }
         },
@@ -3187,22 +3017,9 @@
                           "type": "string"
                         },
                         "thinkingLevel": {
-                          "anyOf": [
-                            {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
+                          "type": [
+                            "string",
+                            "null"
                           ]
                         },
                         "weight": {
@@ -3267,22 +3084,9 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "toolPermissions": {
@@ -3643,22 +3447,9 @@
                       "type": "string"
                     },
                     "thinkingLevel": {
-                      "anyOf": [
-                        {
-                          "enum": [
-                            "off",
-                            "think8k",
-                            "think16k",
-                            "think24k",
-                            "think32k",
-                            "think48k",
-                            "think64k"
-                          ],
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
+                      "type": [
+                        "string",
+                        "null"
                       ]
                     },
                     "weight": {
@@ -3712,24 +3503,11 @@
             "type": "string"
           },
           "thinkingLevel": {
-            "anyOf": [
-              {
-                "enum": [
-                  "off",
-                  "think8k",
-                  "think16k",
-                  "think24k",
-                  "think32k",
-                  "think48k",
-                  "think64k"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Thinking level override"
+            "description": "Thinking level override",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tools": {
             "anyOf": [
@@ -3807,22 +3585,9 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
-                              "anyOf": [
-                                {
-                                  "enum": [
-                                    "off",
-                                    "think8k",
-                                    "think16k",
-                                    "think24k",
-                                    "think32k",
-                                    "think48k",
-                                    "think64k"
-                                  ],
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "null"
-                                }
+                              "type": [
+                                "string",
+                                "null"
                               ]
                             },
                             "weight": {
@@ -3892,22 +3657,9 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "tools": {
@@ -4072,24 +3824,11 @@
             "type": "string"
           },
           "thinkingLevel": {
-            "anyOf": [
-              {
-                "enum": [
-                  "off",
-                  "think8k",
-                  "think16k",
-                  "think24k",
-                  "think32k",
-                  "think48k",
-                  "think64k"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Thinking level override, or null to clear"
+            "description": "Thinking level override, or null to clear",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tools": {
             "anyOf": [
@@ -4190,22 +3929,9 @@
                           "type": "string"
                         },
                         "thinkingLevel": {
-                          "anyOf": [
-                            {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
+                          "type": [
+                            "string",
+                            "null"
                           ]
                         },
                         "weight": {
@@ -4270,22 +3996,9 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "toolPermissions": {
@@ -34594,15 +34307,6 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
                               "type": "string"
                             }
                           },
@@ -34625,15 +34329,6 @@
                         "type": "boolean"
                       },
                       "thinkingLevel": {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
                         "type": "string"
                       }
                     },
@@ -46635,15 +46330,6 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
                               "type": "string"
                             }
                           },
@@ -46666,15 +46352,6 @@
                         "type": "boolean"
                       },
                       "thinkingLevel": {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
                         "type": "string"
                       }
                     },
@@ -57891,15 +57568,6 @@
             "type": "string"
           },
           "thinkingLevel": {
-            "enum": [
-              "off",
-              "think8k",
-              "think16k",
-              "think24k",
-              "think32k",
-              "think48k",
-              "think64k"
-            ],
             "type": "string"
           },
           "title": {
@@ -70917,22 +70585,9 @@
                                   "type": "string"
                                 },
                                 "thinkingLevel": {
-                                  "anyOf": [
-                                    {
-                                      "enum": [
-                                        "off",
-                                        "think8k",
-                                        "think16k",
-                                        "think24k",
-                                        "think32k",
-                                        "think48k",
-                                        "think64k"
-                                      ],
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
+                                  "type": [
+                                    "string",
+                                    "null"
                                   ]
                                 },
                                 "weight": {
@@ -70967,15 +70622,6 @@
                             ]
                           },
                           "thinkingLevel": {
-                            "enum": [
-                              "off",
-                              "think8k",
-                              "think16k",
-                              "think24k",
-                              "think32k",
-                              "think48k",
-                              "think64k"
-                            ],
                             "type": "string"
                           },
                           "timeoutMs": {
@@ -71165,22 +70811,9 @@
                                 "type": "string"
                               },
                               "thinkingLevel": {
-                                "anyOf": [
-                                  {
-                                    "enum": [
-                                      "off",
-                                      "think8k",
-                                      "think16k",
-                                      "think24k",
-                                      "think32k",
-                                      "think48k",
-                                      "think64k"
-                                    ],
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
+                                "type": [
+                                  "string",
+                                  "null"
                                 ]
                               },
                               "weight": {
@@ -71250,22 +70883,9 @@
                       ]
                     },
                     "thinkingLevel": {
-                      "anyOf": [
-                        {
-                          "enum": [
-                            "off",
-                            "think8k",
-                            "think16k",
-                            "think24k",
-                            "think32k",
-                            "think48k",
-                            "think64k"
-                          ],
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
+                      "type": [
+                        "string",
+                        "null"
                       ]
                     },
                     "tools": {

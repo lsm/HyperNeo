@@ -4,6 +4,13 @@ import type { ChatDisplayMode, FallbackModelEntry, SettingSource } from './types
 import type { DeclarativeToolGuard } from './types/space.ts';
 import type { OxapHarnessId } from './types/oxap-harnesses.ts';
 import type { SessionToolProfile, SessionToolSelection } from './types/session-tool-choice.ts';
+import {
+  parseThinking,
+  THINKING,
+  THINKING_LABELS,
+  thinkingRank,
+  type Thinking,
+} from './thinking.ts';
 
 export type {
   ProviderCapabilities,
@@ -150,9 +157,22 @@ export const THINKING_LEVELS = [
   'think64k',
 ] as const;
 
-export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+type LegacyThinkingLevel = (typeof THINKING_LEVELS)[number];
+export type ThinkingLevel = LegacyThinkingLevel | Thinking | 'extra high';
 
-export const THINKING_LEVEL_TOKENS: Record<ThinkingLevel, number | undefined> = {
+export function acceptedThinkingLevel(level: unknown): ThinkingLevel | undefined {
+  return parseThinking(level) === undefined ? undefined : (level as ThinkingLevel);
+}
+
+export function readThinkingLevel(level: unknown): ThinkingLevel {
+  return acceptedThinkingLevel(level) ?? 'off';
+}
+
+export function legacyThinkingLevel(level: unknown): LegacyThinkingLevel {
+  return THINKING_LEVELS[thinkingRank(level)];
+}
+
+export const THINKING_LEVEL_TOKENS: Record<LegacyThinkingLevel, number | undefined> = {
   off: undefined,
   think8k: 8000,
   think16k: 16000,
@@ -160,16 +180,6 @@ export const THINKING_LEVEL_TOKENS: Record<ThinkingLevel, number | undefined> = 
   think32k: 31999,
   think48k: 48000,
   think64k: 63999,
-};
-
-export const THINKING_LEVEL_LABELS: Record<ThinkingLevel, string> = {
-  off: 'Off',
-  think8k: 'Low',
-  think16k: 'Medium',
-  think24k: 'High',
-  think32k: 'Extra High',
-  think48k: 'Max',
-  think64k: 'Ultra',
 };
 
 export const PROVIDER_THINKING_MODES: Record<Provider, 'off' | 'on' | 'granular'> = {
@@ -186,9 +196,10 @@ export const PROVIDER_THINKING_MODES: Record<Provider, 'off' | 'on' | 'granular'
   'anthropic-codex': 'granular',
 };
 
-export function normalizeThinkingLevel(level: string | undefined | null): ThinkingLevel {
+export function normalizeThinkingLevel(level: string | undefined | null): LegacyThinkingLevel {
   if (level === 'auto') return 'off';
-  if ((THINKING_LEVELS as readonly string[]).includes(level ?? '')) return level as ThinkingLevel;
+  if ((THINKING_LEVELS as readonly string[]).includes(level ?? ''))
+    return level as LegacyThinkingLevel;
   return 'off';
 }
 
@@ -202,7 +213,7 @@ export const THINKING_EFFORTS: readonly ThinkingEffort[] = [
   'max',
 ];
 
-export const THINKING_LEVEL_EFFORT: Record<ThinkingLevel, ThinkingEffort | undefined> = {
+export const THINKING_LEVEL_EFFORT: Record<LegacyThinkingLevel, ThinkingEffort | undefined> = {
   off: undefined,
   think8k: 'low',
   think16k: 'medium',
@@ -213,7 +224,7 @@ export const THINKING_LEVEL_EFFORT: Record<ThinkingLevel, ThinkingEffort | undef
 };
 
 export function effortForThinkingLevel(
-  level: ThinkingLevel,
+  level: LegacyThinkingLevel,
   supported: readonly ThinkingEffort[]
 ): ThinkingEffort | undefined {
   const levels = THINKING_LEVELS.slice(1, THINKING_LEVELS.indexOf(level) + 1).reverse();
@@ -223,7 +234,7 @@ export function effortForThinkingLevel(
 }
 
 export const THINKING_OPTIONS: Array<{ value: ThinkingLevel; label: string }> = THINKING_LEVELS.map(
-  (value) => ({ value, label: THINKING_LEVEL_LABELS[value] })
+  (value, rank) => ({ value, label: THINKING_LABELS[THINKING[rank]] })
 );
 
 export interface SessionConfig extends Omit<SDKConfig, 'tools'> {

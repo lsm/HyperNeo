@@ -1,3 +1,4 @@
+import { ThinkingLevelSchema } from '../operations/thinking-level-schema.ts';
 import { NeoAnsweredCardsSchema } from './answered-cards.ts';
 import { Logger } from '../logger.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
@@ -34,7 +35,7 @@ import type { PlaceGroup } from '../drivers/types.ts';
 import { existsSync } from 'node:fs';
 import { NEO_SNAPSHOT_UNCHANGED_GUIDANCE } from './snapshot-read.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { THINKING_LEVELS, type GlobalSettings } from '@hyperneo/shared';
+import { type GlobalSettings } from '@hyperneo/shared';
 import { z } from 'zod';
 import { isLocalUser } from '../operations/caller.ts';
 import type { OperationCaller } from '../operations/registry.ts';
@@ -225,13 +226,13 @@ const SnapshotOk = z.object({
     .object({
       model: z.string(),
       provider: z.string(),
-      thinkingLevel: z.enum(THINKING_LEVELS),
+      thinkingLevel: ThinkingLevelSchema,
       fallbacks: z
         .array(
           z.object({
             model: z.string(),
             provider: z.string(),
-            thinkingLevel: z.enum(THINKING_LEVELS),
+            thinkingLevel: ThinkingLevelSchema,
             autoCompactPercent: z.number().int().optional(),
           })
         )

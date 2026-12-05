@@ -1,3 +1,4 @@
+import { sameEffort } from '@hyperneo/shared/thinking';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { WorkerInput } from '../../storage/repositories/worker-input-worker.ts';
 import {
@@ -881,15 +882,22 @@ export async function startWork(
 
 function matchesRequested(
   requested: z.infer<typeof workStartConfiguration.schema> & { provider?: string },
-  identity: { provider?: string; model?: string; effort?: string } | null
+  identity: { provider?: string; model?: string; effort?: string } | null,
+  adapter: string
 ): boolean {
   return (
     !!identity &&
     (requested.provider === undefined || requested.provider === identity.provider) &&
-    workStartConfiguration.confirm(requested, {
-      ...(identity.model ? { model: identity.model } : {}),
-      ...(identity.effort ? { effort: identity.effort } : {}),
-    }).ok
+    (adapter !== 'hyperneo' ||
+      requested.effort === undefined ||
+      sameEffort(requested.effort, identity.effort, adapter)) &&
+    workStartConfiguration.confirm(
+      adapter === 'hyperneo' ? { model: requested.model } : requested,
+      {
+        ...(identity.model ? { model: identity.model } : {}),
+        ...(identity.effort ? { effort: identity.effort } : {}),
+      }
+    ).ok
   );
 }
 
@@ -948,9 +956,10 @@ type RequestedIdentity = Parameters<typeof matchesRequested>[0];
 
 function identityMatches(
   requested: RequestedIdentity,
-  decided: Awaited<ReturnType<typeof recordedIdentity>>
+  decided: Awaited<ReturnType<typeof recordedIdentity>>,
+  adapter: string
 ) {
-  return !decided.missing && matchesRequested(requested, decided.identity);
+  return !decided.missing && matchesRequested(requested, decided.identity, adapter);
 }
 
 function knownMismatch(requested: RequestedIdentity, known: WorkIdentity | null) {
@@ -990,7 +999,7 @@ async function requireSendIdentity<Value>(
   const status = await adapter.status?.(input.ref).catch(() => null);
   const seen = await recordedIdentity(adapter, input.ref, status?.ok ? status.value : null, deps);
   const requested = { ...gated, ...configured?.value };
-  if (identityMatches(requested, seen)) return { value: route };
+  if (identityMatches(requested, seen, adapter.id)) return { value: route };
   return {
     reason: reject(
       'identity_required',
@@ -1225,7 +1234,7 @@ export async function reuseIdleWorker(
       continue;
     }
     const seen = await recordedIdentity(adapter, work.ref, identity, deps);
-    if (requested && !identityMatches(requested, seen)) {
+    if (requested && !identityMatches(requested, seen, adapter.id)) {
       reuseHolds.delete(key);
       continue;
     }
@@ -1338,7 +1347,8 @@ export async function reuseIdleWorker(
       (!requested ||
         identityMatches(
           requested,
-          await recordedIdentity(adapter, busy.work.ref, status.value, deps)
+          await recordedIdentity(adapter, busy.work.ref, status.value, deps),
+          adapter.id
         ))
     ) {
       const queued = await deps.todoWorker.wait(input.todoId, busy.work.ref, input.message);

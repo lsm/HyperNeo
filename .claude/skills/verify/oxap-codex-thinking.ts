@@ -112,11 +112,11 @@ process.exit(await child.exited);
       title, workspacePath: workspace, config: { model, provider: 'anthropic-codex', thinkingLevel },
     });
   await assert.rejects(create(luna, 'Luna ultra refusal', 'think64k'), /does not publish support/);
-  await assert.rejects(create(sol, 'Sol ultra refusal', 'think64k'), /OXAP.*cannot send ultra/);
+  await assert.rejects(create(sol, 'Sol ultra refusal', 'ultra'), /OXAP.*cannot send ultra/);
   const { sessionId } = await create(luna, 'GPT-6 Luna', 'think24k');
-  const { sessionId: solSessionId } = await create(sol, 'GPT-6.2 Sol', 'think48k');
+  const { sessionId: solSessionId } = await create(sol, 'GPT-6.2 Sol', 'max');
   const session = async () => (await hub.request<{ session: Session }>('session.get', { sessionId })).session;
-  const change = (level: string) => hub.request('session.thinking.set', { sessionId, level });
+  const change = (level: string, id = sessionId) => hub.request('session.thinking.set', { sessionId: id, level });
   const waitFor = async (ready: () => boolean, description: string) => {
     const deadline = Date.now() + 15000;
     while (!ready()) {
@@ -136,6 +136,7 @@ process.exit(await child.exited);
   const thread = (await session()).sdkSessionId;
   assert(thread);
   await assert.rejects(change('think64k'), /does not publish support/);
+  await assert.rejects(change('ultra', solSessionId), /OXAP.*cannot send ultra/);
   assert.equal((await session()).config.thinkingLevel, 'think24k');
   const daemon = app;
   const wire = await daemon.oxapEngine.getHub(() => readHubOptions(daemon.oxapSettings));
@@ -169,30 +170,20 @@ process.exit(await child.exited);
     input: { sessionId, model: sol, thinkingLevel: 'think48k' },
   }));
 
-  const reasoningRequest = (type: string, id: string, reasoning_level = 'ultra') => ({
-    protocol: 'open-agent-protocol',
-    version: '0.1',
-    profile: 'open-agent-protocol.agent-control-core',
-    type,
-    id: crypto.randomUUID(),
-    ...(type === 'session.open.request' ? {} : { session_id: id }),
-    payload: { session_id: id, reasoning_level },
-  });
-  await assert.rejects(wire.request('open', {
-    adapter: 'anthropic-codex',
-    directory: workspace,
-    request: reasoningRequest('session.open.request', 'unsupported-ultra-probe'),
-  }), { code: 'schema_invalid' });
-  await assert.rejects(wire.request('settings', {
-    session_id: sessionId,
-    request: reasoningRequest('session.settings.update.request', sessionId),
-  }), { code: 'schema_invalid' });
   const off = await wire.request('settings', {
     session_id: sessionId,
-    request: reasoningRequest('session.settings.update.request', sessionId, 'off'),
+    request: {
+      protocol: 'open-agent-protocol',
+      version: '0.1',
+      profile: 'open-agent-protocol.agent-control-core',
+      type: 'session.settings.update.request',
+      id: crypto.randomUUID(),
+      session_id: sessionId,
+      payload: { session_id: sessionId, reasoning_level: 'off' },
+    },
   }) as { payload?: { reasoning_level?: string } };
   assert.equal(off.payload?.reasoning_level, 'off');
-  for (const [level, effort] of [['think8k', 'low'], ['think16k', 'medium'], ['think32k', 'xhigh']]) {
+  for (const [level, effort] of [['think8k', 'low'], ['medium', 'medium'], ['xhigh', 'xhigh']]) {
     assert.deepEqual(await change(level), { success: true, thinkingLevel: level });
     await turn(effort);
   }
@@ -248,7 +239,7 @@ process.exit(await child.exited);
   await turn('max');
   assert.equal((await session()).sdkSessionId, thread);
   assert.equal(requests.length, process.env.VERIFY_BROWSER ? 9 : 8);
-  const evidence = { version, published, requests, sameThreadAfterReopen: true, ultraOpen: 'schema_invalid', ultraLive: 'schema_invalid', acceptedOffWireLevel: off.payload.reasoning_level, recoveredLostSettingsAck: true };
+  const evidence = { version, published, requests, sameThreadAfterReopen: true, ultraRefusedAtCreateAndLive: true, acceptedOffWireLevel: off.payload.reasoning_level, recoveredLostSettingsAck: true };
   await writeFile(join(run, 'evidence', 'thinking.json'), JSON.stringify(evidence, null, 2));
   console.log(JSON.stringify(evidence));
 } finally {

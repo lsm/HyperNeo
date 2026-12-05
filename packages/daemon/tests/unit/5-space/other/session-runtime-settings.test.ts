@@ -328,15 +328,15 @@ describe('session.runtimeSettings.update', () => {
     expect(result.appliesFrom).toBe('next-turn');
   });
 
-  test('persists a thinking effort label as its thinking-level ID', async () => {
+  test('preserves the requested canonical thinking level in storage and the receipt', async () => {
     const h = harness();
     h.sessions.set('plain', makeSession({ id: 'plain' }));
     const result = await run(h, 'session.runtimeSettings.update', {
       sessionId: 'plain',
       thinkingLevel: 'high',
     });
-    expect(result).toMatchObject({ ok: true, settings: { thinkingLevel: 'think24k' } });
-    expect(h.persisted.get('plain')?.thinkingLevel).toBe('think24k');
+    expect(result).toMatchObject({ ok: true, settings: { thinkingLevel: 'high' } });
+    expect(h.persisted.get('plain')?.thinkingLevel).toBe('high');
   });
 
   test('resolves a unique display name across providers regardless of case', async () => {
