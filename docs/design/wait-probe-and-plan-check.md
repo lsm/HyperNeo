@@ -103,8 +103,9 @@ probe. A probed wait stays waiting, and `nextStepOwner` hands it to Neo:
 Default deadline: a probed wait without `reviewAt` gets
 `since + max(1 h, 4 × every)`. It is an escalation budget, not a probe count. An
 every-schedule first runs one interval after creation, so an idle worker gets
-probes at 1, 2 and 3 intervals and a full interval for the third reply before
-review: one hour at a 10-minute cadence, sixteen hours at 240 minutes. Busy skips
+at least three probes and a full interval after the last one before review. At
+a 10-minute cadence the review is at one hour, after five probes (10 to 50 min).
+At 240 minutes it is at sixteen hours, after three probes (4, 8 and 12 h). Busy skips
 can leave fewer probes; Neo then reviews on time anyway. An explicit `reviewAt`
 follows today's rule (future, within 30 days), so an urgent wait can ask for an
 earlier review. The cost of reviewing too early is one extra Neo turn; the cost
