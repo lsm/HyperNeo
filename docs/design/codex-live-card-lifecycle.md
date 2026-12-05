@@ -100,9 +100,11 @@ order flips:
    `turnQuestionWake`: the full `turn.report` event (`since`, facts and text),
    built once here.
 2. Neo is woken with that stored event.
-3. `turnQuestionWake` is removed when the call returns `told` or a policy drop
-   (covered, superseded), only if the stored event is unchanged. A `no_session`
-   drop or a throw keeps it.
+3. `turnQuestionWake` is removed when the call returns `told` or a `superseded`
+   drop, only if the stored event is unchanged. A `covered by card` drop, a
+   `no_session` drop or a throw keeps it. A Codex-wait todo is not a card wait
+   (`blockedBy` is not `waiting`), so the merged `cardWaitProgress` bypass does
+   not apply and an open card drops the wake as covered.
 
 Neo cannot read the wake before the stage exists. While `turnQuestionWake` is
 present, every read whose question has the staged id, at any `wait` including 0
@@ -165,8 +167,13 @@ events keep their ids.
   id. If one exists, it returns that card and leaves its text alone. Title,
   document and options no longer have to match, so a reworded relay is not
   refused as `card_open`.
-- **New boundary, card open:** Neo is noted again. Its relay returns the same
-  card, so the human sees one card per turn.
+- **New boundary, card open:** the new boundary is staged, and its wake is held:
+  the open card covers it, so each refresh drops it as covered and keeps
+  `turnQuestionWake`. The human sees one card per turn. If Neo relays anyway,
+  the relay returns the same card.
+- **Acknowledged with a held wake:** answering the card ends the cover, so the
+  next refresh sends the held event. Neo relays, finds no open card and opens a
+  new one for the wait that is still live.
 - **Acknowledged:** "I answered in the app" answers the card as today. The noted
   id and `wait` stay. The same wait opens nothing new. A new `wait` in the same
   turn is noted again. The relay then finds no open card and opens a new one.
@@ -225,6 +232,10 @@ so the reuse rule above applies to the tracked todo.
   `turnQuestionWake` is removed; the next read shows the same id with
   `wait = 0`: the stored event is sent again, and the mailbox still holds one
   entry.
+- Card open, a new boundary: the wake is dropped as covered and
+  `turnQuestionWake` stays. The human acknowledges the card while the worker
+  still waits: the next refresh wakes Neo with the held event and a new card
+  opens.
 - `no_session` drop: `turnQuestionWake` stays. Two refreshes over the same
   synced worker row, Neo unavailable on the first and available on the second:
   the second wakes Neo.
