@@ -53,7 +53,7 @@ try {
     assert(status === 'pending' || status === 'processing', `Driver refresh ended with ${status}`);
     await delay(100, undefined, { signal: deadline });
   }
-  process.send?.({ opened: true, refreshed: true });
+  console.log('Paired publisher opened a linked card and completed driver refresh.');
 } finally {
   await app.cleanup();
 }

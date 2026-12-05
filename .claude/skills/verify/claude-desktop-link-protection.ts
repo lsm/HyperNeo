@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,19 +102,15 @@ try {
   const publisher = join(run, 'publisher');
   for (const dir of ['home', 'data', 'tmp']) mkdirSync(join(publisher, dir), { recursive: true });
   const pairing = new DevicePairingRepository(db).createCode('daemon', 'Synthetic publisher', true, Date.now());
-  const child = spawn(process.execPath, [join(import.meta.dir, 'claude-desktop-link-publisher.ts'), publisher], {
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, 'claude-desktop-link-publisher.ts'), publisher], {
     env: { NODE_ENV: 'test', HOME: join(publisher, 'home'), HYPERNEO_DATA_DIR: join(publisher, 'data'), TMPDIR: join(publisher, 'tmp'), PATH: process.env.PATH, HYPERNEO_SPACE: 'on' },
-    stdio: ['pipe', 'inherit', 'inherit', 'ipc'],
+    stdin: new Blob([JSON.stringify({ ref: attachedCard, code: pairing.code, url: `ws://127.0.0.1:${app.server.port}/ws` })]),
+    stdout: 'inherit',
+    stderr: 'inherit',
+    timeout: 40_000,
   });
-  const publishedCard = await new Promise<unknown>((resolve, reject) => {
-    let receipt: unknown;
-    child.on('message', (value) => { receipt = value; });
-    child.once('error', reject);
-    child.once('close', (status) => status === 0 ? resolve(receipt) : reject(new Error(`Publisher exited with ${status}`)));
-    child.stdin.end(JSON.stringify({ ref: attachedCard, code: pairing.code, url: `ws://127.0.0.1:${app.server.port}/ws` }));
-  });
-  assert.deepEqual(publishedCard, { opened: true, refreshed: true });
-  outcomes.push({ publishedCard });
+  assert.equal(await child.exited, 0, 'Paired card publisher failed');
+  outcomes.push({ pairedCardPublishedAndRefreshed: true });
   const { code } = new DevicePairingRepository(db).createCode('daemon', 'Synthetic peer', true, Date.now());
   const base = `http://127.0.0.1:${app.server.port}`;
   const redeemed = await fetch(`${base}/pair`, {
