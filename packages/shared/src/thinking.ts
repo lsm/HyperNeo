@@ -34,6 +34,14 @@ const LEGACY_THINKING = new Map<string, Thinking>([
   ['think64k', 'ultra'],
 ]);
 
+export const THINKING_PATTERN = `^\\s*(?:${[...THINKING, ...LEGACY_THINKING.keys()]
+  .map((level) =>
+    level.replace(/[a-z ]/g, (letter) =>
+      letter === ' ' ? '\\s+' : `[${letter}${letter.toUpperCase()}${letter === 'k' ? 'K' : ''}]`
+    )
+  )
+  .join('|')})\\s*$`;
+
 export function decodeLegacyThinking(
   value: unknown,
   kind: 'level' | 'effort'

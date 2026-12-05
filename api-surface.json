@@ -522,6 +522,7 @@
                       "type": "string"
                     },
                     "thinkingLevel": {
+                      "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                       "type": "string"
                     }
                   },
@@ -1050,6 +1051,7 @@
           },
           "thinkingLevel": {
             "description": "Thinking level override",
+            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
             "type": "string"
           },
           "tools": {
@@ -1144,9 +1146,14 @@
                           "type": "string"
                         },
                         "thinkingLevel": {
-                          "type": [
-                            "string",
-                            "null"
+                          "anyOf": [
+                            {
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "weight": {
@@ -1211,9 +1218,14 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "toolPermissions": {
@@ -1393,9 +1405,14 @@
                           "type": "string"
                         },
                         "thinkingLevel": {
-                          "type": [
-                            "string",
-                            "null"
+                          "anyOf": [
+                            {
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "weight": {
@@ -1460,9 +1477,14 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "toolPermissions": {
@@ -1651,9 +1673,14 @@
                                 "type": "string"
                               },
                               "thinkingLevel": {
-                                "type": [
-                                  "string",
-                                  "null"
+                                "anyOf": [
+                                  {
+                                    "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
                                 ]
                               },
                               "weight": {
@@ -1718,9 +1745,14 @@
                           ]
                         },
                         "thinkingLevel": {
-                          "type": [
-                            "string",
-                            "null"
+                          "anyOf": [
+                            {
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "toolPermissions": {
@@ -1794,9 +1826,14 @@
                           ]
                         },
                         "thinkingLevel": {
-                          "type": [
-                            "string",
-                            "null"
+                          "anyOf": [
+                            {
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "updatedAt": {
@@ -2492,9 +2529,14 @@
                       "type": "string"
                     },
                     "thinkingLevel": {
-                      "type": [
-                        "string",
-                        "null"
+                      "anyOf": [
+                        {
+                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "weight": {
@@ -2573,11 +2615,16 @@
             "description": "Suggested autonomy level 1-5; defaults to 2"
           },
           "thinkingLevel": {
-            "description": "Thinking level override",
-            "type": [
-              "string",
-              "null"
-            ]
+            "anyOf": [
+              {
+                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thinking level override"
           },
           "tools": {
             "anyOf": [
@@ -2656,9 +2703,14 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
-                              "type": [
-                                "string",
-                                "null"
+                              "anyOf": [
+                                {
+                                  "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
                               ]
                             },
                             "weight": {
@@ -2728,9 +2780,14 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "tools": {
@@ -2930,6 +2987,7 @@
           },
           "thinkingLevel": {
             "description": "Thinking level override",
+            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
             "type": "string"
           }
         },
@@ -3017,9 +3075,14 @@
                           "type": "string"
                         },
                         "thinkingLevel": {
-                          "type": [
-                            "string",
-                            "null"
+                          "anyOf": [
+                            {
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "weight": {
@@ -3084,9 +3147,14 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "toolPermissions": {
@@ -3447,9 +3515,14 @@
                       "type": "string"
                     },
                     "thinkingLevel": {
-                      "type": [
-                        "string",
-                        "null"
+                      "anyOf": [
+                        {
+                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "weight": {
@@ -3503,11 +3576,16 @@
             "type": "string"
           },
           "thinkingLevel": {
-            "description": "Thinking level override",
-            "type": [
-              "string",
-              "null"
-            ]
+            "anyOf": [
+              {
+                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thinking level override"
           },
           "tools": {
             "anyOf": [
@@ -3585,9 +3663,14 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
-                              "type": [
-                                "string",
-                                "null"
+                              "anyOf": [
+                                {
+                                  "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
                               ]
                             },
                             "weight": {
@@ -3657,9 +3740,14 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "tools": {
@@ -3824,11 +3912,16 @@
             "type": "string"
           },
           "thinkingLevel": {
-            "description": "Thinking level override, or null to clear",
-            "type": [
-              "string",
-              "null"
-            ]
+            "anyOf": [
+              {
+                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thinking level override, or null to clear"
           },
           "tools": {
             "anyOf": [
@@ -3929,9 +4022,14 @@
                           "type": "string"
                         },
                         "thinkingLevel": {
-                          "type": [
-                            "string",
-                            "null"
+                          "anyOf": [
+                            {
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "weight": {
@@ -3996,9 +4094,14 @@
                     ]
                   },
                   "thinkingLevel": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "toolPermissions": {
@@ -34307,6 +34410,7 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                               "type": "string"
                             }
                           },
@@ -34329,6 +34433,7 @@
                         "type": "boolean"
                       },
                       "thinkingLevel": {
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                         "type": "string"
                       }
                     },
@@ -46330,6 +46435,7 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                               "type": "string"
                             }
                           },
@@ -46352,6 +46458,7 @@
                         "type": "boolean"
                       },
                       "thinkingLevel": {
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                         "type": "string"
                       }
                     },
@@ -57568,6 +57675,7 @@
             "type": "string"
           },
           "thinkingLevel": {
+            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
             "type": "string"
           },
           "title": {
@@ -70585,9 +70693,14 @@
                                   "type": "string"
                                 },
                                 "thinkingLevel": {
-                                  "type": [
-                                    "string",
-                                    "null"
+                                  "anyOf": [
+                                    {
+                                      "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
                                   ]
                                 },
                                 "weight": {
@@ -70622,6 +70735,7 @@
                             ]
                           },
                           "thinkingLevel": {
+                            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                             "type": "string"
                           },
                           "timeoutMs": {
@@ -70811,9 +70925,14 @@
                                 "type": "string"
                               },
                               "thinkingLevel": {
-                                "type": [
-                                  "string",
-                                  "null"
+                                "anyOf": [
+                                  {
+                                    "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
                                 ]
                               },
                               "weight": {
@@ -70883,9 +71002,14 @@
                       ]
                     },
                     "thinkingLevel": {
-                      "type": [
-                        "string",
-                        "null"
+                      "anyOf": [
+                        {
+                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "tools": {
