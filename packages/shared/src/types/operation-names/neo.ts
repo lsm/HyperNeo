@@ -82,6 +82,7 @@ export const NEO_OPERATION_NAMES = [
   'pack.preferences.list',
   'pack.preferences.set',
   'voice.applyProviderPreset',
+  'voice.setPart',
   'voice.testConnection',
   'voice.testLive',
   'voice.testSpeech',
