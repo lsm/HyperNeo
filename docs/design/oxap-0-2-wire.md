@@ -46,11 +46,15 @@ Only the launch, the envelope identity and one event name move.
    `config.config.adapters.deepseek`, so it moves to
    `config.config.agent.adapters.deepseek`; left alone it would throw on
    every launch.
-3. Envelopes. One shared constant holds the identity from the bundled schema
-   ([envelope.schema.json](https://github.com/lsm/oxap/blob/055417e70c76cc00bd8b22b7d5ab01628ba89052/schema/v0.1/envelope.schema.json#L8-L10)):
+3. Envelopes. HyperNeo vendors no oxap schema. One exported constant,
+   `OXAP_ENVELOPE` in `oxap-hub-codec.ts`, holds the identity:
    `protocol: "oxap"`, `version: "0.2"`, `profile: "oxap.agent-control-core"`.
-   `openPlan` (session open) and `envelope` (submit, settings update, model
-   switch, run cancel) spread it in place of the 0.1 literals. Request types
+   The values are the constants in oxap v0.2.0's own envelope schema, which
+   still sits under its `schema/v0.1/` directory
+   ([envelope.schema.json](https://github.com/lsm/oxap/blob/055417e70c76cc00bd8b22b7d5ab01628ba89052/schema/v0.1/envelope.schema.json#L8-L10)).
+   `openPlan` (session open), `envelope` (submit, settings update, model
+   switch, run cancel) and the verify helpers below spread it in place of the
+   0.1 literals. Request types
    and payloads keep their names.
 4. Events. `readEvent` in `oxap-query-hub.ts` matches `oxap-subscribed`
    instead of `oap-subscribed`; 0.2 retired every `oap-` event with no alias.
@@ -107,7 +111,7 @@ Tests, Bun, in the existing `tests/unit/lib/oxap/` files:
 The same PR moves the verify helpers that hard-code the 0.1 launch or
 identity: `oap-hub-transport.ts`, `oap-workspace-wire.ts`,
 `oxap-codex-operations.ts` and `oxap-codex-thinking.ts` under
-`.claude/skills/verify/`. They take the shared identity constant and the
+`.claude/skills/verify/`. They import `OXAP_ENVELOPE` and use the
 `serve --config` launch instead of their own literals; otherwise the proof
 below fails against v0.2.0.
 
