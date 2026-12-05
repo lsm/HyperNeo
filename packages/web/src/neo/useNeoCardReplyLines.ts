@@ -5,6 +5,7 @@ import {
   neoCardReplyLines,
   neoCardReplyReads,
   type NeoPublicEntry,
+  neoPublicationCardReference,
 } from './public-conversation.ts';
 
 export function useNeoCardReplyLines(
@@ -16,13 +17,13 @@ export function useNeoCardReplyLines(
   const cache = useRef(read);
   const before = useRef(open);
   const inFlight = useRef(new Set<string>());
-  const replies = entries
-    .flatMap((entry) =>
-      entry.kind === 'publication' && entry.publication.cardReply
-        ? [entry.publication.publicationId]
-        : []
-    )
-    .join();
+  const replies = JSON.stringify(
+    entries.flatMap((entry) => {
+      if (entry.kind !== 'publication') return [];
+      const reference = neoPublicationCardReference(entry.publication);
+      return reference ? [[reference.askId, reference.questionId]] : [];
+    })
+  );
   useEffect(() => {
     const left = neoCardAsksLeftOpen(before.current, open);
     before.current = open;

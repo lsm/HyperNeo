@@ -56,15 +56,16 @@ try {
   const ask = db.prepare(`INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
     VALUES (?, ?, ?, '', 'open', 1, 1)`);
   const question = db.prepare(`INSERT INTO neo_questions (id, ask_id, text, kind, created_at)
-    VALUES (?, ?, ?, 'yesno', 1)`);
+    VALUES (?, ?, ?, 'yesno', ?)`);
+  const createdAt = Date.now() - 10_000;
   const seed = (id: string, title: string, text: string) => {
     ask.run(id, root, title);
-    question.run(id, id, text);
+    question.run(id, id, text, createdAt);
   };
   seed('release', zh ? '发布计划' : 'Publish the plan', zh ? '发布这份计划吗？' : 'Publish this plan?');
   seed('venue', zh ? '确认场地' : 'Confirm the venue', zh ? '确认新的场地吗？' : 'Confirm the new venue?');
-  question.run('old-venue-a', 'venue', 'Old venue A?');
-  question.run('old-venue-b', 'venue', 'Old venue B?');
+  question.run('old-venue-a', 'venue', 'Old venue A?', createdAt);
+  question.run('old-venue-b', 'venue', 'Old venue B?', createdAt);
   seed('refreshments', zh ? '预订茶点' : 'Book refreshments', zh ? '要预订茶点吗？' : 'Book refreshments?');
   seed('timing', zh ? '确认时间' : 'Confirm the time', zh ? '确认这个时间吗？' : 'Confirm this time?');
 
@@ -101,11 +102,12 @@ try {
   });
   await publish(zh ? '请确认这个时间。' : 'Please confirm the time.', 'timing');
   assert.equal((await rpc<{ ok: boolean }>('neo.question.answer', { questionId: 'timing', answer: 'yes' })).ok, true);
+  db.prepare("UPDATE neo_questions SET answered_at = 1 WHERE id = 'timing'").run();
   const historical = db.prepare(`INSERT INTO neo_questions
     (id, ask_id, text, kind, state, answer, answered_at, answered_by, created_at)
     VALUES (?, 'timing', ?, 'yesno', 'answered', '"yes"', ?, 'button', 1)`);
   for (let index = 0; index < 30; index++)
-    historical.run(`past-${index}`, zh ? '先前的确认' : 'Earlier confirmation', Date.now() + index);
+    historical.run(`past-${index}`, zh ? '先前的确认' : 'Earlier confirmation', index + 2);
   await send(zh ? '保留这条引用。' : 'Keep this quote.', { kind: 'message', id: quote });
   await publish(zh ? '预订前请确认。' : 'Please confirm before booking.', 'refreshments');
   db.prepare("UPDATE neo_questions SET state = 'retired' WHERE id = 'refreshments'").run();

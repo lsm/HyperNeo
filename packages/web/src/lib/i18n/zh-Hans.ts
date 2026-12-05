@@ -376,6 +376,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'chat.cardReplyQuoteMissing': '回复：你的消息',
   'chat.cardReplyAsked': '问：{title}',
   'chat.cardReplyChose': '你选了：{answer}',
+  'chat.cardChipOpen': '待回答',
   'chat.cardReplyHeld': '已收起',
   'chat.cardReplyWithdrawn': '已收回',
   'chat.cardOpening': '正在打开工作项…',

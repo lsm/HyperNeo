@@ -378,6 +378,7 @@ export const en = {
   'chat.cardReplyQuoteMissing': 'Re: your message',
   'chat.cardReplyAsked': 'Asked: {title}',
   'chat.cardReplyChose': 'You chose: {answer}',
+  'chat.cardChipOpen': 'Open',
   'chat.cardReplyHeld': 'Set aside',
   'chat.cardReplyWithdrawn': 'Withdrawn',
   'chat.cardOpening': 'Opening work…',

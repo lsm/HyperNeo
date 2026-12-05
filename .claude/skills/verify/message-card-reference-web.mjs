@@ -22,6 +22,8 @@ try {
     new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()
   );
   await page.goto(`http://127.0.0.1:${port}/neo`);
+  page.setDefaultTimeout(8000);
+  const closeWork = page.getByRole('button', { name: zh ? '关闭工作列表' : 'Close work list' });
   const timeline = page.locator(`[aria-label="${zh ? '公开对话' : 'Public conversation'}"]`);
   const message = (text) => timeline.locator('article').filter({ has: page.getByText(text, { exact: true }) });
   const snapshot = async (target, name) => {
@@ -34,8 +36,10 @@ try {
   const human = message(zh ? '我已经检查过计划了。' : 'I’ve reviewed the plan.');
   await release.waitFor();
   await human.waitFor();
+  await release.getByRole('button', confirm).waitFor({ timeout: 5000 });
   assert.equal(await release.getByRole('button', confirm).count(), 1, 'the release message owns its Confirm button');
   assert.equal(await timeline.locator(':scope > [data-chat-question="release"]').count(), 0);
+  if (await closeWork.isVisible()) await closeWork.click();
   await snapshot(release, 'open');
   await release.getByRole('button', confirm).click();
   const answer = timeline.locator('[data-chat-answer="release"]');
@@ -59,8 +63,9 @@ try {
   await chip.click();
   const work = page.locator('#neo-ref-question-venue');
   await work.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'neo-ref-question-venue');
   await snapshot(work, 'work');
-  await page.getByRole('button', { name: zh ? '返回聊天' : 'Back to chat', exact: true }).click();
+  await closeWork.click();
   await newer.getByRole('button', confirm).click();
   const venueAnswer = timeline.locator('[data-chat-answer="venue"]');
   await venueAnswer.waitFor();
@@ -82,7 +87,9 @@ try {
   await snapshot(withdrawn, 'withdrawn');
   console.log(`${language}: 2 button answers, 1 replacement with Work navigation, 1 aged-out answer with quote jump, 1 withdrawal.`);
 } catch (error) {
-  await browser.contexts().at(-1)?.pages().at(-1)?.screenshot({ path: `${evidence}/failed-${language}.png` });
+  const page = browser.contexts().at(-1)?.pages().at(-1);
+  observed.chat = await page?.locator('[aria-label="Public conversation"], [aria-label="公开对话"]').allTextContents();
+  await page?.screenshot({ path: `${evidence}/failed-${language}.png` });
   throw error;
 } finally {
   await browser.close();
