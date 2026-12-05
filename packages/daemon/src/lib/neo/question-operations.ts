@@ -6,6 +6,7 @@ import { openHumanCard, replaceHumanCard, requireHumanCard } from './human-card.
 import { neoDerivedId } from './derived-id.ts';
 import { WorkerIdentitySchema } from '../drivers/worker-identity-schema.ts';
 import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
+import { WorkerActionSchema, type WorkerAction } from '../desktop/worker-action.ts';
 import type { NeoQuestionSource } from '@hyperneo/shared/types/neo-ask';
 import type {
   NeoAnswerProvenance,
@@ -56,6 +57,7 @@ const WorkerQuestion = z.strictObject({
   title: ReportLine,
   options: z.array(ReportLine).min(2).max(6),
   language: z.enum(['en', 'zh-Hans']),
+  action: WorkerActionSchema.optional(),
   report: z
     .string()
     .min(1)
@@ -69,14 +71,15 @@ export const expectedReportLanguage = (configured: LanguageSetting | undefined) 
       : 'en'
     : configured;
 
-export function stageNeoWorkerQuestion(
+export async function stageNeoWorkerQuestion(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   ref: WorkRef,
   raw: unknown,
   language: LanguageSetting | undefined,
+  readAction: (todoId: string, action: WorkerAction) => Promise<string | null>,
   staged: (todo: NeoTodo, question: StagedWorkerQuestion, reportId: string) => void
-): { ok: true } | Rejection {
+): Promise<{ ok: true } | Rejection> {
   const parsed = WorkerQuestion.safeParse(raw);
   if (!parsed.success)
     return { ok: false, reason: 'invalid_report: use a short title and 2–6 short options.' };
@@ -84,25 +87,41 @@ export function stageNeoWorkerQuestion(
   const expected = expectedReportLanguage(language);
   if (question.language !== expected)
     return { ok: false, reason: `report_language: provide the card in ${expected}.` };
+  const assignedTodo = () => {
+    const todo = store.getTodo(todoId);
+    const assigned = sessions.readRef(todoId);
+    return todo &&
+      store.getAsk(todo.askId)?.status === 'open' &&
+      ['doing', 'blocked'].includes(todo.state) &&
+      assigned?.adapter === ref.adapter &&
+      assigned.id === ref.id &&
+      assigned.daemon === ref.daemon
+      ? todo
+      : null;
+  };
+  const unassigned = {
+    ok: false,
+    reason: 'report_assignment: choose a current todo assigned to this worker.',
+  } as const;
+  if (question.action) {
+    if (!assignedTodo()) return unassigned;
+    const reason = await readAction(todoId, question.action);
+    if (reason) return { ok: false, reason };
+  }
   const now = Date.now();
   return store.inTransaction(() => {
-    const todo = store.getTodo(todoId),
-      assigned = sessions.readRef(todoId),
-      dispatchId = sessions.inputs.list(todoId).at(-1)?.id ?? '';
-    if (
-      !todo ||
-      store.getAsk(todo.askId)?.status !== 'open' ||
-      !['doing', 'blocked'].includes(todo.state) ||
-      assigned?.adapter !== ref.adapter ||
-      assigned.id !== ref.id ||
-      assigned.daemon !== ref.daemon
-    )
-      return {
-        ok: false,
-        reason: 'report_assignment: choose a current todo assigned to this worker.',
-      };
+    const todo = assignedTodo();
+    if (!todo) return unassigned;
+    const dispatchId = sessions.inputs.list(todoId).at(-1)?.id ?? '';
     const recorded = store.updateTodo(todo, { report: question.report }, now);
-    const reportId = neoDerivedId(JSON.stringify([dispatchId, question.title, question.options]));
+    const reportId = neoDerivedId(
+      JSON.stringify([
+        dispatchId,
+        question.title,
+        question.options,
+        ...(question.action ? [question.action] : []),
+      ])
+    );
     sessions.recordNudge(todoId, {
       ...(sessions.readNudge(todoId) ?? { since: now, nudges: 0 }),
       blockerReport: {
@@ -150,6 +169,12 @@ export function createNeoWorkerQuestionWriter(
           ? { value: input }
           : fail(`report_language: provide the card in ${expected}.`);
       },
+      'outcome',
+      'result:outcome'
+    )
+    .pipe(
+      (input: z.infer<typeof WorkerQuestion>) =>
+        input.action ? fail('action_card_unavailable') : { value: input },
       'outcome',
       'result:outcome'
     )

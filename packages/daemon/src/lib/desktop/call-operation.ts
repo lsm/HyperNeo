@@ -7,6 +7,7 @@ import { McpAuditLogRepository } from '../../storage/repositories/mcp-audit-log-
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { DesktopCallInput as Input } from './call-input.ts';
 import { DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
 import {
   desktopAllowed,
@@ -17,19 +18,6 @@ import {
   liveDesktopTodos,
   type DesktopTodoRow,
 } from './opt-in.ts';
-import catalog from './tool-catalog.json' with { type: 'json' };
-
-const arm = (tool: { name: string; description: string; inputSchema: unknown }) =>
-  z
-    .object({
-      tool: z.literal(tool.name).describe(tool.description),
-      args: z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema) as z.ZodType<
-        Record<string, unknown>
-      >,
-    })
-    .strict();
-const [first, ...rest] = catalog.map(arm);
-const Input = z.discriminatedUnion('tool', [first, ...rest]);
 const Refusal = z.object({
   ok: z.literal(false),
   decision: z.literal('refused'),

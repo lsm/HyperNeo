@@ -18,6 +18,7 @@ import {
 } from '../mailbox/address.ts';
 import { createMailboxEntry, toMailboxMessage } from '../mailbox/entry.ts';
 import { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
+import { WorkerActionSchema } from '../desktop/worker-action.ts';
 import { handoffPromptToMailbox, type MailboxHandoffOutcome } from '../mailbox/handoff.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { AgentReferenceSchema } from './agent-reference-schema.ts';
@@ -96,6 +97,7 @@ export const SendMessageInputSchema = z
         title: z.string().min(1),
         options: z.array(z.string()),
         language: z.enum(['en', 'zh-Hans']),
+        action: WorkerActionSchema.optional(),
       })
       .optional(),
     files: z

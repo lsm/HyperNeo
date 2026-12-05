@@ -1,7 +1,7 @@
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { copyFileSync, chmodSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -9,6 +9,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { sessionDoorPath } from '../../../packages/daemon/src/lib/messaging/session-door.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
@@ -20,6 +21,9 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 assert(!existsSync(join(run, 'data/daemon.db')));
 mkdirSync(join(run, 'data/desktop'), { recursive: true });
 mkdirSync(join(run, 'evidence'), { recursive: true });
+const ghStub = join(run, 'bin/gh');
+copyFileSync(join(import.meta.dir, 'gh-stub.sh'), ghStub);
+chmodSync(ghStub, 0o700);
 
 const neo = 'fixture-neo';
 const worker = 'fixture-worker';
@@ -94,12 +98,22 @@ try {
   } });
   assert.deepEqual(await report({ ...action, app: helper }), { kind: 'rejected', reason: 'action_app_not_approved' });
   assert.deepEqual(await report({ ...action, call: { tool: 'press_key', args } }), { kind: 'rejected', reason: 'action_target_required' });
+  assert.equal((await report({ ...action, summary: 'Send\nnow' })).kind, 'failed');
+  assert.equal((await report({ ...action, call: { ...action.call, approvedCard: 'forged' } })).kind, 'failed');
   assert.equal(requests.length, 0);
+  db.prepare("UPDATE neo_todos SET desktop_apps = ? WHERE id = ?").run(JSON.stringify([appGrant(chrome), appGrant(helper)]), todo.id);
   hostRefusal = 'app_not_in_todo_scope';
   assert.deepEqual(await report(action), { kind: 'rejected', reason: hostRefusal });
   hostRefusal = null;
+  const { key: _key, ...window } = args;
+  assert.equal((await report({ ...action, call: { tool: 'click', args: { ...window, x: 0, y: 0 } } })).kind, 'accepted');
   assert.equal((await report(action)).kind, 'accepted');
-  assert.equal(requests.length, 2);
+  const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask', {
+    kind: 'relay', todoId, text: 'Approve the action?', options: ['Yes', 'No'],
+  }, { source: 'mcp', sessionId: neo, role: 'neo' });
+  receipts.push(relay);
+  assert.deepEqual(relay, { kind: 'completed', value: { ok: false, reason: 'action_card_unavailable' } });
+  assert.equal(requests.length, 3);
   for (const read of requests) {
     assert.deepEqual(read.apps, [chrome]);
     assert.equal(read.tool, 'get_window_state');
@@ -107,9 +121,10 @@ try {
     assert.equal(readArgs.pid, args.pid);
     assert.equal(readArgs.window_id, args.window_id);
     assert(!('key' in readArgs));
+    assert(!('x' in readArgs));
   }
   assert.equal(store.listQuestions(askId).length, 0);
-  console.log('PASS worker action input: app and target refusals=2 host refusals=1 scoped window reads=2 effect calls=0 cards=0');
+  console.log('PASS worker action input: scope and target refusals=2 schema refusals=2 host refusals=1 scoped window reads=3 effect calls=0 cards=0');
 } finally {
   if (host.listening) await new Promise<void>((resolve) => host.close(() => resolve()));
   await app.cleanup();

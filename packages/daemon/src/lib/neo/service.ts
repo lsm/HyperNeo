@@ -79,7 +79,8 @@ import {
 import { statfs } from 'node:fs/promises';
 import { getDataDir } from '../data-dir.ts';
 import { closeEndedDesktopTabs } from '../desktop/close-ended.ts';
-import { desktopTodosRead } from '../desktop/opt-in.ts';
+import { desktopTodosRead, liveDesktopTodos } from '../desktop/opt-in.ts';
+import { readWorkerActionTarget } from '../desktop/worker-action.ts';
 import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.ts';
 import { receivedNeoHumanInput } from './human-input.ts';
 import { parseProcessingState } from '../session/space-session-reads.ts';
@@ -1317,16 +1318,29 @@ export class NeoService {
             kind: 'rejected',
             reason: 'report_assignment: choose a todo owned by the receiving Neo.',
           };
-        const result = stageNeoWorkerQuestion(
+        const result = await stageNeoWorkerQuestion(
           this.todos,
           this.todoSessions,
           sessionWorkerRef(sender, !!this.db.getSession(sender)),
           { ...input.question, kind: input.kind, report: text },
           this.db.getGlobalSettings().language,
+          async (todoId, action) => {
+            const rows = await this.runDbOp(desktopTodosRead, {});
+            const worker = this.db.getSession(sender);
+            return readWorkerActionTarget(
+              action,
+              rows.find((row) => row.id === todoId && row.worker === sender),
+              worker?.worktree?.worktreePath ?? worker?.workspacePath ?? null,
+              liveDesktopTodos(rows, (id) => this.db.getSession(id)),
+              getDataDir()
+            );
+          },
           (staged, question, reportId) =>
             wake(
               reportId,
-              `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`
+              question.action
+                ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nAction cards are unavailable. Leave the action to the human.`
+                : `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`
             )
         );
         return result.ok ? receipt : { kind: 'rejected', reason: result.reason };

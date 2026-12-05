@@ -1,6 +1,7 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
 import { DESKTOP_MCP_SERVER_NAME, DESKTOP_SELF_WAKE_TOOLS } from '../desktop/worker-profile.ts';
+import { WorkerActionSchema } from '../desktop/worker-action.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
 import {
   createOperationMcpHandler,
@@ -44,6 +45,7 @@ const DesktopReport = z.object({
       title: z.string().trim().min(1).max(80),
       options: z.array(z.string().trim().min(1).max(80)).min(2).max(6),
       language: z.enum(['en', 'zh-Hans']),
+      action: WorkerActionSchema.optional(),
     })
     .optional(),
 });
@@ -96,9 +98,18 @@ export function registerOperationMcpTools(
             ...(question ? { question: { ...question, todoId: target.todoId } } : {}),
           },
         });
-        return JSON.parse(receipt.content[0].text)?.kind === 'accepted'
+        const result = JSON.parse(receipt.content[0].text);
+        return result?.kind === 'accepted'
           ? { content: [{ type: 'text', text: 'Report received.' }] }
-          : { isError: true, content: [{ type: 'text', text: 'Report was not delivered.' }] };
+          : {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: (question?.action && result?.reason) || 'Report was not delivered.',
+                },
+              ],
+            };
       }
     );
     const operations = resolveOperationRegistry(registry);
