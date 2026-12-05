@@ -70,7 +70,7 @@ function fixture(readings: Reading[], listed: Reading, assignedAdapter: string) 
       todoWorker: {
         on: () => false,
         wait: async (_todoId, ref, message) => {
-          queued.push(`${ref.adapter}:${ref.id}:${message}`);
+          queued.push(`${ref.adapter}:${ref.id}:${message.split('\n')[0]}`);
           return 'message';
         },
       },
