@@ -321,11 +321,14 @@ export function neoPublicationCardReference(publication: NeoPublication) {
 }
 
 function cardReplyTarget(
-  reference: NeoPublicationCard,
+  reference: NeoPublicationCard | NeoCardReply,
   open: readonly NeoAskEntry[],
   read: ReadonlyMap<string, NeoAskEntry>
 ) {
-  const snapshot = open.find((item) => item.ask.id === reference.askId && item.inConversation);
+  const snapshot = open.find(
+    (item) =>
+      item.ask.id === reference.askId && (item.inConversation || 'sourceMessageIds' in reference)
+  );
   const cached = read.get(reference.askId);
   const id = currentCardQuestion(reference, snapshot, cached);
   return {
