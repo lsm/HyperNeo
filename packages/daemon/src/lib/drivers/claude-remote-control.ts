@@ -354,7 +354,8 @@ function hasHelperSlot(
 export async function openCurrentDesktopHelper(
   deps: ClaudeDesktopAdapterDeps,
   failedSessionId?: string,
-  context?: WorkCallContext
+  context?: WorkCallContext,
+  purpose: 'wake' | 'lifecycle' = 'wake'
 ): Promise<OpenHelper> {
   const failed = failedDesktopHelpers.get(deps) ?? new Set<string>();
   if (failedSessionId) failed.add(failedSessionId);
@@ -364,7 +365,7 @@ export async function openCurrentDesktopHelper(
   if ('reason' in live) return live;
   const eligible = (record: ClaudeDesktopRecord) => !failed.has(record.sessionId);
   const { usable, retired } = await retireCompacted(records.filter(eligible), deps);
-  if (!hasHelperSlot(records, usable, live.value, deps.processCap))
+  if (purpose === 'wake' && !hasHelperSlot(records, usable, live.value, deps.processCap))
     return {
       reason: reject(
         'not_delivered',
@@ -381,6 +382,9 @@ export async function openCurrentDesktopHelper(
   );
   return archiveRetired(opened, [...retired, ...stale], deps, context);
 }
+
+const openLifecycleHelper = (deps: ClaudeDesktopAdapterDeps) =>
+  openCurrentDesktopHelper(deps, undefined, undefined, 'lifecycle');
 
 async function openHelper(
   records: readonly ClaudeDesktopRecord[],
@@ -846,7 +850,7 @@ export const runClaudeHelperArchive = (
 )
   .input(['target', 'deps'])
   .pipe(admitArchiveRequest, ['target', 'deps'], 'result:outcome')
-  .pipe(openCurrentDesktopHelper, 'deps', 'result:outcome')
+  .pipe(openLifecycleHelper, 'deps', 'result:outcome')
   .pipe(sendHelperArchiveRequest, ['outcome', 'target', 'deps'], 'outcome')
   .pipe(awaitAppArchive, ['outcome', 'target', 'deps'], 'outcome')
   .endAsync('outcome') as (
@@ -888,7 +892,7 @@ export const runClaudeHelperUnarchive = (
   superpipe({})('claude-desktop-helper-unarchive') as PipelineAPI
 )
   .input(['target', 'deps'])
-  .pipe(openCurrentDesktopHelper, 'deps', 'result:outcome')
+  .pipe(openLifecycleHelper, 'deps', 'result:outcome')
   .pipe(sendHelperUnarchiveRequest, ['outcome', 'target', 'deps'], 'outcome')
   .pipe(awaitAppUnarchive, ['outcome', 'target', 'deps'], 'outcome')
   .endAsync('outcome') as (
@@ -1072,7 +1076,7 @@ export const runClaudeRemoteControlIdleOff = (
     'result:outcome'
   )
   .pipe((targets: readonly RemoteControlTarget[]) => targets, 'outcome', 'targets')
-  .pipe(openCurrentDesktopHelper, 'deps', 'result:outcome')
+  .pipe(openLifecycleHelper, 'deps', 'result:outcome')
   .pipe(sendRemoteControlOff, ['outcome', 'targets', 'deps'], 'outcome')
   .endAsync('outcome') as (
   deps: ClaudeDesktopAdapterDeps

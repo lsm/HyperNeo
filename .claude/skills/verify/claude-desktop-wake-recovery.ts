@@ -47,6 +47,13 @@ for (const [name, code] of [['gh', 1], ['ps', 0]]) {
 }
 
 const scope = join(home, 'Library/Application Support/Claude/claude-code-sessions/synthetic/account');
+function stopSession(id: string) {
+  const statePath = join(evidence, 'native-sessions.json');
+  const sessions: { id: string; pid: number }[] = JSON.parse(readFileSync(statePath, 'utf8'));
+  sessions.find((session) => session.id === id)!.pid = 0;
+  writeFileSync(statePath, JSON.stringify(sessions));
+}
+
 function seed(title: string, text: string, state: 'running' | 'stopped' | 'remote', id = crypto.randomUUID()) {
   for (const [command, ...args] of [
     ['claude', '-p', '--session-id', id, '-n', title, '--permission-mode', 'auto', '--', text],
@@ -56,10 +63,7 @@ function seed(title: string, text: string, state: 'running' | 'stopped' | 'remot
     assert.equal(result.status, 0, result.stderr);
   }
   if (state === 'stopped') {
-    const statePath = join(evidence, 'native-sessions.json');
-    const sessions: { id: string; pid: number }[] = JSON.parse(readFileSync(statePath, 'utf8'));
-    sessions.find((session) => session.id === id)!.pid = 0;
-    writeFileSync(statePath, JSON.stringify(sessions));
+    stopSession(id);
   } else if (state === 'remote') {
     const path = join(scope, `local_${id}.json`);
     const record = JSON.parse(readFileSync(path, 'utf8'));
@@ -154,6 +158,7 @@ try {
     sessionsDir: join(scope, '..', '..'),
     projectsDir: join(home, '.claude', 'projects'),
     machine: 'synthetic',
+    processCap: 1,
     liveSessions: sharedLiveSessions(spawnProcess).fresh,
     spawn: spawnProcess,
     folderExists: existsSync,
@@ -170,19 +175,25 @@ try {
 
   const lifecycle = seed('Worker to archive and reopen', 'Idle worker fixture', 'stopped');
   const lifecycleTarget = { sessionId: `local_${lifecycle}`, title: 'Worker to archive and reopen' };
+  const replacementId = replacements[0].id!;
+  const lifecycleEventsStart = readEvents().length;
+  stopSession(replacementId);
   assert.deepEqual(await runClaudeHelperArchive(lifecycleTarget, deps), {
     ok: true, value: { archived: true },
   });
   assert.equal(record(lifecycle).isArchived, true);
+  stopSession(replacementId);
   assert.deepEqual(await runClaudeHelperUnarchive(lifecycleTarget, deps), {
     ok: true, value: { unarchived: true },
   });
   assert.equal(record(lifecycle).isArchived, false);
-  const actions = readEvents().filter((event) => event.kind === 'relay' &&
+  const lifecycleEvents = readEvents().slice(lifecycleEventsStart);
+  assert.deepEqual(lifecycleEvents.filter((event) => event.kind === 'import').map((event) => event.id), [replacementId, replacementId]);
+  const actions = lifecycleEvents.filter((event) => event.kind === 'relay' &&
     (event.text?.startsWith(`Please archive the Claude Code session local_${lifecycle}`) ||
       event.text?.startsWith(`Please unarchive the Claude Code session local_${lifecycle}`)));
-  assert.deepEqual(actions.map((event) => event.helper), [replacements[0].id, replacements[0].id]);
-  console.log('Retired helpers: 4. Worker archived and reopened using the same replacement.');
+  assert.deepEqual(actions.map((event) => event.helper), [replacementId, replacementId]);
+  console.log('Retired helpers: 4. Worker archived and reopened at the estimated cap using the same replacement.');
 } finally {
   socket.close();
   await app.cleanup();
