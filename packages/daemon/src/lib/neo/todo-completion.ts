@@ -50,7 +50,9 @@ export async function readNeoTodoDraftCheck(
   const rule = draft.check ? packs.find((pack) => pack.id === draft.check?.pack)?.todos : null;
   if (!rule) return null;
   const probe = { id: crypto.randomUUID(), ...draft } as NeoTodo;
-  return rule.check(probe, { readOnly: true }).catch(() => null);
+  return Promise.resolve()
+    .then(() => rule.check(probe, { readOnly: true }))
+    .catch(() => null);
 }
 
 export function requireNeoTodoCheckUnmet<T>(
