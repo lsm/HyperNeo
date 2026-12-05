@@ -1,0 +1,18 @@
+# A Neo publication names an open card
+
+Use the shared isolated proof setup in [SKILL.md](../SKILL.md). Run from the
+repository root with the pinned Bun version and installed dependencies.
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/message-card-reference.ts
+```
+
+The helper publishes through the registered Neo MCP operation and reads the
+publication back through the human WebSocket RPC. The accepted publication
+contains the question ID and its ask ID, even when the ask belongs to the
+conversation through its parent. Answer the card through the human RPC and
+verify that an identical retry returns the same publication. Changed retries
+conflict. Unknown, foreign, standalone, answered, retired and held questions
+are refused without taking the request ID, which can be reused with an open
+card. The reader returns exactly two publications with their card references.
+The wrapper records receipts in `observed.json` and requires exit 0.
