@@ -86,7 +86,7 @@ describe('publication speech follows the committed version', () => {
       hasProject: () => false,
       lookupSession: () => 'not_found' as const,
       publication: (conversation: string, id: string) => ledger.get(conversation, id),
-      conversationQuestion: () => null,
+      conversationQuestion: async () => null,
       sourceSession: () => undefined,
       append: async (input: unknown) => {
         await hold;

@@ -106,7 +106,6 @@ import {
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/database.ts';
 import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
-import { readNeoConversationAskIds } from '../../storage/repositories/neo-answered-card-read.ts';
 import { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
 import {
   NeoPublicationRepository,
@@ -518,15 +517,7 @@ export class NeoService {
       hasProject: (id) => !!this.repo.getProject(id),
       publication: (conversation, id, reply) =>
         this.publications.publicationReceipt(conversation, id, reply),
-      conversationQuestion: (root, id) => {
-        const question = this.todos.getQuestion(id);
-        return question?.askId &&
-          readNeoConversationAskIds(this.db.getDatabase(), root, [question.askId]).has(
-            question.askId
-          )
-          ? question
-          : null;
-      },
+      conversationQuestion: (root, id) => this.todos.read('conversationQuestion', root, id),
       lookupSession: async (id) => (await this.resolveSessionSource(id)).status,
       append: (input, speaker) =>
         this.db.gateway.call(neoPublicationWrites, 'append', input, speaker),

@@ -108,7 +108,7 @@ interface NeoPublicationRuntime {
     publicationId: string,
     cardReply?: NeoPublicationInput['cardReply']
   ): Pick<NeoPublicationInput, 'session' | 'card'> | null;
-  conversationQuestion(root: string, questionId: string): NeoQuestion | null;
+  conversationQuestion(root: string, questionId: string): Promise<NeoQuestion | null>;
   sourceSession(sessionId: string): string | undefined;
   append(input: NeoPublicationInput, speaker?: string): Receipt | Promise<Receipt>;
   speech(
@@ -314,7 +314,7 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
       'draft'
     )
     .pipe(
-      (draft: Draft, proof: Proof): { value: Proof } | { reason: Rejection } => {
+      async (draft: Draft, proof: Proof): Promise<{ value: Proof } | { reason: Rejection }> => {
         if (!draft.card) return { value: proof };
         const root = proof.root.sessionId;
         if (proof.binding.sessionId === frontSessionId(root.slice(4)))
@@ -331,7 +331,7 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
           return prior.card?.questionId === draft.card.questionId
             ? { value: { ...proof, card: prior.card } }
             : { reason: { accepted: false, reason: 'publication_conflict' } };
-        const question = runtime.conversationQuestion(root, draft.card.questionId);
+        const question = await runtime.conversationQuestion(root, draft.card.questionId);
         if (!question?.askId) return { reason: { accepted: false, reason: 'unknown_card' } };
         const state =
           question.state !== 'open' ? question.state : question.heldAt ? 'held' : 'open';
