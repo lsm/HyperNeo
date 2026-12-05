@@ -51,6 +51,9 @@ const UNLOCK: Duration = Duration::from_secs(15);
 const RELEASE: Duration = Duration::from_secs(15);
 const LOCK_CHECK: Duration = Duration::from_millis(250);
 const RESUME: Duration = Duration::from_secs(600);
+const SCREEN_LOCKED: &str = "screen_locked";
+
+type GateReply = Result<Grant, &'static str>;
 
 #[derive(Clone)]
 pub(super) struct Call(pub(super) watch::Receiver<bool>);
@@ -81,7 +84,7 @@ enum Message {
         worker: String,
         locked: bool,
         call: Option<Call>,
-        reply: oneshot::Sender<Option<Grant>>,
+        reply: oneshot::Sender<GateReply>,
     },
     Unclaimed {
         session: u64,
@@ -128,7 +131,7 @@ enum State {
         guardian: LockedUse,
         lines: Events,
         until: Instant,
-        reply: oneshot::Sender<Option<Grant>>,
+        reply: oneshot::Sender<GateReply>,
     },
     Owned {
         worker: String,
@@ -176,7 +179,7 @@ impl Drop for Grant {
     }
 }
 
-const YES: Option<Grant> = Some(Grant { handback: None });
+const YES: GateReply = Ok(Grant { handback: None });
 
 impl Gatekeeper {
     pub(crate) fn new(
@@ -192,7 +195,12 @@ impl Gatekeeper {
         )
     }
 
-    pub(super) async fn gate(&self, worker: &str, locked: bool, call: Option<Call>) -> bool {
+    pub(super) async fn gate(
+        &self,
+        worker: &str,
+        locked: bool,
+        call: Option<Call>,
+    ) -> Result<(), &'static str> {
         let (reply, answer) = oneshot::channel();
         let gate = Message::Gate {
             worker: worker.to_owned(),
@@ -201,13 +209,11 @@ impl Gatekeeper {
             reply,
         };
         if self.messages.send(gate).is_err() {
-            return false;
+            return Err(SCREEN_LOCKED);
         }
-        let Ok(Some(mut grant)) = answer.await else {
-            return false;
-        };
+        let mut grant = answer.await.unwrap_or(Err(SCREEN_LOCKED))?;
         grant.handback = None;
-        true
+        Ok(())
     }
 
     pub(crate) async fn act(&self, worker: &str) -> Option<Acting> {
@@ -259,7 +265,7 @@ fn release(state: State) -> State {
             reply,
             ..
         } => {
-            let _ = reply.send(None);
+            let _ = reply.send(Err(SCREEN_LOCKED));
             State::Releasing { worker, lines }
         }
         State::Owned { worker, lines, .. } => State::Releasing { worker, lines },
@@ -276,6 +282,18 @@ fn release_for(state: State, worker: &str) -> State {
         }
         _ => state,
     }
+}
+
+fn setup_refusal(reasons: &str) -> &'static str {
+    reasons
+        .split_ascii_whitespace()
+        .find_map(|reason| match reason {
+            "not_installed" => Some("locked_use_not_installed"),
+            "accessibility_required" => Some("locked_use_accessibility_required"),
+            "input_monitoring_required" => Some("locked_use_input_monitoring_required"),
+            _ => None,
+        })
+        .unwrap_or(SCREEN_LOCKED)
 }
 
 fn suppressed(wait_for_lock: bool, since: Option<Instant>) -> State {
@@ -383,7 +401,7 @@ async fn run(
                                 .map(|messages| Grant {
                                     handback: Some((messages, session)),
                                 });
-                        match grant.map(|grant| reply.send(Some(grant))) {
+                        match grant.map(|grant| reply.send(Ok(grant))) {
                             Some(Ok(())) => State::Owned {
                                 worker,
                                 session,
@@ -391,13 +409,16 @@ async fn run(
                                 lines,
                             },
                             Some(Err(mut back)) => {
-                                if let Some(grant) = back.as_mut() {
+                                if let Ok(grant) = back.as_mut() {
                                     grant.handback = None;
                                 }
                                 State::Releasing { worker, lines }
                             }
                             None => State::Releasing { worker, lines },
                         }
+                    } else if let Some(reasons) = line.strip_prefix("ended ") {
+                        let _ = reply.send(Err(setup_refusal(reasons)));
+                        State::Releasing { worker, lines }
                     } else {
                         let starting = State::Starting {
                             worker,
@@ -408,8 +429,7 @@ async fn run(
                             until,
                             reply,
                         };
-                        if line == "unlocked" || line == "owner_input" || line.starts_with("ended ")
-                        {
+                        if line == "unlocked" || line == "owner_input" {
                             owner_input |= line == "owner_input";
                             release(starting)
                         } else {
@@ -463,7 +483,7 @@ async fn run(
                 state
             } {
                 state if Call::stopped(&call) => {
-                    let _ = reply.send(None);
+                    let _ = reply.send(Err(SCREEN_LOCKED));
                     state
                 }
                 State::Idle if !locked => {
@@ -493,7 +513,7 @@ async fn run(
                             reply,
                         },
                         None => {
-                            let _ = reply.send(None);
+                            let _ = reply.send(Err(SCREEN_LOCKED));
                             State::Idle
                         }
                     }
@@ -513,7 +533,7 @@ async fn run(
                             lines,
                         }
                     } else {
-                        let _ = reply.send(None);
+                        let _ = reply.send(Err(SCREEN_LOCKED));
                         State::Releasing {
                             worker: owner,
                             lines,
@@ -521,7 +541,7 @@ async fn run(
                     }
                 }
                 state => {
-                    let _ = reply.send(None);
+                    let _ = reply.send(Err(SCREEN_LOCKED));
                     state
                 }
             },
@@ -702,19 +722,19 @@ mod tests {
             Some((|| Some(LOCKED.load(Ordering::SeqCst)), || 0.0)),
         );
         tokio::spawn(task);
-        assert!(!gate.gate("first", true, None).await);
+        assert!(gate.gate("first", true, None).await.is_err());
         LOCKED.store(false, Ordering::SeqCst);
-        assert!(gate.gate("first", false, None).await);
+        assert!(gate.gate("first", false, None).await.is_ok());
 
         LOCKED.store(true, Ordering::SeqCst);
-        assert!(gate.gate("first", true, None).await);
+        assert!(gate.gate("first", true, None).await.is_ok());
         LOCKED.store(false, Ordering::SeqCst);
         assert!(gate.retired("first").await);
-        assert!(!gate.gate("second", false, None).await);
+        assert!(gate.gate("second", false, None).await.is_err());
         LOCKED.store(true, Ordering::SeqCst);
-        assert!(!gate.gate("second", true, None).await);
+        assert!(gate.gate("second", true, None).await.is_err());
         LOCKED.store(false, Ordering::SeqCst);
-        assert!(gate.gate("second", false, None).await);
+        assert!(gate.gate("second", false, None).await.is_ok());
     }
 
     fn guardian_script(dir: &Path, script: &str) -> PathBuf {
@@ -751,27 +771,27 @@ mod tests {
         );
         let started = Instant::now();
         tokio::spawn(task);
-        assert!(gate.gate("first", false, None).await);
+        assert!(gate.gate("first", false, None).await.is_ok());
         LOCKED.store(true, Ordering::SeqCst);
-        assert!(!gate.gate("first", true, None).await);
+        assert!(gate.gate("first", true, None).await.is_err());
         assert!(gate.retired("first").await);
         tokio::time::pause();
         let elapsed = started.elapsed();
 
         IDLE.store(10_000, Ordering::SeqCst);
-        assert!(!gate.gate("second", true, None).await);
+        assert!(gate.gate("second", true, None).await.is_err());
         tokio::time::advance(RESUME - elapsed - Duration::from_secs(1)).await;
-        assert!(!gate.gate("second", true, None).await);
+        assert!(gate.gate("second", true, None).await.is_err());
 
         tokio::time::advance(Duration::from_secs(2)).await;
         IDLE.store(5, Ordering::SeqCst);
-        assert!(!gate.gate("second", true, None).await);
+        assert!(gate.gate("second", true, None).await.is_err());
         IDLE.store(599, Ordering::SeqCst);
-        assert!(!gate.gate("second", true, None).await);
+        assert!(gate.gate("second", true, None).await.is_err());
 
         IDLE.store(600, Ordering::SeqCst);
         tokio::time::resume();
-        assert!(gate.gate("second", true, None).await);
+        assert!(gate.gate("second", true, None).await.is_ok());
         assert!(gate.retired("second").await);
     }
 
@@ -792,14 +812,14 @@ mod tests {
             Some((|| Some(LOCKED.load(Ordering::SeqCst)), || 10_000.0)),
         );
         tokio::spawn(task);
-        assert!(!crashed.gate("first", true, None).await);
+        assert!(crashed.gate("first", true, None).await.is_err());
         LOCKED.store(true, Ordering::SeqCst);
-        assert!(!crashed.gate("first", true, None).await);
+        assert!(crashed.gate("first", true, None).await.is_err());
 
         tokio::time::pause();
         tokio::time::advance(RESUME + Duration::from_secs(1)).await;
-        assert!(!launched.gate("first", true, None).await);
-        assert!(!crashed.gate("first", true, None).await);
+        assert!(launched.gate("first", true, None).await.is_err());
+        assert!(crashed.gate("first", true, None).await.is_err());
     }
 
     #[test]

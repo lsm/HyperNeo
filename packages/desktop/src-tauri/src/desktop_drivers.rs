@@ -794,22 +794,17 @@ impl Drivers {
             }
         }
         let deadline = deadline.max(Instant::now() + call_budget);
-        if request.action == "dispatch"
-            && !self
+        if request.action == "dispatch" {
+            if let Err(reason) = self
                 .locked
                 .gate(&request.worker, screen_locked(), call.clone())
                 .await
-        {
-            if Call::stopped(&call) {
-                return Ok(stopped());
+            {
+                if Call::stopped(&call) {
+                    return Ok(stopped());
+                }
+                return Ok(finish(bundle, class, "refused", json!(reason), false));
             }
-            return Ok(finish(
-                bundle,
-                class,
-                "refused",
-                json!("screen_locked"),
-                false,
-            ));
         }
         if request.action == "dispatch" && !(self.desktop_ready)() {
             return Ok(finish(
@@ -1487,7 +1482,7 @@ impl Drivers {
 
     #[cfg(test)]
     async fn locked_use(&self, worker: &str, locked: bool) -> bool {
-        self.locked.gate(worker, locked, None).await
+        self.locked.gate(worker, locked, None).await.is_ok()
     }
 
     /// A held worker gets no input; finishing its stop keeps it from holding a locked Mac
