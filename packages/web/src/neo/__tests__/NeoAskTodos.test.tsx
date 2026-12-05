@@ -1,5 +1,5 @@
 import type { NeoAskEntry, NeoQuestionEntry, NeoTodoEntry } from '@hyperneo/shared/types/neo-ask';
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { locale } from '../../lib/i18n/index.ts';
@@ -612,8 +612,8 @@ describe('NeoAskTodos', () => {
     try {
       const app = render(card('First snapshot'));
       await app.findByRole('button', { name: 'Open session: Review worker' });
-      await act(async () => app.rerender(card('Updated snapshot')));
-      expect(app.getByText('Updated snapshot')).toBeTruthy();
+      app.rerender(card('Updated snapshot'));
+      await app.findByText('Updated snapshot');
       expect(request).toHaveBeenCalledTimes(1);
       expect(onEvent).toHaveBeenCalledTimes(1);
       expect(unsubscribe).not.toHaveBeenCalled();
