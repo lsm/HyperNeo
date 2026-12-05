@@ -36,16 +36,15 @@ decisions are pure functions; reads and effects stay at its ends.
 ## 1. A wait can carry a probe, run by the session scheduler
 
 `neo.todo.wait` gains `probe: {every, ask}`. `every` is minutes, 1 to 240. `ask` is
-the one question the worker answers, for example "Is the queue idle? If it is, do
-the switch and report done; if not, reply with what you see." The probe is stored
+the check the worker runs, for example "Is the queue idle? If it is, do the switch
+and report done; if not, end your turn without a report." An unmet probe sends
+nothing to Neo, so a short cadence does not wake Neo on every probe. The probe is stored
 on the wait (`wait_json`), like `until` and `reviewAt`. The status line reads the
 cadence and review time from there; nothing copies it into `blockedReason`.
 
 Delivery reuses the session scheduler instead of a new sender. It already skips a
 running, queued or `needs_you` target (`skipped_busy`, `skipped_needs_you`),
-reserves each external occurrence once by message id
-(`schedule:<id>:<occurrence>`), reads back unconfirmed sends with `work.status`
-instead of resending, and ends a schedule whose source is gone (`source_gone`).
+keys each occurrence by one message id (`schedule:<id>:<occurrence>`), and ends a schedule whose source is gone (`source_gone`).
 
 - A `wait_probe` source is registered next to `reminder` and `self_wake`. Its
   source id is `<todoId>:<wait.since>`, so a replaced wait has a new source id. It
@@ -54,8 +53,11 @@ instead of resending, and ends a schedule whose source is gone (`source_gone`).
 - Its `facts` is pure over the todo row, `decideWaitProbe(todo, sourceId, now)`. It
   returns the ask when the todo still waits with this `since`, has a probe, and
   `now < reviewAt`. Otherwise it returns null, which finishes the schedule as
-  `source_gone`. A cleared, replaced or reviewed wait therefore sends no more
-  probes, including one not yet sent.
+  `source_gone`. A cleared, replaced or reviewed wait schedules no more probes.
+  The fire pipeline rechecks only the schedule row between reading facts and
+  sending, so a probe already past its facts step can still arrive once after the
+  wait changed. The same window exists for reminders. The ask must be safe to
+  receive late: the worker checks the condition itself before acting.
 - The `neo.todo.wait` write step creates the schedule (cadence `every`, target the
   todo's worker ref) in the same transaction as the wait. Only started todos with
   a worker session are admitted with a probe.
@@ -63,6 +65,10 @@ instead of resending, and ends a schedule whose source is gone (`source_gone`).
 Only one occurrence is outstanding at a time, because the scheduler holds one
 pending job per schedule. A worker that sees the condition met does the step and
 reports as for any other turn; the daemon does not parse replies.
+
+The two delivery paths differ. A local HyperNeo worker gets a mailbox entry under
+that message id. An external or remote worker's occurrence is reserved once,
+and an unconfirmed send is read back with `work.status` instead of resent.
 
 If the daemon can observe the condition itself, a typed `until` reader is simpler
 and preferred. The probe is for conditions only the worker can see.
@@ -123,9 +129,9 @@ No change to removing a plan todo: with this change a valid check can pass.
 
 1. A wait with a probe every 10 min delivers `ask` to a Codex Desktop worker at
    each due time; a running or queued worker gets `skipped_busy`; an unconfirmed
-   send is read back, not resent.
+   external send is read back, not resent. An unmet probe sends no report to Neo.
 2. Clearing, replacing or reaching the review time of a probed wait ends its
-   schedule as `source_gone`, with no probe sent after.
+   schedule as `source_gone` at its next due time; no later probe is scheduled.
 3. A tick across `reviewAt` with the condition still unmet leaves the probed wait
    waiting, and `nextStepOwner` returns `neo('wait_review')`. Before `reviewAt` it
    returns `daemon`.
