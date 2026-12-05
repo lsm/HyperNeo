@@ -11,7 +11,13 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh /absolute/new/eviden
 
 A synthetic Codex app-server runs one tool call, reports 54,000 of 128,000
 context tokens and replies. The real hub carries the run to an isolated
-daemon. The proof checks the tool row, the run's token totals and the context
+daemon. Open the Session Started details and check that the attached
+`hyperneo-operations` source appears under MCP Servers. The hub describes it
+as `kind: remote` and `protocol: mcp`. `session-mcp.png` shows the expanded
+details. On the pre-fix tree, the same hub descriptor produces an empty MCP
+list in the panel.
+
+The proof also checks the tool row, the run's token totals and the context
 ring at 42%. The ring uses the window Codex reports, not the catalog's.
 A second turn compacts without a new sample; the ring must then read
 "Context usage unavailable" instead of keeping 42%.

@@ -110,7 +110,7 @@ const web = Bun.serve({
   },
 });
 
-async function screenshot(sessionId: string, name: string) {
+async function screenshot(sessionId: string, name: string, showMcp = false) {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const browser = await chromium.launch({ headless: true, executablePath: process.env.VERIFY_BROWSER });
   try {
@@ -125,7 +125,14 @@ async function screenshot(sessionId: string, name: string) {
     const ringText = (await ring.count()) ? (await ring.innerText()).trim() : null;
     await page.screenshot({ path: join(evidence, `${name}.png`), animations: 'disabled' });
     await page.screenshot({ path: join(evidence, `${name}-status.png`), clip: { x: 280, y: 740, width: 1000, height: 110 }, animations: 'disabled' });
-    return { ringTitle, ringText };
+    let mcpPanel: string | null = null;
+    if (showMcp) {
+      await page.getByRole('button', { name: /Session Started/ }).click({ timeout: 10_000 });
+      const label = page.getByText('MCP Servers:', { exact: true });
+      if (await label.isVisible()) mcpPanel = (await label.locator('..').innerText()).trim();
+      await page.screenshot({ path: join(evidence, 'session-mcp.png'), animations: 'disabled' });
+    }
+    return { ringTitle, ringText, mcpPanel };
   } finally {
     await browser.close();
   }
@@ -191,11 +198,13 @@ async function verify() {
       toolCallCount: metadata.toolCallCount,
     },
     contextUpdates,
-    afterTurnUi: await screenshot(sessionId, 'after-turn'),
+    afterTurnUi: await screenshot(sessionId, 'after-turn', true),
   };
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
   writeFileSync(join(evidence, 'hub-frames.json'), JSON.stringify(frames, null, 2));
   console.log(JSON.stringify(observed, null, 2));
+  assert.equal(observed.afterTurnUi.mcpPanel, 'MCP Servers: hyperneo-operations');
+  console.log('The session details show 1 MCP server: hyperneo-operations.');
   assert.equal(observed.toolUseRows, 1, 'the tool call is shown');
   assert.equal(observed.sessionMetadata?.totalTokens, 54000, 'run usage reaches the session');
   const latest = contextUpdates.at(-1) as { totalUsed?: number; totalCapacity?: number } | undefined;
