@@ -74,10 +74,11 @@ HyperNeo reports it and does nothing else:
 - The session error carries oxap's line verbatim, so the user sees both paths
   and the move to make. Today the first failure wins in `OxapHubClient.fail`:
   a stdin write error can land before the child's `close` drains stderr and
-  freeze an empty tail. The fix stays in the hub client: a failure that
-  arrives while the child is still running waits for `close` (bounded by the
-  existing kill escalation) before it builds its diagnostic, so the first
-  error still wins but carries the full stderr tail.
+  freeze an empty tail. The fix stays in the hub client: any failure that
+  arrives before the child's `close` event, whether or not the process has
+  exited, waits for `close` (Node fires it only after stdio closes) or a
+  1-second drain deadline, whichever comes first, before it builds its
+  diagnostic. The first error still wins but carries the full stderr tail.
 - HyperNeo never creates, moves, copies or deletes `~/.oapx`, `~/.oxap` or a
   workspace `.oapx/`, and never sets `HOME` or cwd to dodge the check.
 - A failed start is retried as today: the v0.2.0 proof run logged a fresh hub
@@ -95,7 +96,8 @@ Tests, Bun, in the existing `tests/unit/lib/oxap/` files:
 - Open and submit requests carry the 0.2 identity; no 0.1 literal remains.
 - `readEvent` drops `oxap-subscribed` and turns `oap-subscribed` into an error.
 - A start whose stderr is oxap's legacy-state line fails with that line in the
-  message, including when a stdin write error fires before `close`.
+  message, pinned to the ordering exit → stdin write error → stderr drain →
+  `close`.
 
 Verify on the real daemon (verify skill), with an isolated `HOME`:
 
