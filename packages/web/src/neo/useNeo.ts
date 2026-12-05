@@ -169,7 +169,7 @@ export function useNeo() {
         ).catch(() => null);
         const titles = read?.ok
           ? read.entry.todos
-              .filter(({ state }) => state !== 'done' && state !== 'removed')
+              .filter(({ state, reason }) => state !== 'done' && !(state === 'removed' && reason))
               .map(({ title }) => title)
               .join(t('list.separator'))
           : '';
