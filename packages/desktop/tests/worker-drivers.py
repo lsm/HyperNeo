@@ -1327,6 +1327,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         reply = self.dispatch('kill_app', {}, workDir=str(self.work))['result']
         self.assertNotEqual(reply['reason'], 'desktop_permissions_required')
         self.assertEqual(events.read_text().splitlines(), ['check', 'check', 'check'])
+        self.assertEqual((self.root / 'setup-requests').read_text().splitlines(), ['show', 'show'])
 
     def test_dispatch_refuses_without_starting_a_driver(self):
         pid = finder()
@@ -2192,7 +2193,13 @@ esac
         self.assertEqual((locked['decision'], locked['reason'], locked['dispatched']),
                          ('refused', reason, False))
         self.assertEqual(self.call('status')['result']['state'], 'stopped')
-        print(f'{reason}: refused before dispatch')
+        setup = self.root / 'setup-requests'
+        if reason == 'screen_locked':
+            self.assertFalse(setup.exists())
+        else:
+            self.assertTrue(setup.exists(), f'{reason} did not request the setup window')
+            self.assertEqual(setup.read_text().splitlines(), ['show'])
+        print(f'{reason}: refused before dispatch, setup_requests={int(setup.exists())}')
 
     def test_locked_use_reports_missing_plugin(self):
         self.assert_locked_use_refusal('not_installed accessibility_required input_monitoring_required',
