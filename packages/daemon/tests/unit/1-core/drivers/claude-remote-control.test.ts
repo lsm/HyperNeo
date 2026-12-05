@@ -15,6 +15,7 @@ import {
   awaitAppArchive,
   findRcToggle,
   openRcToggle,
+  openCurrentDesktopHelper,
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
   requireDisconnectedTarget,
@@ -23,7 +24,6 @@ import {
   runClaudeRemoteControlRequest,
   withClaudeRemoteControl,
 } from '../../../../src/lib/drivers/claude-remote-control';
-import * as remoteControl from '../../../../src/lib/drivers/claude-remote-control';
 import type { WorkAdapter, WorkSummary } from '../../../../src/lib/drivers/types';
 import { CLAUDE_DESKTOP_WAKE_BRIEF } from '@hyperneo/prompts';
 
@@ -179,8 +179,6 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       { sessionId: 'cli-wake', name: 'desktop-wake', status: 'idle', pid: 9, owner: 'desktop' },
     ];
 
-    const openCurrentDesktopHelper = Reflect.get(remoteControl, 'openCurrentDesktopHelper');
-    expect(typeof openCurrentDesktopHelper).toBe('function');
     expect(await openCurrentDesktopHelper({ ...deps(), processCap: 1 })).toMatchObject({
       reason: {
         ok: false,

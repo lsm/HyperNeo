@@ -184,7 +184,10 @@ if (process.argv.includes('--bg')) {
   const helper = sessions.find((s) => s.title === name && s.pid)!;
   const text = prompt.split('<message>\n')[1].split('\n\n(Relayed from HyperNeo')[0];
   log({ kind: 'relay', helper: helper.id, mode: flag('--permission-mode'), text });
-  if (helper.title === 'neo-helper' || helper.title === 'desktop-wake') {
+  const unified = helper.title.startsWith('desktop-helper-') && helper.title.endsWith(helper.id);
+  const forwards =
+    helper.title === 'desktop-wake' || (unified && text.includes('<native_forward_request>\n'));
+  if (helper.title === 'neo-helper' || forwards || unified) {
     append(helper, {
       type: 'user',
       uuid: crypto.randomUUID(),
@@ -193,7 +196,7 @@ if (process.argv.includes('--bg')) {
       },
     });
   }
-  if (helper.title === 'neo-helper') {
+  if (helper.title === 'neo-helper' || (unified && !forwards)) {
     const id = /local_([\da-f-]+)/.exec(text)![1];
     const target = sessions.find((s) => s.id === id)!;
     const record = JSON.parse(readFileSync(recordPath(target), 'utf8'));
@@ -217,7 +220,7 @@ if (process.argv.includes('--bg')) {
       })
     );
     log({ kind: 'rc-request', target: id, mode: helper.permissionMode });
-  } else if (helper.title !== 'desktop-wake') {
+  } else if (!forwards) {
     const current = JSON.parse(readFileSync(recordPath(helper), 'utf8'));
     if (existsSync(join(evidence, 'live-mode')))
       current.permissionMode = readFileSync(join(evidence, 'live-mode'), 'utf8');
@@ -258,9 +261,13 @@ if (process.argv.includes('--bg')) {
     );
     const target = sessions.find((s) => `local_${s.id}` === request.session_id)!;
     const wakeFault = fault();
-    if (wakeFault === 'wake-recovery' || wakeFault === 'wake-headless') {
+    if (
+      wakeFault === 'wake-recovery' ||
+      wakeFault === 'wake-headless' ||
+      wakeFault === 'unified-refuse'
+    ) {
       const prepared = readFileSync(transcript(helper), 'utf8');
-      if (prepared.includes('Refusing wake fixture')) {
+      if (prepared.includes('Refusing wake fixture') || wakeFault === 'unified-refuse') {
         append(helper, {
           type: 'assistant',
           message: { content: [{ type: 'text', text: 'I did not forward this request.' }] },
