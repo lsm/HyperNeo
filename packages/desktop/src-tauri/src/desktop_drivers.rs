@@ -130,6 +130,7 @@ struct Drivers {
     descriptor: PathBuf,
     sidecar: peer::ChildSlot,
     desktop_ready: Arc<dyn Fn() -> bool + Send + Sync>,
+    show_setup: Arc<dyn Fn() + Send + Sync>,
     leases: StdMutex<leases::Leases>,
     desk: StdMutex<desk::Desk>,
     foreground: Arc<Mutex<()>>,
@@ -223,12 +224,22 @@ impl Control {
         verification_path: String,
         sidecar: peer::ChildSlot,
         desktop_ready: Arc<dyn Fn() -> bool + Send + Sync>,
+        show_setup: Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Self> {
         let (Some(base), Ok(binary)) = (base, binary) else {
             log::warn!("Desktop control unavailable: startup paths unavailable");
             return None;
         };
-        match Self::bind(base, binary, verification_path, sidecar, desktop_ready).await {
+        match Self::bind(
+            base,
+            binary,
+            verification_path,
+            sidecar,
+            desktop_ready,
+            show_setup,
+        )
+        .await
+        {
             Ok(control) => control,
             Err(error) => {
                 log::warn!("Desktop control unavailable: {error}");
@@ -242,6 +253,7 @@ impl Control {
         verification_path: String,
         sidecar: peer::ChildSlot,
         desktop_ready: Arc<dyn Fn() -> bool + Send + Sync>,
+        show_setup: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<Option<Self>> {
         let directory = base.join("desktop");
         std::fs::DirBuilder::new()
@@ -309,6 +321,7 @@ impl Control {
             records: directory,
             sidecar,
             desktop_ready,
+            show_setup,
             leases: StdMutex::default(),
             desk: StdMutex::default(),
             foreground: Arc::default(),
@@ -803,10 +816,14 @@ impl Drivers {
                 if Call::stopped(&call) {
                     return Ok(stopped());
                 }
+                if reason != locked_use::SCREEN_LOCKED {
+                    (self.show_setup)();
+                }
                 return Ok(finish(bundle, class, "refused", json!(reason), false));
             }
         }
         if request.action == "dispatch" && !(self.desktop_ready)() {
+            (self.show_setup)();
             return Ok(finish(
                 Value::Null,
                 Value::Null,
@@ -1649,6 +1666,7 @@ mod peer_tests {
             descriptor: directory.path().join("missing-runtime.json"),
             sidecar: Arc::new(StdMutex::new(Some(child))),
             desktop_ready: Arc::new(|| true),
+            show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
             foreground: Arc::default(),
@@ -1696,6 +1714,7 @@ mod peer_tests {
             descriptor: directory.path().join("missing-runtime.json"),
             sidecar: Arc::new(StdMutex::new(None)),
             desktop_ready: Arc::new(|| true),
+            show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
             foreground: Arc::default(),
@@ -2008,6 +2027,7 @@ mod peer_tests {
             descriptor: directory.path().join("missing-runtime.json"),
             sidecar: Arc::new(StdMutex::new(None)),
             desktop_ready: Arc::new(|| true),
+            show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
             foreground: Arc::default(),

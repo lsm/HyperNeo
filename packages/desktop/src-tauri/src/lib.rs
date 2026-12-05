@@ -454,12 +454,20 @@ pub fn run() {
 					app.state::<SidecarState>().child.clone(),
 					{
 						#[cfg(not(debug_assertions))]
-						{
-							let handle = app.handle().clone();
-							std::sync::Arc::new(move || permissions_page::ready_or_show(&handle))
-						}
+						let ready = permissions_page::ready;
 						#[cfg(debug_assertions)]
-						std::sync::Arc::new(|| true)
+						let ready = || true;
+						std::sync::Arc::new(ready)
+					},
+					{
+						#[cfg(not(debug_assertions))]
+						let show = {
+							let handle = app.handle().clone();
+							move || permissions_page::show_when_needed(&handle)
+						};
+						#[cfg(debug_assertions)]
+						let show = || {};
+						std::sync::Arc::new(show)
 					},
 				)) {
 					app.manage(control);

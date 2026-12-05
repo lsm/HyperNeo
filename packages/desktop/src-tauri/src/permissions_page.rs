@@ -118,13 +118,12 @@ pub(crate) fn finish_desktop_setup(
     window.close().map_err(|error| error.to_string())
 }
 
-pub(crate) fn ready_or_show<R: Runtime>(app: &AppHandle<R>) -> bool {
-    let Some(status) = crate::desktop_permissions::desktop_permission_status() else {
-        return true;
-    };
-    if status.accessibility && status.screen_recording {
-        return true;
-    }
+pub(crate) fn ready() -> bool {
+    desktop_permissions::desktop_permission_status()
+        .is_none_or(|status| status.accessibility && status.screen_recording)
+}
+
+pub(crate) fn show_when_needed<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
         if let Err(error) = show(&handle, false) {
@@ -133,7 +132,6 @@ pub(crate) fn ready_or_show<R: Runtime>(app: &AppHandle<R>) -> bool {
     }) {
         log::error!("Could not schedule desktop permissions: {error}");
     }
-    false
 }
 
 pub(crate) fn show<R: Runtime>(app: &AppHandle<R>, raise: bool) -> tauri::Result<()> {

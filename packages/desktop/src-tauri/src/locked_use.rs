@@ -51,7 +51,7 @@ const UNLOCK: Duration = Duration::from_secs(15);
 const RELEASE: Duration = Duration::from_secs(15);
 const LOCK_CHECK: Duration = Duration::from_millis(250);
 const RESUME: Duration = Duration::from_secs(600);
-const SCREEN_LOCKED: &str = "screen_locked";
+pub(super) const SCREEN_LOCKED: &str = "screen_locked";
 
 type GateReply = Result<Grant, &'static str>;
 
