@@ -64,6 +64,20 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Neo preferences', () => {
+  it.each(['medium', 'think16k'])('labels %s as Medium on the model pill', (thinkingLevel) => {
+    render(
+      <NeoPreferences
+        sessionId="neo:root"
+        store={makeStore(false, thinkingLevel)}
+        onError={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Model and thinking' }).title).toContain(
+      'Thinking: Medium'
+    );
+    expect(screen.getByRole('img', { name: 'Thinking: Medium' })).toBeTruthy();
+  });
+
   it('uses a borderless model pill without a separator', () => {
     render(<NeoPreferences sessionId="neo:root" store={makeStore()} onError={vi.fn()} />);
     const trigger = screen.getByRole('button', { name: 'Model and thinking' });
