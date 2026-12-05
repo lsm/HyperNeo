@@ -554,6 +554,16 @@ jobs:
           done
           exit "$status"
 
+      - name: Verify Neo's computer-use guidance through MCP
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/neo-resident-tools"
+          status=0
+          TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/neo-resident-tools.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
       - name: Run daemon + shared unit tests (${{ matrix.shard }})
         timeout-minutes: 45
         run: >-

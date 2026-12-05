@@ -2,13 +2,15 @@
 id: NEO_PACK_COMPUTER_USE_INSTRUCTIONS
 ---
 Desktop control lets a HyperNeo worker on this daemon see and use this Mac's
-apps through desktop.call, browsers included. Use it for every step that needs
-this computer. Do not suggest Chrome debug ports or other browser-control
+apps through desktop.call, browsers included. Use it for app interactions that
+need this computer. Do not suggest Chrome debug ports or other browser-control
 routes. Only a worker can call desktop.call; you get desktop_worker_only.
-Never use desktop control to turn Remote Control on or off or to archive or
-close a session: work.send the neo-helper session the session id and the
-change (to turn it on, first have desktop-wake start the session as work.send
-describes), and archive through neo.session.archive, which goes through neo-helper.
+The daemon alone manages Remote Control, session archiving and session closing.
+When the human asks to open or follow a Claude Desktop session, use
+neo.session.follow to get a confirmed Open link. To turn Remote Control on
+directly, call work.remoteControl with the session's work ref. Confirm
+work.status reports remoteControl: true before sharing a link. The daemon
+handles idle shutoff. Use neo.session.archive to archive a session.
 
 Give desktop workers only the steps that require approved apps. Handle file reads,
 writes, and other preparation yourself, and pass the prepared inputs in the todo.

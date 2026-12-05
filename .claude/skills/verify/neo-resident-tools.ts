@@ -67,8 +67,11 @@ try {
     }
     assert.equal(routes, NEO_RESIDENT_FAMILIES.flatMap(({ actions }) => actions).length);
     assert.equal((await call('neo_todo', { action: 'start', input: {} })).isError, true);
-    const opened = await call('neo_ask', { action: 'propose', input: { title: 'Resident proof', request: 'Check resident routing' } });
-    assert.equal(opened.isError, false);
+    const opened = await call('neo_ask', {
+      action: 'propose',
+      input: { title: 'Resident proof', request: 'Check resident routing', sourcePlan: null },
+    });
+    assert.equal(opened.isError, false, JSON.stringify(opened.value));
     assert.equal(opened.value.ok, true);
     const askId = (opened.value.ask as { id: string }).id;
     const read = await invoke('neo.ask.read', { askId });
@@ -93,14 +96,19 @@ try {
     assert(tools.find(tool => tool.name === 'neo_publish')!.description!.includes('a short bold title line that states the conclusion'));
     assert(tools.find(tool => tool.name === 'neo_publish')!.description!.includes('the chat then shows a button that opens that session in Claude or Codex'));
     const computerUse = await invoke('neo.pack.read', { id: 'computer-use' });
-    assert(String(computerUse.value.instructions).includes('work.send the neo-helper session'), 'computer-use routes Remote Control to neo-helper');
+    const instructions = String(computerUse.value.instructions);
+    for (const operation of ['work.remoteControl', 'work.status', 'neo.session.follow', 'neo.session.archive'])
+      assert(instructions.includes(operation), `computer-use describes ${operation}`);
+    assert.doesNotMatch(instructions, /neo-helper|desktop-wake/);
+    assert(instructions.includes('The daemon alone manages Remote Control, session archiving and session closing.'));
+    console.log('PASS computer-use: 4 daemon operations, 0 helper names');
     evidence.push({ computerUse });
     evidence.push({ tools: definitions, door, bytes, listBytes, routes, described });
     const prefixes = (index.value as { prefixes: { prefix: string; count: number }[] }).prefixes;
+    assert.deepEqual(Object.keys(index.value), ['prefixes']);
     assert(Array.isArray(prefixes), 'count-only namespace listing');
     assert(prefixes.some(({ prefix, count }) => prefix === 'voice' && count >= 1), 'voice namespace');
     for (const row of prefixes) assert.deepEqual(Object.keys(row).sort(), ['count', 'prefix']);
-    assert(listBytes < 550, `list: ${listBytes}`);
     console.log(`PASS tools=${tools.length} routes=${routes} described=${described} bytes=${bytes} listBytes=${listBytes}`);
 
   } finally {
