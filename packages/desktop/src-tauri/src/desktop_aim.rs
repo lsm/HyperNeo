@@ -562,6 +562,19 @@ mod tests {
     }
 
     #[test]
+    fn a_window_on_another_space_is_hidden() {
+        let listing = |on_current_space: Value| {
+            json!({"structuredContent": {"windows": [{"window_id": 7, "pid": 42, "layer": 0,
+                "z_index": 9, "is_on_screen": false, "on_current_space": on_current_space,
+                "bounds": {"x": 100, "y": 50, "width": 800, "height": 600}}]}})
+        };
+        assert!(hidden(&listing(json!(false)), 7));
+        assert!(!hidden(&listing(json!(true)), 7));
+        assert!(!hidden(&listing(Value::Null), 7));
+        assert!(!hidden(&listing(json!(false)), 8));
+    }
+
+    #[test]
     fn a_click_by_token_is_left_alone() {
         let read = read_with(json!([
             element("AXRadioButton", "s1:1", 10.0, 10.0, 16.0, 16.0),
