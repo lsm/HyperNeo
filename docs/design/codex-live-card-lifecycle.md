@@ -119,8 +119,15 @@ newer than the incident, and `claimNudge` writes it whole. When the prior
 incident holds `turnQuestionWait`, the fresh incident carries `turnQuestion`,
 `turnQuestionWait`, `turnQuestionWake`, `turnQuestionCard` and a staged
 `workerQuestion` from it, since `claimNudge` already admits the write only for
-the same assigned worker. A redispatch incident drops them, as today. Only the
-wait-end write and a new stage change these fields.
+the same assigned worker. A redispatch incident carries them too, because merged
+code claims it before `work.stop` runs, and a failed or unconfirmed stop leaves
+the same worker assigned with its prompt open. They are cleared only by the
+wait-end write, by a new stage, or when the todo's assignment changes. A
+confirmed stop reads `done`, `failed` or `stopped`, which ends the wait, so the
+redispatch path then clears them through the wait-end write. A failed stop can
+leave the todo blocked as `stalled`, which merged `noteTurnQuestion` does not
+follow; the pending-wake retry runs for a `stalled` todo too, so it is not
+stranded there.
 
 The wake id comes from the event, which uses `at` as `since`. Two boundaries can
 share `at`, so a `turn.report` event for a question with `wait` adds
@@ -219,6 +226,10 @@ reuse rule above applies to the tracked todo.
   reads `needs_you`: the first refresh stages the wake, Neo is unavailable, and
   follow-through starts a fresh incident. The second refresh sends the original
   stored event to Neo, and a relay still finds the stage.
+- A synced idle row, a direct `needs_you` read and a staged wake with Neo
+  unavailable; follow-through claims redispatch and `work.stop` fails (and,
+  separately, the confirming read still shows `needs_you`): the next refresh
+  still finds the stage and sends the original stored event.
 - The wait-end write runs from settlement (`settle`) as well as `follow`: a
   doing todo whose wait ends before its first report retires or clears the same
   way.
