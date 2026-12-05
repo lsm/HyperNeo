@@ -56,7 +56,29 @@ Expect `action=reuse-live` for each title with an eligible live helper,
 is `prepared with an older brief is reused` in
 `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
 
+## A compacted helper is replaced
+
+A helper whose transcript holds a compaction summary no longer has its brief
+word for word, and a summary can drop a job: one such `neo-helper` refused
+every turn-on request as outside its scope. The driver skips any helper whose
+transcript contains `"isCompactSummary":true`, opens or creates another, and
+has it archive the compacted one. A compacted `desktop-wake` only forwards
+messages, so `neo-helper` archives it before a new `desktop-wake` opens. Slot
+planning counts a compacted helper as a held slot and its replacement as still
+needed. Calls without a reply destination reach helpers by relay, which needs
+a unique live name, so they keep a live compacted helper; the next call with a
+reply destination replaces it. The
+pick script above lists such helpers as `retire=`; `pick` never names one. The
+unit proofs are `a neo-helper whose conversation was compacted is replaced and
+archived` and `a compacted desktop-wake is archived by neo-helper, not by its
+replacement`.
+
 ## Opening a worker turns Remote Control on
+
+A new linked publication or source card requests activation in the background.
+The [link warmup journey](claude-desktop-link-warmup.md) checks that both writes
+finish before activation and the background request confirms `work.status`.
+The link indicates when Remote Control is off and uses HTTPS once it is on.
 
 The publication Open button calls `neo.session.follow`. For work whose status
 shows `remoteControl: false` it calls `work.remoteControl`, waits until status
@@ -77,8 +99,11 @@ Every five minutes the daemon runs `claude-remote-control-idle-off`: a worker
 HyperNeo started, idle in Desktop, with Remote Control on and no activity,
 Desktop focus or Open for 30 minutes gets a `neo-helper` request to turn it
 off, so Desktop can pause it. Sessions HyperNeo did not start and the helpers
-are never touched. The sweep does not run under `NODE_ENV=test`; the unit
-proof is the `idle for half an hour` and `just opened` cases in
+are never touched. A local Neo publication protects its linked worker for
+60 minutes. An open source card protects it until the card closes or reaches
+two hours. The [link protection journey](claude-desktop-link-protection.md)
+invokes the sweep once on an isolated daemon. The timer stays off under
+`NODE_ENV=test`. The unit proof is the `idle for half an hour` and `just opened` cases in
 `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
 
 ## Remote Control frees a Desktop slot first

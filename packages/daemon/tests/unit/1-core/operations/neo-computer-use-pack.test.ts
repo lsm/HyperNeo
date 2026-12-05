@@ -27,11 +27,22 @@ test('tells workers to keep going on a locked Mac and to wait their turn', () =>
   );
 });
 
-test('routes Remote Control and archiving to neo-helper, not desktop control', () => {
+test('routes Remote Control and archiving through daemon operations', () => {
   const instructions = createComputerUsePack().instructions();
-  expect(instructions).toContain('Never use desktop control to turn Remote Control on or off');
-  expect(instructions).toContain('work.send the neo-helper session');
-  expect(instructions).toContain('neo.session.archive');
+  expect(instructions).toContain(
+    'The daemon alone manages Remote Control, session archiving and session closing.'
+  );
+  for (const name of [
+    'work.remoteControl',
+    'work.status',
+    'neo.session.follow',
+    'neo.session.archive',
+  ])
+    expect(instructions).toContain(name);
+  expect(instructions).not.toMatch(/neo-helper|desktop-wake/);
+});
+
+test('the internal helper brief covers turning Remote Control on and off', () => {
   expect(CLAUDE_DESKTOP_HELPER_BRIEF).toContain(
     'Turn Remote Control on or off for a named session id'
   );

@@ -554,6 +554,16 @@ jobs:
           done
           exit "$status"
 
+      - name: Verify Neo's computer-use guidance through MCP
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/neo-resident-tools"
+          status=0
+          TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/neo-resident-tools.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
       - name: Run daemon + shared unit tests (${{ matrix.shard }})
         timeout-minutes: 45
         run: >-
@@ -596,6 +606,26 @@ jobs:
         with:
           name: desktop-wake-recovery
           path: ${{ runner.temp }}/desktop-wake-recovery
+
+      - name: Verify idle Remote Control protection for Neo session links
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/desktop-link-protection"
+          status=0
+          TMPDIR=/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/claude-desktop-link-protection.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
+      - name: Verify background Remote Control for new Neo session links
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/desktop-link-warmup"
+          status=0
+          TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/claude-desktop-link-warmup.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
 
   # ============================================
   # WEB TESTS

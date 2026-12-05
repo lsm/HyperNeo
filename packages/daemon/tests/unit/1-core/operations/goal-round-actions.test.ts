@@ -529,7 +529,7 @@ describe('goal.round.complete', () => {
         { source: 'mcp', role: 'long_term_agent', sessionId: 'plain' },
       ] satisfies OperationCaller[]) {
         expect(await call('goal.answer', { ...answer, answeredBy: 'button' }, caller)).toEqual(
-          refused('human_only')
+          refused('card_only')
         );
       }
       expect(await call('goal.answer', { ...answer, answeredBy: 'chat' }, cardJob)).toEqual(

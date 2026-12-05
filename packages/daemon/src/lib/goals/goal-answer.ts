@@ -33,7 +33,7 @@ function admitAnswer(
     return 'goal_finished: this goal is completed or stopped; resume it to answer.';
   if (question.purpose === 'confirm') {
     if (caller.source !== 'internal' || caller.role !== 'neo' || caller.sessionId !== undefined)
-      return 'human_only: confirm the reading on its Neo card.';
+      return 'card_only: confirm the reading on its Neo card.';
     if (answeredBy !== 'button') return 'button_only: use the buttons on the Neo card.';
   }
   if (question.answeredAt !== null) return ANSWERED;

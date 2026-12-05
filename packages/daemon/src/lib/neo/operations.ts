@@ -15,7 +15,7 @@ import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
 import { receivedNeoHumanInput } from './human-input.ts';
 import { readNeoMessageStatuses, type NeoMessageStatusPresenter } from './message-status.ts';
-import { WorkerIdentitySchema } from '../drivers/worker-identity-schema.ts';
+import { WorkerIdentitySchema, WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { createNeoRuleQuestions } from './rule-questions.ts';
 import { createPackPreferenceQuestions } from './preference-questions.ts';
 import {
@@ -399,7 +399,10 @@ type SnapshotArgs = z.infer<typeof SnapshotInput>;
 type SnapshotResult = z.infer<typeof Snapshot>;
 type OpenInput = z.infer<typeof Scope>;
 type PackInput = z.infer<typeof PackRead>;
-type LinkInput = { session: string };
+const SessionLinkInput = z.object({
+  session: z.union([z.string().min(1).max(500), WorkRefSchema]),
+});
+type LinkInput = z.infer<typeof SessionLinkInput>;
 type FrontInput = { enabled: boolean };
 type RetargetInput = { todoId: string; fromRef: z.infer<typeof WorkRefSchema> };
 
@@ -860,8 +863,8 @@ export function createNeoOperations(
       'result:admission'
     )
     .pipe(
-      async (input: { session: string }) => {
-        const found = await service.resolveSessionSource(input.session, true);
+      async (input: LinkInput, caller: OperationCaller) => {
+        const found = await service.resolveSessionSource(input.session, true, caller.sessionId);
         return (
           found.source ?? {
             ok: false as const,
@@ -870,13 +873,10 @@ export function createNeoOperations(
           }
         );
       },
-      'input',
+      ['input', 'caller'],
       'admission'
     )
-    .endAsync('admission') as (
-    input: { session: string },
-    caller: OperationCaller
-  ) => Promise<unknown>;
+    .endAsync('admission') as (input: LinkInput, caller: OperationCaller) => Promise<unknown>;
   const trackSession = (superpipe({})('neo.session.track') as PipelineAPI)
     .input(['input', 'caller', 'now'])
     .pipe(
@@ -1156,7 +1156,8 @@ export function createNeoOperations(
       (messageId) => {
         const conversationId = service.repo.conversationId();
         return conversationId ? service.asks.find(conversationId, messageId) : null;
-      }
+      },
+      (source) => service.warmLinkedSession(source)
     ),
     defineOperation({
       name: 'neo.open',
@@ -1185,24 +1186,18 @@ export function createNeoOperations(
     defineOperation({
       name: 'neo.session.link',
       description: neoToolDescription('neo.session.link'),
-      inputSchema: z.object({ session: z.string().min(1).max(500) }),
-      resultSchema: z.union([
-        Failure,
-        WorkerIdentitySchema.extend({
-          provider: z.string(),
-          link: z.string().nullable(),
-        }).nullable(),
-      ]),
+      inputSchema: SessionLinkInput,
+      resultSchema: z.union([Failure, WorkerOpenSourceSchema.nullable()]),
       policy: { safetyClass: 'read' },
       execute: (input, caller) => linkNeoSession(input, caller, service),
     }),
     defineOperation({
       name: 'neo.session.follow',
       description: neoToolDescription('neo.session.follow'),
-      inputSchema: z.object({ session: z.string().min(1).max(500) }),
+      inputSchema: SessionLinkInput,
       resultSchema: z.union([
         Failure.extend({ detail: z.string().optional() }),
-        WorkerIdentitySchema.extend({ provider: z.string(), link: z.string().nullable() }),
+        WorkerOpenSourceSchema,
       ]),
       policy: { safetyClass: 'mutate' },
       execute: async (input, caller) => followSession(input, caller),

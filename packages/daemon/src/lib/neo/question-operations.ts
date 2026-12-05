@@ -125,7 +125,8 @@ export function createNeoWorkerQuestionWriter(
   readSource: (ref: WorkRef) => Promise<NeoQuestionSource | null>,
   stored: (question: NeoQuestion) => void = () => {},
   cause?: string,
-  answerInApp = false
+  answerInApp = false,
+  linkCreated: (source: NeoQuestionSource) => void = () => {}
 ) {
   const schema = answerInApp
     ? WorkerQuestion.extend({ options: z.array(ReportLine).max(6) })
@@ -169,7 +170,8 @@ export function createNeoWorkerQuestionWriter(
     .pipe(
       (input: z.infer<typeof WorkerQuestion>, ref: WorkRef, source: NeoQuestionSource) => {
         let rejection = 'report_assignment: choose a current todo assigned to this worker.';
-        const question = store.writeCardReply(null, crypto.randomUUID(), () => {
+        const id = crypto.randomUUID();
+        const question = store.writeCardReply(null, id, () => {
           const todo = store.getTodo(input.todoId);
           const assigned = sessions.readRef(input.todoId);
           if (
@@ -228,7 +230,7 @@ export function createNeoWorkerQuestionWriter(
             existing ??
             openHumanCard(
               store,
-              crypto.randomUUID(),
+              id,
               todo.askId,
               {
                 text,
@@ -249,6 +251,8 @@ export function createNeoWorkerQuestionWriter(
           stored(card);
           return card;
         });
+        if (question?.id === id && question.sourceSession?.link)
+          linkCreated(question.sourceSession);
         return question
           ? { ok: true as const, question }
           : { ok: false as const, reason: rejection };
@@ -819,7 +823,8 @@ export function createNeoQuestionOperations(
   language: () => LanguageSetting | undefined = () => undefined,
   buttonOnlyCard: (question: NeoQuestion) => boolean = (question) =>
     isNeoButtonOnlyCard(question, store),
-  readReply: (messageId: string) => NeoConversationAsk | null = () => null
+  readReply: (messageId: string) => NeoConversationAsk | null = () => null,
+  linkCreated: (source: NeoQuestionSource) => void = () => {}
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
   const isRelay = (input: AskInput): input is z.infer<typeof RelayAsk> => input.kind === 'relay';
@@ -1013,6 +1018,7 @@ export function createNeoQuestionOperations(
             : openHumanCard(store, id, plan.ask.id, plan.draft, Date.now());
         });
         if (question && reply.context) publicationChanged(reply.context.conversationId);
+        if (question?.sourceSession?.link) linkCreated(question.sourceSession);
         return question
           ? { ok: true, question, ...(plan.records ? { records: plan.records } : {}) }
           : { ok: false, reason };

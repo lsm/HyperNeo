@@ -167,6 +167,7 @@ export function isAgentResolvedQuestion(
 export interface NeoQuestionSource extends WorkerIdentity {
   provider: string;
   link: string | null;
+  remoteControl?: boolean;
 }
 
 export interface NeoAnswerProvenance {

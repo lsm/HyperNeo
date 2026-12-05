@@ -43,7 +43,7 @@ export function describeNeoMessageStatus(
   link: { value: NeoMessageStatusLink } | { reason: 'disconnected' | 'stale' }
 ): NeoMessageStatus {
   const status = ask.messageStatus ?? (ask.delivery?.state === 'failed' ? 'failed' : 'received');
-  if (status === 'failed' || status === 'answered' || status === 'acknowledged') return status;
+  if (status === 'failed' || status === 'answered') return status;
   return 'reason' in link ? link.reason : status;
 }
 

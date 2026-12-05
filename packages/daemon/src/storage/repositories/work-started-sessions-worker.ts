@@ -4,6 +4,9 @@ import type { WorkerReuseFacts } from '../../lib/drivers/worker-reuse.ts';
 import { workerWorkKey } from '../../lib/work-locations.ts';
 import { sdkMessageBodyAt } from './sdk-message-body-read.ts';
 
+const LINKED_PUBLICATION_MS = 60 * 60_000;
+const OPEN_LINKED_CARD_CAP_MS = 2 * LINKED_PUBLICATION_MS;
+
 export interface StartedWork {
   adapter: string;
   id: string;
@@ -407,6 +410,25 @@ class WorkStartedSessionReads {
     return readTrustedWorkers(this.db, [ref]).size > 0;
   }
 
+  linkedClaudeSession(id: string, now: number): boolean {
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM neo_publications
+         WHERE conversation_id = (SELECT id FROM neo_conversation)
+           AND created_at > ?1
+           AND json_extract(payload_json, '$.session') IN (?2, 'claude-desktop:' || ?2)
+         UNION ALL
+         SELECT 1 FROM neo_questions
+         WHERE state = 'open' AND created_at > ?3
+           AND json_extract(source_session_json, '$.adapter') = 'claude-desktop'
+           AND json_extract(source_session_json, '$.id') = ?2
+           AND json_extract(source_session_json, '$.daemon') IS NULL
+           AND json_extract(source_session_json, '$.link') <> ''
+         LIMIT 1`
+      )
+      .get(new Date(now - LINKED_PUBLICATION_MS).toISOString(), id, now - OPEN_LINKED_CARD_CAP_MS);
+  }
+
   slotWorkers(adapter: string): { id: string; released: boolean; named: boolean }[] {
     const rows = this.db
       .prepare(
@@ -476,6 +498,7 @@ export const workStartedSessionReads = defineRepositoryOp(
     'startedWork',
     'startedByUs',
     'trustedWorker',
+    'linkedClaudeSession',
     'slotWorkers',
     'startedIdentity',
     'startedFolders',

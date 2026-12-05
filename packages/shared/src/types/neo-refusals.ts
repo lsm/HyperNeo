@@ -224,6 +224,8 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'The target agent’s space is paused, stopped or inactive. Pick another target, or ask the human to resume the space.',
   unknown_ask:
     'The message this turn is answering cannot be found or has no text, so there is nothing to forward. Answer it here.',
+  unknown_card:
+    'Use an open card attached to an ask in this conversation, or drop the card field. Leave standalone questions in the Inbox and retry the same requestId.',
   unknown_parent:
     'The parent project does not exist, or is the Inbox. Use a project id from neo.snapshot.',
   unknown_project: 'No project has that id. Use one of the listed projects, or main.',
