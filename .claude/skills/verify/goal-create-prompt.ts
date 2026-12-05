@@ -28,7 +28,7 @@ const until = async <T>(read: () => T | null | undefined | false, what: string):
 
 const instruction = NEO_ROOT_PROMPT.split(/(?<=\.)\s/).find((sentence) => sentence.includes('goal.session.create'));
 assert(instruction, 'Neo’s root prompt has no goal.session.create instruction');
-for (const part of ['planner:{provider,model,effort}', 'sink:{id:"neo.todo"', 'verb:"start"', 'adapter:"hyperneo"']) assert(instruction.includes(part), `the instruction lacks ${part}`);
+for (const part of ["doneTest:<the human's done-when>", 'planner:{provider,model,effort}', 'sink:{id:"neo.todo"', 'verb:"start"', 'adapter:"hyperneo"']) assert(instruction.includes(part), `the instruction lacks ${part}`);
 for (const stale of ['cadence', 'nudgeEvery']) assert(!instruction.includes(stale), `the instruction still names ${stale}`);
 evidence.instruction = instruction;
 
@@ -55,22 +55,26 @@ try {
     call('goal.session.create', { ...draft, ...settings }).catch((error: Error) => ({ error: error.message }));
   const missingPlanner = await incomplete({ sink });
   const missingSink = await incomplete({ planner });
+  const missingStandard = await call('goal.session.create', { ownerSessionId, title: draft.title, planner, sink });
   const goalsAfterRejections = await call('goal.session.list', { ownerSessionId });
-  evidence.rejections = { missingPlanner, missingSink, goals: goalsAfterRejections.goals };
+  evidence.rejections = { missingPlanner, missingSink, missingStandard, goals: goalsAfterRejections.goals };
   assert.match(missingPlanner.error ?? '', /planner is required/i, JSON.stringify(missingPlanner));
   assert.match(missingSink.error ?? '', /sink is required/i, JSON.stringify(missingSink));
+  assert.equal(missingStandard.accepted, false);
+  assert.match(missingStandard.reason, /^done_test_required:/);
   assert.deepEqual(goalsAfterRejections.goals, []);
   const created = await call('goal.session.create', { ownerSessionId, askId, title: 'Ten paying users', doneTest: 'Ten invoices paid', planner, sink });
   assert(created.accepted, JSON.stringify(created));
   const goalId = created.goal.id;
+  assert.equal(created.goal.doneTest, 'Ten invoices paid');
   assert.deepEqual({ planner: created.goal.planner, sink: created.goal.sink }, { planner, sink });
   assert.equal((db.prepare('SELECT goal_id AS goalId FROM neo_asks WHERE id = ?').get(askId) as { goalId: string }).goalId, goalId);
   const rounds = () => db.prepare('SELECT number FROM goal_rounds WHERE goal_id = ?').all(goalId);
   await until(() => rounds().length === 1, 'round 1 of the goal Neo created as its prompt says');
   const state = await call('goal.state.get', { goalId });
   assert(['think', 'thinking'].includes(state.place), JSON.stringify(state));
-  evidence.created = { planner: created.goal.planner, sink: created.goal.sink, askId, place: state.place, rounds: rounds() };
-  console.log(`PASS the isolated daemon rejected each missing setting without creating a goal. A valid call as described in Neo’s prompt linked the ask and opened round 1. ${run}/evidence/goal-create-prompt.json`);
+  evidence.created = { doneTest: created.goal.doneTest, planner: created.goal.planner, sink: created.goal.sink, askId, place: state.place, rounds: rounds() };
+  console.log(`PASS missing fields refused=3; goals created by refusals=0; goals with the human's done-when linked to an ask and in round 1=1. ${run}/evidence/goal-create-prompt.json`);
 } finally {
   writeFileSync(join(run, 'evidence/goal-create-prompt.json'), JSON.stringify(evidence, null, 2));
   await transport.close();
