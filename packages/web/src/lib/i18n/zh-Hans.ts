@@ -197,6 +197,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'ask.lessDone': '收起已完成待办',
   'ask.moreDoneFailed': '已完成的待办没读出来。',
   'ask.settleFailed': '请求没能关闭，请重试。',
+  'ask.unfinishedSteps': '这个请求还有未完成的步骤：{titles}',
+  'ask.unfinishedSteps.noTitles': '这个请求还有未完成的步骤。',
   'ask.moreDoneRefused': '已完成的待办没读出来：{reason}',
   'ask.todos': '待办',
   'ask.removed': '已移除',
