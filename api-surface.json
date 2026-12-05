@@ -965,6 +965,7 @@
     "messages.statusChanged",
     "neo.changed",
     "neo.publications.changed",
+    "neo.session.link.changed",
     "neo.session.notice",
     "neo.session.notices",
     "neo.speech",
@@ -31718,6 +31719,9 @@
                                           },
                                           "provider": {
                                             "type": "string"
+                                          },
+                                          "remoteControl": {
+                                            "type": "boolean"
                                           }
                                         },
                                         "required": [
@@ -31789,6 +31793,9 @@
                                     },
                                     "provider": {
                                       "type": "string"
+                                    },
+                                    "remoteControl": {
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
@@ -37771,6 +37778,9 @@
                                 },
                                 "provider": {
                                   "type": "string"
+                                },
+                                "remoteControl": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -37842,6 +37852,9 @@
                           },
                           "provider": {
                             "type": "string"
+                          },
+                          "remoteControl": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -38374,6 +38387,9 @@
                                   },
                                   "provider": {
                                     "type": "string"
+                                  },
+                                  "remoteControl": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -38445,6 +38461,9 @@
                             },
                             "provider": {
                               "type": "string"
+                            },
+                            "remoteControl": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -43599,9 +43618,34 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "session": {
-            "maxLength": 500,
-            "minLength": 1,
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "adapter": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "daemon": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "adapter",
+                  "id"
+                ],
+                "type": "object"
+              }
+            ]
           }
         },
         "required": [
@@ -43662,6 +43706,9 @@
               },
               "provider": {
                 "type": "string"
+              },
+              "remoteControl": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -43682,9 +43729,34 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "session": {
-            "maxLength": 500,
-            "minLength": 1,
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "adapter": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "daemon": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "adapter",
+                  "id"
+                ],
+                "type": "object"
+              }
+            ]
           }
         },
         "required": [
@@ -43744,6 +43816,9 @@
                   },
                   "provider": {
                     "type": "string"
+                  },
+                  "remoteControl": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
