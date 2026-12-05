@@ -583,6 +583,20 @@ jobs:
           path: test-results/daemon/output-${{ matrix.shard }}.log
           retention-days: 7
 
+      - name: Verify Claude Desktop wake recovery through daemon RPC
+        if: matrix.shard == 'shared'
+        run: |
+          TMPDIR=/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh \
+            "$RUNNER_TEMP/desktop-wake-recovery" .claude/skills/verify/claude-desktop-wake-recovery.ts
+        timeout-minutes: 4
+
+      - name: Upload Claude Desktop wake recovery evidence
+        if: always() && matrix.shard == 'shared'
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-wake-recovery
+          path: ${{ runner.temp }}/desktop-wake-recovery
+
   # ============================================
   # WEB TESTS
   # Run on: PR to dev (web paths), push to dev, workflow_dispatch

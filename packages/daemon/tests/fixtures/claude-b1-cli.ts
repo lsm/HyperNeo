@@ -50,6 +50,23 @@ const append = (s: Session, entry: Record<string, unknown>) =>
   );
 const log = (entry: Record<string, unknown>) =>
   appendFileSync(join(evidence, 'native-events.jsonl'), `${JSON.stringify(entry)}\n`);
+const registerNativeSession = (s: Session, entrypoint = 'claude-desktop') => {
+  const registrations = join(home, '.claude/sessions');
+  mkdirSync(registrations, { recursive: true });
+  writeFileSync(
+    join(registrations, `${s.pid}.json`),
+    JSON.stringify({
+      sessionId: s.id,
+      pid: s.pid,
+      procStart: 1,
+      entrypoint,
+      version: '2.1.302',
+      peerProtocol: 1,
+      peerFeatures: ['notify_idle'],
+      messagingSocketPath: join(run, `${s.pid}.sock`),
+    })
+  );
+};
 
 if (process.argv.includes('--bg')) {
   const id = crypto.randomUUID();
@@ -111,21 +128,7 @@ if (process.argv.includes('--bg')) {
       permissionMode: s.permissionMode,
     })
   );
-  const registrations = join(home, '.claude/sessions');
-  mkdirSync(registrations, { recursive: true });
-  writeFileSync(
-    join(registrations, `${s.pid}.json`),
-    JSON.stringify({
-      sessionId: s.id,
-      pid: s.pid,
-      procStart: 1,
-      entrypoint: 'claude-desktop',
-      version: '2.1.302',
-      peerProtocol: 1,
-      peerFeatures: ['notify_idle'],
-      messagingSocketPath: join(run, `${s.pid}.sock`),
-    })
-  );
+  registerNativeSession(s);
   save();
   log({ kind: 'import', id: s.id, mode: s.permissionMode });
 } else if (process.argv.includes('--session-id')) {
@@ -194,6 +197,16 @@ if (process.argv.includes('--bg')) {
     const id = /local_([\da-f-]+)/.exec(text)![1];
     const target = sessions.find((s) => s.id === id)!;
     const record = JSON.parse(readFileSync(recordPath(target), 'utf8'));
+    if (text.startsWith('Please archive')) {
+      target.pid = 0;
+      save();
+      writeFileSync(
+        recordPath(target),
+        JSON.stringify({ ...record, isArchived: true, archiveSetAtMs: Date.now() })
+      );
+      log({ kind: 'archive', target: id });
+      process.exit(0);
+    }
     writeFileSync(
       recordPath(target),
       JSON.stringify({
@@ -243,6 +256,20 @@ if (process.argv.includes('--bg')) {
       text.split('<native_forward_request>\n')[1].split('\n</native_forward_request>')[0]
     );
     const target = sessions.find((s) => `local_${s.id}` === request.session_id)!;
+    const wakeFault = fault();
+    if (wakeFault === 'wake-recovery' || wakeFault === 'wake-headless') {
+      const prepared = readFileSync(transcript(helper), 'utf8');
+      if (prepared.includes('Refusing wake fixture')) {
+        append(helper, {
+          type: 'assistant',
+          message: { content: [{ type: 'text', text: 'I did not forward this request.' }] },
+        });
+        log({ kind: 'wake-refused', helper: helper.id });
+        process.exit(0);
+      }
+      target.pid ||= 9000 + sessions.indexOf(target);
+      registerNativeSession(target, wakeFault === 'wake-headless' ? 'sdk-cli' : 'claude-desktop');
+    }
     if (fault() === 'refused') {
       process.stderr.write('Native send_message refused');
       process.exit(1);
