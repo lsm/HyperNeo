@@ -1926,7 +1926,12 @@ esac
         (self.work / 'windows.json').write_text(json.dumps([cover, target]))
         before = read()
         self.assertEqual(read(fixture_away=True), before + ['get_window_state'])
-        print('hidden_and_away=raised_then_read person_present=read_behind partly_visible=read_behind')
+        target.update(is_on_screen=False, on_current_space=False)
+        (self.work / 'windows.json').write_text(json.dumps([target]))
+        before = read()
+        self.assertEqual(read(fixture_away=True), before + ['bring_to_front', 'get_window_state'])
+        print('hidden_and_away=raised_then_read person_present=read_behind partly_visible=read_behind '
+              'other_space_and_away=raised_then_read')
 
     def test_a_stop_during_the_aim_read_sends_no_click(self):
         pid = finder()

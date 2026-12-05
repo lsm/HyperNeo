@@ -7240,7 +7240,7 @@
               },
               "tool": {
                 "const": "get_window_state",
-                "description": "Read the authorized target window as accessibility content or an image after the required grants are verified. Call this before any click, drag or other pointer action; their x and y are pixels in this screenshot (Retina pixels, not points). Use fresh element handles for subsequent actions.",
+                "description": "Read the authorized target window as accessibility content or an image after the required grants are verified. Call this before any click, drag or other pointer action; their x and y are pixels in this screenshot (Retina pixels, not points). Use fresh element handles for subsequent actions. A window on another desktop (on_current_space false) reads blank or stale. While nobody uses the Mac, this read tries to bring it here first, which fails if the app also has a window on this desktop; press_key cannot switch desktops, so then ask the person to move it.",
                 "type": "string"
               }
             },
@@ -23229,7 +23229,7 @@
                           },
                           "tool": {
                             "const": "get_window_state",
-                            "description": "Read the authorized target window as accessibility content or an image after the required grants are verified. Call this before any click, drag or other pointer action; their x and y are pixels in this screenshot (Retina pixels, not points). Use fresh element handles for subsequent actions.",
+                            "description": "Read the authorized target window as accessibility content or an image after the required grants are verified. Call this before any click, drag or other pointer action; their x and y are pixels in this screenshot (Retina pixels, not points). Use fresh element handles for subsequent actions. A window on another desktop (on_current_space false) reads blank or stale. While nobody uses the Mac, this read tries to bring it here first, which fails if the app also has a window on this desktop; press_key cannot switch desktops, so then ask the person to move it.",
                             "type": "string"
                           }
                         },
