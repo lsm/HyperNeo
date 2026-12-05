@@ -1,4 +1,5 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { Logger } from '../logger.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
 
@@ -40,6 +41,8 @@ export function requireNeoTodoMayFinish<T extends { todo: NeoTodo; patch?: NeoTo
   };
 }
 
+const log = new Logger('neo-todo-completion');
+
 export const NEO_TODO_CHECK_ALREADY_MET =
   'check_already_met: this check already passes, so the todo would close without its work. Name the outcome this work produces, such as the pull request it will open, not one that is already done.';
 
@@ -52,7 +55,14 @@ export async function readNeoTodoDraftCheck(
   const probe = { id: crypto.randomUUID(), ...draft } as NeoTodo;
   return Promise.resolve()
     .then(() => rule.check(probe, { readOnly: true }))
-    .catch(() => null);
+    .catch((error) => {
+      log.warn(
+        'Draft check read failed; check_already_met not applied',
+        { pack: draft.check?.pack, kind: draft.check?.kind },
+        error
+      );
+      return null;
+    });
 }
 
 export function requireNeoTodoCheckUnmet<T>(
