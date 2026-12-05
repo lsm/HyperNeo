@@ -26,13 +26,20 @@ function planActionRead(
   const consent = desktopConsent(todo);
   if (consent) return { reason: consent };
   if (!workDir) return { reason: 'desktop_not_enabled' };
-  const { element_token, x, y, pid, window_id, ui_tree_revision, session } = action.call.args;
+  const { tool, args } = action.call;
+  const { element_token, pid, window_id, ui_tree_revision, session } = args;
+  const [x, y] =
+    tool === 'drag'
+      ? [args.from_x, args.from_y]
+      : tool === 'zoom'
+        ? [args.x1, args.y1]
+        : [args.x, args.y];
   if (typeof element_token !== 'string' && (typeof x !== 'number' || typeof y !== 'number'))
     return { reason: 'action_target_required' };
   if (
     typeof pid !== 'number' ||
     typeof window_id !== 'number' ||
-    typeof ui_tree_revision !== 'number'
+    (tool !== 'zoom' && typeof ui_tree_revision !== 'number')
   )
     return { reason: 'target_unverified' };
   return {

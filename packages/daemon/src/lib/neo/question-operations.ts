@@ -174,7 +174,9 @@ export function createNeoWorkerQuestionWriter(
     )
     .pipe(
       (input: z.infer<typeof WorkerQuestion>) =>
-        input.action ? fail('action_card_unavailable') : { value: input },
+        input.action
+          ? fail('action_card_unavailable: ask the human to perform the desktop action themselves.')
+          : { value: input },
       'outcome',
       'result:outcome'
     )
