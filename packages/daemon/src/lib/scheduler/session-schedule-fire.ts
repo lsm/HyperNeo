@@ -4,9 +4,11 @@ import type { SessionSchedule } from '../../storage/repositories/session-schedul
 import type { WorkRef, WorkStatus } from '../drivers/types.ts';
 import type { SessionScheduler } from './session-schedules.ts';
 
+export type ScheduleTargetStatus = WorkStatus | 'archived' | 'not_found' | 'not_open';
+
 export interface ScheduleFireDeps {
   scheduler: SessionScheduler;
-  status(target: WorkRef): Promise<WorkStatus | 'not_found' | 'not_open'>;
+  status(target: WorkRef): Promise<ScheduleTargetStatus>;
   deliver(
     schedule: SessionSchedule,
     messageId: string,
@@ -30,6 +32,18 @@ type Delivery = {
   expiresAt?: number;
 };
 type Gate<T> = { value: T } | { reason: Outcome };
+
+function targetSkip(status: ScheduleTargetStatus, waitProbe: boolean, alwaysFire = false) {
+  if (status === 'not_found' || status === 'not_open' || (waitProbe && status === 'archived'))
+    return 'target_gone';
+  if (
+    status === 'archived' ||
+    (status === 'stopped' && !waitProbe) ||
+    (!alwaysFire && (status === 'running' || status === 'queued'))
+  )
+    return 'skipped_busy';
+  return status === 'needs_you' && !alwaysFire ? 'skipped_needs_you' : null;
+}
 
 export function createSessionScheduleFire(deps: ScheduleFireDeps) {
   const { scheduler } = deps;
@@ -71,15 +85,12 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     .pipe(
       async (run: Run): Promise<Gate<Run>> => {
         const { schedule, facts } = run;
-        if (facts === 'not_due' && schedule.sourceKind === 'wait_probe')
-          return finish(schedule, 'skipped_not_due');
+        const waitProbe = schedule.sourceKind === 'wait_probe';
+        if (facts === 'not_due' && waitProbe) return finish(schedule, 'skipped_not_due');
         const status = await deps.status(schedule.target);
-        if (status === 'not_found' || status === 'not_open') return finish(schedule, 'target_gone');
         const alwaysFire = scheduler.source(schedule.sourceKind)?.alwaysFire;
-        if (status === 'stopped' || (!alwaysFire && (status === 'running' || status === 'queued')))
-          return finish(schedule, 'skipped_busy');
-        if (status === 'needs_you' && !alwaysFire) return finish(schedule, 'skipped_needs_you');
-        return { value: run };
+        const skip = targetSkip(status, waitProbe, alwaysFire);
+        return skip ? finish(schedule, skip) : { value: run };
       },
       'run',
       'result:run'

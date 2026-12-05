@@ -19,6 +19,7 @@ import type { OperationRegistry } from '../operations/registry.ts';
 import { hyperneoWorkStatus } from '../drivers/hyperneo-adapter.ts';
 import { neoSessionStatus } from '../neo/session-status.ts';
 import type { WaitProbeOccurrence } from '../neo/wait-probe.ts';
+import type { ScheduleTargetStatus } from './session-schedule-fire.ts';
 
 type WorkInputReceipt = z.infer<typeof WorkInputReceiptSchema>;
 type WorkInputEvidence = z.infer<typeof WorkInputEvidenceSchema>;
@@ -43,6 +44,7 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
           ok: true;
           value: {
             status?: WorkStatus;
+            archived?: boolean;
             inputId?: string;
             unconfirmed?: boolean;
             receipt?: WorkInputReceipt;
@@ -64,9 +66,7 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
     return value;
   };
   return {
-    status: async (
-      ref: SessionSchedule['target']
-    ): Promise<WorkStatus | 'not_found' | 'not_open'> => {
+    status: async (ref: SessionSchedule['target']): Promise<ScheduleTargetStatus> => {
       if (ref.adapter === 'hyperneo' && !ref.daemon && ref.id.startsWith('neo:')) {
         const session = db.getSession(ref.id);
         if (!session) return 'not_found';
@@ -83,6 +83,7 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
         if (sessionUnavailable(session.status)) return 'not_open';
       }
       const { status, turnQuestion } = result.value;
+      if (status === 'stopped' && result.value.archived) return 'archived';
       return status === 'needs_you' && turnQuestion && !turnQuestion.answerInApp ? 'done' : status;
     },
     deliver: async (
