@@ -495,6 +495,9 @@ function requireWorkSource<Value>(
 export const isBusyWork = (status: string | undefined) =>
   status === 'running' || status === 'queued';
 
+const isBusyRefusal = (status: StatusResult | null | undefined) =>
+  !!status && !status.ok && status.reason === 'busy';
+
 async function requireFreeWorker<Value>(
   input: QueuedInput,
   caller: OperationCaller,
@@ -508,7 +511,8 @@ async function requireFreeWorker<Value>(
   const status = routeStatus(input, deps);
   if ('reason' in status) return { value: route };
   const worker = await readWorkStatus(status.value, { ref: input.ref }, deps);
-  if (!worker.ok || !isBusyWork(worker.value.status)) return { value: route };
+  if (!isBusyRefusal(worker) && !(worker.ok && isBusyWork(worker.value.status)))
+    return { value: route };
   const queued = await queue.wait(todoId, input.ref, (input as SendInput).message);
   return { reason: reject('worker_busy', WORKER_BUSY_DETAIL[queued], true) };
 }
@@ -1043,9 +1047,15 @@ export async function reuseIdleWorker(
       matchingPreparation(preparation.preparation, input.preparation, priorContext.perRoundFields)
     ) {
       const status = await priorAdapter.status?.({ adapter: assigned.adapter, id: assigned.id });
-      if (status && !status.ok && status.reason !== 'not_found' && status.reason !== 'not_open')
+      if (
+        status &&
+        !status.ok &&
+        status.reason !== 'not_found' &&
+        status.reason !== 'not_open' &&
+        status.reason !== 'busy'
+      )
         return status;
-      if (status?.ok) {
+      if (status?.ok || isBusyRefusal(status)) {
         adapter = priorAdapter;
         context = priorContext;
       }
@@ -1100,6 +1110,14 @@ export async function reuseIdleWorker(
       .status({ adapter: adapter.id, id: prior.id })
       .catch(() => null);
     if (priorStatus?.ok) discovered.push(priorStatus.value);
+    else if (isBusyRefusal(priorStatus))
+      discovered.push({
+        ref: { adapter: adapter.id, id: prior.id },
+        title: prior.id,
+        place: { ...input.place, folder },
+        status: 'running',
+        lastActivityAt: 0,
+      });
   }
   const candidates = discovered.map((work) => ({
     work,
@@ -1137,6 +1155,7 @@ export async function reuseIdleWorker(
     const live = await adapter.status?.(existing.work.ref).catch(() => null);
     if (
       reuseHolds.has(key) ||
+      isBusyRefusal(live) ||
       (live?.ok ? isBusyWork(live.value.status) : isBusyWork(existing.work.status))
     ) {
       busyRole = existing;
@@ -1199,7 +1218,7 @@ export async function reuseIdleWorker(
     const identity = status?.ok ? status.value : null;
     if (adapter.status && identity?.status !== 'done') {
       reuseHolds.delete(key);
-      if (prior?.id === work.ref.id && identity && todoId) {
+      if (prior?.id === work.ref.id && (identity || isBusyRefusal(status)) && todoId) {
         const queued = (await deps.todoWorker?.wait(todoId, work.ref, input.message)) ?? 'none';
         return reject('worker_busy', WORKER_BUSY_DETAIL[queued], true);
       }
