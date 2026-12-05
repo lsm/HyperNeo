@@ -202,7 +202,11 @@ async function compacted(record: RcToggle['record'], deps: ClaudeDesktopAdapterD
   const file = path ? await open(path).catch(() => null) : null;
   if (!file) return false;
   try {
-    let position = Math.max(0, (from ?? 0) - COMPACT_MARK.length);
+    const { size } = await file.stat();
+    let position = Math.max(
+      0,
+      (from !== undefined && from <= size ? from : 0) - COMPACT_MARK.length
+    );
     const buffer = Buffer.alloc(1 << 20);
     for (;;) {
       const { bytesRead } = await file.read(buffer, 0, buffer.length, position);
@@ -225,11 +229,15 @@ async function compacted(record: RcToggle['record'], deps: ClaudeDesktopAdapterD
 export async function retireCompacted(
   records: readonly ClaudeDesktopRecord[],
   deps: ClaudeDesktopAdapterDeps,
-  title: string
+  title: string,
+  keep: readonly ClaudeLiveSession[] = []
 ) {
   const helpers = records.filter(
     (record): record is RcToggle['record'] =>
-      record.title === title && !record.isArchived && !!record.cliSessionId
+      record.title === title &&
+      !record.isArchived &&
+      !!record.cliSessionId &&
+      !keep.some((session) => session.sessionId === record.cliSessionId)
   );
   const stale = await Promise.all(helpers.map((record) => compacted(record, deps)));
   const retired = helpers.filter((_, index) => stale[index]);
@@ -275,8 +283,10 @@ export async function openRcToggle(
   context?: WorkCallContext,
   fresh = false
 ): Promise<OpenHelper> {
-  const { usable, retired } = await retireCompacted(records, deps, title);
-  const opened = await openUsableHelper(usable, liveSessions, deps, title, fresh);
+  const keepLive = !context;
+  const keep = keepLive ? liveSessions : [];
+  const { usable, retired } = await retireCompacted(records, deps, title, keep);
+  const opened = await openUsableHelper(usable, liveSessions, deps, title, fresh, keepLive);
   return title === DESKTOP_WAKE_TITLE ? opened : archiveRetired(opened, retired, deps, context);
 }
 
@@ -285,7 +295,8 @@ async function openUsableHelper(
   liveSessions: readonly ClaudeLiveSession[],
   deps: ClaudeDesktopAdapterDeps,
   title: string,
-  fresh: boolean
+  fresh: boolean,
+  keepLive: boolean
 ): Promise<OpenHelper> {
   if (!fresh && findRcToggle(records, liveSessions, title)?.live)
     return openHelper(records, liveSessions, deps, title);
@@ -308,7 +319,7 @@ async function openUsableHelper(
     const live = await probeLiveClaudeSessions(deps);
     if ('reason' in live) return live;
     return openHelper(
-      fresh ? [] : (await retireCompacted(current, deps, title)).usable,
+      fresh ? [] : (await retireCompacted(current, deps, title, keepLive ? live.value : [])).usable,
       live.value,
       deps,
       title

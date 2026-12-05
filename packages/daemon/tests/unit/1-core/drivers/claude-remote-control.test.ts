@@ -604,6 +604,39 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(spawned).toEqual([]);
   });
 
+  test('without a reply destination a live compacted neo-helper is kept, not doubled', async () => {
+    const old = record('old', { title: 'neo-helper', cwd: '/Users/test' });
+    write(old);
+    const project = join(dir, 'projects/-Users-test');
+    mkdirSync(project, { recursive: true });
+    writeFileSync(
+      join(project, 'cli-old.jsonl'),
+      `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`
+    );
+    live = [{ sessionId: 'cli-old', status: 'idle', name: 'neo-helper', pid: 1, owner: 'desktop' }];
+    const result = await openRcToggle([old], live, deps(), 'neo-helper');
+    expect(result).toMatchObject({ value: { record: { sessionId: 'local_old' } } });
+    expect(spawned).toEqual([]);
+  });
+
+  test('a compaction written after the transcript shrank is still found', async () => {
+    const old = record('old', { title: 'neo-helper', cwd: '/Users/test' });
+    write(old);
+    const project = join(dir, 'projects/-Users-test');
+    mkdirSync(project, { recursive: true });
+    const transcript = join(project, 'cli-old.jsonl');
+    writeFileSync(transcript, `${JSON.stringify({ type: 'user', pad: 'x'.repeat(4000) })}\n`);
+    const shared = deps();
+    const context = { from: 'session:neo', caller: { source: 'internal' as const } };
+    expect(await openRcToggle([old], [], shared, 'neo-helper', context)).toMatchObject({
+      value: { record: { sessionId: 'local_old' } },
+    });
+    writeFileSync(transcript, `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`);
+    spawned.length = 0;
+    const result = await openRcToggle([old], [], shared, 'neo-helper', context);
+    expect(result).toMatchObject({ value: { record: { sessionId: 'local_new-rc' } } });
+  });
+
   test.each(['desktop-wake', 'neo-helper'])(
     'a dead %s is reused without leaking replacement records',
     async (title) => {
