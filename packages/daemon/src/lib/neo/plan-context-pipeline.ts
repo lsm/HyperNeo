@@ -25,6 +25,7 @@ export type NeoPlanFacts = {
 
 export type NeoTurnContext = {
   now(): number;
+  missedReplies?(now: number): Promise<string[]>;
   read(now: number): Promise<NeoTurnEntry[]>;
   lastShownAt(): Promise<number | null>;
   markShown(at: number): Promise<void>;
@@ -73,6 +74,19 @@ export function createNeoPlanContext(
         const text = renderNeoTurnList(list, now);
         await turns.markShown(now);
         return [context, text].filter(Boolean).join('\n\n');
+      },
+      ['source', 'context'],
+      'context'
+    )
+    .pipe(
+      async (source: Parameters<typeof planNeoPlanContext>[2], context: string) => {
+        if (source !== 'prompt' || !turns?.missedReplies) return context;
+        const ids = await turns.missedReplies(turns.now());
+        return ids.length
+          ? [`Human messages left without a reply: ${ids.join(', ')}`, context]
+              .filter(Boolean)
+              .join('\n\n')
+          : context;
       },
       ['source', 'context'],
       'context'

@@ -1,4 +1,8 @@
-import { neoTurnLastShown, neoTurnMarkShown } from '../repositories/neo-turn-list-worker.ts';
+import {
+  neoTurnLastShown,
+  neoTurnMarkShown,
+  neoUnresolvedHumanInputs,
+} from '../repositories/neo-turn-list-worker.ts';
 import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
 import { neoMemoryReads, neoMemoryWrites } from '../repositories/neo-memory-worker.ts';
 import { goalRoundReads, goalRoundWrites } from '../repositories/goal-round-worker.ts';
@@ -306,6 +310,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoTodoSessionReads,
     neoTurnLastShown,
     neoTurnMarkShown,
+    neoUnresolvedHumanInputs,
     workCleanupReads,
     workCleanupWrites,
     neoTodoSessionWrites,
