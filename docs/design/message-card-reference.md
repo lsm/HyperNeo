@@ -68,14 +68,12 @@ Web generalizes `cardReplyTarget` and `neoCardReplyReads` to take either
 | retired with no answer    | The faint line `Asked: <question> · Withdrawn` (`chat.cardReplyWithdrawn`) |
 | unreadable                | Nothing extra; the message text stands alone                               |
 
-One new string, the chip's open state (`chat.cardChipOpen`: Open / 待回答); the
-other states reuse `ask.answered`, `chat.cardReplyHeld` and
-`chat.cardReplyWithdrawn`. The answer text uses the same formatter as the
-card-reply line and answered records: option labels, yes/no labels, todo
-titles or typed text, never a raw `yes`. Button-only cards (yes/no with
-labels, choice without reply) render exactly as their card row does; a press
-records `answeredBy: 'button'` through `neo.question.answer`, so Neo learns
-the answer through the same note.
+One new string, the chip's state (`chat.cardChipOpen`: Open / 待回答). The answer
+text uses the same formatter as the card-reply line and answered records:
+option labels, yes/no labels, todo titles or typed text, never a raw `yes`.
+Button-only cards (yes/no with labels, choice without reply) render exactly as
+their card row does; a press records `answeredBy: 'button'` through
+`neo.question.answer`, so Neo learns the answer through the same note.
 
 One place per card. Clients reconcile by the resolved question ID, the one
 reached after following `replacedBy`, the same way the card-reply line does:
@@ -84,10 +82,11 @@ reached after following `replacedBy`, the same way the card-reply line does:
   in it that resolve to the same question ID, the newest (highest
   publication sequence) decides. A `cardReply` publication keeps its quote
   anchor either way.
-- Older `card` messages, including ones that named a different retired card
-  leading to the same replacement, show a compact chip: the card title and
-  its state (open, answered, set aside or withdrawn). A tap opens that card
-  in Work. Older `cardReply` messages show nothing extra, as today.
+- While the resolved card is open and not held, older `card` messages,
+  including ones that named a different retired card leading to the same
+  replacement, show a compact chip: the card title and Open. A tap opens
+  that card in Work. Once the card is answered, held or withdrawn, the chip
+  disappears. Older `cardReply` messages show nothing extra, as today.
 - Open card, newest is a `card` message: it renders the buttons and the
   standalone open row (`kind: 'question'` entry) is hidden.
 - Open card, newest is a `cardReply`: no message renders buttons; the open
@@ -140,9 +139,10 @@ Ships with the server slice, in `neo.publication.publish.md`:
   pressed. The answer record sits after the human message and the publication
   shows no buttons and no second answered line. Two messages name two cards
   retired into the same open replacement: only the newer shows buttons; the
-  older shows the chip, and tapping it opens the card in Work. A question
-  named first by a `cardReply` and then by a `card` message, with its answer
-  record past the newest 30, shows one answered line, under the newer message,
-  and the quote still jumps. A card retired without replacement shows the
-  withdrawn line. Screenshots in en and zh-Hans.
+  older shows the chip, and tapping it opens the card in Work. After the card
+  is answered, the chip is gone and the answer record sits at answer time. A
+  question named first by a `cardReply` and then by a `card` message, with its
+  answer record past the newest 30, shows one answered line, under the newer
+  message, and the quote still jumps. A card retired without replacement shows
+  the withdrawn line. Screenshots in en and zh-Hans.
 - **Phones:** the same flow through each app's verify skill.
