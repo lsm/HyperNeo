@@ -12,6 +12,7 @@ This applies to `claude-desktop` sources only. Other adapters keep their links a
 - `turnRemoteControlOn` confirms with `awaitRecord(... claudeRemoteLink)`. The same stale bridge id makes that check pass at once.
 - `work.remoteControl` never reaches Desktop for such a session: `requireDisconnectedTarget` returns "already set" when `claudeRemoteLink(record)` finds the stale id (#12441).
 - The card opens `source.link` directly when `source.remoteControl === true`, and the question card mounts the session control only when the stored source has a link (`NeoAskTodos.tsx`). A stale stored link is opened; a missing one never appears.
+- The todo runner's needs-you report (`neoTodoNeedsYouNote`) embeds `live.remoteLink ?? live.link`, so Neo can relay the stale bridge URL to the human.
 
 ## The rule: each Open checks first
 
@@ -20,6 +21,7 @@ No Desktop event is known to signal that a running session lost Remote Control, 
 - Claude Desktop card, question, publication and `neo.session.link` responses carry the session reference and a state (`on`, `off`, `connecting` or a note), never a URL. Stored URLs for these sources are ignored.
 - Every tap on Open calls `neo.session.follow`, which runs the ensure and a native read, and returns a URL only when that read, made during this call, says on. The tap opens that URL and nothing else. There is no `ready` state and no second tap.
 - A browser needs the user's gesture to open a tab, and the read is async. So the tap opens a blank tab synchronously (with `opener` cleared), then points it at the confirmed URL, or closes it and shows the state if the read did not say on. The native app handoff (`handoffNativeSessionLink`) needs no gesture and simply waits for the result.
+- The needs-you report for a Claude Desktop worker uses only `live.link`, the local `claude://` link, never `remoteLink`. The local Desktop link and the session notice's native Open stay as they are: they open Desktop on this Mac, not the Remote Control bridge.
 
 The state on a card can be stale, but it never carries a URL. A stale state costs one tap that re-checks.
 
@@ -51,7 +53,7 @@ One superpipe pipeline in `packages/daemon/src/lib/drivers/`, `claude-remote-con
 6. **Read** natively. On off, send `CLAUDE_RC_TOGGLE_REQUEST` once, then read again within the existing follow budget (30 × 2 s).
 7. **Outcome:**
    - on: the URL (subject to the bridge proof above).
-   - the native switch tool returned a refusal or error in the helper's turn: **refused**, with a note.
+   - the native switch tool returned a correlated, definitive refusal in the helper's turn: **refused**, with a note. A temporary tool error is unavailable.
    - still off at the end of the budget, or unavailable: `connecting`. A switch that was delivered but has not taken effect yet is not a refusal.
 
 Concurrent ensures for one session share one in-flight promise, like `pendingWakes`.
@@ -59,7 +61,9 @@ Concurrent ensures for one session share one in-flight promise, like `pendingWak
 ## What retries a connecting card
 
 - `warmLinkedSession` runs the ensure when a card, question or publication is created, with its existing `warmingSessionLinks` dedupe. Its condition changes from "has a link and `remoteControl === false`" to "is a Claude Desktop source and not `on`".
-- The session watcher already polls `work.status` for every linked session, and the operation routes an attached daemon's ref to its owner. On each poll that finds a linked Desktop session `connecting`, it calls `warmLinkedSession`. The ensure is deduplicated and its plan is cheap, so this covers an outside turn ending (with or without a Desktop process), a permission prompt answered, and a slot freed by another session, on the local or an attached daemon.
+- The ensure always runs on the owner daemon. Its typed outcome crosses the daemon boundary through the existing routed `work.remoteControl` (`remoteControlWork`, `forwardWork`): `RemoteControlWorkResultSchema` grows from `{ delivered }` to `{ delivered, state: 'on' | 'off' | 'connecting' | 'refused', url? }`, with `url` only for `on`. `readNeoSessionSource` takes the URL from that result alone, never from `work.status`.
+- The owner keeps each session's last ensure state in memory (URL-free) and `work.status` reports it as `remoteControl: 'on' | 'off' | 'connecting' | 'refused'`, unknown after a restart. The flag is no longer derived from the record.
+- The session watcher already polls `work.status` for every linked session through the same routing, so it reads that state for local and attached sessions alike. On each poll that finds a linked Desktop session `connecting` or unknown, it calls `warmLinkedSession`. The ensure is deduplicated and its plan is cheap, so this covers an outside turn ending (with or without a Desktop process), a permission prompt answered, and a slot freed by another session, on the local or an attached daemon.
 - The existing `neo.session.link.changed` event, keyed by worker reference, pushes each new state to open cards.
 
 ## The note
@@ -68,6 +72,6 @@ Only a native refusal shows a note: "Claude Desktop refused to turn on Remote Co
 
 ## Slices
 
-1. Probe and pin (prerequisite for slice 3): capture real helper transcript rows for `get_session` true, false and unavailable, and for the native switch on an adopted session: accepted, delivered but not yet effective, and refused. Capture a reconnect with old bridge ids still in the record and show which source names the active bridge. Add tests for today's quit case (stale `remoteControl: true`, "already set").
+1. Probe and pin (prerequisite for slice 3): capture real helper transcript rows for `get_session` true, false and unavailable, and for the native switch on an adopted session: accepted, delivered but not yet effective, and refused. Capture a reconnect with old bridge ids still in the record and show which source names the active bridge. Add tests for today's quit case (stale `remoteControl: true`, "already set", and the stale bridge URL in the needs-you report).
 2. Build: the receipt-bound native read with those fixtures, including a late result from a preceding request that must be rejected, and the pure plan.
-3. Wire, in one slice so the gate and a usable Open land together: the ensure behind `work.remoteControl` and `neo.session.follow` in place of `requireDisconnectedTarget`'s stale-link check, the `relayWake` send limit, URL-free Claude Desktop sources, the one-tap Open with the reserved tab, the question card mount for every Desktop source, the warmup condition and the watcher retry. It fixes the stale-id half of #12441; the restart half stays there. Tests cover a same-`pid` disconnect between taps and an outside turn ending with no Desktop process.
+3. Wire, in one slice so the gate and a usable Open land together: the ensure behind `work.remoteControl` and `neo.session.follow` in place of `requireDisconnectedTarget`'s stale-link check, the `relayWake` send limit, URL-free Claude Desktop sources, the one-tap Open with the reserved tab, the question card mount for every Desktop source, the warmup condition, the typed routed outcome and `work.status` state, the watcher retry, and the needs-you report. It fixes the stale-id half of #12441; the restart half stays there. Tests cover a same-`pid` disconnect between taps, an outside turn ending with no Desktop process, and the same Open and recovery (outside turn, cap block) on an attached daemon.
