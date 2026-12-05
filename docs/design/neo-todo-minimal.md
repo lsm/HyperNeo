@@ -78,6 +78,10 @@ runner's check pass (`listCheckable`, then the pack's `check`) polls it as it do
 **2. Dependencies are explicit.** Only `depends_on` holds a todo back. `position` is
 display order. `neo.todo.add` requires `after`; `[]` means it waits for nothing.
 
+> Changed by `todo-ask-placement.md`: for Neo's own adds without a human message, the daemon
+> places the todo from `after`; `askId` joins only before a step of that ask finishes, or
+> when the todo continues a live step in it.
+
 | Prerequisite is | Dependents |
 |---|---|
 | `done` | start |
@@ -138,6 +142,9 @@ Remove.
 and returns the existing one. A pack supplies the matter key (the coding pack: the pull
 request or issue); core only compares keys. An open ask with no live todo and no open
 card is settled by the daemon after Neo has had one turn to write its outcome.
+
+> Changed by `todo-ask-placement.md`: an ask that placement would open for a matter that
+> already has an open ask joins that ask instead, so the rule holds without a proposal.
 
 **9. Limits and priority.** How many todos run at once is decided by the program, in
 core: `planWorkQueue` in `packages/daemon/src/lib/work-queue/` is a pure function, and no
