@@ -7,12 +7,18 @@ const page = resolve('../desktop/src-tauri/loading/permissions.html');
 const script = resolve('../desktop/src-tauri/loading/permissions.js');
 
 describe('desktop permissions page', () => {
-  it('guides through both permissions in order and closes once both are enabled', async () => {
+  it('guides through the five setup steps and keeps completed checks visible', async () => {
     const window = new Window();
     window.document.write(readFileSync(page, 'utf8'));
-    let status = { accessibility: false, screenRecording: false };
+    let status = {
+      accessibility: false,
+      screenRecording: false,
+      installed: false,
+      guardianAccessibility: false,
+      guardianInputMonitoring: false,
+    };
     const invoke = vi.fn(async (command: string) =>
-      command === 'desktop_permission_status' ? status : undefined
+      command === 'desktop_setup_status' ? status : undefined
     );
     const poll = vi.fn<(refresh: () => Promise<void>, delay: number) => void>();
     Object.assign(window, { __TAURI_INTERNALS__: { invoke }, setTimeout: poll });
@@ -23,33 +29,35 @@ describe('desktop permissions page', () => {
     try {
       window.eval(readFileSync(script, 'utf8'));
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(button('#open-accessibility').closest('section')?.hasAttribute('hidden')).toBe(false);
-      expect(button('#open-screen-recording').closest('section')?.hasAttribute('hidden')).toBe(
-        true
-      );
       expect(poll).toHaveBeenLastCalledWith(expect.any(Function), 1000);
-      button('#open-accessibility').click();
-      expect(invoke).toHaveBeenCalledWith('open_desktop_permission_settings', {
-        permission: 'accessibility',
-      });
+      const steps = [
+        ['#open-accessibility', 'accessibility', 'open_desktop_permission_settings'],
+        ['#open-screen-recording', 'screenRecording', 'open_desktop_permission_settings'],
+        ['#install-locked-use', 'installed', 'setup_locked_use'],
+        ['#open-guardian-accessibility', 'guardianAccessibility', 'setup_locked_use'],
+        ['#open-guardian-input-monitoring', 'guardianInputMonitoring', 'setup_locked_use'],
+      ] as const;
+      for (const [index, [id, permission, command]] of steps.entries()) {
+        expect(button(id).disabled).toBe(false);
+        for (const [later] of steps.slice(index + 1)) {
+          expect(button(later).disabled).toBe(true);
+        }
+        expect(button('#finish-setup').disabled).toBe(index < 2);
+        button(id).click();
+        expect(invoke).toHaveBeenCalledWith(command, { permission });
 
-      status = { ...status, accessibility: true };
-      await refresh();
-      expect(button('#open-accessibility').closest('section')?.hasAttribute('hidden')).toBe(true);
-      expect(button('#open-screen-recording').closest('section')?.hasAttribute('hidden')).toBe(
-        false
-      );
-      button('#open-screen-recording').click();
-      expect(invoke).toHaveBeenCalledWith('open_desktop_permission_settings', {
-        permission: 'screenRecording',
-      });
+        status = { ...status, [permission]: true };
+        await refresh();
+        expect(button(id).hidden).toBe(true);
+        expect(button(id).closest('li')?.querySelector('[role="status"]')?.textContent).toBe(
+          '✓ Complete'
+        );
+      }
+
       expect(invoke).not.toHaveBeenCalledWith('plugin:window|close');
-
-      const scheduled = poll.mock.calls.length;
-      status = { ...status, screenRecording: true };
-      await refresh();
-      expect(invoke).toHaveBeenCalledWith('plugin:window|close');
-      expect(poll).toHaveBeenCalledTimes(scheduled);
+      expect(button('#finish-setup').textContent).toBe('Done');
+      button('#finish-setup').click();
+      expect(invoke).toHaveBeenCalledWith('finish_desktop_setup');
     } finally {
       await window.happyDOM.close();
     }
