@@ -16,6 +16,8 @@ conflict. Unknown, foreign, standalone, answered, retired and held questions
 are refused without taking the request ID, which can be reused with an open
 card. The MCP refusal tells Neo how to reuse the request ID and leave
 standalone questions in the Inbox.
+The helper also answers a separate card immediately before the publication's
+writer call, and checks that the writer refuses to store that reference.
 The reader returns exactly two publications with their card references.
 A separate quoted notice is then revised to carry both a quote and a card.
 After answering that card, a retry returns the same revision and removing the

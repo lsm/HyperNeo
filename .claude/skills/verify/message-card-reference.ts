@@ -59,6 +59,7 @@ try {
     VALUES (?, ?, ?, 'Proceed?', 'yesno', ?, ?, 1)`);
   question.run('open', 'child', null, 'open', null);
   question.run('second', 'parent', null, 'open', null);
+  question.run('race', 'parent', null, 'open', null);
   question.run('foreign', 'foreign-child', null, 'open', null);
   question.run('standalone', null, root, 'open', null);
   question.run('retired', 'parent', null, 'retired', null);
@@ -100,6 +101,27 @@ try {
     hub.request<T>('operation.invoke', { name, input });
   const answer = await rpc<{ ok: boolean }>('neo.question.answer', { questionId: 'open', answer: 'yes' });
   assert.equal(answer.ok, true, JSON.stringify(answer));
+  const gateway = app.db.gateway;
+  const call = gateway.call;
+  let answeredBeforeAppend = false;
+  gateway.call = (async (...args: Parameters<typeof call>) => {
+    if (args[0].name === 'neo.publications.write' && !answeredBeforeAppend) {
+      answeredBeforeAppend = true;
+      const answer = await rpc<{ ok: boolean }>('neo.question.answer', { questionId: 'race', answer: 'yes' });
+      assert.equal(answer.ok, true, JSON.stringify(answer));
+    }
+    return Reflect.apply(call, gateway, args);
+  }) as typeof call;
+  try {
+    const raced = await publish('race', 'race');
+    observed.raced = raced;
+    assert.equal(answeredBeforeAppend, true);
+    assert.equal(raced.accepted, false);
+    assert.equal(raced.reason, 'card_not_open');
+    assert.match(raced.detail, /answered/);
+  } finally {
+    gateway.call = call;
+  }
   const retry = await publish('original', 'open');
   observed.retry = retry;
   assert.equal(retry.accepted, true);
@@ -167,7 +189,7 @@ try {
   assert.equal(earlierRetry.created, false);
   assert.deepEqual(earlierRetry.publication, revised.publication);
   observed.revised = revised.publication;
-  process.stdout.write(`Verified 6 refusals, 3 conflicts, 3 identical retries and ${cards.length + 1} stored publications.\n`);
+  process.stdout.write(`Verified 7 refusals, 3 conflicts, 3 identical retries and ${cards.length + 1} stored publications.\n`);
 } finally {
   await transport.close();
   await app.cleanup();
