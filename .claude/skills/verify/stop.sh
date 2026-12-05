@@ -26,7 +26,7 @@ legacy_tree() {
 
 stop_process() {
   local target=$1 signal tree attempts=150
-  local targets=("$target")
+  local targets=("$@")
   for signal in TERM KILL; do
     if (( target > 0 )); then
       # Follow descendants before their leaders can exit and leave them behind.
@@ -64,7 +64,8 @@ sweep() {
     $1 == uid && $3 == 1 && $6 !~ /^Z/ && age($5) >= 10800 {
       if ($2 == $4 &&
           (($7 ~ /^hyperneo-verify:[0-9]+:daemon$/ && is_daemon()) ||
-           ($7 ~ /^hyperneo-verify:[0-9]+:mock-api$/ && $8 ~ /^[.]claude\/skills\/verify\/[^\/]+[.]ts$/))) {
+           ($7 ~ /^hyperneo-verify:[0-9]+:mock-api$/ && $8 ~ /^[.]claude\/skills\/verify\/[^\/]+[.]ts$/) ||
+           ($7 ~ /^hyperneo-verify:[0-9]+:watch$/ && $8 ~ /\/launch[.]sh$/ && $9 == "--watch-owner"))) {
         split($7, tag, ":")
         groups[$2]=tag[2]
       } else if ($7 ~ /(^|\/)bun$/ &&
@@ -93,15 +94,21 @@ case "${1:-}" in
     exit $?
     ;;
   --group)
-    valid_pid "${2:-}" || exit 64
-    stop_process "-$2"
+    shift
+    [ "$#" -gt 0 ] || exit 64
+    groups=()
+    for pid; do
+      valid_pid "$pid" || exit 64
+      groups+=("-$pid")
+    done
+    stop_process "${groups[@]}"
     exit $?
     ;;
 esac
 
 RUN=${1:?usage: stop.sh <run-dir> | --sweep}
 status=0
-for name in daemon mock-api; do
+for name in daemon mock-api watch; do
   pid=$(cat "$RUN/$name.pid" 2>/dev/null) || continue
   if ! valid_pid "$pid"; then
     echo "invalid PID for $name" >&2

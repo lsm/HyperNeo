@@ -74,6 +74,11 @@ export HYPERNEO_DATA_DIR="$RUN/data"
   `debug`) on `launch.sh` to see its errors in `daemon.log`.
 - Keep launch and proof in the same owning shell with a `stop.sh` EXIT trap;
   exiting a tool shell can terminate its children before the next tool call.
+- A separate watchdog stops the daemon and mock groups when the owner exits,
+  even if SIGKILL prevents shell cleanup. It checks every five seconds and
+  expires runs after three hours by default. Set `VERIFY_RUN_MAX_SECONDS` to
+  give a launch a different age limit in seconds. Save evidence before manually
+  removing a run directory left by SIGKILL.
 - At startup, the wrapper or a standalone launch sweeps same-user verify
   services reparented to PID 1 for runs at least three hours old. Services
   launched by the current skill carry their owner PID so long-running active
@@ -390,7 +395,7 @@ kill "$(cat "$RUN/asr-stub.pid")"   # only if journey 2 started it
 .claude/skills/verify/stop.sh "$RUN"
 ```
 
-`stop.sh` stops both service groups using the run's PID files, waits for
+`stop.sh` stops the service and watchdog groups using the run's PID files, waits for
 them to exit, and removes the PID files. The wrapper retains the run directory
 if a group survives cleanup. Close
 the browser tab you opened. After saving evidence, immediately delete the
