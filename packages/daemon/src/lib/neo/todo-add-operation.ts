@@ -220,7 +220,12 @@ export function wireNeoTodoAdd(
       ['outcome', 'ask', 'input'],
       'result:outcome'
     )
-    .pipe((draft: ResolvedNeoTodoDraft) => readNeoTodoDraftCheck(packs(), draft), 'outcome', 'held')
+    .pipe(
+      (draft: ResolvedNeoTodoDraft, ask: NeoAsk) =>
+        readNeoTodoDraftCheck(packs(), { ...draft, askId: ask.id }),
+      ['outcome', 'ask'],
+      'held'
+    )
     .pipe(
       (draft: ResolvedNeoTodoDraft, held: NeoTodoCheckResult | null) =>
         requireNeoTodoCheckUnmet(draft, held),

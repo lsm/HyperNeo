@@ -1,4 +1,5 @@
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
+import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { describe, expect, test } from 'bun:test';
@@ -29,7 +30,11 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 const owner: OperationCaller = { source: 'mcp', sessionId: 'neo', role: 'neo' };
 const url = (n: number) => `https://github.com/lsm/HyperNeo/pull/${n}`;
 
-function setup(stop: () => Promise<string | null> = async () => null, judged = false) {
+function setup(
+  stop: () => Promise<string | null> = async () => null,
+  judged = false,
+  more: (db: Database) => NeoPack[] = () => []
+) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -65,6 +70,7 @@ function setup(stop: () => Promise<string | null> = async () => null, judged = f
     ...(judged ? { readFacts: todos.readFacts, judge: todos.judge } : {}),
   };
   coding.todos.schema(db);
+  const extra = more(db);
   const told: string[] = [];
   const runner = createNeoTodoRunner({
     limits: () => ({ running: 99, perGroup: 99 }),
@@ -72,7 +78,7 @@ function setup(stop: () => Promise<string | null> = async () => null, judged = f
     store,
     sessions,
     invoke: async () => ({ kind: 'completed', value: null }) as never,
-    packs: () => [coding],
+    packs: () => [coding, ...extra],
     tell: async () => {},
     attend: async (event) => {
       told.push(String(event.facts.text));
@@ -91,7 +97,7 @@ function setup(stop: () => Promise<string | null> = async () => null, judged = f
         retry: async () => ({ ok: false as const, reason: 'not failed' }),
         stop,
       },
-      () => [coding],
+      () => [coding, ...extra],
       () => null
     ).map((op) => [op.name, op])
   );
@@ -601,6 +607,40 @@ describe('a todo check that already holds', () => {
       expect(
         await call('neo.todo.edit', { todoId: started.id, check: merged([url(1)]) })
       ).toMatchObject({ ok: true });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('add refuses a human confirmation the human already gave on this ask', async () => {
+    const { db, store, call } = setup(undefined, false, (db) => [
+      createCoreTodoPack(db, async () => false),
+    ]);
+    try {
+      const card = store.askQuestion(
+        'card',
+        'ask',
+        {
+          text: 'Go ahead?',
+          kind: 'yesno',
+          options: null,
+          multiple: false,
+          noLabel: 'No',
+          yesLabel: 'Yes',
+        },
+        1
+      );
+      store.answerQuestion(card, 'yes', 'button', 2);
+      expect(
+        await call('neo.todo.add', {
+          plan: false,
+          after: [],
+          askId: 'ask',
+          title: 'Apply',
+          instruction: 'Apply the approved change',
+          check: { pack: 'core', kind: 'human_confirmed', params: { questionId: card.id } },
+        })
+      ).toEqual({ ok: false, reason: NEO_TODO_CHECK_ALREADY_MET });
     } finally {
       db.close();
     }

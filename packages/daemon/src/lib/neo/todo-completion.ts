@@ -45,7 +45,7 @@ export const NEO_TODO_CHECK_ALREADY_MET =
 
 export async function readNeoTodoDraftCheck(
   packs: readonly NeoPack[],
-  draft: Pick<NeoTodo, 'check'> & { id?: string }
+  draft: Pick<NeoTodo, 'check' | 'askId'> & { id?: string }
 ): Promise<NeoTodoCheckResult | null> {
   const rule = draft.check ? packs.find((pack) => pack.id === draft.check?.pack)?.todos : null;
   if (!rule) return null;
