@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { readNeoSessionSource } from '../../../../src/lib/neo/session-open-source';
 
 const ref = { adapter: 'claude-desktop', id: 'local_worker' };
+const remoteLink = 'https://claude.ai/code/session_01Abc';
 const summary = {
   ref,
   title: 'Fix the parser',
@@ -28,7 +29,7 @@ function reader(
         value: {
           ...summary,
           remoteControl: on,
-          ...(on ? { remoteLink: 'https://claude.ai/code/session_01Abc' } : {}),
+          ...(on ? { remoteLink } : {}),
         },
       },
     };
@@ -47,7 +48,10 @@ describe('readNeoSessionSource', () => {
       async () => {}
     );
     expect(calls.slice(0, 2)).toEqual(['work.status', 'work.remoteControl']);
-    expect(outcome).toMatchObject({ status: 'found', source: { link: summary.link } });
+    expect(outcome).toMatchObject({
+      status: 'found',
+      source: { link: remoteLink, remoteControl: true },
+    });
   });
 
   test('following reports why Remote Control could not be turned on instead of a link', async () => {
@@ -125,14 +129,14 @@ describe('readNeoSessionSource', () => {
         true,
         async () => {}
       )
-    ).toMatchObject({ status: 'found', source: { link: summary.link } });
+    ).toMatchObject({ status: 'found', source: { link: remoteLink, remoteControl: true } });
   });
 
   test('a plain link read leaves Remote Control alone', async () => {
     const { read, calls } = reader([false]);
     expect(await readNeoSessionSource(ref, () => null, read)).toMatchObject({
       status: 'found',
-      source: { link: summary.link },
+      source: { link: summary.link, remoteControl: false },
     });
     expect(calls).toEqual(['work.status']);
   });
