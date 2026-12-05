@@ -12,6 +12,7 @@ import { MessageHub, type Session, WebSocketClientTransport } from '@hyperneo/sh
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { readNeoPublications } from '../../../../web/src/neo/publication-client.ts';
 import { createOperationRegistry } from '../../../src/lib/operations/registry.ts';
+import { NEO_PACK_SWEEP } from '../../../src/lib/neo/pack-sweep.ts';
 import { createScheduleDelivery } from '../../../src/lib/scheduler/session-schedule-delivery.ts';
 import { NeoAskTodoRepository } from '../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { SessionScheduleRepository } from '../../../src/storage/repositories/session-schedule-repository.ts';
@@ -19,8 +20,10 @@ import { SessionScheduleRepository } from '../../../src/storage/repositories/ses
 async function verifyNeoGithubSource(githubSource: 'store' | 'daemon-gh') {
   const isolated = mkdtempSync(join(tmpdir(), 'neo-sdk-publication-'));
   const requestId = randomUUID();
+  const nextId = randomUUID();
   const nextTurnText = 'Start a separate turn to check for a missed reply.';
   const nextTurnContexts: string[] = [];
+  let sentFollowUpAcknowledgment = false;
   const githubToken = 'ghp_synthetic_loopback_only_012345678901234567890123456789';
   const root = `neo:${randomUUID()}`;
   const approvalProbeFile = join(isolated, 'approval-probe.txt');
@@ -214,6 +217,9 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     const approvalProbe = active && nativeProbeIndex < nativeReadProbes.length;
     if (approvalProbe) approvalProbeIssued = true;
     const publishing = active && !approvalProbe && round < sequence.length;
+    const acknowledgeFollowUp =
+      !!invoke && transcript.includes(nextTurnText) && !sentFollowUpAcknowledgment;
+    if (acknowledgeFollowUp) sentFollowUpAcknowledgment = true;
     if (publishing && round === 0) {
       publicationReady = true;
       await publicationGate;
@@ -235,7 +241,22 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
             name: invoke!.name,
             input: sequence[round++],
           }
-        : { type: 'text', text: 'Done.' };
+        : acknowledgeFollowUp
+          ? {
+              type: 'tool_use',
+              id: 'tool-acknowledge-follow-up',
+              name: invoke!.name,
+              input: {
+                name: 'neo.publication.publish',
+                input: {
+                  requestId: nextId,
+                  text: 'I will check.',
+                  progress: true,
+                  replyTo: [nextId],
+                },
+              },
+            }
+          : { type: 'text', text: 'Done.' };
     if (active) calls.push(block.type);
     const message = {
       id: `msg-fictional-${randomUUID()}`,
@@ -243,7 +264,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       role: 'assistant',
       model: 'claude-haiku-4-5-20251001',
       content: [block],
-      stop_reason: approvalProbe || publishing ? 'tool_use' : 'end_turn',
+      stop_reason: block.type === 'tool_use' ? 'tool_use' : 'end_turn',
       stop_sequence: null,
       usage: { input_tokens: 100, output_tokens: 30 },
     };
@@ -897,7 +918,6 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       '[listening: no]\nPublish a linked reply to this message in this turn. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.',
       '[listening: no]',
     ]);
-    const nextId = randomUUID();
     expect(
       await hub.request('operation.invoke', {
         name: 'neo.message.send',
@@ -909,8 +929,58 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       await new Promise((resolve) => setTimeout(resolve, 50));
     expect(nextTurnContexts).not.toHaveLength(0);
     const nextTurnContext = nextTurnContexts[0];
-    expect(nextTurnContext).toContain(`Human messages left without a reply: ${unansweredId}`);
-    expect(nextTurnContext).not.toContain(`Human messages left without a reply: ${nextId}`);
+    expect(nextTurnContext).toMatch(
+      new RegExp(`Human messages left without a reply: ${unansweredId}(?!,)`)
+    );
+    const finishedFollowUp = async () =>
+      (await statusPage()).items.some(
+        (item) => item.requestId === nextId && item.messageStatus === 'acknowledged'
+      ) && JSON.parse(daemon!.db.getSession(root)?.processingState ?? '{}').status === 'idle';
+    const followUpDeadline = Date.now() + 15_000;
+    while (!(await finishedFollowUp()) && Date.now() < followUpDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await finishedFollowUp()).toBe(true);
+
+    const sweep = async () => {
+      const job = daemon!.jobQueue.enqueue({ queue: NEO_PACK_SWEEP, payload: { scope: 'neo' } });
+      const deadline = Date.now() + 15_000;
+      while (daemon!.jobQueue.getJob(job.id)?.status !== 'completed' && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(daemon!.jobQueue.getJob(job.id)?.status).toBe('completed');
+    };
+    const reminders = () =>
+      nextTurnContexts.filter((text) => text.includes(`(${nextId}): you acknowledged it`));
+    const cards = async () => {
+      const page = await hub.request<{
+        standaloneQuestions?: { replyTo?: string[]; text: string }[];
+      }>('operation.invoke', { name: 'neo.snapshot', input: {} });
+      return (page.standaloneQuestions ?? []).filter((card) => card.replyTo?.includes(nextId));
+    };
+    database.prepare('UPDATE neo_turn_list SET shown_at = 0').run();
+    await sweep();
+    const listDeadline = Date.now() + 15_000;
+    while (!reminders().length && Date.now() < listDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reminders()[0]).toContain('Steps waiting on your next move');
+    expect(await cards()).toEqual([]);
+    database
+      .prepare('UPDATE neo_conversation_asks SET created_at = ? WHERE request_id = ?')
+      .run(new Date(Date.now() - 25 * 3_600_000).toISOString(), nextId);
+    await sweep();
+    await sweep();
+    const escalations = await cards();
+    expect(escalations).toEqual([
+      expect.objectContaining({ text: expect.stringContaining('has not followed up for a day') }),
+    ]);
+    if (process.env.VERIFY_EVIDENCE_DIR)
+      await writeFile(
+        join(process.env.VERIFY_EVIDENCE_DIR, `neo-unanswered-reminders-${githubSource}.json`),
+        JSON.stringify(
+          { unansweredId, nextId, nextTurnContext, waitingList: reminders()[0], escalations },
+          null,
+          2
+        )
+      );
   } finally {
     releasePublication();
     releaseAcknowledgment();

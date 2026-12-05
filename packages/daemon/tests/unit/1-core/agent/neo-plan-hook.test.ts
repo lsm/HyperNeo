@@ -119,6 +119,7 @@ test('keeps the plan when a pack cannot determine step waiting', async () => {
   const db = { gateway: {}, getGlobalSettings: () => ({}) };
   const warnings: string[] = [];
   const service = {
+    waitingMessages: async () => [],
     db,
     runDbOp: async () => null,
     diskHold: null,

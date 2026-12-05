@@ -1,7 +1,10 @@
 import {
   neoTurnLastShown,
   neoTurnMarkShown,
+  neoUnresolvedHumanInputs,
 } from '../../storage/repositories/neo-turn-list-worker.ts';
+import { neoInputWords } from './input-ask.ts';
+import type { NeoTurnEntry } from './attention/turn-list.ts';
 import { registerNeoTurnContext } from './turn-context.ts';
 import { getAvailableModels } from '../model-service.ts';
 import { chooseLine } from './pack-selection.ts';
@@ -460,6 +463,7 @@ export class NeoService {
       failed: (event, error) =>
         this.log.warn(`Attention ${event.kind} ${event.subject.id} pending`, error),
       turns: neoTurnEffects(this.todos, this.runDbOp),
+      messages: (now) => this.waitingMessages(now),
     });
     const runtime = composePacks(this);
     this.builtinPacks = runtime.packs;
@@ -1774,9 +1778,33 @@ export class NeoService {
     });
   }
 
+  private unresolvedMessages(now: number, acknowledged: boolean) {
+    const conversationId = this.repo.conversationId();
+    const sessionId = this.defaultSessionId();
+    return conversationId && sessionId
+      ? this.runDbOp(neoUnresolvedHumanInputs, { conversationId, sessionId, now, acknowledged })
+      : Promise.resolve([]);
+  }
+
+  private async waitingMessages(now: number): Promise<NeoTurnEntry[]> {
+    const sessionId = this.defaultSessionId();
+    if (!sessionId) return [];
+    return (await this.unresolvedMessages(now, true)).map(({ id, createdAt, payload }) => ({
+      id,
+      sessionId,
+      title:
+        neoInputWords(JSON.parse(payload).content).replace(/\s+/g, ' ').trim().slice(0, 100) ||
+        'Human message',
+      since: Date.parse(createdAt),
+      reason: 'message_unanswered',
+    }));
+  }
+
   registerTurnContext() {
     registerNeoTurnContext(this.db, {
       now: Date.now,
+      missedReplies: async (now) =>
+        (await this.unresolvedMessages(now, false)).slice(-20).map(({ id }) => id),
       read: async (now) => {
         const facts = await this.todoSessions.read('neoStepFacts', { includeFinishedAsks: true });
         const steps = await readNeoSteps(
@@ -1793,7 +1821,8 @@ export class NeoService {
           this.log.warn('Neo turn list pack waits failed', error);
           return null;
         });
-        return steps ? neoTurnListOf(steps, facts, now) : [];
+        const messages = await this.waitingMessages(now);
+        return steps ? neoTurnListOf(steps, facts, now, messages) : messages;
       },
       lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
       markShown: (at) => this.runDbOp(neoTurnMarkShown, at),

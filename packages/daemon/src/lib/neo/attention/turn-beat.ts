@@ -5,6 +5,7 @@ import {
   neoTurnMarkShown,
 } from '../../../storage/repositories/neo-turn-list-worker.ts';
 import { neoAskTurnOverdueCause, neoTurnOverdueCause } from '../daemon-cards.ts';
+import { neoDerivedId } from '../derived-id.ts';
 import { openHumanCard } from '../human-card.ts';
 import { NEO_TURN_REASONS, type NeoTurnEntry } from './turn-list.ts';
 
@@ -15,7 +16,10 @@ export type NeoTurnEffects = {
   escalate(entry: NeoTurnEntry, now: number): void;
 };
 
-const turnCard = (store: NeoAskTodoRepository, entry: NeoTurnEntry) =>
+type WorkEntry = Exclude<NeoTurnEntry, { reason: 'message_unanswered' }>;
+const messageCardId = ({ sessionId, id }: { sessionId: string; id: string }) =>
+  neoDerivedId(`neo-message-turn-overdue:${sessionId}:${id}`);
+const turnCard = (store: NeoAskTodoRepository, entry: WorkEntry) =>
   'askId' in entry
     ? { askId: entry.askId, cause: neoAskTurnOverdueCause(entry.askId) }
     : { askId: store.getTodo(entry.id)?.askId, cause: neoTurnOverdueCause(entry.id) };
@@ -26,6 +30,8 @@ export const neoTurnEffects = (store: NeoAskTodoRepository, run: RunDbOp): NeoTu
   opened: (list) =>
     new Set(
       list.flatMap((entry) => {
+        if (entry.reason === 'message_unanswered')
+          return store.getQuestion(messageCardId(entry)) ? [entry.id] : [];
         const { askId, cause } = turnCard(store, entry);
         return askId &&
           store
@@ -39,6 +45,24 @@ export const neoTurnEffects = (store: NeoAskTodoRepository, run: RunDbOp): NeoTu
       })
     ),
   escalate: (entry, now) => {
+    if (entry.reason === 'message_unanswered') {
+      openHumanCard(
+        store,
+        messageCardId(entry),
+        { sessionId: entry.sessionId },
+        {
+          text: `Neo acknowledged "${entry.title}" but has not followed up for a day. Should Neo still follow up?`,
+          kind: 'reply',
+          options: null,
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+          replyTo: [entry.id],
+        },
+        now
+      );
+      return;
+    }
     const { askId, cause } = turnCard(store, entry);
     if (!askId) return;
     openHumanCard(

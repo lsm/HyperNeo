@@ -90,7 +90,8 @@ export const neoStepOwners = (steps: readonly NeoStepRow[], cards: Facts['cards'
 export function neoTurnListOf(
   steps: readonly NeoStepRow[],
   { cards, followUpAsks, finishedAsks }: Pick<Facts, 'cards' | 'followUpAsks' | 'finishedAsks'>,
-  now: number
+  now: number,
+  messages: readonly NeoTurnEntry[] = []
 ): NeoTurnEntry[] {
   const eligible = steps.filter(
     ({ todo }) =>
@@ -133,7 +134,7 @@ export function neoTurnListOf(
     steps.map((row) => row.todo),
     owners,
     now,
-    [...gaps, ...finished]
+    [...gaps, ...finished, ...messages]
   );
 }
 
@@ -157,6 +158,7 @@ export function createNeoAttentionSweep(deps: {
   tell(event: NeoAttentionEvent, now: number): Promise<unknown>;
   failed(event: NeoAttentionEvent, error: unknown): void;
   turns?: NeoTurnEffects;
+  messages?(now: number): Promise<NeoTurnEntry[]>;
 }) {
   const turns = deps.turns;
   return (superpipe({})('neo.attention.sweep') as PipelineAPI)
@@ -180,7 +182,12 @@ export function createNeoAttentionSweep(deps: {
       ['facts', 'scanned'],
       'events'
     )
-    .pipe(neoTurnListOf, ['steps', 'facts', 'now'], 'turnList')
+    .pipe(
+      async (steps: NeoStepRow[], facts: Facts, now: number) =>
+        neoTurnListOf(steps, facts, now, await deps.messages?.(now)),
+      ['steps', 'facts', 'now'],
+      'turnList'
+    )
     .pipe(
       (list: NeoTurnEntry[], steps: NeoStepRow[], now: number) =>
         planNeoTurnEscalation(

@@ -3,7 +3,11 @@ import type { NeoStepOwner, NeoStepReason } from './owner.ts';
 
 export type NeoTurnEntry = Pick<NeoTodo, 'id' | 'title'> & {
   since: number;
-} & ({ reason: NeoStepReason } | { reason: 'ask_finished' | 'follow_up_missing'; askId: string });
+} & (
+    | { reason: NeoStepReason }
+    | { reason: 'ask_finished' | 'follow_up_missing'; askId: string }
+    | { reason: 'message_unanswered'; sessionId: string }
+  );
 export type NeoTurnListSource = 'compact' | 'prompt' | 'beat';
 
 const MINUTE = 60_000;
@@ -26,13 +30,14 @@ export const NEO_TURN_REASONS: Record<NeoTurnEntry['reason'], string> = {
   wait_review: 'its wait is due for review',
   ask_finished: 'all todos are finished',
   follow_up_missing: 'it has no follow-up todo',
+  message_unanswered: 'you acknowledged it but it still needs an answer or a next step',
 };
 
 export function neoTurnList(
   steps: readonly Pick<NeoTodo, 'id' | 'title'>[],
   owners: ReadonlyMap<string, NeoStepOwner>,
   _now: number,
-  askEntries: readonly NeoTurnEntry[] = []
+  otherEntries: readonly NeoTurnEntry[] = []
 ): NeoTurnEntry[] {
   return steps
     .flatMap((step): NeoTurnEntry[] => {
@@ -41,7 +46,7 @@ export function neoTurnList(
         ? [{ id: step.id, title: step.title, reason: next.reason, since: next.since }]
         : [];
     })
-    .concat(askEntries)
+    .concat(otherEntries)
     .sort((a, b) => a.since - b.since || a.id.localeCompare(b.id));
 }
 
@@ -76,7 +81,12 @@ export function renderNeoTurnList(list: readonly NeoTurnEntry[], now: number): s
   let used = bytes(kept[0]);
   for (const [index, item] of list.entries()) {
     const age = now - item.since;
-    const label = item.reason === 'ask_finished' ? 'Ask' : 'Todo';
+    const label =
+      item.reason === 'ask_finished'
+        ? 'Ask'
+        : item.reason === 'message_unanswered'
+          ? 'Message'
+          : 'Todo';
     const action =
       item.reason === 'ask_finished'
         ? ', write the outcome with neo.ask.settle or add the next todo'
