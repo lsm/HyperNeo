@@ -59,10 +59,17 @@ type ReuseFacts = Awaited<ReturnType<NeoTodoSessionRepository['reuseFacts']>>;
 type Folder = { ref: WorkRef; directory: string | null };
 type Pending = {
   pending: string;
-  code: 'archive_refused' | 'worktree_in_use' | 'worktree_unverified' | 'error';
+  code:
+    | 'archive_refused'
+    | 'archive_not_delivered'
+    | 'worktree_in_use'
+    | 'worktree_unverified'
+    | 'error';
 };
+type Waiting = { waiting: number };
 
 const RELEASE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const NOT_DELIVERED_RETRY_MS = 10 * 60_000;
 const daemon: OperationCaller = {
   source: 'internal',
   role: 'neo',
@@ -76,6 +83,17 @@ export function planNeoTodoRelease(row: FinishedWorker): { value: WorkRef } | { 
   if (row.ref.daemon) return { reason: { kept: 'remote_worker' } };
   if (!row.owned) return { reason: { kept: 'not_started_by_us' } };
   return { value: row.ref };
+}
+
+export function planReleaseRetry(
+  ref: WorkRef,
+  row: FinishedWorker,
+  now: number
+): { value: WorkRef } | { reason: Waiting } {
+  const at = row.pending?.code === 'archive_not_delivered' ? row.pending.at : undefined;
+  return at !== undefined && now - at < NOT_DELIVERED_RETRY_MS
+    ? { reason: { waiting: at + NOT_DELIVERED_RETRY_MS } }
+    : { value: ref };
 }
 
 export function requireNeoWorkerFolder(folder: Folder): { value: WorkRef } | { reason: Kept } {
@@ -181,7 +199,9 @@ export function readNeoTodoArchive(
             ? 'worktree_in_use'
             : kept?.startsWith(WORKTREE_UNVERIFIED)
               ? 'worktree_unverified'
-              : 'archive_refused',
+              : result?.reason === 'not_delivered'
+                ? 'archive_not_delivered'
+                : 'archive_refused',
           pending:
             [result?.reason, result?.detail, kept, result?.value?.worktree?.directory]
               .filter(Boolean)
@@ -193,6 +213,7 @@ export function readNeoTodoArchive(
 const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   .input(['row', 'invoke', 'sessions', 'workerCompact', 'now', 'wake'])
   .pipe(planNeoTodoRelease, 'row', 'result:release')
+  .pipe(planReleaseRetry, ['release', 'row', 'now'], 'result:release')
   .pipe(readWorkerFolder, ['release', 'invoke'], 'folder')
   .pipe(requireNeoWorkerFolder, 'folder', 'result:release')
   .pipe(
@@ -266,7 +287,7 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   workerCompact: WorkerCompact | undefined,
   now: number,
   wake: Wake | undefined
-) => Promise<Released | Kept | Pending>;
+) => Promise<Released | Kept | Pending | Waiting>;
 
 export async function releaseNeoTodoWorkers(
   sessions: NeoTodoSessionRepository,
@@ -297,6 +318,7 @@ export async function releaseNeoTodoWorkers(
           code: outcome.code,
           reason: outcome.pending,
           since: row.pending?.since ?? now,
+          at: now,
           notified: row.pending?.notified ?? false,
         };
         if (row.pending?.code !== pending.code)
