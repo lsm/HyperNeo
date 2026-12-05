@@ -30541,6 +30541,7 @@
                             "queued",
                             "working",
                             "read",
+                            "acknowledged",
                             "answered",
                             "failed"
                           ],
@@ -31139,6 +31140,7 @@
                                 "queued",
                                 "working",
                                 "read",
+                                "acknowledged",
                                 "answered",
                                 "failed"
                               ],

@@ -136,7 +136,9 @@ describe('publication speech follows the committed version', () => {
       inputKind: 'human',
       sendStatus: 'enqueued',
     });
-    expect(input.content).toContain('For a quick answer, publish with spoken');
+    expect(input.content).toContain(
+      'Publish a linked reply to this message in this turn with spoken.'
+    );
     expect(await send()).toMatchObject({ accepted: true, listening: 'yes', spokenDelivered: true });
     expect(events.map((e) => e.type)).toEqual(['persisted', 'say', 'publication']);
     expect(events[1]).toMatchObject({ client: 'phone', text: draft.spoken });

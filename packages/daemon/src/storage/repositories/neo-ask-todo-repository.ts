@@ -498,6 +498,7 @@ export class NeoAskTodoRepository {
       .prepare(`WITH answered(id) AS (
           SELECT value FROM neo_publications p, json_each(p.payload_json, '$.replyTo')
             WHERE json_extract(p.payload_json, '$.publishedBy') IS NOT 'front'
+              AND json_extract(p.payload_json, '$.workOn') IS NOT 1
           UNION SELECT value FROM neo_publications p,
             json_each(p.payload_json, '$.cardReply.sourceMessageIds')
             WHERE json_extract(p.payload_json, '$.publishedBy') IS NOT 'front')

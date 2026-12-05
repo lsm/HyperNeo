@@ -12,10 +12,11 @@ import { readRefusedNeoInput } from '../../storage/repositories/neo-front-refusa
 
 type Ask = NeoConversationAsk | NeoConversationAskPageItem;
 export type NeoMessageStatusRef = Pick<Ask, 'conversationId' | 'requestId' | 'askOrigin'>;
+type ReplyStatus = 'acknowledged' | 'answered';
 export type Fact = {
   sendStatus: string | null;
   processing: string | null;
-  answered: boolean;
+  replyStatus?: ReplyStatus;
   messageDbId: string | null;
   reason?: string;
   supersededBy?: string;
@@ -24,17 +25,20 @@ export type NeoMessageStatusPresenter = <T extends Ask>(items: readonly T[]) => 
 
 export function readMessageFacts(db: Database, items: readonly NeoMessageStatusRef[]): Fact[] {
   if (!items.length) return [];
-  const answered = new Set<string>();
+  const replies = new Map<string, ReplyStatus>();
   for (const conversation of new Set(items.map((item) => item.conversationId))) {
     const ids = items
       .filter((item) => item.conversationId === conversation)
       .map((item) => item.requestId);
     const rows = db
-      .prepare(`SELECT DISTINCT ref.value AS id FROM neo_publications p,
-      json_each(p.payload_json, '$.replyTo') ref WHERE p.conversation_id = ?
-      AND ref.value IN (SELECT value FROM json_each(?))`)
-      .all(conversation, JSON.stringify(ids)) as { id: string }[];
-    for (const row of rows) answered.add(JSON.stringify([conversation, row.id]));
+      .prepare(`SELECT ref.value AS id,
+      CASE WHEN MAX(json_extract(p.payload_json, '$.workOn') IS NOT 1)
+        THEN 'answered' ELSE 'acknowledged' END AS status
+      FROM neo_publications p, json_each(p.payload_json, '$.replyTo') ref
+      WHERE p.conversation_id = ? AND ref.value IN (SELECT value FROM json_each(?))
+      GROUP BY ref.value`)
+      .all(conversation, JSON.stringify(ids)) as { id: string; status: ReplyStatus }[];
+    for (const row of rows) replies.set(JSON.stringify([conversation, row.id]), row.status);
   }
   const refs = items.map((item) => ({
     sessionId: item.askOrigin.sessionId,
@@ -54,7 +58,7 @@ export function readMessageFacts(db: Database, items: readonly NeoMessageStatusR
       WHERE session_id = json_extract(ref.value, '$.sessionId') AND message_type = 'user'
       AND sdk_uuid = json_extract(ref.value, '$.messageId') ORDER BY timestamp ASC LIMIT 1)
       ORDER BY CAST(ref.key AS INTEGER)`)
-    .all(JSON.stringify(refs)) as Omit<Fact, 'answered'>[];
+    .all(JSON.stringify(refs)) as Omit<Fact, 'replyStatus'>[];
   return rows.map((row, i) => {
     const item = items[i];
     const retryId = neoDerivedId(`neo-retry:${item.conversationId}:${item.requestId}`);
@@ -64,7 +68,7 @@ export function readMessageFacts(db: Database, items: readonly NeoMessageStatusR
         : {};
     return {
       ...row,
-      answered: answered.has(JSON.stringify([item.conversationId, item.requestId])),
+      replyStatus: replies.get(JSON.stringify([item.conversationId, item.requestId])),
       ...refusal,
     };
   });
@@ -73,7 +77,7 @@ export function readMessageFacts(db: Database, items: readonly NeoMessageStatusR
 function describeMessageStatus(item: Ask, fact: Fact): NeoConversationMessageStatus {
   if (fact.sendStatus === 'failed') return 'failed';
   if (fact.sendStatus === 'consumed') {
-    if (fact.answered) return 'answered';
+    if (fact.replyStatus) return fact.replyStatus;
     const state = parseProcessingState(fact.processing);
     return state.status === 'processing' &&
       state.messageId === item.askOrigin.messageId &&

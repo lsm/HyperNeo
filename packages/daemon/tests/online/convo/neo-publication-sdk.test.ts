@@ -95,6 +95,38 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
   const publicationGate = new Promise<void>((resolve) => {
     releasePublication = resolve;
   });
+  const acknowledgmentText = "I'll look into the moon garden.";
+  let acknowledgmentReady = false;
+  let releaseAcknowledgment = () => {};
+  const acknowledgmentGate = new Promise<void>((resolve) => {
+    releaseAcknowledgment = resolve;
+  });
+  const replyTo = [requestId];
+  const sequence = [
+    {
+      name: 'neo.publication.publish',
+      input: { requestId: 'fictional-ack', text: acknowledgmentText, progress: true, replyTo },
+    },
+    {
+      name: 'neo.publication.publish',
+      input: { requestId: 'fictional-send', text: shortText, details: fullText, replyTo },
+    },
+    {
+      name: 'neo.publication.publish',
+      input: { requestId: 'fictional-verbatim', text: verbatimText, replyTo },
+    },
+    { name: 'neo.rule.save', input: { add: ['Keep synthetic garden changes as drafts.'] } },
+    {
+      name: 'neo.question.ask',
+      input: {
+        retireWhen: pendingTodoCheck,
+        askId: 'fictional-garden',
+        kind: 'reply',
+        text: 'Which synthetic flower?',
+        replyTo,
+      },
+    },
+  ];
   let round = 0;
   const fixture = createServer(async (req, res) => {
     if (req.url?.startsWith('/v1/models')) {
@@ -177,10 +209,14 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     }
     const approvalProbe = active && nativeProbeIndex < nativeReadProbes.length;
     if (approvalProbe) approvalProbeIssued = true;
-    const publishing = active && !approvalProbe && round < 4;
+    const publishing = active && !approvalProbe && round < sequence.length;
     if (publishing && round === 0) {
       publicationReady = true;
       await publicationGate;
+    }
+    if (publishing && round === 1) {
+      acknowledgmentReady = true;
+      await acknowledgmentGate;
     }
     const block = approvalProbe
       ? {
@@ -191,43 +227,9 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       : publishing
         ? {
             type: 'tool_use',
-            id: `tool-fictional-${++round}`,
+            id: `tool-fictional-${round + 1}`,
             name: invoke!.name,
-            input: {
-              name:
-                round <= 2
-                  ? 'neo.publication.publish'
-                  : round === 3
-                    ? 'neo.rule.save'
-                    : 'neo.question.ask',
-              input:
-                round <= 2
-                  ? round === 2
-                    ? {
-                        requestId: 'fictional-verbatim',
-                        text: verbatimText,
-                        links: [],
-                        replyTo: [requestId],
-                      }
-                    : {
-                        requestId: 'fictional-send',
-                        text: shortText,
-                        details: fullText,
-                        links: [],
-                        replyTo: [requestId],
-                      }
-                  : round === 3
-                    ? {
-                        add: ['Keep synthetic garden changes as drafts.'],
-                      }
-                    : {
-                        retireWhen: pendingTodoCheck,
-                        askId: 'fictional-garden',
-                        kind: 'reply',
-                        text: 'Which synthetic flower?',
-                        replyTo: [requestId],
-                      },
-            },
+            input: sequence[round++],
           }
         : { type: 'text', text: 'Done.' };
     if (active) calls.push(block.type);
@@ -611,22 +613,43 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
         name: 'neo.publication.read',
         input: { conversationId: opened.sessionId.slice(4) },
       });
+    const acknowledgmentDeadline = Date.now() + 15000;
+    while (!acknowledgmentReady && Date.now() < acknowledgmentDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(acknowledgmentReady).toBe(true);
+    const acknowledgedPage = await readNeoPublications(
+      { conversationId: opened.sessionId.slice(4), after: 0 },
+      async () => hub,
+      () => true
+    );
+    expect(acknowledgedPage.state).toBe('ready');
+    if (acknowledgedPage.state !== 'ready') throw new Error('Publication read unavailable');
+    const acknowledgments = acknowledgedPage.items.filter(
+      (item) => item.fullText === acknowledgmentText
+    );
+    const acknowledgedStatus = await statusPage();
+    expect(acknowledgments).toEqual([expect.objectContaining({ replyTo })]);
+    expect(acknowledgedStatus.items).toEqual([
+      expect.objectContaining({ requestId, messageStatus: 'acknowledged' }),
+    ]);
+    releaseAcknowledgment();
     let page = await read();
     const deadline = Date.now() + 45000;
     while (
       (!page.items?.some((item: NeoPublication) => item.shortText === shortText) ||
-        !page.items?.some((item: NeoPublication) => item.verbatim === true)) &&
+        !page.items?.some((item: NeoPublication) => item.fullText === verbatimText)) &&
       Date.now() < deadline
     ) {
       await new Promise((resolve) => setTimeout(resolve, 100));
       page = await read();
     }
     expect(page.ok).toBe(true);
-    const verbatim = page.items.filter((item) => item.verbatim === true);
+    const verbatim = page.items.filter((item) => item.fullText === verbatimText);
     expect(verbatim, JSON.stringify({ calls, receipts, sdkErrors })).toHaveLength(1);
+    expect(verbatim[0].verbatim).toBe(true);
     expect(verbatim[0]).not.toHaveProperty('shortText');
     expect(verbatim[0].fullText).toBe(verbatimText);
-    expect(page.items.filter((item) => !item.cardReply)).toHaveLength(3);
+    expect(page.items.filter((item) => !item.cardReply)).toHaveLength(4);
     expect(
       page.items.filter((item) => item.shortText?.startsWith('Daily dropped work '))
     ).toHaveLength(1);
@@ -642,10 +665,14 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       replyTo: [requestId],
     });
     const end = Date.now() + 15000;
-    while (calls.length < nativeReadProbes.length + 5 && Date.now() < end)
+    while (calls.length < nativeReadProbes.length + sequence.length + 1 && Date.now() < end)
       await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(calls).toEqual([...Array(nativeReadProbes.length + 4).fill('tool_use'), 'text']);
+    expect(calls).toEqual([
+      ...Array(nativeReadProbes.length + sequence.length).fill('tool_use'),
+      'text',
+    ]);
     expect(receipts).toMatchObject([
+      { accepted: true, created: true, publication: { replyTo } },
       {
         accepted: true,
         created: true,
@@ -671,7 +698,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       })
     ).toMatchObject({ ok: true, question: { replyTo: [requestId] } });
     page = await read();
-    expect(page.items).toHaveLength(4);
+    expect(page.items).toHaveLength(5);
     const notices = page.items.filter((item) => item.cardReply);
     expect(notices).toHaveLength(1);
     expect(notices[0]).toMatchObject({
@@ -685,7 +712,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       },
     });
     expect(notices[0].replyTo).toBeUndefined();
-    expect(page.items.filter((item) => !item.cardReply)).toHaveLength(3);
+    expect(page.items.filter((item) => !item.cardReply)).toHaveLength(4);
     expect((await read()).items).toEqual(page.items);
     const messageStatuses = await hub.request<{
       items: { requestId: string; messageStatus?: string }[];
@@ -789,6 +816,8 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
             question,
             messageStatuses,
             workingStatus,
+            acknowledgedStatus,
+            acknowledgments,
             unansweredStatus,
             wakeHistory: history,
             webRead,
@@ -861,11 +890,12 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     expect(turn).not.toContain('[message id:');
     expect(turn.match(/<human-message id="/g)).toHaveLength(1);
     expect(human.map((part) => part.text).slice(-2)).toEqual([
-      '[listening: no]\nBefore time-consuming work, publish one short reply first: what you will do, plus a line or two of what you already know. Answer a quick question directly instead. Then continue.',
+      '[listening: no]\nPublish a linked reply to this message in this turn. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.',
       '[listening: no]',
     ]);
   } finally {
     releasePublication();
+    releaseAcknowledgment();
     QueryOptionsBuilder.prototype.build = build;
     await transport?.close();
     await daemon?.cleanup();
