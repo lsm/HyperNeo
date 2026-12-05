@@ -1,0 +1,122 @@
+# Put the card's buttons under the Neo message that asks for it
+
+When Neo's reply says "press the card", the human has to find that card. Open
+cards show in the chat as their own rows, placed when the card was created, so
+the row can be far above the reply. `neo.publication.publish` can link
+projects and artifacts, but not a card.
+
+**Decision:** a publication may name one open card of the same conversation.
+Web, iOS and Android render that card's buttons under the message. A press is
+the same `neo.question.answer` call the card row makes. Once the card is
+answered or retired, the message shows only the result line.
+
+## The publish field
+
+The draft gains one optional field:
+
+```ts
+card?: { questionId: string };   // text(160)
+```
+
+The stored publication keeps `card?: { askId: string; questionId: string }`.
+The daemon fills `askId` from the question row, so clients can reuse the
+card-reply read that needs both IDs. The model never sends `askId`.
+
+One new gate in `neo.publication.deliver`, after the project-link gate, reads
+the question once and refuses the whole publication:
+
+- `unknown_card` when the question does not exist, is a standalone question
+  (owned by a session, answered in the Inbox), or its ask family is not in
+  this conversation. Membership is the existing predicate
+  (`readNeoConversationAskIds`, see
+  [answered-card records](answered-card-records.md)); nothing new decides it.
+- `card_not_open` when the question is answered, retired or held. The detail
+  names its state so Neo can drop the field or ask a new card.
+
+A retry or revision with the same `requestId` may change or drop `card`; the
+gate runs again. Front publications (`publishedBy: 'front'`) do not get the
+field. No other field changes, and `card` combines with `cardReply`,
+`session`, links and artifacts as they already combine.
+
+## What clients read
+
+No new snapshot field and no new event. The publication stream
+(`neo.publication.read` plus its change notices) carries `card`. State comes
+from what clients already read:
+
+- **Open:** the question in `snapshot.todoAsks` (an entry marked
+  `inConversation`), state `open`, not held.
+- **Gone from the snapshot:** one `neo.ask.read` by `askId`, cached, exactly
+  as the card-reply line does today (`useNeoCardReplyLines`).
+- **Replaced:** follow `replacedBy` to the current question with the existing
+  `currentCardQuestion` walk. If that question is open, its buttons show.
+
+Web generalizes `cardReplyTarget` and `neoCardReplyReads` to take either
+`cardReply` or `card`, so one resolver serves both.
+
+## How each state shows
+
+| Question state            | Under the message                                                          |
+| ------------------------- | -------------------------------------------------------------------------- |
+| open, not held            | The card's `QuestionBox` (buttons, reply, hold), as on the card row        |
+| open, held                | The faint line `Asked: <question> · Set aside` (`chat.cardReplyHeld`)      |
+| answered (button or chat) | The faint line `Asked: <question> · You chose: <answer>`                   |
+| retired with no answer    | The faint line `Asked: <question> · Withdrawn` (`chat.cardReplyWithdrawn`) |
+| unreadable                | Nothing extra; the message text stands alone                               |
+
+No new strings. The answer text uses the same formatter as the card-reply line and answered
+records: option labels, yes/no labels, todo titles or typed text, never a raw
+`yes`. Button-only cards (yes/no with labels, choice without reply) render
+exactly as their card row does; a press records `answeredBy: 'button'` through
+`neo.question.answer`, so Neo learns the answer through the same note.
+
+One place to press:
+
+- While a loaded message renders a card's buttons, the standalone open row
+  for that question (`kind: 'question'` entry) is hidden.
+- If several loaded messages name the same card, only the newest renders it;
+  older ones show nothing extra.
+- Once the answered-card record for that question is rendered under a
+  message, its separate timeline line is skipped, the same way a `cardReply`
+  line yields to it today.
+
+A tap on the question title opens the card in Work by question ID.
+
+## Phones
+
+iOS and Android decode `card` as optional on publications, resolve it through
+their existing open-card list and ask read, and reuse their card button view
+and card-reply line view under the message bubble. Same states, same "one
+place to press" rules. Older app builds ignore the field and keep the open row.
+
+## Neo prompt guidance
+
+Ships with the server slice, in `neo.publication.publish.md`:
+
+> When the message asks the human to answer or press a card, set
+> `card.questionId` to that open card's ID. The chat shows the card's buttons
+> under the message, so do not repeat the options in text. Name one card only,
+> from this conversation. `unknown_card` or `card_not_open` means drop the
+> field or ask a new card, then retry the same requestId.
+
+## Slices
+
+1. Daemon, shared and prompt: draft field, stored field, the gate and the
+   guidance.
+2. Web: resolver generalization, the card under the message, row hiding.
+3. iOS, then Android.
+
+## Acceptance
+
+- **Gate:** an open card of this conversation is accepted and stored with its
+  `askId`; another conversation's card, a standalone question and an unknown
+  ID return `unknown_card`; answered, retired and held cards return
+  `card_not_open`; a revision can drop the field.
+- **Isolated daemon and web journey**
+  (`.claude/skills/verify/journeys/message-card-reference.md`): Neo asks a
+  yes/no card, then publishes a message naming it. The buttons show under
+  the message and the old row is gone. Pressing Confirm records the answer by
+  button; the message then shows `Asked: … · You chose: Confirm` and no
+  buttons. A second card retired with a replacement shows the replacement's buttons; one
+  retired without one shows the withdrawn line. Screenshots in en and zh-Hans.
+- **Phones:** the same flow through each app's verify skill.
