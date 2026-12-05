@@ -102,9 +102,14 @@ order flips:
 2. Neo is woken with that stored event.
 3. `turnQuestionWake` is removed when the call returns `told` or a `superseded`
    drop, only if the stored event is unchanged. A `covered by card` drop, a
-   `no_session` drop or a throw keeps it. A Codex-wait todo is not a card wait
-   (`blockedBy` is not `waiting`), so the merged `cardWaitProgress` bypass does
-   not apply and an open card drops the wake as covered.
+   `no_session` drop or a throw keeps it.
+
+Once a relayed card opens, the todo becomes a card wait (`blockedBy: 'waiting'`)
+and merged `noteTurnQuestion` adds `cardWaitProgress`, which bypasses the
+covered drop. For a question with `wait`, the stored event omits
+`cardWaitProgress` when the todo's open card is the recorded `turnQuestionCard`
+for the same question id. That card already covers the turn, so the wake is held
+until the card is answered.
 
 Neo cannot read the wake before the stage exists. While `turnQuestionWake` is
 present, every read whose question has the staged id, at any `wait` including 0
@@ -232,10 +237,10 @@ so the reuse rule above applies to the tracked todo.
   `turnQuestionWake` is removed; the next read shows the same id with
   `wait = 0`: the stored event is sent again, and the mailbox still holds one
   entry.
-- Card open, a new boundary: the wake is dropped as covered and
-  `turnQuestionWake` stays. The human acknowledges the card while the worker
-  still waits: the next refresh wakes Neo with the held event and a new card
-  opens.
+- Card open (the todo now a card wait), a new boundary: the stored event has no
+  `cardWaitProgress`, the wake is dropped as covered and `turnQuestionWake`
+  stays. The human acknowledges the card while the worker still waits: the next
+  refresh wakes Neo with the held event and a new card opens.
 - `no_session` drop: `turnQuestionWake` stays. Two refreshes over the same
   synced worker row, Neo unavailable on the first and available on the second:
   the second wakes Neo.
