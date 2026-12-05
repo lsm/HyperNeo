@@ -106,6 +106,8 @@ rest exists today. A card is button-only when:
   control, restarts Codex Desktop): its ask id is
   `neoDerivedId('codex-setup:' + question.id)`, as `codexSetupQuestion.open`
   derives it;
+- it confirms a goal's final reading (`cause = NEO_GOAL_CONFIRM`, added by
+  the goal final standard design): its yes ends the goal;
 - it has `cause = 'button-only'`. New: `neo.question.ask` gains
   `buttonOnly: true` (not in `AskKinds` today), which sets that cause; a
   caller can only add the restriction. `neo.question.ask` refuses
@@ -217,10 +219,11 @@ persisted `asked` decision would wait forever.
 
 ## Goal confirm
 
-The goal confirm card of the goal final standard design (#12250, not yet
-merged, `cause = NEO_GOAL_CONFIRM`) is not an exception. It follows the
-general rule like every other card: Neo judges a chat reply, `recordReply`
-records `yes` or `no` with the words, and Neo echoes it.
+The goal confirm card of the goal final standard design
+(`goal-final-standard.md`, `cause = NEO_GOAL_CONFIRM`) is button-only, like a
+proposal: its yes ends the goal, so typed words never answer it. Its cause
+is in the predicate above, so `recordReply` refuses it as it refuses every
+button-only card, and the card stays open for its button.
 
 ## What the human sees
 
