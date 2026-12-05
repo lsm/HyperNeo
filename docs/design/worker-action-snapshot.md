@@ -45,22 +45,29 @@ only Safari's markdown), so the host needs only the new driver pin.
 
 New `lib/desktop/approval-snapshot.ts`:
 
-- `approvalSnapshot(structured, call)` returns `{ value }` or `{ reason }`.
-  It merges `elements` and `observations` by `walk_order` and finds the
-  target: the row whose index matches the call's `element_token`, or for a
-  point, the smallest row frame that holds it. No target is
-  `target_unverified`; `truncated: true` or any `degraded_reason` is
-  `context_incomplete`. The value is `{ window, target, rows }`: the
-  window title, the target's `{ role, label, frame, scroll_path }`, and
-  `rows`, the ordered context.
-- A row is context when its `scroll_path` is a prefix of the target's
-  (outside every list, or in a list that holds the target), or when it is
-  a field with a value (`AXTextField`, `AXTextArea`, `AXComboBox`), wherever
-  it sits. A transcript row in a sibling list is not context. Each row keeps
+- `approvalSnapshot(structured, call)` returns `{ value }` or `{ reason }`
+  for the staging read. It merges `elements` and `observations` by
+  `walk_order` and finds the target: the row whose index matches the
+  call's `element_token`, or for a point, the smallest row frame that holds
+  it. No target is `target_unverified`; `truncated: true` or any
+  `degraded_reason` is `context_incomplete`. The value is
+  `{ window, target, rows }`: the window title, the target's
+  `{ role, label, at, scroll_path }` with `at` its frame relative to the
+  window's origin in whole points, and `rows`, the ordered context.
+- Context is what the parent design compares and nothing more: every
+  `AXStaticText` row whose `scroll_path` is a prefix of the target's
+  (outside every list, or in a list that holds the target), and every
+  field value (`AXTextField`, `AXTextArea`, `AXComboBox`) wherever it sits.
+  Buttons, images and other controls are not context, so a changing badge
+  or toggle does not refuse an approval. Each row keeps
   `{ role, label, value }`; ids and frames are left out so a repaint does
   not change them.
-- `sameContext(stored, fresh)` is true when the window title, the target's
-  role and label, and `rows` are equal in order.
+- `matchTarget(stored, freshRows)` never trusts the stored index: a new
+  transcript row shifts indices onto another control. It keeps the fresh
+  rows with the stored role and label whose `at` equals the stored `at`.
+  Exactly one is the target; none, or more than one, is `target_changed`.
+- `sameContext(stored, fresh)` is true when the window title and `rows`
+  are equal in order.
 
 `planActionRead` asks for `max_elements: 600`, the bound the host's own aim
 read uses (`desktop_aim.rs`). `readWorkerActionTarget` becomes one
@@ -83,11 +90,12 @@ change) shows the call only, as now, and the dispatch slice refuses it
 
 ## Dispatch slice
 
-Its `prepare` step runs the same snapshot pipeline on a fresh read. No
-fresh target with the stored role and label is `target_changed`;
-`sameContext` false is `context_changed`. Otherwise it replaces only
-`element_token` and `ui_tree_revision` and dispatches, as the parent
-design says.
+Its `prepare` step reads the window fresh with the same read, merges the
+rows, and runs `matchTarget` on the stored target, then builds the fresh
+context around the matched row and runs `sameContext`. A failed match is
+`target_changed`; a changed context is `context_changed`. Otherwise it
+replaces only `element_token` (the matched row's) and `ui_tree_revision`
+and dispatches, as the parent design says.
 
 ## Tests
 
@@ -95,11 +103,17 @@ design says.
    scroll area, message field below) keeps the header and field and drops
    the transcript. A new transcript row leaves `sameContext` true; a
    changed header or field value makes it false.
-2. Pure: a target inside a list keeps its own list's rows; a point target
-   picks the smallest frame; a truncated read is `context_incomplete`.
-3. Driver: a collapsed unnamed `AXScrollArea` still adds its id to its
+2. Pure: a target inside a list keeps its own list's static text; a point
+   target picks the smallest frame; a truncated read is
+   `context_incomplete`; a changed button title outside the lists leaves
+   `sameContext` true.
+3. Pure: after a new transcript row shifts indices, `matchTarget` picks
+   the control at the stored position, never the one at the old index. Two
+   fresh controls with the stored role, label and position, or one that
+   moved, are `target_changed`.
+4. Driver: a collapsed unnamed `AXScrollArea` still adds its id to its
    descendants' `scroll_path`; `walk_order` interleaves both arrays.
-4. Staging: the card's `action_json` holds the snapshot read at staging; a
+5. Staging: the card's `action_json` holds the snapshot read at staging; a
    relay input naming `snapshot` is refused by the schema.
-5. Web: an action card shows the header and field rows, marks the target
+6. Web: an action card shows the header and field rows, marks the target
    and shows no transcript text.
