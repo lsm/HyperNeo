@@ -50,20 +50,33 @@ keys each occurrence by one message id (`schedule:<id>:<occurrence>`), and ends 
   source id is `<todoId>:<wait.since>`, so a replaced wait has a new source id. It
   has a daily run limit of 1500, like `self_wake`, so it fires every due time
   instead of backing off.
-- Its `facts` is pure over the todo row, `decideWaitProbe(todo, sourceId, now)`. It
-  returns the ask when the todo still waits with this `since`, has a probe, and
-  `now < reviewAt`. Otherwise it returns null, which finishes the schedule as
-  `source_gone`. A cleared, replaced or reviewed wait schedules no more probes.
-  The fire pipeline rechecks only the schedule row between reading facts and
-  sending, so a probe already past its facts step can still arrive once after the
-  wait changed. The same window exists for reminders. The ask must be safe to
-  receive late: the worker checks the condition itself before acting.
+- Its `facts` is pure over the todo row and the worker's queued inputs,
+  `decideWaitProbe(todo, sourceId, queued, now)`. It returns null when the todo no
+  longer waits with this `since`, has no probe, or `now >= reviewAt`; that
+  finishes the schedule as `source_gone`. It returns `not_due` while an earlier
+  probe of this wait is still queued, so probes coalesce to one. Otherwise it
+  returns the ask.
+- The fire pipeline reads source liveness before its busy and `needs_you` skips.
+  Today `skipped_busy` returns before the source is read, so a cleared wait on a
+  busy worker would keep rescheduling. With the liveness read first, a gone
+  source ends the schedule at its next due time whatever the worker is doing.
 - The `neo.todo.wait` write step creates the schedule (cadence `every`, target the
   todo's worker ref) in the same transaction as the wait. Only started todos with
   a worker session are admitted with a probe.
 
-Only one occurrence is outstanding at a time, because the scheduler holds one
-pending job per schedule. A worker that sees the condition met does the step and
+A scheduled `work.send` to a local Codex or Claude Desktop worker can be accepted
+into the worker input queue (`delivered: false`) and dispatched later, behind
+other turns. The scheduler counts that as fired, so its single pending job does
+not by itself bound the probes waiting in that queue. Each probe input therefore
+carries its wait generation (`sourceId`) and expiry (`reviewAt`). The queued
+input's pure `decide` in `worker-input-delivery.ts` re-reads the todo before
+dispatch and fails the input as `probe_expired` when the wait changed or
+`reviewAt` passed. A probe reaches the worker only while its own wait is still
+current, so no late probe acts for a cleared or replaced wait. A probe dispatched
+while its wait was current can still be acted on after the wait ends during that
+turn, so the ask tells the worker to check the condition itself before acting.
+
+A worker that sees the condition met does the step and
 reports as for any other turn; the daemon does not parse replies.
 
 The two delivery paths differ. A local HyperNeo worker gets a mailbox entry under
@@ -88,12 +101,14 @@ probe. A probed wait stays waiting, and `nextStepOwner` hands it to Neo:
   probe stops with it.
 
 Default deadline: a probed wait without `reviewAt` gets
-`since + max(1 h, 3 × every)`. That gives at least three probes and their replies
-before review: one hour at a 10-minute cadence, twelve hours at 240 minutes. An
-explicit `reviewAt` earlier than `since + 2 × every` is refused
-(`review_before_probe`), because it would reach Neo before a probe could answer.
-The cost of reviewing too early is one extra Neo turn; the cost of too late can
-be a night.
+`since + max(1 h, 4 × every)`. It is an escalation budget, not a probe count. An
+every-schedule first runs one interval after creation, so an idle worker gets
+probes at 1, 2 and 3 intervals and a full interval for the third reply before
+review: one hour at a 10-minute cadence, sixteen hours at 240 minutes. Busy skips
+can leave fewer probes; Neo then reviews on time anyway. An explicit `reviewAt`
+follows today's rule (future, within 30 days), so an urgent wait can ask for an
+earlier review. The cost of reviewing too early is one extra Neo turn; the cost
+of too late can be a night.
 
 ## 3. Plan checks through every report path, with typed refusals
 
@@ -101,6 +116,8 @@ be a night.
   `message.send {to, text, check}` in `planSessionCommand`. Text stays required,
   as the simple envelope needs it.
 - The desktop `report` tool gains the same optional `check` field and forwards it.
+  Today it replaces every receipt that is not accepted with "Report was not
+  delivered." It changes to show a rejected receipt's `reason`.
 - `neoPlanCheckBrief` names both paths next to `message.send`.
 
 `recordPlanCheck` becomes the pipeline `neo.planCheck.record`, run from the report
@@ -114,7 +131,7 @@ record plan_check_json in the repository transaction                 (write)
 ```
 
 The send's existing receipt carries the outcome. The report handler returns
-`{kind: 'rejected', reason}` for a refusal, so the CLI or tool shows it and no new
+`{kind: 'rejected', reason}` for a refusal, so the CLI and the desktop tool show it and no new
 worker turn starts. Reasons: `no_check_delivery`, `todo_gone`,
 `checker_model_unknown`, `doer_model_unknown`, `steps_differ` (naming the ids
 expected), `checker_is_doer`, `same_model_as_doer`, and `steps_changed` when the
@@ -131,15 +148,20 @@ No change to removing a plan todo: with this change a valid check can pass.
    each due time; a running or queued worker gets `skipped_busy`; an unconfirmed
    external send is read back, not resent. An unmet probe sends no report to Neo.
 2. Clearing, replacing or reaching the review time of a probed wait ends its
-   schedule as `source_gone` at its next due time; no later probe is scheduled.
+   schedule as `source_gone` at its next due time, also while the worker is busy.
+   A probe accepted into the worker input queue and still queued across a wait
+   replacement or `reviewAt` fails `probe_expired` and is never dispatched. A
+   second due time while a probe is queued sends nothing.
 3. A tick across `reviewAt` with the condition still unmet leaves the probed wait
    waiting, and `nextStepOwner` returns `neo('wait_review')`. Before `reviewAt` it
    returns `daemon`.
 4. A wait with only `reviewAt` still resumes at that time, unchanged.
-5. Default `reviewAt` is one hour at `every: 10` and twelve hours at `every: 240`;
-   `reviewAt` before `since + 2 × every` is refused `review_before_probe`.
+5. Default `reviewAt` is one hour at `every: 10` and sixteen hours at
+   `every: 240`; on an idle worker the third probe is dispatched before it. An
+   explicit earlier `reviewAt` is accepted.
 6. `hyperneo send <neo> --check pass --steps a,b "checked"` and the desktop
    `report` tool with `check` each record a plan check that passes
    `neoPlanRefusal(…, 'check')`.
 7. Each refusal reason returns as a rejected send receipt with that reason and
    writes nothing, including `steps_changed` when a step is added after the brief.
+   The desktop `report` tool shows that reason, not "Report was not delivered."
