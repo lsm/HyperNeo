@@ -98,6 +98,7 @@ try {
   } });
   assert.deepEqual(await report({ ...action, app: helper }), { kind: 'rejected', reason: 'action_app_not_approved' });
   assert.deepEqual(await report({ ...action, call: { tool: 'press_key', args } }), { kind: 'rejected', reason: 'action_target_required' });
+  assert.deepEqual(await report({ ...action, call: { tool: 'click', args: { pid: 42, window_id: 7, x: 0, y: 0 } } }), { kind: 'rejected', reason: 'target_unverified' });
   assert.equal((await report({ ...action, summary: 'Send\nnow' })).kind, 'failed');
   assert.equal((await report({ ...action, call: { ...action.call, approvedCard: 'forged' } })).kind, 'failed');
   assert.equal(requests.length, 0);
@@ -107,13 +108,17 @@ try {
   hostRefusal = null;
   const { key: _key, ...window } = args;
   assert.equal((await report({ ...action, call: { tool: 'click', args: { ...window, x: 0, y: 0 } } })).kind, 'accepted');
+  const drag = await report({ ...action, call: { tool: 'drag', args: { ...window, from_x: 0, from_y: 0, to_x: 2, to_y: 2 } } });
+  assert.equal(drag.kind, 'accepted', JSON.stringify(drag));
+  const zoom = await report({ ...action, call: { tool: 'zoom', args: { pid: window.pid, window_id: window.window_id, x1: 0, y1: 0, x2: 2, y2: 2 } } });
+  assert.equal(zoom.kind, 'accepted', JSON.stringify(zoom));
   assert.equal((await report(action)).kind, 'accepted');
   const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask', {
     kind: 'relay', todoId, text: 'Approve the action?', options: ['Yes', 'No'],
   }, { source: 'mcp', sessionId: neo, role: 'neo' });
   receipts.push(relay);
-  assert.deepEqual(relay, { kind: 'completed', value: { ok: false, reason: 'action_card_unavailable' } });
-  assert.equal(requests.length, 3);
+  assert.deepEqual(relay, { kind: 'completed', value: { ok: false, reason: 'action_card_unavailable: ask the human to perform the desktop action themselves.' } });
+  assert.equal(requests.length, 5);
   for (const read of requests) {
     assert.deepEqual(read.apps, [chrome]);
     assert.equal(read.tool, 'get_window_state');
@@ -121,10 +126,11 @@ try {
     assert.equal(readArgs.pid, args.pid);
     assert.equal(readArgs.window_id, args.window_id);
     assert(!('key' in readArgs));
-    assert(!('x' in readArgs));
+    for (const key of ['x', 'y', 'from_x', 'from_y', 'to_x', 'to_y', 'x1', 'y1', 'x2', 'y2'])
+      assert(!(key in readArgs));
   }
   assert.equal(store.listQuestions(askId).length, 0);
-  console.log('PASS worker action input: scope and target refusals=2 schema refusals=2 host refusals=1 scoped window reads=3 effect calls=0 cards=0');
+  console.log('PASS worker action input: scope and target refusals=3 schema refusals=2 host refusals=1 scoped window reads=5 effect calls=0 cards=0');
 } finally {
   if (host.listening) await new Promise<void>((resolve) => host.close(() => resolve()));
   await app.cleanup();
