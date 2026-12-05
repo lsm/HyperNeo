@@ -1,9 +1,7 @@
-import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { CreateMcpAuditLogParams } from '../../storage/repositories/mcp-audit-log-repository.ts';
-import { desktopCallAuditEntry } from './call-audit.ts';
+import { dispatchAuditedDesktopCall } from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
-import { dispatchDesktopCall } from './host-dispatch.ts';
 import { desktopApps, desktopConsent, type DesktopTodoRow } from './opt-in.ts';
 
 export const WorkerActionSchema = z.strictObject({
@@ -67,28 +65,11 @@ export async function readWorkerActionTarget(
   const read = planActionRead(action, todo, workDir);
   if (!read.value) return read.reason;
   const binding = read.value;
-  const reply = await dispatchDesktopCall(dataDir, {
-    ...binding,
-    todos: liveTodos,
-    callId: randomUUID(),
-  }).catch(async (error: unknown) => {
-    await recordAudit(
-      desktopCallAuditEntry(binding, {
-        bundle_id: binding.apps[0],
-        class: 'observe',
-        decision: 'unknown',
-        reason: 'desktop_host_error',
-        dispatched: 'unknown',
-      })
-    );
-    throw error;
-  });
-  await recordAudit(
-    desktopCallAuditEntry(binding, {
-      ...reply,
-      bundle_id: reply.bundle_id ?? binding.apps[0],
-      class: reply.class ?? 'observe',
-    })
+  const reply = await dispatchAuditedDesktopCall(
+    dataDir,
+    { ...binding, todos: liveTodos },
+    recordAudit,
+    { bundle_id: binding.apps[0], class: 'observe' }
   );
   if (reply.reason) return reply.reason;
   return reply.decision === 'allowed' && reply.bundle_id?.toLowerCase() === action.app.toLowerCase()

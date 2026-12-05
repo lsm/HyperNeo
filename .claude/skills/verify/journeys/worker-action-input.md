@@ -24,8 +24,9 @@ stages one using an element token. Zoom's observation schema has no revision
 field. Staging opens no card. The host receives zero effect calls.
 
 Read `space.audit.list` over the human RPC door. Each scoped host read creates
-one `desktop.call` entry naming the worker, todo, tool, app and outcome. A
-host refusal keeps its reason. A closed connection records an unknown outcome.
+one `desktop.call` entry naming the worker, todo, tool, app, call ID and
+outcome. A host refusal keeps its reason. A closed connection records an
+unknown outcome and the connection error.
 Window data and proposed call arguments stay out of the audit log.
 Keep `observed.json`, `cleanup.json` and the wrapper exit status.
 The synthetic host proves the daemon protocol and app scope. The real Desktop

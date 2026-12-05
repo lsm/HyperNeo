@@ -460,7 +460,7 @@ try {
   const audit = sql.prepare("SELECT session_id, params_summary FROM mcp_audit_log WHERE tool_name='desktop.call'").all() as Array<{ session_id: string; params_summary: string }>;
   assert.equal(audit.length, 1);
   assert.equal(audit[0].session_id, worker);
-  assert.deepEqual(JSON.parse(audit[0].params_summary), { todo: 'todo', session: worker, tool: 'click', app: 'org.example.fixture', class: 'pointer', decision: 'allowed', reason: null, dispatched: true });
+  assert.deepEqual(JSON.parse(audit[0].params_summary), { todo: 'todo', session: worker, tool: 'click', callId: requests[0].callId, app: 'org.example.fixture', class: 'pointer', decision: 'allowed', reason: null, dispatched: true });
   const failed = await call({ name: 'desktop.call', input: { tool: 'get_window_state', args: { pid: 123, window_id: 7 } } });
   const failure = JSON.parse(failed.content[0].text);
   assert.equal(failure.ok, false, JSON.stringify(failed));
@@ -471,7 +471,7 @@ try {
   assert.deepEqual(failed.content.slice(1), driverError.content);
   const audited = sql.prepare("SELECT params_summary FROM mcp_audit_log WHERE tool_name='desktop.call' ORDER BY rowid").all() as Array<{ params_summary: string }>;
   assert.equal(audited.length, 2);
-  assert.deepEqual(JSON.parse(audited[1].params_summary), { todo: 'todo', session: worker, tool: 'get_window_state', app: 'org.example.fixture', class: 'pointer', decision: 'allowed', reason: 'driver_error', dispatched: true });
+  assert.deepEqual(JSON.parse(audited[1].params_summary), { todo: 'todo', session: worker, tool: 'get_window_state', callId: requests[1].callId, app: 'org.example.fixture', class: 'pointer', decision: 'allowed', reason: 'driver_error', dispatched: true });
   const rpc = await invokeOperation(registry, 'desktop.call', input, { source: 'rpc', principal: 'local', sessionId: worker, role: 'direct_task_worker' });
   assert(!('value' in rpc) || !(rpc.value as { dispatched?: boolean }).dispatched);
   const door = planSessionDoorCall({ sender: worker, name: 'desktop.call', input });
