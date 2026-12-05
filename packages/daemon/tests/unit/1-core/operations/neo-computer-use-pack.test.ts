@@ -29,6 +29,9 @@ test('tells workers to keep going on a locked Mac and to wait their turn', () =>
 
 test('routes Remote Control and archiving through daemon operations', () => {
   const instructions = createComputerUsePack().instructions();
+  expect(instructions).toContain(
+    'The daemon alone manages Remote Control, session archiving and session closing.'
+  );
   for (const name of [
     'work.remoteControl',
     'work.status',

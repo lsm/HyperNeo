@@ -14,7 +14,8 @@ of every action, under a heading per action for multi-action tools, so
 neo_publish shows the reply format rules and that a session field adds an
 open button. neo.pack.read for computer-use must describe work.remoteControl,
 work.status, neo.session.follow and neo.session.archive without naming helper
-sessions. The evidence records actual tool
+sessions. Session controls belong exclusively to the daemon. The operation
+index returns only namespace counts. The evidence records actual tool
 definitions, door and list UTF-8 sizes.
 Retain observed.json, proof.log and run-status.json. Browser layout and model
 turns are outside this transport journey.

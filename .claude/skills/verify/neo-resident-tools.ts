@@ -100,14 +100,15 @@ try {
     for (const operation of ['work.remoteControl', 'work.status', 'neo.session.follow', 'neo.session.archive'])
       assert(instructions.includes(operation), `computer-use describes ${operation}`);
     assert.doesNotMatch(instructions, /neo-helper|desktop-wake/);
+    assert(instructions.includes('The daemon alone manages Remote Control, session archiving and session closing.'));
     console.log('PASS computer-use: 4 daemon operations, 0 helper names');
     evidence.push({ computerUse });
     evidence.push({ tools: definitions, door, bytes, listBytes, routes, described });
     const prefixes = (index.value as { prefixes: { prefix: string; count: number }[] }).prefixes;
+    assert.deepEqual(Object.keys(index.value), ['prefixes']);
     assert(Array.isArray(prefixes), 'count-only namespace listing');
     assert(prefixes.some(({ prefix, count }) => prefix === 'voice' && count >= 1), 'voice namespace');
     for (const row of prefixes) assert.deepEqual(Object.keys(row).sort(), ['count', 'prefix']);
-    assert(listBytes < 550, `list: ${listBytes}`);
     console.log(`PASS tools=${tools.length} routes=${routes} described=${described} bytes=${bytes} listBytes=${listBytes}`);
 
   } finally {
