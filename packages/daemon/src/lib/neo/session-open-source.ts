@@ -37,6 +37,28 @@ const FOLLOW_POLLS = 30;
 const FOLLOW_POLL_MS = 2_000;
 const completed = (outcome: OperationOutcome) =>
   outcome.kind === 'completed' ? outcome.value : null;
+const Current = z.object({ ok: z.literal(true), value: WorkSummarySchema });
+const Busy = z.object({ ok: z.literal(false), reason: z.literal('busy') });
+
+async function findWork(ref: WorkRef, read: Read) {
+  const found = FindWorkResultSchema.safeParse(
+    completed(
+      await read('work.find', {
+        idPrefix: ref.id,
+        adapters: [ref.adapter],
+        includeClosed: true,
+        localOnly: !ref.daemon,
+        limit: 50,
+      })
+    )
+  );
+  return found.data?.places
+    .flatMap((place) => place.work)
+    .find(
+      (work) =>
+        work.ref.adapter === ref.adapter && work.ref.daemon === ref.daemon && work.ref.id === ref.id
+    );
+}
 
 async function turnRemoteControlOn(
   plan: Plan,
@@ -125,31 +147,29 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
             },
           },
         };
-      const result = await read('work.status', { ref });
-      const current = z
-        .object({ ok: z.literal(true), value: WorkSummarySchema })
-        .safeParse(result.kind === 'completed' ? result.value : null);
-      if (!current.success)
+      const status = completed(await read('work.status', { ref }));
+      const current =
+        Current.safeParse(status).data?.value ??
+        (Busy.safeParse(status).success ? await findWork(ref, read) : undefined);
+      if (!current)
         return failed(
-          z
-            .object({ ok: z.literal(false), reason: z.literal('not_found') })
-            .safeParse(result.kind === 'completed' ? result.value : null).success
+          z.object({ ok: z.literal(false), reason: z.literal('not_found') }).safeParse(status)
+            .success
             ? 'not_found'
             : 'unavailable'
         );
-      const remoteControl =
-        ref.adapter === 'claude-desktop' ? current.data.value.remoteControl : undefined;
-      const remoteLink = neoSafeSessionLink(current.data.value.remoteLink, true);
+      const remoteControl = ref.adapter === 'claude-desktop' ? current.remoteControl : undefined;
+      const remoteLink = neoSafeSessionLink(current.remoteLink, true);
       return {
         value: {
           status: 'found',
           source: {
-            ...workerIdentity(ref, current.data.value.title),
+            ...workerIdentity(ref, current.title),
             provider: workerEngine(ref.adapter),
             ...(remoteControl === undefined ? {} : { remoteControl }),
             link:
               (remoteControl ? remoteLink : null) ??
-              neoSafeSessionLink(current.data.value.link, !!ref.daemon) ??
+              neoSafeSessionLink(current.link, !!ref.daemon) ??
               (remoteControl === false ? null : remoteLink),
           },
         },

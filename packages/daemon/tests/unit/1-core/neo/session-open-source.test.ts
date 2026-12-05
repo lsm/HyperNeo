@@ -153,4 +153,124 @@ describe('readNeoSessionSource', () => {
       )
     ).toMatchObject({ status: 'found', source: { link: summary.link } });
   });
+  test('linking a busy Codex thread beyond the folder listing finds it by full id', async () => {
+    const thread = { adapter: 'codex-desktop', id: 'thread-beyond-listing' };
+    const row = (workRef: object, title: string) => ({
+      ...summary,
+      ref: workRef,
+      title,
+      link: `codex://threads/${title}`,
+    });
+    const finds: unknown[] = [];
+    const read = (async (name: string, input: unknown) => {
+      if (name === 'work.status')
+        return {
+          kind: 'completed',
+          value: {
+            ok: false,
+            reason: 'busy',
+            detail: 'The Codex thread still has a live turn.',
+          },
+        };
+      finds.push(input);
+      return {
+        kind: 'completed',
+        value: {
+          places: [
+            {
+              place: summary.place,
+              lastActivityAt: 1,
+              openCount: 3,
+              archivedCount: 0,
+              adapters: ['codex-desktop'],
+              work: [
+                row({ ...thread, daemon: 'paired' }, 'other-daemon'),
+                row({ adapter: 'claude-desktop', id: thread.id }, 'other-adapter'),
+                row(thread, 'busy-thread'),
+              ],
+            },
+          ],
+          unreachable: [],
+        },
+      };
+    }) as never;
+    for (const follow of [false, true])
+      expect(
+        await readNeoSessionSource(
+          thread,
+          () => null,
+          read,
+          follow,
+          async () => {}
+        )
+      ).toMatchObject({
+        status: 'found',
+        source: { name: 'busy-thread', link: 'codex://threads/busy-thread' },
+      });
+    expect(finds[0]).toEqual({
+      idPrefix: thread.id,
+      adapters: ['codex-desktop'],
+      includeClosed: true,
+      localOnly: true,
+      limit: 50,
+    });
+  });
+
+  test('linking a busy Codex thread on a paired daemon finds it on that daemon', async () => {
+    const thread = {
+      adapter: 'codex-desktop',
+      id: 'thread-remote',
+      daemon: 'paired',
+    };
+    const finds: unknown[] = [];
+    const read = (async (name: string, input: unknown) => {
+      if (name === 'work.status')
+        return {
+          kind: 'completed',
+          value: { ok: false, reason: 'busy', detail: 'live turn' },
+        };
+      finds.push(input);
+      return {
+        kind: 'completed',
+        value: {
+          places: [
+            {
+              place: summary.place,
+              lastActivityAt: 1,
+              openCount: 2,
+              archivedCount: 0,
+              adapters: ['codex-desktop'],
+              work: [
+                {
+                  ...summary,
+                  ref: { adapter: thread.adapter, id: thread.id },
+                  title: 'local',
+                },
+                {
+                  ...summary,
+                  ref: thread,
+                  title: 'remote',
+                  link: 'codex://threads/remote',
+                },
+              ],
+            },
+          ],
+          unreachable: [],
+        },
+      };
+    }) as never;
+    expect(await readNeoSessionSource(thread, () => null, read)).toMatchObject({
+      status: 'found',
+      source: { name: 'remote', link: 'codex://threads/remote' },
+    });
+    expect(finds).toEqual([
+      {
+        idPrefix: thread.id,
+        adapters: ['codex-desktop'],
+        includeClosed: true,
+        localOnly: false,
+        limit: 50,
+      },
+    ]);
+  });
 });
