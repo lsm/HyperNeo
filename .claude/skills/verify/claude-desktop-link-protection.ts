@@ -11,8 +11,10 @@ import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/driver
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
+import { DevicePairingRepository } from '../../../packages/daemon/src/storage/repositories/device-pairing-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { recordWorkerStarted, workStartedSessionReads } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = process.argv.at(-1)!;
 const home = join(run, 'home');
@@ -64,12 +66,16 @@ const card = seed('Open card', true);
 const oldCard = seed('Older card', true);
 const closedCard = seed('Closed card', true);
 const unlinked = seed('Unlinked worker', true);
+const attachedWorker = seed('Worker linked from an attached daemon', true);
+const expiredHold = seed('Worker with an expired attached link', true);
 const app = await createDaemonApp({
   config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(data, 'daemon.db') }),
   verbose: false,
 });
 assert.notEqual(app.server.port, 8399);
 const outcomes: unknown[] = [];
+const hub = new MessageHub({ defaultSessionId: 'global' });
+let peer: WebSocketClientTransport | undefined;
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
@@ -89,8 +95,34 @@ try {
   };
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
-  for (const ref of [publication, oldPublication, card, oldCard, closedCard, unlinked])
+  for (const ref of [publication, oldPublication, card, oldCard, closedCard, unlinked, attachedWorker, expiredHold])
     recordWorkerStarted(db, ref);
+  const { code } = new DevicePairingRepository(db).createCode('daemon', 'Synthetic peer', true, Date.now());
+  const base = `http://127.0.0.1:${app.server.port}`;
+  const redeemed = await fetch(`${base}/pair`, {
+    method: 'POST',
+    body: JSON.stringify({ code, name: 'Synthetic peer' }),
+  });
+  assert.equal(redeemed.status, 200);
+  const { credential, kind } = await redeemed.json();
+  assert(kind === 'daemon' && typeof credential === 'string');
+  peer = new WebSocketClientTransport({
+    url: `ws://127.0.0.1:${app.server.port}/ws`,
+    autoReconnect: false,
+    createSocket: (url) => new WebSocket(url, {
+      headers: { authorization: `Bearer ${credential}` },
+    }),
+  });
+  hub.registerTransport(peer);
+  await peer.connect();
+  const hold = (ref: typeof attachedWorker, until: number) =>
+    hub.request('operation.invoke', {
+      name: 'work.remoteControl.hold', input: { ref, until },
+    }).catch((error) => ({ error: String(error) }));
+  const held = await hold(attachedWorker, Date.now() + minute);
+  const expired = await hold(expiredHold, Date.now() - minute);
+  const untrusted = await hold({ ...attachedWorker, id: 'unknown-worker' }, Date.now() + minute);
+  outcomes.push({ held, expired, untrusted });
   for (const [ref, age] of [[publication, 59], [oldPublication, 60]] as const) {
     const saved = await invoke('neo.publication.publish', {
       requestId: ref.id,
@@ -129,17 +161,22 @@ try {
     linkedSession: (id, at) => app.db.gateway.call(workStartedSessionReads, 'linkedClaudeSession', id, at),
   });
   outcomes.push({ sweep });
-  assert.deepEqual(sweep, { ok: true, value: { requested: 4 } });
-  for (const [ref, remoteControl] of [[publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const) {
+  for (const [ref, remoteControl] of [[attachedWorker, true], [expiredHold, false], [publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const) {
     const result = await invokeOperation(registry, 'work.status', { ref }, caller);
     assert(result.kind === 'completed', JSON.stringify(result));
     const status = result.value as Result<WorkDetail>;
     assert(status.ok, JSON.stringify(status));
-    assert.equal(status.value.remoteControl, remoteControl, status.value.title);
     outcomes.push({ title: status.value.title, remoteControl: status.value.remoteControl });
+    assert.equal(status.value.remoteControl, remoteControl, status.value.title);
   }
-  console.log('Remote Control kept: 2. Idle shutoffs: 4. Publication, open card, closed card and hard cap verified.');
+  assert.deepEqual(sweep, { ok: true, value: { requested: 5 } });
+  assert.deepEqual(held, { ok: true });
+  assert.deepEqual(expired, { ok: false, reason: 'expired' });
+  assert.deepEqual(untrusted, { ok: false, reason: 'not_found' });
+  console.log('Remote Control kept: 3. Idle shutoffs: 5. Local links and paired-daemon holds verified.');
 } finally {
+  await peer?.close();
+  hub.cleanup();
   await app.cleanup();
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(outcomes, null, 2));
 }
