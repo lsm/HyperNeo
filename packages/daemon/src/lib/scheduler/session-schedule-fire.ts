@@ -20,7 +20,7 @@ export interface ScheduleFireDeps {
 type Outcome = { outcome: string };
 type Run = {
   schedule: SessionSchedule;
-  facts: NonNullable<Awaited<ReturnType<SessionScheduler['facts']>>>;
+  probeFacts?: NonNullable<Awaited<ReturnType<SessionScheduler['facts']>>>;
 };
 type Delivery = {
   schedule: SessionSchedule;
@@ -76,27 +76,28 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     )
     .pipe(
       async (schedule: SessionSchedule): Promise<Gate<Run>> => {
+        if (schedule.sourceKind !== 'wait_probe') return { value: { schedule } };
         const facts = await scheduler.facts(schedule);
-        return facts ? { value: { schedule, facts } } : finish(schedule, 'source_gone');
+        if (!facts) return finish(schedule, 'source_gone');
+        if (facts === 'not_due') return finish(schedule, 'skipped_not_due');
+        return { value: { schedule, probeFacts: facts } };
       },
       'run',
       'result:run'
     )
     .pipe(
       async (run: Run): Promise<Gate<Run>> => {
-        const { schedule, facts } = run;
-        const waitProbe = schedule.sourceKind === 'wait_probe';
-        if (facts === 'not_due' && waitProbe) return finish(schedule, 'skipped_not_due');
+        const { schedule } = run;
         const status = await deps.status(schedule.target);
         const alwaysFire = scheduler.source(schedule.sourceKind)?.alwaysFire;
-        const skip = targetSkip(status, waitProbe, alwaysFire);
+        const skip = targetSkip(status, schedule.sourceKind === 'wait_probe', alwaysFire);
         return skip ? finish(schedule, skip) : { value: run };
       },
       'run',
       'result:run'
     )
     .pipe(
-      async ({ schedule, facts }: Run): Promise<Gate<Delivery>> => {
+      async ({ schedule, probeFacts }: Run): Promise<Gate<Delivery>> => {
         const source = scheduler.source(schedule.sourceKind);
         if (!source) throw new Error(`Unregistered schedule source: ${schedule.sourceKind}`);
         const limit = source.dailyRunLimit?.(schedule.sourceId) ?? null;
@@ -119,6 +120,8 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             },
           };
         }
+        const facts = probeFacts ?? (await scheduler.facts(schedule));
+        if (!facts) return finish(schedule, 'source_gone');
         if (facts === 'not_due') return finish(schedule, 'skipped_not_due');
         const nudge = facts.digest === schedule.factsDigest;
         if (nudge && limit === null && !source.alwaysFire) {
