@@ -1,4 +1,4 @@
-# Phone apps over the e2e relay, without a VPN
+# Phone apps over the e2e relay, as a connection option
 
 Status: design, 2026-12-05. Nothing here is built yet.
 
@@ -12,7 +12,8 @@ Today the iOS and Android apps reach the daemon through Tailscale Serve
 - `PUT /api/attachments/{sha256}` ([attachment upload](attachment-upload.md)) and
   `GET /api/sessions/{id}/messages/{id}/images/{n}`.
 
-This design swaps the route for the signed end-to-end relay (protocol v0: pinned
+This design adds the signed end-to-end relay as a second way to connect, next
+to the saved address (protocol v0: pinned
 keys, `Noise_IKpsk2` pairing, `Noise_IK` sessions, at most 65,519 plaintext bytes
 per Noise transport frame, encrypted notifications). Both ends dial out on TLS
 443; the relay forwards ciphertext only between paired endpoints. The app
@@ -20,6 +21,27 @@ protocol inside is unchanged. Prerequisite: the relay protocol v0 spec and the
 TypeScript and Swift SDKs are published publicly. Slice 2 adds the spec link and
 pins the SDK versions here, so the framing, reconnect and push claims can be
 checked against them.
+
+Self-hosting users keep entering an address (Tailscale or any URL) or choose the
+relay. A later product step runs the server side in the cloud for users with an
+account, so they need neither; it is out of scope here.
+
+## Choosing a connection
+
+Each daemon saved in the app has one connection kind, shown and changeable in
+that daemon's settings:
+
+- **Address** (today's behavior, unchanged): a URL the user types or scans, over
+  Tailscale or any reachable host.
+- **Relay**: available once the phone has a relay pin for that daemon.
+
+The daemon's QR carries the relay fields only while it is signed in to remote
+access. Scanning a QR with both an address and relay fields asks once which to
+use. Switching an address-paired daemon to relay scans a relay QR, which pairs a
+new device over the relay; the old device can then be revoked. Switching back to
+address needs that daemon's address device, or a new address pairing. The app
+never falls back from one kind to the other on its own, so a relay test measures
+the relay alone.
 
 ## Shape
 
@@ -269,21 +291,17 @@ notice with `wake = 1` and a positive `store_ttl`; without `wake` an offline
 phone's notice is only queued. iOS moves to them in slice 7. The existing push
 relay process stays for iOS until, on a real locked iPhone whose relay socket is
 offline, a Neo reply is delivered, the notification opens the app, and the app
-reconnects and resyncs. Android keeps its current notification behavior until the
-relay node supports FCM; before its Serve fallback is removed, that behavior is
-checked with Serve off.
+reconnects and resyncs. Phones on an address keep the existing push path.
+Android keeps its current notification behavior until the relay node supports
+FCM.
 
-## Cutover
+## Rollout
 
-1. Ship the daemon relay link next to Tailscale. Both routes work.
-2. Phones pair again with the new QR. A phone with a relay pin uses only the relay.
-3. The measurement passes on both networks. Photo send and image display work
-   with Serve off. iOS push passes its gate, and Android notifications still work
-   with Serve off.
-4. Roll back once on purpose: Serve on, rescan the old QR, the same app build
-   reconnects. App builds keep accepting the old QR and URL until step 5.
-5. Remove only phone access: the Serve setup guidance and the apps' saved-URL
-   field. The daemon stays on loopback.
+1. Ship the daemon relay link next to the address route. Both work.
+2. A phone chooses relay per daemon. Address-connected phones see no change.
+3. The relay is ready for general use when the measurement passes on both
+   networks, photo send and image display work with Serve off, and iOS push
+   passes its gate.
 
 ## Slices
 
@@ -294,11 +312,11 @@ Each slice is about 100–200 production lines and builds on its own.
 | 1   | iOS and Android: Opus for live calls over Tailscale                                 | Latency script on Tailscale, both codecs                                               |
 | 2   | Build: daemon relay link, framing, `decideTunnelHeader`, virtual socket. Not wired  | Unit tests; a TS SDK phone endpoint reaches `system.health` through a local relay node |
 | 3   | Wire: remote-access sign-in, combined QR, `relay.pair.redeem`, peer binding, revoke | verify skill: pair, approve from a relay phone, chat, photo, revoke closes the session |
-| 4   | iOS: relay transport behind the hub client and HTTP calls                           | Simulator pairs from an injected QR, voice round trip, photo send                      |
+| 4   | iOS: relay transport and the per-daemon connection choice                           | Simulator pairs from an injected QR, voice round trip, photo send, switch to address   |
 | 5   | Android: the same transport over the Rust Noise core the Swift SDK builds           | Emulator does the same                                                                 |
 | 6   | `relay-voice-latency.ts` and its verify journey                                     | Both routes measured on real phones, budget met                                        |
 | 7   | iOS push through relay notifications                                                | Locked iPhone, socket offline: delivered, opened, resynced                             |
-| 8   | Delete: phone Serve guidance and the saved-URL field, after the rollback check      | Phones work with Tailscale off                                                         |
 
-Not in scope: the web app over the relay, peer-to-peer, metadata padding,
-multi-region, Android relay push (needs FCM in the relay node).
+Not in scope: removing the address option, cloud-hosted daemons, the web app
+over the relay, peer-to-peer, metadata padding, multi-region, Android relay push
+(needs FCM in the relay node).
