@@ -179,6 +179,9 @@ import mddriversClaudeDesktopPrepare from './drivers/claude-desktop-prepare.md' 
 import mddriversClaudeDesktopWakeBrief from './drivers/claude-desktop-wake-brief.md' with {
   type: 'text',
 };
+import mddriversClaudeDesktopUnifiedHelperBrief from './drivers/claude-desktop-unified-helper-brief.md' with {
+  type: 'text',
+};
 import mddriversClaudeDesktopWakeRequest from './drivers/claude-desktop-wake-request.md' with {
   type: 'text',
 };
@@ -491,6 +494,7 @@ const registry: Record<string, string> = {
   'drivers/codex-worker.md': mddriversCodexWorker,
   'drivers/claude-desktop-prepare.md': mddriversClaudeDesktopPrepare,
   'drivers/claude-desktop-wake-brief.md': mddriversClaudeDesktopWakeBrief,
+  'drivers/claude-desktop-unified-helper-brief.md': mddriversClaudeDesktopUnifiedHelperBrief,
   'drivers/claude-desktop-wake-request.md': mddriversClaudeDesktopWakeRequest,
   'drivers/claude-rc-toggle-request.md': mddriversClaudeRcToggleRequest,
   'drivers/claude-rc-activate.md': mddriversClaudeRcActivate,
@@ -641,6 +645,7 @@ export const {
   CODEX_WORKER_INSTRUCTIONS,
   CLAUDE_DESKTOP_PREPARE,
   CLAUDE_DESKTOP_WAKE_BRIEF,
+  CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
   CLAUDE_DESKTOP_WAKE_REQUEST,
   CLAUDE_RC_TOGGLE_REQUEST,
   CLAUDE_RC_ACTIVATE,
