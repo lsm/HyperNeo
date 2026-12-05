@@ -189,7 +189,8 @@ test.each([
 test('a linked acknowledgment remains distinct from the answer', async () => {
   const id = await input();
   const unrelated = await input();
-  for (const target of [id, unrelated]) delivered(target, 'consumed');
+  delivered(id, 'consumed');
+  delivered(unrelated, 'consumed');
   const replyTo = [id];
   const acknowledgment = { requestId: 'ack', text: "I'll compare them.", replyTo, progress: true };
   expect(await invoke('neo.publication.publish', acknowledgment, neo)).toMatchObject({
@@ -305,7 +306,9 @@ test.each(['neo.conversation.asks.read', 'neo.conversation.read'])(
     });
     const facts = mock(async () => {
       await gate;
-      return [{ sendStatus: 'consumed', processing: null, answered: true, messageDbId: null }];
+      return [
+        { sendStatus: 'consumed', processing: null, replyStatus: 'answered', messageDbId: null },
+      ];
     });
     Object.assign(db, { getNeoMessageStatusFactsAsync: facts });
     let completed = false;

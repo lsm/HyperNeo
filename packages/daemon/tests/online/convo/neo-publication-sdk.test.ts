@@ -890,7 +890,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     expect(turn).not.toContain('[message id:');
     expect(turn.match(/<human-message id="/g)).toHaveLength(1);
     expect(human.map((part) => part.text).slice(-2)).toEqual([
-      '[listening: no]\nBefore time-consuming work, publish one short reply first: what you will do, plus a line or two of what you already know. Answer a quick question directly instead. Then continue.',
+      '[listening: no]\nPublish a linked reply to this message in this turn. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.',
       '[listening: no]',
     ]);
   } finally {

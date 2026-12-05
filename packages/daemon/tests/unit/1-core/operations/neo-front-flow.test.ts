@@ -2408,8 +2408,7 @@ test('a dual-mode hand-off keeps the listening fact and carries no acknowledgmen
   const content = service.speech.prepareInput(root, { ...loaded }).content as string;
 
   expect(content).toContain('[listening: no]');
-  expect(content).not.toContain('Before time-consuming work');
-  expect(content).not.toContain('neo.speech.say with one short natural acknowledgment');
+  expect(content).not.toContain('Publish a linked reply to this message');
 });
 
 test('single mode keeps the per-input acknowledgment note', async () => {
@@ -2419,7 +2418,7 @@ test('single mode keeps the per-input acknowledgment note', async () => {
   const content = service.speech.prepareInput(root, { ...loaded }).content as string;
 
   expect(content).toContain('[listening: no]');
-  expect(content).toContain('Before time-consuming work, publish one short reply first');
+  expect(content).toContain('Publish a linked reply to this message in this turn.');
   expect(frontModeNote()).not.toContain('acknowledg');
 });
 

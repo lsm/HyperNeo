@@ -8,6 +8,7 @@ export const NEO_MESSAGE_STATUSES = [
   'queued',
   'working',
   'read',
+  'acknowledged',
   'answered',
   'failed',
 ] as const;

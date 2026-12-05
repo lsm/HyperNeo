@@ -262,6 +262,7 @@ function publication(value: unknown, page: Cursor): NeoPublication | null {
     ...(row.publishedBy === 'front' || row.publishedBy === 'neo'
       ? { publishedBy: row.publishedBy }
       : {}),
+    ...(typeof row.workOn === 'boolean' ? { workOn: row.workOn } : {}),
     ...(row.revisions !== undefined ? { revisions } : {}),
     ...(artifacts ? { artifacts } : {}),
   };

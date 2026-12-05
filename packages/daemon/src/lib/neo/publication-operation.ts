@@ -63,11 +63,14 @@ export const NeoPublicationDraft = NeoPublicationObject.omit({
       .default([]),
   })
   .superRefine((value, ctx) => {
-    if (value.progress && (value.replyTo?.length !== 1 || value.text.length > 150))
+    if (
+      value.progress &&
+      (value.replyTo?.length !== 1 || value.text.length > 150 || value.cardReply)
+    )
       ctx.addIssue({
         code: 'custom',
         message:
-          'Progress requires one replyTo ID and a brief acknowledgment of at most 150 characters.',
+          'Progress requires one replyTo ID and a brief acknowledgment of at most 150 characters, without cardReply.',
       });
   });
 const Draft = NeoPublicationDraft;
@@ -315,7 +318,7 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
       'result:publication'
     )
     .pipe(
-      (draft: Draft, proof: Proof, workOn?: boolean) => {
+      (draft: Draft, proof: Proof, frontWorkOn?: boolean) => {
         const {
           requestId,
           spoken: _spoken,
@@ -329,16 +332,9 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
           text: _rawText,
           details: _rawDetails,
         });
+        const workOn = progress ?? frontWorkOn;
         return runtime.append(
           {
-            ...(progress
-              ? {
-                  producerInput: {
-                    sessionId: proof.root.sessionId,
-                    messageId: message.replyTo![0],
-                  },
-                }
-              : {}),
             ...message,
             ...(details === undefined
               ? message.cardReply
@@ -347,7 +343,6 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
               : { shortText: text, fullText: details }),
             ...(_deliverable === undefined ? {} : { deliverable: _deliverable }),
             session: message.session ?? undefined,
-            replyTo: progress ? undefined : message.replyTo,
             publicationId: publicationIdFor(
               proof.binding.sessionId,
               progress ? frontProgressRequest(message.replyTo!) : requestId

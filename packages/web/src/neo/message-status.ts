@@ -9,6 +9,7 @@ export const NEO_MESSAGE_STATUS_LABELS: Record<NeoMessageStatus, string> = {
   queued: 'Queued',
   working: 'Working',
   read: 'Read',
+  acknowledged: 'Acknowledged',
   answered: 'Answered',
   failed: 'Failed',
   disconnected: 'Disconnected',
@@ -20,6 +21,7 @@ export const NEO_MESSAGE_STATUS_TITLES: Record<NeoMessageStatus, string> = {
   queued: 'Neo will start on this after what it is doing now.',
   working: 'Neo is working on this message now.',
   read: 'Neo read this message but has not answered it.',
+  acknowledged: 'Neo sent a first reply and has yet to answer.',
   answered: 'Neo replied to this message. A reply is not finished work.',
   failed: 'This message did not reach Neo.',
   disconnected: 'Not connected to the daemon, so this status is not current.',
@@ -41,7 +43,7 @@ export function describeNeoMessageStatus(
   link: { value: NeoMessageStatusLink } | { reason: 'disconnected' | 'stale' }
 ): NeoMessageStatus {
   const status = ask.messageStatus ?? (ask.delivery?.state === 'failed' ? 'failed' : 'received');
-  if (status === 'failed' || status === 'answered') return status;
+  if (status === 'failed' || status === 'answered' || status === 'acknowledged') return status;
   return 'reason' in link ? link.reason : status;
 }
 
