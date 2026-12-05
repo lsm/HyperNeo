@@ -1,6 +1,7 @@
 import type { NeoAskEntry, NeoQuestionEntry, NeoTodoEntry } from '@hyperneo/shared/types/neo-ask';
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { connectionManager } from '../../lib/connection-manager.ts';
 import { locale } from '../../lib/i18n/index.ts';
 import * as clipboard from '../../lib/utils.ts';
 import { NeoAskTodos, neoQuestionAnswerLabel } from '../NeoAskTodos.tsx';
@@ -584,6 +585,42 @@ describe('NeoAskTodos', () => {
       expect(onAnswer).toHaveBeenCalledWith('source', 'yes');
     }
   );
+
+  it('keeps the same Desktop link subscription when a card snapshot refreshes', async () => {
+    locale.value = 'en';
+    const source = {
+      adapter: 'claude-desktop',
+      id: 'worker',
+      name: 'Review worker',
+      label: 'Claude Desktop · Review worker',
+      provider: 'Claude',
+      link: 'claude://claude.ai/epitaxy/worker',
+    };
+    const request = vi.fn(async () => source);
+    const unsubscribe = vi.fn();
+    const onEvent = vi.fn(() => unsubscribe);
+    const hub = vi
+      .spyOn(connectionManager, 'getHub')
+      .mockResolvedValue({ request, onEvent } as never);
+    const card = (text: string) => (
+      <NeoAskTodos
+        entry={entry({ questions: [question('source', { text, sourceSession: { ...source } })] })}
+        onAnswer={vi.fn()}
+        onOpen={vi.fn()}
+      />
+    );
+    try {
+      const app = render(card('First snapshot'));
+      await app.findByRole('button', { name: 'Open session: Review worker' });
+      await act(async () => app.rerender(card('Updated snapshot')));
+      expect(app.getByText('Updated snapshot')).toBeTruthy();
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(onEvent).toHaveBeenCalledTimes(1);
+      expect(unsubscribe).not.toHaveBeenCalled();
+    } finally {
+      hub.mockRestore();
+    }
+  });
 
   it.each([
     { link: null, opener: true },

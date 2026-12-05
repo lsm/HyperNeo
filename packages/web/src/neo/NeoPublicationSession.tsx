@@ -1,5 +1,5 @@
 import type { NeoQuestionSource } from '@hyperneo/shared/types/neo-ask';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
 import { invokeOperation } from '../lib/operations.ts';
@@ -22,6 +22,13 @@ export function NeoPublicationSession({
   session: string | SessionRef;
   onOpen: (link: string, label: string) => void;
 }) {
+  const id = typeof session === 'string' ? session : session.id;
+  const adapter = typeof session === 'string' ? undefined : session.adapter;
+  const daemon = typeof session === 'string' ? undefined : session.daemon;
+  const target = useMemo(
+    () => (adapter === undefined ? id : { adapter, id, ...(daemon ? { daemon } : {}) }),
+    [adapter, id, daemon]
+  );
   const [source, setSource] = useState<NeoQuestionSource | null>();
   const [following, setFollowing] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -38,14 +45,14 @@ export function NeoPublicationSession({
           const read = ++version;
           const value = await invokeOperation<
             NeoQuestionSource | null | { ok: false; reason: string }
-          >(hub, 'neo.session.link', { session }).catch(() => null);
+          >(hub, 'neo.session.link', { session: target }).catch(() => null);
           if (!current || read !== version) return;
           const resolved = value && 'link' in value ? value : null;
           setSource(resolved);
           if (resolved?.remoteControl === true) setRefusal(null);
         };
         unsubscribe = hub.onEvent<SessionRef>('neo.session.link.changed', (ref) => {
-          if (matchesSession(session, ref)) void refresh();
+          if (matchesSession(target, ref)) void refresh();
         });
         return refresh();
       })
@@ -56,12 +63,12 @@ export function NeoPublicationSession({
       current = false;
       unsubscribe?.();
     };
-  }, [session]);
+  }, [target]);
   return (
     <NeoSessionOpen
       kind={source ? neoSessionKind(source.adapter, source.link) : null}
       label={t('question.openSessionTitle', {
-        name: source?.name ?? (typeof session === 'string' ? session : session.id),
+        name: source?.name ?? id,
       })}
       disabled={!source?.link}
       busy={source === undefined || following}
@@ -92,7 +99,7 @@ export function NeoPublicationSession({
             invokeOperation<NeoQuestionSource | { ok: false; reason: string; detail?: string }>(
               hub,
               'neo.session.follow',
-              { session },
+              { session: target },
               { timeout: FOLLOW_TIMEOUT_MS }
             )
           )
