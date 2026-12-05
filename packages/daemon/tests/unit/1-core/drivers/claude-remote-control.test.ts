@@ -23,6 +23,7 @@ import {
   runClaudeRemoteControlRequest,
   withClaudeRemoteControl,
 } from '../../../../src/lib/drivers/claude-remote-control';
+import * as remoteControl from '../../../../src/lib/drivers/claude-remote-control';
 import type { WorkAdapter, WorkSummary } from '../../../../src/lib/drivers/types';
 import { CLAUDE_DESKTOP_WAKE_BRIEF } from '@hyperneo/prompts';
 
@@ -164,6 +165,31 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
   }
 
   const relayed = () => spawned.find((call) => call.args.includes('HyperNeo relay'))?.args.at(-1);
+
+  test('refuses to open a replacement when a pinned legacy helper holds the last slot', async () => {
+    write(
+      record('wake', {
+        title: 'desktop-wake',
+        cwd: '/Users/test',
+        remoteControlUserEnabled: true,
+        bridgeSessionIds: ['session_01Abc'],
+      })
+    );
+    live = [
+      { sessionId: 'cli-wake', name: 'desktop-wake', status: 'idle', pid: 9, owner: 'desktop' },
+    ];
+
+    const openCurrentDesktopHelper = Reflect.get(remoteControl, 'openCurrentDesktopHelper');
+    expect(typeof openCurrentDesktopHelper).toBe('function');
+    expect(await openCurrentDesktopHelper({ ...deps(), processCap: 1 })).toMatchObject({
+      reason: {
+        ok: false,
+        reason: 'not_delivered',
+        detail: expect.stringContaining('no free slot'),
+      },
+    });
+    expect(spawned).toEqual([]);
+  });
 
   test.each(['unknown', 'ambiguous'] as const)(
     'native wake refuses a %s target owner before opening or requesting any helper',
