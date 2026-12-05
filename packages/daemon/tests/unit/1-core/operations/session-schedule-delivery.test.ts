@@ -655,3 +655,85 @@ describe('schedule target lifecycle and external delivery', () => {
     }
   );
 });
+
+describe('a Codex thread whose status is unconfirmed', () => {
+  const busy = { ok: false, reason: 'busy', detail: 'Codex thread status is unconfirmed.' };
+  const setup = (alwaysFire: boolean) => {
+    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const row = scheduler.create({
+      target: { adapter: 'codex-desktop', id: 'thread' },
+      sourceKind: 'reminder',
+      sourceId: 'venue',
+      note: 'Call the venue',
+      nudgeEvery: 1,
+      cadence: { kind: 'once', at: Date.now() + 60_000 },
+      createdBySession: null,
+    });
+    scheduler.registerSource({
+      kind: 'reminder',
+      alwaysFire,
+      facts: async () => ({ digest: 'venue', summary: 'Call the venue' }),
+      message: (_id, change) => change.summary,
+    });
+    const receipt = { executionId: 'execution', inputId: 'input' };
+    const sent: string[] = [];
+    const reads: Array<() => unknown> = [];
+    const registry = createOperationRegistry([
+      defineOperation({
+        name: 'work.send',
+        description: 'Synthetic send whose acknowledgment is delayed',
+        inputSchema: z.object({ message: z.string() }),
+        resultSchema: z.unknown(),
+        execute: async (input) => {
+          sent.push(input.message);
+          return { ok: true, value: { delivered: false, unconfirmed: true, receipt } };
+        },
+      }),
+      defineOperation({
+        name: 'work.status',
+        description: 'Synthetic status reads',
+        inputSchema: z.unknown(),
+        resultSchema: z.unknown(),
+        execute: async () => reads.shift()!(),
+      }),
+    ]);
+    const delivery = createScheduleDelivery(db, () => registry);
+    const fire = () =>
+      createSessionScheduleFire({ scheduler, ...delivery })(
+        db.getJobQueueRepo().getJob(scheduler.repo.get(row.id)!.pendingJobId!)!
+      );
+    return { scheduler, row, receipt, sent, reads, fire };
+  };
+
+  test('a due wake is skipped as busy and the schedule survives', async () => {
+    const { scheduler, row, sent, reads, fire } = setup(false);
+    reads.push(() => busy);
+    expect(await fire()).toEqual({ outcome: 'skipped_busy' });
+    expect(sent).toEqual([]);
+    expect(scheduler.repo.get(row.id)).toMatchObject({
+      status: 'active',
+      lastOutcome: 'skipped_busy',
+      pendingJobId: expect.any(String),
+    });
+  });
+
+  test.each([false, true])(
+    'a thread that turns busy between the two reads keeps the saved receipt (alwaysFire %p)',
+    async (alwaysFire) => {
+      const { scheduler, row, receipt, sent, reads, fire } = setup(alwaysFire);
+      const done = (state: string) => () => ({
+        ok: true,
+        value: { status: 'done', inputEvidence: { receipt, state } },
+      });
+      reads.push(done('pending'));
+      expect(await fire()).toEqual({ outcome: 'skipped_delivery_unconfirmed' });
+      reads.push(done('pending'), () => busy);
+      expect(await fire()).toEqual({ outcome: 'skipped_delivery_unconfirmed' });
+      expect(scheduler.repo.get(row.id)?.status).toBe('active');
+      reads.push(alwaysFire ? () => busy : done('pending'), done('observed'));
+      expect(await fire()).toEqual({ outcome: 'fired' });
+      expect(sent).toHaveLength(1);
+      expect(scheduler.repo.get(row.id)).toMatchObject({ status: 'done', lastOutcome: 'fired' });
+    }
+  );
+});

@@ -51,9 +51,9 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
     value.reason !== 'not_found' && value.reason !== 'not_open'
       ? new Error(value.detail ?? `${name} refused`)
       : null;
-  const invoke = async (name: string, input: unknown) => {
-    const value = await call(name, input);
-    const error = value.ok ? null : refused(name, value);
+  const readStatus = async (input: unknown) => {
+    const value = await call('work.status', input);
+    const error = value.ok || value.reason === 'busy' ? null : refused('work.status', value);
     if (error) throw error;
     return value;
   };
@@ -67,7 +67,8 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
         if (sessionUnavailable(session.status)) return 'not_open';
         return hyperneoWorkStatus(session.status, neoSessionStatus(session.processingState));
       }
-      const result = await invoke('work.status', { ref });
+      const result = await readStatus({ ref });
+      if (!result.ok && result.reason === 'busy') return 'running';
       if (!result.ok) return result.reason === 'not_found' ? 'not_found' : 'not_open';
       if (!result.value?.status) throw new Error('work.status returned no work');
       if (result.value.status === 'stopped' && ref.adapter === 'hyperneo' && !ref.daemon) {
@@ -96,7 +97,7 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
         if (!repo.reserveExternalDelivery(schedule, messageId)) {
           const receipt = repo.deliveryReceipt(schedule.id, messageId) as WorkInputReceipt | null;
           if (!receipt) return 'unconfirmed';
-          const read = await invoke('work.status', { ref, receipt });
+          const read = await readStatus({ ref, receipt });
           return read.ok && accepted(read.value.inputEvidence, receipt) ? undefined : 'unconfirmed';
         }
         const sent = await call('work.send', { ref, message, from: origin, notice: true });
