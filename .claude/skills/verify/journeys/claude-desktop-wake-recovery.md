@@ -9,16 +9,15 @@ TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.
   /absolute/fresh/evidence-directory .claude/skills/verify/claude-desktop-wake-recovery.ts
 ```
 
-The daemon starts with a live wake helper pinned by Remote Control and a
-stopped helper that accepts requests without forwarding them. Invoke
-`work.remoteControl` on a stopped worker. Expect one refusal from the unpinned
-helper, one replacement prepared with the current brief, and one confirmed
-forward. `work.status` must report Remote Control on and return a remote link.
-Then invoke `work.remoteControl` on a second worker that starts a headless
-turn during the wake. Expect an outside-Desktop refusal and the healthy
-wake helper to remain available.
+The daemon starts with the two legacy helpers, an outdated version of the
+combined helper, and a current helper that accepts requests without forwarding.
+Invoke `work.remoteControl` on a stopped worker. Expect one refusal, one fresh
+helper with the current brief, and one confirmed forward. The replacement
+must also enable Remote Control. `work.status` reports it on and returns a
+remote link. A second worker that starts a headless turn during the wake must
+be refused without retiring the healthy helper.
 
-The proof waits through the production wake deadline. Inspect `proof.log`,
-`run-status.json` and `native-events.jsonl` for the operation result and relay
-counts. The simulated Desktop response covers the daemon contract. A real phone
-connection requires a separate live check.
+Inspect `proof.log`, `run-status.json` and `native-events.jsonl` for the
+operation results. The [replacement journey](claude-desktop-helper-replacement.md)
+checks archive and reopen through the same helper. The fixture simulates native
+Desktop responses. A real phone connection requires a separate live check.

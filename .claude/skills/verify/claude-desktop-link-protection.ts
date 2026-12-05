@@ -60,7 +60,6 @@ function seed(title: string, remote: boolean) {
   }));
   return ref;
 }
-seed('neo-helper', false);
 const publication = seed('Recently published', true);
 const oldPublication = seed('Earlier publication', true);
 const card = seed('Open card', true);
@@ -72,6 +71,7 @@ const expiredHold = seed('Worker with an expired attached link', true);
 const attachedCard = seed('Worker on an open card from a paired daemon', true);
 const attachedPublication = seed('Worker linked by a publication from a paired daemon', true);
 const attachedOldCard = seed('Worker on an old open card from a paired daemon', true);
+const workers = [publication, oldPublication, card, oldCard, closedCard, unlinked, attachedWorker, expiredHold, attachedCard, attachedPublication, attachedOldCard];
 const app = await createDaemonApp({
   config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(data, 'daemon.db') }),
   verbose: false,
@@ -99,8 +99,7 @@ try {
   };
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
-  for (const ref of [publication, oldPublication, card, oldCard, closedCard, unlinked, attachedWorker, expiredHold, attachedCard, attachedPublication, attachedOldCard])
-    recordWorkerStarted(db, ref);
+  for (const ref of workers) recordWorkerStarted(db, ref);
   const publisher = join(run, 'publisher');
   for (const dir of ['home', 'data', 'tmp']) mkdirSync(join(publisher, dir), { recursive: true });
   const pairing = new DevicePairingRepository(db).createCode('daemon', 'Synthetic publisher', true, Date.now());
@@ -171,6 +170,7 @@ try {
     projectsDir: join(home, '.claude/projects'),
     homeDir: home,
     machine: 'synthetic',
+    processCap: workers.length,
     spawn: spawnProcess,
     liveSessions: () => readLiveClaudeSessions(spawnProcess),
     folderExists: existsSync,

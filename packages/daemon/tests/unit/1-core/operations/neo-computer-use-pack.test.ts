@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
-  CLAUDE_DESKTOP_HELPER_BRIEF,
+  CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
   NEO_PACK_COMPUTER_USE_INSTRUCTIONS,
   NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
 } from '@hyperneo/prompts';
@@ -43,7 +43,7 @@ test('routes Remote Control and archiving through daemon operations', () => {
 });
 
 test('the internal helper brief covers turning Remote Control on and off', () => {
-  expect(CLAUDE_DESKTOP_HELPER_BRIEF).toContain(
-    'Turn Remote Control on or off for a named session id'
+  expect(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF).toContain(
+    'To turn Remote Control on or off, use set_remote_control.'
   );
 });

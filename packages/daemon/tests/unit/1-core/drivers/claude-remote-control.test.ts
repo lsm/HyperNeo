@@ -14,7 +14,7 @@ import type { ClaudeDesktopAdapterDeps } from '../../../../src/lib/drivers/claud
 import {
   awaitAppArchive,
   findRcToggle,
-  openRcToggle,
+  desktopHelperTitle,
   openCurrentDesktopHelper,
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
@@ -25,7 +25,7 @@ import {
   withClaudeRemoteControl,
 } from '../../../../src/lib/drivers/claude-remote-control';
 import type { WorkAdapter, WorkSummary } from '../../../../src/lib/drivers/types';
-import { CLAUDE_DESKTOP_WAKE_BRIEF } from '@hyperneo/prompts';
+import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '@hyperneo/prompts';
 
 function record(id: string, fields: Record<string, unknown> = {}) {
   return {
@@ -47,11 +47,15 @@ const idleDeps = {
 } as unknown as ClaudeDesktopAdapterDeps;
 
 describe('findRcToggle', () => {
-  test('prefers a live neo-helper, then the newest, and skips archived or other sessions', () => {
+  test('prefers a live current helper, then the newest, and skips archived or other sessions', () => {
     const records = [
-      record('old', { title: 'neo-helper', lastActivityAt: 9 }),
-      record('live', { title: 'neo-helper', lastActivityAt: 1 }),
-      record('gone', { title: 'neo-helper', isArchived: true, lastActivityAt: 99 }),
+      record('old', { title: desktopHelperTitle('cli-old'), lastActivityAt: 9 }),
+      record('live', { title: desktopHelperTitle('cli-live'), lastActivityAt: 1 }),
+      record('gone', {
+        title: desktopHelperTitle('cli-gone'),
+        isArchived: true,
+        lastActivityAt: 99,
+      }),
       record('other', { title: 'something else', lastActivityAt: 50 }),
     ];
     expect(findRcToggle(records, [{ sessionId: 'cli-live', status: 'idle' }])).toMatchObject({
@@ -85,7 +89,7 @@ describe('requireDisconnectedTarget', () => {
   });
 });
 
-describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake', () => {
+describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeDesktopWake', () => {
   let dir: string;
   let spawned: Array<{ args: string[]; cwd?: string }>;
   let live: Array<{
@@ -112,6 +116,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     );
 
   function deps(): ClaudeDesktopAdapterDeps {
+    let clock = 0;
     return {
       sessionsDir: dir,
       projectsDir: join(dir, 'projects'),
@@ -131,8 +136,10 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       homeDir: '/Users/test',
       gitCheckout: async () => null,
       newId: () => 'new-rc',
-      sleep: async () => {},
-      now: () => 0,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      now: () => clock,
       spawn: (args, options) => {
         spawned.push({ args, cwd: options?.cwd });
         if (args.includes('--desktop')) {
@@ -141,14 +148,14 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
             write({
               ...record(id),
               cliSessionId: id,
-              title: 'desktop-wake',
+              title: desktopHelperTitle(id),
               cwd: '/Users/test',
               permissionMode: 'acceptEdits',
             });
           live.push({
             sessionId: args[args.indexOf('--resume') + 1],
             status: 'idle',
-            name: 'neo-helper',
+            name: desktopHelperTitle(id),
             pid: 1,
             owner: 'desktop',
           });
@@ -238,7 +245,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
   });
 
   test('refuses a CLI-owned RC helper without sending or changing its permissions', async () => {
-    write(record('rc', { title: 'neo-helper', cwd: '/Users/test' }));
+    write(record('rc', { title: desktopHelperTitle('cli-rc'), cwd: '/Users/test' }));
     write(record('t1'));
     live = [
       { sessionId: 'cli-rc', status: 'idle', pid: 1, owner: 'cli' },
@@ -262,8 +269,8 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(spawned).toEqual([]);
   });
 
-  test('reports a failed auto relay after opening neo-helper in Desktop', async () => {
-    write(record('rc', { title: 'neo-helper', cwd: '/Users/test' }));
+  test('reports a failed auto relay after opening the helper in Desktop', async () => {
+    write(record('rc', { title: desktopHelperTitle('cli-rc'), cwd: '/Users/test' }));
     write(record('t1'));
     live = [{ sessionId: 'cli-t1', status: 'idle', pid: 9, owner: 'desktop' as const }];
     const outcome = await runClaudeRemoteControlRequest(target, deps(), new Map());
@@ -272,13 +279,13 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(relayed()).toContain('Please turn on Remote Control');
   });
 
-  test('creates and opens neo-helper with its brief when none exists', async () => {
+  test('creates and opens the helper with its current brief when none exists', async () => {
     write(record('t1'));
     live = [{ sessionId: 'cli-t1', status: 'idle', pid: 9, owner: 'desktop' as const }];
     await runClaudeRemoteControlRequest(target, deps(), new Map());
     const prepare = spawned.find((call) => call.args.includes('--session-id'))!.args;
-    expect(prepare[prepare.indexOf('-n') + 1]).toBe('neo-helper');
-    expect(prepare.at(-1)).toContain('You are neo-helper');
+    expect(prepare[prepare.indexOf('-n') + 1]).toBe(desktopHelperTitle('new-rc'));
+    expect(prepare.at(-1)).toBe(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF);
     expect(prepare.at(-1)).toContain('archive_session');
     const opened = spawned.find((call) => call.args.includes('--desktop'))!.args;
     expect(opened[opened.indexOf('--resume') + 1]).toBe('new-rc');
@@ -286,8 +293,16 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
   });
 
   function helperTranscript() {
-    write(record('rc', { title: 'neo-helper', cwd: '/Users/test' }));
-    live = [{ sessionId: 'cli-rc', pid: 1, name: 'neo-helper', owner: 'desktop', status: 'idle' }];
+    write(record('rc', { title: desktopHelperTitle('cli-rc'), cwd: '/Users/test' }));
+    live = [
+      {
+        sessionId: 'cli-rc',
+        pid: 1,
+        name: desktopHelperTitle('cli-rc'),
+        owner: 'desktop',
+        status: 'idle',
+      },
+    ];
     const project = join(dir, 'projects/-Users-test');
     mkdirSync(project, { recursive: true });
     const transcript = join(project, 'cli-rc.jsonl');
@@ -418,7 +433,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(relayed()).toBeUndefined();
   });
 
-  test('asks neo-helper to archive and confirms only from the app record', async () => {
+  test('asks the helper to archive and confirms only from the app record', async () => {
     const transcript = helperTranscript();
     write(record('t1'));
     let now = 0;
@@ -452,7 +467,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
   test.each([
     ['confirms a fresh open app record', false],
     ['refuses an archived app record after the request', true],
-  ] as const)('asks neo-helper to unarchive and %s', async (_label, stillArchived) => {
+  ] as const)('asks the helper to unarchive and %s', async (_label, stillArchived) => {
     const transcript = helperTranscript();
     write(record('t1', { isArchived: true, archiveSetAtMs: 1 }));
     let now = 0;
@@ -489,7 +504,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     );
   });
 
-  test('asks neo-helper again only after ten minutes, and right away after a failed send', async () => {
+  test('asks the helper again only after ten minutes, and right away after a failed send', async () => {
     const transcript = helperTranscript();
     write(record('t1'));
     let now = 0;
@@ -536,15 +551,15 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(requests()).toBe(4);
   });
 
-  test('never asks neo-helper to archive itself', async () => {
+  test('never asks the helper to archive itself', async () => {
     const result = await runClaudeHelperArchive(
-      { sessionId: 'local_helper', title: 'neo-helper' },
+      { sessionId: 'local_helper', title: desktopHelperTitle('helper') },
       deps()
     );
     expect(result).toEqual({
       ok: false,
       reason: 'unsupported',
-      detail: 'neo-helper never archives itself.',
+      detail: 'Claude Desktop helper never archives itself.',
     });
     expect(spawned).toHaveLength(0);
   });
@@ -581,8 +596,8 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         return args.includes('--session-id') ? { ...child, exited: prepared } : child;
       }) as ClaudeDesktopAdapterDeps['spawn'],
     };
-    const first = openRcToggle([], [], shared, 'desktop-wake');
-    const second = openRcToggle([], [], shared, 'desktop-wake');
+    const first = openCurrentDesktopHelper(shared);
+    const second = openCurrentDesktopHelper(shared);
     await vi.waitFor(() =>
       expect(spawned.some((call) => call.args.includes('--session-id'))).toBe(true)
     );
@@ -592,26 +607,26 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(results.every((result) => 'value' in result)).toBe(true);
     expect(spawned.filter((call) => call.args.includes('--session-id'))).toHaveLength(1);
     expect(spawned.filter((call) => call.args.includes('--desktop'))).toHaveLength(1);
-    expect(await openRcToggle([], [], shared, 'desktop-wake')).toMatchObject({
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
       value: { record: { sessionId: 'local_new-rc' } },
     });
     expect(spawned.filter((call) => call.args.includes('--session-id'))).toHaveLength(1);
   });
 
   test('a fresh helper is prepared in auto mode when no mode is configured', async () => {
-    await openRcToggle([], [], deps(), 'desktop-wake');
+    await openCurrentDesktopHelper(deps());
     const prepare = spawned[0].args;
     expect(prepare[prepare.indexOf('--permission-mode') + 1]).toBe('auto');
   });
 
-  test('a stopped desktop-wake is reopened by id instead of preparing a second helper', async () => {
+  test('a stopped helper is reopened by id instead of preparing a second helper', async () => {
     const old = record('old', {
-      title: 'desktop-wake',
+      title: desktopHelperTitle('cli-old'),
       cwd: '/Users/test',
       permissionMode: 'bypassPermissions',
     });
     write(old);
-    const result = await openRcToggle([old], [], deps(), 'desktop-wake');
+    const result = await openCurrentDesktopHelper(deps());
     expect(result).toMatchObject({
       value: { record: { sessionId: 'local_old', permissionMode: 'bypassPermissions' } },
     });
@@ -620,58 +635,31 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     expect(desktopArgs[desktopArgs.indexOf('--resume') + 1]).toBe('cli-old');
   });
 
-  test.each(['desktop-wake', 'neo-helper'])(
-    'a live %s prepared with an older brief is reused, and no new helper is opened',
-    async (title) => {
-      const old = record('old', { title, cwd: '/Users/test', lastActivityAt: 9 });
-      write(old);
-      const project = join(dir, 'projects/-Users-test');
-      mkdirSync(project, { recursive: true });
-      writeFileSync(
-        join(project, 'cli-old.jsonl'),
-        `${JSON.stringify({ type: 'user', message: { content: `You are ${title}, an older brief.` } })}\n`
-      );
-      live = [{ sessionId: 'cli-old', status: 'idle', name: title, pid: 1, owner: 'desktop' }];
-      const result = await openRcToggle([old], live, deps(), title);
-      expect(result).toMatchObject({ value: { record: { sessionId: 'local_old' } } });
-      expect(spawned).toEqual([]);
-    }
-  );
-
-  test('a desktop-wake prepared with the current brief is reused', async () => {
-    const current = record('cur', { title: 'desktop-wake', cwd: '/Users/test' });
+  test('a helper prepared with the current brief is reused', async () => {
+    const current = record('cur', { title: desktopHelperTitle('cli-cur'), cwd: '/Users/test' });
     write(current);
     const project = join(dir, 'projects/-Users-test');
     mkdirSync(project, { recursive: true });
     writeFileSync(
       join(project, 'cli-cur.jsonl'),
-      `${JSON.stringify({ type: 'user', message: { content: CLAUDE_DESKTOP_WAKE_BRIEF } })}\n`
+      `${JSON.stringify({ type: 'user', message: { content: CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } })}\n`
     );
     live = [
-      { sessionId: 'cli-cur', status: 'idle', name: 'desktop-wake', pid: 1, owner: 'desktop' },
+      {
+        sessionId: 'cli-cur',
+        status: 'idle',
+        name: desktopHelperTitle('cli-cur'),
+        pid: 1,
+        owner: 'desktop',
+      },
     ];
-    const result = await openRcToggle([current], live, deps(), 'desktop-wake');
+    const result = await openCurrentDesktopHelper(deps());
     expect(result).toMatchObject({ value: { record: { sessionId: 'local_cur' } } });
     expect(spawned).toEqual([]);
   });
 
-  test('without a reply destination a live compacted neo-helper is kept, not doubled', async () => {
-    const old = record('old', { title: 'neo-helper', cwd: '/Users/test' });
-    write(old);
-    const project = join(dir, 'projects/-Users-test');
-    mkdirSync(project, { recursive: true });
-    writeFileSync(
-      join(project, 'cli-old.jsonl'),
-      `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`
-    );
-    live = [{ sessionId: 'cli-old', status: 'idle', name: 'neo-helper', pid: 1, owner: 'desktop' }];
-    const result = await openRcToggle([old], live, deps(), 'neo-helper');
-    expect(result).toMatchObject({ value: { record: { sessionId: 'local_old' } } });
-    expect(spawned).toEqual([]);
-  });
-
   test('a compaction written after the transcript shrank is still found', async () => {
-    const old = record('old', { title: 'neo-helper', cwd: '/Users/test' });
+    const old = record('old', { title: desktopHelperTitle('cli-old'), cwd: '/Users/test' });
     write(old);
     const project = join(dir, 'projects/-Users-test');
     mkdirSync(project, { recursive: true });
@@ -679,50 +667,42 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     writeFileSync(transcript, `${JSON.stringify({ type: 'user', pad: 'x'.repeat(4000) })}\n`);
     const shared = deps();
     const context = { from: 'session:neo', caller: { source: 'internal' as const } };
-    expect(await openRcToggle([old], [], shared, 'neo-helper', context)).toMatchObject({
+    expect(await openCurrentDesktopHelper(shared, undefined, context)).toMatchObject({
       value: { record: { sessionId: 'local_old' } },
     });
     writeFileSync(transcript, `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`);
     spawned.length = 0;
-    const result = await openRcToggle([old], [], shared, 'neo-helper', context);
+    const result = await openCurrentDesktopHelper(shared, undefined, context);
     expect(result).toMatchObject({ value: { record: { sessionId: 'local_new-rc' } } });
   });
 
-  test.each(['desktop-wake', 'neo-helper'])(
-    'a dead %s is reused without leaking replacement records',
-    async (title) => {
-      const old = record('old', { title, cwd: '/Users/test' });
-      write(old);
-      let now = 0;
-      const base = deps();
-      const result = await openRcToggle(
-        [old],
-        [],
-        {
-          ...base,
-          now: () => now,
-          sleep: async (ms) => {
-            now += ms;
-          },
-          spawn: (args, options) => {
-            const child = base.spawn(args, options);
-            live = [];
-            return child;
-          },
-        },
-        title
-      );
-      expect(result).toMatchObject({
-        reason: {
-          ok: false,
-          reason: 'not_delivered',
-          detail: expect.stringContaining(`Claude Code Desktop did not open ${title}.`),
-        },
-      });
-      expect(spawned.filter((call) => call.args.includes('--session-id'))).toHaveLength(0);
-      expect(spawned.filter((call) => call.args.includes('--desktop'))).toHaveLength(1);
-    }
-  );
+  test('a dead helper is reused without leaking replacement records', async () => {
+    const title = desktopHelperTitle('cli-old');
+    write(record('old', { title, cwd: '/Users/test' }));
+    let now = 0;
+    const base = deps();
+    const result = await openCurrentDesktopHelper({
+      ...base,
+      now: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+      spawn: (args, options) => {
+        const child = base.spawn(args, options);
+        live = [];
+        return child;
+      },
+    });
+    expect(result).toMatchObject({
+      reason: {
+        ok: false,
+        reason: 'not_delivered',
+        detail: expect.stringContaining(`Claude Code Desktop did not open ${title}.`),
+      },
+    });
+    expect(spawned.filter((call) => call.args.includes('--session-id'))).toHaveLength(0);
+    expect(spawned.filter((call) => call.args.includes('--desktop'))).toHaveLength(1);
+  });
 
   test('a helper Desktop cannot open is created once and retried only after ten minutes', async () => {
     let now = 0;
@@ -741,17 +721,17 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     };
     const created = () => spawned.filter((call) => call.args.includes('--session-id'));
     const imports = () => spawned.filter((call) => call.args.includes('--desktop'));
-    expect(await openRcToggle([], [], openDeps)).toMatchObject({
+    expect(await openCurrentDesktopHelper(openDeps)).toMatchObject({
       reason: { reason: 'not_delivered', detail: expect.stringContaining('did not open') },
     });
     expect(created()).toHaveLength(1);
     expect(imports()).toHaveLength(1);
-    expect(await openRcToggle([], [], openDeps)).toMatchObject({
+    expect(await openCurrentDesktopHelper(openDeps)).toMatchObject({
       reason: { reason: 'not_delivered', detail: expect.stringContaining('after ten minutes') },
     });
     expect(imports()).toHaveLength(1);
     now += 10 * 60_000;
-    await openRcToggle([], [], openDeps);
+    await openCurrentDesktopHelper(openDeps);
     expect(created()).toHaveLength(1);
     expect(imports()).toHaveLength(2);
     const id = created()[0].args[created()[0].args.indexOf('--session-id') + 1];
@@ -965,11 +945,15 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
     const context = { from: 'session:neo', caller: { source: 'internal' as const } };
     const helpers = () => {
       write(record('t1', { title: target.title, cwd: '/Users/test' }));
-      write(record('rc', { title: 'neo-helper', cwd: '/Users/test' }));
-      write(record('wake', { title: 'desktop-wake', cwd: '/Users/test' }));
+      write(record('rc', { title: desktopHelperTitle('cli-rc'), cwd: '/Users/test' }));
       live = [
-        { sessionId: 'cli-rc', status: 'idle', name: 'neo-helper', pid: 1, owner: 'desktop' },
-        { sessionId: 'cli-wake', status: 'idle', name: 'desktop-wake', pid: 2, owner: 'desktop' },
+        {
+          sessionId: 'cli-rc',
+          status: 'idle',
+          name: desktopHelperTitle('cli-rc'),
+          pid: 1,
+          owner: 'desktop',
+        },
       ];
     };
     const inbox =
@@ -994,7 +978,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
           join(project, `${sessionId}.jsonl`),
           `${JSON.stringify({ type: 'user', uuid: inputId })}\n`
         );
-        if (sessionId === 'cli-wake')
+        if (message.includes('<native_forward_request>'))
           live.push({ sessionId: 'cli-t1', status: 'busy', name: 't1', pid: 9, owner: 'desktop' });
         return {
           ok: true as const,
@@ -1002,7 +986,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         };
       };
 
-    test('is started by desktop-wake before neo-helper is asked', async () => {
+    test('uses the same helper to wake the target and toggle Remote Control', async () => {
       helpers();
       const sent: Array<[string, string]> = [];
       const outcome = await runClaudeRemoteControlRequest(
@@ -1012,31 +996,9 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         context
       );
       expect(outcome).toMatchObject({ ok: true });
-      expect(sent.map(([id]) => id)).toEqual(['cli-wake', 'cli-rc']);
+      expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc']);
       expect(sent[0][1]).toContain('"session_id":"local_t1"');
       expect(sent[1][1]).toContain('Please turn on Remote Control for the Claude Code session');
-    });
-
-    test('opens neo-helper before desktop-wake wakes the target', async () => {
-      helpers();
-      live = live.filter((session) => session.sessionId !== 'cli-rc');
-      const sent: Array<[string, string]> = [];
-      const send = inbox(sent);
-      let helperOpenAtWake = false;
-      await runClaudeRemoteControlRequest(
-        target,
-        {
-          ...deps(),
-          sendInbox: async (sessionId: string, message: string) => {
-            if (sessionId === 'cli-wake')
-              helperOpenAtWake = live.some((session) => session.sessionId === 'cli-rc');
-            return send(sessionId, message);
-          },
-        },
-        new Map(),
-        context
-      );
-      expect(helperOpenAtWake).toBe(true);
     });
 
     test('asks again when Remote Control is still off, then reports the failure', async () => {
@@ -1058,7 +1020,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       ).toHaveLength(2);
     });
 
-    test('reopens neo-helper for the second ask when it exited during the wait', async () => {
+    test('reopens the helper for the second ask when it exited during the wait', async () => {
       helpers();
       const sent: Array<[string, string]> = [];
       const send = inbox(sent, false);
@@ -1111,7 +1073,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         ok: false,
         detail: expect.stringContaining('outside Claude Desktop'),
       });
-      expect(sent.map(([id]) => id)).toEqual(['cli-wake', 'cli-rc']);
+      expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc']);
     });
 
     test('is refused while it runs a turn outside Desktop, and no helper is messaged', async () => {
@@ -1132,7 +1094,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       expect(sent).toEqual([]);
     });
 
-    test('once Desktop runs it, only neo-helper is asked', async () => {
+    test('once Desktop runs it, the helper only toggles Remote Control', async () => {
       helpers();
       live.push({ sessionId: 'cli-t1', status: 'idle', name: 't1', pid: 3, owner: 'desktop' });
       const sent: Array<[string, string]> = [];
@@ -1145,7 +1107,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       expect(sent.map(([id]) => id)).toEqual(['cli-rc']);
     });
 
-    test('a neo-helper whose conversation was compacted is replaced and archived', async () => {
+    test('a helper whose conversation was compacted is replaced and archived', async () => {
       helpers();
       live.push({ sessionId: 'cli-t1', status: 'idle', name: 't1', pid: 3, owner: 'desktop' });
       const project = join(dir, 'projects/-Users-test');
@@ -1172,55 +1134,10 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       );
       expect(outcome).toEqual({ ok: true, value: { delivered: true } });
       const prepare = spawned.find((call) => call.args.includes('--session-id'))!.args;
-      expect(prepare[prepare.indexOf('-n') + 1]).toBe('neo-helper');
+      expect(prepare[prepare.indexOf('-n') + 1]).toBe(desktopHelperTitle('new-rc'));
       expect(sent.map(([id]) => id)).toEqual(['new-rc', 'new-rc']);
       expect(sent[0][1]).toContain('Please archive the Claude Code session local_rc');
       expect(sent[1][1]).toContain('Please turn on Remote Control for the Claude Code session');
-    });
-
-    test('a compacted desktop-wake is archived by neo-helper, not by its replacement', async () => {
-      helpers();
-      const project = join(dir, 'projects/-Users-test');
-      mkdirSync(project, { recursive: true });
-      writeFileSync(
-        join(project, 'cli-wake.jsonl'),
-        `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`
-      );
-      const sent: Array<[string, string]> = [];
-      const send = inbox(sent);
-      const outcome = await runClaudeRemoteControlRequest(
-        target,
-        {
-          ...deps(),
-          sendInbox: async (sessionId: string, message: string) => {
-            if (message.startsWith('Please archive the Claude Code session local_wake')) {
-              const file = join(dir, 'acct/scope', 'local_wake.json');
-              write({
-                ...JSON.parse(readFileSync(file, 'utf8')),
-                isArchived: true,
-                archiveSetAtMs: 1,
-              });
-              live = live.filter((session) => session.sessionId !== 'cli-wake');
-            }
-            if (sessionId === 'new-rc')
-              live.push({
-                sessionId: 'cli-t1',
-                status: 'busy',
-                name: 't1',
-                pid: 9,
-                owner: 'desktop',
-              });
-            return send(sessionId, message);
-          },
-        },
-        new Map(),
-        context
-      );
-      expect(outcome).toMatchObject({ ok: true });
-      expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'new-rc', 'cli-rc']);
-      expect(sent[0][1]).toContain('Please archive the Claude Code session local_wake');
-      expect(sent[1][1]).toContain('"session_id":"local_t1"');
-      expect(sent.filter(([id]) => id === 'new-rc')).toHaveLength(1);
     });
 
     describe('when Claude Desktop has no free slot', () => {
@@ -1228,8 +1145,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       const held = { bridgeSessionIds: ['session_01Abc'], remoteControlUserEnabled: true };
       const full = (sessions: Record<string, Record<string, unknown>>) => {
         helpers();
-        write(record('rc', { title: 'neo-helper', cwd: '/Users/test', ...held }));
-        live.find((session) => session.sessionId === 'cli-wake')!.status = 'busy';
+        live.find((session) => session.sessionId === 'cli-rc')!.status = 'busy';
         for (const [id, fields] of Object.entries(sessions)) {
           write(record(id, { ...held, ...fields }));
           live.push({ sessionId: `cli-${id}`, status: 'idle', pid: 10, owner: 'desktop' });
@@ -1268,12 +1184,12 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
           context
         );
 
-      test('archives a released HyperNeo worker before desktop-wake starts the target', async () => {
+      test('archives a released HyperNeo worker before the helper starts the target', async () => {
         full({ done: { lastActivityAt: 0 }, human: { lastActivityAt: 0 } });
         const sent: Array<[string, string]> = [];
-        const outcome = await run(sent, 4, [{ id: 'local_done', released: true, named: false }]);
+        const outcome = await run(sent, 3, [{ id: 'local_done', released: true, named: false }]);
         expect(outcome).toMatchObject({ ok: true });
-        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-wake', 'cli-rc']);
+        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc', 'cli-rc']);
         expect(sent[0][1]).toContain('Please archive the Claude Code session local_done');
       });
 
@@ -1291,15 +1207,15 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
           released: false,
           named: id === 'named',
         }));
-        const outcome = await run(sent, 7, workers);
+        const outcome = await run(sent, 6, workers);
         expect(outcome).toMatchObject({ ok: true });
-        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-wake', 'cli-rc']);
+        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc', 'cli-rc']);
         expect(sent[0][1]).toContain(
           'Please turn off Remote Control for the Claude Code session local_older'
         );
       });
 
-      test('counts the slot a compacted neo-helper replacement needs', async () => {
+      test('counts the slot a compacted helper replacement needs', async () => {
         full({ done: { lastActivityAt: 0 } });
         const project = join(dir, 'projects/-Users-test');
         mkdirSync(project, { recursive: true });
@@ -1317,7 +1233,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
             sleep: async (ms) => {
               clock += ms;
             },
-            processCap: 4,
+            processCap: 3,
             slotWorkers: async () => [{ id: 'local_done', released: true, named: false }],
             sendInbox: freeing(sent),
           },
@@ -1336,7 +1252,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       test('names the sessions holding the slots and touches nothing when none may be freed', async () => {
         full({ human: { lastActivityAt: 0 }, named: { lastActivityAt: 0 } });
         const sent: Array<[string, string]> = [];
-        const outcome = await run(sent, 4, [{ id: 'local_named', released: true, named: true }]);
+        const outcome = await run(sent, 3, [{ id: 'local_named', released: true, named: true }]);
         expect(outcome).toMatchObject({
           ok: false,
           reason: 'not_delivered',
@@ -1365,7 +1281,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         const slotDeps: ClaudeDesktopAdapterDeps = {
           ...deps(),
           now: () => now,
-          processCap: 3,
+          processCap: 2,
           slotWorkers: async () => workers,
           sendInbox: freeing(sent),
         };
@@ -1397,7 +1313,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
           {
             ...deps(),
             now: () => now,
-            processCap: 3,
+            processCap: 2,
             slotWorkers: async () => [{ id: 'local_older', released: true, named: false }],
             sendInbox: freeing(sent),
             liveSessions: async () => {
@@ -1423,7 +1339,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
           {
             ...deps(),
             now: () => now,
-            processCap: 3,
+            processCap: 2,
             slotWorkers: async () => [{ id: 'local_older', released: true, named: false }],
             sendInbox: async (sessionId: string, message: string) => {
               if (message.startsWith('Please archive'))
@@ -1451,7 +1367,7 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         full({ done: { lastActivityAt: 0, remoteControlUserEnabled: false } });
         const sent: Array<[string, string]> = [];
         await run(sent, 3, [{ id: 'local_done', released: true, named: false }]);
-        expect(sent.map(([id]) => id)).toEqual(['cli-wake', 'cli-rc']);
+        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc']);
       });
     });
   });
