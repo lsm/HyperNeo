@@ -55,8 +55,10 @@ finish or stop its todo once it no longer needs the Mac.
 Workers proceed on a locked Mac. With Locked Use installed, HyperNeo Desktop
 unlocks the Mac behind a cover while a worker acts and locks it again after.
 A worker reports screen_locked only when Locked Use is not supported or was
-interrupted; then ask the human to unlock the Mac, or to choose Install Locked
-Use… in the HyperNeo Desktop menu.
+interrupted; then ask the human to unlock the Mac. For locked_use_not_installed,
+locked_use_accessibility_required or locked_use_input_monitoring_required, name
+the missing step and ask the human to finish it in the Set up desktop control
+window. Ask them to unlock the Mac if needed to see the window.
 
 Chrome windows a worker opens with open_tab close when its todo ends or its
 session is archived, even if the human used them meanwhile; tabs opened any

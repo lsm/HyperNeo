@@ -1327,6 +1327,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         reply = self.dispatch('kill_app', {}, workDir=str(self.work))['result']
         self.assertNotEqual(reply['reason'], 'desktop_permissions_required')
         self.assertEqual(events.read_text().splitlines(), ['check', 'check', 'check'])
+        self.assertEqual((self.root / 'setup-requests').read_text().splitlines(), ['show', 'show'])
 
     def test_dispatch_refuses_without_starting_a_driver(self):
         pid = finder()
@@ -2183,6 +2184,36 @@ esac
         reply = self.dispatch('get_window_state', {'pid': pid}, workDir=str(self.work))['result']
         self.assertIsNone(reply['reason'])
         print('screen_locked=3 resumed=1')
+
+    def assert_locked_use_refusal(self, refusal, reason):
+        self.turn_guardian()
+        guardian = self.binary.parents[1] / 'Helpers/HyperNeo Locked Use.app/Contents/MacOS/hyperneo-locked-use'
+        guardian.write_text(f"#!/bin/sh\necho 'ended {refusal}'\nexit 2\n")
+        locked = self.dispatch_call('locked-use-setup', fixture_screen_locked=True)
+        self.assertEqual((locked['decision'], locked['reason'], locked['dispatched']),
+                         ('refused', reason, False))
+        self.assertEqual(self.call('status')['result']['state'], 'stopped')
+        setup = self.root / 'setup-requests'
+        if reason == 'screen_locked':
+            self.assertFalse(setup.exists())
+        else:
+            self.assertTrue(setup.exists(), f'{reason} did not request the setup window')
+            self.assertEqual(setup.read_text().splitlines(), ['show'])
+        print(f'{reason}: refused before dispatch, setup_requests={int(setup.exists())}')
+
+    def test_locked_use_reports_missing_plugin(self):
+        self.assert_locked_use_refusal('not_installed accessibility_required input_monitoring_required',
+                                       'locked_use_not_installed')
+
+    def test_locked_use_reports_missing_accessibility(self):
+        self.assert_locked_use_refusal('accessibility_required input_monitoring_required',
+                                       'locked_use_accessibility_required')
+
+    def test_locked_use_reports_missing_input_monitoring(self):
+        self.assert_locked_use_refusal('input_monitoring_required', 'locked_use_input_monitoring_required')
+
+    def test_locked_use_keeps_other_refusals_generic(self):
+        self.assert_locked_use_refusal('untrusted_owner', 'screen_locked')
 
     def test_a_full_window_screenshot_reaches_the_caller(self):
         pid = finder()

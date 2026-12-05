@@ -66,6 +66,32 @@ Confirm the permissions window does not reopen and capture screenshots for
 review. Do not change permission settings on another person's account to create
 these states.
 
+For Locked Use failure replies, build the isolated macOS host fixture from the
+candidate checkout and sign a disposable copy with the Developer ID identity.
+Run the control-socket cases against the signed copy:
+
+```bash
+cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml \
+  --bin desktop-driver-fixture -- --cfg test
+cp packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture "$RUN/host"
+codesign --force --options runtime --identifier io.hyperneo.app \
+  --sign "$APPLE_SIGNING_IDENTITY" "$RUN/host"
+codesign --verify --strict "$RUN/host"
+python3 packages/desktop/tests/worker-drivers.py "$RUN/host" -v -k test_locked_use_
+```
+
+The real Desktop dispatch code receives simulated guardian replies. Confirm the
+worker sees the first missing setup step and Desktop requests the setup window.
+Unrelated refusals still return `screen_locked` without requesting the window.
+Both refuse input. The fixture changes no privacy grants, plugin installation
+or lock state.
+
+On an attended test account with both HyperNeo grants and the setup window
+dismissed, repeat a worker call with the Mac locked and one Locked Use prerequisite
+missing. Check the worker's refusal, unlock manually and confirm the setup window
+opens and shows the missing step. Repeat with the window visible and another app in
+front to check that the refusal does not raise it.
+
 Close the owned app and stop its owned sidecar. Report missing display access,
 permission states, successful dispatch or screenshots as unverified; a successful
 build is not UI proof. The web component test exercises the buttons and status

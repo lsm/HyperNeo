@@ -119,6 +119,10 @@ import {
   withClaudeRemoteControl,
 } from '../../drivers/claude-remote-control.ts';
 import {
+  createClaudeDesktopLinkHoldOperation,
+  isClaudeDesktopLinkProtected,
+} from '../../drivers/claude-desktop-link-hold.ts';
+import {
   connectCodexAppServer,
   connectRecoveredCodexAppServer,
   startCodexBootstrapServer,
@@ -720,8 +724,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         adapter: 'claude-desktop',
         id,
       }),
-    (id, now) =>
-      context.deps.db.gateway.call(workStartedSessionReads, 'linkedClaudeSession', id, now),
+    (id, now) => isClaudeDesktopLinkProtected(context.deps.db.gateway, id, now),
     async () =>
       context.deps.db.gateway.call(workStartedSessionReads, 'slotWorkers', 'claude-desktop'),
     context.driverCleanup,
@@ -1217,6 +1220,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     createUsageQueryOperation(db, currentAdapters),
     createWorkCleanupRuntime(context),
     health.operation,
+    createClaudeDesktopLinkHoldOperation(context.deps.db.gateway),
     ...createWorkVerbOperations({ ...deps, queueInput: workerInputs.accept }),
     createWorkReconfigureOperation({
       db: context.deps.db,

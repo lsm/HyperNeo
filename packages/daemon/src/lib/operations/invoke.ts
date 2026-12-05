@@ -153,6 +153,7 @@ const DEVICE_OPERATIONS: Record<'relay' | 'daemon' | 'agent', ReadonlySet<string
     'work.queue',
     'work.read',
     'work.remoteControl',
+    'work.remoteControl.hold',
     'work.rename',
     'work.send',
     'work.start',
