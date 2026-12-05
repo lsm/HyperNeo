@@ -210,6 +210,11 @@ if (process.argv.includes('--bg')) {
       log({ kind: 'archive', target: id });
       process.exit(0);
     }
+    if (text.startsWith('Please unarchive')) {
+      writeFileSync(recordPath(target), JSON.stringify({ ...record, isArchived: false }));
+      log({ kind: 'unarchive', target: id });
+      process.exit(0);
+    }
     const enabled = !text.startsWith('Please turn off Remote Control');
     writeFileSync(
       recordPath(target),
@@ -299,7 +304,7 @@ if (process.argv.includes('--bg')) {
       type: 'user',
       uuid: crypto.randomUUID(),
       message: {
-        content: `<system-reminder>Native Desktop context</system-reminder>\n<cross-session-message from="local_${helper.id}" name="desktop-wake">\n${request.message}\n</cross-session-message>`,
+        content: `<system-reminder>Native Desktop context</system-reminder>\n<cross-session-message from="local_${helper.id}" name="${helper.title}">\n${request.message}\n</cross-session-message>`,
       },
     });
     if (fault() === 'waiting') {

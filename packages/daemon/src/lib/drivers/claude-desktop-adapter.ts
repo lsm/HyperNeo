@@ -1965,7 +1965,7 @@ async function unarchiveClaudeSession(
   const [record] = matches;
   if (!record.isArchived) return { ok: true, value: { unarchived: false } };
   if (!deps.unarchiveInApp)
-    return reject('unsupported', 'Unarchiving in Claude Desktop needs the neo-helper session.');
+    return reject('unsupported', 'Unarchiving in Claude Desktop needs the Claude Desktop helper.');
   const restored = await deps.unarchiveInApp({ sessionId: record.sessionId, title: record.title });
   return restored.ok ? { ok: true, value: { unarchived: true } } : restored;
 }
@@ -2013,7 +2013,7 @@ async function archiveClaudeSession(
     return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
   }
   if (!deps.archiveInApp)
-    return reject('unsupported', 'Archiving in Claude Desktop needs the neo-helper session.');
+    return reject('unsupported', 'Archiving in Claude Desktop needs the Claude Desktop helper.');
   const archived = await deps.archiveInApp({ sessionId: record.sessionId, title: record.title });
   if (!archived.ok) return archived;
   const worktree = await cleanup();
