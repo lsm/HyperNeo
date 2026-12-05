@@ -93,7 +93,11 @@ try {
     assert(tools.find(tool => tool.name === 'neo_publish')!.description!.includes('a short bold title line that states the conclusion'));
     assert(tools.find(tool => tool.name === 'neo_publish')!.description!.includes('the chat then shows a button that opens that session in Claude or Codex'));
     const computerUse = await invoke('neo.pack.read', { id: 'computer-use' });
-    assert(String(computerUse.value.instructions).includes('work.send the neo-helper session'), 'computer-use routes Remote Control to neo-helper');
+    const instructions = String(computerUse.value.instructions);
+    for (const operation of ['work.remoteControl', 'work.status', 'neo.session.follow', 'neo.session.archive'])
+      assert(instructions.includes(operation), `computer-use describes ${operation}`);
+    assert.doesNotMatch(instructions, /neo-helper|desktop-wake/);
+    console.log('PASS computer-use: 4 daemon operations, 0 helper names');
     evidence.push({ computerUse });
     evidence.push({ tools: definitions, door, bytes, listBytes, routes, described });
     const prefixes = (index.value as { prefixes: { prefix: string; count: number }[] }).prefixes;
