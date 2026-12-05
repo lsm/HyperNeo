@@ -23,7 +23,7 @@ transcript. Today it cannot:
 Upstream 0.73.1 does not fix this. It already carries one ancestry marker,
 `in_web_content`, propagated down the walk; scroll ancestry needs the same.
 
-## Driver: two additive row fields
+## Driver: additive fields
 
 On every row of both `elements` and `observations`:
 
@@ -36,8 +36,14 @@ On every row of both `elements` and `observations`:
 
 `walk_element` passes `scroll_path` down beside `in_web_content`; a
 container pushes its id before recursing, whether or not it gets a row.
-Old consumers ignore both fields. The patch goes upstream as one PR and
-rides the fork's tag until the 0.73.1 move picks up a release with it. The
+A token names a row of one session's snapshot
+(`<snapshot_id>:<element_index>`, `element_token.rs`), and a new read in that session stales it, so the
+daemon cannot find the worker's target by comparing tokens. A read
+therefore also accepts `locate: { element_token, session }`: the driver
+takes the element that token's snapshot cached and answers `located`, the
+`walk_order` of the walked node that is the same AX element (`CFEqual`),
+or omits it. Old consumers ignore all three. The patch goes upstream as
+one PR and rides the fork's tag until the 0.73.1 move picks up a release with it. The
 host passes `structuredContent` through unchanged (`desktop_reads.rs` trims
 only Safari's markdown), so the host needs only the new driver pin.
 
@@ -47,9 +53,9 @@ New `lib/desktop/approval-snapshot.ts`:
 
 - `approvalSnapshot(structured, call)` returns `{ value }` or `{ reason }`
   for the staging read. It merges `elements` and `observations` by
-  `walk_order` and finds the target: the row whose index matches the
-  call's `element_token`, or for a point, the smallest row frame that holds
-  it. No target is `target_unverified`; `truncated: true` or any
+  `walk_order` and finds the target: the row at `located` for a token
+  call, or for a point, the smallest row frame that holds it. No target is
+  `target_unverified`; `truncated: true` or any
   `degraded_reason` is `context_incomplete`. The value is
   `{ window, target, rows }`: the window title, the target's
   `{ role, label, at, scroll_path }` with `at` its frame relative to the
@@ -62,23 +68,26 @@ New `lib/desktop/approval-snapshot.ts`:
   or toggle does not refuse an approval. Each row keeps
   `{ role, label, value }`; ids and frames are left out so a repaint does
   not change them.
-- `matchTarget(stored, freshRows)` never trusts the stored index: a new
-  transcript row shifts indices onto another control. It keeps the fresh
-  rows with the stored role and label whose `at` equals the stored `at`.
+- `matchTarget(stored, freshRows)` re-identifies the target on a later
+  read without any index: a new transcript row shifts indices. It keeps
+  the fresh rows with the stored role and label whose `at` equals the stored `at`.
   Exactly one is the target; none, or more than one, is `target_changed`.
 - `sameContext(stored, fresh)` is true when the window title and `rows`
   are equal in order.
 
 `planActionRead` asks for `max_elements: 600`, the bound the host's own aim
-read uses (`desktop_aim.rs`). `readWorkerActionTarget` becomes one
-superpipe pipeline, `desktop.readWorkerActionSnapshot`: plan, audited read,
+read uses (`desktop_aim.rs`), in its own session `hyperneo-approval`, so
+the worker's tokens stay valid, and passes `locate` with the call's token
+and session. `readWorkerActionTarget` becomes one superpipe pipeline, `desktop.readWorkerActionSnapshot`: plan, audited read,
 bundle check, `approvalSnapshot`, returning `{ value: snapshot }` or
 `{ reason }`. Staging keeps the snapshot on the staged question
-(`workerQuestion.snapshot`, beside `action`). `relayWorkerQuestion` already
-builds the card from the staged record, so the writer copies it into
-`action_json` as `action.snapshot`. The writer's input schemas never accept
-`snapshot`; only the staged record carries it, so neither the worker nor
-Neo can supply one.
+(`workerQuestion.snapshot`, beside `action`). `relayWorkerQuestion` builds
+the card from the staged record, but the writer parses that record with the
+strict `WorkerQuestion`, so the relay removes `snapshot` before passing the
+report and hands it to `storeWorkerQuestion` as its own argument. The
+writer attaches it after parsing, into `action_json` as `action.snapshot`.
+No input schema accepts `snapshot`, so neither the worker nor Neo can
+supply one.
 
 ## Card
 
@@ -94,8 +103,9 @@ Its `prepare` step reads the window fresh with the same read, merges the
 rows, and runs `matchTarget` on the stored target, then builds the fresh
 context around the matched row and runs `sameContext`. A failed match is
 `target_changed`; a changed context is `context_changed`. Otherwise it
-replaces only `element_token` (the matched row's) and `ui_tree_revision`
-and dispatches, as the parent design says.
+replaces only `element_token` (the matched row's), `ui_tree_revision`
+and `session` (`hyperneo-approval`, whose read made that token) and
+dispatches, as the parent design says.
 
 ## Tests
 
@@ -112,8 +122,11 @@ and dispatches, as the parent design says.
    fresh controls with the stored role, label and position, or one that
    moved, are `target_changed`.
 4. Driver: a collapsed unnamed `AXScrollArea` still adds its id to its
-   descendants' `scroll_path`; `walk_order` interleaves both arrays.
-5. Staging: the card's `action_json` holds the snapshot read at staging; a
-   relay input naming `snapshot` is refused by the schema.
+   descendants' `scroll_path`; `walk_order` interleaves both arrays;
+   `locate` finds a token's element after a row was inserted above it, and
+   omits `located` for a stale snapshot.
+5. Staging: the staging read leaves the worker's token valid; the relayed
+   card's `action_json` holds the snapshot read at staging; a worker or Neo
+   input naming `snapshot` is refused by the schema.
 6. Web: an action card shows the header and field rows, marks the target
    and shows no transcript text.
