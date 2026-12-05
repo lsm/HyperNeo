@@ -43,6 +43,8 @@ a new ask with it.
 When a worker reports desktop_app_not_connected, ask the human to open HyperNeo
 Desktop on this Mac. desktop_permissions_required means the app opened its
 permissions guide for the human; wait for them. Follow humanStep when asking.
+If a desktop call loses its host reply, the audit records an unknown outcome.
+Have the worker check the app before repeating the input.
 
 One desktop worker uses this Mac at a time. HyperNeo Desktop gives the desktop
 to workers in the order they first call desktop.call. After the current

@@ -41,7 +41,7 @@ const action = {
   summary: 'Send the prepared message',
   call: { tool: 'press_key', args: { ...args, element_token: 's00000005:9' } },
 };
-const requests: { apps: string[]; tool: string; arguments: unknown }[] = [];
+const requests: { callId: string; apps: string[]; tool: string; arguments: unknown }[] = [];
 const receipts: unknown[] = [];
 let hostRefusal: string | null = null;
 let hostDisconnect = false;
@@ -158,7 +158,12 @@ try {
   const summaries = entries.map((entry: { sessionId: string; paramsSummary: string }) => {
     assert.equal(entry.sessionId, worker);
     const summary = JSON.parse(entry.paramsSummary);
-    assert.deepEqual(Object.keys(summary).sort(), ['app', 'class', 'decision', 'dispatched', 'reason', 'session', 'todo', 'tool']);
+    const keys = ['app', 'callId', 'class', 'decision', 'dispatched', 'reason', 'session', 'todo', 'tool'];
+    if (summary.decision === 'unknown') {
+      keys.push('error');
+      assert.equal(summary.error, 'Desktop host closed without a reply.');
+    }
+    assert.deepEqual(Object.keys(summary).sort(), keys.sort());
     assert.equal(summary.todo, todoId);
     assert.equal(summary.session, worker);
     assert.equal(summary.tool, 'get_window_state');
@@ -166,6 +171,7 @@ try {
     assert.equal(summary.class, 'observe');
     return summary;
   });
+  assert.deepEqual(summaries.map((summary: { callId: string }) => summary.callId).sort(), requests.map((request) => request.callId).sort());
   for (const [decision, reason, dispatched, count] of [
     ['allowed', null, true, 4],
     ['refused', 'app_not_in_todo_scope', false, 1],

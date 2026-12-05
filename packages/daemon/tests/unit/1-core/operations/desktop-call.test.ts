@@ -38,6 +38,7 @@ let dispatched: boolean;
 let workspace: string | null;
 let worktree: string | undefined;
 let mismatchedReply: boolean;
+let malformedReply: string | null;
 let hostBusy: boolean;
 let workerB: 'active' | 'archived' | 'ended' | 'deleted';
 let body: { content?: Record<string, unknown>[]; structuredContent?: unknown };
@@ -52,6 +53,7 @@ beforeEach(async () => {
   workspace = root;
   worktree = undefined;
   mismatchedReply = false;
+  malformedReply = null;
   hostBusy = false;
   workerB = 'active';
   body = {};
@@ -74,6 +76,10 @@ beforeEach(async () => {
       if (!line.includes('\n')) return;
       const request = JSON.parse(line);
       requests.push(request);
+      if (malformedReply !== null) {
+        socket.end(`${malformedReply}\n`);
+        return;
+      }
       if (hostBusy) {
         socket.end(JSON.stringify({ ok: false, error: 'desktop_busy' }) + '\n');
         return;
@@ -256,6 +262,7 @@ test.each(['universal_read', 'direct_task_worker'] as const)(
       todo: 'todo',
       session: 'worker-a',
       tool: 'click',
+      callId: requests[0].callId,
       app: 'org.example.app',
       class: 'pointer',
       decision: 'allowed',
@@ -496,7 +503,7 @@ test('host refusal and a sent driver error each produce one truthful audit row',
     expect.objectContaining({ reason: 'app_action_not_authorized', dispatched: false }),
     expect.objectContaining({ reason: 'driver call timed out', dispatched: true }),
   ]);
-  expect(audit().every((row) => !row.params_summary.includes('123'))).toBe(true);
+  for (const row of audit()) expect(JSON.parse(row.params_summary)).not.toHaveProperty('arguments');
 });
 
 test('the pure decision refuses a missing binding or workspace', () => {
@@ -522,9 +529,37 @@ test('a session worktree is the dispatch working directory', async () => {
   expect(requests[0].workDir).toBe(worktree);
 });
 
-test('an uncorrelated host reply never invents an audit outcome', async () => {
+test('an uncorrelated host reply audits one unknown dispatch with the original call ID', async () => {
   mismatchedReply = true;
   expect(await call()).toMatchObject({ kind: 'failed', code: 'execution_failed' });
   expect(requests).toHaveLength(1);
-  expect(audit()).toHaveLength(0);
+  expect(audit()).toHaveLength(1);
+  expect(JSON.parse(audit()[0].params_summary)).toEqual({
+    todo: 'todo',
+    session: 'worker-a',
+    tool: 'click',
+    callId: requests[0].callId,
+    app: null,
+    class: null,
+    decision: 'unknown',
+    reason: 'desktop_host_error',
+    dispatched: 'unknown',
+    error: 'Desktop host reply does not match this call.',
+  });
+});
+
+test('a malformed host reply does not leak reply bytes into the audit or tool error', async () => {
+  malformedReply = 'synthetic private window text';
+  const response = await call();
+  expect(response).toEqual({
+    kind: 'failed',
+    code: 'execution_failed',
+    message: 'Invalid desktop host reply.',
+  });
+  expect(audit()).toHaveLength(1);
+  expect(JSON.parse(audit()[0].params_summary)).toMatchObject({
+    callId: requests[0].callId,
+    dispatched: 'unknown',
+    error: 'Invalid desktop host reply.',
+  });
 });

@@ -118,10 +118,10 @@ export function dispatchDesktopCall(
         if (busy.success) return refuse('desktop_busy');
         const { result } = Envelope.parse(envelope);
         if (result.call_id !== request.callId)
-          throw new Error('Desktop host reply does not match this call.');
+          return fail(new Error('Desktop host reply does not match this call.'));
         finish(result);
-      } catch (error) {
-        fail(error instanceof Error ? error : new Error('Invalid desktop host reply.'));
+      } catch {
+        fail(new Error('Invalid desktop host reply.'));
       }
     });
   });

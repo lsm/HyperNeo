@@ -6,6 +6,7 @@ real session's desktop MCP server against a fake desktop host. The
 session keeps the daemon's own caller role, as a todo worker Neo starts does. It
 routes the template turn to a scripted loopback model and sends no real GUI input. Worktrees are disabled in
 the daemon config, and the job processor is stopped before fixture seeding.
+The isolated daemon's desktop model list selects the loopback endpoint.
 
 ```bash
 TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
@@ -84,6 +85,12 @@ for a browser todo; the Calculator and fixture dispatches above still carry
 only their own app. Pass prints
 `browser helper journey PASS apps=org.mozilla.firefox,com.1password.1password`
 and writes `evidence/desktop-browser-helper.json`.
+
+Then the peer reads one click and closes without replying. The worker gets an
+MCP error and the audit adds one row keyed by the sent call ID, with
+`dispatched: "unknown"` and the connection error. No response body or input
+arguments reach the audit. Keep `desktop-dispatch-unknown.json` and the wrapper
+exit status alongside the redaction evidence above.
 
 Run the desktop-call operation contracts with Node 24 Vitest for the inactive,
 ambiguous and remote binding cases, host refusals, sent errors, worktree path and

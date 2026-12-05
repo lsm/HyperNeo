@@ -1,5 +1,4 @@
 import type { Session } from '@hyperneo/shared';
-import { randomUUID } from 'node:crypto';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { z } from 'zod';
@@ -7,9 +6,9 @@ import { McpAuditLogRepository } from '../../storage/repositories/mcp-audit-log-
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { desktopCallAuditEntry } from './call-audit.ts';
+import { dispatchAuditedDesktopCall } from './call-audit.ts';
 import { DesktopCallInput as Input } from './call-input.ts';
-import { DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
+import { DesktopDispatchReply } from './host-dispatch.ts';
 import {
   desktopAllowed,
   desktopAllowedRow,
@@ -52,24 +51,6 @@ export function decideDesktopCall(facts: Facts) {
         (app) => app.bundleId
       ),
     },
-  };
-}
-
-const SECRET_SHAPE =
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|xox[a-z]-[A-Za-z0-9-]{12,}|AKIA[A-Z0-9]{16})\b/;
-
-function redactDesktopResult(reply: z.infer<typeof DesktopDispatchReply>) {
-  const text = reply.content?.some(
-    (block) =>
-      block.type === 'text' && typeof block.text === 'string' && SECRET_SHAPE.test(block.text)
-  );
-  if (!text && !SECRET_SHAPE.test(JSON.stringify(reply.structuredContent ?? null))) return reply;
-  return {
-    ...reply,
-    content: [
-      { type: 'text', text: 'Desktop observation redacted because it contains a possible secret.' },
-    ],
-    structuredContent: undefined,
   };
 }
 
@@ -122,38 +103,28 @@ export function createDesktopCallOperation(
     .pipe(decideDesktopCall, 'facts', 'result:outcome')
     .pipe(
       (input: z.infer<typeof Input>, binding: Binding, caller: OperationCaller) =>
-        dispatchDesktopCall(options.dataDir ?? getDataDir(), {
-          worker: binding.worker,
-          workDir: binding.workDir,
-          apps: binding.apps,
-          todo: binding.todo,
-          todos: liveDesktopTodos(readDesktopTodos(db), options.getSession),
-          tool: input.tool,
-          arguments: input.args,
-          callId: randomUUID(),
-          turn: caller.desktopTurn ?? undefined,
-        }),
+        dispatchAuditedDesktopCall(
+          options.dataDir ?? getDataDir(),
+          {
+            ...binding,
+            todos: liveDesktopTodos(readDesktopTodos(db), options.getSession),
+            tool: input.tool,
+            arguments: input.args,
+            turn: caller.desktopTurn ?? undefined,
+          },
+          (entry) => {
+            audit.createEntry({ ...entry, agentName: caller.agentName, spaceId: caller.spaceId });
+          }
+        ),
       ['input', 'outcome', 'caller'],
       'reply'
     )
     .pipe(
-      (
-        input: z.infer<typeof Input>,
-        binding: Binding,
-        reply: z.infer<typeof DesktopDispatchReply>,
-        caller: OperationCaller
-      ) => {
-        audit.createEntry({
-          ...desktopCallAuditEntry({ ...binding, tool: input.tool }, reply),
-          agentName: caller.agentName,
-          spaceId: caller.spaceId,
-        });
-        return {
-          ...redactDesktopResult(reply),
-          ok: reply.decision === 'allowed' && reply.reason === null,
-        };
-      },
-      ['input', 'outcome', 'reply', 'caller'],
+      (reply: z.infer<typeof DesktopDispatchReply>) => ({
+        ...reply,
+        ok: reply.decision === 'allowed' && reply.reason === null,
+      }),
+      'reply',
       'outcome'
     )
     .endAsync('outcome');
