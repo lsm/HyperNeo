@@ -63,14 +63,15 @@ Web generalizes `cardReplyTarget` and `neoCardReplyReads` to take either
 | Question state            | Under the message                                                          |
 | ------------------------- | -------------------------------------------------------------------------- |
 | open, not held            | The card's `QuestionBox` (buttons, reply, hold), as on the card row        |
-| open, held                | The faint line `Asked: <question> · Set aside` (`chat.cardReplyHeld`)      |
-| answered (button or chat) | The faint line `Asked: <question> · You chose: <answer>`                   |
-| retired with no answer    | The faint line `Asked: <question> · Withdrawn` (`chat.cardReplyWithdrawn`) |
+| open, held                | The faint recap `Asked: <question>` / `Set aside` (`chat.cardReplyHeld`)   |
+| answered (button or chat) | The faint recap `Asked: <question>` / `You chose: <answer>`                |
+| retired with no answer    | The faint recap `Asked: <question>` / `Withdrawn` (`chat.cardReplyWithdrawn`) |
 | unreadable                | Nothing extra; the message text stands alone                               |
 
 One new string, the chip's state (`chat.cardChipOpen`: Open / 待回答). The answer
 text uses the same formatter as the card-reply line and answered records:
-option labels, yes/no labels, todo titles or typed text, never a raw `yes`.
+option labels, yes/no labels, todo titles or typed text, never a raw `yes` or
+an option number. The answer sits on its own line below the question.
 Button-only cards (yes/no with labels, choice without reply) render exactly as
 their card row does; a press records `answeredBy: 'button'` through
 `neo.question.answer`, so Neo learns the answer through the same note.

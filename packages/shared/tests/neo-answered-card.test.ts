@@ -15,8 +15,8 @@ const fixtures: { name: string; card: NeoAnsweredCard; en: string; zh: string }[
   {
     name: 'coded option',
     card: { ...base, kind: 'choice', picked: [{ value: 'Retry', index: 2, code: option }] },
-    en: '2 (Retry)',
-    zh: '2 (\u91cd\u8bd5)',
+    en: 'Retry',
+    zh: '\u91cd\u8bd5',
   },
   {
     name: 'yes in chat',

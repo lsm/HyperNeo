@@ -7,7 +7,6 @@ import {
   type NeoAnsweredCard,
 } from '@hyperneo/shared/types/neo-answered-card';
 import {
-  neoLabelledOptions,
   type NeoQuestionAnswer,
   type NeoQuestionEntry,
   type NeoReplyTo,
@@ -455,7 +454,17 @@ function ChatQuestionRow({
   );
 }
 
-const cardReplyLineClass = 'break-words px-1 text-sm text-fg-faint';
+const cardReplyLineClass = 'break-words px-px text-sm text-fg-faint';
+const chatRecapWidth = 'max-w-[94%] max-md:max-w-full';
+
+function CardReplyText({ asked, outcome }: { asked: string; outcome: string }) {
+  return (
+    <>
+      <span class="block">{asked}</span>
+      {outcome && <span class="block">{outcome}</span>}
+    </>
+  );
+}
 
 function AnsweredCardLine({
   card,
@@ -471,11 +480,14 @@ function AnsweredCardLine({
     <button
       type="button"
       data-chat-answer={card.questionId}
-      class={`block max-w-full text-left hover:underline ${cardReplyLineClass}`}
+      class={`block text-left hover:underline ${chatRecapWidth} ${cardReplyLineClass}`}
       disabled={!onOpen}
       onClick={() => onOpen?.(`neo-ref-question-${card.questionId}`)}
     >
-      {t('chat.cardReplyAsked', { title: question })} · {t('chat.cardReplyChose', { answer })}
+      <CardReplyText
+        asked={t('chat.cardReplyAsked', { title: question })}
+        outcome={t('chat.cardReplyChose', { answer })}
+      />
     </button>
   );
 }
@@ -491,21 +503,14 @@ function CardReplyLine({
 }) {
   const question = line.question;
   const asked = t('chat.cardReplyAsked', { title: line.title.split('\n')[0].slice(0, 120) });
-  const picked = [question?.answer ?? []].flat();
   const outcome =
     line.outcome === 'answered' && question
-      ? t('chat.cardReplyChose', {
-          answer:
-            question.kind === 'choice' && question.options && picked.length
-              ? neoLabelledOptions(question.options, picked)
-              : neoQuestionAnswerLabel(question, line.todos),
-        })
+      ? t('chat.cardReplyChose', { answer: neoQuestionAnswerLabel(question, line.todos) })
       : line.outcome === 'held'
         ? t('chat.cardReplyHeld')
         : line.outcome === 'withdrawn'
           ? t('chat.cardReplyWithdrawn')
           : '';
-  const text = outcome ? `${asked} · ${outcome}` : asked;
   return onOpen ? (
     <button
       type="button"
@@ -513,11 +518,11 @@ function CardReplyLine({
       class={`block max-w-full text-left hover:underline ${cardReplyLineClass}`}
       onClick={onOpen}
     >
-      {text}
+      <CardReplyText asked={asked} outcome={outcome} />
     </button>
   ) : (
-    <p data-card-reply-line {...anchor} class={cardReplyLineClass}>
-      {text}
+    <p data-card-reply-line {...anchor} class={`${chatRecapWidth} ${cardReplyLineClass}`}>
+      <CardReplyText asked={asked} outcome={outcome} />
     </p>
   );
 }
