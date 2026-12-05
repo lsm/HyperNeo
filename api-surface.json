@@ -7240,7 +7240,7 @@
               },
               "tool": {
                 "const": "get_window_state",
-                "description": "Read the authorized target window as accessibility content or an image after the required grants are verified. Call this before any click, drag or other pointer action; their x and y are pixels in this screenshot (Retina pixels, not points). Use fresh element handles for subsequent actions. A window on another macOS desktop (on_current_space false in list_windows) reads blank or stale; while nobody is using the Mac, this read first brings it to the current desktop. press_key cannot switch desktops, so read the window again instead.",
+                "description": "Read the authorized target window as accessibility content or an image after the required grants are verified. Call this before any click, drag or other pointer action; their x and y are pixels in this screenshot (Retina pixels, not points). Use fresh element handles for subsequent actions. A window on another macOS desktop (on_current_space false in list_windows) reads blank or stale; while nobody is using the Mac, this read first tries to bring it to the current desktop. That fails when the app also has a window on the current desktop, as Chrome or Safari often do; then the read stays blank or stale, and press_key cannot switch desktops either, so ask the person to bring the window over.",
                 "type": "string"
               }
             },
@@ -23229,7 +23229,7 @@
                           },
                           "tool": {
                             "const": "get_window_state",
-                            "description": "Read the authorized target window as accessibility content or an image after the required grants are verified. Call this before any click, drag or other pointer action; their x and y are pixels in this screenshot (Retina pixels, not points). Use fresh element handles for subsequent actions. A window on another macOS desktop (on_current_space false in list_windows) reads blank or stale; while nobody is using the Mac, this read first brings it to the current desktop. press_key cannot switch desktops, so read the window again instead.",
+                            "description": "Read the authorized target window as accessibility content or an image after the required grants are verified. Call this before any click, drag or other pointer action; their x and y are pixels in this screenshot (Retina pixels, not points). Use fresh element handles for subsequent actions. A window on another macOS desktop (on_current_space false in list_windows) reads blank or stale; while nobody is using the Mac, this read first tries to bring it to the current desktop. That fails when the app also has a window on the current desktop, as Chrome or Safari often do; then the read stays blank or stale, and press_key cannot switch desktops either, so ask the person to bring the window over.",
                             "type": "string"
                           }
                         },
