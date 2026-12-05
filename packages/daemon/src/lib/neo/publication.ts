@@ -170,6 +170,7 @@ export const NeoPublicationOutputObject = NeoPublicationObject.extend({
   revisions: NeoPublicationObject.shape.revisions
     .unwrap()
     .element.omit({ card: true })
+    .strip()
     .extend({ sessionSource: WorkerOpenSourceSchema.nullable().optional() })
     .array()
     .optional(),
