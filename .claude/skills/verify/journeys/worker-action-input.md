@@ -21,8 +21,7 @@ With both apps granted on the todo, the host still receives only
 app. A host refusal reaches the worker. When the read succeeds, click, drag
 and zoom each stage a report using their own coordinate fields, and Return
 stages one using an element token. Zoom's observation schema has no revision
-field. Neo's relay refusal tells the caller to ask the human to perform the
-action. The host receives zero effect calls.
+field. Staging opens no card. The host receives zero effect calls.
 
 Read `space.audit.list` over the human RPC door. Each scoped host read creates
 one `desktop.call` entry naming the worker, todo, tool, app and outcome. A
