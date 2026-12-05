@@ -104,6 +104,13 @@ Tests, Bun, in the existing `tests/unit/lib/oxap/` files:
   message, pinned to the ordering exit → stdin write error → stderr drain →
   `close`.
 
+The same PR moves the verify helpers that hard-code the 0.1 launch or
+identity: `oap-hub-transport.ts`, `oap-workspace-wire.ts`,
+`oxap-codex-operations.ts` and `oxap-codex-thinking.ts` under
+`.claude/skills/verify/`. They take the shared identity constant and the
+`serve --config` launch instead of their own literals; otherwise the proof
+below fails against v0.2.0.
+
 Verify on the real daemon (verify skill), with an isolated `HOME`:
 
 - Codex open, submit, cancel, settings update and model switch settle against
