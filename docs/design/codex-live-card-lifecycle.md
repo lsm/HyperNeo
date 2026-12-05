@@ -113,6 +113,15 @@ it has already seen. A todo whose incident holds `turnQuestionWake` bypasses
 that cache, so a retry after a `no_session` drop runs on the next refresh even
 when the worker row is unchanged.
 
+The follow-through ladder must not erase this state either. Merged
+`advanceFollowThrough` starts a fresh incident when the worker's activity is
+newer than the incident, and `claimNudge` writes it whole. When the prior
+incident holds `turnQuestionWait`, the fresh incident carries `turnQuestion`,
+`turnQuestionWait`, `turnQuestionWake`, `turnQuestionCard` and a staged
+`workerQuestion` from it, since `claimNudge` already admits the write only for
+the same assigned worker. A redispatch incident drops them, as today. Only the
+wait-end write and a new stage change these fields.
+
 The wake id comes from the event, which uses `at` as `since`. Two boundaries can
 share `at`, so a `turn.report` event for a question with `wait` adds
 `facts.wakeKey`, its id and `wait` joined by `:`, and `neoAttentionUuid`
@@ -153,13 +162,14 @@ events keep their ids.
 - **Wait ends:** for a question with `wait`, a read whose status is neither
   `needs_you` nor `busy`, or whose question id differs, ends it. This covers a
   prompt answered in the app with the turn still running, and the turn ending.
-  The runner then makes one write, a transaction that re-reads the current todo,
-  incident and recorded card instead of trusting the todo it held before the
-  status read. If the recorded card for the ended question is open, it retires
-  it and restarts the ladder. If not, it clears a matching unrelayed stage, so a
-  later relay is refused. A card committed while the status read was in flight
-  is thus still retired. An answered card needs nothing. The next wait in the
-  same turn has a new `wait` and is noted; the next turn's wait has a new id.
+  The runner, from `settle` or `follow`, then makes one write, a transaction
+  that re-reads the current todo, incident and recorded card instead of trusting
+  the todo it held before the status read. If the recorded card for the ended
+  question is open, it retires it and restarts the ladder. If not, it clears a
+  matching unrelayed stage, so a later relay is refused. A card committed while
+  the status read was in flight is thus still retired. An answered card needs
+  nothing. The next wait in the same turn has a new `wait` and is noted; the
+  next turn's wait has a new id.
 - **`busy` reads:** they record and retire nothing, as merged. `wait` lives in
   the observer, so nothing is lost.
 
@@ -205,6 +215,13 @@ reuse rule above applies to the tracked todo.
 - `no_session` drop: `turnQuestionWake` stays. Two refreshes over the same
   synced worker row, Neo unavailable on the first and available on the second:
   the second wakes Neo.
+- An older incident, a synced row held at `running` while the direct status
+  reads `needs_you`: the first refresh stages the wake, Neo is unavailable, and
+  follow-through starts a fresh incident. The second refresh sends the original
+  stored event to Neo, and a relay still finds the stage.
+- The wait-end write runs from settlement (`settle`) as well as `follow`: a
+  doing todo whose wait ends before its first report retires or clears the same
+  way.
 - Live check passes, then the runner reads `running` and clears the stage before
   the card write: no card opens. The reverse order: `follow` starts its status
   read, the card commits, then the read returns a settled `running`: the runner
