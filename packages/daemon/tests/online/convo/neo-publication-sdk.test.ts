@@ -19,6 +19,8 @@ import { SessionScheduleRepository } from '../../../src/storage/repositories/ses
 async function verifyNeoGithubSource(githubSource: 'store' | 'daemon-gh') {
   const isolated = mkdtempSync(join(tmpdir(), 'neo-sdk-publication-'));
   const requestId = randomUUID();
+  const nextTurnText = 'Start a separate turn to check for a missed reply.';
+  const nextTurnContexts: string[] = [];
   const githubToken = 'ghp_synthetic_loopback_only_012345678901234567890123456789';
   const root = `neo:${randomUUID()}`;
   const approvalProbeFile = join(isolated, 'approval-probe.txt');
@@ -173,6 +175,8 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     if (JSON.stringify(body.messages ?? []).includes('had no visible output'))
       nudged.push(req.url ?? '');
     const invoke = body.tools?.find((tool) => tool.name.endsWith('hyperneo-operations__invoke'));
+    const transcript = JSON.stringify(body.messages ?? []);
+    if (invoke && transcript.includes(nextTurnText)) nextTurnContexts.push(transcript);
     const active = !!invoke && JSON.stringify(body.messages).includes('fictional moon garden');
     requests.push({ path: req.url ?? '', tools: body.tools?.length ?? 0, active });
     if (active && !sent.length)
@@ -893,6 +897,20 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       '[listening: no]\nPublish a linked reply to this message in this turn. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.',
       '[listening: no]',
     ]);
+    const nextId = randomUUID();
+    expect(
+      await hub.request('operation.invoke', {
+        name: 'neo.message.send',
+        input: { sessionId: root, requestId: nextId, content: nextTurnText },
+      })
+    ).toMatchObject({ ok: true, messageId: nextId });
+    const nextTurnDeadline = Date.now() + 15_000;
+    while (nextTurnContexts.length === 0 && Date.now() < nextTurnDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(nextTurnContexts).not.toHaveLength(0);
+    const nextTurnContext = nextTurnContexts[0];
+    expect(nextTurnContext).toContain(`Human messages left without a reply: ${unansweredId}`);
+    expect(nextTurnContext).not.toContain(`Human messages left without a reply: ${nextId}`);
   } finally {
     releasePublication();
     releaseAcknowledgment();
