@@ -409,11 +409,20 @@ fn fail_startup<R: Runtime>(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-	let app = tauri::Builder::default()
-		.invoke_handler(tauri::generate_handler![
-			desktop_permissions::desktop_permission_status,
-			desktop_permissions::open_desktop_permission_settings
-		])
+	let builder = tauri::Builder::default();
+	#[cfg(not(all(target_os = "macos", not(debug_assertions))))]
+	let builder = builder.invoke_handler(tauri::generate_handler![
+		desktop_permissions::desktop_permission_status,
+		desktop_permissions::open_desktop_permission_settings
+	]);
+	#[cfg(all(target_os = "macos", not(debug_assertions)))]
+	let builder = builder.invoke_handler(tauri::generate_handler![
+		desktop_permissions::open_desktop_permission_settings,
+		permissions_page::desktop_setup_status,
+		permissions_page::setup_locked_use,
+		permissions_page::finish_desktop_setup
+	]);
+	let app = builder
 		.plugin(tauri_plugin_shell::init())
 		.plugin(session_links::plugin())
 		.plugin(tauri_plugin_notification::init())
@@ -463,12 +472,26 @@ pub fn run() {
 			let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
 
 			let menu = Menu::with_items(app, &[&show_item, &hide_item, &quit_item])?;
+			#[cfg(all(target_os = "macos", not(debug_assertions)))]
+			if let Ok(settings) = &settings {
+				let setup = MenuItem::with_id(app, "desktop_setup", "Set up desktop control…", true, None::<&str>)?;
+				menu.insert(&setup, 2)?;
+				let marker = settings.data_dir.join("desktop-setup-complete");
+				let first_launch = !marker.exists();
+				app.manage(permissions_page::SetupMarker(marker));
+				if first_launch {
+					if let Err(error) = permissions_page::show(app.handle(), false) {
+						log::error!("Could not show desktop setup: {error}");
+					}
+				}
+			}
 			#[cfg(target_os = "macos")]
 			let locked_use = match locked_use_install::app_bundle() {
 				Some(bundle) => {
 					let label = locked_use_install::label(locked_use_install::installed());
 					let item = MenuItem::with_id(app, "locked_use", label, true, None::<&str>)?;
-					menu.insert(&item, 2)?;
+					menu.insert(&item, menu.items()?.len() - 1)?;
+					app.manage(item.clone());
 					Some((item, bundle))
 				}
 				None => None,
@@ -479,6 +502,12 @@ pub fn run() {
 				.menu(&menu)
 				.show_menu_on_left_click(false)
 				.on_menu_event(move |app, event| match event.id.as_ref() {
+					#[cfg(all(target_os = "macos", not(debug_assertions)))]
+					"desktop_setup" => {
+						if let Err(error) = permissions_page::show(app, true) {
+							log::error!("Could not show desktop setup: {error}");
+						}
+					}
 					#[cfg(target_os = "macos")]
 					"locked_use" => {
 						if let Some((item, bundle)) = locked_use.clone() {
@@ -726,6 +755,10 @@ pub fn run() {
 			if let tauri::WindowEvent::CloseRequested { api, .. } = event {
 				#[cfg(not(debug_assertions))]
 				{
+					#[cfg(target_os = "macos")]
+					if window.label() == permissions_page::WINDOW_LABEL {
+						return;
+					}
 					let _ = window.hide();
 					api.prevent_close();
 				}

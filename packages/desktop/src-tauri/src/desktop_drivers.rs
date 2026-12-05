@@ -208,7 +208,7 @@ struct Advert {
 }
 
 /// The guardian ships as its own helper app so privacy settings show its name and icon.
-fn locked_use_guardian(driver: &Path) -> PathBuf {
+pub(crate) fn locked_use_guardian(driver: &Path) -> PathBuf {
     driver
         .parent()
         .and_then(Path::parent)
