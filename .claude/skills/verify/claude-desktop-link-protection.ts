@@ -70,6 +70,8 @@ const unlinked = seed('Unlinked worker', true);
 const attachedWorker = seed('Worker linked from an attached daemon', true);
 const expiredHold = seed('Worker with an expired attached link', true);
 const attachedCard = seed('Worker on an open card from a paired daemon', true);
+const attachedPublication = seed('Worker linked by a publication from a paired daemon', true);
+const attachedOldCard = seed('Worker on an old open card from a paired daemon', true);
 const app = await createDaemonApp({
   config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(data, 'daemon.db') }),
   verbose: false,
@@ -97,14 +99,14 @@ try {
   };
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
-  for (const ref of [publication, oldPublication, card, oldCard, closedCard, unlinked, attachedWorker, expiredHold, attachedCard])
+  for (const ref of [publication, oldPublication, card, oldCard, closedCard, unlinked, attachedWorker, expiredHold, attachedCard, attachedPublication, attachedOldCard])
     recordWorkerStarted(db, ref);
   const publisher = join(run, 'publisher');
   for (const dir of ['home', 'data', 'tmp']) mkdirSync(join(publisher, dir), { recursive: true });
   const pairing = new DevicePairingRepository(db).createCode('daemon', 'Synthetic publisher', true, Date.now());
   const child = Bun.spawn([process.execPath, join(import.meta.dir, 'claude-desktop-link-publisher.ts'), publisher], {
     env: { NODE_ENV: 'test', HOME: join(publisher, 'home'), HYPERNEO_DATA_DIR: join(publisher, 'data'), TMPDIR: join(publisher, 'tmp'), PATH: process.env.PATH, HYPERNEO_SPACE: 'on' },
-    stdin: new Blob([JSON.stringify({ ref: attachedCard, code: pairing.code, url: `ws://127.0.0.1:${app.server.port}/ws` })]),
+    stdin: new Blob([JSON.stringify({ ref: attachedCard, publication: attachedPublication, oldCard: attachedOldCard, code: pairing.code, url: `ws://127.0.0.1:${app.server.port}/ws` })]),
     stdout: 'inherit',
     stderr: 'inherit',
     timeout: 40_000,
@@ -190,9 +192,9 @@ try {
     outcomes.push({ title: status.value.title, remoteControl: status.value.remoteControl });
     assert.equal(status.value.remoteControl, remoteControl, status.value.title);
   }
-  for (const [ref, remoteControl] of [[attachedCard, true], [attachedWorker, true], [expiredHold, false], [publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const)
+  for (const [ref, remoteControl] of [[attachedCard, true], [attachedPublication, true], [attachedOldCard, false], [attachedWorker, true], [expiredHold, false], [publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const)
     await observeStatus(ref, remoteControl);
-  assert.deepEqual(sweep, { ok: true, value: { requested: 5 } });
+  assert.deepEqual(sweep, { ok: true, value: { requested: 6 } });
   assert.deepEqual(held, { ok: true });
   assert.deepEqual(expired, { ok: false, reason: 'expired' });
   assert.deepEqual(untrusted, { ok: false, reason: 'not_found' });
@@ -200,10 +202,11 @@ try {
   sweepAt = Date.now() + 2 * minute;
   const later = await runClaudeRemoteControlIdleOff(deps);
   outcomes.push({ afterHoldExpired: later });
-  assert.deepEqual(later, { ok: true, value: { requested: 4 } });
+  assert.deepEqual(later, { ok: true, value: { requested: 5 } });
   await observeStatus(attachedCard, false);
+  await observeStatus(attachedPublication, false);
   await observeStatus(attachedWorker, false);
-  console.log('Remote Control kept: 4. First idle shutoffs: 5. Second idle shutoffs: 4. The open card protected its attached worker until renewal stopped.');
+  console.log('Remote Control kept: 5. First idle shutoffs: 6. Second idle shutoffs: 5. Attached card and publication holds expired without renewal.');
 } finally {
   await peer?.close();
   hub.cleanup();

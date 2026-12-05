@@ -132,6 +132,8 @@ import type { MailboxMessageContent } from '../mailbox/entry.ts';
 import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
 import { invokeOperation } from '../operations/invoke.ts';
 import { onHumanDevicesReset } from '../pairing/human-device-reset.ts';
+import { remoteDaemons } from '../remote-daemons/registry.ts';
+import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import type { SessionManager } from '../session/session-manager.ts';
 import { driverWorkCaller, readDriverOutcome } from './driver-work.ts';
 import { WorkDeliveryInputRepository } from '../../storage/repositories/work-delivery-input-repository.ts';
@@ -850,8 +852,48 @@ export class NeoService {
     return saved;
   }
 
+  private async renewAttachedClaudeLinkHolds(only?: WorkRef) {
+    if (!remoteDaemons.list().length) return;
+    const rows = await this.db.gateway.call(
+      workStartedSessionReads,
+      'attachedClaudeLinks',
+      Date.now()
+    );
+    const holds = new Map<string, { daemon: string; id: string; until: number }>();
+    for (const row of rows) {
+      const ref =
+        row.publication === undefined ? row.ref : sessionWorkerRef(row.publication, false);
+      if (ref.adapter !== 'claude-desktop' || !ref.daemon || !remoteDaemons.has(ref.daemon))
+        continue;
+      if (only && (only.daemon !== ref.daemon || only.id !== ref.id)) continue;
+      const key = JSON.stringify([ref.daemon, ref.id]);
+      if (row.until > (holds.get(key)?.until ?? 0))
+        holds.set(key, { daemon: ref.daemon, id: ref.id, until: row.until });
+    }
+    await Promise.all(
+      [...holds.values()].map(({ daemon, id, until }) =>
+        remoteDaemons
+          .invoke(
+            daemon,
+            'work.remoteControl.hold',
+            {
+              ref: { adapter: 'claude-desktop', id },
+              until,
+            },
+            { timeoutMs: 4_000 }
+          )
+          .catch((error) => this.log.warn('Could not renew an attached Desktop link hold', error))
+      )
+    );
+  }
+
   warmLinkedSession(session: string | WorkRef | undefined) {
     if (!session || (typeof session !== 'string' && session.adapter !== 'claude-desktop')) return;
+    const ref = typeof session === 'string' ? sessionWorkerRef(session, false) : session;
+    if (ref.adapter === 'claude-desktop' && ref.daemon)
+      void this.renewAttachedClaudeLinkHolds(ref).catch((error) =>
+        this.log.warn('Could not read attached Desktop links', error)
+      );
     void this.resolveSessionSource(session)
       .then(async ({ source }) => {
         if (
@@ -1689,6 +1731,9 @@ export class NeoService {
   }
 
   async refreshDriverWork(): Promise<void> {
+    await this.renewAttachedClaudeLinkHolds().catch((error) =>
+      this.log.warn('Could not read attached Desktop links', error)
+    );
     await this.deliverQuestionAnswers();
     await this.db.getSDKMessageRepo().runWrite(sdkNeoWakeQueue, { flush: Date.now() });
     await runLagPhase('neo:driver:todo_refresh', () =>

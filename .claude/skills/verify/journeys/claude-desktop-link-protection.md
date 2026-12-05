@@ -10,7 +10,7 @@ TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.
 
 Publish linked workers and open source cards through Neo's MCP door. Run the
 idle sweep at the recorded fixture time, then read the resulting Remote Control
-state through `work.status`. Expect four workers kept on and five turned off.
+state through `work.status`. Expect five workers kept on and six turned off.
 A publication at 59 minutes protects its worker. An open card still protects
 at 119 minutes. At 60 and 120 minutes respectively, the normal sweep applies.
 A closed card and an unlinked worker are eligible for the normal sweep.
@@ -22,9 +22,10 @@ the two-minute hold window. The next sweep turns the attached worker off even
 though the peer requested a longer hold.
 
 The journey also boots a second isolated daemon, pairs it to the worker owner,
-and opens a linked card through Neo. Its driver refresh protects the attached
-worker. After that daemon exits, the owner's next sweep after expiry turns the
-worker off.
+and opens a card and publishes a link through Neo. Its driver refresh protects
+both workers. An open attached card at the two-hour cap does not protect its
+worker. After the publishing daemon disconnects, the owner's next sweep after
+hold expiry turns off both previously protected workers.
 
 Keep `observed.json`, `native-events.jsonl` and the wrapper exit status. The
 synthetic Desktop CLI records the requested changes without opening real apps or
