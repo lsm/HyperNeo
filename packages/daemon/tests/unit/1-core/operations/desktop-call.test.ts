@@ -522,9 +522,21 @@ test('a session worktree is the dispatch working directory', async () => {
   expect(requests[0].workDir).toBe(worktree);
 });
 
-test('an uncorrelated host reply never invents an audit outcome', async () => {
+test('an uncorrelated host reply audits one unknown dispatch with the original call ID', async () => {
   mismatchedReply = true;
   expect(await call()).toMatchObject({ kind: 'failed', code: 'execution_failed' });
   expect(requests).toHaveLength(1);
-  expect(audit()).toHaveLength(0);
+  expect(audit()).toHaveLength(1);
+  expect(JSON.parse(audit()[0].params_summary)).toEqual({
+    todo: 'todo',
+    session: 'worker-a',
+    tool: 'click',
+    callId: requests[0].callId,
+    app: null,
+    class: null,
+    decision: 'unknown',
+    reason: 'desktop_host_error',
+    dispatched: 'unknown',
+    error: 'Desktop host reply does not match this call.',
+  });
 });

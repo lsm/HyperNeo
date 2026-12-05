@@ -106,6 +106,7 @@ let legacyHost = false;
 let hostBusy = false;
 let hostTimeout = false;
 let hostLocked = false;
+let hostDisconnect = false;
 let secretObservation = false;
 const token = 'ghp_' + 'SyntheticToken012345678901234567890123';
 const driverError = {
@@ -128,6 +129,10 @@ const host = createServer(socket => {
       return;
     }
     assert.deepEqual(Object.keys(request).sort(), ['action', 'apps', 'arguments', 'callId', 'todo', 'todos', 'tool', 'workDir', 'worker']);
+    if (hostDisconnect) {
+      socket.end();
+      return;
+    }
     if (holdDispatch) {
       pendingDispatch.resolve(() => socket.end(JSON.stringify({ ok: true, result: { call_id: request.callId, bundle_id: null, class: null, decision: 'refused', reason: 'turn_stopped', dispatched: false } }) + '\n'));
       return;
@@ -167,7 +172,10 @@ try {
     baseUrl: `http://127.0.0.1:${mock.port}`, models: [{ id: model, name: 'Synthetic desktop model', capabilities: { toolUse: true } }],
   } });
   await hub.request('models.list', { forceRefresh: true });
-  await hub.request('settings.global.update', { updates: { coordinatorMode: true, desktopObservationCollapse: collapse } });
+  await hub.request('settings.global.update', { updates: {
+    coordinatorMode: true, desktopObservationCollapse: collapse,
+    desktopControlModels: [{ provider: `custom:${model}`, model }],
+  } });
   const sql = app.db.getDatabase();
   const now = Date.now();
   const root = `neo:${crypto.randomUUID()}`;
@@ -402,7 +410,7 @@ try {
     const title = kind === 'question' ? 'Use Calculator now?' : 'Allow Calculator access?';
     const reply = await report({ kind, text: title, question: { title, options: ['Yes', 'No'], language: 'en' } });
     assert.equal(reply.content[0].text, 'Report received.');
-    assert.equal(ask.getTodo(added.todo.id)?.blockedReason, title);
+    assert.equal(ask.getTodo(added.todo.id)?.report, title);
     assert.equal(new NeoTodoSessionRepository(sql).readNudge(added.todo.id)?.workerQuestion?.title, title);
   }
   await hub.request('settings.global.update', { updates: { coordinatorMode: false } });
@@ -603,6 +611,18 @@ try {
   assert.deepEqual(browserApps, ['org.mozilla.firefox', 'com.1password.1password']);
   writeFileSync(join(run, 'evidence/desktop-browser-helper.json'), JSON.stringify({ apps: browserApps }, null, 2));
   console.log(`browser helper journey PASS apps=${browserApps.join(',')}`);
+
+  const workerAudit = () => sql.prepare("SELECT params_summary FROM mcp_audit_log WHERE tool_name='desktop.call' AND session_id=? ORDER BY rowid").all(worker) as { params_summary: string }[];
+  const beforeDisconnect = workerAudit().length;
+  hostDisconnect = true;
+  const dropped = await call({ name: 'desktop.call', input });
+  assert.equal(dropped.isError, true);
+  const afterDisconnect = workerAudit();
+  assert.equal(afterDisconnect.length, beforeDisconnect + 1, 'A sent call with no reply needs one audit entry');
+  const unknown = JSON.parse(afterDisconnect.at(-1)!.params_summary);
+  assert.deepEqual(unknown, { todo: 'todo', session: worker, tool: 'click', callId: requests.at(-1)!.callId, app: null, class: null, decision: 'unknown', reason: 'desktop_host_error', dispatched: 'unknown', error: 'Desktop host closed without a reply.' });
+  writeFileSync(join(run, 'evidence/desktop-dispatch-unknown.json'), JSON.stringify(unknown, null, 2));
+  console.log('desktop dispatch audit PASS disconnects=1 unknown_audit_rows=1');
 } finally {
   await transport.close();
   await new Promise<void>(done => host.close(() => done()));
