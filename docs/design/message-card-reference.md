@@ -70,15 +70,19 @@ records: option labels, yes/no labels, todo titles or typed text, never a raw
 exactly as their card row does; a press records `answeredBy: 'button'` through
 `neo.question.answer`, so Neo learns the answer through the same note.
 
-One place to press:
+One place per card. Clients reconcile by the resolved question ID, the one
+reached after following `replacedBy`, the same way the card-reply line does:
 
-- While a loaded message renders a card's buttons, the standalone open row
-  for that question (`kind: 'question'` entry) is hidden.
-- If several loaded messages name the same card, only the newest renders it;
-  older ones show nothing extra.
-- Once the answered-card record for that question is rendered under a
-  message, its separate timeline line is skipped, the same way a `cardReply`
-  line yields to it today.
+- Among loaded messages whose `card` resolves to the same question ID, only
+  the newest (highest publication sequence) renders anything; older ones,
+  including ones that named a different retired card leading to the same
+  replacement, show nothing extra.
+- While that message renders the open card's buttons, the standalone open row
+  for the resolved question (`kind: 'question'` entry) is hidden.
+- The answered-card record keeps its place at answer time. While that record
+  is rendered, the message's answered line is skipped, the same way a
+  `cardReply` line yields to it. When the record is not rendered (before the
+  loaded range, or past the newest 30), the message shows the answered line.
 
 A tap on the question title opens the card in Work by question ID.
 
@@ -87,7 +91,7 @@ A tap on the question title opens the card in Work by question ID.
 iOS and Android decode `card` as optional on publications, resolve it through
 their existing open-card list and ask read, and reuse their card button view
 and card-reply line view under the message bubble. Same states, same "one
-place to press" rules. Older app builds ignore the field and keep the open row.
+place per card" rules. Older app builds ignore the field and keep the open row.
 
 ## Neo prompt guidance
 
@@ -115,8 +119,10 @@ Ships with the server slice, in `neo.publication.publish.md`:
 - **Isolated daemon and web journey**
   (`.claude/skills/verify/journeys/message-card-reference.md`): Neo asks a
   yes/no card, then publishes a message naming it. The buttons show under
-  the message and the old row is gone. Pressing Confirm records the answer by
-  button; the message then shows `Asked: … · You chose: Confirm` and no
-  buttons. A second card retired with a replacement shows the replacement's buttons; one
-  retired without one shows the withdrawn line. Screenshots in en and zh-Hans.
+  the message and the old row is gone. A human message follows; then
+  Confirm is pressed. The answer record sits after the human message and the
+  publication shows no buttons and no second answered line. Two messages name
+  two cards retired into the same open replacement: only the newer shows
+  buttons. A card retired without replacement shows the withdrawn line.
+  Screenshots in en and zh-Hans.
 - **Phones:** the same flow through each app's verify skill.
