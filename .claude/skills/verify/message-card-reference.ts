@@ -80,8 +80,12 @@ try {
     const receipt = await publish('reusable', questionId);
     observed[questionId] = receipt;
     assert.equal(receipt.accepted, false);
-    assert.equal(receipt.reason, reason);
-    if (state) assert(receipt.detail?.includes(state));
+    if (state) {
+      assert.equal(receipt.reason, reason);
+      assert(receipt.detail?.includes(state));
+    } else {
+      assert.match(receipt.reason, new RegExp(`^${reason}: .+same requestId`));
+    }
   };
 
   const first = await publish('original', 'open');
