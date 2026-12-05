@@ -36,15 +36,27 @@ keeps completed checks visible:
 
 Check the all-granted state on a signed build with the real plugin and all four
 grants already in place. Capture just the setup window with all five checks in
-view. Click Done, relaunch with the same data directory, and confirm the guide
-opens again from **Set up desktop control…** in the menu bar. On a test account
+view. Run the guardian check with the isolated Desktop process PID:
+
+```bash
+bash .claude/skills/verify/desktop-setup-guardian-check.sh "$DESKTOP_PID" polling
+```
+
+After clicking Done, rerun with `idle` and expect zero status children. Reopen
+the guide from **Set up desktop control…** in the menu bar and confirm polling
+resumes. Repeat the idle check after closing with the red window button.
+Relaunch with the same data directory and confirm the guide stays closed until
+opened from the menu.
+
+On a test account
 with Locked Use absent, **Skip Locked Use** becomes available once both HyperNeo
 grants are present. Confirm it closes the guide and desktop calls work unlocked.
 
 With either HyperNeo permission absent, approve a desktop-enabled todo and
 invoke `desktop.call` as its worker. Confirm the guide appears and the call is
 refused without dispatch. While the guide is visible, switch to another app
-and repeat the call. Confirm the guide does not steal focus.
+and repeat the call. Confirm the guide does not steal focus. Run the guardian
+check with `idle` while one of the two HyperNeo grants is missing.
 
 With both permissions granted, retry `desktop.call` as the opted-in worker
 against a test-owned app, allowing the requested app access in the owner dialog.
