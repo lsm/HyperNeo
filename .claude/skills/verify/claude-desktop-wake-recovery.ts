@@ -128,6 +128,11 @@ try {
   assert.equal(replacements.length, 1);
   assert.deepEqual(events.filter((event) => event.kind === 'wake-refused').map((event) => event.helper), [refusing]);
   assert.deepEqual(events.filter((event) => event.kind === 'native-send').map((event) => event.helper), [replacements[0].id]);
+  assert.deepEqual(
+    events.filter((event) => event.kind === 'relay' && event.text?.startsWith('Please turn on Remote Control'))
+      .map((event) => event.helper),
+    [replacements[0].id]
+  );
   assert(!events.some((event) => event.kind === 'relay' && event.helper === pinned));
   console.log('Wake refusals: 1. Fresh helpers: 1. Confirmed forwards: 1. Remote Control: on.');
   const headless = seed('Worker resumed outside Desktop', 'Competing headless start', 'stopped');
