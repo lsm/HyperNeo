@@ -4,6 +4,31 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-05
+
+### Neo chat and Inbox
+
+- Answer standalone questions in the Inbox, including daemon approvals that are not tied to an ask. Finished asks stay in Neo’s conversation so you can return to them (#12356, #12360, #12394, #12286).
+- Open or answer a card directly under the Neo message that refers to it. Answered cards keep their place in web chat, with a short recap of the answer. Neo’s acknowledgment links back to the message you sent, and unanswered messages can prompt a follow-up. Workers can tell where a question’s answer came from (#12270, #12366, #12404, #12411, #12466, #12403, #12424, #12445).
+- Neo can record a clear chat reply as an answer. Protected decisions still require the card’s buttons. Browser pairing requires the human to enter the code (#12338, #12342, #12350, #12330).
+
+### Desktop control and workers
+
+- Desktop setup walks you through the permissions and optional Locked Use setup. Missing setup steps are named, and the Desktop app can open the guide when a worker needs them. When the Mac is unattended, a worker can bring a hidden window forward before reading it, including windows on another macOS Space where the app supports it (#12400, #12415, #12427, #12430, #12472).
+- Desktop action approval cards show the exact action a worker requested. The daemon records what happened to an approval across restarts and records an unknown outcome if it loses the desktop reply (#12449, #12460, #12464, #12474).
+- Linked Claude Desktop sessions can stay available while Neo is using them, even across paired daemons. Remote Control stays on for workers you renamed. Desktop replaces compacted or unresponsive helpers and can open the cleanup helper when slots are full (#12277, #12398, #12406, #12410, #12417, #12423, #12428, #12432, #12434, #12440).
+- Link or follow busy Codex threads by their full ID. A temporarily busy status check preserves the assigned worker and queues new input. Scheduled wakes keep working, and worker archives wait before retrying an undelivered request (#12438, #12447, #12451, #12462).
+
+### Goals and model settings
+
+- Neo asks you to confirm that a goal’s measured result meets the standard you set before completing it (#12351, #12408).
+- Neo keeps your compaction settings when you change models, uses the configured desktop model list for todos, and checks custom endpoints for desktop support. OXAP session details show attached MCP servers, and switching from GLM to Anthropic preserves MCP history (#12328, #12344, #12346, #12347, #12358, #12453).
+
+### Maintenance and API compatibility
+
+- Updated DOMPurify to 3.5.0. The system map shows stages that make decisions or transform data, and pipeline checks track more effects outside pipelines (#12354, #12332, #12336, #12348).
+- Compared with v0.66.0, the pinned phone inventory reports 1 breaking, 3 risky, and 3 safe operation changes. The full report lists 5 breaking, 4 risky, and 32 safe changes. The phone compatibility check flags a changed `neo.question.answer` result for standalone questions. Inbox rows can now omit an ask ID, and conversation reads can report an acknowledged status.
+
 ## [0.66.0] - 2026-11-30
 
 - Todos: a started todo can wait for another todo (`core.todo_done`), stuck todos can wait instead of holding, a new CI wait (`coding.checks_passing`), and approval honors cross-model review (#12089, #12082).
