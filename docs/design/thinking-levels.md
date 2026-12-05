@@ -81,51 +81,70 @@ export type Thinking = (typeof THINKING)[number];
 
 `ultra` is a real effort today. Codex CLI 0.171.0 (`codex debug models`) publishes `low`, `medium`, `high`, `xhigh`, `max` and `ultra` for `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-5.6-sol` and `gpt-5.6-terra`, and stops at `max` for `gpt-6-luna`, `gpt-5.6-luna`, `gpt-reserve` and `codex-auto-review`. Claude Code does not: `claude --help` for 2.1.336 lists `--effort` as `low, medium, high, xhigh, max`, the vendored SDK typings allow the same five (`packages/shared/src/sdk/sdk.d.ts`), and the binary's `ultra` is a separate flag stored beside `effort`, not an effort value. So `ultra` is canonical, and a Claude model fits it down to `max`.
 
-Put it in one pure module, `packages/shared/src/thinking.ts`, and delete every other table. Every question about thinking, from parsing and labels to budgets, support and native names, is answered there and nowhere else:
+Put it in one pure module, `packages/shared/src/thinking.ts`, and delete every other table. Every question about thinking, from parsing and labels to budgets, support, fitting and native names, is answered there and nowhere else. Callers choose a named policy; they never carry their own table or fitting loop.
 
-- `parseThinking(value: unknown): Thinking | undefined` trims and lowercases, then accepts canonical names and, until the last slice, the legacy aliases (`think8k`..`think64k` and `extra high`, mapped as in the migration below). Unknown input returns `undefined`, and every caller refuses with `unsupported_thinking`. Nothing becomes `off` silently.
-- `thinkingBudget(t)` returns tokens: `off` is none, `low` 8000, `medium` 16000, `high` 24000, `xhigh` 31999, `max` 48000 and `ultra` 63999. These are today's `THINKING_LEVEL_TOKENS` (`types.ts:155`), so no budget changes.
-- `supportedThinking(target)` is the one capability source. `target` names the provider, harness and model, plus the list the app published at runtime when there is one (the Codex catalog, the SDK's `supportedEffortLevels`, Copilot's `listModels`). Callers fetch that list but never filter, extend or replace it. The fixed rules that live in callers today move in here: the Chat bridge's `low`..`high`, the Responses bridge's `xhigh` allow-list (`MODELS_SUPPORTING_XHIGH_REASONING`, which also leaves `xhigh` on when no model is named), OXAP Codex never offering `ultra` (`session-engine.ts:219`), and Copilot's `low`..`xhigh`. Pickers, `oxapThinkingOptions` and the `ModelsSettings.tsx:1072` filter read the same function.
-- `thinkingForBudget(tokens)` is the single reverse map for the OpenAI bridges.
-- `fitThinking(t, supported)` returns the highest supported value at or below `t`, else the lowest supported value, as `fitReasoningEffort` does today (`anthropic-copilot/reasoning-effort.ts:27-28`). It returns `undefined` only when `supported` is absent or empty, and the caller then sends no effort, as Copilot does today when `listModels` fails (`reasoning-effort.ts:53`, `server.ts:383-385`). It never refuses. It replaces `effortForThinkingLevel` and `fitReasoningEffort`. Its `supported` argument always comes from `supportedThinking`.
-- `toNative(t, target)` gives `t` when `supportedThinking(target)` contains it. Otherwise it gives the `fitThinking` result over that list. For `off` it gives the first published value from `none`, `minimal` and `low`. It replaces `codexEfforts`, `LEVEL_EFFORTS` and the custom-endpoint off map. OXAP Codex keeps its wire rewrite: a `none` from `toNative` is sent as `off`, as today.
+- `parseThinking(value: unknown): Thinking | undefined` trims and lowercases, then accepts canonical names and, until slice 5, the legacy aliases `think8k`..`think64k`, `extra high` and `auto` (to `off`, as `normalizeThinkingLevel` reads it today). Unknown input returns `undefined`. Edges refuse it with `unsupported_thinking`. Readers of stored data keep today's reading (`off`) until the migration has rewritten every such value, after which none remain.
+- `decodeLegacyThinking(value)` maps the legacy names only. It is never deleted, because Space export bundles v1–v7 (`packages/space/src/export-format.ts:221`) carry legacy levels and the importer must keep reading them.
+- `thinkingBudget(t)` returns tokens: `off` is none, `low` 8000, `medium` 16000, `high` 24000, `xhigh` 31999, `max` 48000 and `ultra` 63999. These are today's `THINKING_LEVEL_TOKENS` (`types.ts:155`), and the legacy aliases map one to one (`think48k` to `max`, `think64k` to `ultra`), so slice 2 changes no budget.
+- `thinkingForBudget(tokens)` maps a positive, finite budget to a name with today's bridge thresholds. Anything else returns `undefined`.
+- `supportedThinking(target)` is the one capability source. `target` names the provider, harness and model, plus the list the app published at runtime when there is one (the Codex catalog, the SDK's `supportedEffortLevels`, Copilot's `listModels`, an ACP option list). Callers fetch that list but never filter, extend or replace it. The fixed rules that live in callers today move in here: the Chat bridge's `low`..`high`, the Responses bridge's `xhigh` allow-list (`MODELS_SUPPORTING_XHIGH_REASONING`, which also leaves `xhigh` on when no model is named), OXAP Codex never offering `ultra` (`session-engine.ts:219`), and Copilot's `low`..`xhigh`. Pickers, `oxapThinkingOptions`, the `ModelsSettings.tsx:1072` filter and the rank in `ThinkingLevelIcon.tsx:4` read the same function and `THINKING`.
+- `fitThinking(t, supported, policy)` holds the three fitting policies in use today, each named for what it does:
+  - `down`: the highest supported value at or below `t`, else `undefined`. This is `effortForThinkingLevel` (`types.ts:215`). The SDK query builder (`query-options-builder.ts:849-855`) keeps its own fallback: no effort means the budget path, as today.
+  - `up`: as `down`, else the lowest supported value. An absent or empty list returns `undefined` and the caller sends no effort. This is `fitReasoningEffort` and the `listModels` failure path (`anthropic-copilot/reasoning-effort.ts:25-28,53`). Copilot uses it.
+  - `exact`: `t` if supported, else `undefined`, and the caller refuses as today. OXAP Codex, Codex Desktop and ACP use it.
+- `toNative(t, target)` gives the native string for a canonical value under `exact`. For `off` it gives the first published value from `none`, `minimal` and `low`. It replaces `codexEfforts`, `LEVEL_EFFORTS` and the custom-endpoint off map. OXAP Codex keeps its wire rewrite: a `none` from `toNative` is sent as `off`, as today.
 - `THINKING_LABELS` covers display text only. Labels are never parsed.
+
+Native drivers keep their start and send contracts:
+
+- A work start's `effort` for Codex Desktop, Claude background, Copilot Desktop and ACP stays a native string. Codex Desktop still matches it uniquely against the catalog and refuses otherwise (`drivers/start-configuration.ts:55-64`), so native-only values such as `minimal`, `none` or `ultra` keep working where the model publishes them. ACP still refuses unpublished values. Claude background still passes `--effort` straight through (`claude-code-background.ts:88`), and the Claude CLI rejects what it does not know.
+- When a canonical saved value (a Neo preference or stage preference) feeds one of those starts, the caller converts it with `toNative(t, target)`, which never substitutes. No published value means the same `unsupported_effort` refusal as today.
+- Reuse and receipts compare like with like. `work.send` (`work-operations.ts:878-888`) compares the request with the recorded identity through the driver's own `confirm`. The request is the native string that was sent, so a translated pair such as `off` and `none` is compared after `toNative`, never before. Receipts keep the wire value each runtime confirmed. The HyperNeo worker receipt (`family-operations/drivers.ts:396`) reports its configured canonical name instead of a label. That is configuration, not observed runtime, and the audit says so.
+- Provenance is not part of this change. It records the effort that actually ran, in the runtime's native name, so the stage-facts regex and `actual_effort` stay as they are.
+
+Bridges keep their request semantics. Only the positive-budget thresholds move to `thinkingForBudget` and `supportedThinking`. These cases stay explicit in each bridge, as today:
+
+- Chat (`openai-chat-bridge/server.ts:305-334`): disabled or absent thinking sends the per-model `thinkingOffEffort` override, else the known-model table, else nothing. Adaptive sends `medium`. An invalid budget sends nothing.
+- Responses (`openai-responses-bridge/server.ts:516-527`): disabled sends `low` for `-codex` models and `none` for others. Absent or adaptive thinking sends nothing.
+- Custom Anthropic named-effort endpoints still clear an enabled budget override (`anthropic-messages-bridge/server.ts:327`) so the SDK request carries the named effort.
 
 The rules:
 
-- Store a `Thinking` in every saved field. Keep the field names (`thinkingLevel` in config, `effort` in targets) so no RPC shape changes. Only the value set changes.
-- Validate at the edge with `parseThinking`, so the edges accept both what the current UI writes and the new names. That covers `settings.global.update` for `thinkingLevel`, `fallbackModels` and `desktopControlModels`, plus the todo target, goal planner, stage preference and `neo/model-preference.ts`.
-- External adapters call `toNative` with their target. With no published list they pass the canonical name through, as they do today. Codex `minimal` is the only native name left unreachable; nothing today needs it.
-- The bridges call `fitThinking(thinkingForBudget(tokens), supportedThinking(target))`. The rules moved into `supportedThinking` are the ones they use today, so requests see the same effort as today.
-- Provenance is not part of this change. It records the effort that actually ran, in the runtime's native name, so the stage-facts regex and `actual_effort` stay as they are.
+- Store a `Thinking` in every HyperNeo saved field. Keep the field names (`thinkingLevel` in config, `effort` in targets) so no RPC shape changes. Only the value set changes.
+- Validate at the edge with `parseThinking`. That covers `settings.global.update` for `thinkingLevel`, `fallbackModels` and `desktopControlModels`, plus the todo target, goal planner, stage preference and `neo/model-preference.ts`. Fields that carry a native driver effort accept the driver's native string as described above.
 - Prompts say "thinking: off, low, medium, high, xhigh, max or ultra" once, in `neo.todo.add.md` and `work.reconfigure.md`.
 
 ## Migrating saved values
 
-One rewrite migration maps the old names: `think8k` to `low`, `think16k` to `medium`, `think24k` to `high`, `think32k` to `xhigh`, `think48k` to `max` and `think64k` to `ultra`. It also turns the label `extra high` into `xhigh`; the label `ultra` is already canonical. Any other value, including `auto`, is removed so the setting falls back to the inherited default.
+One rewrite migration maps the legacy names with `decodeLegacyThinking`: `think8k` to `low`, `think16k` to `medium`, `think24k` to `high`, `think32k` to `xhigh`, `think48k` to `max`, `think64k` to `ultra`, `extra high` to `xhigh` and `auto` to `off`. Legacy names are never native efforts, so this rewrite is safe in driver effort fields too. Every other value is per field:
+
+- Explicit `off` stays `off`. Missing and `null` stay as they are and keep inheriting.
+- A thinking-level field (`thinkingLevel`, `thinking_level`, model pool entries) holding any other unknown string becomes `off`, which is how it runs today.
+- An effort field (todo target, goal planner, stage preference) keeps any other string, because it may be a native effort for an external driver. Its start still refuses or passes it as today.
 
 The migration updates these places:
 
 - `thinking_level` in `space_agents`, `space_agent_templates` and `space_long_horizon_agents`.
-- `$.thinkingLevel` in `sessions.config`.
+- `$.thinkingLevel` in `sessions.config` and `$.pendingModelSwitch.thinkingLevel` in `sessions.metadata` (`agent/agent-session.ts:2001`).
 - In `global_settings`: `thinkingLevel`, `fallbackModels[*]`, `desktopControlModels[*]`, and the Neo preference entries and their fallbacks.
+- `$.planner.effort` in `neo_goals`, which m550 filled from session `thinkingLevel` (`m550-legacy-goal-rounds.ts:67`), `$.effort` in `neo_todo_sessions.target`, and stage `effort` values in `neo_pack_preferences`, which `stage-preferences.ts` compares as literal strings.
 - The `thinkingLevel` fields in workflow node JSON and each `modelPool[*].thinkingLevel`, in workflow nodes and in the `model_pool` column of `space_agents`, `space_agent_templates` and `space_long_horizon_agents`.
-- Pinned definition versions, including `templateSnapshots`. The payload is never edited in place, because its hash is its identity. The migration follows m239: verify the old hash, rewrite a copy, append it with `computeDefinitionVersion` as a `backfill` version, and repoint the run's `definition_version`. A payload that fails verification is left alone; `parseThinking` still reads its legacy names until the alias list is deleted.
+- Pinned definition versions, including `templateSnapshots`. The payload is never edited in place, because its hash is its identity. As m239 does, the migration verifies the old hash, rewrites a copy, appends it with `computeDefinitionVersion` as a `backfill` version and repoints the run's `definition_version` in the same transaction. A payload that fails verification already cannot load (`space-workflow-repository.ts:235`), so it is left untouched.
 
 Behavior changes:
 
-- `think64k` (labelled Ultra) becomes `ultra`. Budget models still get 63999 tokens. Claude effort models fit it to `max`, as `THINKING_LEVEL_EFFORT` does today. Codex routes whose model publishes `ultra` receive `ultra`; OXAP Codex still never offers it.
+- `think64k` (labelled Ultra) becomes `ultra`. Budget models still get 63999 tokens. Claude effort models fit it to `max` under `down`, as `THINKING_LEVEL_EFFORT` does today. OXAP Codex still never offers it.
 - Rows saved with `medium`, which ran at `off`, start running at `medium`.
-- None for Copilot: the step-up and the no-effort fallback above are kept, so an unknown or empty support list still sends no effort instead of refusing.
+- None for Copilot, the bridges or native driver starts.
 
 This rewrite is data-handling code, which a standing rule normally excludes. It is kept because removing the old names would otherwise break reads on unconverted databases. The human chose the same trade-off for a removed todo state. The other option is for the human to fix the rows by hand.
 
 ## Slices
 
-Readers learn both vocabularies before any edge accepts a new name, so each slice works when merged alone.
+Every consumer learns both vocabularies before any edge writes a new name, so each slice works when merged alone.
 
-1. Build: add the `thinking.ts` module, with legacy aliases, and its tests. Nothing calls it yet.
-2. Wire the readers: every caller of `normalizeThinkingLevel` and `resolveHyperneoThinking`, plus the query builder, bridges, Copilot, OXAP Codex and custom endpoints, read through `parseThinking`, then `thinkingBudget`, `fitThinking` and `toNative`. Both names produce the same request as today. Edges are unchanged.
-3. Wire the edges: every write path (settings, targets, goals, preferences, Space agents, agent templates, workflow schemas and model pools) validates with `parseThinking`, and HyperNeo start and reconfigure use it. Old and new names are both accepted; unknown values are refused. Each edge stores the canonical result, never the name it received, so no legacy value is written after this slice. Readers already understand both, so stored types widen to accept both until slice 4.
+1. Build: add the `thinking.ts` module, with legacy aliases and `decodeLegacyThinking`, and its tests. Nothing calls it yet.
+2. Wire the consumers: every caller of `normalizeThinkingLevel`, `resolveHyperneoThinking` and `effortForThinkingLevel`, the query builder, bridges, Copilot, OXAP Codex and custom endpoints read through the module. Every validator that today uses `z.enum(THINKING_LEVELS)` accepts both vocabularies, including workflow detail output (`workflow-record-schemas.ts:62-77`), the `state.session` event (`operations/client-state-event-schemas.ts:58`), session clone input (`session/clone-operations.ts:29`) and every other RPC and event schema. Web pickers, `ThinkingLevelIcon` and Copilot Desktop accept both. Both names produce the same request as today. Edges still write what they receive.
+3. Wire the edges: every write path (settings, targets, goals, preferences, Space agents, agent templates, workflow schemas, model pools and Space export) validates with `parseThinking` and stores the canonical result, never the name it received. Space export moves to v8 and writes canonical names; the importer reads v1–v7 through `decodeLegacyThinking`. No legacy value is written after this slice.
 4. Run the migration and switch stored types, workflow schemas and web pickers to `THINKING`.
-5. Delete the legacy aliases, `THINKING_LEVELS`, `normalizeThinkingLevel`, `resolveHyperneoThinking`, `codexEfforts`, `LEVEL_EFFORTS` and the label parsing. Only then do the edges reject old names.
+5. Delete the legacy aliases from `parseThinking`, plus `THINKING_LEVELS`, `normalizeThinkingLevel`, `resolveHyperneoThinking`, `codexEfforts`, `LEVEL_EFFORTS` and the label parsing. `decodeLegacyThinking` stays for the importer. Only then do the edges reject old names.
