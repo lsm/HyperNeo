@@ -53,10 +53,11 @@ boundaries to the caller. Each application message is:
 
 ```text
 type (1 byte) | length (4 bytes, big-endian) = body bytes | body (UTF-8 JSON)
-type 1 http      body = {id, method, path, contentType?, body?}
-                 reply type 1 = {id, status, contentType?, body?}
-type 2 auth      body = device credential; reply type 2 = {ok} or session close
-type 3 hub       body = one MessageHub text message
+type 1 http        body = {id, method, path, contentType?, body?}
+                   reply type 1 = {id, status, contentType?, body?}
+type 2 auth        body = device credential; reply type 2 = {ok} or session close
+type 3 hub         body = one MessageHub text message
+type 4 http-media  same envelope as type 1, for photo bytes only
 ```
 
 The byte stream is sealed in order. One message can span several Noise frames
@@ -70,57 +71,57 @@ Pure decision, unit-tested over byte inputs:
 
 `decideTunnelHeader(phase, direction, type, length) → { value } | { reason }`
 
-- Unknown type, wrong direction, wrong phase or a length over the envelope
-  limit closes the session.
+- Unknown type, wrong direction, wrong phase or a length over the type's cap
+  closes the session.
 - Phase `unauthenticated` accepts `auth` and `http`; `authenticated` accepts
-  `hub` and `http`.
-- A second pure check, `admitTunnelRequest(phase, method, path)`, runs on the
-  parsed `http` envelope before any route handler. It matches exact method and
+  `hub`, `http` and `http-media`.
+- A second pure check, `admitTunnelRequest(phase, type, method, path)`, runs on
+  the parsed envelope before any route handler. It matches exact method and
   path patterns: before auth only `POST /pair` and the `/pair2/*` methods that
-  route serves; after auth also `PUT /api/attachments/{sha256}` and
-  `GET /api/sessions/{id}/messages/{id}/images/{n}`. Anything else closes the
-  session.
+  route serves, as `http`; after auth also
+  `GET /api/sessions/{id}/messages/{id}/images/{n}` as `http` and
+  `PUT /api/attachments/{sha256}` as `http-media`. Anything else closes the
+  session. The image reply is `http-media`; every other reply is `http`.
 
-Route body limits stay in the route handlers and count raw bytes. Envelope
-limits are checked at the header and count encoded bytes:
+The header type alone sets the encoded cap. Route limits then apply to the
+decoded body inside the route handlers, as today:
 
-| Message                          | Route limit (raw)              | Envelope limit (encoded) |
-| -------------------------------- | ------------------------------ | ------------------------ |
-| `auth`                           | none                           | 4 KiB                    |
-| `http` pairing, both directions  | 4 KiB (`readBoundedText`)      | 8 KiB                    |
-| `http` attachment PUT, to daemon | 3.75 MiB (`MAX_IMAGE_BYTES`)   | 5 MiB + 4 KiB            |
-| `http` image GET reply, to phone | 3.75 MiB (5 MiB stored base64) | 5 MiB + 4 KiB            |
-| other `http` replies, to phone   | none                           | 8 KiB                    |
-| `hub` to daemon                  | 32 MiB (`MAX_MESSAGE_SIZE`)    | 32 MiB                   |
-| `hub` to phone                   | 40 MiB (`sendCapped`)          | 40 MiB                   |
+| Type         | Direction | Header cap (encoded) | Route limit after parsing (raw)   |
+| ------------ | --------- | -------------------- | --------------------------------- |
+| `auth`       | to daemon | 4 KiB                | none                              |
+| `http`       | both      | 16 KiB               | 4 KiB pairing (`readBoundedText`) |
+| `http-media` | both      | 5 MiB + 4 KiB        | 3.75 MiB (`MAX_IMAGE_BYTES`)      |
+| `hub`        | to daemon | 32 MiB               | 32 MiB (`MAX_MESSAGE_SIZE`)       |
+| `hub`        | to phone  | 40 MiB               | 40 MiB (`sendCapped`)             |
 
 **Buffering.** A session has at most one partial inbound message, bounded by its
-declared length. Messages decoded from one frame are dispatched one at a time,
+header cap. Messages decoded from one frame are dispatched one at a time,
 awaiting each handler, so `auth` always finishes before the next `hub` message.
-Outbound, the virtual socket follows the `RuntimeSocket` send contract the
-transport already handles, with Bun's return values: `send` returns the byte
-count when the frame is sealed and handed to the relay link, `-1` when it is
-queued above a per-phone high-water mark of unsent sealed bytes, and `0` only
-after close, when `readyState` is no longer 1. The adapter calls the handlers'
-`drain` once unsent bytes fall below a low-water mark. It never returns
-`undefined`. `-1` means the whole message was accepted and will be sent exactly
-once; the transport does not queue it again. The transport's existing
-per-client queue (1,000 messages, 32 MiB) bounds what waits behind it. The relay
-link writes sealed frames round-robin across phones and pauses while the relay
-WebSocket's buffered amount is above its own high-water mark, so one large
-reply cannot starve another phone.
+Outbound, the virtual socket follows the `RuntimeSocket` send contract with
+Bun's return values: `send` returns the byte count once the message is accepted
+into the adapter's per-phone output queue, and `0` only after close, when
+`readyState` is no longer 1. It never returns `-1` or `undefined`, so the hub
+transport's own per-client queue stays empty for relay phones and every retained
+byte is counted in one place. The relay link writes sealed frames round-robin
+across phones, so one large reply cannot starve another phone.
 
-**Aggregate bound.** One daemon-wide budget of 96 MiB counts every phone's
-partial inbound message, messages waiting for dispatch, and the adapter's unsent
-sealed bytes, including `http` replies, which bypass the hub queue. A message
-that would exceed it closes the session holding the most bytes. A session is
-also closed when its partial inbound message is not completed within 60 s or
-its unsent output does not shrink for 30 s. Closing frees its bytes.
+**Aggregate bound.** One daemon-wide budget of 96 MiB counts, across all phones:
+the partial inbound message, messages waiting for dispatch, and the output
+queue, including `http` replies. The relay WebSocket is its own cap: the link
+stops writing while its buffered amount is over 4 MiB, so it holds at most
+4 MiB plus one 64 KiB frame, reserved out of the 96 MiB. Before a message is
+accepted, admission checks the remaining budget. If it would not fit, the session
+holding the most bytes is closed, its bytes are freed, and admission checks
+again, repeating until the message fits or the sending session itself is closed.
+A session is also closed when its partial inbound message is not completed
+within 60 s or its output queue does not shrink for 30 s.
 
 Tests: split headers and bodies, coalesced messages, lengths 0, 65,514, 65,515,
 each limit and limit + 1, auth then hub in one frame, a disallowed path, a
-3.75 MiB photo uploaded and displayed, two phones under backpressure sharing the
-aggregate budget, and a stalled phone that is closed while another keeps working.
+3.75 MiB photo uploaded and displayed, three slow phones with full inbound and
+output queues while the relay socket is at its cap, admission closing sessions
+until a message fits, and a stalled phone that is closed while another keeps
+working.
 
 ## Pairing
 
@@ -147,22 +148,30 @@ column on the existing device row) in the same transaction that grants it. Over
 the relay, code redemption accepts only `human` (phone) codes. `auth` succeeds
 only when the credential's device is bound to the session's peer.
 
-**Enrollment failure.** If enrollment is denied or expires, the phone discards
-its pin and asks for a new QR. A relay pin with no bound device after the
+**Enrollment failure.** If the daemon refuses the request or its retry (denied,
+or expired with no grant), the phone discards its pin and asks for a new QR. A relay pin with no bound device after the
 ticket's expiry plus 10 minutes is deleted and its relay endpoint revoked.
 
-**Lost credential reply.** The grant is recovered, not repeated. Until the
-device's first successful `auth`, a repeated v2 `complete` with a valid proof
-from the same bound peer replaces the device's credential hash and returns the
-new credential. The device, its owner flag and the first-device state stay as
-granted. A repeated v1 `/pair` with the same code from the same bound peer does
-the same; today a used code is refused. Test, for both versions: drop the reply
-right after the grant commits, retry, then `auth`.
+**Lost credential reply.** The grant is recovered, not repeated. The phone keeps
+its pin and retry state (v2: request ID and phone key; v1: code and request ID)
+in Keychain or Keystore until its first successful `auth`, so a restart can
+retry. Until that first `auth`, and for up to 24 hours after the grant whatever
+the code or ticket expiry, a repeated v2 `complete` with a valid proof, or a
+repeated v1 `/pair` with the same code, from the same bound peer replaces the
+device's credential hash and returns the new credential. The device and its
+owner flag stay as granted. After 24 hours an unconfirmed device is revoked
+through the normal revoke write, which also removes its pin. If it was the first
+device, `hyperneo devices reset-human` reopens first-device pairing, as it does
+for a lost phone today. Tests, for both versions: drop the reply right after the
+grant commits, then retry at once, after a phone restart, and after the code or
+ticket has expired; and an unconfirmed grant revoked at 24 hours.
 
 **Approval from a relay-only phone.** An authenticated phone calls
 `/pair2/pending`, `/pair2/approve` and `/pair2/deny` over `http`. The existing
 `mayApprove` check applies unchanged because the synthetic request carries its
-credential.
+credential. Over the relay the pending reply lists at most the 20 oldest
+requests, which fits the 16 KiB cap; the phone approves or denies them and asks
+again.
 
 **Revocation.** Both revoke writes, `pairing.device.revoke`
 (`pairing-revoke-write.ts`) and the human-device reset (`resetHumanDevices`),
