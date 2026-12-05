@@ -20,6 +20,8 @@ import { publishHandoff, publicHandoffReference } from '../../../../src/lib/hand
 import { DELIVERABLE_CHAR_LIMIT } from '../../../../src/lib/neo/publication.ts';
 import { NEO_REPLY_CHAR_LIMIT, neoCharCount } from '@hyperneo/shared/types/neo-publication';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
+import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import { frontSessionId } from '../../../../src/lib/neo/front-mode.ts';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const root = { sessionId: `neo:${conversationId}`, kind: 'neo' as const, projectId: null };
@@ -33,6 +35,25 @@ const report = {
 };
 const video = { ...report, artifactId: 'video', kind: 'video' as const };
 const caller = { source: 'mcp' as const, sessionId: root.sessionId, role: 'neo' as const };
+
+const question: NeoQuestion = {
+  id: 'question',
+  askId: 'ask',
+  text: 'Proceed?',
+  kind: 'yesno',
+  options: null,
+  multiple: false,
+  noLabel: null,
+  yesLabel: null,
+  todos: [],
+  state: 'open',
+  answer: null,
+  answeredBy: null,
+  answeredAt: null,
+  retiredReason: null,
+  replacedBy: null,
+  createdAt: 1,
+};
 
 describe('Neo publication without runtime input attribution', () => {
   let mailbox: MailboxTestDb;
@@ -72,7 +93,7 @@ describe('Neo publication without runtime input attribution', () => {
       getBinding: (id) => repo.getBindingBySession(id),
       getRootBinding: () => repo.defaultBinding(),
       hasProject: (id) => !!repo.getProject(id),
-      publication: (conversation: string, id: string) => ledger.get(conversation, id),
+      publication: (conversation, id, reply) => ledger.publicationReceipt(conversation, id, reply),
       conversationQuestion: async () => null,
       lookupSession: (id: string) =>
         id === 'worker' || id === root.sessionId ? 'found' : 'not_found',
@@ -98,6 +119,47 @@ describe('Neo publication without runtime input attribution', () => {
         payload_json: string;
       }
     ).payload_json;
+
+  test('refuses unavailable cards without taking the request ID', async () => {
+    const input = { ...draft, card: { questionId: question.id } };
+    expect(await publish(input, caller)).toEqual({ accepted: false, reason: 'unknown_card' });
+    for (const [state, heldAt, reason] of [
+      ['open', 1, 'held'],
+      ['answered', null, 'answered'],
+      ['retired', null, 'retired'],
+    ] as const) {
+      runtime.conversationQuestion = async () => ({ ...question, state, heldAt });
+      expect(await publish(input, caller)).toEqual({
+        accepted: false,
+        reason: 'card_not_open',
+        detail: expect.stringContaining('is ' + reason),
+      });
+    }
+    expect(ledger.list(conversationId)).toEqual([]);
+    runtime.conversationQuestion = async () => question;
+    const first = await publish(input, caller);
+    expect(first).toMatchObject({
+      accepted: true,
+      created: true,
+      publication: { card: { askId: question.askId, questionId: question.id } },
+    });
+    runtime.conversationQuestion = async () => ({ ...question, state: 'answered' });
+    expect(await publish(input, caller)).toMatchObject({ ...first, created: false });
+    expect(await publish({ ...input, card: { questionId: 'different' } }, caller)).toEqual({
+      accepted: false,
+      reason: 'publication_conflict',
+    });
+  });
+
+  test('refuses a card on a front publication even when front is the speaker', async () => {
+    const sessionId = frontSessionId(conversationId);
+    runtime.getBinding = () => ({ ...root, sessionId });
+    runtime.isPublicationSpeaker = (id) => id === sessionId;
+    runtime.conversationQuestion = async () => question;
+    expect(
+      await publish({ ...draft, card: { questionId: question.id } }, { ...caller, sessionId })
+    ).toEqual({ accepted: false, reason: 'invalid_publication' });
+  });
 
   test('presents successful operation receipts without changing internal publication', async () => {
     const present = vi.fn(async (items: NeoPublication[]) =>

@@ -19,5 +19,7 @@ standalone questions in the Inbox.
 The reader returns exactly two publications with their card references.
 A separate quoted notice is then revised to carry both a quote and a card.
 After answering that card, a retry returns the same revision and removing the
-card from the retry conflicts. The wrapper records receipts in
+card from the retry conflicts. A later quote revision keeps the earlier
+card-bearing request retryable and omits the card from public revision history.
+The wrapper records receipts in
 `observed.json` and requires exit 0.

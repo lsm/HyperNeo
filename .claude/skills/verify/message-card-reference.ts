@@ -156,7 +156,18 @@ try {
   assert.equal(changed.accepted, false);
   assert.match(changed.reason, /^publication_conflict\b/);
   observed.combined = updated.publication;
-  process.stdout.write(`Verified 6 refusals, 3 conflicts, 2 identical retries and ${cards.length + 1} stored publications.\n`);
+  const revised = await invoke('neo.publication.publish', {
+    ...notice, requestId: 'later-notice', text: 'The card was answered.',
+  });
+  assert.equal(revised.accepted, true);
+  assert.equal(revised.publication.sequence, updated.publication.sequence);
+  assert(revised.publication.revisions.some(({ revisionId }) => revisionId === updated.publication.revisionId));
+  assert(revised.publication.revisions.every((revision) => !Object.hasOwn(revision, 'card')));
+  const earlierRetry = await invoke('neo.publication.publish', combined);
+  assert.equal(earlierRetry.created, false);
+  assert.deepEqual(earlierRetry.publication, revised.publication);
+  observed.revised = revised.publication;
+  process.stdout.write(`Verified 6 refusals, 3 conflicts, 3 identical retries and ${cards.length + 1} stored publications.\n`);
 } finally {
   await transport.close();
   await app.cleanup();
