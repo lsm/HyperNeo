@@ -429,6 +429,43 @@ class WorkStartedSessionReads {
       .get(new Date(now - LINKED_PUBLICATION_MS).toISOString(), id, now - OPEN_LINKED_CARD_CAP_MS);
   }
 
+  attachedClaudeLinks(now: number) {
+    const rows = this.db
+      .prepare(
+        `SELECT 'publication' AS kind, json_extract(payload_json, '$.session') AS publication,
+                NULL AS id, NULL AS daemon, created_at AS createdAt
+         FROM neo_publications
+         WHERE conversation_id = (SELECT id FROM neo_conversation)
+           AND created_at > ?1
+           AND json_extract(payload_json, '$.session') LIKE 'daemon:%'
+         UNION ALL
+         SELECT 'card', NULL, json_extract(source_session_json, '$.id'),
+                json_extract(source_session_json, '$.daemon'), created_at
+         FROM neo_questions
+         WHERE state = 'open' AND created_at > ?2
+           AND json_extract(source_session_json, '$.adapter') = 'claude-desktop'
+           AND json_extract(source_session_json, '$.daemon') <> ''
+           AND json_extract(source_session_json, '$.link') <> ''`
+      )
+      .all(new Date(now - LINKED_PUBLICATION_MS).toISOString(), now - OPEN_LINKED_CARD_CAP_MS) as (
+      | { kind: 'publication'; publication: string; createdAt: string }
+      | { kind: 'card'; id: string; daemon: string; createdAt: number }
+    )[];
+    return rows.map((row) =>
+      row.kind === 'card'
+        ? {
+            ref: { adapter: 'claude-desktop', id: row.id, daemon: row.daemon },
+            publication: null,
+            until: row.createdAt + OPEN_LINKED_CARD_CAP_MS,
+          }
+        : {
+            ref: null,
+            publication: row.publication,
+            until: Date.parse(row.createdAt) + LINKED_PUBLICATION_MS,
+          }
+    );
+  }
+
   slotWorkers(adapter: string): { id: string; released: boolean; named: boolean }[] {
     const rows = this.db
       .prepare(
@@ -499,6 +536,7 @@ export const workStartedSessionReads = defineRepositoryOp(
     'startedByUs',
     'trustedWorker',
     'linkedClaudeSession',
+    'attachedClaudeLinks',
     'slotWorkers',
     'startedIdentity',
     'startedFolders',
