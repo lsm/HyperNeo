@@ -56,6 +56,23 @@ Expect `action=reuse-live` for each title with an eligible live helper,
 is `prepared with an older brief is reused` in
 `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
 
+## A compacted helper is replaced
+
+A helper whose transcript holds a compaction summary no longer has its brief
+word for word, and a summary can drop a job: one such `neo-helper` refused
+every turn-on request as outside its scope. The driver skips any helper whose
+transcript contains `"isCompactSummary":true`, opens or creates another, and
+has it archive the compacted one. A compacted `desktop-wake` only forwards
+messages, so `neo-helper` archives it before a new `desktop-wake` opens. Slot
+planning counts a compacted helper as a held slot and its replacement as still
+needed. Calls without a reply destination reach helpers by relay, which needs
+a unique live name, so they keep a live compacted helper; the next call with a
+reply destination replaces it. The
+pick script above lists such helpers as `retire=`; `pick` never names one. The
+unit proofs are `a neo-helper whose conversation was compacted is replaced and
+archived` and `a compacted desktop-wake is archived by neo-helper, not by its
+replacement`.
+
 ## Opening a worker turns Remote Control on
 
 The publication Open button calls `neo.session.follow`. For work whose status
