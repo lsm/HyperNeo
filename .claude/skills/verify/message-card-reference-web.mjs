@@ -51,7 +51,7 @@ try {
   await answer.waitFor();
   assert(await follows(human, '[data-chat-answer="release"]'));
   assert.equal(await release.getByRole('button', confirm).count(), 0);
-  assert.equal(await timeline.getByText(zh ? '问：发布这份计划吗？ · 你选了：确定' : 'Asked: Publish this plan? · You chose: Confirm', { exact: true }).count(), 1);
+  assert.equal(await answer.innerText(), zh ? '问：发布这份计划吗？\n你选了：确定' : 'Asked: Publish this plan?\nYou chose: Confirm');
   await snapshot(answer, 'answered');
 
   const older = message(zh ? '请确认第一个场地。' : 'Please confirm the first venue.');
@@ -74,16 +74,21 @@ try {
   assert(await follows(human, '[data-chat-answer="venue"]'));
 
   const timing = message(zh ? '请确认这个时间。' : 'Please confirm the time.');
-  const line = zh ? '问：确认这个时间吗？ · 你选了：确定' : 'Asked: Confirm this time? · You chose: Confirm';
-  await timing.getByText(line, { exact: true }).waitFor();
-  assert.equal(await timeline.getByText(line, { exact: true }).count(), 1);
+  const line = zh ? '问：确认这个时间吗？\n你选了：确定' : 'Asked: Confirm this time?\nYou chose: Confirm';
+  const timingLine = timing.locator('[data-card-reply-line]');
+  await timingLine.filter({ hasText: zh ? '你选了' : 'You chose' }).waitFor();
+  assert.equal(await timingLine.innerText(), line);
+  const recaps = await timeline.locator('[data-card-reply-line], [data-chat-answer]').allInnerTexts();
+  assert.equal(recaps.filter((text) => text === line).length, 1);
   assert.equal(await timeline.locator('[data-chat-answer="timing"]').count(), 0);
   const quoting = message(zh ? '保留这条引用。' : 'Keep this quote.');
   const anchorId = (await quoting.locator('[data-reply-to]').getAttribute('data-reply-to')).slice('message:'.length);
   await quoting.locator('[data-reply-to] button').click();
   await timeline.locator(`[data-message-ref="${anchorId}"].neo-message-flash`).waitFor({ state: 'attached' });
   const withdrawn = message(zh ? '预订前请确认。' : 'Please confirm before booking.');
-  await withdrawn.getByText(zh ? '问：要预订茶点吗？ · 已收回' : 'Asked: Book refreshments? · Withdrawn', { exact: true }).waitFor();
+  const withdrawnLine = withdrawn.locator('[data-card-reply-line]');
+  await withdrawnLine.filter({ hasText: zh ? '已收回' : 'Withdrawn' }).waitFor();
+  assert.equal(await withdrawnLine.innerText(), zh ? '问：要预订茶点吗？\n已收回' : 'Asked: Book refreshments?\nWithdrawn');
   await snapshot(timing, 'result');
   await snapshot(withdrawn, 'withdrawn');
   console.log(`${language}: 2 button answers, 1 replacement with Work navigation, 1 aged-out answer with quote jump, 1 withdrawal.`);

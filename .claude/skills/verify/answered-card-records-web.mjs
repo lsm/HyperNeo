@@ -36,14 +36,14 @@ try {
   if (phase === 'answers') {
     const lineTexts = zh
       ? [
-          '问：可以继续吗？ · 你选了：确定',
-          '问：继续子任务吗？ · 你选了：确定',
-          '问：目标要用什么？ · 你选了：用这个示例。',
+          '问：可以继续吗？\n你选了：确定',
+          '问：继续子任务吗？\n你选了：确定',
+          '问：目标要用什么？\n你选了：用这个示例。',
         ]
       : [
-          'Asked: Proceed? · You chose: Confirm',
-          'Asked: Proceed with the child? · You chose: Confirm',
-          'Asked: What should the goal use? · You chose: Use the sample.',
+          'Asked: Proceed?\nYou chose: Confirm',
+          'Asked: Proceed with the child?\nYou chose: Confirm',
+          'Asked: What should the goal use?\nYou chose: Use the sample.',
         ];
     const between = zh ? '用示例来试试。' : 'Let’s try the sample.';
     const verifyTimeline = async () => {
@@ -51,8 +51,9 @@ try {
       await chat.getByText(between, { exact: true }).waitFor();
       await chat.locator('[data-message-ref][id*="-publication-"]').waitFor({ state: 'attached' });
       assert.deepEqual(await answerIds(), ['A', 'B', 'C']);
-      assert.deepEqual(await records.allTextContents(), lineTexts);
-      assert.equal(await chat.getByText(lineTexts[2], { exact: true }).count(), 1);
+      assert.deepEqual(await records.allInnerTexts(), lineTexts);
+      const recaps = await chat.locator('button[data-chat-answer], [data-card-reply-line]').allInnerTexts();
+      assert.equal(recaps.filter((text) => text === lineTexts[2]).length, 1);
       assert.equal(await chat.locator('[data-card-reply-line]').count(), 0);
       assert.match(await byId('A').getAttribute('class'), /\btext-fg-faint\b/);
       assert.equal(
@@ -99,11 +100,7 @@ try {
       );
       await chat
         .locator('[data-card-reply-line]')
-        .filter({
-          hasText: zh
-            ? '问：目标要用什么？ · 你选了：用这个示例。'
-            : 'Asked: What should the goal use? · You chose: Use the sample.',
-        })
+        .filter({ hasText: zh ? '你选了：用这个示例。' : 'You chose: Use the sample.' })
         .waitFor();
       observed.recentIds = await answerIds();
       if (pass === 0) await page.reload();

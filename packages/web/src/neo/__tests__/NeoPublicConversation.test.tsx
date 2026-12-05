@@ -1429,9 +1429,13 @@ describe('card reply inside the card', () => {
       ],
       onOpenWork
     );
-    const text = 'Asked: Send the fictional draft? · You chose: 1 (Send)';
-    const line = screen.getByRole('button', { name: text });
-    expect(screen.getAllByText(text)).toHaveLength(1);
+    const line = container.querySelector('[data-chat-answer="q-chat"]') as HTMLElement;
+    expect(line.tagName).toBe('BUTTON');
+    expect([...line.children].map((part) => part.textContent)).toEqual([
+      'Asked: Send the fictional draft?',
+      'You chose: Send',
+    ]);
+    expect(screen.getAllByText('You chose: Send')).toHaveLength(1);
     const anchor = container.querySelector('[data-message-ref="p1"]');
     expect(anchor?.textContent).toBe('');
     expect(anchor?.compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -1458,16 +1462,10 @@ describe('card reply inside the card', () => {
   });
 
   it.each([
-    [
-      { state: 'answered', answer: 'Send' },
-      'Asked: Send the fictional draft? · You chose: 1 (Send)',
-    ],
-    [
-      { state: 'answered', answer: [], multiple: true },
-      'Asked: Send the fictional draft? · You chose: None',
-    ],
-    [{ state: 'retired' }, 'Asked: Send the fictional draft? · Withdrawn'],
-    [{ heldAt: 5 }, 'Asked: Send the fictional draft? · Set aside'],
+    [{ state: 'answered', answer: 'Send' }, 'You chose: Send'],
+    [{ state: 'answered', answer: [], multiple: true }, 'You chose: None'],
+    [{ state: 'retired' }, 'Withdrawn'],
+    [{ heldAt: 5 }, 'Set aside'],
   ])('leaves one faint line once the card closes: %o', (fields, line) => {
     const closed = question(fields);
     const cards = closed.state === 'open' ? [card([closed])] : [];
@@ -1478,7 +1476,9 @@ describe('card reply inside the card', () => {
       new Map([['ask-card', card([closed])]])
     );
     const lines = [...container.querySelectorAll('[data-card-reply-line]')];
-    expect(lines.map((item) => item.textContent)).toEqual([line]);
+    expect(lines.map((item) => [...item.children].map((part) => part.textContent))).toEqual([
+      ['Asked: Send the fictional draft?', line],
+    ]);
     expect(container.querySelector('[data-chat-question]')).toBeNull();
   });
 
@@ -1640,9 +1640,8 @@ describe('card under a Neo publication', () => {
       cardReply: { ...reference!, sourceMessageIds: ['original'], mutationId: 'notice' },
     };
     const container = show([quoted, card('current', 2)], [], [entry(question('current', fields))]);
-    expect(
-      message(container, 'p2').getByText(`Asked: Proceed with the plan? · ${result}`)
-    ).toBeTruthy();
+    expect(message(container, 'p2').getByText('Asked: Proceed with the plan?')).toBeTruthy();
+    expect(message(container, 'p2').getByText(result)).toBeTruthy();
     expect(container.querySelector('[data-message-ref="p1"]')?.textContent).toBe('');
     expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
   });

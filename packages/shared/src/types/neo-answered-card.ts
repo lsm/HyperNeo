@@ -24,13 +24,12 @@ function localized(code: NeoStatusCode, fallback: string, t: Translate): string 
 export function formatNeoAnsweredCard(card: NeoAnsweredCard, t: Translate) {
   const question =
     card.textCodes?.map((code) => localized(code, card.text, t)).join('; ') || card.text;
-  const picked = card.picked.map(({ value, index, code }) => {
+  const picked = card.picked.map(({ value, code }) => {
     if (card.kind === 'yesno') {
       if (value === 'yes') return card.yesLabel ?? t('question.confirm');
       if (value === 'no') return card.noLabel ?? t('question.cancel');
     }
-    const label = code ? localized(code, value, t) : value;
-    return index === undefined ? label : `${index} (${label})`;
+    return code ? localized(code, value, t) : value;
   });
   const answer = picked.join(t('list.separator')) || t('question.none');
   return { question, answer: card.more ? `${answer} +${card.more}` : answer };

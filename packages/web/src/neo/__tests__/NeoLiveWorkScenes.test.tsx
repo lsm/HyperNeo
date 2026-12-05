@@ -1969,9 +1969,11 @@ describe('card reply notice navigation', () => {
         'Asked: Choose a sign-off'
       );
       await waitFor(() =>
-        expect(container.querySelector('[data-card-reply-line]')?.textContent).toBe(
-          'Asked: Choose a sign-off · You chose: 1 (Approve)'
-        )
+        expect(
+          [...container.querySelector('[data-card-reply-line]')!.children].map(
+            (part) => part.textContent
+          )
+        ).toEqual(['Asked: Choose a sign-off', 'You chose: Approve'])
       );
       expect(
         request.mock.calls.filter(([, params]) => params.name === 'neo.ask.read')
