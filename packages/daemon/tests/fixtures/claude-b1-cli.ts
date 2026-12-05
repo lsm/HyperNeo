@@ -207,11 +207,12 @@ if (process.argv.includes('--bg')) {
       log({ kind: 'archive', target: id });
       process.exit(0);
     }
+    const enabled = !text.startsWith('Please turn off Remote Control');
     writeFileSync(
       recordPath(target),
       JSON.stringify({
         ...record,
-        remoteControlUserEnabled: true,
+        remoteControlUserEnabled: enabled,
         bridgeSessionIds: ['session_SyntheticNativeB1'],
       })
     );
