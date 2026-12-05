@@ -1,3 +1,4 @@
+import type { NeoAnsweredCard } from '@hyperneo/shared/types/neo-answered-card';
 import type { NeoAskEntry, NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
@@ -49,12 +50,13 @@ const publications = (items: readonly NeoPublication[] = [publication()]): NeoPu
   hasEarlier: false,
 });
 
-const card = (questions: Partial<NeoQuestionEntry>[]): NeoAskEntry =>
+const card = (questions: Partial<NeoQuestionEntry>[], inConversation = true): NeoAskEntry =>
   ({
     ask: { id: 'ask-card', title: 'Fictional card' },
     state: 'waiting',
     todos: [],
     doneCount: 0,
+    inConversation,
     questions: questions.map((question, index) => ({
       id: `q-${index}`,
       text: `Fictional question ${index}?`,
@@ -74,7 +76,9 @@ describe('card questions in the conversation', () => {
           ? entry.publication.publicationId
           : entry.kind === 'question'
             ? entry.question.id
-            : entry.key
+            : entry.kind === 'answer'
+              ? entry.answer.questionId
+              : entry.key
     );
 
   it('places each open question where it was asked, leaving out answered and held ones', () => {
@@ -105,6 +109,38 @@ describe('card questions in the conversation', () => {
       [card([{ createdAt: Date.parse(at) - 60_000 }])]
     );
     expect(keys(result)).toEqual(['q-0', 'ask-1']);
+  });
+
+  it('uses snapshot membership and replaces open questions by ID even before their answer is loaded', () => {
+    const answer = (questionId: string, answeredAt: number): NeoAnsweredCard => ({
+      questionId,
+      askId: 'ask-card',
+      answeredAt,
+      kind: 'yesno',
+      answeredBy: 'button',
+      text: 'Fictional question?',
+      picked: [{ value: 'yes' }],
+      more: 0,
+    });
+    const time = Date.parse(at);
+    const args = [
+      publications(),
+      [],
+      [],
+      [card([{ id: 'older' }, { id: 'a' }, { id: 'open' }]), card([{ id: 'foreign' }], false)],
+      [answer('z', time), answer('a', time), answer('older', time - 1)],
+    ] as const;
+    expect(
+      keys(projectNeoPublicConversation(root, { ...asks(), hasEarlier: true }, ...args))
+    ).toEqual(['ask-1', 'publication-1', 'a', 'z', 'open']);
+    expect(keys(projectNeoPublicConversation(root, asks(), ...args))).toEqual([
+      'older',
+      'ask-1',
+      'publication-1',
+      'a',
+      'z',
+      'open',
+    ]);
   });
 });
 
@@ -204,7 +240,9 @@ describe('durable public conversation projection', () => {
               ? entry.group.id
               : entry.kind === 'wake'
                 ? entry.wake.scheduleId
-                : entry.question.id
+                : entry.kind === 'question'
+                  ? entry.question.id
+                  : entry.answer.questionId
       )
     ).toEqual(['publication-2', 'ask-1', 'publication-1', 'ask-2']);
     expect(a[0]).toBe(laterAsk);

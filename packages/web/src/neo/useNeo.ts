@@ -254,7 +254,8 @@ export function useNeo() {
     publications,
     snapshot?.sessionNoticeGroups,
     snapshot?.wakes,
-    snapshot?.todoAsks
+    snapshot?.todoAsks,
+    snapshot?.answeredCards
   );
   return {
     publicConversation,

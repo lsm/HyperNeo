@@ -9,8 +9,11 @@ import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/oper
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { DevicePairingRepository } from '../../../packages/daemon/src/storage/repositories/device-pairing-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoPublicationRepository } from '../../../packages/daemon/src/storage/repositories/neo-publication-repository.ts';
 
-const run = resolve(process.argv[2]);
+const run = resolve(process.argv.at(-1)!);
+const language = process.argv[2] === '--web' ? process.argv[3] : undefined;
+assert(language === undefined || language === 'en' || language === 'zh-Hans');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -49,6 +52,8 @@ async function connect(kind?: 'human' | 'relay') {
 try {
   assert.notEqual(app.server.port, 8399);
   await app.jobProcessor.stop();
+  if (language) await app.db.updateGlobalSettings({ language });
+  const chinese = language === 'zh-Hans';
   const now = new Date().toISOString();
   await app.db.createSession({
     id: root, title: 'Synthetic Neo', workspacePath: run, createdAt: now, lastActiveAt: now,
@@ -72,10 +77,11 @@ try {
   for (let i = 0; i < 25; i++) ask.run(`closed-${i}`, root, null, 'Old ask', 'done', i + 5, i + 5);
   const question = raw.prepare(`INSERT INTO neo_questions (id, ask_id, text, kind, created_at)
       VALUES (?, ?, ?, ?, 1)`);
-  question.run('A', 'root', 'Proceed?', 'yesno');
-  question.run('B', 'child', 'Proceed with the child?', 'yesno');
-  question.run('C', 'goal', 'What should the goal use?', 'reply');
+  question.run('A', 'root', chinese ? '可以继续吗？' : 'Proceed?', 'yesno');
+  question.run('B', 'child', chinese ? '继续子任务吗？' : 'Proceed with the child?', 'yesno');
+  question.run('C', 'goal', chinese ? '目标要用什么？' : 'What should the goal use?', 'reply');
   question.run('worker-card', 'worker', 'Worker card?', 'yesno');
+  if (language) raw.prepare("UPDATE neo_questions SET created_at = ? WHERE id = 'worker-card'").run(Date.now() - 60_000);
   question.run('D', 'other-child', 'Other conversation?', 'yesno');
   question.run('agent', 'root', 'Resolved by Neo?', 'yesno');
   raw.exec(`UPDATE neo_questions SET state = 'retired', answer = '"yes"', answered_at = 1 WHERE id = 'agent'`);
@@ -105,6 +111,19 @@ try {
   const local = await connect();
   const human = await connect('human');
   const relay = await connect('relay');
+  const web = async (phase: 'answers' | 'recent') => {
+    if (!language) return;
+    const pair = await local<{ ok: boolean; codeId: string; code: string; approval: string }>(
+      'device.pair.create', { kind: 'human', name: 'Synthetic answer timeline browser' }
+    );
+    assert.equal(pair.ok, true);
+    if (pair.approval === 'pending') {
+      const approval = await human<{ ok: boolean }>('device.pair.approve', { codeId: pair.codeId });
+      assert.equal(approval.ok, true);
+    }
+    const { verifyAnsweredCardsWeb } = await import('./answered-card-records-web.ts');
+    await verifyAnsweredCardsWeb(app, run, language, phase, pair.code);
+  };
   const read = () => local<NeoSnapshot>('neo.snapshot');
   const before = await read();
   assert.equal(before.ok, true);
@@ -123,21 +142,32 @@ try {
     return requestId;
   };
   await button('A');
-  await chat('Between the button answers.');
+  const between = await chat(chinese ? '用示例来试试。' : 'Let’s try the sample.');
+  if (language) {
+    const publicationId = crypto.randomUUID();
+    const published = new NeoPublicationRepository(raw).append({
+      conversationId: root.slice(4), publicationId, shortText: 'I replied · View card',
+      fullText: 'I replied · View card', links: [],
+      cardReply: { sourceMessageIds: [between], askId: 'goal', questionId: 'C', mutationId: publicationId },
+      askOrigin: { sessionId: root, messageId: between },
+    });
+    assert(published.accepted, JSON.stringify(published));
+  }
   await button('B');
-  const messageId = await chat('Use the sample.', 'C');
+  const reply = chinese ? '用这个示例。' : 'Use the sample.';
+  const messageId = await chat(reply, 'C');
   const recorded = await mcp({ name: 'neo.question.recordReply', input: { questionId: 'C', messageId } });
   assert.equal(recorded.isError ?? false, false);
   const receipt = recorded.content[0];
   assert(receipt.type === 'text');
-  assert.deepEqual(JSON.parse(receipt.text), { ok: true, answer: 'Use the sample.', words: 'Use the sample.' });
+  assert.deepEqual(JSON.parse(receipt.text), { ok: true, answer: reply, words: reply });
   await button('D');
 
   const view = await read();
   assert(view.answeredCards, 'Human RPC must include answeredCards');
   assert.deepEqual(view.answeredCards.map(({ questionId, answeredBy }) => [questionId, answeredBy]),
     [['A', 'button'], ['B', 'button'], ['C', 'chat']]);
-  assert.equal(view.answeredCards[2]?.picked[0]?.value, 'Use the sample.');
+  assert.equal(view.answeredCards[2]?.picked[0]?.value, reply);
   const flags = membership(before);
   assert.deepEqual(membershipIds.map((id) => flags[id]), expectedFlags);
   assert(!view.todoAsks?.some((entry) => entry.questions.some(({ id }) => ['A', 'B', 'C'].includes(id))));
@@ -164,6 +194,7 @@ try {
     gateway.run = savedRun;
   }
   assert(!('answeredCards' in await readMcp()));
+  await web('answers');
 
   raw.prepare(`INSERT INTO neo_todos (id, ask_id, position, title, done_when, created_at, updated_at)
     VALUES ('old-todo', 'parent', 0, 'Build sample', 'Observed', 1, 1)`).run();
@@ -193,13 +224,32 @@ try {
   const seed = raw.prepare(`INSERT INTO neo_questions
     (id, ask_id, text, kind, options, state, answer, answered_at, answered_by, created_at)
     VALUES (?, 'parent', ?, 'choice', ?, 'answered', ?, ?, 'button', 1)`);
+  const conversationId = root.slice(4);
   raw.transaction(() => {
     for (let i = 0; i < 10000; i++) seed.run(`old-${i}`, 'History', '["Old"]', '["Old"]', 1);
     for (let i = 0; i < 31; i++) {
       const id = `recent-${String(i).padStart(2, '0')}`;
       seed.run(id, text, JSON.stringify(longPicks), JSON.stringify(longPicks), last.answeredAt + Math.max(i, 1));
     }
-  })();
+    if (language) {
+      const createdAt = new Date(last.answeredAt + 10).toISOString();
+      const insertAsk = raw.prepare(`INSERT INTO neo_conversation_asks
+        (conversation_id, request_id, payload_json, created_at) VALUES (?, ?, ?, ?)`);
+      const insertPublication = raw.prepare(`INSERT INTO neo_publications
+        (conversation_id, publication_id, payload_json, created_at) VALUES (?, ?, ?, ?)`);
+      for (let index = 1; index <= 55; index++) {
+        const requestId = crypto.randomUUID();
+        const publicationId = crypto.randomUUID();
+        insertAsk.run(conversationId, requestId, JSON.stringify({
+          conversationId, requestId, askOrigin: { sessionId: root, messageId: requestId },
+          content: [{ type: 'text', text: `Message ${index}` }],
+        }), createdAt);
+        insertPublication.run(conversationId, publicationId, JSON.stringify({
+          conversationId, publicationId, shortText: `Reply ${index}`, fullText: `Reply ${index}`, links: [],
+        }), createdAt);
+      }
+    }
+  }, 'immediate')();
   const plan = raw.prepare(`EXPLAIN QUERY PLAN ${NEO_RECENT_ANSWERS}`).all(root) as { detail: string }[];
   assert(plan.some(({ detail }) => detail.includes('idx_neo_questions_recent_answers')));
   assert(!plan.some(({ detail }) => /^SCAN q$|TEMP B-TREE/.test(detail)));
@@ -213,6 +263,16 @@ try {
   for (const card of recent) {
     assert(Buffer.byteLength(JSON.stringify(card)) <= 1024);
     assert.equal(card.picked.length + card.more, 5);
+  }
+  if (language) {
+    const cursor = { conversationId, after: 0, before: Number.MAX_SAFE_INTEGER, limit: 50 };
+    const messages = await human<{ items: { content: unknown }[] }>('neo.conversation.asks.read', cursor);
+    const publications = await human<{ items: { shortText: string }[] }>('neo.publication.read', cursor);
+    assert.equal(messages.items.length, 50);
+    assert.deepEqual(messages.items.at(-1)?.content, [{ type: 'text', text: 'Message 55' }]);
+    assert.equal(publications.items.length, 50);
+    assert.equal(publications.items.at(-1)?.shortText, 'Reply 55');
+    await web('recent');
   }
   console.log(`Indexed 10,000 historical answers. Recent count: ${recent.length}. Total bytes: ${totalBytes}. Coded fixture bytes: ${fitBytes}.`);
   console.log('Observed 3 records: two button answers and one quoted chat reply');

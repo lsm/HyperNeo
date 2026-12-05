@@ -1,4 +1,5 @@
 import type { AgentProcessingState, ChatMessage, SessionState } from '@hyperneo/shared';
+import type { NeoAnsweredCard } from '@hyperneo/shared/types/neo-answered-card';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { signal } from '@preact/signals';
@@ -1193,6 +1194,7 @@ it('shows an open card question in the chat, answered and held from there', asyn
         state: 'waiting',
         todos: [],
         doneCount: 0,
+        inConversation: true,
         questions: [question],
       } as never,
     ]
@@ -1253,13 +1255,16 @@ describe('card reply inside the card', () => {
       state: 'waiting',
       todos: [],
       doneCount: 0,
+      inConversation: true,
       questions,
     }) as unknown as NeoAskEntry;
   const show = (
     asks: NeoConversationAsk[],
     publications: NeoPublication[],
     cards: NeoAskEntry[],
-    read: ReadonlyMap<string, NeoAskEntry> = new Map()
+    read: ReadonlyMap<string, NeoAskEntry> = new Map(),
+    answeredCards?: NeoAnsweredCard[],
+    onOpenWork?: (anchor: string) => void
   ) => {
     const projected = projectNeoPublicConversation(
       root,
@@ -1281,16 +1286,50 @@ describe('card reply inside the card', () => {
       },
       [],
       [],
-      cards
+      cards,
+      answeredCards
     );
     return render(
       <NeoPublicConversation
         conversation={projected}
         cardReplyLines={neoCardReplyLines(projected.entries, cards, read)}
+        onOpenWork={onOpenWork}
         questions={{ disabled: false, onAnswer: vi.fn(), onHold: vi.fn() }}
       />
     );
   };
+
+  it('shows one answer at answer time, opens it in Work and keeps the publication quote anchor', () => {
+    const onOpenWork = vi.fn();
+    const answered = card([question({ state: 'answered', answer: 'Send' })]);
+    const { container } = show(
+      [ask()],
+      [reply('p1', 1)],
+      [],
+      new Map([['ask-card', answered]]),
+      [
+        {
+          questionId: 'q-chat',
+          askId: 'ask-card',
+          answeredAt: Date.parse('2026-09-30T12:00:04Z'),
+          answeredBy: 'button',
+          kind: 'choice',
+          text: 'Send the fictional draft?',
+          picked: [{ index: 1, value: 'Send' }],
+          more: 0,
+        },
+      ],
+      onOpenWork
+    );
+    const text = 'Asked: Send the fictional draft? · You chose: 1 (Send)';
+    const line = screen.getByRole('button', { name: text });
+    expect(screen.getAllByText(text)).toHaveLength(1);
+    const anchor = container.querySelector('[data-message-ref="p1"]');
+    expect(anchor?.textContent).toBe('');
+    expect(anchor?.compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(line);
+    expect(onOpenWork).toHaveBeenCalledWith('neo-ref-question-q-chat');
+  });
 
   it('quotes the human message on the open card and shows no notice', () => {
     const { container } = show([ask()], [reply('p1', 1)], [card([question()])]);
