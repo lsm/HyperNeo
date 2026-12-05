@@ -1,5 +1,5 @@
-import { thinkingRank } from '@hyperneo/shared/thinking';
-import { readThinkingLevel, THINKING_OPTIONS } from '@hyperneo/shared';
+import { parseThinking, THINKING_LABELS, thinkingRank } from '@hyperneo/shared/thinking';
+import { readThinkingLevel } from '@hyperneo/shared';
 import type { ModelInfo, ThinkingLevel } from '@hyperneo/shared';
 import type { ProviderAuthStatus } from '@hyperneo/shared/provider';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -59,7 +59,6 @@ export function NeoPreferences({
   const info = model.currentModelInfo;
   const currentId = model.currentModel;
   const level = readThinkingLevel(pending?.thinkingLevel ?? config?.thinkingLevel);
-  const options = THINKING_OPTIONS;
   const busy = saving || model.loading || !connected;
   useClickOutside(ref, () => setOpen(false), open);
   useEffect(() => {
@@ -87,7 +86,7 @@ export function NeoPreferences({
   const name = pending
     ? shortenModelName(pendingInfo?.name || pending.model)
     : shortenModelName(info?.name || currentId || 'Model');
-  const thinking = options.find((option) => option.value === level)?.label ?? 'Off';
+  const thinking = THINKING_LABELS[parseThinking(level) ?? 'off'];
 
   async function save(next: NeoModelPreference, picked = false) {
     setSaving(true);
