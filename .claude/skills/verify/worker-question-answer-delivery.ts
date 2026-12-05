@@ -122,7 +122,7 @@ try {
     noLabel: null, yesLabel: null, todos: [todo.id],
   }, Date.now());
   const workerAnswers = (text: string) => app.db.getSDKMessageRepo().getUserMessages(ref.id)
-    .filter(({ content }) => content.includes(`The human answered "${text}"`));
+    .filter(({ content }) => content.includes('[worker-answer:') && content.includes(`"${text}"`));
   const refresh = () => app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
   const question = await report('Choose a destination');
   const other = secondCard('synthetic-second-card');
@@ -145,14 +145,19 @@ try {
   button = await rpc('neo.question.get', { questionId: question.id });
   assert.equal(store.getTodo(todo.id)?.state, 'doing');
   await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, button.answerDelivery[0].receipt) === 'consumed', 'the worker SDK must consume the button answer');
+  const buttonNote = workerAnswers(question.text)[0]?.content;
+  assert(buttonNote?.includes('The human pressed Staging on the card'), `worker button note: ${buttonNote}`);
   await Bun.sleep(1000);
   await app.jobProcessor.stop();
   const chatQuestion = await report('Choose a preview');
   const requestId = crypto.randomUUID();
   const input = { sessionId: root, requestId, content: 'Use preview build 42.', replyTo: { kind: 'question', id: chatQuestion.id } };
   assert.equal((await rpc('neo.message.send', input)).ok, true);
+  const recordedChat = await neo('neo.question.recordReply', { questionId: chatQuestion.id, messageId: requestId });
+  assert(recordedChat.kind === 'completed' && (recordedChat.value as { ok: boolean }).ok, JSON.stringify(recordedChat));
   const pendingChat = await rpc('neo.question.get', { questionId: chatQuestion.id });
   assert.equal(pendingChat.answerDelivery[0].state, 'pending');
+  assert.equal(pendingChat.question.answerProvenance.words, 'Use preview build 42.');
   app.jobProcessor.start();
   await until(() => links.inputs.list(todo.id).some((input) => input.message.includes(`[worker-answer:${pendingChat.answerDelivery[0].receipt}]`) && input.outcome && 'ref' in input.outcome), 'the chat answer must obtain native admission');
   app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
@@ -161,6 +166,8 @@ try {
   assert.equal(chat.answerDelivery[0].answeredBy, 'chat');
   assert.equal(store.getTodo(todo.id)?.state, 'doing');
   await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, chat.answerDelivery[0].receipt) === 'consumed', 'the worker SDK must consume the chat answer');
+  const chatNote = workerAnswers(chatQuestion.text)[0]?.content;
+  assert(chatNote?.includes('The human replied in chat') && chatNote.includes('Use preview build 42.'), `worker chat note: ${chatNote}`);
   await Bun.sleep(1000);
   await app.jobProcessor.stop();
   const restartQuestion = await report('Confirm the next destination');
@@ -180,7 +187,7 @@ try {
   app.jobProcessor.start();
   const restartedLinks = new NeoTodoSessionRepository(app.db.getDatabase());
   await until(() => restartedLinks.inputs.list(todo.id).some(({ message, outcome }) =>
-    message.includes(`The human answered "${restartQuestion.text}"`) && outcome && 'ref' in outcome
+    message.includes('[worker-answer:') && message.includes(`"${restartQuestion.text}"`) && outcome && 'ref' in outcome
   ), 'the recovered answer must obtain native admission');
   app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
   await until(async () => (await rpc('neo.question.get', { questionId: restartQuestion.id })).answerDelivery[0].state === 'accepted', 'restart must deliver the unclaimed route through the saved refresh job');
@@ -188,22 +195,39 @@ try {
   await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, recovered.answerDelivery[0].receipt) === 'consumed', 'the recovered answer must reach the worker SDK');
   await Bun.sleep(1000);
   await app.jobProcessor.stop();
+  const resolvedQuestion = await report('Choose a recovery region');
+  assert(store.retireQuestion(resolvedQuestion, 'The plan specifies staging.', null, Date.now()));
+  app.db.getDatabase().prepare('UPDATE neo_questions SET answer = ?, answered_at = ? WHERE id = ?')
+    .run(JSON.stringify(['Staging']), Date.now(), resolvedQuestion.id);
+  refresh();
+  app.jobProcessor.start();
+  await until(() => restartedLinks.inputs.list(todo.id).some(({ message, outcome }) =>
+    message.includes(`Neo resolved "${resolvedQuestion.text}"`) && outcome && 'ref' in outcome
+  ), 'the historical Neo resolution must obtain native admission');
+  refresh();
+  await until(async () => (await rpc('neo.question.get', { questionId: resolvedQuestion.id })).answerDelivery[0].state === 'accepted', 'the historical Neo resolution must reach the worker');
+  const resolved = await rpc('neo.question.get', { questionId: resolvedQuestion.id });
+  assert.equal(resolved.answerDelivery[0].answeredBy, 'agent');
+  await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, resolved.answerDelivery[0].receipt) === 'consumed', 'the worker SDK must consume the Neo resolution');
+  const neoNote = workerAnswers(resolvedQuestion.text)[0]?.content;
+  assert(neoNote?.includes('Neo resolved "Choose a recovery region": 1 (Staging). The plan specifies staging.'), `worker Neo note: ${neoNote}`);
+  await Bun.sleep(1000);
+  await app.jobProcessor.stop();
   assert.equal((await rpc('neo.message.send', input)).ok, true);
   assert.equal((await rpc('neo.question.answer', { questionId: question.id, answer: ['Production'] })).ok, false);
-  const delivered = [button, chat, recovered].map((read) => read.answerDelivery[0]);
+  const delivered = [button, chat, recovered, resolved].map((read) => read.answerDelivery[0]);
   const counts = delivered.map((route) => app.db.getDatabase().prepare("SELECT COUNT(*) AS count FROM sdk_messages WHERE session_id = ? AND sdk_uuid = ? AND message_type = 'user'").get(ref.id, route.receipt));
   assert(counts.every((row) => row.count === 1), JSON.stringify(counts));
   assert.equal(store.getTodo(todo.id)?.state, 'doing');
   assert(coordinatorBodies.some((body) => body.includes('The human answered') && body.includes('Staging')));
-  assert(coordinatorBodies.some((body) => body.includes('Use preview build 42.')));
   const unanswered = await report('Choose a rollout window');
   const continued = await neo('neo.todo.continue', { todoId: todo.id, message: 'Use the rollout window in the release plan.' });
   assert(continued.kind === 'completed' && (continued.value as { ok: boolean }).ok, JSON.stringify(continued));
   app.jobProcessor.start();
   await until(async () => (await rpc('neo.question.get', { questionId: unanswered.id })).question.state === 'retired', 'continuing the worker must retire its unanswered card');
   await app.jobProcessor.stop();
-  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts, button, chat, beforeRestart, recovered, delivered, counts, todo: store.getTodo(todo.id), modelTurns }, null, 2));
-  console.log('PASS: an open card defers the worker answer; refresh and restart deliver answers once; chat and continue still work');
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts, button, buttonNote, chat, chatNote, beforeRestart, recovered, resolved, neoNote, delivered, counts, todo: store.getTodo(todo.id), modelTurns }, null, 2));
+  console.log(`PASS: named three answer sources and consumed ${counts.length} answers once each; deferred delivery, restart and continue work`);
 } finally {
   const ownPort = app.server.port;
   await app.cleanup();

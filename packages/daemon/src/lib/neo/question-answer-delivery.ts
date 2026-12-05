@@ -40,6 +40,18 @@ const NotSent = z.union([
 
 const applyingCards = new Set<string>();
 
+function workerAnswerNote(question: NeoQuestion, note: string): string {
+  if (question.answeredBy !== 'button') return note;
+  if (question.kind === 'reply') return `${note}\nThe human submitted the reply on the card.`;
+  const label =
+    question.kind === 'yesno'
+      ? ((question.answer === 'yes' ? question.yesLabel : question.noLabel) ?? question.answer)
+      : [question.answer].flat().join(', ');
+  return label
+    ? `${note}\nThe human pressed ${label} on the card.`
+    : `${note}\nThe human submitted the card without selecting an option.`;
+}
+
 export function planNeoArchiveCardActions(card: NeoQuestion) {
   return card.state === 'answered' &&
     card.answeredBy === 'button' &&
@@ -85,8 +97,15 @@ export function createNeoQuestionAnswerDelivery(
         const question = store.getQuestion(plan.route.questionId)!;
         const note = neoQuestionAnsweredNote(question);
         const marker = `[worker-answer:${key}]`;
-        const text = plan.ref.adapter === 'hyperneo' ? `${note}\n${marker}` : `${marker}\n${note}`;
-        return { ...plan, key, note, text };
+        const marked = (body: string) =>
+          plan.ref.adapter === 'hyperneo' ? `${body}\n${marker}` : `${marker}\n${body}`;
+        return {
+          ...plan,
+          key,
+          note,
+          text: marked(workerAnswerNote(question, note)),
+          legacyText: marked(note),
+        };
       },
       'outcome',
       'delivery'
@@ -99,8 +118,9 @@ export function createNeoQuestionAnswerDelivery(
         key: string;
         note: string;
         text: string;
+        legacyText: string;
       }) => {
-        const { route, ask, ref, key, note, text } = delivery;
+        const { route, ask, ref, key, note, text, legacyText } = delivery;
         const caller = driverWorkCaller({ originSessionId: ask.sessionId });
         if (route.answeredBy !== 'chat')
           await tell(
@@ -111,7 +131,7 @@ export function createNeoQuestionAnswerDelivery(
             'event'
           );
         const queued = route.receipt
-          ? await sessions.inputs.queuedFor(route.todoId, text, ref)
+          ? await sessions.inputs.queuedFor(route.todoId, [text, legacyText], ref)
           : null;
         if (queued) {
           if (!queued.outcome) return false;
