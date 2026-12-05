@@ -239,6 +239,15 @@ export async function retireCompacted(
   };
 }
 
+async function withoutCompactedHelpers(
+  records: readonly ClaudeDesktopRecord[],
+  deps: ClaudeDesktopAdapterDeps
+) {
+  let usable = records;
+  for (const title of HELPER_TITLES) usable = (await retireCompacted(usable, deps, title)).usable;
+  return usable;
+}
+
 async function archiveRetired(
   opened: OpenHelper,
   retired: readonly RcToggle['record'][],
@@ -751,6 +760,7 @@ export const runClaudeRemoteControlRequest = (
     'deps',
     'workers'
   )
+  .pipe(withoutCompactedHelpers, ['records', 'deps'], 'planRecords')
   .pipe(
     (
       target: RemoteControlTarget,
@@ -768,7 +778,7 @@ export const runClaudeRemoteControlRequest = (
         deps.now(),
         deps.processCap
       ),
-    ['target', 'records', 'probed', 'workers', 'deps'],
+    ['target', 'planRecords', 'probed', 'workers', 'deps'],
     'result:outcome'
   )
   .pipe(freeDesktopSlots, ['outcome', 'records', 'probed', 'deps', 'context'], 'result:outcome')

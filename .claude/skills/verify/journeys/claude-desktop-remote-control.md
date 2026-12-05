@@ -63,7 +63,9 @@ word for word, and a summary can drop a job: one such `neo-helper` refused
 every turn-on request as outside its scope. The driver skips any helper whose
 transcript contains `"isCompactSummary":true`, opens or creates another, and
 has it archive the compacted one. A compacted `desktop-wake` only forwards
-messages, so `neo-helper` archives it before a new `desktop-wake` opens. The
+messages, so `neo-helper` archives it before a new `desktop-wake` opens. Slot
+planning counts a compacted helper as a held slot and its replacement as still
+needed. The
 pick script above lists such helpers as `retire=`; `pick` never names one. The
 unit proofs are `a neo-helper whose conversation was compacted is replaced and
 archived` and `a compacted desktop-wake is archived by neo-helper, not by its

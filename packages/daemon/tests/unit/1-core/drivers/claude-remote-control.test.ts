@@ -1215,6 +1215,40 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
         );
       });
 
+      test('counts the slot a compacted neo-helper replacement needs', async () => {
+        full({ done: { lastActivityAt: 0 } });
+        const project = join(dir, 'projects/-Users-test');
+        mkdirSync(project, { recursive: true });
+        writeFileSync(
+          join(project, 'cli-rc.jsonl'),
+          `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`
+        );
+        const sent: Array<[string, string]> = [];
+        let clock = now;
+        const outcome = await runClaudeRemoteControlRequest(
+          target,
+          {
+            ...deps(),
+            now: () => clock,
+            sleep: async (ms) => {
+              clock += ms;
+            },
+            processCap: 4,
+            slotWorkers: async () => [{ id: 'local_done', released: true, named: false }],
+            sendInbox: freeing(sent),
+          },
+          new Map(),
+          context
+        );
+        expect(outcome).toMatchObject({
+          ok: false,
+          reason: 'not_delivered',
+          detail: expect.stringContaining('has no free slot'),
+        });
+        expect(sent).toEqual([]);
+        expect(spawned).toEqual([]);
+      });
+
       test('names the sessions holding the slots and touches nothing when none may be freed', async () => {
         full({ human: { lastActivityAt: 0 }, named: { lastActivityAt: 0 } });
         const sent: Array<[string, string]> = [];
