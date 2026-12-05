@@ -67,8 +67,11 @@ try {
     }
     assert.equal(routes, NEO_RESIDENT_FAMILIES.flatMap(({ actions }) => actions).length);
     assert.equal((await call('neo_todo', { action: 'start', input: {} })).isError, true);
-    const opened = await call('neo_ask', { action: 'propose', input: { title: 'Resident proof', request: 'Check resident routing' } });
-    assert.equal(opened.isError, false);
+    const opened = await call('neo_ask', {
+      action: 'propose',
+      input: { title: 'Resident proof', request: 'Check resident routing', sourcePlan: null },
+    });
+    assert.equal(opened.isError, false, JSON.stringify(opened.value));
     assert.equal(opened.value.ok, true);
     const askId = (opened.value.ask as { id: string }).id;
     const read = await invoke('neo.ask.read', { askId });
