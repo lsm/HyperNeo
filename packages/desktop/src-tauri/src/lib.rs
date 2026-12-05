@@ -755,6 +755,10 @@ pub fn run() {
 			if let tauri::WindowEvent::CloseRequested { api, .. } = event {
 				#[cfg(not(debug_assertions))]
 				{
+					#[cfg(target_os = "macos")]
+					if window.label() == permissions_page::WINDOW_LABEL {
+						return;
+					}
 					let _ = window.hide();
 					api.prevent_close();
 				}

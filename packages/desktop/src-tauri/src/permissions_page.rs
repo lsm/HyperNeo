@@ -6,6 +6,7 @@ use std::{
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const PERMISSIONS_PAGE: &str = "permissions.html";
+pub(crate) const WINDOW_LABEL: &str = "permissions";
 pub(crate) struct SetupMarker(pub(crate) PathBuf);
 
 #[derive(Default, serde::Deserialize, serde::Serialize)]
@@ -25,7 +26,7 @@ pub(crate) struct SetupStatus {
 }
 
 fn setup_window(window: &WebviewWindow) -> Result<(), String> {
-    (window.label() == "permissions")
+    (window.label() == WINDOW_LABEL)
         .then_some(())
         .ok_or_else(|| "Desktop setup is only available in the setup window".into())
 }
@@ -60,9 +61,14 @@ pub(crate) async fn desktop_setup_status(window: WebviewWindow) -> Result<SetupS
     setup_window(&window)?;
     tauri::async_runtime::spawn_blocking(|| {
         let desktop = desktop_permissions::desktop_permission_status().expect("macOS");
+        let locked_use = if desktop.accessibility && desktop.screen_recording {
+            guardian_setup("--setup-status")?
+        } else {
+            LockedUseStatus::default()
+        };
         Ok(SetupStatus {
             desktop,
-            locked_use: guardian_setup("--setup-status")?,
+            locked_use,
         })
     })
     .await
@@ -131,13 +137,13 @@ pub(crate) fn ready_or_show<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 pub(crate) fn show<R: Runtime>(app: &AppHandle<R>, raise: bool) -> tauri::Result<()> {
-    if let Some(window) = app.get_webview_window("permissions") {
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         return show_if_hidden(!raise && window.is_visible()?, || {
             window.show()?;
             window.set_focus()
         });
     }
-    WebviewWindowBuilder::new(app, "permissions", WebviewUrl::App(PERMISSIONS_PAGE.into()))
+    WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::App(PERMISSIONS_PAGE.into()))
         .title("Set up desktop control")
         .inner_size(620.0, 620.0)
         .center()
