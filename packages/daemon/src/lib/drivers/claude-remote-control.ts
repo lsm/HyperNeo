@@ -267,12 +267,8 @@ export async function openRcToggle(
   fresh = false
 ): Promise<OpenHelper> {
   const { usable, retired } = await retireCompacted(records, deps, title);
-  return archiveRetired(
-    await openUsableHelper(usable, liveSessions, deps, title, fresh),
-    retired,
-    deps,
-    context
-  );
+  const opened = await openUsableHelper(usable, liveSessions, deps, title, fresh);
+  return title === DESKTOP_WAKE_TITLE ? opened : archiveRetired(opened, retired, deps, context);
 }
 
 async function openUsableHelper(
@@ -491,7 +487,8 @@ async function relayWake(
       ({ sessionId }) => sessionId === target.sessionId
     )?.cliSessionId;
     if (!cliSessionId || isDesktopLive(cliSessionId, live.value)) return live;
-    const stale = unusableWakes(records, live.value, failed);
+    const compactedWakes = (await retireCompacted(records, deps, DESKTOP_WAKE_TITLE)).retired;
+    const stale = [...new Set([...unusableWakes(records, live.value, failed), ...compactedWakes])];
     for (const record of stale) {
       const retired = await retireWake(record, helper, deps, context);
       if ('reason' in retired) return retired;

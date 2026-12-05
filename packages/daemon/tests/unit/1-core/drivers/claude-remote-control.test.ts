@@ -1094,6 +1094,51 @@ describe('runClaudeRemoteControlRequest, openRcToggle and runClaudeDesktopWake',
       expect(sent[1][1]).toContain('Please turn on Remote Control for the Claude Code session');
     });
 
+    test('a compacted desktop-wake is archived by neo-helper, not by its replacement', async () => {
+      helpers();
+      const project = join(dir, 'projects/-Users-test');
+      mkdirSync(project, { recursive: true });
+      writeFileSync(
+        join(project, 'cli-wake.jsonl'),
+        `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`
+      );
+      const sent: Array<[string, string]> = [];
+      const send = inbox(sent);
+      const outcome = await runClaudeRemoteControlRequest(
+        target,
+        {
+          ...deps(),
+          sendInbox: async (sessionId: string, message: string) => {
+            if (message.startsWith('Please archive the Claude Code session local_wake')) {
+              const file = join(dir, 'acct/scope', 'local_wake.json');
+              write({
+                ...JSON.parse(readFileSync(file, 'utf8')),
+                isArchived: true,
+                archiveSetAtMs: 1,
+              });
+              live = live.filter((session) => session.sessionId !== 'cli-wake');
+            }
+            if (sessionId === 'new-rc')
+              live.push({
+                sessionId: 'cli-t1',
+                status: 'busy',
+                name: 't1',
+                pid: 9,
+                owner: 'desktop',
+              });
+            return send(sessionId, message);
+          },
+        },
+        new Map(),
+        context
+      );
+      expect(outcome).toMatchObject({ ok: true });
+      expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'new-rc', 'cli-rc']);
+      expect(sent[0][1]).toContain('Please archive the Claude Code session local_wake');
+      expect(sent[1][1]).toContain('"session_id":"local_t1"');
+      expect(sent.filter(([id]) => id === 'new-rc')).toHaveLength(1);
+    });
+
     describe('when Claude Desktop has no free slot', () => {
       const now = 60 * 60_000;
       const held = { bridgeSessionIds: ['session_01Abc'], remoteControlUserEnabled: true };
