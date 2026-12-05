@@ -58,11 +58,12 @@ try {
         const legacy = await card('legacy-removed');
         await legacy.getByRole('button', { name: actions }).click();
         await page.getByRole('menuitem', { name: markDone }).click();
-        const fallback = await legacy.getByRole('alert').innerText();
-        assert.equal(fallback, chinese
-          ? '这个请求还有未完成的步骤。'
-          : 'This request still has unfinished steps.');
-        evidence.refusals.at(-1).fallback = fallback;
+        const legacyMessage = await legacy.getByRole('alert').innerText();
+        assert.equal(legacyMessage, chinese
+          ? '这个请求还有未完成的步骤：Unfinished stage'
+          : 'This request still has unfinished steps: Unfinished stage');
+        await legacy.screenshot({ path: `${run}/evidence/legacy-removed-${locale}.png` });
+        evidence.refusals.at(-1).legacyMessage = legacyMessage;
       }
       if (chinese || colorScheme === 'dark') {
         await page.close();

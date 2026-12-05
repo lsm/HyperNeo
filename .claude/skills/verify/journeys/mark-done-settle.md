@@ -19,9 +19,10 @@ data after the owned listeners stop.
 
 The browser first redeems a synthetic pairing code against the owned listener.
 The HTTP wrapper awaits the daemon request guard. The real `/neo` Mark done menu
-refuses an unfinished ask. Its card stays open and lists only unfinished step
-titles in the user's language. A legacy removal with no titles to show gets the
-localized sentence without a list. A separately seeded completed ask verifies that Mark done
+refuses an unfinished ask. Its card stays open and lists the steps that block
+settlement in the user's language. A legacy removal without a reason still
+blocks settlement, so the refusal names that step too. Inspect `legacy-removed-*.png`
+in both languages. A separately seeded completed ask verifies that Mark done
 settles the ask. Its actions menu then retains Copy link and Reply, with no Mark done or Drop.
 A separate synthetic unavailable worker makes stop fail: its ask stays
 open, the error appears inside that card, and Mark done remains retryable.
