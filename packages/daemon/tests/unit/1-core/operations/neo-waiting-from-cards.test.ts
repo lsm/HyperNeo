@@ -157,7 +157,7 @@ async function relay(beforeCard?: () => Promise<void>) {
   addStep(true);
   workerStatus = 'done';
   expect(
-    stageNeoWorkerQuestion(
+    await stageNeoWorkerQuestion(
       service.todos,
       service.todoSessions,
       worker,
@@ -170,6 +170,7 @@ async function relay(beforeCard?: () => Promise<void>) {
         report: 'The deployment needs a destination.',
       },
       'en',
+      async () => null,
       () => {}
     )
   ).toEqual({ ok: true });

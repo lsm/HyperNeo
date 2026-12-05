@@ -1,3 +1,5 @@
+import type { WorkerAction } from '../desktop/worker-action.ts';
+
 const STEP = 20 * 60_000;
 
 export interface StagedWorkerQuestion {
@@ -6,6 +8,7 @@ export interface StagedWorkerQuestion {
   options: string[];
   language: 'en' | 'zh-Hans';
   report: string;
+  action?: WorkerAction;
   fromTurn?: true;
   answerInApp?: true;
 }

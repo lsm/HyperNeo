@@ -7,6 +7,8 @@ import { McpAuditLogRepository } from '../../storage/repositories/mcp-audit-log-
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { desktopCallAuditEntry } from './call-audit.ts';
+import { DesktopCallInput as Input } from './call-input.ts';
 import { DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
 import {
   desktopAllowed,
@@ -17,19 +19,6 @@ import {
   liveDesktopTodos,
   type DesktopTodoRow,
 } from './opt-in.ts';
-import catalog from './tool-catalog.json' with { type: 'json' };
-
-const arm = (tool: { name: string; description: string; inputSchema: unknown }) =>
-  z
-    .object({
-      tool: z.literal(tool.name).describe(tool.description),
-      args: z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema) as z.ZodType<
-        Record<string, unknown>
-      >,
-    })
-    .strict();
-const [first, ...rest] = catalog.map(arm);
-const Input = z.discriminatedUnion('tool', [first, ...rest]);
 const Refusal = z.object({
   ok: z.literal(false),
   decision: z.literal('refused'),
@@ -155,20 +144,9 @@ export function createDesktopCallOperation(
         caller: OperationCaller
       ) => {
         audit.createEntry({
-          sessionId: binding.worker,
+          ...desktopCallAuditEntry({ ...binding, tool: input.tool }, reply),
           agentName: caller.agentName,
           spaceId: caller.spaceId,
-          toolName: 'desktop.call',
-          paramsSummary: JSON.stringify({
-            todo: binding.todo,
-            session: binding.worker,
-            tool: input.tool,
-            app: reply.bundle_id,
-            class: reply.class,
-            decision: reply.decision,
-            reason: reply.reason,
-            dispatched: reply.dispatched,
-          }),
         });
         return {
           ...redactDesktopResult(reply),
