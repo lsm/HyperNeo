@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +69,7 @@ const closedCard = seed('Closed card', true);
 const unlinked = seed('Unlinked worker', true);
 const attachedWorker = seed('Worker linked from an attached daemon', true);
 const expiredHold = seed('Worker with an expired attached link', true);
+const attachedCard = seed('Worker on an open card from a paired daemon', true);
 const app = await createDaemonApp({
   config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(data, 'daemon.db') }),
   verbose: false,
@@ -96,8 +97,24 @@ try {
   };
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
-  for (const ref of [publication, oldPublication, card, oldCard, closedCard, unlinked, attachedWorker, expiredHold])
+  for (const ref of [publication, oldPublication, card, oldCard, closedCard, unlinked, attachedWorker, expiredHold, attachedCard])
     recordWorkerStarted(db, ref);
+  const publisher = join(run, 'publisher');
+  for (const dir of ['home', 'data', 'tmp']) mkdirSync(join(publisher, dir), { recursive: true });
+  const pairing = new DevicePairingRepository(db).createCode('daemon', 'Synthetic publisher', true, Date.now());
+  const child = spawn(process.execPath, [join(import.meta.dir, 'claude-desktop-link-publisher.ts'), publisher], {
+    env: { NODE_ENV: 'test', HOME: join(publisher, 'home'), HYPERNEO_DATA_DIR: join(publisher, 'data'), TMPDIR: join(publisher, 'tmp'), PATH: process.env.PATH, HYPERNEO_SPACE: 'on' },
+    stdio: ['pipe', 'inherit', 'inherit', 'ipc'],
+  });
+  const publishedCard = await new Promise<unknown>((resolve, reject) => {
+    let receipt: unknown;
+    child.on('message', (value) => { receipt = value; });
+    child.once('error', reject);
+    child.once('close', (status) => status === 0 ? resolve(receipt) : reject(new Error(`Publisher exited with ${status}`)));
+    child.stdin.end(JSON.stringify({ ref: attachedCard, code: pairing.code, url: `ws://127.0.0.1:${app.server.port}/ws` }));
+  });
+  assert.deepEqual(publishedCard, { opened: true, refreshed: true });
+  outcomes.push({ publishedCard });
   const { code } = new DevicePairingRepository(db).createCode('daemon', 'Synthetic peer', true, Date.now());
   const base = `http://127.0.0.1:${app.server.port}`;
   const redeemed = await fetch(`${base}/pair`, {
@@ -177,7 +194,7 @@ try {
     outcomes.push({ title: status.value.title, remoteControl: status.value.remoteControl });
     assert.equal(status.value.remoteControl, remoteControl, status.value.title);
   }
-  for (const [ref, remoteControl] of [[attachedWorker, true], [expiredHold, false], [publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const)
+  for (const [ref, remoteControl] of [[attachedCard, true], [attachedWorker, true], [expiredHold, false], [publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const)
     await observeStatus(ref, remoteControl);
   assert.deepEqual(sweep, { ok: true, value: { requested: 5 } });
   assert.deepEqual(held, { ok: true });
@@ -187,9 +204,10 @@ try {
   sweepAt = Date.now() + 2 * minute;
   const later = await runClaudeRemoteControlIdleOff(deps);
   outcomes.push({ afterHoldExpired: later });
-  assert.deepEqual(later, { ok: true, value: { requested: 3 } });
+  assert.deepEqual(later, { ok: true, value: { requested: 4 } });
+  await observeStatus(attachedCard, false);
   await observeStatus(attachedWorker, false);
-  console.log('Remote Control kept: 3. First idle shutoffs: 5. Second idle shutoffs: 3. The attached hold expired without renewal.');
+  console.log('Remote Control kept: 4. First idle shutoffs: 5. Second idle shutoffs: 4. The open card protected its attached worker until renewal stopped.');
 } finally {
   await peer?.close();
   hub.cleanup();
