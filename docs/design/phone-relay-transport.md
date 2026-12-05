@@ -53,28 +53,46 @@ boundaries to the caller. Each application message is:
 
 ```text
 type (1 byte) | length (4 bytes, big-endian) = body bytes | body (UTF-8 JSON)
-type 1 http      body = {id, method, path, body?}; reply type 1 = {id, status, body}
+type 1 http      body = {id, method, path, contentType?, body?}
+                 reply type 1 = {id, status, contentType?, body?}
 type 2 auth      body = device credential; reply type 2 = {ok} or session close
 type 3 hub       body = one MessageHub text message
 ```
 
 The byte stream is sealed in order. One message can span several Noise frames
 and one frame can hold several messages. A message alone in one frame has at
-most 65,514 body bytes. `http` bodies carry attachment bytes as base64, as the
-hub already does for audio.
+most 65,514 body bytes. `http` bodies are base64, as the hub already does for
+audio. `contentType` carries the upload's and the image's media type, which both
+routes require.
 
 The receiver reads the 5-byte header, then decides before buffering the body.
 Pure decision, unit-tested over byte inputs:
 
 `decideTunnelHeader(phase, direction, type, length) → { value } | { reason }`
 
-- Unknown type, wrong phase or a length over the limit closes the session.
-- Phase `unauthenticated` accepts `http` to `/pair` and `/pair2/*` only (bodies
-  ≤ 4 KiB, the existing `readBoundedText` cap) and `auth` (≤ 4 KiB).
-- Phase `authenticated` accepts `hub` and `http` to every allowlisted path.
-- Limits keep today's directions: hub to the daemon ≤ 32 MiB (`MAX_MESSAGE_SIZE`),
-  hub to the phone ≤ 40 MiB (`DEFAULT_MAX_OUTBOUND_MESSAGE_SIZE`, already enforced
-  by `sendCapped`), attachment `http` ≤ 5 MiB (3.75 MiB raw as base64 plus JSON).
+- Unknown type, wrong direction, wrong phase or a length over the envelope
+  limit closes the session.
+- Phase `unauthenticated` accepts `auth` and `http`; `authenticated` accepts
+  `hub` and `http`.
+- A second pure check, `admitTunnelRequest(phase, method, path)`, runs on the
+  parsed `http` envelope before any route handler. It matches exact method and
+  path patterns: before auth only `POST /pair` and the `/pair2/*` methods that
+  route serves; after auth also `PUT /api/attachments/{sha256}` and
+  `GET /api/sessions/{id}/messages/{id}/images/{n}`. Anything else closes the
+  session.
+
+Route body limits stay in the route handlers and count raw bytes. Envelope
+limits are checked at the header and count encoded bytes:
+
+| Message                          | Route limit (raw)              | Envelope limit (encoded) |
+| -------------------------------- | ------------------------------ | ------------------------ |
+| `auth`                           | none                           | 4 KiB                    |
+| `http` pairing, both directions  | 4 KiB (`readBoundedText`)      | 8 KiB                    |
+| `http` attachment PUT, to daemon | 3.75 MiB (`MAX_IMAGE_BYTES`)   | 5 MiB + 4 KiB            |
+| `http` image GET reply, to phone | 3.75 MiB (5 MiB stored base64) | 5 MiB + 4 KiB            |
+| other `http` replies, to phone   | none                           | 8 KiB                    |
+| `hub` to daemon                  | 32 MiB (`MAX_MESSAGE_SIZE`)    | 32 MiB                   |
+| `hub` to phone                   | 40 MiB (`sendCapped`)          | 40 MiB                   |
 
 **Buffering.** A session has at most one partial inbound message, bounded by its
 declared length. Messages decoded from one frame are dispatched one at a time,
@@ -85,15 +103,24 @@ count when the frame is sealed and handed to the relay link, `-1` when it is
 queued above a per-phone high-water mark of unsent sealed bytes, and `0` only
 after close, when `readyState` is no longer 1. The adapter calls the handlers'
 `drain` once unsent bytes fall below a low-water mark. It never returns
-`undefined`. The transport's existing per-client queue (1,000 messages,
-32 MiB) then bounds memory, and overflow closes that phone's session. The relay
+`undefined`. `-1` means the whole message was accepted and will be sent exactly
+once; the transport does not queue it again. The transport's existing
+per-client queue (1,000 messages, 32 MiB) bounds what waits behind it. The relay
 link writes sealed frames round-robin across phones and pauses while the relay
 WebSocket's buffered amount is above its own high-water mark, so one large
 reply cannot starve another phone.
 
+**Aggregate bound.** One daemon-wide budget of 96 MiB counts every phone's
+partial inbound message, messages waiting for dispatch, and the adapter's unsent
+sealed bytes, including `http` replies, which bypass the hub queue. A message
+that would exceed it closes the session holding the most bytes. A session is
+also closed when its partial inbound message is not completed within 60 s or
+its unsent output does not shrink for 30 s. Closing frees its bytes.
+
 Tests: split headers and bodies, coalesced messages, lengths 0, 65,514, 65,515,
-each limit and limit + 1, auth then hub in one frame, and a slow phone whose
-queue overflows and is cleaned up while another phone keeps working.
+each limit and limit + 1, auth then hub in one frame, a disallowed path, a
+3.75 MiB photo uploaded and displayed, two phones under backpressure sharing the
+aggregate budget, and a stalled phone that is closed while another keeps working.
 
 ## Pairing
 
@@ -113,26 +140,39 @@ them in the app's own scanner, never through a URL scheme. Then:
    unchanged.
 3. P stores the credential in Keychain or Keystore and sends `auth`.
 
-**Binding.** At step 2's success the daemon records the relay peer ID on the new
-paired device (one nullable column on the existing device row) in the same
-transaction that grants it. `auth` succeeds only when the credential's device is
-bound to the session's peer.
+**Binding.** The tunnel passes the Noise-verified peer ID to the grant write as
+an argument, never from the request body. Both grant writes (`completeRequest`
+for v2, code redemption for v1) record it on the new paired device (one nullable
+column on the existing device row) in the same transaction that grants it. Over
+the relay, code redemption accepts only `human` (phone) codes. `auth` succeeds
+only when the credential's device is bound to the session's peer.
 
-**Enrollment failure.** If enrollment is denied, expires, or the phone loses the
-credential reply (a repeated v2 `complete` returns `used`), the phone discards
+**Enrollment failure.** If enrollment is denied or expires, the phone discards
 its pin and asks for a new QR. A relay pin with no bound device after the
 ticket's expiry plus 10 minutes is deleted and its relay endpoint revoked.
+
+**Lost credential reply.** The grant is recovered, not repeated. Until the
+device's first successful `auth`, a repeated v2 `complete` with a valid proof
+from the same bound peer replaces the device's credential hash and returns the
+new credential. The device, its owner flag and the first-device state stay as
+granted. A repeated v1 `/pair` with the same code from the same bound peer does
+the same; today a used code is refused. Test, for both versions: drop the reply
+right after the grant commits, retry, then `auth`.
 
 **Approval from a relay-only phone.** An authenticated phone calls
 `/pair2/pending`, `/pair2/approve` and `/pair2/deny` over `http`. The existing
 `mayApprove` check applies unchanged because the synthetic request carries its
 credential.
 
-**Revocation.** `onDeviceRevoked` (`lib/pairing/upgrade-auth.ts`) first deletes the
-device's pin and closes its session, in the same local transaction as the
-revocation, so it survives restart. It then revokes the relay endpoint and
-retries that on the next relay connection until acknowledged. Deleting the pin
-is the enforcement boundary if the relay ignores revocation.
+**Revocation.** Both revoke writes, `pairing.device.revoke`
+(`pairing-revoke-write.ts`) and the human-device reset (`resetHumanDevices`),
+delete the device's pin and insert a relay-revoke retry row in their own
+transaction. After commit, the `onDeviceRevoked` listener
+(`lib/pairing/upgrade-auth.ts`) closes the live session. The relay link sends
+pending revocations on every connect and deletes each row only when the relay
+acknowledges it, so a restart before acknowledgement retries. Deleting the pin
+is the enforcement boundary if the relay ignores revocation. Tests cover both
+writes and a restart before acknowledgement.
 
 **Daemon sign-in.** Desktop: Settings → Remote access uses OAuth with PKCE and a
 loopback redirect. Headless: `hyperneo remote login` uses device authorization.
@@ -181,19 +221,22 @@ between hub messages only if the contention run fails.
 
 ## Reconnect
 
-Two cases, both started by the phone, which always initiates `IK`:
+The phone always initiates `IK`. Only a side whose relay socket dropped redials
+and answers a new challenge; the other side keeps its ready socket.
 
-- **Relay socket lost** (either side): new socket, new challenge, then a new `IK`
-  and a new `auth`.
-- **Session ended on a ready socket** (peer close envelope, replacement, or the
-  v0 24-hour or 2^32-message limit): a new `IK` and `auth` on the same socket.
+- **Phone socket lost:** the phone redials, authenticates, then runs `IK` and
+  `auth`.
+- **Daemon socket lost:** the daemon closes every virtual connection through the
+  normal `close` path and redials. The phone keeps its socket, sees a
+  `peer_offline` reply or a missed hub ping, and retries `IK` on that socket with
+  `nextDelay` until the daemon is ready again.
+- **Session ended on ready sockets** (close envelope, replacement, or the v0
+  24-hour or 2^32-message limit): a new `IK` and `auth` on the same sockets.
 
-The phone treats as session loss: a relay `peer_offline` reply, a close envelope,
-its own socket closing, or a missed hub ping. When the daemon's relay socket
-drops it closes every virtual connection through the normal `close` path. When a
-new session from the same peer passes auth, the daemon closes the old virtual
-connection first, which unregisters it and starts any voice grace, then registers
-the new one.
+When a new session from the same peer completes `IK`, the daemon discards the
+old session's Noise keys. Before the new connection registers, it finishes the
+old virtual connection's close: the transport unregisters it and any voice grace
+starts.
 
 Existing recovery does the rest: hub clients resubscribe, and a live stream calls
 `voice.stream.resume` under the same device within 120 seconds, then resends its
@@ -208,18 +251,22 @@ refused `auth` are terminal: no automatic retry, the app asks to pair again.
 ## Push
 
 Relay notifications (kind 4) need, per pair, a separate notification key from
-pairing, APNs registration (`register_apns`) and a positive `store_ttl` for an
-offline phone. iOS moves to them in slice 7. The existing push relay process
-stays for iOS until, on a real locked iPhone, a Neo reply is delivered, the
-notification opens the app, and the app reconnects and resyncs. Android keeps its
-current behavior until the relay node supports FCM.
+pairing and APNs registration (`register_apns`). The daemon sends each iOS
+notice with `wake = 1` and a positive `store_ttl`; without `wake` an offline
+phone's notice is only queued. iOS moves to them in slice 7. The existing push
+relay process stays for iOS until, on a real locked iPhone whose relay socket is
+offline, a Neo reply is delivered, the notification opens the app, and the app
+reconnects and resyncs. Android keeps its current notification behavior until the
+relay node supports FCM; before its Serve fallback is removed, that behavior is
+checked with Serve off.
 
 ## Cutover
 
 1. Ship the daemon relay link next to Tailscale. Both routes work.
 2. Phones pair again with the new QR. A phone with a relay pin uses only the relay.
 3. The measurement passes on both networks. Photo send and image display work
-   with Serve off. iOS push passes its gate.
+   with Serve off. iOS push passes its gate, and Android notifications still work
+   with Serve off.
 4. Roll back once on purpose: Serve on, rescan the old QR, the same app build
    reconnects. App builds keep accepting the old QR and URL until step 5.
 5. Remove only phone access: the Serve setup guidance and the apps' saved-URL
@@ -237,7 +284,7 @@ Each slice is about 100–200 production lines and builds on its own.
 | 4   | iOS: relay transport behind the hub client and HTTP calls                           | Simulator pairs from an injected QR, voice round trip, photo send                      |
 | 5   | Android: the same transport over the Rust Noise core the Swift SDK builds           | Emulator does the same                                                                 |
 | 6   | `relay-voice-latency.ts` and its verify journey                                     | Both routes measured on real phones, budget met                                        |
-| 7   | iOS push through relay notifications                                                | Locked iPhone: delivered, opened, reconnected, resynced                                |
+| 7   | iOS push through relay notifications                                                | Locked iPhone, socket offline: delivered, opened, resynced                             |
 | 8   | Delete: phone Serve guidance and the saved-URL field, after the rollback check      | Phones work with Tailscale off                                                         |
 
 Not in scope: the web app over the relay, peer-to-peer, metadata padding,
