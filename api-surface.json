@@ -53408,6 +53408,24 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "probe": {
+            "properties": {
+              "ask": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "every": {
+                "maximum": 240,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "every",
+              "ask"
+            ],
+            "type": "object"
+          },
           "reason": {
             "anyOf": [
               {

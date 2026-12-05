@@ -10,11 +10,16 @@ export interface ScheduleFireDeps {
   deliver(
     schedule: SessionSchedule,
     messageId: string,
-    text: string
+    text: string,
+    expiresAt?: number
   ): Promise<void | 'target_gone' | 'unconfirmed'>;
 }
 
 type Outcome = { outcome: string };
+type Run = {
+  schedule: SessionSchedule;
+  facts: NonNullable<Awaited<ReturnType<SessionScheduler['facts']>>>;
+};
 type Delivery = {
   schedule: SessionSchedule;
   outcome: 'fired' | 'skipped_budget';
@@ -22,6 +27,7 @@ type Delivery = {
   text: string;
   commit?: () => void;
   note?: string;
+  expiresAt?: number;
 };
 type Gate<T> = { value: T } | { reason: Outcome };
 
@@ -55,20 +61,31 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
       'result:run'
     )
     .pipe(
-      async (schedule: SessionSchedule): Promise<Gate<SessionSchedule>> => {
+      async (schedule: SessionSchedule): Promise<Gate<Run>> => {
+        const facts = await scheduler.facts(schedule);
+        return facts ? { value: { schedule, facts } } : finish(schedule, 'source_gone');
+      },
+      'run',
+      'result:run'
+    )
+    .pipe(
+      async (run: Run): Promise<Gate<Run>> => {
+        const { schedule, facts } = run;
+        if (facts === 'not_due' && schedule.sourceKind === 'wait_probe')
+          return finish(schedule, 'skipped_not_due');
         const status = await deps.status(schedule.target);
         if (status === 'not_found' || status === 'not_open') return finish(schedule, 'target_gone');
         const alwaysFire = scheduler.source(schedule.sourceKind)?.alwaysFire;
         if (status === 'stopped' || (!alwaysFire && (status === 'running' || status === 'queued')))
           return finish(schedule, 'skipped_busy');
         if (status === 'needs_you' && !alwaysFire) return finish(schedule, 'skipped_needs_you');
-        return { value: schedule };
+        return { value: run };
       },
       'run',
       'result:run'
     )
     .pipe(
-      async (schedule: SessionSchedule): Promise<Gate<Delivery>> => {
+      async ({ schedule, facts }: Run): Promise<Gate<Delivery>> => {
         const source = scheduler.source(schedule.sourceKind);
         if (!source) throw new Error(`Unregistered schedule source: ${schedule.sourceKind}`);
         const limit = source.dailyRunLimit?.(schedule.sourceId) ?? null;
@@ -91,8 +108,6 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             },
           };
         }
-        const facts = await scheduler.facts(schedule);
-        if (!facts) return finish(schedule, 'source_gone');
         if (facts === 'not_due') return finish(schedule, 'skipped_not_due');
         const nudge = facts.digest === schedule.factsDigest;
         if (nudge && limit === null && !source.alwaysFire) {
@@ -108,6 +123,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             digest: facts.digest,
             commit: facts.commit,
             note: facts.note,
+            expiresAt: facts.expiresAt,
             text,
           },
         };
@@ -116,14 +132,22 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
       'result:run'
     )
     .pipe(
-      async ({ schedule, outcome, digest, text, commit, note }: Delivery): Promise<Outcome> => {
+      async ({
+        schedule,
+        outcome,
+        digest,
+        text,
+        commit,
+        note,
+        expiresAt,
+      }: Delivery): Promise<Outcome> => {
         const current = scheduler.repo.get(schedule.id);
         if (current?.status !== 'active' || current.pendingJobId !== schedule.pendingJobId)
           return { outcome: 'superseded' };
         const occurrence =
           schedule.cadence.kind === 'once' ? schedule.cadence.at : schedule.nextRunAt;
         const messageId = `schedule:${schedule.id}:${occurrence}`;
-        const delivery = await deps.deliver(schedule, messageId, text);
+        const delivery = await deps.deliver(schedule, messageId, text, expiresAt);
         if (delivery === 'target_gone') return finish(schedule, 'target_gone').reason;
         if (delivery === 'unconfirmed')
           return {

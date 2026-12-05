@@ -30,6 +30,8 @@ import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository, type NeoTodoPatch } from './neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
+import { waitProbeWorker } from '../../lib/neo/wait-probe.ts';
+import type { WorkRef } from '../../lib/drivers/types.ts';
 
 type Input =
   | ({ kind: 'edit'; workerRemotes?: readonly string[] } & Parameters<typeof planNeoTodoEdit>[1])
@@ -40,6 +42,7 @@ type Plan = {
   patch: NeoTodoPatch;
   records?: string[];
   removal?: ReturnType<typeof planNeoTodoRemoval<NeoTodo>>;
+  probeTarget?: WorkRef;
 };
 type Outcome =
   | { ok: false; reason: string }
@@ -150,6 +153,18 @@ class NeoTodoMutationPlanner {
         'result:outcome'
       )
       .pipe(requireNeoTodoArtifacts, ['outcome', 'registered'], 'result:outcome')
+      .pipe(
+        (plan: Plan) => {
+          if (!plan.patch.wait?.probe) return { value: plan };
+          const ref = new NeoTodoSessionRepository(this.db).readRef(plan.todo.id);
+          const probeTarget = waitProbeWorker(plan.todo, ref);
+          return probeTarget
+            ? { value: { ...plan, probeTarget } }
+            : { reason: { ok: false as const, reason: 'probe_unsupported_worker' } };
+        },
+        'outcome',
+        'result:outcome'
+      )
       .pipe(
         (plan: Plan, input: Input) => {
           if (input.kind !== 'edit') return { value: plan };

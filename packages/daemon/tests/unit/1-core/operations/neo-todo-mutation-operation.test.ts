@@ -320,7 +320,7 @@ describe('Writer-backed todo operation activation', () => {
   });
 
   test('neo.todo.wait refuses a probe for a HyperNeo worker and leaves the todo doing', async () => {
-    new NeoTodoSessionRepository(db).claimWorker({ adapter: 'hyperneo', id: 'worker' }, 'first');
+    new NeoTodoSessionRepository(db).bind('first', { adapter: 'hyperneo', id: 'worker' }, 3);
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
 
     expect(
@@ -333,6 +333,26 @@ describe('Writer-backed todo operation activation', () => {
     ).toMatchObject({ ok: false, reason: expect.stringMatching(/^probe_unsupported_worker\b/) });
     expect(store.getTodo('first')).toMatchObject({ state: 'doing' });
     expect(store.getTodo('first')).not.toHaveProperty('wait');
+  });
+
+  test('neo.todo.wait rolls back a probed wait when its schedule job cannot be saved', async () => {
+    new NeoTodoSessionRepository(db).bind('first', { adapter: 'codex-desktop', id: 'worker' }, 3);
+    const before = store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
+    db.exec(`CREATE TRIGGER refuse_probe_job BEFORE INSERT ON job_queue
+      WHEN NEW.queue = 'sessionSchedule.fire' BEGIN SELECT RAISE(ABORT, 'job write failed'); END`);
+
+    await expect(
+      call('neo.todo.wait', {
+        todoId: 'first',
+        reason: 'Wait for the queue to drain.',
+        reviewAt: Date.now() + 3_600_000,
+        probe: { every: 10, ask: 'Check whether the queue is idle.' },
+      })
+    ).rejects.toThrow('job write failed');
+    expect(store.getTodo('first')).toEqual(before);
+    expect(
+      db.prepare("SELECT id FROM session_schedules WHERE source_kind = 'wait_probe'").all()
+    ).toEqual([]);
   });
 
   test('a todo change returns only the changed todo', async () => {

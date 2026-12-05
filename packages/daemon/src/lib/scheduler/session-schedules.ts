@@ -13,6 +13,8 @@ import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { SESSION_SCHEDULE_FIRE } from '../job-queue-constants.ts';
 import { isValidCronExpression } from './cron-utils.ts';
 import { nextScheduleRun, requireNextRun } from './session-schedule-cadence.ts';
+import { decideWaitProbe } from '../neo/wait-probe.ts';
+import { workerInputReads } from '../../storage/repositories/worker-input-worker.ts';
 
 export interface ScheduleSource {
   kind: string;
@@ -25,6 +27,7 @@ export interface ScheduleSource {
         summary: string;
         commit?: () => void;
         note?: string;
+        expiresAt?: number;
       }
     | 'not_due'
     | null
@@ -79,6 +82,19 @@ export class SessionScheduler {
       facts: async (id) => {
         const row = this.repo.getBySource('self_wake', id);
         return row ? { digest: 'self_wake', summary: row.note ?? '' } : null;
+      },
+      message: (_id, change) => change.summary,
+    });
+    this.registerSource({
+      kind: 'wait_probe',
+      dailyRunLimit: () => 1500,
+      facts: async (id) => {
+        const { todo, queued } = await gatewayFor(this.db).call(
+          workerInputReads,
+          'waitProbeFacts',
+          id
+        );
+        return decideWaitProbe(todo, id, queued, Date.now());
       },
       message: (_id, change) => change.summary,
     });

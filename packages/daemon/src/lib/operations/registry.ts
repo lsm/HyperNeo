@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import type { SessionToolProfile } from '@hyperneo/shared/types/session-tool-choice';
 import type { DesktopTurn } from '../desktop/host-dispatch.ts';
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
+import type { WaitProbeOccurrence } from '../neo/wait-probe.ts';
 
 export type OperationCallerRole =
   | 'neo'
@@ -24,6 +25,7 @@ export interface OperationCaller {
   readonly role?: OperationCallerRole;
   readonly profile?: SessionToolProfile;
   readonly workerTemplate?: string;
+  readonly waitProbe?: WaitProbeOccurrence;
   readonly agentId?: string;
   readonly agentName?: string;
   readonly hookReplay?: {

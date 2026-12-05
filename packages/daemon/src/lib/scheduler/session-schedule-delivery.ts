@@ -18,6 +18,7 @@ import { invokeOperation } from '../operations/invoke.ts';
 import type { OperationRegistry } from '../operations/registry.ts';
 import { hyperneoWorkStatus } from '../drivers/hyperneo-adapter.ts';
 import { neoSessionStatus } from '../neo/session-status.ts';
+import type { WaitProbeOccurrence } from '../neo/wait-probe.ts';
 
 type WorkInputReceipt = z.infer<typeof WorkInputReceiptSchema>;
 type WorkInputEvidence = z.infer<typeof WorkInputEvidenceSchema>;
@@ -29,8 +30,13 @@ const accepted = (evidence: WorkInputEvidence | undefined, receipt: WorkInputRec
 
 export function createScheduleDelivery(db: Database, registry: () => OperationRegistry) {
   const caller = { source: 'internal' as const, role: 'neo' as const };
-  const call = async (name: string, input: unknown) => {
-    const outcome = await invokeOperation(registry(), name, input, caller);
+  const call = async (name: string, input: unknown, waitProbe?: WaitProbeOccurrence) => {
+    const outcome = await invokeOperation(
+      registry(),
+      name,
+      input,
+      waitProbe ? { ...caller, waitProbe } : caller
+    );
     if (outcome.kind !== 'completed') throw new Error(outcome.message);
     const value = outcome.value as
       | {
@@ -82,7 +88,8 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
     deliver: async (
       schedule: SessionSchedule,
       messageId: string,
-      text: string
+      text: string,
+      expiresAt?: number
     ): Promise<void | 'target_gone' | 'unconfirmed'> => {
       const metadata = JSON.stringify({
         scheduleId: schedule.id,
@@ -100,7 +107,11 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
           const read = await readStatus({ ref, receipt });
           return read.ok && accepted(read.value.inputEvidence, receipt) ? undefined : 'unconfirmed';
         }
-        const sent = await call('work.send', { ref, message, from: origin, notice: true });
+        const sent = await call(
+          'work.send',
+          { ref, message, from: origin, notice: true },
+          expiresAt === undefined ? undefined : { sourceId: schedule.sourceId, reviewAt: expiresAt }
+        );
         if (!sent.ok) {
           const error = refused('work.send', sent);
           if (!error) return 'target_gone';

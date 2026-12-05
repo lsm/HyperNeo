@@ -255,6 +255,7 @@ export const en = {
   'todo.doing': 'In progress',
   'todo.held': 'On hold',
   'todo.waitingOn': 'Waiting: {reason}',
+  'todo.waitProbe': 'Checks every {every} min until {reviewAt}',
   'todo.blocked': 'Blocked: {reason}',
   'todo.waitingResult': 'Waiting for its result',
   'todo.nextAction': 'Next: {action}',
