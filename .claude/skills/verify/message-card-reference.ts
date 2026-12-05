@@ -118,7 +118,38 @@ try {
   const cards = page.items.map(({ card }) => card);
   assert.deepEqual(cards, [first.publication.card, { askId: 'parent', questionId: 'second' }]);
   observed.pageCards = cards;
-  process.stdout.write(`Verified 6 refusals, 2 conflicts, 1 identical retry and ${cards.length} stored publications.\n`);
+
+  const source = crypto.randomUUID();
+  const sent = await rpc<{ ok: boolean }>('neo.message.send', {
+    sessionId: root, requestId: source, content: 'Please follow up.', replyTo: { kind: 'ask', id: 'parent' },
+  });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  const prompts = db.prepare('SELECT id FROM sdk_messages WHERE session_id = ? AND sdk_uuid = ?')
+    .all(root, source) as { id: string }[];
+  assert.equal(prompts.length, 1);
+  await app.db.writeSDKMessage('updateMessageStatus', prompts.map(({ id }) => id), 'consumed');
+  const cardReply = {
+    askId: 'parent', questionId: 'second', sourceMessageIds: [source], mutationId: crypto.randomUUID(),
+  };
+  const notice = { requestId: 'notice', text: 'Following up.', cardReply };
+  const initial = await invoke('neo.publication.publish', notice);
+  assert.equal(initial.created, true);
+  const combined = { ...notice, requestId: 'combined', card: { questionId: 'second' } };
+  const updated = await invoke('neo.publication.publish', combined);
+  assert.equal(updated.accepted, true);
+  assert.equal(updated.publication.sequence, initial.publication.sequence);
+  assert.deepEqual(updated.publication.card, { askId: 'parent', questionId: 'second' });
+  assert.deepEqual(updated.publication.cardReply, cardReply);
+  assert.equal((await rpc<{ ok: boolean }>('neo.question.answer', { questionId: 'second', answer: 'yes' })).ok, true);
+  const combinedRetry = await invoke('neo.publication.publish', combined);
+  assert.equal(combinedRetry.created, false);
+  assert.deepEqual(combinedRetry.publication, updated.publication);
+  const { card: _card, ...withoutCard } = combined;
+  const changed = await invoke('neo.publication.publish', withoutCard);
+  assert.equal(changed.accepted, false);
+  assert.match(changed.reason, /^publication_conflict\b/);
+  observed.combined = updated.publication;
+  process.stdout.write(`Verified 6 refusals, 3 conflicts, 2 identical retries and ${cards.length + 1} stored publications.\n`);
 } finally {
   await transport.close();
   await app.cleanup();

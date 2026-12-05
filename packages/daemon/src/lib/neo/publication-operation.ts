@@ -1,7 +1,12 @@
 import { frontSessionId, frontProgressRequest } from './front-mode.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
-import type { NeoPublicationInput, NeoPublication } from '@hyperneo/shared/types/neo-publication';
+import type {
+  NeoPublicationInput,
+  NeoPublication,
+  NeoPublicationCard,
+} from '@hyperneo/shared/types/neo-publication';
+import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { readCardArtifactFacts, unverifiedCardArtifact } from './card-artifact-admission.ts';
@@ -17,6 +22,7 @@ export function publicationIdFor(sessionId: string, requestId: string): string {
 }
 import {
   foldPublicationDetails,
+  NeoPublicationCardDraft,
   NeoPublicationObject,
   NeoPublicationReplyFields,
   NeoPublicationResultSchema,
@@ -25,6 +31,7 @@ import {
 } from './publication.ts';
 
 export const NeoPublicationDraft = NeoPublicationObject.omit({
+  card: true,
   conversationId: true,
   publicationId: true,
   askOrigin: true,
@@ -45,6 +52,7 @@ export const NeoPublicationDraft = NeoPublicationObject.omit({
 })
   .extend({
     ...NeoPublicationReplyFields,
+    card: NeoPublicationCardDraft.optional(),
     requestId: z.string().min(1).max(160),
     deliverable: z
       .literal(true)
@@ -85,7 +93,7 @@ type Producer = {
   binding: NeoBinding;
   root: NeoBinding;
 };
-type Proof = Producer & { session?: string };
+type Proof = Producer & { session?: string; card?: NeoPublicationCard };
 interface NeoPublicationRuntime {
   receivedHumanInput(sessionId: string, messageId: string): boolean;
   getBinding(id: string): NeoBinding | null;
@@ -97,8 +105,10 @@ interface NeoPublicationRuntime {
   ): 'found' | 'not_found' | 'unavailable' | Promise<'found' | 'not_found' | 'unavailable'>;
   publication(
     conversationId: string,
-    publicationId: string
-  ): Pick<NeoPublicationInput, 'session'> | null;
+    publicationId: string,
+    cardReply?: NeoPublicationInput['cardReply']
+  ): Pick<NeoPublicationInput, 'session' | 'card'> | null;
+  conversationQuestion(root: string, questionId: string): NeoQuestion | null;
   sourceSession(sessionId: string): string | undefined;
   append(input: NeoPublicationInput, speaker?: string): Receipt | Promise<Receipt>;
   speech(
@@ -304,6 +314,41 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
       'draft'
     )
     .pipe(
+      (draft: Draft, proof: Proof): { value: Proof } | { reason: Rejection } => {
+        if (!draft.card) return { value: proof };
+        const root = proof.root.sessionId;
+        if (proof.binding.sessionId === frontSessionId(root.slice(4)))
+          return { reason: { accepted: false, reason: 'invalid_publication' } };
+        const prior = runtime.publication(
+          root.slice(4),
+          publicationIdFor(
+            proof.binding.sessionId,
+            draft.progress ? frontProgressRequest(draft.replyTo!) : draft.requestId
+          ),
+          draft.cardReply
+        );
+        if (prior)
+          return prior.card?.questionId === draft.card.questionId
+            ? { value: { ...proof, card: prior.card } }
+            : { reason: { accepted: false, reason: 'publication_conflict' } };
+        const question = runtime.conversationQuestion(root, draft.card.questionId);
+        if (!question?.askId) return { reason: { accepted: false, reason: 'unknown_card' } };
+        const state =
+          question.state !== 'open' ? question.state : question.heldAt ? 'held' : 'open';
+        return state === 'open'
+          ? { value: { ...proof, card: { askId: question.askId, questionId: question.id } } }
+          : {
+              reason: {
+                accepted: false,
+                reason: 'card_not_open',
+                detail: `Card ${question.id} is ${state}. Drop card or ask a new card, then retry the same requestId.`,
+              },
+            };
+      },
+      ['draft', 'publication'],
+      'result:publication'
+    )
+    .pipe(
       (proof: Proof, caller: OperationCaller) =>
         requirePublicationLifetime(
           proof,
@@ -318,6 +363,7 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
       (draft: Draft, proof: Proof, workOn?: boolean) => {
         const {
           requestId,
+          card: _card,
           spoken: _spoken,
           progress,
           deliverable: _deliverable,
@@ -340,6 +386,7 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
                 }
               : {}),
             ...message,
+            ...(proof.card ? { card: proof.card } : {}),
             ...(details === undefined
               ? message.cardReply
                 ? { shortText: text, fullText: text }

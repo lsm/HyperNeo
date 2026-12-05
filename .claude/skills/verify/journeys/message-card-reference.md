@@ -15,4 +15,7 @@ verify that an identical retry returns the same publication. Changed retries
 conflict. Unknown, foreign, standalone, answered, retired and held questions
 are refused without taking the request ID, which can be reused with an open
 card. The reader returns exactly two publications with their card references.
-The wrapper records receipts in `observed.json` and requires exit 0.
+A separate quoted notice is then revised to carry both a quote and a card.
+After answering that card, a retry returns the same revision and removing the
+card from the retry conflicts. The wrapper records receipts in
+`observed.json` and requires exit 0.

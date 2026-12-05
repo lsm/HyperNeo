@@ -18,7 +18,7 @@ export const presentNeoPublications = (superpipe({})('neo.publication.present') 
           ...(item.revisions
             ? {
                 revisions: await Promise.all(
-                  item.revisions.map(async (revision) => ({
+                  item.revisions.map(async ({ card: _card, ...revision }) => ({
                     ...revision,
                     ...(revision.session ? { sessionSource: await source(revision.session) } : {}),
                   }))

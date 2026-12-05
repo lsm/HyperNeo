@@ -73,6 +73,7 @@ describe('Neo publication without runtime input attribution', () => {
       getRootBinding: () => repo.defaultBinding(),
       hasProject: (id) => !!repo.getProject(id),
       publication: (conversation: string, id: string) => ledger.get(conversation, id),
+      conversationQuestion: () => null,
       lookupSession: (id: string) =>
         id === 'worker' || id === root.sessionId ? 'found' : 'not_found',
       sourceSession: () => sourceSession,

@@ -20,6 +20,11 @@ export interface NeoCardReply {
   readonly mutationId: string;
 }
 
+export interface NeoPublicationCard {
+  readonly askId: string;
+  readonly questionId: string;
+}
+
 export interface NeoPublicationLink {
   readonly label: string;
   readonly kind: 'project' | 'work' | 'consultation';
@@ -28,6 +33,7 @@ export interface NeoPublicationLink {
 
 export interface NeoPublicationRevision {
   readonly revisionId: string;
+  readonly card?: NeoPublicationCard;
   readonly shortText?: string;
   readonly fullText: string;
   readonly session?: string;
@@ -40,6 +46,7 @@ export interface NeoPublicationRevision {
 
 export interface NeoPublicationInput {
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
+  readonly card?: NeoPublicationCard;
   readonly cardReply?: NeoCardReply;
   readonly conversationId: string;
   readonly publicationId: string;

@@ -63,6 +63,24 @@ function hasTrigger(
     .get(conversationId, triggerId, publicationId);
 }
 
+function findCardReply(
+  db: Database,
+  conversationId: string,
+  reply: NonNullable<NeoPublicationInput['cardReply']>
+): Row | null {
+  return db
+    .prepare(`SELECT ${columns} FROM neo_publications WHERE conversation_id = ?
+      AND (json_extract(payload_json, '$.cardReply.mutationId') = ? OR
+        (json_extract(payload_json, '$.cardReply.askId') = ? AND
+         json_extract(payload_json, '$.cardReply.sourceMessageIds') = ?)) ORDER BY sequence LIMIT 1`)
+    .get(
+      conversationId,
+      reply.mutationId,
+      reply.askId,
+      JSON.stringify(reply.sourceMessageIds)
+    ) as Row | null;
+}
+
 function appendImmutable(
   db: Database,
   input: NeoPublicationInput,
@@ -86,17 +104,7 @@ function appendImmutable(
         .get(input.cardReply.questionId) as { ask_id: string } | null;
       if (target?.ask_id !== input.cardReply.askId)
         return { accepted: false, reason: 'invalid_publication' };
-      const prior = db
-        .prepare(`SELECT ${columns} FROM neo_publications WHERE conversation_id = ?
-        AND (json_extract(payload_json, '$.cardReply.mutationId') = ? OR
-          (json_extract(payload_json, '$.cardReply.askId') = ? AND
-           json_extract(payload_json, '$.cardReply.sourceMessageIds') = ?)) ORDER BY sequence LIMIT 1`)
-        .get(
-          input.conversationId,
-          input.cardReply.mutationId,
-          input.cardReply.askId,
-          JSON.stringify(input.cardReply.sourceMessageIds)
-        ) as Row | null;
+      const prior = findCardReply(db, input.conversationId, input.cardReply);
       if (prior) {
         const current = decode(prior);
         if (
@@ -105,16 +113,24 @@ function appendImmutable(
             JSON.stringify(input.cardReply.sourceMessageIds)
         )
           return { accepted: false, reason: 'publication_conflict' };
-        if (
-          input.publicationId === (current.revisionId ?? current.publicationId) ||
-          current.revisions?.some(
-            (revision) =>
-              revision.revisionId === input.publicationId ||
-              (input.cardReply!.mutationId !== current.cardReply!.mutationId &&
-                revision.revisionId === input.cardReply!.mutationId)
+        const receipt =
+          input.publicationId === (current.revisionId ?? current.publicationId)
+            ? current
+            : current.revisions?.find(
+                (revision) =>
+                  revision.revisionId === input.publicationId ||
+                  (input.cardReply!.mutationId !== current.cardReply!.mutationId &&
+                    revision.revisionId === input.cardReply!.mutationId)
+              );
+        if (receipt) {
+          if (
+            receipt.card?.questionId !== input.card?.questionId ||
+            (receipt.card &&
+              (receipt.shortText !== input.shortText || receipt.fullText !== input.fullText))
           )
-        )
+            return { accepted: false, reason: 'publication_conflict' };
           return { accepted: true, created: false, publication: current };
+        }
         if (
           input.artifacts &&
           current.artifacts?.some(
@@ -132,6 +148,7 @@ function appendImmutable(
           if (revisions.some((revision) => revision.revisionId === revisionId)) continue;
           revisions.push({
             revisionId,
+            card: current.card,
             shortText: current.shortText,
             fullText: current.fullText,
             session: current.session,
@@ -148,6 +165,7 @@ function appendImmutable(
           artifacts: input.artifacts ?? current.artifacts,
           links: input.links,
           session: input.session,
+          card: input.card,
           cardReply: input.cardReply,
           revisionId: input.publicationId,
           revisions,
@@ -216,6 +234,7 @@ function appendImmutable(
     const initial = first
       ? {
           ...original,
+          card: first.card,
           shortText: first.shortText,
           fullText: first.fullText,
           session: workerSession(first.session),
@@ -324,6 +343,25 @@ export class NeoPublicationRepository {
       )
       .get(conversationId, publicationId) as Row | null;
     return row ? decode(row) : null;
+  }
+
+  publicationReceipt(
+    conversationId: string,
+    publicationId: string,
+    reply?: NeoPublicationInput['cardReply']
+  ) {
+    const exact = this.get(conversationId, publicationId);
+    if (!reply) return exact;
+    const row = exact
+      ? null
+      : findCardReply(this.db, conversationId, {
+          ...reply,
+          sourceMessageIds: [...new Set(reply.sourceMessageIds)].sort(),
+        });
+    const publication = exact ?? (row && decode(row));
+    if (!publication) return null;
+    if ((publication.revisionId ?? publication.publicationId) === publicationId) return publication;
+    return publication.revisions?.find(({ revisionId }) => revisionId === publicationId) ?? null;
   }
 
   toldForAsk(
