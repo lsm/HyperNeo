@@ -1580,8 +1580,8 @@ esac
         for worker in ('worker-b', 'worker-c'):
             places[worker] = self.work / worker
             places[worker].mkdir()
-        turn = lambda worker, live, args=None, **params: self.dispatch(
-            'list_windows', args or {}, worker=worker, workDir=str(places.get(worker, self.work)), todos=live,
+        turn = lambda worker, live, **params: self.dispatch(
+            'list_windows', {}, worker=worker, workDir=str(places.get(worker, self.work)), todos=live,
             **params)['result']
         self.assertTrue(turn('worker-a', todos)['dispatched'])
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
@@ -1591,7 +1591,7 @@ esac
             self.assertEqual(self.call('cancelTurn', 'worker-b', callIds=['waiting']),
                              {'ok': True, 'result': {'state': 'stopped'}})
             self.assertEqual(waiting.result(timeout=5)['reason'], 'turn_stopped')
-        reply = turn('worker-c', todos[1:], {'fixture_deadline': True})
+        reply = turn('worker-c', todos[1:])
         self.assertTrue(reply['dispatched'], reply)
         self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
         record = self.lifecycle('worker-c') / 'driver.json'
@@ -1599,7 +1599,7 @@ esac
         saved['startedAt']['microseconds'] += 1
         record.write_text(json.dumps(saved))
         self.assertFalse(self.call('stop', 'worker-c')['ok'])
-        reply = turn('worker-a', todos, {'fixture_deadline': True})
+        reply = turn('worker-a', todos)
         self.assertTrue(reply['dispatched'], reply)
         print('cancelled_waiter=left_line unconfirmed_stop=left_line')
 
@@ -1609,8 +1609,8 @@ esac
         for worker in ('worker-b', 'worker-c'):
             places[worker] = self.work / worker
             places[worker].mkdir()
-        turn = lambda worker, live, args=None: self.dispatch(
-            'list_windows', args or {}, worker=worker, workDir=str(places[worker]), todos=live)
+        turn = lambda worker, live: self.dispatch(
+            'list_windows', {}, worker=worker, workDir=str(places[worker]), todos=live)
         self.assertTrue(turn('worker-a', todos)['result']['dispatched'])
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -1618,7 +1618,7 @@ esac
             time.sleep(0.5)
             self.assertTrue(self.call('stop', 'worker-b')['ok'])
             self.assertFalse(waiting.result(timeout=5)['ok'])
-        reply = turn('worker-c', todos[1:], {'fixture_deadline': True})['result']
+        reply = turn('worker-c', todos[1:])['result']
         self.assertTrue(reply['dispatched'], reply)
         self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
         print('stopped_waiter=left_line next_worker=dispatched')
