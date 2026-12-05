@@ -72,13 +72,12 @@ value. A boundary between two reads is not lost.
 
 The incident record gains two fields next to `turnQuestion`, written only for a
 question with `wait`: `turnQuestionWait`, the staged boundary, and
-`turnQuestionWoken`, the boundary whose wake was queued.
+`turnQuestionWake`, the attention event of a wake not yet handed off.
 
 `neoTurnQuestionDue` for a question with `wait`:
 
 - due when `id !== noted`; or when `wait !== 0`, `turnQuestionWait` is set and
-  `wait !== turnQuestionWait`; or when `turnQuestionWait` is set and
-  `turnQuestionWoken !== turnQuestionWait` (staged, wake not yet queued);
+  `wait !== turnQuestionWait`;
 - no anchor check. A settled wait is live now, so a turn that started before the
   todo's anchor still blocks the worker. (The strict `at > anchor` rule would
   reject it forever.)
@@ -93,16 +92,21 @@ carry no `wait`, so later timestamps on the same id still do not re-note.
 Merged `noteTurnQuestion` wakes Neo, then stages. For a question with `wait` the
 order flips:
 
-1. `stageTurnQuestion` writes the question and `turnQuestionWait = wait`. It
-   keeps `turnQuestionWoken` for the same id and clears it for a new one.
-2. Neo is woken.
-3. Once the attention call returns, told or dropped, `turnQuestionWoken = wait`
-   is written, only if the staged id and `turnQuestionWait` are unchanged.
+1. `stageTurnQuestion` writes the question, `turnQuestionWait = wait`, and
+   `turnQuestionWake`: the full `turn.report` event (`since`, facts and text),
+   built once here.
+2. Neo is woken with that stored event.
+3. `turnQuestionWake` is removed when the call returns `told` or a policy drop
+   (covered, superseded), only if the stored event is unchanged. A `no_session`
+   drop or a throw keeps it.
 
-Neo cannot read the wake before the stage exists. If step 2 throws, step 3
-fails, or the daemon stops between them, the next read finds the boundary staged
-but not woken and runs steps 2 and 3 again. The retry carries the same wake id,
-so a wake that did reach the mailbox is deduplicated by its submission key.
+Neo cannot read the wake before the stage exists. While `turnQuestionWake` is
+present, every read whose question has the staged id, at any `wait` including 0
+after a restart, runs steps 2 and 3 again with the stored event, never one
+rebuilt from the live read. The id comes from the stored `since`, facts and
+text, so a wake that reached the mailbox before a restart is deduplicated by its
+submission key. A read that ends the wait drops `turnQuestionWake` with the
+stage.
 
 The wake id comes from the event, which uses `at` as `since`. Two boundaries can
 share `at`, so a `turn.report` event for a question with `wait` adds
@@ -114,14 +118,23 @@ events keep their ids.
 
 - **First note:** Neo relays, and the merged path opens an `answerInApp` card
   and records `turnQuestionCard`.
+- **Commit check:** when the staged question has `wait`, the relay snapshots the
+  staged worker question, its id and `turnQuestionWait` before it starts. The
+  card-write transaction (`writeCardReply`) admits the card only if the todo's
+  record still holds that snapshot, and records `turnQuestionCard` in the same
+  transaction. A clear that lands during the relay's awaits therefore either
+  refuses the card, or comes after it and finds the card recorded, which it then
+  retires.
 - **Live check:** when the staged question has `wait`, the relay reads the
   worker's `work.status` first. It goes on only on a settled `needs_you` read
   whose `turnQuestion.id` is the staged id. A `busy` or failed read refuses
   without clearing, so Neo can retry. Any other read ends the wait (see below):
   the relay clears the staged question and returns `no_worker_question`, so a
-  late relay never opens a card for a wait that has ended. Both entry points
-  reach this check: Neo's `relay` and the watcher's `relaySessionQuestion`,
-  which stages a cached notice and then calls the same relay.
+  late relay never opens a card for a wait that has ended. Every clear of a
+  stage (the relay's and the runner's) is a compare-and-clear on the same
+  snapshot, so it never removes a newer boundary. Both entry points reach this
+  check: Neo's `relay` and the watcher's `relaySessionQuestion`, which stages a
+  cached notice and then calls the same relay.
 - **Reuse:** when the staged question has `wait`, the relay first looks for an
   open card on the todo whose `turnQuestionCard.questionId` is the staged turn
   id. If one exists, it returns that card and leaves its text alone. Title,
@@ -177,4 +190,12 @@ reuse rule above applies to the tracked todo.
   opens (the stage precedes the wake).
 - Wake throws after the stage: the next read wakes again with the same id, and
   the mailbox holds one entry.
+- The wake reaches the mailbox, then the daemon restarts before
+  `turnQuestionWake` is removed; the next read shows the same id with
+  `wait = 0`: the stored event is sent again, and the mailbox still holds one
+  entry.
+- `no_session` drop: `turnQuestionWake` stays and the next read retries.
+- Live check passes, then the runner reads `running` and clears the stage before
+  the card write: no card opens. The reverse order: the card opens,
+  `turnQuestionCard` is recorded, and the runner retires it.
 - Rule 2: ids replayed on attach, then resolved: `wait` does not advance.
