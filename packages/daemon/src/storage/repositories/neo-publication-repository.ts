@@ -9,6 +9,7 @@ import type { NeoAsk } from '@hyperneo/shared/types/neo-snapshot';
 import type {
   NeoPublication,
   NeoPublicationAppendResult,
+  NeoPublicationCard,
   NeoPublicationInput,
 } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -17,8 +18,14 @@ import { admitNeoPublication, workerSession } from '../../lib/neo/publication.ts
 import type { Database } from '../sqlite-compat.ts';
 import type { OperationCaller } from '../../lib/operations/registry.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
+import { readNeoConversationQuestion } from './neo-answered-card-read.ts';
 
+type CardRefusal = Extract<
+  NeoPublicationAppendResult,
+  { reason: 'unknown_card' | 'card_not_open' }
+>;
 export type NeoPublicationWriteResult = NeoPublicationAppendResult & { versionCreated?: true };
+type AppendOptions = { unownedReplyTo?: boolean; cardQuestionId?: string };
 
 type Row = { sequence: number; payloadJson: string; createdAt: string };
 const columns = 'sequence, payload_json AS payloadJson, created_at AS createdAt';
@@ -81,23 +88,62 @@ function findCardReply(
     ) as Row | null;
 }
 
-function appendImmutable(
+function resolvePublicationCard(
   db: Database,
   input: NeoPublicationInput,
-  payload: string,
+  questionId: string
+):
+  | { value: NeoPublicationCard }
+  | {
+      reason: CardRefusal | { accepted: false; reason: 'publication_conflict' };
+    } {
+  const prior = new NeoPublicationRepository(db).publicationReceipt(
+    input.conversationId,
+    input.publicationId,
+    input.cardReply
+  );
+  if (prior)
+    return prior.card?.questionId === questionId
+      ? { value: prior.card }
+      : { reason: { accepted: false, reason: 'publication_conflict' } };
+  const question = readNeoConversationQuestion(db, `neo:${input.conversationId}`, questionId);
+  if (!question) return { reason: { accepted: false, reason: 'unknown_card' } };
+  const state = question.state !== 'open' ? question.state : question.heldAt ? 'held' : 'open';
+  return state === 'open'
+    ? { value: { questionId, askId: question.askId } }
+    : {
+        reason: {
+          accepted: false,
+          reason: 'card_not_open',
+          detail: `Card ${questionId} is ${state}. Drop card or ask a new card, then retry the same requestId.`,
+        },
+      };
+}
+
+function appendImmutable(
+  db: Database,
+  draft: NeoPublicationInput,
   speaker?: string,
-  options?: { unownedReplyTo?: boolean }
+  options?: AppendOptions
 ): NeoPublicationWriteResult {
+  const mode = options?.cardQuestionId ? 'immediate' : undefined;
   return db.transaction((): NeoPublicationWriteResult => {
     if (
       speaker &&
       !isPublicationSpeaker(
-        input.conversationId,
+        draft.conversationId,
         speaker,
         new SettingsRepository(db).getGlobalSettings().neo?.front?.enabled === true
       )
     )
       return { accepted: false, reason: 'publication_superseded' };
+    let input = draft;
+    if (options?.cardQuestionId) {
+      const card = resolvePublicationCard(db, draft, options.cardQuestionId);
+      if ('reason' in card) return card.reason;
+      const { card: _card, ...fields } = draft;
+      input = { card: card.value, ...fields };
+    }
     if (input.cardReply) {
       const target = db
         .prepare('SELECT ask_id FROM neo_questions WHERE id = ?')
@@ -200,6 +246,7 @@ function appendImmutable(
           reason: 'publication_superseded',
         };
     }
+    const payload = JSON.stringify(input);
     const inserted = db
       .prepare(`INSERT INTO neo_publications(conversation_id, publication_id, payload_json, created_at)
         VALUES (?, ?, ?, ?) ON CONFLICT(conversation_id, publication_id) DO NOTHING
@@ -245,7 +292,7 @@ function appendImmutable(
       (initial && JSON.stringify(admitNeoPublication(initial)) === JSON.stringify({ value: input }))
       ? { accepted: true, created: !!inserted, publication: decode(row) }
       : { accepted: false, reason: 'publication_conflict' };
-  })();
+  }, mode)();
 }
 
 const append = (superpipe({})('neo-publication-append') as PipelineAPI)
@@ -277,13 +324,12 @@ const append = (superpipe({})('neo-publication-append') as PipelineAPI)
     ['append', 'speaker'],
     'append'
   )
-  .pipe(JSON.stringify, 'append', 'payload')
-  .pipe(appendImmutable, ['db', 'append', 'payload', 'speaker', 'options'], 'append')
+  .pipe(appendImmutable, ['db', 'append', 'speaker', 'options'], 'append')
   .end('append') as (
   input: unknown,
   db: Database,
   speaker?: string,
-  options?: { unownedReplyTo?: boolean }
+  options?: AppendOptions
 ) => NeoPublicationWriteResult | 'invalid_publication';
 
 const readPage = (superpipe({})('neo-publication-page') as PipelineAPI)
@@ -326,11 +372,7 @@ export class NeoPublicationRepository {
     });
   }
 
-  append(
-    input: unknown,
-    speaker?: string,
-    options?: { unownedReplyTo?: boolean }
-  ): NeoPublicationWriteResult {
+  append(input: unknown, speaker?: string, options?: AppendOptions): NeoPublicationWriteResult {
     const result = append(input, this.db, speaker, options);
     if (result === 'invalid_publication') return { accepted: false, reason: result };
     return result;

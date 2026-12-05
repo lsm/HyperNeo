@@ -515,12 +515,10 @@ export class NeoService {
           : id === this.defaultSessionId();
       },
       hasProject: (id) => !!this.repo.getProject(id),
-      publication: (conversation, id, reply) =>
-        this.publications.publicationReceipt(conversation, id, reply),
-      conversationQuestion: (root, id) => this.todos.read('conversationQuestion', root, id),
+      publication: (conversation, id) => this.publications.get(conversation, id),
       lookupSession: async (id) => (await this.resolveSessionSource(id)).status,
-      append: (input, speaker) =>
-        this.db.gateway.call(neoPublicationWrites, 'append', input, speaker),
+      append: (input, speaker, cardQuestionId) =>
+        this.db.gateway.call(neoPublicationWrites, 'append', input, speaker, { cardQuestionId }),
       speech: (sessionId, version, text) => this.speech.publish(sessionId, version, text),
       notify: notifyPublication,
       artifact: createArtifactRefReader(() => this.db.getDatabase()),

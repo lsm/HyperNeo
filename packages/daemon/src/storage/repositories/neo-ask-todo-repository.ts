@@ -1191,14 +1191,6 @@ export class NeoAskTodoRepository {
     return row ? toQuestion(row) : null;
   }
 
-  conversationQuestion(root: string, id: string): NeoQuestion | null {
-    const question = this.getQuestion(id);
-    return question?.askId &&
-      readNeoConversationAskIds(this.db, root, [question.askId]).has(question.askId)
-      ? question
-      : null;
-  }
-
   reopenChatApproval(question: NeoQuestion, options: readonly string[], now: number): void {
     this.inTransaction(() => {
       const current = this.getQuestion(question.id);
@@ -1672,7 +1664,6 @@ export const neoTodoReads = defineRepositoryOp(
   },
   [
     'getQuestion',
-    'conversationQuestion',
     'standaloneQuestions',
     'getTodo',
     'getAsk',

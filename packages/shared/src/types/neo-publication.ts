@@ -82,6 +82,8 @@ export interface NeoPublication extends NeoPublicationInput {
 
 export type NeoPublicationAppendResult =
   | { accepted: true; created: boolean; publication: NeoPublication }
+  | { accepted: false; reason: 'unknown_card' }
+  | { accepted: false; reason: 'card_not_open'; detail: string }
   | {
       accepted: false;
       reason: 'invalid_publication' | 'publication_conflict' | 'publication_superseded';
