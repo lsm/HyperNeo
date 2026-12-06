@@ -1924,7 +1924,7 @@ if CommandLine.arguments.count == 2 {
 
         chromium_copy = dict(press, fixture_copy=[str(writer), self.pasteboard],
                              fixture_copy_mode='foreground', fixture_copy_bundle='com.google.Chrome',
-                             fixture_result={'structuredContent': {'effect': 'unverifiable', 'path': 'ax'}})
+                             fixture_result={'structuredContent': {'effect': 'unverifiable'}})
         unchanged = status()['change_count']
         result = self.dispatch('click', dict(chromium_copy, fixture_away=False),
                                workDir=str(self.work))['result']

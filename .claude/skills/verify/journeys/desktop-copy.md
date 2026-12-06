@@ -32,9 +32,10 @@ the step and suppresses retry. A write during the window check between attempts
 only suppresses retry. A write before the foreground reply verifies the retry.
 Pass prints `clipboard_probe=metadata_only unchanged=unverified background=verified between_attempts=unverified foreground=verified`.
 
-The fixture also returns an unverifiable Chromium accessibility press with no
-driver escalation. With an unchanged pasteboard and the person away, the
-desktop host retries once in front and verifies the copy from the new count.
+The fixture also returns an unverifiable Chromium accessibility press without
+driver route or escalation metadata. With an unchanged pasteboard and the
+person away, the desktop host retries once in front and verifies the copy from
+the new count.
 Expect `chromium_copy=one_foreground_retry present=clipboard_unchanged background_copy=no_retry safari=no_retry`.
 
 On an unlocked laptop with a signed Desktop build and an approved browser,

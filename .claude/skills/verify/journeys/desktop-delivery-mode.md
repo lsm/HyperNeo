@@ -12,10 +12,17 @@ The host starts pointer and keyboard actions with `delivery_mode:"background"`.
 After five seconds without keyboard or mouse input, it can retry once if the
 driver recommends foreground delivery for a refusal, a suspected no-op on
 an accessibility press, or an unverifiable Chromium or Electron key sent to
-a verified window. A press or key with an uncertain outcome also requires
-`repeatable: true`. Use it only if sending the action twice has the same effect
-as sending it once. The host consumes the flag before dispatch. Approval cards
-reject it. Foreground advice becomes
+a verified window. Driver-recommended retries for a press or key with an
+uncertain outcome require `repeatable: true`. Use it only if sending the action
+twice has the same effect as sending it once. The host consumes the flag before
+dispatch. Approval cards reject it.
+
+An unverifiable Chromium element press with a `copy_step` can also retry once
+after five idle seconds if the clipboard count is unchanged. Follow the
+[desktop copy journey](desktop-copy.md) to verify the retry and clipboard
+change.
+
+Foreground advice becomes
 "Check the window for the expected change before repeating the action."
 A worker reply strips unsupported advice from structured text as well as the
 visible message. Suggested calls omit `delivery_mode`.

@@ -96,7 +96,6 @@ pub(super) fn wants_foreground(
 ) -> bool {
     let structured = &body["structuredContent"];
     if structured["effect"] == "unverifiable"
-        && structured["path"] == "ax"
         && copy_target.is_some_and(chromium_browser)
         && element_press(tool, arguments)
     {
