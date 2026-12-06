@@ -50,13 +50,11 @@ type Kept = {
     | 'named_by_human'
     | 'bound_to_live_todo'
     | 'remote_worker'
-    | 'worker_folder_unknown'
     | 'sent_to_existing'
     | 'not_started_by_us'
     | 'kept_for_reuse';
 };
 type ReuseFacts = Awaited<ReturnType<NeoTodoSessionRepository['reuseFacts']>>;
-type Folder = { ref: WorkRef; directory: string | null };
 type Pending = {
   pending: string;
   code:
@@ -96,12 +94,6 @@ export function planReleaseRetry(
     : { value: ref };
 }
 
-export function requireNeoWorkerFolder(folder: Folder): { value: WorkRef } | { reason: Kept } {
-  return folder.directory === null
-    ? { reason: { kept: 'worker_folder_unknown' } }
-    : { value: folder.ref };
-}
-
 export function unsavedWorkReport(released: unknown): string | null {
   const worktree = (released as { value?: { worktree?: { directory?: string; reason?: string } } })
     ?.value?.worktree;
@@ -134,12 +126,12 @@ export function planProbeSessions(
 
 async function archiveProbeSessions(
   ref: WorkRef,
-  folder: Folder,
+  directory: string | undefined,
   row: FinishedWorker,
   invoke: Invoke,
   sessions: NeoTodoSessionRepository
 ): Promise<{ value: WorkRef } | { reason: Pending }> {
-  const directory = folder.directory ?? '';
+  if (directory === undefined) return { value: ref };
   const outcome = await invoke(daemon, 'work.find', {
     text: workerWorkKey(directory),
     localOnly: true,
@@ -165,14 +157,14 @@ function readProbeArchive(
   return reply?.reason === 'unsupported' ? { value: 'unsupported' } : readNeoTodoArchive(outcome);
 }
 
-async function readWorkerFolder(ref: WorkRef, invoke: Invoke): Promise<Folder> {
+async function readWorkerFolder(ref: WorkRef, invoke: Invoke): Promise<string | undefined> {
   const outcome = await invoke(daemon, 'work.status', { ref });
   const status =
     outcome.kind === 'completed'
       ? (outcome.value as { value?: { execution?: { directory?: string } } } | null)
       : null;
-  const directory = status?.value?.execution?.directory ?? null;
-  return { ref, directory: directory && existsSync(directory) ? directory : null };
+  const directory = status?.value?.execution?.directory;
+  return directory && existsSync(directory) ? directory : undefined;
 }
 
 export function readNeoTodoArchive(
@@ -215,7 +207,6 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   .pipe(planNeoTodoRelease, 'row', 'result:release')
   .pipe(planReleaseRetry, ['release', 'row', 'now'], 'result:release')
   .pipe(readWorkerFolder, ['release', 'invoke'], 'folder')
-  .pipe(requireNeoWorkerFolder, 'folder', 'result:release')
   .pipe(
     async (
       ref: WorkRef,

@@ -12,12 +12,17 @@ done todos on HyperNeo worker sessions: one the todo started with a generated
 name, one Neo named (`dev-6`), one the human named (the todo's `named.session`),
 and one whose folder is a Git
 checkout with an uncommitted file. A fifth todo is `removed` without a finish
-time, as `neo.todo.remove` leaves it. A sixth start request landed on an existing session without a worker-start marker and with a dirty folder. It moves the pending driver refresh
-job to now and waits for that job to run.
+time, as `neo.todo.remove` leaves it. A sixth start request landed on an existing
+session without a worker-start marker and with a dirty folder. A seventh finished
+todo owns a worker whose folder is missing. The helper moves the pending driver
+refresh job to now and waits for that job to run.
 
 End state in `todo-release.json`: the generated-name worker, the Neo-named
-worker, the removed todo's worker and the worker with unsaved work are `archived`,
-and `unsavedDraftKept` is true; the human-named worker stays `active`. The existing session also stays active, has no release fence row, and its terminal fact records `not_started_by_us`. One `core/released` fact exists for each archived worker. All
+worker, the removed todo's worker, the worker with unsaved work and the worker
+whose folder is missing are `archived`. The draft remains and the missing folder
+stays absent. The human-named worker stays `active`. The existing session also
+stays active, has no release fence row, and its terminal fact records
+`not_started_by_us`. One `core/released` fact exists for each archived worker. All
 archived workers carry release and archive times and reasons in `work_started_sessions`, and with every
 `unusable_at` mark cleared (as after an hour) none of them is in the free-worker list
 the reuse path reads. No model,
