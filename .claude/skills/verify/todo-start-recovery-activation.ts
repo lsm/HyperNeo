@@ -63,6 +63,8 @@ const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 })
         place:peerPlace,work:[peerWork],lastActivityAt:4,openCount:1,archivedCount:0,adapters:[peerRef.adapter]
       }],unreachable:[]}};
     }
+    if (name === 'work.adapters' && input.daemon === 'peer')
+      return {kind:'completed',value:{ok:true,value:[{id:peerRef.adapter,capabilities:['status']}]}};
     if (name === 'work.status' && (input.ref as {daemon?:string})?.daemon === 'peer')
       return {kind:'completed',value:{ok:true,value:peerWork}};
     if (name === 'work.read') {
