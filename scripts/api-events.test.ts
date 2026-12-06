@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import { z } from '../packages/daemon/node_modules/zod/index.js';
 import { THINKING_LEVELS } from '../packages/shared/src/types.ts';
+import { THINKING } from '../packages/shared/src/thinking.ts';
 import { CLIENT_EVENT_SCHEMAS } from '../packages/daemon/src/lib/operations/client-event-schemas.ts';
 import { clientEventMethods, saveApiSurface, serializeApiSurface } from './api-surface.ts';
 import { diffApiSurfaces, formatApiDiff, type ApiSurface } from './api-diff.ts';
@@ -243,6 +244,10 @@ test('session config model and session status retain their producer constraints'
   expect(valid(base)).toBe(true);
   expect(valid({ ...base, config: {} })).toBe(false);
   expect(valid({ ...base, status: 'not-a-session-status' })).toBe(false);
+  for (const thinkingLevel of ['think16k', 'medium', '  ExTrA\t HIGH ', 'THINK32K']) {
+    expect(valid({ ...base, config: { ...base.config, thinkingLevel } })).toBe(true);
+  }
+  expect(valid({ ...base, config: { ...base.config, thinkingLevel: 'think12k' } })).toBe(false);
 });
 test('generated event data schemas are stable and expose field types', () => {
   const first = serializeApiSurface([], events, [], CLIENT_EVENT_SCHEMAS);
@@ -254,7 +259,16 @@ test('generated event data schemas are stable and expose field types', () => {
   const session = surface.eventSchemas['state.session'].properties.sessionInfo.anyOf.find(
     (item: { type: string }) => item.type === 'object'
   );
-  expect(session.properties.config.properties.thinkingLevel.enum).toEqual([...THINKING_LEVELS]);
+  const level = session.properties.config.properties.thinkingLevel;
+  expect(level.type).toBe('string');
+  expect(typeof level.pattern).toBe('string');
+  const published = new RegExp(level.pattern);
+  for (const value of [...THINKING_LEVELS, ...THINKING, '  ExTrA\t HIGH ', 'THINK32K']) {
+    expect(published.test(value)).toBe(true);
+  }
+  for (const value of ['', 'auto', 'think12k', 'xhigh\nunknown']) {
+    expect(published.test(value)).toBe(false);
+  }
   expect(
     surface.eventSchemas['neo.speech'].oneOf ?? surface.eventSchemas['neo.speech'].anyOf
   ).toHaveLength(5);

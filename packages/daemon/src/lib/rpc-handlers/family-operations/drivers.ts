@@ -1,3 +1,4 @@
+import { parseThinking } from '@hyperneo/shared/thinking';
 import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
 import {
   neoPackPlanFacts,
@@ -173,12 +174,16 @@ import { WorktreeManager } from '../../worktree-manager.ts';
 import { readWorkTurnPage, type WorkTurnPage } from '../../../storage/work-turn-page.ts';
 import type { SessionManager } from '../../session/session-manager.ts';
 import { ModelUnavailableError } from '../../session/session-lifecycle.ts';
-import { type ModelInfo, type Provider, type SessionConfig } from '@hyperneo/shared';
+import {
+  acceptedThinkingLevel,
+  type ModelInfo,
+  type Provider,
+  type SessionConfig,
+} from '@hyperneo/shared';
 import type { FamilyOperationContext } from './context.ts';
 import { embedQueryOrNull } from '../../../storage/vector-similarity.ts';
 import { matchModelIdOrName, usableModels } from '../../usable-models.ts';
 import { planWorkPlacement, type GitCheckout } from '../../drivers/work-placement.ts';
-import { resolveHyperneoThinking } from '../../drivers/start-configuration.ts';
 import { createUsageQueryOperation } from '../../usage/query.ts';
 
 const WORK_CHAT_LIMIT = 200;
@@ -236,7 +241,7 @@ export async function createDriverSession(
     : undefined;
   if (workerTemplate && !template) throw new Error(`Unknown worker template ${workerTemplate}.`);
   model ??= template?.model ?? undefined;
-  const thinkingLevel = resolveHyperneoThinking(effort)?.value ?? template?.thinkingLevel;
+  const thinkingLevel = acceptedThinkingLevel(effort) ?? template?.thinkingLevel;
   const templateConfig: Partial<SessionConfig> | undefined = template
     ? {
         systemPrompt:
@@ -399,9 +404,7 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
           : null;
     },
     effort: (sessionId) =>
-      resolveHyperneoThinking(
-        sessionManager.getSessionFromDB(sessionId)?.config?.thinkingLevel
-      )?.label.toLowerCase() ?? null,
+      parseThinking(sessionManager.getSessionFromDB(sessionId)?.config?.thinkingLevel) ?? null,
     model: (sessionId) => sessionManager.getSessionFromDB(sessionId)?.config?.model ?? null,
     provider: (sessionId) => sessionManager.getSessionFromDB(sessionId)?.config?.provider ?? null,
     chooseWorktree: async (sessionId) => {

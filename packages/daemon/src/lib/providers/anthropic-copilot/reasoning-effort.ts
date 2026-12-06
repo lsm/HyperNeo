@@ -1,31 +1,22 @@
+import { parseThinking, toNative } from '@hyperneo/shared/thinking';
 import type { CopilotClient, SessionConfig } from '@github/copilot-sdk';
 
 export type ReasoningEffort = NonNullable<SessionConfig['reasoningEffort']>;
 
-const EFFORTS: readonly ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh'];
 const SUPPORT_TTL_MS = 10 * 60_000;
-const LEVEL_EFFORTS: Record<string, ReasoningEffort> = {
-  off: 'low',
-  think8k: 'low',
-  think16k: 'medium',
-  think24k: 'high',
-  think32k: 'xhigh',
-  think48k: 'xhigh',
-  think64k: 'xhigh',
-};
 
-export function reasoningEffortForLevel(level: string | undefined): ReasoningEffort | undefined {
-  return level ? LEVEL_EFFORTS[level] : undefined;
-}
-
-export function fitReasoningEffort(
-  wanted: ReasoningEffort | undefined,
+export function reasoningEffortForLevel(
+  level: string | undefined,
   supported: readonly ReasoningEffort[] | undefined
 ): ReasoningEffort | undefined {
-  if (!wanted || !supported?.length) return undefined;
-  const ranked = [...supported].sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b));
-  const below = ranked.filter((effort) => EFFORTS.indexOf(effort) <= EFFORTS.indexOf(wanted));
-  return below.at(-1) ?? ranked[0];
+  const thinking = parseThinking(level);
+  return (
+    thinking &&
+    (toNative(thinking, {
+      provider: 'anthropic-copilot',
+      publishedEfforts: supported,
+    }) as ReasoningEffort | undefined)
+  );
 }
 
 export function createReasoningSupport(client: CopilotClient, now: () => number = Date.now) {

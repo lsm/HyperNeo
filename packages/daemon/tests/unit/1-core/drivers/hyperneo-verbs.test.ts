@@ -313,7 +313,7 @@ describe('hyperneo adapter send and status', () => {
     };
     expect(await driver.resolveStartConfiguration!(request)).toMatchObject({
       ok: true,
-      value: { model: 'glm-5.3', provider: 'glm', effort: 'high' },
+      value: { model: 'glm-5.3', provider: 'glm', effort: request.effort },
     });
     expect(await adapter().resolveStartConfiguration!(request)).toBeNull();
     expect(events).toEqual([]);
@@ -1061,9 +1061,9 @@ describe('hyperneo adapter start and stop', () => {
 
   test.each([
     [' high ', 'high'],
-    ['extra  high', 'extra high'],
+    ['extra  high', 'xhigh'],
     [' THINK24K ', 'high'],
-  ])('normalizes effort %s before applying it', async (effort, confirmed) => {
+  ])('reports canonical effort for %s after the worker confirms it', async (effort, confirmed) => {
     const result = await adapter({ effort: () => confirmed }).start!(
       { place: place('/focus/notes'), title: 'task', message: 'write it', effort },
       from

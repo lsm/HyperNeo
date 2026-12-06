@@ -1,4 +1,5 @@
-import { THINKING_LEVELS, type Session, type SpaceLongHorizonAgent } from '@hyperneo/shared';
+import { ThinkingLevelSchema } from '../operations/thinking-level-schema.ts';
+import { type Session, type SpaceLongHorizonAgent } from '@hyperneo/shared';
 import { z } from 'zod';
 import type {
   OperationCaller,
@@ -10,7 +11,7 @@ import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-m
 
 export const AgentStatusSchema = z.enum(['active', 'paused', 'disabled', 'archived']);
 
-export const AgentThinkingLevelSchema = z.enum(THINKING_LEVELS);
+export const AgentThinkingLevelSchema = ThinkingLevelSchema;
 
 export const AgentSettingSourcesSchema = z.array(z.enum(['user', 'project', 'local']));
 

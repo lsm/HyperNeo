@@ -1,5 +1,5 @@
 import type { ThinkingLevel } from '@hyperneo/shared';
-import { THINKING_LEVELS } from '@hyperneo/shared';
+import { thinkingRank } from '@hyperneo/shared/thinking';
 import { useId } from 'preact/hooks';
 
 const COLORS = ['', '#d97706', '#ea8a0a', '#f59e0b', '#fbbf24', '#fcd34d', '#fde68a'];
@@ -8,7 +8,7 @@ const BULB =
 
 export function NeoThinkingIcon({ level }: { level: ThinkingLevel }) {
   const clipId = useId();
-  const step = THINKING_LEVELS.indexOf(level);
+  const step = thinkingRank(level);
   const height = (10 * step) / 6;
   return (
     <span

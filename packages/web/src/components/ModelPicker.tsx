@@ -1,7 +1,7 @@
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import type { SessionConfig } from '@hyperneo/shared';
 import { listProviders } from '../lib/api-helpers.ts';
-import { THINKING_OPTIONS } from '@hyperneo/shared';
+import { legacyThinkingLevel, THINKING_OPTIONS } from '@hyperneo/shared';
 import type { ModelInfo, ThinkingLevel } from '@hyperneo/shared';
 import type { ProviderAuthStatus } from '@hyperneo/shared/provider';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
@@ -163,7 +163,7 @@ export function ModelPicker({
     activeModelInfo?.id
   );
   const showThinking = thinkingOptions.length > 0;
-  const level = thinkingLevel;
+  const level = thinkingLevel === null ? null : legacyThinkingLevel(thinkingLevel);
   const thinking =
     level === null
       ? 'Choose'

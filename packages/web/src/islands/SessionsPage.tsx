@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { normalizeThinkingLevel } from '@hyperneo/shared';
+import { legacyThinkingLevel } from '@hyperneo/shared';
 import {
   isOxapHarness,
   oxapHarness,
@@ -108,9 +108,7 @@ function loadNewChatSelection(): NewChatSelection {
           ? { id: value.model.id, provider: value.model.provider }
           : null,
       thinkingLevel:
-        typeof value.thinkingLevel === 'string'
-          ? normalizeThinkingLevel(value.thinkingLevel)
-          : null,
+        typeof value.thinkingLevel === 'string' ? legacyThinkingLevel(value.thinkingLevel) : null,
       sandbox: typeof value.sandbox === 'boolean' ? value.sandbox : null,
     };
   } catch {

@@ -1,6 +1,6 @@
 import { CloseGlyph } from '../icons/common-glyphs.tsx';
 import type { AgentModelPoolEntry, ThinkingLevel } from '@hyperneo/shared';
-import { THINKING_OPTIONS } from '@hyperneo/shared';
+import { legacyThinkingLevel, THINKING_OPTIONS } from '@hyperneo/shared';
 import { useState } from 'preact/hooks';
 import { newPoolEntry } from './agent-model-pool';
 import {
@@ -99,7 +99,9 @@ export function ModelPoolEditor({
                 Think
                 <select
                   data-testid="pool-entry-thinking-select"
-                  value={entry.thinkingLevel ?? ''}
+                  value={
+                    entry.thinkingLevel == null ? '' : legacyThinkingLevel(entry.thinkingLevel)
+                  }
                   onInput={(e) =>
                     updateEntry(index, {
                       thinkingLevel:

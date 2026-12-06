@@ -5,7 +5,7 @@ import type {
   ProviderCapabilities,
   ProviderRecord,
 } from '@hyperneo/shared';
-import { normalizeThinkingLevel } from '@hyperneo/shared';
+import { readThinkingLevel } from '@hyperneo/shared';
 import { resolveCustomEndpointType } from '@hyperneo/shared/types/custom-endpoint';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { entryKey } from '../agent/fallback-recovery.ts';
@@ -102,7 +102,7 @@ export function desktopControlChain(
       model: found.id,
       ...(entry.thinkingLevel === undefined
         ? {}
-        : { thinkingLevel: normalizeThinkingLevel(entry.thinkingLevel) }),
+        : { thinkingLevel: readThinkingLevel(entry.thinkingLevel) }),
     };
     if (chain.has(entryKey(canonical))) continue;
     if (seesScreenshots(canonical, endpoints, provider(canonical.provider)))

@@ -522,15 +522,7 @@
                       "type": "string"
                     },
                     "thinkingLevel": {
-                      "enum": [
-                        "off",
-                        "think8k",
-                        "think16k",
-                        "think24k",
-                        "think32k",
-                        "think48k",
-                        "think64k"
-                      ],
+                      "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                       "type": "string"
                     }
                   },
@@ -1059,15 +1051,7 @@
           },
           "thinkingLevel": {
             "description": "Thinking level override",
-            "enum": [
-              "off",
-              "think8k",
-              "think16k",
-              "think24k",
-              "think32k",
-              "think48k",
-              "think64k"
-            ],
+            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
             "type": "string"
           },
           "tools": {
@@ -1164,15 +1148,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                               "type": "string"
                             },
                             {
@@ -1244,15 +1220,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                         "type": "string"
                       },
                       {
@@ -1439,15 +1407,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                               "type": "string"
                             },
                             {
@@ -1519,15 +1479,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                         "type": "string"
                       },
                       {
@@ -1723,15 +1675,7 @@
                               "thinkingLevel": {
                                 "anyOf": [
                                   {
-                                    "enum": [
-                                      "off",
-                                      "think8k",
-                                      "think16k",
-                                      "think24k",
-                                      "think32k",
-                                      "think48k",
-                                      "think64k"
-                                    ],
+                                    "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                                     "type": "string"
                                   },
                                   {
@@ -1803,15 +1747,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                               "type": "string"
                             },
                             {
@@ -1892,15 +1828,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                               "type": "string"
                             },
                             {
@@ -2603,15 +2531,7 @@
                     "thinkingLevel": {
                       "anyOf": [
                         {
-                          "enum": [
-                            "off",
-                            "think8k",
-                            "think16k",
-                            "think24k",
-                            "think32k",
-                            "think48k",
-                            "think64k"
-                          ],
+                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                           "type": "string"
                         },
                         {
@@ -2697,15 +2617,7 @@
           "thinkingLevel": {
             "anyOf": [
               {
-                "enum": [
-                  "off",
-                  "think8k",
-                  "think16k",
-                  "think24k",
-                  "think32k",
-                  "think48k",
-                  "think64k"
-                ],
+                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                 "type": "string"
               },
               {
@@ -2793,15 +2705,7 @@
                             "thinkingLevel": {
                               "anyOf": [
                                 {
-                                  "enum": [
-                                    "off",
-                                    "think8k",
-                                    "think16k",
-                                    "think24k",
-                                    "think32k",
-                                    "think48k",
-                                    "think64k"
-                                  ],
+                                  "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                                   "type": "string"
                                 },
                                 {
@@ -2878,15 +2782,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                         "type": "string"
                       },
                       {
@@ -3091,15 +2987,7 @@
           },
           "thinkingLevel": {
             "description": "Thinking level override",
-            "enum": [
-              "off",
-              "think8k",
-              "think16k",
-              "think24k",
-              "think32k",
-              "think48k",
-              "think64k"
-            ],
+            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
             "type": "string"
           }
         },
@@ -3189,15 +3077,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                               "type": "string"
                             },
                             {
@@ -3269,15 +3149,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                         "type": "string"
                       },
                       {
@@ -3645,15 +3517,7 @@
                     "thinkingLevel": {
                       "anyOf": [
                         {
-                          "enum": [
-                            "off",
-                            "think8k",
-                            "think16k",
-                            "think24k",
-                            "think32k",
-                            "think48k",
-                            "think64k"
-                          ],
+                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                           "type": "string"
                         },
                         {
@@ -3714,15 +3578,7 @@
           "thinkingLevel": {
             "anyOf": [
               {
-                "enum": [
-                  "off",
-                  "think8k",
-                  "think16k",
-                  "think24k",
-                  "think32k",
-                  "think48k",
-                  "think64k"
-                ],
+                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                 "type": "string"
               },
               {
@@ -3809,15 +3665,7 @@
                             "thinkingLevel": {
                               "anyOf": [
                                 {
-                                  "enum": [
-                                    "off",
-                                    "think8k",
-                                    "think16k",
-                                    "think24k",
-                                    "think32k",
-                                    "think48k",
-                                    "think64k"
-                                  ],
+                                  "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                                   "type": "string"
                                 },
                                 {
@@ -3894,15 +3742,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                         "type": "string"
                       },
                       {
@@ -4074,15 +3914,7 @@
           "thinkingLevel": {
             "anyOf": [
               {
-                "enum": [
-                  "off",
-                  "think8k",
-                  "think16k",
-                  "think24k",
-                  "think32k",
-                  "think48k",
-                  "think64k"
-                ],
+                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                 "type": "string"
               },
               {
@@ -4192,15 +4024,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                               "type": "string"
                             },
                             {
@@ -4272,15 +4096,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                         "type": "string"
                       },
                       {
@@ -34594,15 +34410,7 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                               "type": "string"
                             }
                           },
@@ -34625,15 +34433,7 @@
                         "type": "boolean"
                       },
                       "thinkingLevel": {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                         "type": "string"
                       }
                     },
@@ -46635,15 +46435,7 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
-                              "enum": [
-                                "off",
-                                "think8k",
-                                "think16k",
-                                "think24k",
-                                "think32k",
-                                "think48k",
-                                "think64k"
-                              ],
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                               "type": "string"
                             }
                           },
@@ -46666,15 +46458,7 @@
                         "type": "boolean"
                       },
                       "thinkingLevel": {
-                        "enum": [
-                          "off",
-                          "think8k",
-                          "think16k",
-                          "think24k",
-                          "think32k",
-                          "think48k",
-                          "think64k"
-                        ],
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                         "type": "string"
                       }
                     },
@@ -57909,15 +57693,7 @@
             "type": "string"
           },
           "thinkingLevel": {
-            "enum": [
-              "off",
-              "think8k",
-              "think16k",
-              "think24k",
-              "think32k",
-              "think48k",
-              "think64k"
-            ],
+            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
             "type": "string"
           },
           "title": {
@@ -70937,15 +70713,7 @@
                                 "thinkingLevel": {
                                   "anyOf": [
                                     {
-                                      "enum": [
-                                        "off",
-                                        "think8k",
-                                        "think16k",
-                                        "think24k",
-                                        "think32k",
-                                        "think48k",
-                                        "think64k"
-                                      ],
+                                      "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                                       "type": "string"
                                     },
                                     {
@@ -70985,15 +70753,7 @@
                             ]
                           },
                           "thinkingLevel": {
-                            "enum": [
-                              "off",
-                              "think8k",
-                              "think16k",
-                              "think24k",
-                              "think32k",
-                              "think48k",
-                              "think64k"
-                            ],
+                            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                             "type": "string"
                           },
                           "timeoutMs": {
@@ -71185,15 +70945,7 @@
                               "thinkingLevel": {
                                 "anyOf": [
                                   {
-                                    "enum": [
-                                      "off",
-                                      "think8k",
-                                      "think16k",
-                                      "think24k",
-                                      "think32k",
-                                      "think48k",
-                                      "think64k"
-                                    ],
+                                    "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                                     "type": "string"
                                   },
                                   {
@@ -71270,15 +71022,7 @@
                     "thinkingLevel": {
                       "anyOf": [
                         {
-                          "enum": [
-                            "off",
-                            "think8k",
-                            "think16k",
-                            "think24k",
-                            "think32k",
-                            "think48k",
-                            "think64k"
-                          ],
+                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
                           "type": "string"
                         },
                         {

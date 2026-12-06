@@ -26,7 +26,7 @@ for (const v of [
       resolve: resolveHyperneoThinking(v)?.value ?? null,
       reported: resolveHyperneoThinking(v)?.label.toLowerCase() ?? null,
       bridge: sessionThinkingForLevel(v),
-      copilot: reasoningEffortForLevel(v) ?? null,
+      copilot: reasoningEffortForLevel(v, ['low', 'medium', 'high', 'xhigh']) ?? null,
     })
   );
 console.log(

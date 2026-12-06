@@ -1,4 +1,5 @@
-import { normalizeThinkingLevel, THINKING_OPTIONS } from '@hyperneo/shared';
+import { parseThinking, THINKING_LABELS, thinkingRank } from '@hyperneo/shared/thinking';
+import { readThinkingLevel } from '@hyperneo/shared';
 import type { ModelInfo, ThinkingLevel } from '@hyperneo/shared';
 import type { ProviderAuthStatus } from '@hyperneo/shared/provider';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -57,8 +58,7 @@ export function NeoPreferences({
     : undefined;
   const info = model.currentModelInfo;
   const currentId = model.currentModel;
-  const level = normalizeThinkingLevel(pending?.thinkingLevel ?? config?.thinkingLevel);
-  const options = THINKING_OPTIONS;
+  const level = readThinkingLevel(pending?.thinkingLevel ?? config?.thinkingLevel);
   const busy = saving || model.loading || !connected;
   useClickOutside(ref, () => setOpen(false), open);
   useEffect(() => {
@@ -86,7 +86,7 @@ export function NeoPreferences({
   const name = pending
     ? shortenModelName(pendingInfo?.name || pending.model)
     : shortenModelName(info?.name || currentId || 'Model');
-  const thinking = options.find((option) => option.value === level)?.label ?? 'Off';
+  const thinking = THINKING_LABELS[parseThinking(level) ?? 'off'];
 
   async function save(next: NeoModelPreference, picked = false) {
     setSaving(true);
@@ -101,7 +101,7 @@ export function NeoPreferences({
           );
           if (!switched.success) throw new Error(switched.error || t('session.modelFailed'));
         }
-        if (next.thinkingLevel !== level)
+        if (thinkingRank(next.thinkingLevel) !== thinkingRank(level))
           await hub.request('session.thinking.set', { sessionId, level: next.thinkingLevel });
         await Promise.all([model.reload(), store.refresh()]);
         return;

@@ -19,7 +19,7 @@ import {
   composeDraftWhole,
   generateUUID,
   matchesDraftOrComposition,
-  normalizeThinkingLevel,
+  readThinkingLevel,
 } from '@hyperneo/shared';
 import { isSDKUserMessage } from '@hyperneo/shared/sdk/type-guards';
 import { sessionListReads } from '../../storage/repositories/session-list-read.ts';
@@ -841,7 +841,7 @@ export function setupSessionHandlers(
     const result = await setSessionThinkingLevel(
       sessionManager,
       agentSession,
-      normalizeThinkingLevel(level),
+      readThinkingLevel(level),
       level
     );
     if (!result.success) throw new Error(result.error);
@@ -857,9 +857,7 @@ export function setupSessionHandlers(
       throw new Error('Session not found');
     }
 
-    const thinkingLevel = normalizeThinkingLevel(
-      agentSession.getSessionData().config.thinkingLevel
-    );
+    const thinkingLevel = readThinkingLevel(agentSession.getSessionData().config.thinkingLevel);
     return { thinkingLevel };
   });
 

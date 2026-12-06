@@ -1,3 +1,9 @@
+import {
+  fitThinking,
+  parseThinking,
+  supportedThinking,
+  THINKING_LABELS,
+} from '@hyperneo/shared/thinking';
 import { NeoFrontSettings } from './NeoFrontSettings.tsx';
 import { MODEL_LIST_REQUEST_TIMEOUT_MS } from '@hyperneo/shared/provider';
 import {
@@ -15,10 +21,9 @@ import {
   resolveAutoCompactPercent,
   neoCompactPercentFor,
   findSameModel,
-  normalizeThinkingLevel,
+  legacyThinkingLevel,
   PROVIDER_THINKING_MODES,
-  THINKING_LEVEL_EFFORT,
-  THINKING_LEVEL_LABELS,
+  THINKING_EFFORTS,
   THINKING_OPTIONS,
   type FallbackModelEntry,
   type ModelInfo,
@@ -1076,9 +1081,15 @@ function thinkingChoices(model: ThinkingCapability | null | undefined) {
   const efforts = model?.effortLevels;
   return {
     options: THINKING_OPTIONS.filter(({ value }) => {
-      const effort = THINKING_LEVEL_EFFORT[value];
+      const effort = fitThinking(parseThinking(value)!, THINKING_EFFORTS, 'down');
       if (!effort) return true;
-      return mode !== 'off' && (!efforts?.length || efforts.includes(effort));
+      return (
+        mode !== 'off' &&
+        (!efforts?.length ||
+          supportedThinking({ provider: model?.provider, publishedEfforts: efforts }).includes(
+            effort
+          ))
+      );
     }),
     unknown: Boolean(model && !mode),
   };
@@ -1105,13 +1116,14 @@ function FallbackThinkingSelect({
   onChange: (level: ThinkingLevel | undefined) => void;
 }) {
   const { options, unknown } = thinkingChoices(capability);
-  const unsupported = saved !== undefined && !options.some((option) => option.value === saved);
+  const level = saved === undefined ? undefined : legacyThinkingLevel(saved);
+  const unsupported = level !== undefined && !options.some((option) => option.value === level);
   return (
     <>
       <select
         aria-label={label}
         class="rounded border border-line bg-surface px-2 py-1 text-xs text-fg"
-        value={saved ?? ''}
+        value={level ?? ''}
         disabled={disabled}
         onChange={(event) =>
           onChange((event.currentTarget.value || undefined) as ThinkingLevel | undefined)
@@ -1121,7 +1133,9 @@ function FallbackThinkingSelect({
         {options.map((option) => (
           <option value={option.value}>{option.label}</option>
         ))}
-        {unsupported && <option value={saved}>{THINKING_LEVEL_LABELS[saved]}</option>}
+        {unsupported && (
+          <option value={level}>{THINKING_LABELS[parseThinking(level) ?? 'off']}</option>
+        )}
       </select>
       {unsupported && (
         <span class="text-xs text-warning">Saved level is not supported by this model.</span>
@@ -1134,7 +1148,7 @@ function FallbackThinkingSelect({
 }
 
 function DefaultThinkingSelect({ model }: { model: ModelInfo | null }) {
-  const saved = normalizeThinkingLevel(globalSettings.value?.thinkingLevel);
+  const saved = legacyThinkingLevel(globalSettings.value?.thinkingLevel);
   const [level, setLevel] = useState<ThinkingLevel>(saved);
   const [saving, setSaving] = useState(false);
   useEffect(() => setLevel(saved), [saved]);
@@ -1168,7 +1182,9 @@ function DefaultThinkingSelect({ model }: { model: ModelInfo | null }) {
         {options.map((option) => (
           <option value={option.value}>{option.label}</option>
         ))}
-        {unsupported && <option value={level}>{THINKING_LEVEL_LABELS[level]}</option>}
+        {unsupported && (
+          <option value={level}>{THINKING_LABELS[parseThinking(level) ?? 'off']}</option>
+        )}
       </select>
       {unsupported && (
         <span class="text-xs text-warning">Saved level is not supported by this model.</span>

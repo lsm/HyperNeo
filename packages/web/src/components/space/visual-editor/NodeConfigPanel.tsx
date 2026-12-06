@@ -8,12 +8,7 @@ import type {
   WorkflowHook,
   WorkflowNodeAgent,
 } from '@hyperneo/shared';
-import {
-  THINKING_LEVELS,
-  THINKING_LEVEL_LABELS,
-  generateUUID,
-  normalizeThinkingLevel,
-} from '@hyperneo/shared';
+import { THINKING_OPTIONS, generateUUID, legacyThinkingLevel } from '@hyperneo/shared';
 import { useComputed } from '@preact/signals';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { skillsStore } from '../../../lib/skills-store';
@@ -38,12 +33,12 @@ function isLongHorizonTemplate(template: SpaceLongHorizonAgentTemplate): boolean
 
 const THINKING_LEVEL_OPTIONS: Array<{ value: '' | ThinkingLevel; label: string }> = [
   { value: '', label: 'Inherit' },
-  ...THINKING_LEVELS.map((value) => ({ value, label: THINKING_LEVEL_LABELS[value] })),
+  ...THINKING_OPTIONS,
 ];
 
 function safeNodeThinkingLevel(level: string | undefined): ThinkingLevel | undefined {
   if (!level) return undefined;
-  return normalizeThinkingLevel(level);
+  return legacyThinkingLevel(level);
 }
 
 function normalizeNodeDraftThinkingLevel(draft: NodeDraft): NodeDraft {

@@ -240,11 +240,11 @@ describe('Settings RPC Handlers', () => {
   });
 
   describe('settings.global.update', () => {
-    it('rejects an unknown desktop thinking level and leaves the saved list intact', async () => {
+    it('saves either desktop thinking vocabulary and leaves the list intact on refusal', async () => {
       const handler = messageHubData.handlers.get('settings.global.update')!;
       const desktopControlModels = [
         { provider: 'anthropic', model: 'first', thinkingLevel: 'think16k' },
-        { provider: 'anthropic', model: 'backup', thinkingLevel: 'off' },
+        { provider: 'anthropic', model: 'backup', thinkingLevel: 'medium' },
       ];
       const save = (entries: typeof desktopControlModels) =>
         handler({ updates: { desktopControlModels: entries } }, {});
@@ -254,8 +254,8 @@ describe('Settings RPC Handlers', () => {
         settings: { desktopControlModels },
       });
       await expect(
-        save([desktopControlModels[0], { ...desktopControlModels[1], thinkingLevel: 'medium' }])
-      ).rejects.toThrow(/desktopControlModels\[1\]\.thinkingLevel.*medium.*think16k/);
+        save([desktopControlModels[0], { ...desktopControlModels[1], thinkingLevel: 'bogus' }])
+      ).rejects.toThrow(/desktopControlModels\[1\]\.thinkingLevel.*bogus/);
       expect(settingsManagerData.mocks.updateGlobalSettings).toHaveBeenCalledTimes(1);
     });
 

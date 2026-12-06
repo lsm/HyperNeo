@@ -1,3 +1,4 @@
+import { legacyThinkingLevel } from '@hyperneo/shared';
 import type { ContextInfo, ModelInfo, SessionConfig, ThinkingLevel } from '@hyperneo/shared';
 import {
   isOxapHarness,
@@ -70,8 +71,10 @@ export default function SessionStatusBar({
   const defaultThinking =
     (harness === 'oxap-codex' && oxapCodexDefaultThinking(currentModelInfo)) || 'off';
   const options = oxapThinkingOptions(harness, currentModelInfo);
-  const currentThinking = options.some(({ value }) => value === thinkingLevelProp)
-    ? (thinkingLevelProp ?? defaultThinking)
+  const picked =
+    thinkingLevelProp === undefined ? undefined : legacyThinkingLevel(thinkingLevelProp);
+  const currentThinking = options.some(({ value }) => value === picked)
+    ? (picked ?? defaultThinking)
     : defaultThinking;
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>(currentThinking);
   useEffect(() => setThinkingLevel(currentThinking), [currentThinking]);

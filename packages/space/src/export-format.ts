@@ -1,6 +1,7 @@
+import { ThinkingLevelSchema } from '../../daemon/src/lib/operations/thinking-level-schema.ts';
 import { z } from 'zod';
 import { validateGlobPattern } from '../../daemon/src/lib/external-events/topic-validator.ts';
-import { MAX_NODE_HANDOFF_TRANSITIONS, THINKING_LEVELS, modelPoolEntryKey } from '@hyperneo/shared';
+import { MAX_NODE_HANDOFF_TRANSITIONS, modelPoolEntryKey } from '@hyperneo/shared';
 import type {
   SpaceLongHorizonAgent,
   SpaceWorkflow,
@@ -76,7 +77,7 @@ const eventInterestSchema = z
 
 const thinkingLevelSchema = z.preprocess(
   (val) => (val === 'auto' ? 'off' : val),
-  z.enum(THINKING_LEVELS)
+  ThinkingLevelSchema
 );
 
 const exportedModelPoolSchema = z
