@@ -1,27 +1,62 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { type ChildProcess, spawn } from 'node:child_process';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { connect } from 'node:net';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const run = process.argv[2];
+const run = process.argv.at(-1)!;
+const legacySource = process.argv.length > 3 ? resolve(process.argv[2]) : undefined;
 const data = join(run, 'data');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, data);
 assert(!existsSync(data));
+
 const db = join(data, 'daemon.db');
+const pidFile = `${db}.lock`;
+const evidence = join(run, 'evidence');
 mkdirSync(data);
 mkdirSync(join(run, 'workspace'));
-mkdirSync(join(run, 'evidence'));
+mkdirSync(evidence);
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-writeFileSync(`${db}.lock`, String(process.pid));
-utimesSync(`${db}.lock`, 0, 0);
+writeFileSync(pidFile, String(process.pid));
+utimesSync(pidFile, 0, 0);
 
-const child = spawn(
-  process.execPath,
-  [fileURLToPath(new URL('../../../packages/daemon/main.ts', import.meta.url))],
-  {
+const main = fileURLToPath(new URL('../../../packages/daemon/main.ts', import.meta.url));
+const preload = join(run, 'legacy-lock.ts');
+if (legacySource) {
+  writeFileSync(
+    preload,
+    `Bun.plugin({
+       name: 'verify-legacy-database-lock',
+       setup(build) {
+         build.onLoad({ filter: /[/\\\\]database-lock\\.ts$/ }, () => ({
+           contents: ${JSON.stringify(readFileSync(legacySource, 'utf8'))},
+           loader: 'ts',
+         }));
+       },
+     });\n`
+  );
+}
+
+const children = new Set<ChildProcess>();
+const terminate = () => {
+  for (const child of children) child.kill('SIGKILL');
+};
+process.once('SIGINT', terminate);
+process.once('SIGTERM', terminate);
+
+function start(label: string, legacy = false) {
+  const child = spawn(process.execPath, legacy ? ['--preload', preload, main] : [main], {
     env: {
       HOME: process.env.HOME,
       TMPDIR: process.env.TMPDIR,
@@ -35,36 +70,118 @@ const child = spawn(
       LOG_LEVEL: 'warn',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
-  }
-);
-let log = '';
-let closed = false;
-const exited = new Promise((resolve) =>
-  child.once('close', (code, signal) => {
-    closed = true;
-    resolve({ code, signal });
-  })
-);
-child.stdout.on('data', (chunk) => { log += chunk.toString(); });
-child.stderr.on('data', (chunk) => { log += chunk.toString(); });
-child.on('error', (error) => { log += String(error); });
-const terminate = () => child.kill('SIGKILL');
-process.once('SIGINT', terminate);
-process.once('SIGTERM', terminate);
-try {
+  });
+  let log = '';
+  children.add(child);
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) =>
+    child.once('close', (code, signal) => {
+      children.delete(child);
+      writeFileSync(join(evidence, `${label}.log`), log);
+      console.log(label, { code, signal });
+      done({ code, signal });
+    })
+  );
+  child.stdout.on('data', (chunk) => {
+    log += chunk.toString();
+  });
+  child.stderr.on('data', (chunk) => {
+    log += chunk.toString();
+  });
+  child.on('error', (error) => {
+    log += String(error);
+  });
   const deadline = Date.now() + 30_000;
-  while (!/\bPort:\s*[1-9]\d*/.test(log) && !closed && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
+  return {
+    pid: child.pid,
+    async ready() {
+      while (children.has(child) && Date.now() < deadline) {
+        const port = Number(/\bPort:\s*(\d+)/.exec(log)?.[1]);
+        if (port > 0 && port !== 8399) {
+          await new Promise<void>((done, reject) => {
+            const socket = connect(port, '127.0.0.1');
+            socket.once('connect', () => {
+              socket.destroy();
+              done();
+            });
+            socket.once('error', reject);
+            socket.setTimeout(5_000, () => socket.destroy(new Error('Listener timeout')));
+          });
+          return;
+        }
+        await new Promise((done) => setTimeout(done, 25));
+      }
+      assert.fail(`${label} did not listen\n${log}`);
+    },
+    async refused(message = /Another HyperNeo daemon is already running/) {
+      const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
+      try {
+        assert.deepEqual(await exited, { code: 1, signal: null });
+        assert.match(log, message);
+        assert.doesNotMatch(log, /\bPort:\s*[1-9]\d*/);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async stop(signal: 'SIGTERM' | 'SIGKILL') {
+      child.kill(signal);
+      const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+      try {
+        assert.deepEqual(
+          await exited,
+          signal === 'SIGTERM' ? { code: 0, signal: null } : { code: null, signal: 'SIGKILL' }
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    exited,
+  };
+}
+
+const owned: ReturnType<typeof start>[] = [];
+function daemon(label: string, legacy = false) {
+  const daemon = start(label, legacy);
+  owned.push(daemon);
+  return daemon;
+}
+try {
+  const current = daemon('stale-pid-recovered');
+  await current.ready();
+  if (legacySource) await daemon('legacy-refused-while-current-holds', true).refused();
+
+  const marker = readFileSync(pidFile, 'utf8');
+  rmSync(pidFile);
+  await daemon('current-refused-without-pid-file').refused();
+  writeFileSync(pidFile, marker);
+  await current.stop('SIGKILL');
+  assert(existsSync(pidFile), 'Expected the killed daemon to leave its compatibility record');
+  assert.match(marker, /^\d+\n.+/);
+  writeFileSync(pidFile, marker.replace(/^\d+/, String(process.pid)));
+
+  const restarted = daemon('restart-after-sigkill');
+  await restarted.ready();
+  await restarted.stop('SIGTERM');
+  assert(!existsSync(pidFile));
+
+  const alias = join(data, 'alias.db');
+  linkSync(db, alias);
+  await daemon('hard-linked-database-refused').refused(/multiple hard links/);
+  rmSync(alias);
+
+  if (legacySource) {
+    const legacy = daemon('legacy-started-after-current-stopped', true);
+    await legacy.ready();
+    assert.equal(readFileSync(pidFile, 'utf8'), String(legacy.pid));
+    await daemon('current-refused-while-legacy-holds').refused();
+    await legacy.stop('SIGTERM');
+    const upgraded = daemon('current-started-after-legacy-stopped');
+    await upgraded.ready();
+    await upgraded.stop('SIGTERM');
   }
-  assert.match(log, /\bPort:\s*[1-9]\d*/, 'Daemon must listen despite the stale lock');
-  assert(!closed, 'Daemon must stay running');
-  child.kill('SIGTERM');
-  assert.deepEqual(await exited, { code: 0, signal: null });
-  console.log('1 stale PID startup observed; shutdown exit 0');
+  console.log(`Verified ${legacySource ? 7 : 4} startup outcomes`);
 } finally {
-  if (!closed) terminate();
-  console.log('Daemon exit', await exited);
-  writeFileSync(join(run, 'evidence/daemon.log'), log);
+  terminate();
+  await Promise.all(owned.map((daemon) => daemon.exited));
   process.removeListener('SIGINT', terminate);
   process.removeListener('SIGTERM', terminate);
 }

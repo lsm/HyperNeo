@@ -8,7 +8,19 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/databa
 
 The helper seeds a fresh database directory with a previous-boot lock pointing
 to the live proof process. It starts the source daemon with an ephemeral loopback
-port, isolated home and no provider configuration. Require a listening port and
-a graceful exit with code zero. The baseline exits before listening and reports
-that another daemon owns the database. Keep both runs' daemon logs and exit
-statuses.
+port, isolated home and no provider configuration. The baseline exits before
+listening and reports that another daemon owns the database.
+
+Require a reachable listener, a second daemon's lock refusal after hiding only
+the PID file, and a successful restart after SIGKILL with the compatibility PID
+reassigned to the proof process. A graceful shutdown must remove that record.
+Require the daemon to refuse a database with a hard-link alias, whose separate
+path could otherwise select a different lock.
+
+To prove both upgrade directions, pass an absolute file containing
+`packages/daemon/src/storage/database-lock.ts` from the revision before this
+change. For example, save it with `git show REV:packages/daemon/src/storage/database-lock.ts`
+before invoking the wrapper and pass the file as the last argument. The legacy
+child uses that implementation inside the source CLI. Require old and new
+daemons to refuse startup while the other version holds the database and start
+after the holder exits. Keep both runs' daemon logs and exit statuses.

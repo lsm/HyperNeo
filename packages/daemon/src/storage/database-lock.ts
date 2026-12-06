@@ -1,28 +1,64 @@
 import {
-  existsSync,
-  linkSync,
+  closeSync,
+  fstatSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readlinkSync,
   realpathSync,
+  rmdirSync,
   rmSync,
-  statSync,
-  unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { uptime } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { Logger } from '../lib/logger.ts';
+import superpipe, { type PipelineAPI } from 'superpipe';
+import { isSqliteBusyError } from './busy-retry.ts';
+import { Database } from './sqlite-compat.ts';
 
 const EMPTY_LOCK_GRACE_MS = 10_000;
+const BOOT_TIME_MARGIN_MS = 2_000;
+const SQLITE_OWNER = 'hyperneo-sqlite-lock';
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid < 1 || pid > 0x7fffffff) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+const legacyLockBlocks = (superpipe({})('database-lock.legacy-admission') as PipelineAPI)
+  .input(['raw', 'modifiedAt', 'now', 'bootedAt', 'pidAlive'])
+  .pipe(
+    (raw: string, modifiedAt: number, now: number, bootedAt: number, pidAlive: boolean) => {
+      if (modifiedAt < bootedAt - BOOT_TIME_MARGIN_MS) return false;
+      if (raw === '') return now - modifiedAt < EMPTY_LOCK_GRACE_MS;
+      return raw.split('\n')[1] !== SQLITE_OWNER && pidAlive;
+    },
+    ['raw', 'modifiedAt', 'now', 'bootedAt', 'pidAlive'],
+    'blocked'
+  )
+  .end('blocked') as (
+  raw: string,
+  modifiedAt: number,
+  now: number,
+  bootedAt: number,
+  pidAlive: boolean
+) => boolean;
 
 export class DatabaseLock {
-  private lockPath: string;
-  private logger = new Logger('DatabaseLock');
-  private acquired = false;
-  private exitHandler: (() => void) | null = null;
+  private readonly lockPath: string;
+  private readonly legacyFence: string;
+  private lease: Database | null = null;
+  private readonly releaseOnExit = () => this.release();
 
-  constructor(private dbPath: string) {
+  constructor(private readonly dbPath: string) {
     this.lockPath = `${DatabaseLock.canonicalDbPath(dbPath)}.lock`;
+    this.legacyFence = `${this.lockPath}.takeover`;
   }
 
   private static canonicalDbPath(path: string): string {
@@ -48,185 +84,91 @@ export class DatabaseLock {
   }
 
   acquire(): void {
-    if (this.dbPath === ':memory:') return;
-    if (this.acquired) return;
+    if (this.dbPath === ':memory:' || this.lease) return;
+    mkdirSync(dirname(this.lockPath), { recursive: true });
 
-    const dir = dirname(this.lockPath);
-    if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true });
-    }
-
-    for (let attempt = 0; attempt < 5; attempt++) {
-      if (this.claimExclusivePath(`${this.lockPath}.${process.pid}.staging`, this.lockPath)) {
-        if (existsSync(`${this.lockPath}.takeover`)) {
-          rmSync(this.lockPath, { force: true });
-          continue;
-        }
-        this.acquired = true;
-
-        const lockPath = this.lockPath;
-        this.exitHandler = () => {
-          try {
-            unlinkSync(lockPath);
-          } catch {}
-        };
-        process.on('exit', this.exitHandler);
-        return;
-      }
-
-      let raw = '';
-      try {
-        raw = readFileSync(this.lockPath, 'utf-8').trim();
-      } catch {
-        continue;
-      }
-      if (raw === '') {
-        if (!this.isEmptyLockAbandoned()) continue;
-        this.logger.warn('[DatabaseLock] Removing an abandoned empty lock');
-      }
-      const pid = Number.parseInt(raw, 10);
-      if (!Number.isNaN(pid) && pid !== process.pid && this.isProcessAlive(pid)) {
-        throw new Error(
-          `[Daemon] Another HyperNeo daemon is already running with this database (PID ${pid}).\n` +
-            `  Database: ${this.dbPath}\n` +
-            `  Stop the existing process, or use --db-path to point to a different database.`
-        );
-      }
-
-      if (!Number.isNaN(pid)) {
-        this.logger.warn(`[DatabaseLock] Removing stale lock from PID ${pid}`);
-      }
-      if (existsSync(`${this.lockPath}.takeover`)) continue;
-      if (
-        !this.claimExclusivePath(
-          `${this.lockPath}.${process.pid}.staging`,
-          `${this.lockPath}.takeover`
-        )
-      ) {
-        continue;
-      }
-      let becameOwner = false;
-      try {
-        let current = Number.NaN;
-        try {
-          current = Number.parseInt(readFileSync(this.lockPath, 'utf-8').trim(), 10);
-        } catch {}
-        if (!Number.isNaN(current) && current !== process.pid && this.isProcessAlive(current)) {
-          continue;
-        }
-        try {
-          unlinkSync(this.lockPath);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        }
-        becameOwner = this.claimExclusivePath(
-          `${this.lockPath}.${process.pid}.staging`,
-          this.lockPath
-        );
-      } finally {
-        try {
-          unlinkSync(`${this.lockPath}.takeover`);
-        } catch {}
-      }
-      if (becameOwner) {
-        this.acquired = true;
-
-        const lockPath = this.lockPath;
-        this.exitHandler = () => {
-          try {
-            unlinkSync(lockPath);
-          } catch {}
-        };
-        process.on('exit', this.exitHandler);
-        return;
-      }
-    }
-
-    let raw = '';
+    const lease = new Database(`${this.lockPath}.sqlite`);
+    let fenced = false;
     try {
-      raw = readFileSync(this.lockPath, 'utf-8').trim();
-    } catch {}
-    const suffix = existsSync(`${this.lockPath}.takeover`)
-      ? ` A takeover marker exists at ${this.lockPath}.takeover; if no other process is` +
-        ` reclaiming the stale lock, verify and remove it, then retry.`
-      : raw === ''
-        ? ` ${this.lockPath} exists but is empty (likely an interrupted creation on a` +
-          ` filesystem without hard links); verify no daemon is running and remove the` +
-          ` file, then retry.`
-        : '';
-    throw new Error(
-      `[Daemon] Failed to acquire the database lock at ${this.lockPath} after repeated attempts.` +
-        suffix
-    );
-  }
-
-  private isEmptyLockAbandoned(): boolean {
-    try {
-      return Date.now() - statSync(this.lockPath).mtimeMs >= EMPTY_LOCK_GRACE_MS;
-    } catch {
-      return false;
-    }
-  }
-
-  private static stagingNonce = 0;
-
-  private claimExclusivePath(stagingPath: string, targetPath: string): boolean {
-    const uniqueStaging = `${stagingPath}.${Date.now()}-${DatabaseLock.stagingNonce++}`;
-    try {
-      writeFileSync(uniqueStaging, String(process.pid), { flag: 'wx' });
+      lease.exec('BEGIN EXCLUSIVE');
+      this.fenceLegacyStarts();
+      fenced = true;
+      this.removeAbandonedLegacyFile(this.lockPath);
+      writeFileSync(this.lockPath, `${process.pid}\n${SQLITE_OWNER}\n`, {
+        flag: 'wx',
+        mode: 0o600,
+      });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-        rmSync(uniqueStaging, { force: true });
-        return this.claimExclusivePath(stagingPath, targetPath);
+      try {
+        if (fenced) rmdirSync(this.legacyFence);
+      } finally {
+        lease.close();
       }
+      if (isSqliteBusyError(error) || (error as NodeJS.ErrnoException).code === 'EEXIST')
+        throw this.lockedError();
       throw error;
     }
-    const staged = uniqueStaging;
+
+    this.lease = lease;
+    process.once('exit', this.releaseOnExit);
+  }
+
+  private fenceLegacyStarts(): void {
+    if (lstatSync(this.legacyFence, { throwIfNoEntry: false })?.isDirectory()) return;
+    this.removeAbandonedLegacyFile(this.legacyFence);
+    mkdirSync(this.legacyFence, { mode: 0o700 });
+  }
+
+  private removeAbandonedLegacyFile(path: string): void {
+    let fd: number;
     try {
-      try {
-        linkSync(staged, targetPath);
-        return true;
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code !== 'EEXIST') {
-          if (code === 'EPERM' || code === 'ENOTSUP' || code === 'EOPNOTSUPP') {
-            try {
-              writeFileSync(targetPath, String(process.pid), { flag: 'wx' });
-              return true;
-            } catch (writeError) {
-              if ((writeError as NodeJS.ErrnoException).code === 'EEXIST') return false;
-              throw writeError;
-            }
-          }
-          throw error;
-        }
-        return false;
-      }
+      fd = openSync(path, 'r');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+    try {
+      const raw = readFileSync(fd, 'utf8').trim();
+      const file = fstatSync(fd);
+      const now = Date.now();
+      const bootedAt = now - uptime() * 1_000;
+      const pid = Number.parseInt(raw, 10);
+      if (legacyLockBlocks(raw, file.mtimeMs, now, bootedAt, isProcessAlive(pid)))
+        throw this.lockedError(
+          raw === '' ? 'A legacy lock is being created.' : `Legacy lock PID: ${pid}.`
+        );
+      const current = lstatSync(path, { throwIfNoEntry: false });
+      if (!current) return;
+      if (current.dev !== file.dev || current.ino !== file.ino) throw this.lockedError();
+      rmSync(path, { force: true });
     } finally {
-      rmSync(staged, { force: true });
+      closeSync(fd);
     }
   }
 
   release(): void {
-    if (!this.acquired) return;
-
-    if (this.exitHandler !== null) {
-      process.removeListener('exit', this.exitHandler);
-      this.exitHandler = null;
-    }
+    const lease = this.lease;
+    if (!lease) return;
+    this.lease = null;
+    process.removeListener('exit', this.releaseOnExit);
 
     try {
-      unlinkSync(this.lockPath);
-    } catch {}
-    this.acquired = false;
+      rmSync(this.lockPath, { force: true });
+    } finally {
+      try {
+        rmdirSync(this.legacyFence);
+      } finally {
+        lease.close();
+      }
+    }
   }
 
-  private isProcessAlive(pid: number): boolean {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === 'EPERM';
-    }
+  private lockedError(detail?: string): Error {
+    return new Error(
+      '[Daemon] Another HyperNeo daemon is already running with this database.\n' +
+        (detail ? `  ${detail}\n` : '') +
+        `  Database: ${this.dbPath}\n` +
+        '  Stop the existing process, or use --db-path to point to a different database.'
+    );
   }
 }
