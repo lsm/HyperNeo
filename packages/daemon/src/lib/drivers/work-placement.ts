@@ -340,7 +340,7 @@ export async function prunePublishedWorkerHistory(project: string): Promise<void
   ]);
   const pins = rows.split('\n').flatMap((line) => {
     const [ref, commit, type, symbolic] = line.split('\t');
-    const match = /^refs\/hyperneo\/kept\/[0-9a-f-]{36}\/([0-9a-f]{40})$/.exec(ref);
+    const match = ref.match(/^refs\/hyperneo\/kept\/[0-9a-f-]{36}\/([0-9a-f]{40})$/);
     return match && type === 'commit' && !symbolic && match[1] === commit ? [{ ref, commit }] : [];
   });
   if (

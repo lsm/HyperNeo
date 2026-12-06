@@ -5,14 +5,18 @@ its keychain, where the app's window sits on another desktop (Space) than the
 current one. Do not touch the keyboard or mouse while it runs. It quits no app.
 
 ```bash
-swift .claude/skills/verify/desktop-spaces.swift Firefox
-APPLE_SIGNING_IDENTITY=<identity name or SHA-1> \
-  bash .claude/skills/verify/desktop-off-space.sh "$RUN/evidence" Firefox [window-id]
+swift .claude/skills/verify/desktop-spaces.swift "Google Chrome"
+VERIFY_CURRENT_SPACE_SIBLING=1 APPLE_SIGNING_IDENTITY="$SIGNING_IDENTITY" \
+  bash .claude/skills/verify/desktop-off-space.sh "$RUN/evidence" "Google Chrome" "$WINDOW_ID"
 ```
 
 `desktop-spaces.swift` lists the app's windows with their Spaces and the active
 Space; at least one ordinary window must be on a Space other than the active one.
-Pass a window id to pick one on an ordinary desktop rather than a full-screen Space.
+Set `SIGNING_IDENTITY` to the identity name or SHA-1 and `WINDOW_ID` to a window
+on another ordinary desktop. `VERIFY_CURRENT_SPACE_SIBLING=1` requires a visible
+window from the same app on the active desktop of the target display before the read.
+The helper fails this precondition if the driver omits the target display's active
+Space ID.
 
 The helper signs a copy of the fixture host and the pinned driver as in the
 desktop-driver-private-channel journey, lists the app's windows through the
@@ -25,7 +29,3 @@ for `read.png`. The freshly signed driver copy has no Screen Recording grant
 unless the Mac gave it one; then `image=False` and `screenshot_error` in
 `desktop-off-space.json` says so. The JSON also keeps the windows, Spaces and
 replies.
-
-The pinned driver switches the desktop only when the app has no window on the
-current desktop. An app with a window on both, such as Chrome or Safari with a
-window on the active desktop, is brought forward without a desktop switch.
