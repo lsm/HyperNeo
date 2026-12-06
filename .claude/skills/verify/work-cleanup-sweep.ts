@@ -115,18 +115,24 @@ try {
   const job = app.jobQueue.enqueue({ queue: 'work.cleanup.sweep', payload: {}, runAt: Date.now() });
   await app.jobProcessor.tick();
   await app.jobProcessor.stop();
-  evidence.dailyJob = app.jobQueue.getJob(job.id);
-  assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed');
+  const scheduledJob = app.jobQueue.getJob(job.id);
+  evidence.scheduledJob = scheduledJob;
+  assert(scheduledJob?.status === 'completed');
+  const { startedAt, completedAt } = scheduledJob;
+  assert(startedAt !== null && completedAt !== null);
   const next = app.jobQueue.listJobs({ queue: 'work.cleanup.sweep', status: 'pending' });
   assert.equal(next.length, 1);
-  assert(next[0].runAt >= Date.now() + 86300000);
-  evidence.nextDailyAt = next[0].runAt;
+  const nextRunAt = next[0].runAt;
+  const hourMs = 60 * 60 * 1000;
+  evidence.nextRun = { runAt: nextRunAt, delayFromCompletionMs: nextRunAt - completedAt, pendingCount: next.length };
+  assert(nextRunAt >= startedAt + hourMs && nextRunAt <= completedAt + hourMs,
+    `expected one-hour reschedule, got ${nextRunAt - completedAt} ms after the sweep`);
   for (const file of retainedEvidence) assert.equal(readFileSync(file, 'utf8'), 'Retained completion evidence');
   evidence.retainedEvidence = retainedEvidence;
   evidence.mailbox = raw.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all();
   assert(JSON.stringify(evidence.mailbox).includes('Work cleanup:'), 'cleanup reaches the attention digest');
   evidence.retained = [trees.clean, trees.unsaved, trees.live, unknown, humanCodex, humanClaude].length;
-  console.log('PASS: the sweep archived a finished worker and retained all legacy checkouts; repeat sweep and daily job completed with one next-day run scheduled.');
+  console.log('PASS: the sweep archived a finished worker and retained all legacy checkouts. The scheduled job completed with one run queued an hour later.');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/work-cleanup-sweep.json'), JSON.stringify(evidence, null, 2));
