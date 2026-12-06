@@ -24,7 +24,7 @@ threshold. For a session with `toolProfile: 'desktop'` it does two different thi
 | Used share of the window | Action |
 |---|---|
 | ≥ 70% (notice), once per context | Enqueue a short notice through the session's message queue, the same path that delivers a human message mid-turn: "Context is 70% full (140k of 200k). Finish the step you are on, then call `blue_pill` with your handoff note: the task, where you got to, the next step. Don't start a long action first." |
-| ≥ 85% (hard fallback) and no `blue_pill` yet | The daemon takes the pill itself: interrupt the turn, use the worker's last visible assistant text (up to 2,000 characters) as the note, prefixed "The worker did not write a handoff note; its last message was:". |
+| ≥ 85% (hard fallback) and no `blue_pill` yet | The daemon takes the pill itself: interrupt the turn at the next tool result, never in the middle of a tool call, use the worker's last visible assistant text (up to 2,000 characters) as the note, prefixed "The worker did not write a handoff note; its last message was:". |
 
 The model decides *when* inside that window: it finishes the current click or step and
 writes the note while it still has the context to write a good one. It may also call
@@ -82,8 +82,9 @@ desktop branch of [`mcp-server.ts`](../../packages/daemon/src/lib/operations/mcp
   [`AgentSession.startFreshContext()`](../../packages/daemon/src/lib/agent/agent-session.ts)
   (today used by Neo's restart) and sends one resume message through the session mailbox,
   the durable path human and Neo messages already use. The resume holds the worker's current
-  todo brief and the note under a "Handoff from your earlier
-  context" heading. Then `pendingHandoff` is removed and held deliveries continue.
+  todo brief, the note under a "Handoff from your earlier
+  context" heading, and one fixed line: "Take a screenshot first and check whether your
+  last action finished before you act again." Then `pendingHandoff` is removed and held deliveries continue.
 
 The current todo is the open `doing` or `blocked` todo whose worker ref is this session,
 the same lookup `report` uses (`question-operations.ts`). Its brief is rebuilt by the
@@ -97,9 +98,10 @@ and no table or column is added. Each step checks recorded facts first, so a res
 mid-way finishes the remaining steps without repeating done ones:
 
 - Clear only while the stored `sdkSessionId` still equals `fromSdkSessionId`.
-  `startFreshContext()` writes the retired-context metadata and the cleared id in one
-  session update, after the query stops, so a crash leaves either the old state or the
-  cleared one, never half.
+  `startFreshContext()` is changed to write the retired-context metadata and the cleared
+  id in one session update (today they are two), so a crash leaves either the old state
+  or the cleared one, never half. It writes only after the query has confirmed it
+  stopped; if neither the reset nor the stop succeeds, it throws and nothing is cleared.
 - Send the resume with `id` as its mailbox idempotency key.
 
 If the clear fails, `pendingHandoff` stays, no resume is sent into the old context, and
