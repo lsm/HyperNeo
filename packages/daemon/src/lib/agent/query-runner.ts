@@ -1,4 +1,5 @@
 import { PackageDownloadError } from './npm-package-download.ts';
+import { TrackedClaudeSettingsError } from '../drivers/claude-native-writes.ts';
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { hasExplicitAutoCompactChoice } from '../session/create-session-config.ts';
 import type {
@@ -42,7 +43,10 @@ import type { AgentSession } from './agent-session.ts';
 import type { AskUserQuestionHandler } from './ask-user-question-handler.ts';
 import { createFlagSettingsFileWriter } from './flag-settings-file.ts';
 import { assessLimitError, type LimitRetryHint } from './limit-error-classifier.ts';
-import { drainDeliveryWaitersOnTerminalSDKMessage } from './message-delivery.ts';
+import {
+  drainDeliveryWaitersOnTerminalSDKMessage,
+  MessageDeliveryTerminalTurnError,
+} from './message-delivery.ts';
 import { isCompactCommand, type MessageQueue } from './message-queue.ts';
 import { isNetworkUnreachableError } from './network-outage-pause.ts';
 import type { ProcessingStateManager } from './processing-state-manager.ts';
@@ -1738,17 +1742,22 @@ export class QueryRunner {
         return;
       }
       this.ctx.attemptTokens.invalidate(attemptToken);
-      if (error instanceof PackageDownloadError && !cancelled && owns()) {
-        messageQueue.clear(error);
+      const trackedSettings = error instanceof TrackedClaudeSettingsError;
+      if ((trackedSettings || error instanceof PackageDownloadError) && !cancelled && owns()) {
+        const category = trackedSettings ? ErrorCategory.VALIDATION : ErrorCategory.SESSION;
+        const failure = trackedSettings
+          ? new MessageDeliveryTerminalTurnError(error.message, category)
+          : error;
+        messageQueue.clear(failure);
         const owner = stateManager.idleOwnerForQuery(queryGeneration);
         stateManager.beginTerminalIdle(owner);
         await errorManager.handleError(
           session.id,
-          error,
-          ErrorCategory.SESSION,
-          error.message,
+          failure,
+          category,
+          failure.message,
           stateManager.getState(),
-          { kind: 'package_download_failure' },
+          { kind: trackedSettings ? 'worker_settings_tracked' : 'package_download_failure' },
           owns
         );
         await stateManager.setIdle({ owner });

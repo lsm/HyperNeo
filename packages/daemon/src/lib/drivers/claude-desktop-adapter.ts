@@ -11,6 +11,7 @@ import {
   installClaudeNativeWrites,
   prepareClaudeWorkEnvironment,
   readClaudeWorkerSandbox,
+  TrackedClaudeSettingsError,
 } from './claude-native-writes.ts';
 import { collectDescendantPids, listProcesses, type ProcessLister } from '../process-watchdog.ts';
 import {
@@ -1355,7 +1356,11 @@ export async function resumeIdleClaudeSession(
   const running = (sessions: readonly ClaudeLiveSession[]) =>
     sessions.some((session) => session.sessionId === record.cliSessionId && session.pid);
   const folder = record.cwd ?? record.originCwd ?? deps.homeDir;
-  const sandbox = await readClaudeWorkerSandbox(folder);
+  const policy = await readClaudeWorkerSandbox(folder).then(
+    (value) => ({ value }),
+    trackedPolicyRefusal
+  );
+  if ('reason' in policy) return policy;
   if (running(liveSessions)) return { value: liveSessions };
   if (!deps.folderExists(folder))
     return {
@@ -1379,6 +1384,16 @@ export async function resumeIdleClaudeSession(
     };
   const recheck = await deps.liveSessions().catch(() => liveSessions);
   if (running(recheck)) return { value: recheck };
+  const settings = policy.value
+    ? [
+        '--settings',
+        join(folder, '.claude/settings.local.json'),
+        '--append-system-prompt',
+        workerWorkLocationsBrief(folder),
+      ]
+    : (await deps.trustedWorker?.(record.sessionId))
+      ? ['--settings', JSON.stringify({ env: workerWorkEnvironment(folder) })]
+      : [];
   const turn = await runClaudeTurn(
     [
       'claude',
@@ -1387,14 +1402,7 @@ export async function resumeIdleClaudeSession(
       record.cliSessionId,
       '--permission-mode',
       mode,
-      ...(sandbox
-        ? [
-            '--settings',
-            join(folder, '.claude/settings.local.json'),
-            '--append-system-prompt',
-            workerWorkLocationsBrief(folder),
-          ]
-        : []),
+      ...settings,
       '--',
       message,
     ],
@@ -1607,7 +1615,12 @@ export async function importClaudeDesktopSession(
   cwd: string,
   deps: ClaudeDesktopAdapterDeps
 ): Promise<Result<ClaudeDesktopRecord & { cliSessionId: string }>> {
-  if ((await launchInClaudeDesktop(cliSessionId, cwd, deps)) !== 0)
+  const launched = await launchInClaudeDesktop(cliSessionId, cwd, deps).then(
+    (value) => ({ value }),
+    trackedPolicyRefusal
+  );
+  if ('reason' in launched) return launched.reason;
+  if (launched.value !== 0)
     return reject('not_delivered', `Desktop handoff failed for local_${cliSessionId}.`);
   for (let poll = 0; poll < OPEN_WAIT_MS / OPEN_POLL_MS; poll++) {
     const record = (await readClaudeDesktopRecords(deps.sessionsDir, new Map())).find(
@@ -1620,6 +1633,12 @@ export async function importClaudeDesktopSession(
     'not_delivered',
     `Desktop did not register local_${cliSessionId}; no task was dispatched.`
   );
+}
+
+function trackedPolicyRefusal(error: unknown): { reason: Rejected } {
+  if (error instanceof TrackedClaudeSettingsError)
+    return { reason: reject('preparation_failed', error.message) };
+  throw error;
 }
 
 export async function waitUntilLive(

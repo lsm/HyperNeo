@@ -32,7 +32,9 @@ const execGit = promisify(execFile);
 
 export class TrackedClaudeSettingsError extends Error {
   constructor() {
-    super('The Claude settings file required for the native write policy is tracked by Git.');
+    super(
+      'The Claude settings file required for the native write policy is tracked by Git. Use a checkout where .claude/settings.local.json and its target are untracked.'
+    );
   }
 }
 
