@@ -24,16 +24,19 @@ For a desktop session (`toolProfile: 'desktop'`) that pipeline makes a different
 
 | Used share of the window | Action |
 |---|---|
-| ≥ 60% (notice), once per context | Enqueue a short notice on the session's message queue: "Context is 60% full. Finish the step you are on, then call `blue_pill` with a handoff note (task, where you got to, next step) and end your turn." |
-| ≥ 75% (gate) and no `blue_pill` yet | Set `gated` on the live session. From then on a `PreToolUse` hook denies every tool call except `blue_pill` before it runs, with the reason "Context is nearly full. Call blue_pill with your handoff (task, progress, next step) before any other tool." The model sees that as the tool result and writes its own note. |
+| ≥ 70% (notice), once per context | Enqueue a short notice on the session's message queue: "Context is 70% full. Finish the step you are on, then call `blue_pill` with a handoff note (task, where you got to, next step) and end your turn." |
+| ≥ 85%, or fewer than 20,000 tokens left before auto-compaction, whichever comes first (gate), and no `blue_pill` yet | Set `gated` on the live session. From then on a `PreToolUse` hook denies every tool call except `blue_pill` before it runs, with the reason "Context is nearly full. Call blue_pill with your handoff (task, progress, next step) before any other tool." The model sees that as the tool result and writes its own note. |
 
 The model chooses the moment inside that window: it finishes its current step and writes
 the note while it still has the context to write a good one. It may also call `blue_pill`
 earlier; the desktop worker prompt gets one line saying the tool exists and what the note
 holds. If it ignores the notice, the gate leaves it no other move: the next tool call is
 refused, and the only call that runs is `blue_pill`. The daemon never writes the note.
-Both lines sit below the SDK's own auto-compact point, which stays as the backstop for a
-single turn that runs past the window.
+"Before auto-compaction" means the reported auto-compact threshold
+(`ContextInfo.sdkAutoCompactThreshold`, else `autoCompactThreshold`): the gate engages
+once `totalUsed` is within 20,000 tokens of it, so it always lands before the SDK
+compacts. That compaction stays only as the backstop for a single turn that runs past the
+window.
 
 The gate is one in-process `PreToolUse` callback added to desktop sessions in
 `query-options-builder.ts`, next to the existing Bash-scope deny hook (`bash-scope.ts`).
@@ -53,7 +56,8 @@ passes those fields in, so every caller gets the same decision, and its
 `NATIVE_CONTEXT_WINDOW_PROVIDER_IDS`. `noticed` and `gated` are flags on the live session,
 reset by the fresh context.
 
-The two percentages are product decisions for the human.
+The thresholds (70% notice; 85% or 20,000 tokens before auto-compaction for the gate) are
+the human's decision.
 
 ## `blue_pill(note)`
 
