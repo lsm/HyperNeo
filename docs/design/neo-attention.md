@@ -192,8 +192,10 @@ round owns their path.
    flush and `attach` skip level rows.
 5. **Wire:** the round scans `todo.stalled`; the stall reminder writer stops sending.
 6. **Wire, one PR each:** move onto `tell` the runner's `tell`, worker reports and
-   questions, session question notices, external events for Neo's session, and scheduled
-   wakes. Each passes the id it delivers under today as the event id and its receipt key
+   questions, session question notices, external events for Neo's session, scheduled
+   wakes, preference changes (`preferenceChanged` in `service.ts`) and retired-question
+   notes (`neo-question-retired:` in `neo-ask-todo-repository.ts`). After the last of
+   these, the round is the only daemon writer to Neo's session. Each passes the id it delivers under today as the event id and its receipt key
    as the row's dedupe key, so its own delivery goes but its receipts stay the record.
 7. **Delete:** the round adopts any level-less rows still pending as P2 (same ids,
    receipts updated as `attach` does); then remove the 15-minute flush, the turn list beat
