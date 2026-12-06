@@ -405,7 +405,7 @@ export class SessionLifecycle {
         (rejectedExclusive ||
           (error instanceof Error && error.message.includes('is not registered to space')))
       ) {
-        await this.discardWorktree(worktreeMetadata, { force: !rejectedExclusive });
+        await this.discardWorktree(worktreeMetadata);
       }
       throw error;
     }
@@ -450,12 +450,9 @@ export class SessionLifecycle {
     }
   }
 
-  private async discardWorktree(
-    worktree: WorktreeMetadata,
-    options?: { force?: boolean }
-  ): Promise<void> {
+  private async discardWorktree(worktree: WorktreeMetadata): Promise<void> {
     try {
-      await this.worktreeManager.removeWorktree(worktree, true, options);
+      await this.worktreeManager.removeWorktree(worktree, true);
     } catch (removeError) {
       this.logger.error(
         '[SessionLifecycle] Failed to remove orphan worktree after admission failure:',
