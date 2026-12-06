@@ -23,3 +23,7 @@ template and model pool. A second startup leaves the observed data unchanged.
 Retain `observed.json`, `proof.log` and `run-status.json`. To verify picker
 values in the browser, also run Default thinking sits beside the default model,
 Fallback chain thinking and Neo thinking follows the model.
+
+Run the same helper with `--first-space` on a fresh synthetic database with
+historical GitHub tables and no Space rows. The first Space-enabled daemon must
+start and return an empty list over `space.list`.

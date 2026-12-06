@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
 import { SpaceWorkflowRepository } from '../../../packages/daemon/src/storage/repositories/space-workflow-repository.ts';
+import { runMigration111 } from '../../../packages/daemon/src/storage/schema/migrations.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -55,6 +57,42 @@ const stop = async () => {
   await app?.cleanup();
   app = undefined;
 };
+
+async function connect(port: number) {
+  const hub = new MessageHub({ defaultSessionId: 'global' });
+  transport = new WebSocketClientTransport({
+    url: `ws://127.0.0.1:${port}/ws`, autoReconnect: false,
+    createSocket: (url) => createLocalSocket(url, join(run, 'data/local-rpc.credential')),
+  });
+  hub.registerTransport(transport);
+  await transport.connect();
+  return hub;
+}
+
+if (process.argv.includes('--first-space')) {
+  mkdirSync(join(run, 'data'));
+  const db = new Database(config.dbPath);
+  try {
+    runMigration111(db);
+    db.exec(`CREATE TABLE migration_markers (key TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
+      CREATE TABLE migration_space_reclaims (migration_key TEXT PRIMARY KEY, reclaimed_at INTEGER NOT NULL)`);
+    const mark = db.prepare('INSERT INTO migration_markers (key, applied_at) VALUES (?, 1)');
+    for (let version = 1; version <= 238; version++) mark.run(`migration_${version}`);
+  } finally {
+    db.close();
+  }
+  try {
+    const daemon = await start();
+    const hub = await connect(daemon.server.port);
+    const result = await hub.request<{ spaces: unknown[] }>('space.list', {});
+    assert.deepEqual(result.spaces, []);
+    writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(result, null, 2));
+    console.log('PASS Space boots and lists no Spaces on a database with legacy GitHub tables');
+  } finally {
+    await stop();
+  }
+  process.exit(0);
+}
 
 try {
   const first = await start();
@@ -117,13 +155,7 @@ try {
   const observe = async () => {
     const daemon = await start();
     const db = daemon.db.getDatabase();
-    const hub = new MessageHub({ defaultSessionId: 'global' });
-    transport = new WebSocketClientTransport({
-      url: `ws://127.0.0.1:${daemon.server.port}/ws`, autoReconnect: false,
-      createSocket: (url) => createLocalSocket(url, join(run, 'data/local-rpc.credential')),
-    });
-    hub.registerTransport(transport);
-    await transport.connect();
+    const hub = await connect(daemon.server.port);
     const rpc = <T>(method: string, input: unknown) => hub.request<T>(method, input);
     const { settings: global } = await rpc<{ settings: { settings: Record<string, unknown> } }>('state.global.snapshot', {});
     const { session } = await rpc<{ session: { config: Record<string, unknown>; metadata: Record<string, unknown> } }>('session.get', { sessionId: 'fixture-session' });
