@@ -77,12 +77,14 @@ The kind's decision now returns a level instead of `wake` or `digest`. `drop` st
    - P1 present: send now;
    - else P2 or a due P3 present and Neo idle: send now;
    - else Neo busy: wait; the next round after Neo's turn ends sends;
-   - a P3 item is due when it is new, or when its kind's repeat interval has passed since
-     it was last told and its `since` has not changed. Each kind keeps its current
-     interval: Neo-owned steps (the turn list) 30 minutes; `todo.blocked`, `todo.stalled`
-     and `coding.idle_with_open_pr` 4 hours; `ask.idle`, `driver.health` and
-     `coding.github_health` 24 hours. One round carries whichever are due, so the message
-     count does not rise with the number of kinds;
+   - a P3 item is due when it is new, or when it passes the next rung of its kind's ladder
+     (`ladder` in `decide.ts`, counted from its `since`), unchanged. Ladders stay as
+     built: `todo.blocked` 4 h and 24 h; `todo.stalled` and `coding.idle_with_open_pr`
+     4 h; `todo.unworked`, `ask.idle`, `driver.health` and `coding.github_health` 24 h;
+     each stops after its last rung. Kinds with no ladder, such as
+     `model-routing.line_held`, are told once. Only Neo-owned steps (the turn list) keep
+     repeating, every 30 minutes, as today. One round carries whichever are due, so the
+     message count does not rise with the number of kinds;
    - P4 never starts a message.
 3. **Render**, pure: one message, sections in level order, one line per subject, with
    absolute times and, for P3, how many times Neo has been told and since when.
