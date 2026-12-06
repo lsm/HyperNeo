@@ -385,7 +385,7 @@ const Wait = z.object({
     .number()
     .optional()
     .describe(
-      'Epoch milliseconds. Alone, the todo resumes then. With until, Neo looks again then if the condition is still unmet.'
+      'Epoch milliseconds. Alone, the todo resumes then. With until or a probe, Neo reviews the wait then if it is still open.'
     ),
 });
 
@@ -409,14 +409,14 @@ export function admitNeoTodoWait(
   input: WaitFacts,
   now: number
 ): Gate<Parameters<WriteNeoTodoPause>[0]> {
-  const hasEnd = input.until !== undefined || input.reviewAt !== undefined;
+  const hasEnd = input.until !== undefined || input.reviewAt !== undefined || !!input.probe;
   if (input.reason === null)
-    return hasEnd || input.probe !== undefined
+    return hasEnd
       ? fail('invalid_wait: stopping a wait takes only todoId and reason null.')
       : { value: { todoId: input.todoId, wait: null } };
   if (!hasEnd)
     return fail(
-      'wait_needs_end: pass until for a condition (another todo: {pack: "core", kind: "todo_done", params: {todoId}}) or reviewAt for a time.'
+      'wait_needs_end: pass until for a condition (another todo: {pack: "core", kind: "todo_done", params: {todoId}}), reviewAt for a time, or probe for a worker check.'
     );
   if (input.until === null)
     return fail('unsupported_until: use a supported wait condition with valid parameters.');
@@ -577,6 +577,13 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
   if (input.hold === null && !held) return fail('not_held: this todo is not held.');
   if (input.wait === null && !waiting) return fail('not_waiting: this todo is not waiting.');
   const since = Math.max(now, todo.updatedAt + 1);
+  const reviewAt =
+    input.reviewAt ??
+    (input.probe
+      ? since + Math.max(3_600_000, 4 * input.probe.every * 60_000)
+      : input.until
+        ? since + 7 * 24 * 3_600_000
+        : undefined);
   const resume =
     todo.startedAt === null
       ? { state: 'todo' as const }
@@ -615,9 +622,7 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
                 since,
                 ...(input.until ? { until: input.until } : {}),
                 ...(input.probe ? { probe: input.probe } : {}),
-                ...(input.reviewAt || input.until
-                  ? { reviewAt: input.reviewAt ?? since + 7 * 24 * 3_600_000 }
-                  : {}),
+                ...(reviewAt !== undefined ? { reviewAt } : {}),
                 ...(input.driverLimit ? { driverLimit: input.driverLimit } : {}),
                 ...(input.resumeWorker ? { resumeWorker: true } : {}),
               },

@@ -53223,7 +53223,7 @@
             "description": "What this step waits for; null stops waiting."
           },
           "reviewAt": {
-            "description": "Epoch milliseconds. Alone, the todo resumes then. With until, Neo looks again then if the condition is still unmet.",
+            "description": "Epoch milliseconds. Alone, the todo resumes then. With until or a probe, Neo reviews the wait then if it is still open.",
             "type": "number"
           },
           "todoId": {

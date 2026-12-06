@@ -19,6 +19,13 @@ worker is busy. It requires zero Neo messages for unmet or expired probes. A
 separate reminder must skip source reads while busy and read its source on the
 next idle occurrence.
 
+The driver's refresh job must leave a probed wait in place at its deadline,
+and the pack sweep must list it for Neo review. An ordinary time wait resumes.
+The helper reads the one-hour and sixteen-hour defaults on the Work surface,
+checks that a skipped probe does not postpone review, accepts an earlier
+explicit deadline, and checks that a met `until` condition releases the wait
+and ends its schedule.
+
 The wrapper records the process exit code and preserves `neo-wait-probe.json`
 and `proof.log`. Installed desktop transport and model behavior require their
 own native journeys.

@@ -54,8 +54,8 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
     const wait = todo.wait;
     if (wait?.failed) return neo('wait_failed', wait.failed.at);
     if (wait?.reviewAt !== undefined && facts.now >= wait.reviewAt)
-      return wait.until ? neo('wait_review', wait.reviewAt) : { owner: 'daemon' };
-    return { owner: 'nobody' };
+      return wait.until || wait.probe ? neo('wait_review', wait.reviewAt) : { owner: 'daemon' };
+    return wait?.probe ? { owner: 'daemon' } : { owner: 'nobody' };
   }
   if (failed(todo)) return neo('failed', facts.failedAt ?? latest(began, worker?.since));
   const gone = prerequisites.filter((item) => item.state === 'removed' || failed(item));
