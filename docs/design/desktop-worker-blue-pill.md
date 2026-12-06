@@ -25,23 +25,33 @@ For a desktop session (`toolProfile: 'desktop'`) that pipeline makes a different
 | Used share of the window | Action |
 |---|---|
 | ≥ 60% (notice), once per context | Enqueue a short notice on the session's message queue: "Context is 60% full. Finish the step you are on, then call `blue_pill` with a handoff note (task, where you got to, next step) and end your turn." |
-| ≥ 75% (limit) and no `blue_pill` yet | Reset anyway at the end of the current turn, with the worker's last visible assistant text (up to 2,000 characters) as the note, prefixed "The worker did not write a handoff note; its last message was:". |
+| ≥ 75% (gate) and no `blue_pill` yet | Set `gated` on the live session. From then on a `PreToolUse` hook denies every tool call except `blue_pill` before it runs, with the reason "Context is nearly full. Call blue_pill with your handoff (task, progress, next step) before any other tool." The model sees that as the tool result and writes its own note. |
 
 The model chooses the moment inside that window: it finishes its current step and writes
 the note while it still has the context to write a good one. It may also call `blue_pill`
 earlier; the desktop worker prompt gets one line saying the tool exists and what the note
-holds. Both lines sit below the SDK's own auto-compact point, which stays as the backstop
-for a single turn that runs past the window.
+holds. If it ignores the notice, the gate leaves it no other move: the next tool call is
+refused, and the only call that runs is `blue_pill`. The daemon never writes the note.
+Both lines sit below the SDK's own auto-compact point, which stays as the backstop for a
+single turn that runs past the window.
+
+The gate is one in-process `PreToolUse` callback added to desktop sessions in
+`query-options-builder.ts`, next to the existing Bash-scope deny hook (`bash-scope.ts`).
+It reads `gated` and the tool name; nothing else. A spike on the same Claude agent loop
+(five runs, Opus, Sonnet and Haiku 5.5, a synthetic desktop task, gate only, no notice)
+showed the model calling `blue_pill` in its first response after the denial every time,
+with a note holding the task, exact progress, the fact that the blocked step did not run
+and the next step, and making no further tool calls.
 
 The decision is one desktop gate in `decideContextBudgetCompaction`'s pipeline
 (`context-budget-decision.ts`), placed right after `gateNoWindow` and before
 `gatePercentDisabled`, the cooldown and the compacting gates. `ContextBudgetInput` gains
-`desktop`, `noticed` and `pillRequested`; for a desktop session the gate always concludes
-(`notice`, `pill` or `none`), so `/compact` is never chosen for it. `enforceContextBudget`
+`desktop`, `noticed` and `gated`; for a desktop session the gate always concludes
+(`notice`, `gate` or `none`), so `/compact` is never chosen for it. `enforceContextBudget`
 passes those fields in, so every caller gets the same decision, and its
 `providerSkipsEnforcement` no longer skips desktop sessions on providers in
-`NATIVE_CONTEXT_WINDOW_PROVIDER_IDS`. `noticed` is a flag on the live session, reset by
-the fresh context.
+`NATIVE_CONTEXT_WINDOW_PROVIDER_IDS`. `noticed` and `gated` are flags on the live session,
+reset by the fresh context.
 
 The two percentages are product decisions for the human.
 
@@ -55,7 +65,7 @@ The caller must be a started local HyperNeo worker, as for `schedule.self.*`; th
 always acts on the caller. It keeps the note (1–4,000 characters) on the live session and
 returns "Saved. End your turn now; you will continue in a fresh context."
 
-At the end of that turn (or of the turn that crossed the limit) the daemon:
+At the end of that turn the daemon:
 
 1. Saves the note as `pendingHandoff` in the session's existing `metadata` JSON.
 2. Runs the existing
@@ -83,11 +93,12 @@ and the chat stay the same; the resume message shows as a divider in the chat.
 
 Claude Desktop and Codex Desktop run no desktop workers, and the daemon cannot clear their
 conversations. HyperNeo sessions on the Codex (OXAP) harness report their own window and
-compact themselves (`agentReportsWindow`). None of them get `blue_pill`.
+compact themselves (`agentReportsWindow`), and OXAP has no per-call pre-tool decision the
+daemon could use for the gate. None of them get `blue_pill`.
 
 ## Build
 
 One PR (~150 production lines): the operation and tool, the prompt line, the desktop
-decision and the turn-end reset. It adds a verify journey: a desktop worker on a test
-daemon with low thresholds shows the notice, the `blue_pill` call, the fresh context and
+decision, the `PreToolUse` gate and the turn-end reset. It adds a verify journey: a desktop worker on a test
+daemon with low thresholds shows the notice, a denied tool call, the `blue_pill` call, the fresh context and
 the same todo continuing in the same session.
