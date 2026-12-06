@@ -77,7 +77,7 @@ try {
   assert.equal(observed.turnSummaryCount, 1);
   assert.equal(observed.systemInputCount, 0);
   assert.match(observed.summary, /sample-60\.txt\s+Running/);
-  assert.deepEqual(observed.wire, { rows: 20, containsDetails: false });
+  assert.deepEqual(observed.wire, { rows: 40, containsDetails: false });
   assert.equal(observed.closedDetailsRequests, 0);
   await summary.click();
   await pane.getByRole('button', { name: 'Read sample-60.txt', exact: true }).waitFor();
@@ -94,8 +94,8 @@ try {
     pane
       .locator('.neo-message-bubble')
       .filter({ hasText: new RegExp(`^Earlier message ${ordinal}$`) });
-  await userBubble(17).waitFor();
-  assert.equal(await userBubble(16).count(), 0);
+  await userBubble(27).waitFor();
+  assert.equal(await userBubble(26).count(), 0);
   await earlier.click();
   await userBubble(7).waitFor();
   assert.equal(await userBubble(6).count(), 0);
