@@ -138,9 +138,9 @@ try {
       }
     })();
   };
-  for (let i = 1; i <= 25; i++) {
+  for (let i = 1; i <= 45; i++) {
     await save('user', `Earlier message ${i}`);
-    if (stress && i === 20) seedLongTurn();
+    if (stress && i === 40) seedLongTurn();
     await save('assistant', [{ type: 'text', text: `Earlier answer ${i}` }]);
   }
   const inputId = crypto.randomUUID();
@@ -178,14 +178,14 @@ try {
   };
   for (let i = 0; i < 5; i++) {
     const first = await read('first');
-    assert.equal(first.rows.length, 20);
+    assert.equal(first.rows.length, 40);
     if (stress)
       assert(
         first.rows.some(
           (row) => (row.turn as { tools: number } | undefined)?.tools === historicCalls
         )
       );
-    assert.equal((await read('earlier', { before: first.rows[0] })).rows.length, 20);
+    assert.equal((await read('earlier', { before: first.rows[0] })).rows.length, 40);
     assert.equal((await read('expand', { turnId: first.rows.at(-1)!.id })).rows.length, 179);
     if (i === 0)
       await save('user', 'Synthetic system event after the first read', undefined, 'system');

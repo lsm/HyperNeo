@@ -86,8 +86,8 @@ describe('readSessionTranscript', () => {
     }
     put('child', 'assistant', [tool(61)], { parent: 'tool-60' });
     const page = readSessionTranscript(db, 's', {});
-    expect(page.rows).toHaveLength(20);
-    expect(page.hasMore).toBe(true);
+    expect(page.rows).toHaveLength(24);
+    expect(page.hasMore).toBe(false);
     expect(page.rows.slice(-2).map((row) => row.id)).toEqual(['long-prompt', 'call-1']);
     expect(page.rows.at(-1)?.turn).toMatchObject({
       tools: 60,
@@ -96,9 +96,6 @@ describe('readSessionTranscript', () => {
       current: { name: 'Read', summary: '60.txt', status: 'running' },
     });
     expect(JSON.stringify(page)).not.toMatch(/private-\d|"type":"tool_use"|result-\d/);
-    const older = readSessionTranscript(db, 's', { before: page.rows[0] });
-    expect(older.rows.map((row) => row.id)).toEqual(['prompt-1', 'reply-1', 'prompt-2', 'reply-2']);
-    expect(older.hasMore).toBe(false);
 
     const expanded = readSessionTranscript(db, 's', { turnId: 'call-1' });
     expect(expanded.rows).toHaveLength(119);
@@ -111,19 +108,15 @@ describe('readSessionTranscript', () => {
     });
   });
 
-  test('keeps a queued prompt separate without cutting the active turn at its cursor', () => {
+  test('keeps a queued prompt inside the running message', () => {
     put('first', 'user', 'Start');
     put('early', 'assistant', [tool(1)]);
     put('queued', 'user', 'Next', { status: 'enqueued' });
     put('late', 'assistant', [tool(2)]);
     const latest = readSessionTranscript(db, 's', {}, 1);
-    expect(latest.rows.map((row) => row.id)).toEqual(['queued']);
-    const older = readSessionTranscript(db, 's', { before: latest.rows[0] }, 1);
-    expect(older.rows.map((row) => row.id)).toEqual(['early']);
-    expect(older.rows[0].turn).toMatchObject({ tools: 2, ended: false });
-    expect(
-      readSessionTranscript(db, 's', { before: older.rows[0] }, 1).rows.map((row) => row.id)
-    ).toEqual(['first']);
+    expect(latest.rows.map((row) => row.id)).toEqual(['first', 'early', 'queued']);
+    expect(latest.rows[1].turn).toMatchObject({ tools: 2, ended: false });
+    expect(latest.hasMore).toBe(false);
   });
 
   test('pages expanded steps without crossing the next turn', () => {

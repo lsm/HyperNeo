@@ -9,7 +9,7 @@ type Position = { timestamp: string; rowid: number };
 type Row = Position & Record<string, unknown> & { id: string; boundary: number; kind: string };
 type WireRow = Record<string, unknown> & { id: string; timestamp: number; rowid: number };
 type Block = Record<string, unknown>;
-type PagePosition = Row & { toolResultOnly: number };
+type PagePosition = Row & { toolResultOnly: number; injected: number };
 type PageRow = PagePosition & { read: () => Block };
 type Cursor = { timestamp: number; rowid: number };
 export type SessionTranscriptRead = { before?: Cursor; turnId?: string; after?: Cursor };
@@ -17,8 +17,9 @@ export type SessionTranscriptRead = { before?: Cursor; turnId?: string; after?: 
 const TOP_LEVEL = `session_id = ?1 AND parent_tool_use_id IS NULL
   AND COALESCE(internal_compaction_turn, 0) = 0`;
 const TOOL_RESULT_ONLY = 'COALESCE(tool_result_only, 1 - is_renderable) = 1';
+const INJECTED = 'origin IS NULL AND COALESCE(is_synthetic, 0) = 1';
 const BOUNDARY = `((${SESSION_BILLING_TERMINAL}) OR (message_type = 'user'
-  AND COALESCE(send_status, 'consumed') = 'consumed'
+  AND COALESCE(send_status, 'consumed') = 'consumed' AND NOT (${INJECTED})
   AND COALESCE(input_kind, '') != 'system' AND COALESCE(is_replay, 0) = 0
   AND NOT (${TOOL_RESULT_ONLY})))`;
 const POSITION = '(timestamp, seq)';
@@ -41,7 +42,7 @@ function* readRows(db: Database, sessionId: string, before?: Cursor): Iterable<P
   const rows = db
     .prepare(`SELECT id, timestamp, seq AS rowid, message_type AS kind, origin,
     send_status AS sendStatus, ${BOUNDARY} AS boundary, session_id AS sessionId,
-    (message_type = 'user' AND ${TOOL_RESULT_ONLY}) AS toolResultOnly
+    (message_type = 'user' AND ${TOOL_RESULT_ONLY}) AS toolResultOnly, ${INJECTED} AS injected
     FROM sdk_messages WHERE ${TOP_LEVEL} AND ((${CHAT_ROWS}) OR (${BOUNDARY}))
       ${next ? `AND ${POSITION} <= (?2, ?3)` : ''}
     ORDER BY timestamp DESC, seq DESC`)
@@ -216,61 +217,77 @@ function summarize(rows: PageRow[], ended: boolean, neo: boolean): WireRow | und
   };
 }
 
-function projectPage(
-  source: Iterable<PageRow>,
+type Message = { steps: PageRow[]; users: PageRow[]; ended: boolean };
+
+function* groupMessages(source: Iterable<PageRow>): Iterable<Message> {
+  let steps: PageRow[] = [];
+  let users: PageRow[] = [];
+  let ended = false;
+  for (const row of source) {
+    const prompt = row.kind === 'user' && !row.toolResultOnly;
+    const answers =
+      row.kind === 'assistant' ||
+      !!row.toolResultOnly ||
+      (prompt && blocksOf(row.read()).some((block) => block.type === 'tool_result'));
+    if (prompt && !row.injected) users.push(row);
+    if (row.boundary) {
+      if (steps.length || users.length) yield { steps, users, ended };
+      steps = [];
+      users = [];
+      ended = true;
+    }
+    if (answers) steps.push(row);
+  }
+  if (steps.length || users.length) yield { steps, users, ended };
+}
+
+function bubble(row: PageRow): WireRow | undefined {
+  const message = row.read();
+  const content = (message.message as { content?: unknown } | undefined)?.content;
+  const blocks = blocksOf(message);
+  const toolResult = blocks.some((block) => block.type === 'tool_result');
+  const text = blocks.filter(
+    (block) => visible(block, false) && (!toolResult || block.type === 'text')
+  );
+  if (message.inputKind === 'system' || !(typeof content === 'string' ? content : text.length))
+    return;
+  return wire(row, message, typeof content === 'string' ? content : text);
+}
+
+function pageMessages(
+  messages: Iterable<Message>,
   limit: number,
   before: Cursor | undefined,
   sessionId: string
 ) {
-  const rows: WireRow[] = [];
+  const pages: WireRow[][] = [];
   const withinPage = (row: WireRow) =>
     !before ||
     row.timestamp < before.timestamp ||
     (row.timestamp === before.timestamp && row.rowid < before.rowid);
-  let group: PageRow[] = [];
-  let users: WireRow[] = [];
-  let ended = false;
-  const flush = () => {
-    const turn = summarize(group, ended, sessionId.startsWith('neo:'));
-    if (turn && withinPage(turn)) users.push(turn);
-    rows.push(...users.sort((a, b) => b.timestamp - a.timestamp || b.rowid - a.rowid));
-    group = [];
-    users = [];
-    ended = true;
-  };
-  for (const row of source) {
-    if (row.boundary) flush();
-    if (rows.length > limit) break;
-    if (row.kind === 'assistant' || row.toolResultOnly) group.push(row);
-    if (row.toolResultOnly) continue;
-    if (row.kind !== 'user') continue;
-    const message = row.read();
-    const content = (message.message as { content?: unknown } | undefined)?.content;
-    const blocks = blocksOf(message);
-    const toolResult = blocks.some((block) => block.type === 'tool_result');
-    if (toolResult) group.push(row);
-    const text = blocks.filter(
-      (block) => visible(block, false) && (!toolResult || block.type === 'text')
-    );
-    if (message.inputKind === 'system' || !(typeof content === 'string' ? content : text.length))
-      continue;
-    const user = wire(row, message, typeof content === 'string' ? content : text);
-    if (withinPage(user)) users.push(user);
+  for (const message of messages) {
+    const rows = [
+      ...message.users.map(bubble),
+      summarize(message.steps, message.ended, sessionId.startsWith('neo:')),
+    ].filter((row): row is WireRow => !!row && withinPage(row));
+    if (rows.length)
+      pages.push(rows.sort((a, b) => a.timestamp - b.timestamp || a.rowid - b.rowid));
+    if (pages.length > limit) break;
   }
-  if (rows.length <= limit) flush();
-  return { rows: rows.slice(0, limit).reverse(), hasMore: rows.length > limit };
+  return { rows: pages.slice(0, limit).reverse().flat(), hasMore: pages.length > limit };
 }
 
 const page = (superpipe({})('session-transcript-page') as PipelineAPI)
   .input(['db', 'sessionId', 'before', 'limit'])
   .pipe(readRows, ['db', 'sessionId', 'before'], 'source')
-  .pipe(projectPage, ['source', 'limit', 'before', 'sessionId'], 'page')
+  .pipe(groupMessages, 'source', 'messages')
+  .pipe(pageMessages, ['messages', 'limit', 'before', 'sessionId'], 'page')
   .end('page') as (
   db: Database,
   sessionId: string,
   before: Cursor | undefined,
   limit: number
-) => ReturnType<typeof projectPage>;
+) => ReturnType<typeof pageMessages>;
 
 function readTurnRows(db: Database, sessionId: string, turnId: string, cursor?: Cursor) {
   const start = db
@@ -296,7 +313,7 @@ function readTurnRows(db: Database, sessionId: string, turnId: string, cursor?: 
     ) as Row[];
 }
 
-function projectDetails(rows: Row[]): ReturnType<typeof projectPage> {
+function projectDetails(rows: Row[]): ReturnType<typeof pageMessages> {
   return {
     rows: rows
       .slice(0, DETAILS_LIMIT)
