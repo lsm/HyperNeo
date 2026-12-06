@@ -361,10 +361,16 @@ try {
   );
   assert(!existsSync(direct.directory));
   assert.equal((await rpc('neo.session.unarchive', { ref: direct.ref })).reason, 'not_open');
+  const reclaimed = app.db.getSession(direct.ref.id);
+  assert(reclaimed);
   assert.equal(
-    await app.db.updateSession(direct.ref.id, { workspacePath: reclaimSource }),
+    await app.db.updateSession(direct.ref.id, {
+      workspacePath: reclaimSource,
+      metadata: { ...reclaimed.metadata, exclusiveWorkspaceReleased: undefined },
+    }),
     'written'
   );
+  assert.equal(app.db.getSession(direct.ref.id)?.metadata.exclusiveWorkspaceReleased, undefined);
   const reclaimedResume = await rpc('neo.session.unarchive', { ref: direct.ref });
   evidence.reclaimedOwner = {
     resumeRefused: reclaimedResume.reason === 'not_open',
@@ -472,6 +478,49 @@ try {
   const history = await preserveHistory('synthetic unpublished history');
   evidence.history = history;
   const privateHistory = await preserveHistory('another unpublished draft');
+
+  const branchOnly = await startReclaim();
+  const branchRef = `refs/heads/session/${branchOnly.ref.id}`;
+  git(branchOnly.directory, 'checkout', '--detach', 'origin/dev');
+  const branchTree = git(branchOnly.directory, 'rev-parse', 'HEAD^{tree}');
+  const priorTip = git(
+    branchOnly.directory,
+    'commit-tree',
+    branchTree,
+    '-p',
+    'HEAD',
+    '-m',
+    'Branch reflog only'
+  );
+  const branchTip = git(
+    branchOnly.directory,
+    'commit-tree',
+    branchTree,
+    '-p',
+    'HEAD',
+    '-m',
+    'Branch tip only'
+  );
+  git(reclaimSource, 'update-ref', '--create-reflog', branchRef, priorTip);
+  git(reclaimSource, 'update-ref', branchRef, branchTip);
+  const branchReceipt = await rpc('neo.session.archive', { ref: branchOnly.ref });
+  evidence.branchHistory = {
+    removed: branchReceipt.value?.worktree?.removed === true && !branches().includes(branchRef),
+    pinned: [branchTip, priorTip].every((commit) => pinnedCommits().includes(commit)),
+  };
+  assert.deepEqual(evidence.branchHistory, { removed: true, pinned: true });
+
+  const sharedBranch = await startReclaim();
+  const sharedBranchName = `session/${sharedBranch.ref.id}`;
+  const otherCheckout = join(run, 'other-checkout');
+  git(sharedBranch.directory, 'checkout', '--detach', 'origin/dev');
+  git(reclaimSource, 'worktree', 'add', otherCheckout, sharedBranchName);
+  const sharedReceipt = await rpc('neo.session.archive', { ref: sharedBranch.ref });
+  evidence.branchInUse = {
+    ownerRemoved: sharedReceipt.value?.worktree?.removed === true,
+    branchKept: git(otherCheckout, 'branch', '--show-current') === sharedBranchName,
+  };
+  assert.deepEqual(evidence.branchInUse, { ownerRemoved: true, branchKept: true });
 
   const late = await startReclaim();
   const initialHead = git(late.directory, 'rev-parse', 'HEAD');

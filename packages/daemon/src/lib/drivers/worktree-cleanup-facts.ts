@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import type { SimpleGit } from 'simple-git';
@@ -210,9 +210,9 @@ export async function readExpandedWorktreeHistory(
         return null;
       const text = readFileSync(join(entry.parentPath, entry.name), 'utf8').trimEnd();
       const commits =
-        area === 'refs' ? [text] : text.split('\n').flatMap((line) => line.split(' ', 2));
-      if (commits.some((commit) => !oid.safeParse(commit).success)) return null;
-      for (const commit of commits) if (commit !== '0'.repeat(40)) history.add(commit);
+        area === 'refs' ? (oid.safeParse(text).success ? [text] : null) : reflogCommits(text);
+      if (!commits) return null;
+      for (const commit of commits) history.add(commit);
     }
   }
   const original = join(own, 'ORIG_HEAD');
@@ -222,6 +222,46 @@ export async function readExpandedWorktreeHistory(
     history.add(commit);
   }
   return history;
+}
+
+function reflogCommits(text: string): string[] | null {
+  if (!text) return [];
+  const entries = text.split('\n').map((line) => line.split(' ', 2));
+  if (
+    entries.some(
+      (entry) => entry.length !== 2 || entry.some((commit) => !oid.safeParse(commit).success)
+    )
+  )
+    return null;
+  return entries.flat().filter((commit) => commit !== '0'.repeat(40));
+}
+
+export async function readWorkerBranchHistory(
+  git: SimpleGit,
+  common: string,
+  branch: string,
+  checkout?: string
+) {
+  const [ref, tip, worktree, symbolic] = (
+    await git.raw([
+      'for-each-ref',
+      '--format=%(refname)%09%(objectname)%09%(worktreepath)%09%(symref)',
+      branch,
+    ])
+  )
+    .trimEnd()
+    .split('\t');
+  if (ref !== branch || symbolic || (worktree && worktree !== checkout)) return undefined;
+  const logPath = join(common, 'logs', branch);
+  const log = lstatSync(logPath, { throwIfNoEntry: false });
+  const commits = !log
+    ? []
+    : log.isFile() && realpathSync(logPath) === logPath
+      ? reflogCommits(readFileSync(logPath, 'utf8').trimEnd())
+      : null;
+  if (!commits || !oid.safeParse(tip).success)
+    throw new Error('Could not read the worker branch history.');
+  return { tip, commits: new Set([tip, ...commits]) };
 }
 
 export async function canRemoveExpandedWorktree(

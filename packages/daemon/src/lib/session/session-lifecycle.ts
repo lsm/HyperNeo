@@ -714,7 +714,7 @@ export class SessionLifecycle {
     const project = worktree?.mainRepoPath ?? session.metadata?.executionProjectPath;
     const directory = worktree?.worktreePath ?? session.workspacePath;
     if (!project || !directory) return undefined;
-    const exclusive = await this.exclusiveWorkspace(session);
+    const exclusive = await this.exclusiveWorkspace(session.id);
     if (exclusive && !released)
       return {
         directory,
@@ -765,10 +765,8 @@ export class SessionLifecycle {
     return this.operationMcp.close();
   }
 
-  private exclusiveWorkspace(session: Session) {
-    const directory = session.worktree?.worktreePath ?? session.workspacePath;
-    if (directory && isExclusiveWorkerPath(directory))
-      return this.db.gateway.call(workStartedSessionReads, 'exclusiveWorkspace', session.id);
+  private exclusiveWorkspace(sessionId: string) {
+    return this.db.gateway.call(workStartedSessionReads, 'exclusiveWorkspace', sessionId);
   }
 
   unarchive(sessionId: string): Promise<SessionUnarchive> {
@@ -778,7 +776,7 @@ export class SessionLifecycle {
       if (session.status === 'active') return { success: true, unarchived: false };
       if (session.status !== 'archived')
         return { success: false, reason: 'Only archived sessions can be reopened' };
-      if (await this.exclusiveWorkspace(session))
+      if (session.metadata.exclusiveWorkspaceReleased || (await this.exclusiveWorkspace(sessionId)))
         return { success: false, reason: 'Start new work to use a fresh exclusive workspace.' };
       return this.restoreArchivedSession(session);
     });
@@ -848,7 +846,7 @@ export class SessionLifecycle {
     if (session?.status !== 'archived') return undefined;
     if (!session.worktree && session.metadata.worktreeCleanup?.removed)
       return session.metadata.worktreeCleanup;
-    if (!session.metadata.exclusiveWorkspaceReleased && (await this.exclusiveWorkspace(session)))
+    if (!session.metadata.exclusiveWorkspaceReleased && (await this.exclusiveWorkspace(sessionId)))
       return this.archiveSessionResources(sessionId, 'work_archive');
     const cleanup = await this.cleanupSessionWorktree(
       session,
@@ -885,7 +883,7 @@ export class SessionLifecycle {
 
     const completedPhases: string[] = [];
     const archivedAt = new Date().toISOString();
-    const exclusive = await this.exclusiveWorkspace(session);
+    const exclusive = await this.exclusiveWorkspace(sessionId);
     let releaseComplete = !!exclusive;
     if (exclusive) await this.update(sessionId, { status: 'archived', archivedAt });
     const grantSession = await this.operationMcp.revoke(sessionId);

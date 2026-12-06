@@ -15,6 +15,7 @@ import {
   headMatchesLandedSquash,
   readExpandedWorktreeHistory,
   readGeneratedPaths,
+  readWorkerBranchHistory,
 } from './worktree-cleanup-facts.ts';
 import { exclusiveWorkerRoot } from './exclusive-worker-workspace.ts';
 
@@ -426,10 +427,17 @@ async function readExclusiveCleanup(
   const history = await readExpandedWorktreeHistory(git, canonical, own, head, true);
   if (!history || !(await readGeneratedPaths(git, canonical, status, true)))
     return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
+  const branchRef = `refs/heads/session/${basename(canonical)}`;
+  const branch = await readWorkerBranchHistory(git, common, branchRef, canonical);
+  for (const commit of branch?.commits ?? []) history.add(commit);
+  const hasNewHistory = (commits: Set<string>) =>
+    [...commits].some((commit) => !history.has(commit));
+  const sameBranch = (current: typeof branch) =>
+    !!current && current.tip === branch?.tip && !hasNewHistory(current.commits);
 
   const published = await headIsPushed(canonical, head).catch(() => false);
   for (const commit of history) {
-    if (published && commit === head) continue;
+    if (published && commit === head && !branch?.commits.has(commit)) continue;
     if ((await git.revparse(['--verify', `${commit}^{commit}`])).trim() !== commit)
       return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
     await git.raw(['update-ref', `${KEPT_REF_PREFIX}${basename(canonical)}/${commit}`, commit]);
@@ -451,10 +459,23 @@ async function readExclusiveCleanup(
         )
           return kept(directory, WORKTREE_UNSAVED[0]);
         const currentHistory = await readExpandedWorktreeHistory(git, canonical, own, head, true);
-        if (!currentHistory || [...currentHistory].some((commit) => !history.has(commit)))
+        if (
+          !currentHistory ||
+          hasNewHistory(currentHistory) ||
+          (branch && !sameBranch(await readWorkerBranchHistory(git, common, branchRef, canonical)))
+        )
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
-        await git.raw(['--git-dir', common, 'worktree', 'remove', '--force', '--', canonical]);
+        const repoGit = simpleGit(common);
+        await repoGit.raw(['--git-dir', common, 'worktree', 'remove', '--force', '--', canonical]);
+        if (branch) {
+          try {
+            if (sameBranch(await readWorkerBranchHistory(repoGit, common, branchRef)))
+              await repoGit.raw(['update-ref', '--no-deref', '-d', branchRef, branch.tip]);
+          } catch (error) {
+            log.warn(`Kept worker branch ${branchRef}:`, error);
+          }
+        }
         await releaseRemovedWorkerFolders(directory);
         return { directory, removed: true };
       },
