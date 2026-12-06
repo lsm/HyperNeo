@@ -1,6 +1,127 @@
 # Neo attention: one entry for everything the daemon tells Neo
 
-## Summary
+Status: the entry, the kinds and the owner table below are built. The 2026-12 revision
+(next section) replaces per-event delivery with one message per round. Where the two
+disagree, the revision wins.
+
+## Revision: one pipeline, one message per round
+
+### Why
+
+The entry decides well but still delivers each event on its own, and many producers never
+reach it. Neo hears from the daemon at several rhythms, each with its own "already told"
+record:
+
+- a wake per event, or a digest item held for the 15-minute flush
+  (`NeoWakeQueueRepository.flushDue`);
+- the turn list's own 30-minute beat and `neo_turn_told` counts (`attention/sweep.ts`,
+  `attention/turn-beat.ts`), and the same list shown again as prompt context
+  (`plan-context-pipeline.ts`);
+- producers that write to Neo's session without the entry: the runner's `tell`
+  (`service.ts` → `deliverForward`, used for human-turn reports and worker release
+  notes), worker reports and questions (`service.ts`, `worker-question:` keys), session
+  question notices (`tellSessionQuestion`), preference changes (`preferenceChanged`),
+  stall reminders (`neo-stall-reminder-write.ts`, three per todo), retired-question notes
+  (`neo-ask-todo-repository.ts`), external events (`mailSessionEvent` in `app.ts`) and
+  scheduled wakes (`session-schedule-delivery.ts`).
+
+The same fact can reach Neo through two doors, and a fix to one clock can leave another
+path silent: the turn list once went unsent for a day because the prompt hook reset the
+beat's timer.
+
+### Two ways in
+
+1. **Direct: the human.** Chat messages, card answers (`operations.ts` answer notes), and
+   the human working inside a worker session. These go straight to Neo, unfiltered and
+   unbatched, as today.
+2. **The round: everything else.** One superpipe, `neo.attention.round`, is the only
+   writer of daemon messages to Neo's session.
+
+Inside the round there are two inputs, and they are the same thing seen from two sides:
+what has piled up, and what has not moved. Both are read when the round runs.
+
+- **Held events (push).** A producer calls `neo.attention.tell(event)`. It decides as
+  today (read, decide, render) but no longer delivers: it stores the event, its level and
+  its rendered text in the existing `neo_notes` lane. The same subject replaces its older
+  held event (the latest state wins).
+- **Scanned state (pull).** The round reads what is stuck from current state: steps whose
+  next move is Neo's (the owner table below), stalled workers, idle asks, idle open PRs
+  (`coding.idle_with_open_pr`), held model lines. Nothing has to remember to report these;
+  if the state is still true, the round finds it.
+
+### Levels
+
+The kind's decision now returns a level instead of `wake` or `digest`. `drop` stays.
+
+| Level | Sends | Kinds |
+|---|---|---|
+| P1 decide now | starts a round at once | worker question, blocked or failed report; `turn.report` failed or needs_you; `worker.session_error`; `request.reply_failed`; `work.disk` at its floor; `coding.merge_held`, `coding.merge_failing`; scheduled wakes Neo set for itself |
+| P2 progress | next round | worker done reports, other `turn.report`; PR events (`coding.merge_confirmed`, external events, new PRs); finished-todo worker release; `todo.wait_ended` |
+| P3 stuck, nobody moved | next round, then again while unchanged | Neo-owned steps (the former turn list), `todo.stalled`, `todo.blocked`, `todo.unworked` not approved, `ask.idle`, `coding.idle_with_open_pr`, `model-routing.line_held`, `driver.health`, `coding.github_health` |
+| P4 for the record | only inside a message another level sends | `todo.line_moved`, `work.cleanup`, preference changes, retired questions, `work.disk` below its floor, `voice.key.saved` |
+
+### One round
+
+`neo.attention.round(now)`:
+
+1. **Read**: held events from `neo_notes`; scanned state; open cards covering each
+   subject; and per subject the told record (`neo_turn_told`, widened from steps to any
+   subject: id, since, times, told at).
+2. **Plan**, pure, `planNeoRound(items, told, neoBusy, now)`:
+   - one item per subject; a covered subject is dropped, as today;
+   - P1 present: send now;
+   - else P2 or a due P3 present and Neo idle: send now;
+   - else Neo busy: wait; the next round after Neo's turn ends sends;
+   - a P3 item is due when it is new, or when 30 minutes have passed since it was last
+     told and its `since` has not changed;
+   - P4 never starts a message.
+3. **Render**, pure: one message, sections in level order, one line per subject, with
+   absolute times and, for P3, how many times Neo has been told and since when.
+4. **Deliver**: one mailbox entry through `submitSessionEvent`; then mark the held events
+   delivered and bump the told record for every subject in the message, in one
+   transaction.
+5. **Escalate**, pure, from the same told record: a P3 subject told twice and unchanged
+   for a day opens the one human card (`turn-beat.ts`). The card says when Neo was told.
+
+The round runs on the 5-minute sweep and whenever a P1 event is held. A round that has
+nothing to send sends nothing. Only one round runs at a time.
+
+The prompt hook keeps the plan and memory context but no longer shows the turn list or
+counts as telling.
+
+### What goes away
+
+The per-event wake in `neo.attention.tell`, the 15-minute flush timer, the turn list's own
+beat, the stall reminder writer and its three-reminder count, and each bypassing
+producer's own delivery and "told" record. `todo.neo_step` ladders become P3 repeats.
+
+### Change plan
+
+Each slice is one PR from `dev`, failing tests first.
+
+1. **Build:** `planNeoRound` and the render, pure, with tests for each rule above; the
+   widened told record (migration adds `told_at`).
+2. **Wire:** `neo.attention.round` on the sweep; `tell` holds instead of delivering; the
+   turn list becomes the round's P3 scan; the prompt hook stops showing the list.
+3. **Wire, one PR each:** move onto `tell` the runner's `tell`, worker reports and
+   questions, session question notices, external events for Neo's session, and scheduled
+   wakes. Each PR deletes that producer's own delivery and receipts.
+4. **Delete:** the stall reminder writer, the 15-minute flush timer and the turn list
+   beat.
+
+Acceptance:
+
+| Case | Expected |
+|---|---|
+| A step fails while Neo is busy | Neo's next message after its turn names it, at P3 |
+| Five events and two stuck steps within one round | one message to Neo, ordered by level |
+| A worker asks a question | a round starts at once with the question first |
+| A stuck step stays unchanged | told again every 30 minutes; the human card opens only after two tells and a day |
+| Neo acts on the step | no further repeats; no card |
+| The prompt hook runs many times | no repeat is delayed |
+| The human sends a message or answers a card | delivered directly, never batched |
+
+## Original design (2026-11): summary
 
 About 20 producers write prose straight into Neo's session. Each decides alone whether to wake Neo, whether to repeat, and how to remember it already told Neo, using seven receipt stores and one in-memory set. Nothing re-checks whether an older message is still true.
 
