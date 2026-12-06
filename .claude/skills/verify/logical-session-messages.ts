@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
+import { SESSION_TRANSCRIPT_PAGE_SIZE } from '../../../packages/shared/src/types/session-transcript.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
@@ -77,6 +78,17 @@ try {
   ).content[0];
   assert(publication.type === 'text' && JSON.parse(publication.text).accepted);
 
+  if (process.argv.includes('--stress')) {
+    raw
+      .prepare(`WITH RECURSIVE history(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM history WHERE n < 50000)
+      INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, info_level,
+        replacement_metadata_normalized)
+      SELECT 'synthetic-' || n, ?, 'user', json_object('type', 'user', 'uuid', 'synthetic-' || n,
+        'message', json_object('role', 'user', 'content', 'Old prompt ' || n)),
+        '2026-01-01T00:00:00.000Z', 0, 1 FROM history`)
+      .run(worker);
+  }
+
   const save = async (type: 'user' | 'assistant', content: unknown, uuid = crypto.randomUUID()) => {
     assert(
       await app.db.saveSDKMessage(worker, {
@@ -102,12 +114,36 @@ try {
     ]);
     if (i < 60)
       await save('user', [
-        { type: 'tool_result', tool_use_id: toolId, content: `Synthetic result ${i}` },
+        {
+          type: 'tool_result',
+          tool_use_id: toolId,
+          content: `Synthetic result ${i}\n${'x'.repeat(64 * 1024)}`,
+        },
       ]);
   }
   const live = await app.sessionManager.getSessionForControl(worker);
   assert(live);
   await live.stateManager.setProcessing(inputId);
+  const timing = { first: [] as number[], earlier: [] as number[], expand: [] as number[] };
+  const read = async (name: keyof typeof timing, args = {}) => {
+    const start = performance.now();
+    const page = await app.db.getMessageFeedAsync({
+      feed: 'logical',
+      sessionId: worker,
+      limit: SESSION_TRANSCRIPT_PAGE_SIZE,
+      ...args,
+    });
+    timing[name].push(Number((performance.now() - start).toFixed(2)));
+    return page;
+  };
+  for (let i = 0; i < 5; i++) {
+    const first = await read('first');
+    assert.equal(first.rows.length, 20);
+    assert.equal((await read('earlier', { before: first.rows[0] })).rows.length, 20);
+    assert.equal((await read('expand', { turnId: first.rows.at(-1)!.id })).rows.length, 179);
+  }
+  writeFileSync(join(evidence, 'query-timing.json'), JSON.stringify(timing, null, 2));
+  assert(Math.max(...Object.values(timing).flat()) < 250, JSON.stringify(timing));
   const pairing = new DevicePairingRepository(raw).createCode('human', null, true, Date.now());
   await verifyAnsweredCardsWeb(
     app,
