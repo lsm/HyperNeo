@@ -6,13 +6,18 @@ import {
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
 import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
+import { neoTurnListOf, readNeoSteps } from '../../../../src/lib/neo/attention/sweep.ts';
+import { createNeoPlanContext } from '../../../../src/lib/neo/plan-context-pipeline.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoDraft,
 } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
-import { neoTurnMarkShown } from '../../../../src/storage/repositories/neo-turn-list-worker.ts';
+import {
+  neoTurnLastShown,
+  neoTurnMarkShown,
+} from '../../../../src/storage/repositories/neo-turn-list-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -87,6 +92,57 @@ describe('the Neo turn list beat and one-day card', () => {
     });
   });
   afterEach(() => db.close());
+
+  const prompt = async (now: number) => {
+    const run = gatewayFor(db).run.bind(gatewayFor(db));
+    const limits = { packs: () => [], limits: () => ({ running: 6, perGroup: 3 }) };
+    return createNeoPlanContext(async () => ({ asks: [], todos: [], questions: [] }), 12_000, {
+      now: () => now,
+      read: async (at) => {
+        const facts = await sessions.read('neoStepFacts', { includeFinishedAsks: true });
+        return neoTurnListOf(await readNeoSteps(facts, limits, at), facts, at);
+      },
+      lastShownAt: () => run(neoTurnLastShown, null),
+      markShown: (at) => run(neoTurnMarkShown, at),
+    })('prompt');
+  };
+  const fail = (id: string, at: number) =>
+    store.updateTodo(store.getTodo(id)!, { state: 'blocked', blockedBy: 'failure' }, at);
+
+  test('a step that fails wakes Neo on the next beat while prompts keep showing the list', async () => {
+    add('todo-1');
+    fail('todo-1', T0);
+    expect(await prompt(T0 + MINUTE)).toContain('(todo-1): it failed');
+    await sweep(T0 + 2 * MINUTE);
+    expect(lists()).toHaveLength(1);
+    for (let at = T0 + 10 * MINUTE; at <= T0 + 2 * 60 * MINUTE; at += 10 * MINUTE) {
+      await prompt(at);
+      await sweep(at + MINUTE);
+    }
+    expect(lists()).toHaveLength(4);
+  });
+
+  test('a step joining the list wakes Neo even when the list was told minutes ago', async () => {
+    add('todo-1', 'First');
+    await sweep(T0);
+    add('todo-2', 'Second', T0 + 5 * MINUTE);
+    await sweep(T0 + 6 * MINUTE);
+    expect(lists()).toHaveLength(2);
+    expect(lists()[1]).toContain('(todo-2)');
+    await sweep(T0 + 7 * MINUTE);
+    expect(lists()).toHaveLength(2);
+  });
+
+  test('the one-day card waits until Neo was woken twice for the step', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    await sweep(T0 + DAY + MINUTE);
+    expect(cards()).toEqual([]);
+    await sweep(T0 + DAY + 30 * MINUTE);
+    expect(cards()).toEqual([]);
+    await sweep(T0 + DAY + 31 * MINUTE);
+    expect(cards()).toHaveLength(1);
+  });
 
   test('ten steps waiting on Neo are one list message per 30 minutes', async () => {
     for (let index = 0; index < 10; index++) add(`todo-${index}`, `Step ${index}`);
