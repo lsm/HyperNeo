@@ -37,6 +37,19 @@ const checked = {
 };
 
 describe('nextStepOwner', () => {
+  test('a probe belongs to the daemon until the review deadline', () => {
+    const todo = {
+      ...blocked('waiting'),
+      wait: { since: 100, reviewAt: 200, probe: { every: 10, ask: 'Check the queue.' } },
+    };
+    expect(nextStepOwner(facts({ todo, now: 199 }))).toEqual({ owner: 'daemon' });
+    expect(nextStepOwner(facts({ todo, now: 200 }))).toEqual({
+      owner: 'neo',
+      reason: 'wait_review',
+      since: 200,
+    });
+  });
+
   test.each<[string, NeoStepFacts, ReturnType<typeof nextStepOwner>]>([
     [
       'an open card covers the todo',

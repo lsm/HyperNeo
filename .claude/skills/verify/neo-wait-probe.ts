@@ -29,9 +29,11 @@ mkdirSync(join(run, 'evidence'), { recursive: true });
 copyFileSync(new URL('./gh-stub.sh', import.meta.url), join(run, 'bin/gh'));
 
 const jobs = new Map<string, JobHandler>();
+let driverProcessor: JobQueueProcessor | undefined;
 const register = JobQueueProcessor.prototype.register;
 JobQueueProcessor.prototype.register = function (queue, handler, options) {
   jobs.set(queue, handler);
+  if (queue === 'neo.work.driver.refresh') driverProcessor = this;
   return register.call(this, queue, handler, options);
 };
 const readFacts = SessionScheduler.prototype.facts;
@@ -96,6 +98,7 @@ try {
   assert.notEqual(daemon.server.port, 8399);
   await daemon.spaceRuntimeService?.ready();
   await daemon.jobProcessor.stop();
+  await driverProcessor?.stop();
   const fireJob = jobs.get('sessionSchedule.fire');
   const deliverJob = jobs.get('worker_input');
   assert(fireJob && deliverJob);
@@ -339,11 +342,14 @@ try {
   steps.neoMessages = 0;
   archived = false;
   status = 'running';
-  const reminder = await call<{ ok: boolean; schedule: SessionSchedule }>('schedule.session.create', {
-    target: ref,
-    cadence: { kind: 'every', everyMs: 60_000 },
-    note: 'Check the release checklist.',
-  });
+  const reminder = await call<{ ok: boolean; schedule: SessionSchedule }>(
+    'schedule.session.create',
+    {
+      target: ref,
+      cadence: { kind: 'every', everyMs: 60_000 },
+      note: 'Check the release checklist.',
+    }
+  );
   assert(reminder.ok);
   await fire(reminder.schedule, 'skipped_busy');
   assert.equal(reminderReads, 0, 'a busy reminder should skip source reads');
@@ -351,6 +357,99 @@ try {
   await fire(await active(), 'skipped_delivery_unconfirmed');
   assert.equal(reminderReads, 1, 'an idle reminder should read its source');
   steps.reminderFactsReads = { busy: 0, idle: reminderReads };
+
+  const runNeoJob = async (queue: string, result: Record<string, boolean>) => {
+    const handler = jobs.get(queue);
+    assert(handler);
+    const job = daemon.jobQueue.enqueue({ queue, payload: { scope: 'neo' }, runAt: now });
+    assert.deepEqual(await handler(job), result);
+  };
+  const refresh = () => runNeoJob('neo.work.driver.refresh', { refreshed: true });
+  const sweep = () => runNeoJob('neo.pack.sweep', { swept: true });
+  const readTodo = async (id: string) => {
+    const { entry } = await call<{ entry: NeoAskEntry }>('neo.ask.read', { askId });
+    const todo = entry.todos.find((item) => item.id === id);
+    assert(todo);
+    return todo;
+  };
+  const attention = () =>
+    (
+      db
+        .prepare(`SELECT json_extract(payload, '$.message.message.content') AS text
+       FROM job_queue WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ?`)
+        .all(root) as { text: string }[]
+    )
+      .map(({ text }) => text)
+      .join('\n');
+  const timedId = 'time-only';
+  todos.addTodo(
+    timedId,
+    askId,
+    {
+      title: 'Time-only wait',
+      doneWhen: 'Time passes',
+      instruction: null,
+      check: null,
+      named: null,
+      approvedAt: 1,
+    },
+    1
+  );
+  const early = now + 60_000;
+  assert((await wait(early)).ok);
+  assert(
+    (
+      await call<{ ok: boolean }>('neo.todo.wait', {
+        todoId: timedId,
+        reason: 'Wait for the timer.',
+        reviewAt: early,
+      })
+    ).ok
+  );
+  now = early - 1;
+  await refresh();
+  await sweep();
+  assert.equal((await readTodo(todoId)).blockedBy, 'waiting');
+  assert.doesNotMatch(attention(), /\(probe-todo\): its wait is due for review/);
+  now = early;
+  await refresh();
+  assert.equal(
+    (await readTodo(todoId)).blockedBy,
+    'waiting',
+    'a probed wait stays waiting at review time'
+  );
+  assert.notEqual((await readTodo(timedId)).blockedBy, 'waiting', 'a time-only wait resumes');
+  await sweep();
+  assert.match(attention(), /\(probe-todo\): its wait is due for review/);
+  steps.deadline = { waitReview: true, timedWaitResumed: true, explicitMinutes: 1 };
+
+  const probeWait = (minutes: number, until?: Record<string, unknown>) =>
+    call<{ ok: boolean }>('neo.todo.wait', {
+      todoId,
+      reason: 'Wait for the queue to drain.',
+      probe: { every: minutes, ask },
+      until,
+    });
+  for (const [minutes, hours] of [
+    [10, 1],
+    [240, 16],
+  ]) {
+    assert((await probeWait(minutes)).ok);
+    const { since, reviewAt: deadline } = todos.getTodo(todoId)!.wait!;
+    assert.equal(deadline, since + hours * 3_600_000);
+    assert((await readTodo(todoId)).status.includes(new Date(deadline!).toISOString()));
+  }
+  steps.defaultHours = { every10: 1, every240: 16 };
+  assert(
+    (await probeWait(10, { pack: 'core', kind: 'todo_done', params: { todoId: timedId } })).ok
+  );
+  await refresh();
+  assert.equal((await readTodo(todoId)).blockedBy, 'waiting');
+  const timer = todos.getTodo(timedId)!;
+  todos.updateTodo(timer, { state: 'done', finishedAt: now }, now);
+  await refresh();
+  assert.notEqual((await readTodo(todoId)).blockedBy, 'waiting');
+  steps.conditionStillReleases = true;
   console.log(`wait-probe PASS ${JSON.stringify(steps)}`);
 } finally {
   Date.now = clock;
