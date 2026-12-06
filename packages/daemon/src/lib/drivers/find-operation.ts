@@ -318,15 +318,16 @@ export async function findRemotely(input: FindInput, deps: FindWorkDeps): Promis
 async function routeFindDaemon(input: FindInput, deps: FindWorkDeps) {
   const { daemon } = input;
   if (!daemon || input.localOnly) return { value: input };
+  let result: FindResult;
   try {
     if (!deps.remote.list().some(({ daemonId }) => daemonId === daemon))
       throw new Error('Daemon unavailable');
-    const result = await findOnDaemon(daemon, input, deps);
-    await deps.mirrorProjects?.(result.places);
-    return { reason: result };
+    result = await findOnDaemon(daemon, input, deps);
   } catch (error) {
     return { reason: { places: [], unreachable: [{ source: daemon, reason: describe(error) }] } };
   }
+  await deps.mirrorProjects?.(result.places);
+  return { reason: result };
 }
 
 export function askRemotely(

@@ -137,6 +137,28 @@ describe('work.find paging', () => {
     });
   });
 
+  test('a named peer mirror fault propagates as an operation fault', async () => {
+    const find = createFindWorkOperation({
+      adapters: () => [],
+      remote: {
+        list: () => [{ daemonId: 'peer' }],
+        invoke: async () => ({ places: [place('a', ['worker'])], unreachable: [] }),
+      },
+      mirrorProjects: async () => {
+        throw new Error('Project mirror failed');
+      },
+    });
+    await expect(
+      find.execute(
+        { daemon: 'peer', includeClosed: true, localOnly: false, limit: 50 },
+        {
+          source: 'internal',
+          role: 'neo',
+        }
+      )
+    ).rejects.toThrow('Project mirror failed');
+  });
+
   test('gives no cursor when nothing fits, so a caller never repeats the same page', () => {
     const places = [place('a', ['x'.repeat(150)])];
     const fitted = fitFindBudget(places, 10, '0.0');

@@ -52,8 +52,12 @@ const peerRef={adapter:'codex-desktop',id:'peer-worker',daemon:'peer'};
 const peerPlace={machine:'peer',name:'Fixture',daemon:'peer'};
 const peerWork={...work,ref:peerRef,place:peerPlace};
 const peerMarker='Todo dispatch: peer-start/100';
+const tailRef={...ref,id:'tail-worker',daemon:'peer'};
+let tail=Array.from({length:8},(_,i)=>({at:6+i,text:'Later input'}));
+let mirrorFault=false;
 const peerSearch=createOperationRegistry([createFindWorkOperation({
   adapters:()=>[],
+  mirrorProjects:async()=>{ if (mirrorFault) throw new Error('Synthetic mirror fault'); },
   remote:{
     list:()=>[{daemonId:'peer'}],
     invoke:async(daemon,name,input)=>{
@@ -80,6 +84,8 @@ const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 })
       return invokeOperation(peerSearch,name,input,_caller);
     if (name === 'work.adapters' && input.daemon === 'peer')
       return {kind:'completed',value:{ok:true,value:[{id:peerRef.adapter,capabilities:['status']}]}};
+    if (name === 'work.status' && (input.ref as {id?:string})?.id === tailRef.id)
+      return {kind:'completed',value:{ok:true,value:{...work,ref:tailRef,status:'done',recentInputs:tail}}};
     if (name === 'work.status' && (input.ref as {daemon?:string})?.daemon === 'peer')
       return {kind:'completed',value:{ok:true,value:peerWork}};
     if (name === 'work.read') {
@@ -160,6 +166,24 @@ try {
   assert.equal(calls.filter(name=>name==='work.read').length,1);
   assert(!calls.some(name=>name==='work.start' || name==='work.send'));
   result.peerMarkerRecovered=true;
+  seed('missing-from-tail',false);
+  sessions.queueOn('missing-from-tail',tailRef,'');
+  store.claimStart(store.getTodo('missing-from-tail')!,100);
+  await refresh();
+  assert.equal((await visible()).entry.todos.find(todo=>todo.id==='missing-from-tail')?.state,'doing');
+  assert.equal(sessions.readRef('missing-from-tail'),null);
+  assert(!calls.some(name=>name==='work.start' || name==='work.send'));
+  tail=[{at:5,text:'Todo dispatch: missing-from-tail/100'}];
+  await refresh();
+  assert.deepEqual(warnings,[]);
+  assert.deepEqual(sessions.readRef('missing-from-tail'),tailRef);
+  result.cappedInputWindowStayedPending=true;
+
+  mirrorFault=true;
+  assert.deepEqual(await invokeOperation(peerSearch,'work.find',{daemon:'peer',since:0},{
+    source:'internal',role:'neo',
+  }),{kind:'failed',code:'execution_failed',message:'Synthetic mirror fault'});
+  result.mirrorFaultReported=true;
   assert(service);
   seed('drain',false,'Keep working. '.repeat(2000)); seed('later',false);
   const registry=app.sessionManager.getOperationRegistry();

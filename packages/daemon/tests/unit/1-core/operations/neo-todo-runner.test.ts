@@ -2562,6 +2562,33 @@ describe('neo todo runner', () => {
     });
   }
 
+  test('an incomplete peer input window cannot authorize a repeat send', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      const remote = { ...ref, daemon: 'peer' };
+      h.sessions.queueOn(todo.id, remote, '');
+      h.store.claimStart(todo, 100);
+      const worker = { ref: remote, status: 'done', lastActivityAt: 13 };
+      const later = Array.from({ length: 8 }, (_, i) => ({ at: 6 + i, text: 'Later input' }));
+      h.setStatus({ ok: true, value: { ...worker, recentInputs: later } });
+      await h.runner.refresh(() => {});
+      expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+      expect(h.sessions.readRef(todo.id)).toBeNull();
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(0);
+
+      h.setStatus({
+        ok: true,
+        value: { ...worker, recentInputs: [{ at: 5, text: `Todo dispatch: ${todo.id}/100` }] },
+      });
+      await h.runner.refresh(() => {});
+      expect(h.sessions.readRef(todo.id)).toEqual(remote);
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(0);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('shutdown waits for an admitted start and leaves later work queued', async () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();

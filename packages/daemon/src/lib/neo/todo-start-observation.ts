@@ -5,6 +5,7 @@ import type {
 } from '../../storage/repositories/neo-todo-start-recovery.ts';
 import { FindWorkResultSchema } from '../drivers/find-operation.ts';
 import { ReadWorkInputSchema, ReadWorkResultSchema } from '../drivers/read-operation.ts';
+import { workInputWindowIsFull } from '../drivers/work-messages.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import {
   messageOpening,
@@ -42,12 +43,11 @@ async function observeInput(
   known: boolean,
   read: Read
 ): Promise<Observation> {
-  const outcome = await read('work.status', {
-    ref,
-    ...(ref.daemon ? {} : { since: Math.max(0, claimedAt - 1) }),
-  });
+  const since = ref.daemon ? undefined : Math.max(0, claimedAt - 1);
+  const outcome = await read('work.status', { ref, ...(since === undefined ? {} : { since }) });
   const inputs = readDriverInputs(outcome);
   const live = readDriverLive(outcome);
+  const full = inputs !== null && workInputWindowIsFull(inputs, since);
   const opening = input && messageOpening(input.message);
   const marker = todoDispatchMarker(todo.id, claimedAt);
   const landed =
@@ -55,7 +55,7 @@ async function observeInput(
       ({ at, text }) =>
         text.includes(marker) ||
         (!ref.daemon && at >= claimedAt && (opening ? text.includes(opening) : known))
-    ) ?? (!inputs || ref.daemon ? await readExactInput(ref, marker, read) : undefined);
+    ) ?? (!inputs || full || ref.daemon ? await readExactInput(ref, marker, read) : undefined);
   if (landed)
     return {
       value: {
@@ -65,7 +65,11 @@ async function observeInput(
         ...readDriverIdentity(outcome),
       },
     };
-  return !inputs || !live || live.status === 'queued' || (known && live.status === 'running')
+  return !inputs ||
+    full ||
+    !live ||
+    live.status === 'queued' ||
+    (known && live.status === 'running')
     ? { reason: null }
     : { value: null };
 }

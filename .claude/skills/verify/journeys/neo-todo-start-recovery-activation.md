@@ -19,8 +19,9 @@ This uses synthetic driver replies and exercises the Work card RPC.
 
 A peer fixture reports activity older than the local claim and omits the
 recent-input snapshot. The worker appears on the second discovery page. The
-exact history lookup must restore its worker link
-without another dispatch.
+exact history lookup must restore its worker link without another dispatch.
+A capped input window stays pending until the driver shows the marker. A
+project mirror failure surfaces as an operation fault.
 
 The same proof holds a driver start while the daemon shuts down, then releases
 the driver and reopens the database read-only. The admitted todo should retain

@@ -51,6 +51,8 @@ import { readHyperneoTodoEvidence } from './hyperneo-todo-evidence.ts';
 import {
   boundExchange,
   exchangeEntry,
+  INPUTS_AFTER,
+  RECENT_INPUTS,
   recentWorkInputs,
   withExchange,
   workEntryTime,
@@ -77,8 +79,6 @@ const SESSION_COLUMNS = `id, title, status, ${FOLDER} AS folder, last_active_at 
 const SESSIONS_PER_PLACE = 20;
 const CLOSED_SESSIONS = 500;
 const REPLY_LIMIT = 4_000;
-const TAIL_INPUTS = 8;
-const INPUTS_AFTER = 50;
 const LANDED_INPUT = `message_type = 'user' AND parent_tool_use_id IS NULL
   AND COALESCE(send_status, 'consumed') = 'consumed'
   AND COALESCE(input_kind, '') <> 'system'
@@ -509,7 +509,7 @@ export function readHyperneoInputs(db: BunDatabase, id: string, since?: number):
       ? db
           .prepare(
             `SELECT sdk_uuid AS inputId, timestamp, ${sdkMessageBodyAt('sdk_messages.rowid')} AS message FROM sdk_messages
-              WHERE session_id = ? AND ${LANDED_INPUT} ORDER BY timestamp DESC LIMIT ${TAIL_INPUTS}`
+              WHERE session_id = ? AND ${LANDED_INPUT} ORDER BY timestamp DESC LIMIT ${RECENT_INPUTS}`
           )
           .all(id)
           .reverse()
