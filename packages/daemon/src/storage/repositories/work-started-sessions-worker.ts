@@ -515,7 +515,9 @@ class WorkStartedSessionReads {
   }
 }
 
-const claimExclusive = (superpipe({})('work.claim-exclusive-workspace') as PipelineAPI)
+export const claimExclusiveWorkspace = (
+  superpipe({})('work.claim-exclusive-workspace') as PipelineAPI
+)
   .input(['db', 'id', 'folder', 'identity'])
   .pipe(
     (db: BunDatabase, id: string, folder: string, identity: string) => {
@@ -530,10 +532,6 @@ const claimExclusive = (superpipe({})('work.claim-exclusive-workspace') as Pipel
 
 class WorkStartedSessionWrites {
   constructor(private readonly db: BunDatabase) {}
-
-  claimExclusiveWorkspace(id: string, folder: string, identity: string): void {
-    claimExclusive(this.db, id, folder, identity);
-  }
 
   recordStarted(
     ref: StartedWork,
@@ -577,7 +575,7 @@ export const workStartedSessionWrites = defineRepositoryOp(
   'work.startedSessionWrites',
   'write',
   WorkStartedSessionWrites,
-  ['recordStarted', 'markUnusable', 'recordArchived', 'claimExclusiveWorkspace']
+  ['recordStarted', 'markUnusable', 'recordArchived']
 );
 
 export function readReleaseReuseRow(db: BunDatabase, todoId: string) {

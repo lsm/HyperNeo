@@ -7,7 +7,9 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   .claude/skills/verify/exclusive-worker-workspace.ts
 ```
 
-The helper creates a synthetic source repository and calls `work.start` with
+The helper creates a synthetic source repository and rejects one session insert
+through a SQLite trigger. It confirms that the failure releases the claim and
+removes the checkout. It then calls `work.start` with
 `exclusiveWorkspace: true` on the local HyperNeo adapter. It checks that the
 checkout is linked to the source Git repository. It tries another worker in that
 checkout and a direct chat through a symlink to a subdirectory. Both are refused.

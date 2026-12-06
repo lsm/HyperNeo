@@ -10,9 +10,10 @@ import {
   isExclusiveWorkerPath,
 } from '../drivers/exclusive-worker-workspace.ts';
 import {
-  workStartedSessionReads,
-  workStartedSessionWrites,
-} from '../../storage/repositories/work-started-sessions-worker.ts';
+  ExclusiveWorkspaceCreationRejected,
+  type SessionCreationOptions,
+} from '../../storage/repositories/session-repository.ts';
+import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { protectWorktree } from '../work-cleanup/protection.ts';
 import { lookupWorktreeBaseDir } from '../worktree-path-utils.ts';
 import { releaseWorkerSandbox } from '../drivers/worker-sandbox.ts';
@@ -387,28 +388,24 @@ export class SessionLifecycle {
     };
 
     try {
+      const options: SessionCreationOptions = {
+        enforceWorkspaceOwnership: true,
+        ownershipPath: baseWorkspacePath ?? undefined,
+      };
       if (params.exclusiveWorkspace && worktreeMetadata) {
         const folder = realpathSync.native(worktreeMetadata.worktreePath);
         const { dev, ino } = lstatSync(folder, { bigint: true });
-        await this.db.gateway.call(
-          workStartedSessionWrites,
-          'claimExclusiveWorkspace',
-          sessionId,
-          folder,
-          `${dev}:${ino}`
-        );
+        options.exclusiveWorkspace = { folder, identity: `${dev}:${ino}` };
       }
-      await this.db.createSession(session, {
-        enforceWorkspaceOwnership: true,
-        ownershipPath: baseWorkspacePath ?? undefined,
-      });
+      await this.db.createSession(session, options);
     } catch (error) {
+      const rejectedExclusive = error instanceof ExclusiveWorkspaceCreationRejected;
       if (
         worktreeMetadata &&
-        error instanceof Error &&
-        error.message.includes('is not registered to space')
+        (rejectedExclusive ||
+          (error instanceof Error && error.message.includes('is not registered to space')))
       ) {
-        await this.discardWorktree(worktreeMetadata);
+        await this.discardWorktree(worktreeMetadata, { force: !rejectedExclusive });
       }
       throw error;
     }
@@ -453,9 +450,12 @@ export class SessionLifecycle {
     }
   }
 
-  private async discardWorktree(worktree: WorktreeMetadata): Promise<void> {
+  private async discardWorktree(
+    worktree: WorktreeMetadata,
+    options?: { force?: boolean }
+  ): Promise<void> {
     try {
-      await this.worktreeManager.removeWorktree(worktree, true);
+      await this.worktreeManager.removeWorktree(worktree, true, options);
     } catch (removeError) {
       this.logger.error(
         '[SessionLifecycle] Failed to remove orphan worktree after admission failure:',

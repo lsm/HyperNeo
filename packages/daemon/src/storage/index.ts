@@ -24,6 +24,7 @@ import type { SQLiteQueryObservabilityOptions } from './sqlite-query-observabili
 import { ShortIdAllocator } from '../lib/short-id-allocator.ts';
 export { ShortIdAllocator } from '../lib/short-id-allocator.ts';
 import {
+  ExclusiveWorkspaceCreationRejected,
   sessionConfigReplacer,
   type SessionCreationOptions,
   SessionRepository,
@@ -221,13 +222,14 @@ export class Database {
   }
 
   async createSession(session: Session, options?: SessionCreationOptions): Promise<void> {
-    const selection = await this.gateway.call(
+    const result = await this.gateway.call(
       sessionWrites,
       'createSessionWithToolDefaults',
       structuredClone(postable(session)),
       options ? structuredClone(options) : undefined
     );
-    session.config.toolSelection = selection;
+    if ('rejected' in result) throw new ExclusiveWorkspaceCreationRejected(result.rejected);
+    session.config.toolSelection = result.selection;
     this.reactiveDb?.forgetSessionTask(session.id);
   }
 

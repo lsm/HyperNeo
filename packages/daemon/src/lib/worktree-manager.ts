@@ -885,7 +885,11 @@ export class WorktreeManager {
     }
   }
 
-  async removeWorktree(worktree: WorktreeMetadata, deleteBranch = true): Promise<void> {
+  async removeWorktree(
+    worktree: WorktreeMetadata,
+    deleteBranch = true,
+    { force = true } = {}
+  ): Promise<void> {
     const { worktreePath, mainRepoPath, branch } = worktree;
 
     const git = this.getGit(mainRepoPath);
@@ -895,12 +899,12 @@ export class WorktreeManager {
       const canonicalPath = existsSync(worktreePath) ? realpathSync(worktreePath) : worktreePath;
 
       if (worktrees.some((w) => w.path === canonicalPath)) {
-        await git.raw(['worktree', 'remove', canonicalPath, '--force']);
+        await git.raw(['worktree', 'remove', canonicalPath, ...(force ? ['--force'] : [])]);
       }
 
       if (deleteBranch && branch) {
         try {
-          await git.branch(['-D', branch]);
+          await git.branch([force ? '-D' : '-d', branch]);
         } catch {}
       }
     } catch (error) {
