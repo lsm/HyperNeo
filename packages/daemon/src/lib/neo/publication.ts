@@ -43,7 +43,7 @@ export function admitPublicationCard(
         reason: {
           accepted: false,
           reason: 'card_stale',
-          detail: `The human replied to card ${questionId} after it was written, so its text may be out of date. Ask it again with replaces: ${questionId} so it reflects their reply, then retry the same requestId with the new questionId.`,
+          detail: `The human replied to card ${questionId} after it was written, so its text may be out of date. Ask it again with replaces: ${questionId} so it reflects their reply, then retry the same requestId with the new questionId. If it cannot be replaced (human_decision_required), drop card and say in the text what changed since the card was written.`,
         },
       }
     : { value: { questionId, askId: question.askId } };

@@ -203,7 +203,7 @@ describe('Neo publication without runtime input attribution', () => {
     expect(await publish({ ...input, requestId: 'after-reply' }, caller)).toEqual({
       accepted: false,
       reason: 'card_stale',
-      detail: expect.stringContaining('replaces'),
+      detail: expect.stringMatching(/replaces: question.+drop card/),
     });
     expect(ledger.get(conversationId, publicationIdFor(root.sessionId, 'after-reply'))).toBeNull();
   });
