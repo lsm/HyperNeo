@@ -1,9 +1,4 @@
-import type {
-  GlobalSettings,
-  ProviderRecord,
-  SessionConfig,
-  ThinkingLevel,
-} from '@hyperneo/shared';
+import type { GlobalSettings, ProviderRecord, SessionConfig, Thinking } from '@hyperneo/shared';
 import {
   isOxapHarness,
   copilotAdapter,
@@ -194,7 +189,7 @@ function publishedCodexModel(model: string | undefined) {
     : undefined;
 }
 
-export function savedOxapCodexReasoning(model: string, thinkingLevel: ThinkingLevel | undefined) {
+export function savedOxapCodexReasoning(model: string, thinkingLevel: Thinking | undefined) {
   const thinking = parseThinking(thinkingLevel);
   return (
     thinking &&

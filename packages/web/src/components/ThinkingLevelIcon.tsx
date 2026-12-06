@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from '@hyperneo/shared';
+import type { Thinking } from '@hyperneo/shared';
 import { thinkingRank } from '@hyperneo/shared/thinking';
 import { useId } from 'preact/hooks';
 
@@ -20,7 +20,7 @@ const RAYS = [
 const RING_RADIUS = 15;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-export function ThinkingLevelIcon({ level }: { level: ThinkingLevel }) {
+export function ThinkingLevelIcon({ level }: { level: Thinking }) {
   const clipId = useId();
   const step = thinkingRank(level);
   const color = COLORS[step];

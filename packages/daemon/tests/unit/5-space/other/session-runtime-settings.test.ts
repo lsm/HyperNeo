@@ -283,7 +283,7 @@ describe('session.runtimeSettings.update on a cold chat and an OXAP provider', (
     h.sessions.set('codex', makeSession({ id: 'codex', config: oxapConfig }));
     const result = await run(h, 'session.runtimeSettings.update', {
       sessionId: 'codex',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
     expect(result).toEqual({
       ok: false,
@@ -317,7 +317,7 @@ describe('session.runtimeSettings.update', () => {
     const result = await run(h, 'session.runtimeSettings.update', {
       sessionId: 'plain',
       model: 'claude-haiku-4-5',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
     expect(result.ok).toBe(true);
     expect(h.persisted.get('plain')).toMatchObject({
@@ -446,7 +446,7 @@ describe('session.runtimeSettings.update', () => {
     h.live.set('plain', makeLiveSession(h, 'plain', 'idle'));
     const result = await run(h, 'session.runtimeSettings.update', {
       sessionId: 'plain',
-      thinkingLevel: 'think32k',
+      thinkingLevel: 'xhigh',
     });
     expect(result.ok).toBe(true);
     expect((result.notes as string[]).join(' ')).toContain('no-op');

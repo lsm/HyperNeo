@@ -64,7 +64,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Neo preferences', () => {
-  it.each(['medium', 'think16k'])('labels %s as Medium on the model pill', (thinkingLevel) => {
+  it('labels medium as Medium on the model pill', () => {
+    const thinkingLevel = 'medium';
     render(
       <NeoPreferences
         sessionId="neo:root"

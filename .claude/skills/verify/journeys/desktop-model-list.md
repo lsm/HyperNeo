@@ -24,7 +24,7 @@ Pass prints `desktop model list start PASS`, `desktop model list empty PASS`,
 and `desktop model list exhausted PASS`:
 
 - `desktop-model-list-start.json`: template `worker.desktop`, model
-  `desk-first`, effort `think8k` from the list, a chain of `desk-first` then
+  `desk-first`, effort `low` from the list, a chain of `desk-first` then
   `desk-second`, and one turn received by the model server for `desk-first`
   despite the target naming `desk-second`;
 - `desktop-model-list-default.json`: with the list cleared and the target
@@ -59,12 +59,11 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
   --settings-only
 ```
 
-The helper saves `think16k` and `medium` through the live settings RPC. Both entries are saved as `medium`. A
-subsequent save with `bogus` is refused with the field, value and supported
-levels, and the prior list stays saved. The helper then seeds `medium` in the
-synthetic DB and creates a desktop worker through the session lifecycle. The
-worker is assigned Medium without a warning.
+The helper saves ` MEDIUM ` and `medium` through the live settings RPC. Both
+entries are saved as `medium`. A subsequent save with `think16k` is refused
+with the field, value and supported levels. The prior list stays saved. The
+helper creates a desktop worker that is assigned Medium without a warning.
 
-Pass prints `desktop thinking save PASS` and `desktop thinking legacy PASS`.
+Pass prints `desktop thinking save PASS` and `desktop thinking worker PASS`.
 The RPC refusal and saved rows are in `desktop-thinking-save.json`. The
-worker configuration and warning are in `desktop-thinking-legacy.json`.
+worker configuration and warning are in `desktop-thinking-worker.json`.

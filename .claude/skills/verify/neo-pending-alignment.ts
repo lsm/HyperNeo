@@ -22,12 +22,12 @@ process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
 const fallback = {
   model: 'fixture-fallback',
   provider: 'glm' as const,
-  thinkingLevel: 'think8k' as const,
+  thinkingLevel: 'low' as const,
 };
 const primary = {
   model: 'fixture-primary',
   provider: 'anthropic',
-  thinkingLevel: 'think24k' as const,
+  thinkingLevel: 'high' as const,
 };
 const models = [fallback, primary].map((m) => ({
   id: m.model,

@@ -34,13 +34,15 @@ const LEGACY_THINKING = new Map<string, Thinking>([
   ['think64k', 'ultra'],
 ]);
 
-export const THINKING_PATTERN = `^\\s*(?:${[...THINKING, ...LEGACY_THINKING.keys()]
-  .map((level) =>
-    level.replace(/[a-z ]/g, (letter) =>
-      letter === ' ' ? '\\s+' : `[${letter}${letter.toUpperCase()}${letter === 'k' ? 'K' : ''}]`
-    )
-  )
-  .join('|')})\\s*$`;
+export const THINKING_PATTERN = `^\\s*(?:${THINKING.map((level) =>
+  level.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`)
+).join('|')})\\s*$`;
+
+export function parseThinking(value: unknown): Thinking | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  return THINKING.find((thinking) => thinking === normalized);
+}
 
 export function decodeLegacyThinking(
   value: unknown,
@@ -49,11 +51,7 @@ export function decodeLegacyThinking(
   if (typeof value !== 'string') return undefined;
   const normalized = value.trim().toLowerCase().replace(/\s+/g, ' ');
   if (kind === 'level' && normalized === 'auto') return 'off';
-  return THINKING.find((thinking) => thinking === normalized) ?? LEGACY_THINKING.get(normalized);
-}
-
-export function parseThinking(value: unknown): Thinking | undefined {
-  return decodeLegacyThinking(value, 'effort');
+  return LEGACY_THINKING.get(normalized) ?? parseThinking(normalized);
 }
 
 export function thinkingRank(value: unknown): number {

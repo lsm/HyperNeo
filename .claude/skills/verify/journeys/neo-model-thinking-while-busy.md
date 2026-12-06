@@ -27,4 +27,4 @@ next turn:
 Evidence: `$RUN/evidence/neo-model-busy.json` and `<step>.png`. On a build
 without the fix `picked-while-busy` fails: the pill shows Thinking: Off and the
 queued switch has no thinking level, although the saved preference says
-`think16k`.
+`medium`.

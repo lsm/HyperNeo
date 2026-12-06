@@ -221,24 +221,24 @@ describe('Session RPC Handlers - Extended', () => {
   });
 
   describe('session.thinking.set', () => {
-    test('saves think8k as low', async () => {
+    test('saves low', async () => {
       const sessionId = await createSession('/test/session-thinking');
 
       const result = (await daemon.messageHub.request('session.thinking.set', {
         sessionId,
-        level: 'think8k',
+        level: 'low',
       })) as { success: boolean; thinkingLevel: string };
 
       expect(result.success).toBe(true);
       expect(result.thinkingLevel).toBe('low');
     });
 
-    test('saves think24k as high', async () => {
+    test('saves high', async () => {
       const sessionId = await createSession('/test/session-thinking-24k');
 
       const result = (await daemon.messageHub.request('session.thinking.set', {
         sessionId,
-        level: 'think24k',
+        level: 'high',
       })) as { success: boolean; thinkingLevel: string };
 
       expect(result.success).toBe(true);
@@ -260,7 +260,7 @@ describe('Session RPC Handlers - Extended', () => {
       await expect(
         daemon.messageHub.request('session.thinking.set', {
           sessionId: 'non-existent',
-          level: 'think8k',
+          level: 'low',
         })
       ).rejects.toThrow();
     });

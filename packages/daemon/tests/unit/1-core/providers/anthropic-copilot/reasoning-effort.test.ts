@@ -8,7 +8,7 @@ import {
 describe('reasoningEffortForLevel', () => {
   it('maps each HyperNeo thinking level to an effort, and nothing without a level', () => {
     expect(
-      ['off', 'think8k', 'think16k', 'think24k', 'think32k', 'think48k', 'think64k'].map((level) =>
+      ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map((level) =>
         reasoningEffortForLevel(level, ['low', 'medium', 'high', 'xhigh'])
       )
     ).toEqual(['low', 'low', 'medium', 'high', 'xhigh', 'xhigh', 'xhigh']);

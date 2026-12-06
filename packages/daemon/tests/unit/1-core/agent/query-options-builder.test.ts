@@ -2028,16 +2028,13 @@ describe('QueryOptionsBuilder', () => {
       expect(result.resume).toBe('sdk-session-123');
     });
 
-    it.each(['think24k', 'high'] as const)(
-      'sends the same 24k thinking budget with %s',
-      async (thinkingLevel) => {
-        Object.assign(mockSession.config, { thinkingLevel });
-        const options = await builder.build();
-        const result = builder.addSessionStateOptions(options);
+    it('sends the 24k thinking budget for High', async () => {
+      Object.assign(mockSession.config, { thinkingLevel: 'high' });
+      const options = await builder.build();
+      const result = builder.addSessionStateOptions(options);
 
-        expect(result.thinking).toEqual({ type: 'enabled', budgetTokens: 24000 });
-      }
-    );
+      expect(result.thinking).toEqual({ type: 'enabled', budgetTokens: 24000 });
+    });
 
     it('sends a GLM level as its effort for Neo and ordinary sessions alike', () => {
       const sqlite = new BunDatabase(':memory:');
@@ -6062,19 +6059,21 @@ describe('liveThinkingUpdate', () => {
 
   it('keeps an explicit budget', () => {
     expect(
-      liveThinkingUpdate({ thinking: { type: 'enabled', budgetTokens: 16000 } }, 'think16k')
+      liveThinkingUpdate({ thinking: { type: 'enabled', budgetTokens: 16000 } }, 'medium')
         .maxThinkingTokens
     ).toBe(16000);
   });
 
   it('re-enables adaptive thinking with the level budget and passes effort through', () => {
-    expect(
-      liveThinkingUpdate({ thinking: { type: 'adaptive' }, effort: 'high' }, 'think24k')
-    ).toEqual({ maxThinkingTokens: 24000, effortLevel: 'high', disableThinking: false });
+    expect(liveThinkingUpdate({ thinking: { type: 'adaptive' }, effort: 'high' }, 'high')).toEqual({
+      maxThinkingTokens: 24000,
+      effortLevel: 'high',
+      disableThinking: false,
+    });
   });
 
   it('sends nothing when the provider omits thinking', () => {
-    expect(liveThinkingUpdate({}, 'think8k')).toEqual({
+    expect(liveThinkingUpdate({}, 'low')).toEqual({
       maxThinkingTokens: undefined,
       effortLevel: undefined,
       disableThinking: undefined,
