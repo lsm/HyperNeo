@@ -24,6 +24,9 @@ function put(
     session?: string;
     inputKind?: 'system';
     isReplay?: boolean;
+    isSynthetic?: boolean;
+    origin?: 'system';
+    subtype?: string;
   } = {}
 ) {
   const message = {
@@ -31,13 +34,15 @@ function put(
     uuid: id,
     inputKind: options.inputKind,
     isReplay: options.isReplay,
+    isSynthetic: options.isSynthetic,
+    subtype: options.subtype,
     parent_tool_use_id: options.parent,
     message: { role: type, content },
   };
   const facts = deriveSdkMessageColumns(message);
   db.prepare(`INSERT INTO sdk_messages
-    (id, session_id, message_type, sdk_message, timestamp, send_status, is_terminal, parent_tool_use_id, has_tool_result, tool_result_only, input_kind, is_replay)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    (id, session_id, message_type, sdk_message, timestamp, send_status, is_terminal, parent_tool_use_id, has_tool_result, tool_result_only, input_kind, is_replay, is_synthetic, origin, message_subtype)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     id,
     options.session ?? 's',
     type,
@@ -49,7 +54,10 @@ function put(
     facts.has_tool_result,
     facts.tool_result_only,
     facts.input_kind,
-    facts.is_replay
+    facts.is_replay,
+    facts.is_synthetic,
+    options.origin ?? null,
+    options.subtype ?? null
   );
 }
 
@@ -160,5 +168,57 @@ describe('readSessionTranscript', () => {
     expect(current()).toMatchObject({ tools: 2, current: { summary: '2.txt', status: 'failed' } });
     db.prepare('DELETE FROM sdk_messages WHERE id = ?').run('first-result');
     expect(current()).toMatchObject({ tools: 2, current: { summary: '1.txt', status: 'running' } });
+  });
+
+  test('keeps a turn whole across compaction and SDK-injected inputs', () => {
+    const delivery = { origin: 'system', isSynthetic: true } as const;
+    const injected = { isSynthetic: true } as const;
+    put('delivery-1', 'user', 'Worker delivery: first task', delivery);
+    put('think-1', 'assistant', [{ type: 'thinking', thinking: 'plan' }]);
+    put('call-1', 'assistant', [tool(1)]);
+    put('result-1', 'user', result(1));
+    put('image-note', 'user', text('[Image: original 1320x2868]'), injected);
+    put('call-2', 'assistant', [tool(2)]);
+    put('result-2', 'user', result(2));
+    put('compact', 'system', undefined, { subtype: 'compact_boundary' });
+    put(
+      'summary',
+      'user',
+      'This session is being continued from a previous conversation.',
+      injected
+    );
+    put('stdout', 'user', '<local-command-stdout>Compacted </local-command-stdout>', {
+      ...injected,
+      isReplay: true,
+    });
+    put('compact-end', 'result');
+    put('delivery-2', 'user', 'Worker delivery: second task', delivery);
+    put('call-3', 'assistant', [tool(3)]);
+    const page = readSessionTranscript(db, 's', {});
+    expect(page.rows.map((row) => row.id)).toEqual([
+      'delivery-1',
+      'think-1',
+      'delivery-2',
+      'call-3',
+    ]);
+    expect(page.rows[1].turn).toMatchObject({ tools: 2, thinking: 1, ended: true });
+    expect(page.rows[3].turn).toMatchObject({ tools: 1, ended: false });
+    expect(readSessionTranscript(db, 's', { turnId: 'think-1' }).rows.map((row) => row.id)).toEqual(
+      ['think-1', 'call-1', 'result-1', 'call-2', 'result-2']
+    );
+  });
+
+  test('counts a page in logical messages, each a prompt with its turn', () => {
+    for (let i = 1; i <= 21; i++) {
+      put(`prompt-${i}`, 'user', `Prompt ${i}`);
+      put(`call-${i}`, 'assistant', [tool(i)]);
+      put(`end-${i}`, 'result');
+    }
+    const page = readSessionTranscript(db, 's', {});
+    expect(page.rows).toHaveLength(40);
+    expect(page.rows.slice(0, 2).map((row) => row.id)).toEqual(['prompt-2', 'call-2']);
+    expect(page.hasMore).toBe(true);
+    const older = readSessionTranscript(db, 's', { before: page.rows[0] });
+    expect(older).toMatchObject({ rows: [{ id: 'prompt-1' }, { id: 'call-1' }], hasMore: false });
   });
 });
