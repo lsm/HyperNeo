@@ -796,16 +796,38 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_locked_launch_and_a_crash_stay_suppressed_after_ten_quiet_minutes() {
+    async fn a_locked_launch_resumes_after_ten_quiet_minutes_since_launch() {
+        static IDLE: AtomicU64 = AtomicU64::new(10_000);
+        let dir = tempfile::tempdir().unwrap();
+        let guardian = guardian_script(
+            dir.path(),
+            "echo 'covered 1'\necho unlocked\nwhile read line; do :; done\necho 'ended stopped'",
+        );
+        let (gate, task) = Gatekeeper::new(
+            guardian,
+            |_| true,
+            Some((|| Some(true), || IDLE.load(Ordering::SeqCst) as f64)),
+        );
+        tokio::time::pause();
+        tokio::spawn(task);
+        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+        tokio::time::advance(RESUME - Duration::from_secs(1)).await;
+        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+
+        IDLE.store(599, Ordering::SeqCst);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+        IDLE.store(600, Ordering::SeqCst);
+        tokio::time::resume();
+        assert_eq!(gate.gate("first", true, None).await, Ok(()));
+        assert!(gate.retired("first").await);
+    }
+
+    #[tokio::test]
+    async fn a_crash_stays_suppressed_after_ten_quiet_minutes() {
         static LOCKED: AtomicBool = AtomicBool::new(false);
         let dir = tempfile::tempdir().unwrap();
         let guardian = guardian_script(dir.path(), "echo 'covered 1'\nkill -9 $$");
-        let (launched, task) = Gatekeeper::new(
-            guardian.clone(),
-            |_| true,
-            Some((|| Some(true), || 10_000.0)),
-        );
-        tokio::spawn(task);
         let (crashed, task) = Gatekeeper::new(
             guardian,
             |_| true,
@@ -818,7 +840,6 @@ mod tests {
 
         tokio::time::pause();
         tokio::time::advance(RESUME + Duration::from_secs(1)).await;
-        assert!(launched.gate("first", true, None).await.is_err());
         assert!(crashed.gate("first", true, None).await.is_err());
     }
 
