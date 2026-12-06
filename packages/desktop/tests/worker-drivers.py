@@ -1924,14 +1924,15 @@ if CommandLine.arguments.count == 2 {
 
         chromium_copy = dict(press, fixture_copy=[str(writer), self.pasteboard],
                              fixture_copy_mode='foreground', fixture_copy_bundle='com.google.Chrome',
-                             fixture_result={'structuredContent': {'effect': 'unverifiable'}})
+                             fixture_result={'structuredContent': {'effect': 'unverifiable'}},
+                             fixture_away=True, repeatable=True)
         unchanged = status()['change_count']
-        result = self.dispatch('click', dict(chromium_copy, fixture_away=False),
-                               workDir=str(self.work))['result']
-        self.assertIs(result.get('clipboard_changed'), False, result)
-        self.assertEqual(status()['change_count'], unchanged)
-        result = self.dispatch('click', dict(chromium_copy, fixture_away=True),
-                               workDir=str(self.work))['result']
+        pixel_route = {'structuredContent': {'effect': 'unverifiable', 'escalation': {'target': 'px'}}}
+        for overrides in ({'fixture_away': False}, {'repeatable': False}, {'fixture_result': pixel_route}):
+            result = self.dispatch('click', dict(chromium_copy, **overrides), workDir=str(self.work))['result']
+            self.assertIs(result.get('clipboard_changed'), False, (overrides, result))
+            self.assertEqual(status()['change_count'], unchanged)
+        result = self.dispatch('click', chromium_copy, workDir=str(self.work))['result']
         self.assertIs(result.get('clipboard_changed'), True, result)
         self.assertGreater(status()['change_count'], unchanged)
 
@@ -1948,9 +1949,9 @@ if CommandLine.arguments.count == 2 {
                     for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                     if line.startswith('call click ')]
         self.assertEqual(attempts[len(calls):],
-                         ['background', 'background', 'foreground', 'background', 'background'])
+                         ['background'] * 4 + ['foreground', 'background', 'background'])
         print('chromium_copy=one_foreground_retry present=clipboard_unchanged '
-              'background_copy=no_retry safari=no_retry')
+              'nonrepeatable=no_retry pixel_route=no_retry background_copy=no_retry safari=no_retry')
 
     def test_a_click_beside_a_control_presses_it(self):
         pid = finder()

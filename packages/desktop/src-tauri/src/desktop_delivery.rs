@@ -95,7 +95,13 @@ pub(super) fn wants_foreground(
     copy_target: Option<&str>,
 ) -> bool {
     let structured = &body["structuredContent"];
-    if structured["effect"] == "unverifiable"
+    let escalation = &structured["escalation"];
+    if repeatable
+        && structured["effect"] == "unverifiable"
+        && escalation
+            .get("target")
+            .or_else(|| escalation.get("recommended"))
+            .is_none_or(|route| route == "foreground")
         && copy_target.is_some_and(chromium_browser)
         && element_press(tool, arguments)
     {
