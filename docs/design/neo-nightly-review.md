@@ -35,27 +35,37 @@ The schedule source does all reads and the send.
 
 ## Changes
 
-1. **Nightly only.** `admitReview` admits a review only in the 03:00 Eastern hour, and only
-   when the inputs since the last fired review number at least 5. Delete the 20-message
+1. **Nightly only.** `admitReview` admits a review only in the 03:00 Eastern hour, only when
+   no review has fired yet on that Eastern date, and only when there are at least 5 inputs.
+   Keep the 15-minute check so a busy skip can retry within the hour. Delete the 20-message
    trigger. One pass a day is enough, and mid-day passes compete with live work (the source
    has 58 `skipped_busy` runs so far). Inputs on a quiet day are kept and roll into the next
    night's count.
 2. **Read the whole day.** Besides human messages, the source passes two more lists. Todos that
    finished since the last review (title and end state) show what was done. Cards the human
-   answered (question and answer) show what Neo asked. "Since the last review" is the last
-   `fired` run in `session_schedule_runs`, a fact the scheduler already records. The threshold
-   counts all three lists.
+   answered (question and answer) show what Neo asked. The schedule note, which the scheduler
+   saves only when a review fires, holds the cursor. It already holds the last human-message
+   sequence. Add the time the source read its inputs (the cutoff for todos and answers) and the
+   Eastern date of the review. The next review reads todos and answers after that cutoff, so
+   nothing that changes between the read and the send is lost. The digest includes the cutoff,
+   so a night with only todos or answers can still fire. The threshold counts the same
+   records the turn shows: a message with no text left (image or reference only) is not shown
+   and does not count, and five todos with no messages are enough.
 3. **Three jobs in one turn.** The message asks Neo to:
    - Tidy memories: merge duplicates under one key, condense, fix or delete stale entries, and
      save new durable lessons. Memory changes apply directly, as they do today.
    - Review every standing rule against the day. If nothing needs changing, do nothing.
-   - Promote patterns: when today's message or card answer matches an earlier one (found with
-     `neo.ask.search` or an existing memory), turn it into a rule and delete the memory it
-     replaces. Rules are capped at 20 and the live list is full, so a new rule must merge with
-     an existing one or replace a stale one.
-4. **One rule card a night.** All rule edits from the pass go into a single `neo.rule.ask`
-   call: adds and removes together, at most one card per night, and none on nights with no
-   rule change.
+   - Promote patterns: when today's message or card answer matches one from an earlier day,
+     propose it as a rule. Evidence must be a dated human message or card answer: earlier
+     cards via `neo.ask.search`, earlier messages via `neo.conversation.asks.read`, or an
+     existing memory that points to one.
+     Keep the memory until the human applies that proposal; a later review removes the
+     duplicate once the rule exists. Rules are capped at 20 and the live list is full, so a new
+     rule must merge with an existing one or replace a stale one.
+4. **One rule card a night.** The turn tells Neo to put all rule edits into a single
+   `neo.rule.ask` call: adds and removes together, and no card on nights with no rule change.
+   `neo.rule.ask` only dedupes by request id, so this is an instruction to Neo, not a check
+   in code.
 
 ## Rules: direct edit or one card
 
@@ -77,11 +87,19 @@ Memories need no card. They load only when a search hits them, so a wrong memory
 
 1. Pure: nightly-only `admitReview` with the 5-input threshold, and the new message sections
    (finished todos, answered cards, rule review, pattern promotion). Tests call
-   `buildNeoMemoryReview` directly. A quiet day is `not_due`, a busy day at 03:00 is due, a
-   busy day at 14:00 is `not_due`, and the message lists both new sections.
-2. Wire: the source reads finished todos, answered cards and the last fired run, and passes
-   them in. Verify on an isolated daemon by seeding a day of input and seeing the review turn
+   `buildNeoMemoryReview` directly. Four inputs are `not_due` and five are due at 03:00, also
+   five todos with no messages. A busy day at 14:00 is `not_due`, a second check at 03:20
+   after a 03:05 review is `not_due`, and the message lists both new sections.
+2. Wire: the source reads the note's cursor, finished todos and answered cards after its
+   cutoff, and passes them in. Verify on an isolated daemon by seeding a day of input and seeing the review turn
    arrive in Neo's session.
+
+## Limits
+
+- If the daemon is down or Neo is busy for the whole 03:00 hour, that night is missed and its
+  inputs roll into the next night. `fired` means the turn was delivered, not that Neo finished it.
+- Above 200 memories the turn shows a count and asks Neo to search, so duplicate cleanup is
+  best effort.
 
 ## Not included
 
