@@ -235,7 +235,11 @@ mod tests {
         let mut body = json!({
             "content": [{"type": "text", "text": "No change. Retry with delivery_mode:\"foreground\" if allowed.\nSent."}],
             "structuredContent": {"effect": "suspected_noop", "hint": "Retry in foreground.",
-                "escalation": {"recommended": "foreground"}, "next_call": {"tool": "get_window_state"}},
+                "escalation": {"target": "foreground", "reason": "suspected_noop"},
+                "route": "accessibility", "delivery": {"mode": "background"},
+                "summary": "No change. Retry with delivery_mode:\"foreground\" if allowed.",
+                "next_call": {"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7,
+                    "delivery_mode": "foreground"}}},
         });
         reword("click", &mut body);
         assert!(!body.to_string().contains("foreground"), "{body}");
@@ -245,14 +249,36 @@ mod tests {
         );
         assert_eq!(body["structuredContent"]["hint"], MISSED);
         assert_eq!(
-            body["structuredContent"]["next_call"]["tool"],
-            "get_window_state"
+            body["structuredContent"]["next_call"],
+            json!({"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7}})
         );
+        assert_eq!(body["structuredContent"]["summary"], "No change.");
         assert!(!wants_foreground(
             "click",
             &json!({"element_token": "s00000001:2"}),
             &body
         ));
+    }
+
+    #[test]
+    fn a_refused_key_keeps_the_error_code_and_strips_nested_advice() {
+        let mut body = json!({"structuredContent": {
+            "effect": "refused", "route": "synthetic_events",
+            "error": {"code": "background_unavailable", "hint": "Check the window. Foreground only if allowed."},
+            "summary": "No input sent. Retry with delivery_mode:\"foreground\".",
+            "next_call": {"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7,
+                "delivery_mode": "background"}}
+        }});
+        reword("press_key", &mut body);
+        assert_eq!(body["structuredContent"]["summary"], "No input sent.");
+        assert_eq!(
+            body["structuredContent"]["error"],
+            json!({"code": "background_unavailable", "hint": "Check the window."})
+        );
+        assert_eq!(
+            body["structuredContent"]["next_call"]["arguments"],
+            json!({"pid": 42, "window_id": 7})
+        );
     }
 
     #[test]

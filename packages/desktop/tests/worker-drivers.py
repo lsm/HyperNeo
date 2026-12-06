@@ -77,6 +77,8 @@ with channel.makefile('rb') as stream:
                     'suggestion': 'Retry this action with delivery_mode:"foreground".',
                     'hint': 'Retry with delivery_mode:"foreground" if the user allows it.',
                     'escalation': {'target': 'foreground', 'reason': 'delivery_failed'}}}
+        if arguments.get('fixture_result') and arguments.get('delivery_mode') == 'background':
+            result = arguments['fixture_result']
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
                 'window_id': arguments['window_id'], 'screenshot_frame_valid': True,
@@ -1800,6 +1802,35 @@ esac
         self.assertIn('did not bring the window forward', json.dumps(reply.get('content')), reply)
         print('delivery=host_chosen missed_hint=reworded foreground=refusal_or_missed_press_while_away '
               'returned=stayed_background')
+
+    def test_a_chromium_key_retries_once_for_a_verified_window_while_away(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='press_key', arguments={'pid': pid})
+        chromium = {'effect': 'unverifiable', 'route': 'synthetic_events',
+                    'delivery': {'mode': 'background'},
+                    'escalation': {'target': 'foreground', 'reason': 'delivery_failed'}}
+        native = {key: value for key, value in chromium.items() if key != 'escalation'}
+
+        def modes(structured, away, **target):
+            reply = self.dispatch('press_key', {'pid': pid, 'key': 'Return', 'fixture_away': away,
+                                  'fixture_result': {'structuredContent': structured}, **target},
+                                  workDir=str(self.work))['result']
+            self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
+            self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+            home = next(self.work.glob('d-*'))
+            return [json.loads(line[len('call press_key '):])['delivery_mode']
+                    for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                    if line.startswith('call press_key ')]
+
+        calls = modes(native, True, window_id=window)
+        self.assertEqual(calls, ['background'])
+        self.assertEqual(modes(chromium, False, window_id=window), calls + ['background'])
+        calls += ['background']
+        self.assertEqual(modes(chromium, True), calls + ['background'])
+        calls += ['background']
+        self.assertEqual(modes(chromium, True, window_id=window), calls + ['background', 'foreground'])
+        print('chromium_key=one_foreground_retry native_key=background present=background no_window=background')
 
     def test_a_click_beside_a_control_presses_it(self):
         pid = finder()
