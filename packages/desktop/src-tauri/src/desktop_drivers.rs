@@ -1794,6 +1794,20 @@ mod peer_tests {
     }
 
     #[tokio::test]
+    async fn build_reports_the_app_version_and_commit() {
+        let directory = tempfile::tempdir().unwrap();
+        let drivers = locked_use_drivers(&directory, None);
+        let request = serde_json::from_str(r#"{"action":"build"}"#).unwrap();
+        let build = drivers
+            .request(request, Instant::now() + Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(build["commit"], env!("HYPERNEO_BUILD_COMMIT"));
+        assert_eq!(build["commit"].as_str().unwrap().len(), 40);
+    }
+
+    #[tokio::test]
     async fn locked_use_gives_a_locked_mac_to_one_worker_until_it_stops() {
         let directory = tempfile::tempdir().unwrap();
         let seen = directory.path().join("seen");
