@@ -87,7 +87,11 @@ if (process.argv.includes('--first-space')) {
     const hub = await connect(daemon.server.port);
     const result = await hub.request<unknown[]>('space.listWithTasks', { summary: true });
     assert.deepEqual(result, []);
-    writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(result, null, 2));
+    const oldMarker = daemon.db.getDatabase().prepare(
+      "SELECT applied_at FROM migration_markers WHERE key = 'migration_013'"
+    ).get();
+    writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ spaces: result, oldMarker }, null, 2));
+    assert.deepEqual(oldMarker, { applied_at: 1 }, 'Historical migrations must stay marked as applied');
     console.log('PASS Space boots and lists no Spaces on a database with legacy GitHub tables');
   } finally {
     await stop();
@@ -115,11 +119,12 @@ try {
   const oldPin = digest(oldPayload);
   const invalidPin = digest('Synthetic hash mismatch');
   const configWithLegacyLevel = { ...model, thinkingLevel: ' THINK24K ', maxTokens: 4096, temperature: 1 };
+  const desktopControlChain = [{ ...model, thinkingLevel: 'THINK8K' }, model, { ...model, thinkingLevel: null }];
   db.transaction(() => {
     db.prepare('UPDATE global_settings SET settings = ?').run(JSON.stringify(settings));
     db.prepare(`INSERT INTO sessions (id, title, created_at, last_active_at, status, config, metadata)
       VALUES ('fixture-session','Fixture session','2026-01-01','2026-01-01','ended',?,?)`)
-      .run(JSON.stringify(configWithLegacyLevel), JSON.stringify({ pendingModelSwitch: { ...model, thinkingLevel: 'extra  high' }, keep: 'session data' }));
+      .run(JSON.stringify(configWithLegacyLevel), JSON.stringify({ pendingModelSwitch: { ...model, thinkingLevel: 'extra  high' }, desktopControlChain, keep: 'session data' }));
     db.prepare(`INSERT INTO space_long_horizon_agents (id, space_id, handle, display_name, status, thinking_level, model_pool, created_at, updated_at)
       VALUES ('fixture-agent',?,'fixture-agent','Fixture agent','disabled','think48k',?,1,1)`).run(space.id, JSON.stringify(pool));
     db.prepare(`INSERT INTO space_agent_templates (key, space_id, handle, display_name, thinking_level, model_pool, created_at, updated_at)
@@ -179,7 +184,7 @@ try {
     ).get();
     return {
       settings: Object.fromEntries(Object.keys(settings).map((key) => [key, global.settings[key]])),
-      session: { config: Object.fromEntries(Object.keys(configWithLegacyLevel).map((key) => [key, session.config[key]])), note: session.metadata.keep },
+      session: { config: Object.fromEntries(Object.keys(configWithLegacyLevel).map((key) => [key, session.config[key]])), desktopControlChain: session.metadata.desktopControlChain, note: session.metadata.keep },
       current: { agents, ...rest }, hooksForRun, hooksForInvalid, versionRows, pins,
       agent: readAgent('space_long_horizon_agents', "id = 'fixture-agent'"),
       template: readAgent('space_agent_templates', "key = 'fixture.thinking'"),
@@ -201,6 +206,7 @@ try {
     },
   });
   assert.deepEqual(upgraded.session.config, { ...configWithLegacyLevel, thinkingLevel: 'high' });
+  assert.deepEqual(upgraded.session.desktopControlChain, [{ ...model, thinkingLevel: 'low' }, model, { ...model, thinkingLevel: null }]);
   assert.equal(upgraded.session.note, 'session data');
   const canonicalPool = [{ ...pool[0], thinkingLevel: 'medium' }, pool[1]];
   const canonicalSlot = { ...slot, thinkingLevel: 'ultra', modelPool: canonicalPool };
