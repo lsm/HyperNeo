@@ -168,3 +168,37 @@ test('delivery observations include a merged PR head when requested and fail clo
   );
   expect(absent.prs[0].head).toBeNull();
 });
+
+test('a daemon with a running desktop app reads the app build ancestry too', async () => {
+  const url = pull(300);
+  const { spawn, calls } = github({ status: 'ahead' });
+  const read = await readGithubDeploys(
+    [url],
+    async () => [
+      { daemon: 'local', commit: 'daemon-build', desktopApp: 'app-build' },
+      { daemon: 'old-app', commit: 'daemon-build', desktopApp: null },
+    ],
+    spawn,
+    async () => 'merge-app'
+  );
+  expect(read.daemons).toEqual([
+    {
+      daemon: 'local',
+      commit: 'daemon-build',
+      desktopApp: 'app-build',
+      contains: ['merge-app'],
+      desktopAppContains: ['merge-app'],
+    },
+    {
+      daemon: 'old-app',
+      commit: 'daemon-build',
+      desktopApp: null,
+      contains: ['merge-app'],
+      desktopAppContains: [],
+    },
+  ]);
+  expect(calls.map((call) => call[2])).toEqual([
+    'repos/synthetic/deploy-pin/compare/merge-app...daemon-build',
+    'repos/synthetic/deploy-pin/compare/merge-app...app-build',
+  ]);
+});

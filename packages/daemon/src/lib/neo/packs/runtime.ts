@@ -7,6 +7,8 @@ import { CodingTodoPrRepository } from './coding/todo-prs.ts';
 import { hostname } from 'node:os';
 import type { Database } from '../../../storage/sqlite-compat.ts';
 import { BUILD_METADATA } from '../../build-metadata.ts';
+import { getDataDir } from '../../data-dir.ts';
+import { readDesktopAppBuild } from '../../desktop/app-build.ts';
 import { remoteDaemons } from '../../remote-daemons/registry.ts';
 import { readNeoDaemonCommits } from '../daemon-commits.ts';
 import { createCodingBranchPrReader } from './coding/branch-reader.ts';
@@ -50,8 +52,15 @@ export function createNeoCodingReaders(db: () => Database) {
   const readDeploys = (urls: readonly string[], heads?: NeoWorkPrReader) =>
     readGithubDeploys(
       urls,
-      () =>
-        readNeoDaemonCommits({ name: hostname(), commit: BUILD_METADATA.commit }, remoteDaemons),
+      async () =>
+        readNeoDaemonCommits(
+          {
+            name: hostname(),
+            commit: BUILD_METADATA.commit,
+            desktopApp: (await readDesktopAppBuild(getDataDir()))?.commit,
+          },
+          remoteDaemons
+        ),
       undefined,
       readMerge,
       readAncestry,

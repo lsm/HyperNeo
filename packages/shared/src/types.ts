@@ -510,6 +510,11 @@ export interface HealthStatus {
     active: number;
     total: number;
   };
+  desktopApp?: {
+    version: string | null;
+    commit: string | null;
+    matchesDaemon: boolean;
+  } | null;
 }
 
 export type AuthMethod = 'oauth' | 'oauth_token' | 'api_key' | 'none';
