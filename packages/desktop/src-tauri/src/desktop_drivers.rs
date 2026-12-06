@@ -527,6 +527,12 @@ impl Drivers {
         {
             return Err("Desktop host is shutting down".into());
         }
+        if request.action == "build" {
+            return Ok(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "commit": env!("HYPERNEO_BUILD_COMMIT"),
+            }));
+        }
         if request.action == "closeEnded" {
             return self
                 .close_ended(request.todos.as_deref().unwrap_or_default())

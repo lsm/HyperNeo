@@ -8,7 +8,7 @@ import type { NeoWorkPrReader } from './work-prs.ts';
 import type { NeoDaemonCommit } from '../../daemon-commits.ts';
 export type NeoDeployRead = {
   prs: { url: string; head?: string | null; mergeCommit: string | null }[];
-  daemons: (NeoDaemonCommit & { contains: string[] })[];
+  daemons: (NeoDaemonCommit & { contains: string[]; desktopAppContains?: string[] })[];
 };
 export type NeoDeployReader = (urls: readonly string[]) => Promise<NeoDeployRead>;
 const MergeSchema = z.object({
@@ -72,7 +72,7 @@ export async function readGithubDeploys(
   readHeads?: NeoWorkPrReader
 ): Promise<NeoDeployRead> {
   const heads = await readHeads?.(urls);
-  const prs = [];
+  const prs: NeoDeployRead['prs'] = [];
   for (const url of urls)
     prs.push({
       url,
@@ -86,17 +86,21 @@ export async function readGithubDeploys(
           }
         : {}),
     });
-  const daemons = [];
-  for (const daemon of await daemonCommits()) {
+  const containing = async (commit: string | null | undefined) => {
     const contains: string[] = [];
     for (const pr of prs)
-      if (
-        daemon.commit &&
-        pr.mergeCommit &&
-        (await containsMerge(pr.url, pr.mergeCommit, daemon.commit))
-      )
+      if (commit && pr.mergeCommit && (await containsMerge(pr.url, pr.mergeCommit, commit)))
         contains.push(pr.mergeCommit);
-    daemons.push({ ...daemon, contains });
-  }
+    return contains;
+  };
+  const daemons = [];
+  for (const daemon of await daemonCommits())
+    daemons.push({
+      ...daemon,
+      contains: await containing(daemon.commit),
+      ...(daemon.desktopApp === undefined
+        ? {}
+        : { desktopAppContains: await containing(daemon.desktopApp) }),
+    });
   return { prs, daemons };
 }
