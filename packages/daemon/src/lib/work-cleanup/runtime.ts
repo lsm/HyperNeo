@@ -40,6 +40,7 @@ import {
 import { releaseWorkCleanup } from './release.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
+const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const caller = { source: 'internal', role: 'neo', principal: NEO_TODO_RELEASE_PRINCIPAL } as const;
 const canonical = (path: string) => (existsSync(path) ? realpathSync(path) : path);
 const readDisk = (data: string) => statfs(data);
@@ -459,7 +460,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       payload: {},
       matchPayload: {},
       activeStatuses: ['pending'],
-      runAt: Date.now() + DAY,
+      runAt: Date.now() + SWEEP_INTERVAL_MS,
     });
   jobProcessor.register(queue, async () => {
     try {
