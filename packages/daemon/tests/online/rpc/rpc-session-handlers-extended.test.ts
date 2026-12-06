@@ -221,7 +221,7 @@ describe('Session RPC Handlers - Extended', () => {
   });
 
   describe('session.thinking.set', () => {
-    test('should set thinking level', async () => {
+    test('saves think8k as low', async () => {
       const sessionId = await createSession('/test/session-thinking');
 
       const result = (await daemon.messageHub.request('session.thinking.set', {
@@ -230,10 +230,10 @@ describe('Session RPC Handlers - Extended', () => {
       })) as { success: boolean; thinkingLevel: string };
 
       expect(result.success).toBe(true);
-      expect(result.thinkingLevel).toBe('think8k');
+      expect(result.thinkingLevel).toBe('low');
     });
 
-    test('should set think24k thinking level', async () => {
+    test('saves think24k as high', async () => {
       const sessionId = await createSession('/test/session-thinking-24k');
 
       const result = (await daemon.messageHub.request('session.thinking.set', {
@@ -242,18 +242,20 @@ describe('Session RPC Handlers - Extended', () => {
       })) as { success: boolean; thinkingLevel: string };
 
       expect(result.success).toBe(true);
-      expect(result.thinkingLevel).toBe('think24k');
+      expect(result.thinkingLevel).toBe('high');
     });
 
-    test('should default to off for invalid level', async () => {
-      const sessionId = await createSession('/test/session-thinking-invalid');
+    test('refuses an invalid level and keeps the saved level', async () => {
+      const sessionId = await createSession('/test/session-thinking-invalid', {
+        thinkingLevel: 'medium',
+      });
 
-      const result = (await daemon.messageHub.request('session.thinking.set', {
-        sessionId,
-        level: 'invalid',
-      })) as { thinkingLevel: string };
-
-      expect(result.thinkingLevel).toBe('off');
+      await expect(
+        daemon.messageHub.request('session.thinking.set', { sessionId, level: 'invalid' })
+      ).rejects.toThrow('unsupported_thinking');
+      expect(await daemon.messageHub.request('session.thinking.get', { sessionId })).toEqual({
+        thinkingLevel: 'medium',
+      });
     });
 
     test('should error for non-existent session', async () => {
