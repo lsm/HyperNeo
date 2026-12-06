@@ -50,6 +50,11 @@ export const SessionContentSchema = z.union([
   z.array(ContentBlockSchema).min(1),
 ]);
 
+export const PlanCheckReportSchema = z.object({
+  verdict: z.enum(['pass', 'fail']),
+  stepIds: z.array(z.string().min(1)),
+});
+
 export const SendMessageInputSchema = z
   .object({
     sessionId: MessageSessionIdSchema.optional(),
@@ -84,12 +89,7 @@ export const SendMessageInputSchema = z
     to: z.union([MessageSessionIdSchema, AgentReferenceSchema]).optional(),
     text: z.string().min(1).optional(),
     kind: z.enum(WORKER_REPORT_KINDS).optional(),
-    check: z
-      .object({
-        verdict: z.enum(['pass', 'fail']),
-        stepIds: z.array(z.string().min(1)),
-      })
-      .optional(),
+    check: PlanCheckReportSchema.optional(),
     remaining: z.strictObject({ todoId: z.string().min(1), items: z.array(z.string()) }).optional(),
     question: z
       .strictObject({

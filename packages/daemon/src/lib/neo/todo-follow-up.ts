@@ -1,5 +1,6 @@
-import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoPlanCheck, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
+import type { WorkRef } from '../drivers/types.ts';
 
 export const NEO_PLAN_SIGNOFF = 'plan-signoff';
 
@@ -44,6 +45,73 @@ export function neoAskPlanGap(
 export function samePlanSteps(ids: readonly string[], steps: readonly NeoTodo[]): boolean {
   const supplied = new Set(ids);
   return ids.length === steps.length && steps.every((step) => supplied.has(step.id));
+}
+
+export type PlanCheckScope = {
+  delivery: { todoId: string; model: string | null; stepIds: string[] } | null;
+  todo: { projectId: string | null } | null;
+  doer: { ref: WorkRef; model?: string | null } | null;
+};
+
+type PlanCheckFacts = PlanCheckScope & {
+  sender: string;
+  ref: WorkRef;
+  stepIds: string[];
+  anotherModelUsable: boolean;
+};
+
+type PlanCheckWrite = { todoId: string; check: Exclude<NeoPlanCheck, { legacy: true }> };
+export type PlanCheckRefusal = {
+  kind: 'rejected';
+  reason:
+    | 'no_check_delivery'
+    | 'todo_gone'
+    | 'checker_model_unknown'
+    | 'doer_model_unknown'
+    | `steps_differ: expected ${string}`
+    | 'checker_is_doer'
+    | 'same_model_as_doer'
+    | 'steps_changed';
+};
+
+export function decidePlanCheck({
+  delivery,
+  todo,
+  doer,
+  sender,
+  ref,
+  stepIds,
+  anotherModelUsable,
+}: PlanCheckFacts): { value: PlanCheckWrite } | { reason: PlanCheckRefusal } {
+  const refuse = (reason: PlanCheckRefusal['reason']) => ({
+    reason: { kind: 'rejected' as const, reason },
+  });
+  if (!delivery) return refuse('no_check_delivery');
+  if (!todo) return refuse('todo_gone');
+  const { model, stepIds: expected } = delivery;
+  if (!model) return refuse('checker_model_unknown');
+  if (doer && !doer.model) return refuse('doer_model_unknown');
+  const supplied = new Set(stepIds);
+  if (
+    stepIds.length !== expected.length ||
+    supplied.size !== expected.length ||
+    !expected.every((id) => supplied.has(id))
+  )
+    return refuse(`steps_differ: expected ${expected.join(', ')}`);
+  if (
+    doer &&
+    doer.ref.adapter === ref.adapter &&
+    doer.ref.id === ref.id &&
+    doer.ref.daemon === ref.daemon
+  )
+    return refuse('checker_is_doer');
+  if (anotherModelUsable && model === doer?.model) return refuse('same_model_as_doer');
+  return {
+    value: {
+      todoId: delivery.todoId,
+      check: { session: sender, model, stepIds, anotherModelUsable },
+    },
+  };
 }
 
 function currentPlanCheck(todo: NeoTodo, steps: readonly NeoTodo[]): boolean {
@@ -122,6 +190,9 @@ export function neoPlanCheckBrief(
     'Check whether the recorded steps cover the recorded plan. Review its evidence and artifacts.',
     'Fail if any step’s done condition can pass before that step’s work is done, for example a check on the first of several PRs.',
     'Report to Neo using message.send with check: { verdict: "pass" or "fail", stepIds: the IDs below }.',
+    'From Bash use hyperneo send <neo> --check pass|fail --steps <id,id,…> "verdict and evidence". In a desktop worker use report with kind "done", text and the same check object.',
+    'Send questions and remaining work separately. A refused plan check rejects the whole report.',
+    'If the plan-check receipt is refused and you cannot fix it by resending, report the reason with --kind blocked in the CLI or kind "blocked" in desktop report.',
     JSON.stringify(plan, null, 2),
     ...facts,
     'Notes from Neo:',

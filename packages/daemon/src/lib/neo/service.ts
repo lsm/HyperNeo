@@ -166,7 +166,12 @@ import { neoTurnEffects } from './attention/turn-beat.ts';
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
 import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
-import { neoAskPlanGap } from './todo-follow-up.ts';
+import {
+  decidePlanCheck,
+  neoAskPlanGap,
+  type PlanCheckRefusal,
+  type PlanCheckScope,
+} from './todo-follow-up.ts';
 import { planNeoRemainingRecord, type NeoRemainingReport } from './todo-remaining.ts';
 import { neoTodoCovered } from './todo-state.ts';
 import { neoPromptTools, planNeoSessionConfig } from './session-config.ts';
@@ -1087,61 +1092,72 @@ export class NeoService {
     return remote ? { ...local, daemon: remote.daemonId } : local;
   }
 
-  private async recordPlanCheck(
-    input: Parameters<SessionReportHandler>[0],
-    sender: string
-  ): Promise<void> {
-    if (input.check?.verdict !== 'pass') return;
-    const ref = this.senderRef(sender);
-    const deliveries = await this.db.gateway.call(neoPlanCheckReads, 'deliveries', ref);
-    const delivery = deliveries.findLast(
-      ({ target, originSessionId }) =>
-        target.verb === 'start' &&
-        target.planStepIds &&
-        sessionSender(originSessionId) === input.sessionId
-    );
-    if (!delivery?.todoId || delivery.target.verb !== 'start') return;
-    const model = delivery.outcome && 'ref' in delivery.outcome && delivery.outcome.model;
-    const todo = this.todos.getCheckable(delivery.todoId);
-    const stepIds = input.check.stepIds;
-    const offered = delivery.target.planStepIds;
-    if (
-      !model ||
-      !todo ||
-      !offered ||
-      stepIds.length !== offered.length ||
-      new Set(stepIds).size !== offered.length ||
-      !offered.every((id) => stepIds.includes(id))
+  private readonly recordPlanCheck = (superpipe({})('neo.planCheck.record') as PipelineAPI)
+    .input(['sessionId', 'sender', 'stepIds'])
+    .pipe(
+      async (sessionId: string, sender: string) => {
+        const ref = this.senderRef(sender);
+        const scope = await this.db.gateway.call(neoPlanCheckReads, 'checkScope', ref, sessionId);
+        return { ...scope, ref };
+      },
+      ['sessionId', 'sender'],
+      'scope'
     )
-      return;
-    const doer = await this.db.gateway.call(neoPlanCheckReads, 'doer', todo.id);
-    if (
-      doer &&
-      (!doer.model ||
-        (doer.ref.adapter === ref.adapter &&
-          doer.ref.id === ref.id &&
-          doer.ref.daemon === ref.daemon))
+    .pipe(
+      async (scope: PlanCheckScope & { ref: WorkRef }, sender: string, stepIds: string[]) => {
+        const { todo, delivery, doer } = scope;
+        const alternatives =
+          todo && delivery?.model && (!doer || doer.model)
+            ? getAvailableModels('global')
+                .filter((line) => line.available && line.id !== doer?.model)
+                .map(({ id, provider }) => ({ model: id, provider }))
+            : [];
+        const ranking = alternatives.length
+          ? await chooseLine(this.packs(), 'plan-check', alternatives, {
+              projectId: todo?.projectId ?? undefined,
+            })
+          : null;
+        return { ...scope, sender, stepIds, anotherModelUsable: !!ranking?.ranked.length };
+      },
+      ['scope', 'sender', 'stepIds'],
+      'facts'
     )
-      return;
-    const alternatives = getAvailableModels('global')
-      .filter((line) => line.available && line.id !== doer?.model)
-      .map(({ id, provider }) => ({ model: id, provider }));
-    const ranking = await chooseLine(this.packs(), 'plan-check', alternatives, {
-      projectId: this.todos.getAsk(todo.askId)?.projectId ?? undefined,
-    });
-    const anotherModelUsable = ranking.ranked.length > 0;
-    if (anotherModelUsable && model === doer?.model) return;
-    const recorded = await this.db.gateway.call(neoPlanCheckWrites, 'record', todo.id, {
-      session: sender,
-      model,
-      anotherModelUsable,
-      stepIds,
-    });
-    if (recorded) this.notifyChanged();
-  }
+    .pipe(decidePlanCheck, 'facts', 'result:receipt')
+    .pipe(
+      async ({
+        todoId,
+        check,
+      }: Extract<ReturnType<typeof decidePlanCheck>, { value: object }>['value']) => {
+        if (!(await this.db.gateway.call(neoPlanCheckWrites, 'record', todoId, check)))
+          return { reason: { kind: 'rejected' as const, reason: 'steps_changed' } };
+        this.notifyChanged();
+        return { value: null };
+      },
+      'receipt',
+      'result:receipt'
+    )
+    .endAsync('receipt') as (
+    sessionId: string,
+    sender: string,
+    stepIds: string[]
+  ) => Promise<PlanCheckRefusal | null>;
 
   readonly handleWorkerQuestion = (superpipe({})('neo.workerQuestionReport') as PipelineAPI)
     .input(['input', 'origin', 'retry'])
+    .pipe(
+      async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        const sender = sessionSender(origin);
+        const refusal =
+          input.check?.verdict === 'pass' &&
+          sender &&
+          this.repo.getBindingBySession(input.sessionId)?.kind === 'neo'
+            ? await this.recordPlanCheck(input.sessionId, sender, input.check.stepIds)
+            : null;
+        return refusal ? { reason: refusal } : { value: null };
+      },
+      ['input', 'origin'],
+      'result:receipt'
+    )
     .pipe(
       async (input: Parameters<SessionReportHandler>[0], origin: string) => {
         const sender = sessionSender(origin);
@@ -1196,10 +1212,8 @@ export class NeoService {
       'remainingRecorded'
     )
     .pipe(
-      async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+      (input: Parameters<SessionReportHandler>[0], origin: string) => {
         const sender = sessionSender(origin);
-        if (input.check && sender && this.repo.getBindingBySession(input.sessionId)?.kind === 'neo')
-          await this.recordPlanCheck(input, sender);
         if (
           !sender ||
           !['question', 'blocked'].includes(input.kind ?? '') ||

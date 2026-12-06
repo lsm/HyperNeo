@@ -1,7 +1,8 @@
 import type { NeoPlanCheck, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { neoGoalStepId } from '../../lib/neo/goal-sink.ts';
-import { livePlanSteps, samePlanSteps } from '../../lib/neo/todo-follow-up.ts';
+import { livePlanSteps, samePlanSteps, type PlanCheckScope } from '../../lib/neo/todo-follow-up.ts';
+import { parseAddress } from '../../lib/mailbox/address.ts';
 import type { NeoRemaining, NeoRemainingReport } from '../../lib/neo/todo-remaining.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -13,8 +14,31 @@ import { WorkDeliveryInputRepository } from './work-delivery-input-repository.ts
 class NeoPlanCheckWorker {
   constructor(private readonly db: Database) {}
 
-  deliveries(ref: WorkRef) {
-    return new WorkDeliveryInputRepository(this.db).list(ref);
+  checkScope(ref: WorkRef, sessionId: string): PlanCheckScope {
+    const input = new WorkDeliveryInputRepository(this.db)
+      .list(ref)
+      .findLast(({ target, originSessionId }) => {
+        const origin = parseAddress(originSessionId);
+        return (
+          target.verb === 'start' &&
+          target.planStepIds &&
+          origin?.kind === 'session' &&
+          origin.sessionId === sessionId
+        );
+      });
+    if (!input?.todoId || input.target.verb !== 'start' || !input.target.planStepIds)
+      return { delivery: null, todo: null, doer: null };
+    const store = new NeoAskTodoRepository(this.db);
+    const todo = store.getCheckable(input.todoId);
+    return {
+      delivery: {
+        todoId: input.todoId,
+        model: input.outcome && 'ref' in input.outcome ? (input.outcome.model ?? null) : null,
+        stepIds: input.target.planStepIds,
+      },
+      todo: todo && { projectId: store.getAsk(todo.askId)?.projectId ?? null },
+      doer: todo && this.doer(todo.id),
+    };
   }
 
   doer(todoId: string): { ref: WorkRef; model?: string | null } | null {
@@ -99,7 +123,7 @@ export const neoPlanCheckReads = defineRepositoryOp(
   'neo.planCheckReads',
   'read',
   NeoPlanCheckWorker,
-  ['deliveries', 'doer', 'remaining']
+  ['checkScope', 'remaining']
 );
 export const neoPlanCheckWrites = defineRepositoryOp(
   'neo.planCheckWrites',
