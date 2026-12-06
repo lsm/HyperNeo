@@ -59,7 +59,7 @@
   },
   {
     "name": "click",
-    "description": "Click or focus an element or point inside the authorized target window. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points). Secure and credential surfaces are refused.",
+    "description": "Click or focus an element or point inside the authorized target window. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points). Secure and credential surfaces are refused. The result includes clipboard change metadata, never clipboard contents.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -158,7 +158,7 @@
   },
   {
     "name": "press_key",
-    "description": "Send a key to the authorized target window after checking the focused field and requested effect. On macOS, * is not a key name. For * and other shifted symbols, send the base key with shift in modifiers (for example, key 8 with shift for * on a US keyboard). Unknown key names return driver_error. Credential entry, clipboard shortcuts and process-launch shortcuts are refused.",
+    "description": "Send a key to the authorized target window after checking the focused field and requested effect. On macOS, * is not a key name. For * and other shifted symbols, send the base key with shift in modifiers (for example, key 8 with shift for * on a US keyboard). Unknown key names return driver_error. Credential entry, clipboard shortcuts and process-launch shortcuts are refused. The result includes clipboard change metadata, never clipboard contents.",
     "inputSchema": {
       "type": "object",
       "properties": {

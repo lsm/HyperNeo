@@ -247,6 +247,7 @@ test.each(['universal_read', 'direct_task_worker'] as const)(
     expect(JSON.parse(response.content[0].text)).toMatchObject({
       dispatched: true,
       decision: 'allowed',
+      clipboard: 'unverifiable',
     });
     expect(requests).toEqual([
       expect.objectContaining({
@@ -268,6 +269,7 @@ test.each(['universal_read', 'direct_task_worker'] as const)(
       decision: 'allowed',
       reason: null,
       dispatched: true,
+      clipboard: 'unverifiable',
     });
     expect(audit()[0].timestamp).toBeGreaterThan(0);
   }

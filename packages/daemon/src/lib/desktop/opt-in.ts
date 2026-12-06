@@ -76,10 +76,14 @@ export function desktopAllowed(rows: readonly DesktopTodoRow[], worker: string) 
   return candidates.length === 1 && desktopAllowedRow(candidates[0]) ? candidates[0] : null;
 }
 
-export function todoWorkerReportTarget(db: Pick<Database, 'prepare'>, worker: string) {
+export function todoWorkerReportRow(db: Pick<Database, 'prepare'>, worker: string) {
   const active = readDesktopTodos(db, worker).filter((row) => row.active);
   const doing = active.filter((row) => row.doing);
   const candidates = doing.length ? doing : active;
-  const target = candidates.length === 1 ? candidates[0] : undefined;
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+export function todoWorkerReportTarget(db: Pick<Database, 'prepare'>, worker: string) {
+  const target = todoWorkerReportRow(db, worker);
   return target?.ownerSession ? { to: target.ownerSession, todoId: target.id } : undefined;
 }

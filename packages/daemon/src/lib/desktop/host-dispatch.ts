@@ -1,6 +1,7 @@
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { ClipboardChange } from './clipboard-evidence.ts';
 
 export class DesktopTurn {
   readonly calls = new Set<string>();
@@ -45,6 +46,7 @@ export const DesktopDispatchReply = z.object({
   reason: z.string().nullable(),
   dispatched: z.boolean(),
   clipboard_changed: z.boolean().optional(),
+  clipboard: ClipboardChange.optional().catch('unverifiable'),
   content: z
     .array(z.looseObject({ type: z.string() }))
     .optional()

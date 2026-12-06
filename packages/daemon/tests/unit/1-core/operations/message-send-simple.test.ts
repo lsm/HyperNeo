@@ -84,8 +84,9 @@ describe('simple message.send worker handoff', () => {
     ];
     const catalog = createDaemonOperationCatalog(mailbox.jobQueue, {
       sessionStatus: () => 'active',
-      clipboardEvidence: (worker, recipient) =>
-        worker === sender && recipient === 'neo:root' ? attempts : [],
+      clipboardEvidence: (worker, recipient) => ({
+        attempts: worker === sender && recipient === 'neo:root' ? attempts : [],
+      }),
     });
     const done = { to: 'neo:root', kind: 'done', text: 'Copy complete.' };
 

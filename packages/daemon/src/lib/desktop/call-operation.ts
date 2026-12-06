@@ -10,6 +10,7 @@ import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { dispatchAuditedDesktopCall } from './call-audit.ts';
 import { DesktopCallInput as Input } from './call-input.ts';
+import { observesClipboard } from './clipboard-evidence.ts';
 import { DesktopDispatchReply } from './host-dispatch.ts';
 import {
   desktopAllowed,
@@ -25,7 +26,9 @@ const Refusal = z.object({
   decision: z.literal('refused'),
   reason: z.string(),
   dispatched: z.literal(false),
+  clipboard: z.literal('unverifiable').optional(),
 });
+const Result = z.union([DesktopDispatchReply.extend({ ok: z.boolean() }), Refusal]);
 const refuse = (reason: string) => ({
   reason: { ok: false, decision: 'refused', reason, dispatched: false },
 });
@@ -137,8 +140,14 @@ export function createDesktopCallOperation(
     description:
       'Run a desktop action for this in-process session’s approved todo, on an app the human approved for its ask. Only a worker session can call it; Neo gets desktop_worker_only and has no switch to turn it on.',
     inputSchema: Input,
-    resultSchema: z.union([DesktopDispatchReply.extend({ ok: z.boolean() }), Refusal]),
+    resultSchema: Result,
     policy: { safetyClass: 'mutate' },
-    execute: call,
+    execute: async (input, caller) => {
+      const reply = (await call(input, caller)) as z.infer<typeof Result>;
+      if (observesClipboard(input.tool) && reply.clipboard === undefined) {
+        return { ...reply, clipboard: 'unverifiable' as const };
+      }
+      return reply;
+    },
   });
 }
