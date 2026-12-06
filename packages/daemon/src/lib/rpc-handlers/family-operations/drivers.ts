@@ -627,7 +627,8 @@ function codexDesktopAdapters(
       appServer: async () =>
         syncOnCodexTurns(
           await connectRecoveredCodexAppServer(
-            () => connectCodexAppServer(codexAppServerSocketPath(codexHome)),
+            (signal) =>
+              connectCodexAppServer(codexAppServerSocketPath(codexHome), undefined, { signal }),
             recoverAppServer
           ),
           syncSessions

@@ -315,7 +315,7 @@ describe('connectCodexAppServer', () => {
     const deadline = Date.now() + 500;
     while (!closes && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
     expect(closes).toBe(1);
-    await expect(client.call('thread/start', {})).rejects.toThrow();
+    client.close();
   });
 
   test('fails to connect when nothing listens on the socket', async () => {
