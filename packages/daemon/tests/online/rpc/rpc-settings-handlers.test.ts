@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { createDaemonServer, type DaemonServerContext } from '../../helpers/daemon-server';
-import type { GlobalSettings } from '@hyperneo/shared';
+import type { GlobalSettings, ThinkingLevel } from '@hyperneo/shared';
 
 describe('Settings RPC Handlers', () => {
   let daemon: DaemonServerContext;
@@ -20,7 +20,7 @@ describe('Settings RPC Handlers', () => {
   }
 
   async function updateGlobalSettings(
-    updates: Partial<GlobalSettings>
+    updates: Omit<Partial<GlobalSettings>, 'thinkingLevel'> & { thinkingLevel?: ThinkingLevel }
   ): Promise<{ success: boolean; settings: GlobalSettings }> {
     return (await daemon.messageHub.request('settings.global.update', {
       updates,

@@ -75,19 +75,19 @@ try {
   await ready();
   assert.equal(rpc('neo.snapshot').preferences.autoCompactPercent, 70);
   evidence.defaultSurvivedPrimarySwitch = true;
-  await section.getByLabel('Neo model 1 thinking', { exact: true }).selectOption('think24k');
+  await section.getByLabel('Neo model 1 thinking', { exact: true }).selectOption('high');
   await ready();
   assert.equal(rpc('neo.snapshot').preferences.model, primary.id);
-  assert.equal(rpc('neo.snapshot').preferences.thinkingLevel, 'think24k');
+  assert.equal(rpc('neo.snapshot').preferences.thinkingLevel, 'high');
   await page.reload();
-  assert.equal(await section.getByLabel('Neo model 1 thinking', { exact: true }).inputValue(), 'think24k');
+  assert.equal(await section.getByLabel('Neo model 1 thinking', { exact: true }).inputValue(), 'high');
   if (process.env.VERIFY_ANTHROPIC_1M === '1') await section.getByTitle(sizeText(70), { exact: true }).waitFor();
   for (const model of [first, second]) {
     await section.getByRole('button', { name: 'Add Neo model', exact: true }).click();
     await page.getByRole('button', { name: model.display_name, exact: true }).click();
     await ready();
   }
-  await section.getByLabel('Neo model 2 thinking', { exact: true }).selectOption('think8k');
+  await section.getByLabel('Neo model 2 thinking', { exact: true }).selectOption('low');
   await ready();
   await section.getByLabel('Neo model 3 thinking', { exact: true }).selectOption('off');
   await ready();
@@ -97,9 +97,9 @@ try {
   await section.getByTitle(thresholdText, { exact: true }).first().waitFor();
   await section.getByLabel('Neo model 1 auto-compact percentage', { exact: true }).blur();
   await ready();
-  const expected = { model: primary.id, provider: primary.provider, thinkingLevel: 'think24k', autoCompactPercent: 70, fallbacks: [
+  const expected = { model: primary.id, provider: primary.provider, thinkingLevel: 'high', autoCompactPercent: 70, fallbacks: [
     { model: second.id, provider: second.provider, thinkingLevel: 'off' },
-    { model: first.id, provider: first.provider, thinkingLevel: 'think8k' },
+    { model: first.id, provider: first.provider, thinkingLevel: 'low' },
   ] };
   evidence.saved = rpc('neo.snapshot').preferences;
   for (const key of ['model', 'provider', 'thinkingLevel', 'fallbacks', 'autoCompactPercent']) assert.deepEqual(evidence.saved[key], expected[key]);
@@ -112,9 +112,9 @@ try {
     assert.equal(rpc('neo.snapshot').preferences.autoCompactPercent, 70);
     assert.equal(await section.getByLabel('Neo model 1 auto-compact percentage', { exact: true }).inputValue(), '70');
     await section.getByTitle(thresholdText, { exact: true }).first().waitFor();
-    assert.equal(await section.getByLabel('Neo model 1 thinking', { exact: true }).inputValue(), 'think24k');
+    assert.equal(await section.getByLabel('Neo model 1 thinking', { exact: true }).inputValue(), 'high');
     assert.equal(await section.getByLabel('Neo model 2 thinking', { exact: true }).inputValue(), 'off');
-    assert.equal(await section.getByLabel('Neo model 3 thinking', { exact: true }).inputValue(), 'think8k');
+    assert.equal(await section.getByLabel('Neo model 3 thinking', { exact: true }).inputValue(), 'low');
     assert((await section.getByTitle('Remove', { exact: true }).first().locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]').innerText()).includes(second.display_name));
     for (const row of [2, 3])
       assert.equal(await section.getByLabel(`Neo model ${row} auto-compact percentage`, { exact: true }).inputValue(), '70');

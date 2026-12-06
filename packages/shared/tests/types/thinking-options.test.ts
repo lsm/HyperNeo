@@ -10,12 +10,12 @@ describe('THINKING_OPTIONS', () => {
   test('lists every level for every model, from Off to Ultra', () => {
     expect(THINKING_OPTIONS).toEqual([
       { value: 'off', label: 'Off' },
-      { value: 'think8k', label: 'Low' },
-      { value: 'think16k', label: 'Medium' },
-      { value: 'think24k', label: 'High' },
-      { value: 'think32k', label: 'Extra High' },
-      { value: 'think48k', label: 'Max' },
-      { value: 'think64k', label: 'Ultra' },
+      { value: 'low', label: 'Low' },
+      { value: 'medium', label: 'Medium' },
+      { value: 'high', label: 'High' },
+      { value: 'xhigh', label: 'Extra High' },
+      { value: 'max', label: 'Max' },
+      { value: 'ultra', label: 'Ultra' },
     ]);
   });
 });

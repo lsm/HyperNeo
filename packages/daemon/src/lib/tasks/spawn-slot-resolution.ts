@@ -7,7 +7,7 @@ import type {
   SpaceLongHorizonAgentTemplate,
   SpaceTask,
   SpaceWorkflow,
-  ThinkingLevel,
+  Thinking,
   WorkflowNode,
   WorkflowNodeAgent,
 } from '@hyperneo/shared';
@@ -78,7 +78,7 @@ export function buildSlotOverrides(
   return {
     model: taskModelOverride ?? slot.model,
     provider: taskModelOverride ? undefined : slotProvider,
-    thinkingLevel: slot.thinkingLevel,
+    thinkingLevel: slot.thinkingLevel ?? undefined,
     customPrompt: slotCustomPrompt,
     replaceAgentPrompt: slot.replaceAgentPrompt,
     disabledSkillIds: slot.disabledSkillIds,
@@ -98,7 +98,7 @@ export function buildSlotOverrides(
 export interface NodeAgentTemplateSource extends SpaceLongHorizonAgentTemplate {
   model?: string;
   provider?: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
   settingSources?: SettingSource[];
   modelPool?: AgentModelPoolEntry[];
 }
@@ -131,7 +131,7 @@ export interface NodeAgentOverrides {
   name?: string;
   model?: string;
   provider?: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
 }
 
 export type NodeAgentSpawnSource = 'template' | 'agent';

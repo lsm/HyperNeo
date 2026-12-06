@@ -34,7 +34,7 @@ import type {
   SessionType,
   SkillEnablementOverride,
   SystemPromptConfig,
-  ThinkingLevel,
+  Thinking,
 } from '@hyperneo/shared';
 import { generateUUID, DEFAULT_WORKER_FEATURES as WORKER_FEATURES } from '@hyperneo/shared';
 import type { McpSetServersResult } from '@hyperneo/shared/sdk';
@@ -150,7 +150,7 @@ export interface AgentSessionInit {
 
   provider?: string;
 
-  thinkingLevel?: import('@hyperneo/shared').ThinkingLevel;
+  thinkingLevel?: import('@hyperneo/shared').Thinking;
 
   coordinatorMode?: boolean;
 
@@ -1919,9 +1919,9 @@ export class AgentSession
     newProvider: string,
     nonInterrupting = false,
     commit?: RuntimeSettingsCommit,
-    thinkingLevel?: ThinkingLevel
+    thinkingLevel?: Thinking
   ): Promise<ModelSwitchResult> {
-    const args: [boolean?, RuntimeSettingsCommit?, boolean?, ThinkingLevel?] =
+    const args: [boolean?, RuntimeSettingsCommit?, boolean?, Thinking?] =
       thinkingLevel !== undefined
         ? [false, undefined, false, thinkingLevel]
         : commit
@@ -1963,7 +1963,7 @@ export class AgentSession
     model: string,
     provider: string,
     stillWanted?: () => boolean,
-    thinkingLevel?: ThinkingLevel
+    thinkingLevel?: Thinking
   ): Promise<{ success: boolean; model: string; error?: string; pending?: PendingModelSwitch }> {
     return this.queueModelSwitch(async () =>
       stillWanted && !stillWanted()
@@ -1975,7 +1975,7 @@ export class AgentSession
   private async runModelSwitchRequest(
     model: string,
     provider: string,
-    thinkingLevel?: ThinkingLevel
+    thinkingLevel?: Thinking
   ): Promise<{ success: boolean; model: string; error?: string; pending?: PendingModelSwitch }> {
     const invalid = await this.modelSwitchHandler.invalidModel(model, provider, thinkingLevel);
     if (invalid) {
@@ -2053,7 +2053,7 @@ export class AgentSession
   }
 
   commitThinkingLevel<T extends { success: boolean }>(
-    level: ThinkingLevel,
+    level: Thinking,
     persist: () => Promise<T>,
     model = this.session.config.model
   ): Promise<T> {

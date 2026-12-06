@@ -60,7 +60,7 @@ describe('NeoPreferences', () => {
 
     daemon.model = 'haiku';
     sessionInfo.value = {
-      config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'think16k' },
+      config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'medium' },
       metadata: {},
     };
 
@@ -76,7 +76,7 @@ describe('NeoPreferences', () => {
           pendingModelSwitch: {
             model: 'haiku',
             provider: 'anthropic',
-            thinkingLevel: 'think16k',
+            thinkingLevel: 'medium',
             requestedAt: 1,
           },
         },

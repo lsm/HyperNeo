@@ -4,7 +4,7 @@ import type {
   SettingSource,
   SpaceAgentAutonomyLevel,
   SpaceAgentTemplate,
-  ThinkingLevel,
+  Thinking,
   UpdateSpaceAgentTemplateParams,
   AgentModelPoolEntry,
 } from '@hyperneo/shared';
@@ -195,7 +195,7 @@ function rowToTemplate(row: Record<string, unknown>): SpaceAgentTemplate {
     model: (row.model as string | null) ?? null,
     provider: (row.provider as string | null) ?? null,
     modelPool: decodeJsonArray<AgentModelPoolEntry>(row.model_pool),
-    thinkingLevel: (row.thinking_level as ThinkingLevel | null) ?? null,
+    thinkingLevel: (row.thinking_level as Thinking | null) ?? null,
     settingSources: decodeJsonArray<SettingSource>(row.setting_sources),
     tools: decodeJsonArray<string>(row.tools),
     labels: decodeJsonArray<string>(row.labels) ?? [],

@@ -143,7 +143,7 @@ describe('SessionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
     await waitFor(() =>
       expect(createSession).toHaveBeenCalledWith({
-        config: { model: 'codex', provider: 'anthropic-codex', thinkingLevel: 'think16k' },
+        config: { model: 'codex', provider: 'anthropic-codex', thinkingLevel: 'medium' },
       })
     );
     expect(screen.queryByRole('button', { name: 'Sandbox' })).toBeNull();
@@ -165,7 +165,7 @@ describe('SessionsPage', () => {
     vi.mocked(localStorage.getItem).mockReturnValue(
       JSON.stringify({
         model: { id: 'codex', provider: 'anthropic-codex' },
-        thinkingLevel: 'think8k',
+        thinkingLevel: 'low',
         sandbox: true,
       })
     );
@@ -186,7 +186,7 @@ describe('SessionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
     expect(createSession).toHaveBeenCalledWith({
       harness: 'oxap-codex',
-      config: { model: 'codex', provider: 'anthropic-codex', thinkingLevel: 'think8k' },
+      config: { model: 'codex', provider: 'anthropic-codex', thinkingLevel: 'low' },
     });
   });
 
@@ -213,7 +213,7 @@ describe('SessionsPage', () => {
     globalSettings.value = {
       model: 'sonnet',
       modelProvider: 'anthropic',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
     };
     modelFixture.models = [
       { id: 'sonnet', name: 'Sonnet model', provider: 'anthropic', available: true },
@@ -242,7 +242,7 @@ describe('SessionsPage', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
     expect(createSession).toHaveBeenCalledWith({
-      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'think16k' },
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'medium' },
     });
   });
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 
-const levels = ['off', 'think8k', 'think16k', 'think24k', 'think32k', 'think48k', 'think64k'];
+const levels = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 
 export async function verifyThinkingAppearance(page, fixture, { evidence, touch = false, repo, bunPath }) {
   const trigger = page.getByRole('button', { name: 'Model and thinking', exact: true });
@@ -49,7 +49,7 @@ export async function verifyThinkingAppearance(page, fixture, { evidence, touch 
   }
   await page.reload();
   await page.getByRole('textbox', { name: 'Message Neo', exact: true }).focus();
-  await page.waitForFunction(() => document.querySelector('[data-thinking-level]')?.dataset.thinkingLevel === 'think64k', undefined, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('[data-thinking-level]')?.dataset.thinkingLevel === 'ultra', undefined, { timeout: 5000 });
   await use(trigger);
   await page.getByRole('slider', { name: 'Thinking', exact: true }).press('Home');
   await page.waitForFunction(() => document.querySelector('[data-thinking-level]')?.dataset.thinkingLevel === 'off', undefined, { timeout: 5000 });

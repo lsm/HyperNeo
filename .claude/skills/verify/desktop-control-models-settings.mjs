@@ -136,7 +136,7 @@ try {
 
   await card.getByTitle('Move down').first().click();
   await saved([entry('anthropic', second.id), entry('anthropic', first.id)]);
-  await card.getByLabel('Desktop model 2 thinking', { exact: true }).selectOption('think16k');
+  await card.getByLabel('Desktop model 2 thinking', { exact: true }).selectOption('medium');
   const wanted = [entry('anthropic', second.id), entry('anthropic', first.id, 'medium')];
   await saved(wanted);
 
@@ -148,7 +148,7 @@ try {
     assert.deepEqual(names, [second.display_name, first.display_name]);
     assert.equal(
       await card.getByLabel('Desktop model 2 thinking', { exact: true }).inputValue(),
-      'think16k'
+      'medium'
     );
     const box = await card.boundingBox();
     assert(box && box.x >= 0 && box.x + box.width <= width + 1, JSON.stringify(box));

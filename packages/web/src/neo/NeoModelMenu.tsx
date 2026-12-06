@@ -1,5 +1,5 @@
 import { thinkingRank } from '@hyperneo/shared/thinking';
-import { THINKING_OPTIONS, type ModelInfo, type ThinkingLevel } from '@hyperneo/shared';
+import { THINKING_OPTIONS, type ModelInfo, type Thinking } from '@hyperneo/shared';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -33,7 +33,7 @@ export function NeoModelMenu({
   id?: string;
   models: ModelInfo[];
   current?: ModelInfo;
-  level: ThinkingLevel | null;
+  level: Thinking | null;
   showThinking?: boolean;
   thinkingOptions?: typeof THINKING_OPTIONS;
   thinkingNote?: string;
@@ -42,7 +42,7 @@ export function NeoModelMenu({
   working: boolean;
   scope?: { idle: string; working: string };
   onModel: (model: ModelInfo) => void;
-  onThinking: (level: ThinkingLevel) => void;
+  onThinking: (level: Thinking) => void;
   onClose: () => void;
   onReload?: () => void;
   align?: 'left' | 'right' | 'trigger';
@@ -256,10 +256,7 @@ export function NeoModelMenu({
   );
 }
 
-function nearestOptionIndex(
-  level: ThinkingLevel | null,
-  options: { value: ThinkingLevel }[]
-): number {
+function nearestOptionIndex(level: Thinking | null, options: { value: Thinking }[]): number {
   const rank = thinkingRank(level);
   let best = 0;
   options.forEach((option, index) => {
@@ -276,10 +273,10 @@ function ThinkingSlider({
   onThinking,
   compact,
 }: {
-  level: ThinkingLevel | null;
-  options: { value: ThinkingLevel; label: string }[];
+  level: Thinking | null;
+  options: { value: Thinking; label: string }[];
   busy: boolean;
-  onThinking: (level: ThinkingLevel) => void;
+  onThinking: (level: Thinking) => void;
   compact: boolean;
 }) {
   const [preview, setPreview] = useState<number | null>(null);

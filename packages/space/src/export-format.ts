@@ -361,7 +361,7 @@ export function exportWorkflow(
       if (a.modelPool !== undefined) entry.modelPool = a.modelPool;
       const slotProvider = a.provider?.trim();
       if (slotProvider) entry.provider = slotProvider;
-      if (a.thinkingLevel !== undefined) entry.thinkingLevel = a.thinkingLevel;
+      if (a.thinkingLevel != null) entry.thinkingLevel = a.thinkingLevel;
       if (a.customPrompt !== undefined) entry.systemPrompt = a.customPrompt;
       if (a.replaceAgentPrompt !== undefined) entry.replaceAgentPrompt = a.replaceAgentPrompt;
       if (a.disabledSkillIds !== undefined) entry.disabledSkillIds = a.disabledSkillIds;

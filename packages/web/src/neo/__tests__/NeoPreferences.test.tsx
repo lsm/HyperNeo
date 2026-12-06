@@ -87,12 +87,12 @@ describe('Neo preferences', () => {
 
   it.each([
     ['off', 0],
-    ['think8k', 1],
-    ['think16k', 2],
-    ['think24k', 3],
-    ['think32k', 4],
-    ['think48k', 5],
-    ['think64k', 6],
+    ['low', 1],
+    ['medium', 2],
+    ['high', 3],
+    ['xhigh', 4],
+    ['max', 5],
+    ['ultra', 6],
   ] as const)('shows the bulb glass filled by sixths for %s', (thinkingLevel, step) => {
     const { container } = render(
       <NeoPreferences
@@ -150,7 +150,7 @@ describe('Neo preferences', () => {
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('operation.invoke', {
         name: 'neo.preferences.set',
-        input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'think16k' },
+        input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'medium' },
       })
     );
     expect(api.request).not.toHaveBeenCalledWith('session.model.switch', expect.anything());
@@ -190,7 +190,7 @@ describe('Neo preferences', () => {
         input: {
           model: 'sonnet',
           provider: 'anthropic',
-          thinkingLevel: 'think16k',
+          thinkingLevel: 'medium',
           autoCompactPercent: 70,
         },
       })
@@ -207,7 +207,7 @@ describe('Neo preferences', () => {
         input: {
           model: 'haiku',
           provider: 'anthropic',
-          thinkingLevel: 'think16k',
+          thinkingLevel: 'medium',
           autoCompactPercent: 60,
         },
       })
@@ -232,7 +232,7 @@ describe('Neo preferences', () => {
     await waitFor(() =>
       expect(api.request).toHaveBeenLastCalledWith('operation.invoke', {
         name: 'neo.preferences.set',
-        input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'think16k' },
+        input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'medium' },
       })
     );
   });
@@ -276,7 +276,7 @@ describe('Neo preferences', () => {
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('operation.invoke', {
         name: 'neo.preferences.set',
-        input: { model: kept, provider: 'anthropic', thinkingLevel: 'think16k' },
+        input: { model: kept, provider: 'anthropic', thinkingLevel: 'medium' },
       })
     );
   });
@@ -313,7 +313,7 @@ describe('Neo preferences', () => {
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('session.thinking.set', {
         sessionId: 's1',
-        level: 'think16k',
+        level: 'medium',
       })
     );
     expect(api.request).not.toHaveBeenCalledWith('session.model.switch', expect.anything());
@@ -403,7 +403,7 @@ describe('Neo preferences', () => {
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('session.thinking.set', {
         sessionId: 's1',
-        level: 'think16k',
+        level: 'medium',
       })
     );
     expect(api.request).not.toHaveBeenCalledWith('session.model.switch', expect.anything());

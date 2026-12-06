@@ -70713,7 +70713,15 @@
                                 "thinkingLevel": {
                                   "anyOf": [
                                     {
-                                      "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                                      "enum": [
+                                        "off",
+                                        "low",
+                                        "medium",
+                                        "high",
+                                        "xhigh",
+                                        "max",
+                                        "ultra"
+                                      ],
                                       "type": "string"
                                     },
                                     {
@@ -70753,8 +70761,23 @@
                             ]
                           },
                           "thinkingLevel": {
-                            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "off",
+                                  "low",
+                                  "medium",
+                                  "high",
+                                  "xhigh",
+                                  "max",
+                                  "ultra"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "timeoutMs": {
                             "type": "number"
@@ -70945,7 +70968,15 @@
                               "thinkingLevel": {
                                 "anyOf": [
                                   {
-                                    "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                                    "enum": [
+                                      "off",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                      "ultra"
+                                    ],
                                     "type": "string"
                                   },
                                   {
@@ -71022,7 +71053,15 @@
                     "thinkingLevel": {
                       "anyOf": [
                         {
-                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                          "enum": [
+                            "off",
+                            "low",
+                            "medium",
+                            "high",
+                            "xhigh",
+                            "max",
+                            "ultra"
+                          ],
                           "type": "string"
                         },
                         {

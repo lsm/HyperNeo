@@ -3,7 +3,7 @@ import type {
   SettingSource,
   SpaceLongHorizonAgent,
   SpaceLongHorizonAgentStatus,
-  ThinkingLevel,
+  Thinking,
 } from '@hyperneo/shared';
 
 export interface WorkerAgentRowSource {
@@ -14,7 +14,7 @@ export interface WorkerAgentRowSource {
   status?: string | null;
   description?: string | null;
   model?: string | null;
-  thinkingLevel?: ThinkingLevel | null;
+  thinkingLevel?: Thinking | null;
   provider?: string | null;
   customPrompt?: string | null;
   instructions?: string | null;
@@ -36,7 +36,7 @@ export interface WorkerAgentToLongHorizonParams {
   instructions: string;
   autonomyLevel: null;
   model: string | null;
-  thinkingLevel: ThinkingLevel | null;
+  thinkingLevel: Thinking | null;
   provider: string | null;
   settingSources: SettingSource[] | null;
   toolPermissions: Record<string, unknown>;

@@ -36,6 +36,10 @@ describe('saved thinking on database upgrade', () => {
         },
       };
       db.prepare('UPDATE global_settings SET settings = ?').run(JSON.stringify(saved));
+      db.prepare(
+        `INSERT INTO sessions (id, title, created_at, last_active_at, status, config, metadata)
+         VALUES ('session', 'Fixture', '2026-01-01', '2026-01-01', 'ended', '{}', ?)`
+      ).run(JSON.stringify({ pendingModelSwitch: { ...model, thinkingLevel: 'think16k' } }));
       const readSettings = () =>
         JSON.parse(
           db.query<{ settings: string }, []>('SELECT settings FROM global_settings').get()!.settings
@@ -65,6 +69,12 @@ describe('saved thinking on database upgrade', () => {
             },
           },
         },
+      });
+      const session = db
+        .query<{ metadata: string }, []>("SELECT metadata FROM sessions WHERE id = 'session'")
+        .get()!;
+      expect(JSON.parse(session.metadata)).toEqual({
+        pendingModelSwitch: { ...model, thinkingLevel: 'medium' },
       });
       runMigrations(db, () => {
         throw new Error('Migration ran twice');

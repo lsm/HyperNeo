@@ -36,9 +36,9 @@ function makeAgent(overrides: Partial<SpaceLongHorizonAgent> = {}): SpaceLongHor
 
 test('exports existing agent thinking as canonical v8 data', () => {
   const agent = makeAgent({
-    thinkingLevel: 'think32k',
+    thinkingLevel: 'xhigh',
     modelPool: [
-      { model: 'sonnet', maxConcurrent: 1, weight: 10, thinkingLevel: 'think16k' },
+      { model: 'sonnet', maxConcurrent: 1, weight: 10, thinkingLevel: 'medium' },
       { model: 'opus', maxConcurrent: 1, weight: 20, thinkingLevel: null },
     ],
   });

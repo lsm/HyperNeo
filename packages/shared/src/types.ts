@@ -158,14 +158,16 @@ export const THINKING_LEVELS = [
 ] as const;
 
 type LegacyThinkingLevel = (typeof THINKING_LEVELS)[number];
+export type { Thinking } from './thinking.ts';
+
 export type ThinkingLevel = LegacyThinkingLevel | Thinking | 'extra high';
 
 export function acceptedThinkingLevel(level: unknown): ThinkingLevel | undefined {
   return parseThinking(level) === undefined ? undefined : (level as ThinkingLevel);
 }
 
-export function readThinkingLevel(level: unknown): ThinkingLevel {
-  return acceptedThinkingLevel(level) ?? 'off';
+export function readThinkingLevel(level: unknown): Thinking {
+  return parseThinking(level) ?? 'off';
 }
 
 export function legacyThinkingLevel(level: unknown): LegacyThinkingLevel {
@@ -233,9 +235,7 @@ export function effortForThinkingLevel(
     .find((effort): effort is ThinkingEffort => !!effort && supported.includes(effort));
 }
 
-export const THINKING_OPTIONS: Array<{ value: ThinkingLevel; label: string }> = THINKING_LEVELS.map(
-  (value, rank) => ({ value, label: THINKING_LABELS[THINKING[rank]] })
-);
+export const THINKING_OPTIONS = THINKING.map((value) => ({ value, label: THINKING_LABELS[value] }));
 
 export interface SessionConfig extends Omit<SDKConfig, 'tools'> {
   harness?: 'sdk' | OxapHarnessId;
@@ -259,7 +259,7 @@ export interface SessionConfig extends Omit<SDKConfig, 'tools'> {
 
   coordinatorMode?: boolean;
 
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
 
   autoCompactPercent?: number;
 
@@ -349,7 +349,7 @@ export interface SessionProgress {
 }
 
 export interface PendingModelSwitch {
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
   model: string;
   provider: string;
   requestedAt: number;
