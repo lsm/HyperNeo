@@ -196,3 +196,10 @@ NAMED_QUERY_REGISTRY.set('messages.bySession.compact', {
 ${MESSAGES_BY_SESSION_SQL}`,
   mapRow: mapThinMessageRow,
 });
+
+NAMED_QUERY_REGISTRY.set('messages.bySession.logical', {
+  sql: 'SELECT id FROM sdk_messages WHERE session_id = ? ORDER BY timestamp DESC, rowid DESC LIMIT ?',
+  paramCount: 2,
+  debounceMs: DEBOUNCE_SDK_MESSAGES_MS,
+  buildScopeFilter: NAMED_QUERY_REGISTRY.get('messages.bySession')!.buildScopeFilter,
+});

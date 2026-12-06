@@ -1,5 +1,4 @@
 import type { ChatMessage } from '@hyperneo/shared';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { getToolHeader } from '../components/sdk/tools/tool-utils.ts';
 import { projectNeoMessageImageSources } from './neo-message-images.ts';
 
@@ -31,10 +30,6 @@ export type SessionSteps = {
   start: number;
   end: number;
 };
-
-export type SessionEntry =
-  | { type: 'item'; id: string; item: SessionItem }
-  | { type: 'steps'; id: string; steps: SessionSteps };
 
 type Row = {
   type?: unknown;
@@ -167,63 +162,6 @@ export function sessionItems(messages: readonly ChatMessage[], neo = false): Ses
   return out;
 }
 
-type Group = { message: SessionItem | null; steps: SessionItem[] };
-
-function flushTurn(turn: SessionItem[], last: boolean, running: boolean): SessionEntry[] {
-  const groups: Group[] = [];
-  for (const item of turn) {
-    if (isSessionStep(item) && groups.length) groups[groups.length - 1].steps.push(item);
-    else if (isSessionStep(item)) groups.push({ message: null, steps: [item] });
-    else groups.push({ message: item, steps: [] });
-  }
-  return groups.flatMap((group, index): SessionEntry[] => {
-    const out: SessionEntry[] = group.message
-      ? [{ type: 'item', id: group.message.id, item: group.message }]
-      : [];
-    const first = group.steps[0];
-    if (!first) return out;
-    const live = last && running && index === groups.length - 1;
-    if (group.steps.length === 1 && !live)
-      return [...out, { type: 'item', id: first.id, item: first }];
-    const following = groups[index + 1];
-    const next = following ? (following.message ?? following.steps[0]).date : null;
-    const steps: SessionSteps = {
-      id: `steps-${first.id}`,
-      items: group.steps,
-      running: live,
-      start: group.message?.date ?? first.date,
-      end: next ?? Math.max(...group.steps.map((step) => step.finished ?? step.date)),
-    };
-    return [...out, { type: 'steps', id: steps.id, steps }];
-  });
-}
-
-export function sessionEntries(items: readonly SessionItem[], running: boolean): SessionEntry[] {
-  const out: SessionEntry[] = [];
-  let turn: SessionItem[] = [];
-  for (const item of items) {
-    if (item.kind.type !== 'user') {
-      turn.push(item);
-      continue;
-    }
-    out.push(...flushTurn(turn, false, running), { type: 'item', id: item.id, item });
-    turn = [];
-  }
-  return [...out, ...flushTurn(turn, true, running)];
-}
-
-export function sessionEntryBlocks(entries: readonly SessionEntry[]): SessionEntry[][] {
-  const out: SessionEntry[][] = [];
-  for (const entry of entries) {
-    const last = out[out.length - 1];
-    const lead = last?.length === 1 ? last[0] : null;
-    const step = entry.type === 'steps' || isSessionStep(entry.item);
-    if (lead?.type === 'item' && lead.item.kind.type === 'assistant' && step) last.push(entry);
-    else out.push([entry]);
-  }
-  return out;
-}
-
 export function sessionStepCounts(steps: SessionSteps): { tools: number; thinking: number } {
   return {
     tools: steps.items.filter((item) => item.kind.type === 'tool').length,
@@ -244,14 +182,3 @@ export function sessionClock(ms: number): string {
   const ss = String(s % 60).padStart(2, '0');
   return s < 3600 ? `${Math.floor(s / 60)}:${ss}` : `${Math.floor(s / 3600)}:${mm}:${ss}`;
 }
-
-export const projectSessionTranscript = (superpipe({})('neo-session-transcript') as PipelineAPI)
-  .input(['messages', 'running', 'neo'])
-  .pipe(sessionItems, ['messages', 'neo'], 'items')
-  .pipe(sessionEntries, ['items', 'running'], 'entries')
-  .pipe(sessionEntryBlocks, 'entries', 'blocks')
-  .end('blocks') as (
-  messages: readonly ChatMessage[],
-  running: boolean,
-  neo?: boolean
-) => SessionEntry[][];

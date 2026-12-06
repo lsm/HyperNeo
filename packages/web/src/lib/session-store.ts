@@ -9,7 +9,7 @@ import type {
   LiveQueryErrorEvent,
 } from '@hyperneo/shared';
 import type { ChatDisplayMode, ChatMessage } from '@hyperneo/shared';
-import { Logger, MessageHubResponseError } from '@hyperneo/shared';
+import { Logger, MessageHubResponseError, SESSION_TRANSCRIPT_PAGE_SIZE } from '@hyperneo/shared';
 import { flattenSDKSlashCommands, type SDKSlashCommand } from '@hyperneo/shared/sdk';
 import { connectionManager } from './connection-manager';
 import {
@@ -148,9 +148,10 @@ function slidOutOfWindow(
   transcript: ChatMessage[],
   removed: ChatMessage[],
   added: ChatMessage[],
-  rowCount: number
+  rowCount: number,
+  limit: number
 ): boolean {
-  if (!removed.length || !added.length || rowCount < LIVE_QUERY_MESSAGE_LIMIT) return false;
+  if (!removed.length || !added.length || rowCount < limit) return false;
   const windowSize = rowCount - added.length + removed.length;
   const edge = transcript.slice(-windowSize).slice(0, removed.length);
   const edgeIds = new Set(edge.map(rowId));
@@ -160,7 +161,10 @@ function slidOutOfWindow(
   );
 }
 
-type MessageQuery = 'messages.bySession' | 'messages.bySession.compact';
+type MessageQuery =
+  | 'messages.bySession'
+  | 'messages.bySession.compact'
+  | 'messages.bySession.logical';
 
 function messageQueryFor(mode: ChatDisplayMode): MessageQuery {
   return mode === 'full' ? 'messages.bySession' : 'messages.bySession.compact';
@@ -178,10 +182,18 @@ function isThinned(message: ChatMessage): boolean {
 export class SessionStore {
   private readonly followDisplayMode: boolean;
   private readonly loadsTranscript: boolean;
+  private readonly logicalTranscript: boolean;
+  private readonly messageLimit: number;
 
-  constructor(options: { followDisplayMode?: boolean; transcript?: boolean } = {}) {
+  constructor(
+    options: { followDisplayMode?: boolean; transcript?: boolean; logicalTranscript?: boolean } = {}
+  ) {
     this.followDisplayMode = options.followDisplayMode ?? false;
     this.loadsTranscript = options.transcript ?? true;
+    this.logicalTranscript = options.logicalTranscript ?? false;
+    this.messageLimit = this.logicalTranscript
+      ? SESSION_TRANSCRIPT_PAGE_SIZE
+      : LIVE_QUERY_MESSAGE_LIMIT;
     activeStores.add(this);
   }
 
@@ -437,14 +449,16 @@ export class SessionStore {
 
       await this.fetchInitialSessionState(hub, sessionId);
 
-      this.messageQuery = this.followDisplayMode
-        ? messageQueryFor(
-            resolveChatDisplayMode(
-              this.sessionState.value?.sessionInfo?.config?.chatDisplayMode,
-              globalSettings.value?.chatDisplayMode
+      this.messageQuery = this.logicalTranscript
+        ? 'messages.bySession.logical'
+        : this.followDisplayMode
+          ? messageQueryFor(
+              resolveChatDisplayMode(
+                this.sessionState.value?.sessionInfo?.config?.chatDisplayMode,
+                globalSettings.value?.chatDisplayMode
+              )
             )
-          )
-        : 'messages.bySession';
+          : 'messages.bySession';
 
       if (this.loadsTranscript) await this.subscribeToMessagesLiveQuery(hub, sessionId);
       else this.recoverOnReconnect(hub, sessionId, null);
@@ -526,7 +540,7 @@ export class SessionStore {
       hub
         .request('liveQuery.subscribe', {
           queryName: this.messageQuery,
-          params: [sessionId, LIVE_QUERY_MESSAGE_LIMIT],
+          params: [sessionId, this.messageLimit],
           subscriptionId,
         })
         .catch((error) => {
@@ -551,7 +565,7 @@ export class SessionStore {
           hub
             .request('liveQuery.subscribe', {
               queryName: this.messageQuery,
-              params: [sessionId, LIVE_QUERY_MESSAGE_LIMIT],
+              params: [sessionId, this.messageLimit],
               subscriptionId,
             })
             .catch((error) => logger.warn('Failed to resynchronize messages LiveQuery:', error));
@@ -572,7 +586,7 @@ export class SessionStore {
     try {
       await hub.request('liveQuery.subscribe', {
         queryName: this.messageQuery,
-        params: [sessionId, LIVE_QUERY_MESSAGE_LIMIT],
+        params: [sessionId, this.messageLimit],
         subscriptionId,
       });
     } catch (err) {
@@ -580,6 +594,8 @@ export class SessionStore {
       if (this.activeMessagesSubscriptionId !== subscriptionId) return;
       if (err instanceof MessageHubResponseError && err.message.includes('MESSAGE_TOO_LARGE'))
         this.messagesTooLarge.value = true;
+      else if (this.logicalTranscript)
+        this.loadErrorKind.value = classifySessionLoadError(err, connectionState.value).kind;
       else this.messagesLoaded.value = true;
     }
   }
@@ -619,8 +635,12 @@ export class SessionStore {
     );
     this.sdkMessages.value = merged;
     this.backgroundTaskMessages.value = this.extractBackgroundTaskMessages(metadata);
-    this._hasMoreMessages.value = rows.length >= LIVE_QUERY_MESSAGE_LIMIT;
+    if (!this.logicalTranscript || !this.hasPaginatedOlder)
+      this._hasMoreMessages.value = this.logicalTranscript
+        ? metadata?.hasMore === true
+        : rows.length >= this.messageLimit;
     this.messagesLoaded.value = true;
+    if (this.logicalTranscript) this.loadErrorKind.value = null;
     this.messagesTooLarge.value = false;
     this.messagesResyncPending = false;
     this._syncCommandsFromSDKMessages(merged);
@@ -661,9 +681,14 @@ export class SessionStore {
       next,
       (event.removed ?? []) as ChatMessage[],
       (event.added ?? []) as ChatMessage[],
-      event.rowCount ?? 0
+      event.rowCount ?? 0,
+      this.messageLimit
     );
-    if (windowSlid && !this.hasPaginatedOlder) this._hasMoreMessages.value = true;
+    if (!this.hasPaginatedOlder) {
+      if (this.logicalTranscript && typeof event.metadata?.hasMore === 'boolean')
+        this._hasMoreMessages.value = event.metadata.hasMore;
+      else if (windowSlid) this._hasMoreMessages.value = true;
+    }
 
     if (event.removed?.length && !(windowSlid && this.hasPaginatedOlder)) {
       const removedIds = new Set(
@@ -1002,7 +1027,7 @@ export class SessionStore {
       try {
         await hub.request('liveQuery.subscribe', {
           queryName: this.messageQuery,
-          params: [sessionId, LIVE_QUERY_MESSAGE_LIMIT],
+          params: [sessionId, this.messageLimit],
           subscriptionId,
         });
         return true;
@@ -1128,12 +1153,17 @@ export class SessionStore {
         sdkMessages: ChatMessage[];
         hasMore: boolean;
         backgroundTaskMessages?: ChatMessage[];
-      }>('message.sdkMessages', {
-        sessionId,
-        before: beforeTimestamp,
-        limit,
-        ...(beforeRowid !== undefined ? { beforeRowid } : {}),
-      });
+      }>(
+        this.logicalTranscript ? 'message.sessionTranscript' : 'message.sdkMessages',
+        this.logicalTranscript
+          ? { sessionId, before: { timestamp: beforeTimestamp, rowid: beforeRowid } }
+          : {
+              sessionId,
+              before: beforeTimestamp,
+              limit,
+              ...(beforeRowid !== undefined ? { beforeRowid } : {}),
+            }
+      );
 
       if (
         result?.backgroundTaskMessages &&

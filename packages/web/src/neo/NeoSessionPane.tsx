@@ -1,5 +1,10 @@
-import type { ChatMessage } from '@hyperneo/shared';
+import {
+  type ChatMessage,
+  type SessionTranscriptRow,
+  SESSION_TRANSCRIPT_PAGE_SIZE,
+} from '@hyperneo/shared';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { QuestionPrompt } from '../components/QuestionPrompt.tsx';
 import { setupFocusTrap } from '../components/ui/Modal.tsx';
 import { artifactPreviewWorkspace } from '../lib/artifact-preview-store.ts';
@@ -7,7 +12,7 @@ import { t } from '../lib/i18n/index.ts';
 import { useInputDraft } from '../hooks/useInputDraft.ts';
 import { useInterrupt } from '../hooks/useInterrupt.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
-import { LIVE_QUERY_MESSAGE_LIMIT, SessionStore } from '../lib/session-store.ts';
+import { SessionStore } from '../lib/session-store.ts';
 import type { MessageImage } from '@hyperneo/shared';
 import { NeoComposer } from './NeoComposer.tsx';
 import { restoreNeoImages } from './neo-attachments.ts';
@@ -15,11 +20,7 @@ import { NeoBusyRow, neoWaitingLine } from './NeoBusyRow.tsx';
 import { NeoIcon } from './NeoIcon.tsx';
 import { NeoMessage } from './NeoMessage.tsx';
 import { NeoSessionStepsLine, NeoThinkingRow, NeoToolRow } from './NeoSessionSteps.tsx';
-import {
-  type SessionEntry,
-  type SessionItem,
-  projectSessionTranscript,
-} from './session-transcript.ts';
+import { isSessionStep, sessionItems, type SessionItem } from './session-transcript.ts';
 
 async function sendToSession(sessionId: string, content: string, images?: readonly MessageImage[]) {
   const hub = connectionManager.getHubIfConnected();
@@ -51,13 +52,131 @@ function SessionItemView({ item }: { item: SessionItem }) {
   );
 }
 
-function SessionEntryView({ entry }: { entry: SessionEntry }) {
-  if (entry.type === 'item') return <SessionItemView item={entry.item} />;
+type TurnCursor = Pick<SessionTranscriptRow, 'timestamp' | 'rowid'>;
+type TurnPage = { sdkMessages: SessionTranscriptRow[]; hasMore: boolean };
+
+const loadSessionTurn = (superpipe({})('message.sessionTurn') as PipelineAPI)
+  .input(['sessionId', 'turnId', 'after'])
+  .pipe(
+    async (sessionId: string, turnId: string, after?: TurnCursor) => {
+      const hub = await connectionManager.getHub();
+      return hub.request<TurnPage>('message.sessionTurn', { sessionId, turnId, after });
+    },
+    ['sessionId', 'turnId', 'after'],
+    'page'
+  )
+  .endAsync('page') as (sessionId: string, turnId: string, after?: TurnCursor) => Promise<TurnPage>;
+
+function SessionTurnDetails({
+  id,
+  sessionId,
+  revision,
+}: {
+  id: string;
+  sessionId: string;
+  revision: number;
+}) {
+  const [rows, setRows] = useState<SessionTranscriptRow[]>([]);
+  const [after, setAfter] = useState<TurnCursor>();
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setFailed(false);
+    void loadSessionTurn(sessionId, id, after)
+      .then((page) => {
+        if (!active) return;
+        setRows((previous) =>
+          after
+            ? [
+                ...previous.filter(
+                  (row) =>
+                    row.timestamp < after.timestamp ||
+                    (row.timestamp === after.timestamp && row.rowid <= after.rowid)
+                ),
+                ...page.sdkMessages,
+              ]
+            : page.sdkMessages
+        );
+        setHasMore(page.hasMore);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, sessionId, revision, after, retry]);
+  const last = rows.at(-1);
   return (
-    <NeoSessionStepsLine
-      steps={entry.steps}
-      renderStep={(item) => <SessionItemView item={item} />}
-    />
+    <>
+      {sessionItems(rows)
+        .filter(isSessionStep)
+        .map((item) => (
+          <SessionItemView key={item.id} item={item} />
+        ))}
+      {loading && !rows.length && (
+        <span role="status" class="text-xs text-fg-muted">
+          {t('session.loadingSteps')}
+        </span>
+      )}
+      {failed && (
+        <button
+          type="button"
+          class="self-start text-xs text-fg-muted"
+          onClick={() => setRetry(retry + 1)}
+        >
+          {t('session.retrySteps')}
+        </button>
+      )}
+      {!failed && hasMore && last && (
+        <button
+          type="button"
+          class="self-start text-xs text-fg-muted"
+          disabled={loading}
+          onClick={() => setAfter({ timestamp: last.timestamp, rowid: last.rowid })}
+        >
+          {t('session.moreSteps')}
+        </button>
+      )}
+    </>
+  );
+}
+
+function SessionEntryView({
+  row,
+  sessionId,
+  running,
+  onToggleSteps,
+}: {
+  row: SessionTranscriptRow;
+  sessionId: string;
+  running: boolean;
+  onToggleSteps: () => void;
+}) {
+  const turn = row.turn;
+  return (
+    <div class="flex flex-col gap-1.5">
+      {sessionItems(turn ? turn.replies : [row]).map((item) => (
+        <SessionItemView key={item.id} item={item} />
+      ))}
+      {turn && (turn.tools > 0 || turn.thinking > 0) && (
+        <NeoSessionStepsLine
+          steps={{ id: row.id, items: [], running, start: row.timestamp, end: turn.end }}
+          summary={turn}
+          onToggle={onToggleSteps}
+          details={
+            <SessionTurnDetails id={row.id} sessionId={sessionId} revision={turn.revision} />
+          }
+        />
+      )}
+    </div>
   );
 }
 
@@ -78,7 +197,7 @@ export function NeoSessionPane({
   const content = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const opener = useRef(document.activeElement as HTMLElement | null);
-  const [store] = useState(() => new SessionStore());
+  const [store] = useState(() => new SessionStore({ logicalTranscript: true }));
   useEffect(() => {
     void store.select(sessionId);
   }, [store, sessionId]);
@@ -106,8 +225,7 @@ export function NeoSessionPane({
   const { handleInterrupt } = useInterrupt({ sessionId });
   const [notice, setNotice] = useState('');
   const running = store.isWorking.value;
-  const messages = store.sdkMessages.value;
-  const blocks = projectSessionTranscript(messages, running, sessionId.startsWith('neo:'));
+  const messages = store.sdkMessages.value as SessionTranscriptRow[];
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [slow, setSlow] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -130,7 +248,7 @@ export function NeoSessionPane({
     try {
       const older = await store.loadOlderMessages(
         oldest.timestamp,
-        LIVE_QUERY_MESSAGE_LIMIT,
+        SESSION_TRANSCRIPT_PAGE_SIZE,
         sessionId,
         oldest.rowid
       );
@@ -150,8 +268,10 @@ export function NeoSessionPane({
   }, [overlay, sessionId, label]);
   const state = store.agentState.value;
   const question = state.status === 'waiting_for_input' ? state.pendingQuestion : null;
-  const last = blocks.at(-1)?.at(-1);
-  const showsRunningSteps = last?.type === 'steps' && last.steps.running;
+  const last = messages.at(-1);
+  const activeTurn = running ? messages.findLast((row) => row.turn)?.turn : undefined;
+  const showsRunningSteps =
+    activeTurn && !activeTurn.ended && (activeTurn.tools > 0 || activeTurn.thinking > 0);
   const waitingLine = neoWaitingLine(state);
   const error = notice || store.error.value?.message;
   useLayoutEffect(() => {
@@ -230,12 +350,16 @@ export function NeoSessionPane({
               </button>
             </div>
           )}
-          {blocks.map((block) => (
-            <div key={block[0].id} class="flex flex-col gap-1.5">
-              {block.map((entry) => (
-                <SessionEntryView key={entry.id} entry={entry} />
-              ))}
-            </div>
+          {messages.map((row) => (
+            <SessionEntryView
+              key={row.id}
+              row={row}
+              sessionId={sessionId}
+              running={!!showsRunningSteps && row.turn === activeTurn}
+              onToggleSteps={() => {
+                pinned.current = false;
+              }}
+            />
           ))}
           {question && (
             <div class="rounded-2xl border border-accent/40 bg-surface p-4">
