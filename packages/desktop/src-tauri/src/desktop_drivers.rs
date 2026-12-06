@@ -770,11 +770,12 @@ impl Drivers {
         #[cfg(not(test))]
         let screen_locked = target::screen_locked;
         #[cfg(test)]
-        let screen_locked = || {
-            request
+        let screen_locked = {
+            let locked = request
                 .arguments
                 .as_ref()
-                .is_some_and(|args| args["fixture_screen_locked"] == true)
+                .is_some_and(|args| args["fixture_screen_locked"] == true);
+            move || locked
         };
         if request.action == "dispatch" {
             let todo = request.todo.as_deref().unwrap_or_default();
@@ -1051,7 +1052,9 @@ impl Drivers {
                         }
                     }
                     let tool = request.tool.as_deref().unwrap_or_default();
-                    if worker.is_none() && !matches!(tool, "clipboard_status" | "clipboard_clear") {
+                    if worker.is_none()
+                        && !matches!(tool, "clipboard_status" | "clipboard_clear" | "clipboard_save")
+                    {
                         self.start_driver(
                             &worker_id,
                             &directory,
@@ -1137,14 +1140,24 @@ impl Drivers {
                             false,
                         )));
                     };
-                    if tool == "clipboard_clear" {
+                    if matches!(tool, "clipboard_clear" | "clipboard_save") {
                         let arguments = request.arguments.as_ref().unwrap_or(&Value::Null);
+                        acting.settled = true;
+                        let destination = if tool == "clipboard_save" {
+                            match clipboard::save_destination(request.work_dir.as_deref(), arguments["filename"].as_str()) {
+                                Ok(path) => Some(path),
+                                Err(reason) => return Ok(Some(finish(bundle, class, "refused", json!(reason), false))),
+                            }
+                        } else {
+                            None
+                        };
                         let before = clipboard::change_count();
-                        let approval = if arguments["secret_copy"] == true
-                            && !delivery::person_away(arguments)
+                        let approval = if destination.is_some()
+                            || (arguments["secret_copy"] == true && !delivery::person_away(arguments))
                         {
+                            let approved_path = destination.clone();
                             Some(owner_answer(deadline, async {
-                                match tokio::task::spawn_blocking(grants::approve_secret_clipboard_clear).await {
+                                match tokio::task::spawn_blocking(move || grants::approve_clipboard_save_or_clear(approved_path.as_deref())).await {
                                     Ok(true) => "allowed",
                                     Ok(false) => "owner_declined",
                                     Err(_) => "guards_unavailable",
@@ -1154,7 +1167,6 @@ impl Drivers {
                         } else {
                             None
                         };
-                        acting.settled = true;
                         if Call::stopped(&call) {
                             return Ok(Some(stopped()));
                         }
@@ -1176,6 +1188,24 @@ impl Drivers {
                             && target::resolve(tool, arguments, observed.get("instance"))["value"] != observed
                         {
                             return Ok(Some(finish(bundle, class, "refused", json!("target_mismatch"), false)));
+                        }
+                        if let Some(path) = destination {
+                            let call = call.clone();
+                            let saved = tokio::task::spawn_blocking(move || clipboard::save(&path, before, || {
+                                if Call::stopped(&call) { return Err("turn_stopped"); }
+                                if screen_locked() { return Err("screen_locked"); }
+                                if Instant::now() >= deadline { return Err("desktop_timeout"); }
+                                Ok(())
+                            })).await.unwrap_or(Err("guards_unavailable"));
+                            return Ok(Some(match saved {
+                                Ok(byte_length) => {
+                                    let mut reply = finish(bundle, class, "allowed", Value::Null, true);
+                                    reply["structuredContent"] = json!({"byte_length": byte_length});
+                                    reply
+                                }
+                                Err("clipboard_saved_not_cleared") => finish(bundle, class, "allowed", json!("clipboard_saved_not_cleared"), true),
+                                Err(reason) => finish(bundle, class, "refused", json!(reason), false),
+                            }));
                         }
                         let (sent, status) = clipboard::clear(before);
                         let reason = if status.is_some() { Value::Null } else { json!("unverifiable") };

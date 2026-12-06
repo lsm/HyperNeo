@@ -59,8 +59,21 @@
     }
   },
   {
+    "name": "clipboard_save",
+    "description": "With owner approval, save clipboard bytes to a new private workspace file and clear the clipboard. Returns byte length only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pid": { "type": "integer" },
+        "filename": { "type": "string", "description": "A filename without directories." }
+      },
+      "required": ["pid", "filename"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "launch_app",
-    "description": "Launch only the authorized target application when human input has been idle for at least 60 seconds. Arbitrary arguments, URLs and helper-process launches are refused.",
+    "description": "Launch an approved app after 60 seconds of human inactivity. No arguments, URLs or helper processes.",
     "inputSchema": {
       "type": "object",
       "properties": { "bundle_id": { "type": "string" }, "session": { "type": "string" } },
@@ -75,7 +88,7 @@
   },
   {
     "name": "click",
-    "description": "Click or focus an element or point inside the authorized target window. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points). Secure and credential surfaces are refused. The result includes clipboard change metadata, never clipboard contents.",
+    "description": "Click or focus in an approved window. Read get_window_state first. Use screenshot pixels. Secure and credential surfaces are refused. Returns clipboard change metadata only.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -174,7 +187,7 @@
   },
   {
     "name": "press_key",
-    "description": "Send a key to the authorized target window after checking the focused field and requested effect. On macOS, * is not a key name. For * and other shifted symbols, send the base key with shift in modifiers (for example, key 8 with shift for * on a US keyboard). Unknown key names return driver_error. Credential entry, clipboard shortcuts and process-launch shortcuts are refused. The result includes clipboard change metadata, never clipboard contents.",
+    "description": "Check focus and effect before sending a key. For shifted symbols send the base key plus shift (US * is shift+8). Unknown keys return driver_error. Credential entry, clipboard and process-launch shortcuts are refused. Returns clipboard change metadata only.",
     "inputSchema": {
       "type": "object",
       "properties": {

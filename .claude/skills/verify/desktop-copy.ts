@@ -31,6 +31,8 @@ const marker = 'synthetic-clipboard-content';
 const bundle = 'org.example.fixture';
 let nextCopy: boolean | Promise<boolean> | 'legacy' | 'overwrite' | 'empty' | 'unverifiable' | null = releaseCopy.promise;
 let nextClear: 'clipboard_person_present' | 'tool_not_allowed' | null = 'clipboard_person_present';
+let nextSave: 'owner_declined' | 'tool_not_allowed' | 'malformed' | null = 'owner_declined';
+const savedBytes = { byte_length: 10 };
 const empty = { change_count: 5, byte_length: null, type: null };
 const host = createServer((socket) => {
   let line = '';
@@ -39,6 +41,18 @@ const host = createServer((socket) => {
     if (!line.includes('\n')) return;
     const request = JSON.parse(line);
     const status = request.tool === 'clipboard_status';
+    if (request.tool === 'clipboard_save') {
+      assert.deepEqual(request.arguments, { pid: 123, filename: 'capture.bin' });
+      const reason = nextSave === 'malformed' ? null : nextSave;
+      socket.end(JSON.stringify({ ok: true, result: {
+        call_id: request.callId, bundle_id: bundle, class: 'keyboard',
+        decision: reason ? 'refused' : 'allowed', reason, dispatched: !reason,
+        structuredContent: { byte_length: nextSave === 'malformed' ? -1 : savedBytes.byte_length, contents: marker },
+        clipboard_changed: true,
+        content: [{ type: 'text', text: marker }],
+      } }) + '\n');
+      return;
+    }
     if (request.tool === 'clipboard_clear') {
       socket.end(JSON.stringify({ ok: true, result: {
         call_id: request.callId, bundle_id: bundle, class: 'keyboard',
@@ -105,6 +119,27 @@ try {
     nextClear = null;
     assert.deepEqual((await clear()).structuredContent, empty);
   }
+  const save = async () => {
+    const reply = await tools.get('clipboard_save')!({ pid: 123, filename: 'capture.bin' });
+    assert.equal(reply.content.length, 1);
+    assert(!JSON.stringify(reply).includes(marker));
+    const parsed = JSON.parse(reply.content[0].text);
+    assert(!('clipboard_changed' in parsed));
+    return parsed;
+  };
+  assert.equal((await save()).reason, process.platform === 'darwin' ? 'owner_declined' : 'unverifiable');
+  nextSave = 'tool_not_allowed';
+  assert.equal((await save()).reason, 'unverifiable');
+  if (process.platform === 'darwin') {
+    nextSave = 'malformed';
+    const malformed = await save();
+    assert.equal(malformed.reason, 'unverifiable');
+    assert(!('structuredContent' in malformed));
+    nextSave = null;
+    const saved = await save();
+    assert.equal(saved.ok, true);
+    assert.deepEqual(saved.structuredContent, savedBytes);
+  }
 
   let accepted = 0;
   let refused = 0;
@@ -127,6 +162,9 @@ try {
     });
     assert(receipt);
     assert.deepEqual(JSON.parse(receipt.paramsSummary!).cleared, empty);
+    const saveReceipt = audit.listBySession(worker).map((entry) => JSON.parse(entry.paramsSummary ?? '{}')).find((summary) => summary.tool === 'clipboard_save' && summary.saved);
+    assert.deepEqual(saveReceipt?.saved, savedBytes);
+    assert(!JSON.stringify(saveReceipt).includes('capture.bin'));
   }
   audit.createEntry({ sessionId: worker, toolName: 'desktop.call', paramsSummary: JSON.stringify({ todo: 'earlier-todo', copyStep: 'copy-value', clipboardChanged: true }) });
   await refusal('Task finished');
@@ -208,6 +246,7 @@ try {
   assert(!JSON.stringify(audit.listBySession(worker)).includes(marker));
   const evidence = { metadata: sample, refused, accepted, auditedAttempts: attempts.length,
     clear_receipt: process.platform === 'darwin' ? empty : 'unverifiable',
+    save_receipt: process.platform === 'darwin' ? savedBytes : 'unverifiable',
     auditTimestampAdvanced: settledEntry.timestamp > pendingEntry.timestamp };
   writeFileSync(join(run, 'evidence/clipboard.json'), JSON.stringify(evidence, null, 2));
   console.log(`desktop copy PASS refused_reports=${refused} accepted_reports=${accepted} audited_attempts=${attempts.length} overwrite=refused empty_write=refused legacy_copy=refused settlement_timestamp=advanced`);

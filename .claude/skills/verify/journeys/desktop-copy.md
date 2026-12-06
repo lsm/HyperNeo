@@ -26,6 +26,10 @@ confirmed, and unsupported hosts return `unverifiable`. The copy audit entry
 keeps its ID and shows when the result was recorded. Keep
 `clipboard.json`, `proof.log` and the wrapper exit status.
 
+The save tool only returns a positive byte length in `structuredContent`.
+The audit keeps the byte length and excludes the filename and payload. A legacy
+host or invalid save receipt returns `unverifiable`.
+
 The desktop observation collapse journey also checks that older clipboard
 metadata stays visible to the worker after later actions.
 
@@ -34,7 +38,8 @@ Build the host fixture as in `desktop-driver-private-channel.md`. On a Mac run:
 ```bash
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
-  WorkerDrivers.test_copy_counts_a_real_named_pasteboard_change_without_reading_content
+  WorkerDrivers.test_copy_counts_a_real_named_pasteboard_change_without_reading_content \
+  WorkerDrivers.test_saves_clipboard_to_a_new_private_file_before_clearing
 ```
 
 This uses a fresh named macOS pasteboard. An unlabeled click and key press
@@ -49,6 +54,12 @@ only suppresses retry. A write before the foreground reply verifies the retry.
 The pasteboard count records that a write occurred. macOS does not identify
 the writer in this metadata.
 Pass prints `clipboard_probe=metadata_only unchanged=unverified background=verified between_attempts=unverified foreground=verified unlabeled_tools=2 unlabeled_chromium=no_retry`.
+
+The save fixture supplies the owner response and uses synthetic bytes. Approval
+must produce a new mode-0600 file with the original bytes and an empty pasteboard.
+An existing file, a dangling symlink, a traversal path and a denied approval
+must preserve the pasteboard. An empty pasteboard must create no file. Expect
+`clipboard_save=10_bytes mode=0600 clipboard=empty declined=preserved existing=preserved symlink=refused traversal=refused empty=unverifiable`.
 
 The fixture also returns an unverifiable Chromium accessibility press without
 driver route or escalation metadata. With a `copy_step`, `repeatable: true`, an
@@ -70,6 +81,12 @@ For the attended secret-copy case, repeat with synthetic data while the
 person is present and `secret_copy: true`. Cancel first, check that the
 count and type are unchanged, then approve a new clear and check that the
 clipboard is empty.
+
+For the attended save case, use a fresh synthetic clipboard value and call
+`clipboard_save` with an unused filename in the workspace. Confirm that the
+prompt shows that destination. Cancel first and confirm the pasteboard and
+workspace are unchanged. Approve a new save and check the byte length, file
+permissions and pasteboard status. Keep the tool replies and file metadata.
 
 For the Chromium retry, start with Chrome behind another app and use a Copy
 button that writes only when the page has focus. After five seconds without

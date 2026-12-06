@@ -478,8 +478,9 @@ try {
   const listedTools = catalog.filter(tool => described.includes(`"const":"${tool.name}"`));
   assert.equal(listedTools.length, catalog.length, described);
   assert(described.includes('list the windows of every app this todo may use'));
-  assert(described.includes('For * and other shifted symbols, send the base key with shift'));
-  assert(described.includes('Unknown key names return driver_error'));
+  assert(described.includes('"filename"'));
+  assert(described.includes('shift+8'));
+  assert.match(described, /Unknown keys? (?:names? )?return driver_error/);
   const input = { tool: 'click', args: { pid: 123, x: 5, y: 7 } };
   sql.prepare("UPDATE neo_todos SET desktop_apps=NULL WHERE id='todo'").run();
   const noScope = JSON.parse((await call({ name: 'desktop.call', input })).content[0].text);
@@ -499,7 +500,7 @@ try {
   const audit = sql.prepare("SELECT session_id, params_summary FROM mcp_audit_log WHERE tool_name='desktop.call'").all() as Array<{ session_id: string; params_summary: string }>;
   assert.equal(audit.length, 1);
   assert.equal(audit[0].session_id, worker);
-  assert.deepEqual(JSON.parse(audit[0].params_summary), { todo: 'todo', session: worker, tool: 'click', callId: requests[0].callId, app: 'org.example.fixture', class: 'pointer', decision: 'allowed', reason: null, dispatched: true });
+  assert.deepEqual(JSON.parse(audit[0].params_summary), { todo: 'todo', session: worker, tool: 'click', callId: requests[0].callId, app: 'org.example.fixture', class: 'pointer', decision: 'allowed', reason: null, dispatched: true, clipboard: 'unverifiable' });
   const failed = await call({ name: 'desktop.call', input: { tool: 'get_window_state', args: { pid: 123, window_id: 7 } } });
   const failure = JSON.parse(failed.content[0].text);
   assert.equal(failure.ok, false, JSON.stringify(failed));
@@ -623,7 +624,7 @@ try {
   const { at, ms, ...revoked } = await dispatch();
   assert(Number.isFinite(Date.parse(at)));
   assert(Number.isInteger(ms) && ms >= 0);
-  assert.deepEqual(revoked, { ok: false, reason: 'turn_stopped', decision: 'refused', dispatched: false });
+  assert.deepEqual(revoked, { ok: false, reason: 'turn_stopped', decision: 'refused', dispatched: false, clipboard: 'unverifiable' });
   assert.equal(requests.length, 13);
   turn = new DesktopTurn();
   assert.equal((await dispatch()).dispatched, true);
