@@ -45,7 +45,9 @@ gets exactly one notice and the 85% check runs whether or not it was sent.
 Usage is sampled, not exact, so one large screenshot can jump past both lines before the
 notice is read. That is fine: the next sample at or above 85% takes the pill. If the
 provider rejects the request as too long first (`prompt_too_long`, which today trips the
-circuit breaker), a desktop session takes the same daemon pill instead of stopping.
+circuit breaker), a desktop session takes the same daemon pill instead of stopping. If a fresh context
+hits `prompt_too_long` or the 85% line before its first reply, the resume itself is too
+big: no second pill runs, and the worker stops with a `failed` report to Neo.
 
 Everything below applies to desktop sessions on the Claude Agent SDK harness (see the
 adapter table). Two adjustments make the daemon, not the SDK, own their context:
@@ -74,8 +76,10 @@ desktop branch of [`mcp-server.ts`](../../packages/daemon/src/lib/operations/mcp
   caller. Notes are 1–4,000 characters.
 - Effect: the operation saves the note as `pendingHandoff` in the session's existing
   `metadata` JSON and returns "Saved; continuing in a fresh context." It does not clear
-  inside the tool call, because the turn is waiting for this result. Right after the result
-  is returned the daemon interrupts the turn, so the model cannot keep going in the old
+  inside the tool call, because the turn is waiting for this result. From the moment the note
+  is saved, the session's `canUseTool` refuses every further tool call with "handoff in
+  progress", so no desktop action runs after it. Calls already running finish; then the
+  daemon interrupts the turn, so the model cannot keep going in the old
   context. The daemon pill saves its own note and interrupts the same way. While a handoff
   is pending, a second `blue_pill` returns `exists`, the hard fallback does nothing, and
   mailbox delivery to the session waits, so no message lands in the old context or ahead
@@ -94,19 +98,20 @@ The current todo is the one `todoWorkerReportTarget(db, sessionId)` returns, the
 pill time, so a restart rebuilds the same brief. Its brief is rebuilt by the
 same code dispatch runs in `todo-runner.ts` (for a desktop worker, the computer-use pack's
 `workerTemplateBrief` and template context), not read back from history, because a reused
-worker's earlier messages can belong to another todo. A worker with no current todo
-resumes with its session's first message.
+worker's earlier messages can belong to another todo. If no current todo is found, the
+handoff stops: the worker reports `failed` to Neo with the note, and nothing is resumed.
 
-`pendingHandoff` is `{ id, note, todoId, fromSdkSessionId }`, so the note is never only in memory
+`pendingHandoff` is `{ id, note, todoId, phase }`, with `phase` `saved` or `cleared`, so the note is never only in memory
 and no table or column is added. Each step checks recorded facts first, so a restart
 mid-way finishes the remaining steps without repeating done ones:
 
-- Clear only while the stored `sdkSessionId` still equals `fromSdkSessionId`.
-  `startFreshContext()` is changed to write the retired-context metadata and the cleared
-  id in one session update (today they are two), so a crash leaves either the old state
+- Clear only in phase `saved`.
+  `startFreshContext()` is changed to write the retired-context metadata, the cleared
+  id and `phase: 'cleared'` in one session update (today they are two), so a crash leaves either the old state
   or the cleared one, never half. It writes only after the query has confirmed it
   stopped; if neither the reset nor the stop succeeds, it throws and nothing is cleared.
-- Send the resume with `id` as its mailbox idempotency key.
+- In phase `cleared`, send the resume with `id` as its mailbox idempotency key, then
+  remove `pendingHandoff`. A restart in this phase sends again; the key makes it once.
 
 If the clear fails, `pendingHandoff` stays, no resume is sent into the old context, and
 the session shows the error through the existing query-failure path. The next daemon load
