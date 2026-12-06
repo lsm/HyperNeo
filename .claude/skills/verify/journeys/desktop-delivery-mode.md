@@ -10,10 +10,12 @@ cd packages/daemon && bunx vitest run tests/unit/1-core/desktop/mcp-proxy.test.t
 
 The host starts pointer and keyboard actions with `delivery_mode:"background"`.
 After five seconds without keyboard or mouse input, it can retry once if the
-driver recommends foreground delivery for a refusal or a suspected no-op on
-an accessibility press. Other suspected no-ops and all unverifiable actions
-stay in the background. Foreground advice for an unconfirmed action becomes
+driver recommends foreground delivery for a refusal, a suspected no-op on
+an accessibility press, or an unverifiable Chromium or Electron key sent to
+a verified window. Foreground advice for an unconfirmed action becomes
 "Check the window for the expected change before repeating the action."
+A worker reply strips unsupported advice from structured text as well as the
+visible message. Suggested calls omit `delivery_mode`.
 A refusal that stays in the background says HyperNeo did not bring the window
 forward. The retry still needs time left on the call deadline.
 
@@ -25,6 +27,7 @@ cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.tom
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_host_chooses_the_delivery_mode \
+  WorkerDrivers.test_a_chromium_key_retries_once_for_a_verified_window_while_away \
   WorkerDrivers.test_a_stopped_turn_never_retries_in_the_foreground \
   WorkerDrivers.test_foreground_calls_on_different_apps_take_turns
 ```
@@ -36,7 +39,8 @@ Pass prints `stopped_turn=no_foreground_retry`.
 
 Pass prints `delivery=host_chosen missed_hint=reworded
 foreground=refusal_or_missed_press_while_away returned=stayed_background` and
-`foreground=serialized`, then `OK`. The host checks idle time again just before
+`chromium_key=one_foreground_retry native_key=background present=background no_window=background`
+and `foreground=serialized`, then `OK`. The host checks idle time again just before
 a foreground retry, so a person who came back while the call waited keeps
 background input. The foreground lock is taken only for that retry, so a
 worker whose action goes in the background never waits for it. The fake driver
@@ -69,6 +73,13 @@ before and `Press count: 1` after, with foreground delivery in `click.json`.
 Inspect `before.png` and `after.png` for the visible counter. Passing `0` as
 the last argument checks the original failure, a `suspected_noop` with the
 counter still at zero. A missing screenshot or locked screen stops the journey.
+
+For the key path, use a local page in a Chrome window opened by `open_tab`.
+Give the page a focus-gated key handler that increments a visible counter on
+Return. Read that window before switching focus away. After five idle seconds,
+send Return through `press_key` with the observed window ID. The counter must
+increment once. Read the window again and retain the driver reply and both
+screenshots. Check the reply for unsupported foreground advice and arguments.
 
 ## Safari window reads
 

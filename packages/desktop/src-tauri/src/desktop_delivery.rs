@@ -57,7 +57,7 @@ fn escalates(structured: &Value) -> bool {
     escalation["target"] == "foreground" || escalation["recommended"] == "foreground"
 }
 
-/// A refused action or a likely missed accessibility press can ask for foreground delivery.
+/// Retry only when the driver recommends foreground and the action has a usable target.
 pub(super) fn wants_foreground(tool: &str, arguments: &Value, body: &Value) -> bool {
     let structured = &body["structuredContent"];
     escalates(structured)
@@ -75,6 +75,8 @@ pub(super) fn wants_foreground(tool: &str, arguments: &Value, body: &Value) -> b
                             .any(|press| action.eq_ignore_ascii_case(press))
                     })
             }
+            // The driver gives an unverifiable key a foreground escalation only for Chromium/Electron.
+            Some("unverifiable") => tool == "press_key" && arguments["window_id"].is_u64(),
             _ => false,
         }
 }
@@ -119,7 +121,30 @@ fn names_hidden_tool(text: &str) -> bool {
 }
 
 fn without_foreground(text: &str) -> String {
-    without(text, |sentence| sentence.contains("foreground"))
+    let mentions_foreground = |text: &str| {
+        text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .any(|word| word.eq_ignore_ascii_case("foreground"))
+    };
+    if !mentions_foreground(text) {
+        return text.to_owned();
+    }
+    let text = text.replace(" (delivery_mode:foreground)", "");
+    without(&text, mentions_foreground)
+}
+
+fn strip_foreground_advice(value: &mut Value) {
+    match value {
+        Value::String(text) => *text = without_foreground(text),
+        Value::Array(items) => items.iter_mut().for_each(strip_foreground_advice),
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                if !(matches!(name.as_str(), "mode" | "delivery_mode") && value == "foreground") {
+                    strip_foreground_advice(value);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn without(text: &str, drop: impl Fn(&str) -> bool) -> String {
@@ -139,28 +164,34 @@ fn without(text: &str, drop: impl Fn(&str) -> bool) -> String {
 /// Replaces the driver's foreground advice on an action, which the model cannot act on.
 /// Window reads keep their own text.
 pub(super) fn reword(tool: &str, body: &mut Value) {
-    if !chosen(tool) || !escalates(&body["structuredContent"]) {
+    if !chosen(tool) {
         return;
     }
-    let Some(structured) = body
-        .get_mut("structuredContent")
-        .and_then(Value::as_object_mut)
-    else {
-        return;
-    };
-    let hint = if structured.get("effect") == Some(&json!("refused")) {
-        KEPT
-    } else {
-        MISSED
-    };
-    structured.remove("escalation");
-    if structured
-        .get("suggestion")
-        .is_some_and(|suggestion| suggestion.to_string().contains("foreground"))
-    {
-        structured.insert("suggestion".into(), json!(hint));
-    }
-    structured.insert("hint".into(), json!(hint));
+    let hint = body.get_mut("structuredContent").and_then(|structured| {
+        let hint = escalates(structured).then(|| {
+            if structured["effect"] == "refused" {
+                KEPT
+            } else {
+                MISSED
+            }
+        });
+        let fields = structured.as_object_mut()?;
+        if hint.is_some() {
+            fields.remove("escalation");
+        }
+        if let Some(args) = fields
+            .get_mut("next_call")
+            .and_then(|call| call.get_mut("arguments"))
+            .and_then(Value::as_object_mut)
+        {
+            args.remove("delivery_mode");
+        }
+        strip_foreground_advice(structured);
+        if let Some(hint) = hint {
+            structured["hint"] = json!(hint);
+        }
+        hint
+    });
     let content = body
         .get_mut("content")
         .and_then(Value::as_array_mut)
@@ -170,15 +201,15 @@ pub(super) fn reword(tool: &str, body: &mut Value) {
     for block in content.filter(|block| block["type"] == "text") {
         if let Some(text) = block["text"].as_str() {
             let kept = without_foreground(text);
-            block["text"] = json!(match (told, kept.is_empty()) {
-                (true, _) => kept,
-                (false, true) => hint.to_owned(),
-                (false, false) => format!("{kept}\n{hint}"),
+            block["text"] = json!(match hint.filter(|_| !told) {
+                Some(hint) if kept.is_empty() => hint.to_owned(),
+                Some(hint) => format!("{kept}\n{hint}"),
+                None => kept,
             });
             told = true;
         }
     }
-    if !told {
+    if let Some(hint) = hint.filter(|_| !told) {
         let block = json!({"type": "text", "text": hint});
         match body.get_mut("content").and_then(Value::as_array_mut) {
             Some(content) => content.push(block),
@@ -278,6 +309,21 @@ mod tests {
         assert_eq!(
             body["structuredContent"]["next_call"]["arguments"],
             json!({"pid": 42, "window_id": 7})
+        );
+    }
+
+    #[test]
+    fn a_foreground_key_keeps_its_delivery_receipt() {
+        let mut body = json!({"structuredContent": {
+            "effect": "unverifiable", "route": "synthetic_events",
+            "delivery": {"mode": "foreground"},
+            "summary": "Pressed Return on pid 42 (delivery_mode:foreground)."
+        }});
+        reword("press_key", &mut body);
+        assert_eq!(body["structuredContent"]["delivery"]["mode"], "foreground");
+        assert_eq!(
+            body["structuredContent"]["summary"],
+            "Pressed Return on pid 42."
         );
     }
 
