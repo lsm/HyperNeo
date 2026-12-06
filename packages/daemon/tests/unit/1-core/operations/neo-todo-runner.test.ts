@@ -12,7 +12,7 @@ import { createComputerUsePack } from '../../../../src/lib/neo/packs/computer-us
 import { createDelegationPack } from '../../../../src/lib/neo/packs/delegation/pack.ts';
 import { createPackPreferenceOperations } from '../../../../src/lib/neo/preference-operations.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
-import { NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
+import { NEO_PACK_CODING_WORKER_RULES, NEO_WORK_BLOCKER } from '@hyperneo/prompts';
 import { createNeoQuestionAnswerDelivery } from '../../../../src/lib/neo/question-answer-delivery.ts';
 import { driverExchangeReport, readDriverLanded } from '../../../../src/lib/neo/driver-work.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -145,7 +145,7 @@ function setup(
   const checkedTodos: string[] = [];
   let status: unknown = null;
   let sendResult: unknown;
-  let found: unknown = { places: [], unreachable: [] };
+  let found: (cursor: unknown) => unknown = () => ({ places: [], unreachable: [] });
   let history: unknown;
   let result: NeoTodoCheckResult | null | undefined;
   const pack = {
@@ -201,7 +201,7 @@ function setup(
           ok: true,
           value: { ref, receipt, lastActivityAt: 1_000, link: '/session/w' },
         });
-      if (name === 'work.find') return completed(found);
+      if (name === 'work.find') return completed(found(input.cursor));
       if (name === 'work.read') return completed(history);
       if (name === 'work.send')
         return completed(sendResult ?? { ok: true, value: { delivered: true, receipt } });
@@ -265,6 +265,9 @@ function setup(
       history = value;
     },
     setFound: (value: unknown) => {
+      found = () => value;
+    },
+    setFindPage: (value: (cursor: unknown) => unknown) => {
       found = value;
     },
     setPrOpen: (value: boolean | Promise<boolean>) => {
@@ -340,6 +343,8 @@ describe('neo todo runner', () => {
       expect(message).toContain('"payment":{"value":"self","configured":false}');
       expect(message).toContain('CAPTCHAs always belong to the human');
       expect(message).toContain('Long task.');
+      expect(message).toContain(NEO_WORK_BLOCKER);
+      expect(message).toMatch(/^Todo dispatch:/);
       expect(message.length).toBeLessThanOrEqual(20_000);
     } finally {
       h.db.close();
@@ -2518,19 +2523,23 @@ describe('neo todo runner', () => {
           ok: true,
           value: verb === 'start' ? { ...worker, recentInputs: [{ at: 4, text: marker }] } : worker,
         });
-        h.setFound({
-          places: [
-            {
-              place,
-              work: [worker],
-              lastActivityAt: 5,
-              openCount: 1,
-              archivedCount: 0,
-              adapters: [ref.adapter],
-            },
-          ],
-          unreachable: [],
-        });
+        h.setFindPage((cursor) =>
+          cursor
+            ? {
+                places: [
+                  {
+                    place,
+                    work: [worker],
+                    lastActivityAt: 5,
+                    openCount: 1,
+                    archivedCount: 0,
+                    adapters: [ref.adapter],
+                  },
+                ],
+                unreachable: [],
+              }
+            : { places: [], unreachable: [], more: true, cursor: '50.0' }
+        );
         h.setHistory({
           ok: true,
           value: {
@@ -2542,6 +2551,10 @@ describe('neo todo runner', () => {
         await h.runner.refresh(() => {});
         expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
         expect(h.sessions.readRef(todo.id)).toEqual(ref);
+        if (verb === 'start')
+          expect(
+            h.calls.filter(({ name }) => name === 'work.find').map(({ input }) => input.cursor)
+          ).toEqual([undefined, '50.0']);
         expect(h.calls.filter(({ name }) => name === `work.${verb}`)).toHaveLength(0);
       } finally {
         h.db.close();

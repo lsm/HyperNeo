@@ -59,6 +59,8 @@ const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 })
     calls.push(name);
     if (name === 'work.find' && input.daemon === 'peer') {
       assert.equal(input.since,0);
+      if (!input.cursor) return {kind:'completed',value:{places:[],unreachable:[],more:true,cursor:'50.0'}};
+      assert.equal(input.cursor,'50.0');
       return {kind:'completed',value:{places:[{
         place:peerPlace,work:[peerWork],lastActivityAt:4,openCount:1,archivedCount:0,adapters:[peerRef.adapter]
       }],unreachable:[]}};

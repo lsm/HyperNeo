@@ -671,6 +671,24 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const localStart = target.verb === 'start' && !target.place?.daemon;
     const names = localStart ? deps.workerNames?.() : undefined;
     const deliver = async () => {
+      if (target.verb === 'start' && templateBrief === undefined && prepare?.workerStartBrief) {
+        const oldStatus =
+          replaced && !replaced.daemon
+            ? await deps.invoke(caller(ask), 'work.status', { ref: replaced }).catch(() => null)
+            : null;
+        const folder = oldStatus ? readDriverFolder(oldStatus) : undefined;
+        card.instruction = await prepare.workerStartBrief(
+          card.instruction,
+          replaced
+            ? {
+                ...target.preparationParameters,
+                replacedWorker: { ...replaced, ...(folder ? { folder } : {}) },
+              }
+            : target.preparationParameters
+        );
+      }
+      const marker = todoDispatchMarker(todo.id, todo.startedAt!);
+      card.instruction = `${marker}\n${card.instruction}`;
       const call = driverWorkCall(
         target,
         card,
@@ -687,22 +705,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           ? await names?.(target.adapter, target.place)
           : undefined
       );
-      if (target.verb === 'start' && templateBrief === undefined && prepare?.workerStartBrief) {
-        const oldStatus =
-          replaced && !replaced.daemon
-            ? await deps.invoke(caller(ask), 'work.status', { ref: replaced }).catch(() => null)
-            : null;
-        const folder = oldStatus ? readDriverFolder(oldStatus) : undefined;
-        call.input.message = await prepare.workerStartBrief(
-          String(call.input.message),
-          replaced
-            ? {
-                ...target.preparationParameters,
-                replacedWorker: { ...replaced, ...(folder ? { folder } : {}) },
-              }
-            : target.preparationParameters
-        );
-      }
       if (target.verb === 'start' && prepare?.prepareExecution && workerSandboxOn(target.sandbox))
         call.input.preparation = {
           pack: prepare.id,
@@ -716,8 +718,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (exclusions || excluded)
           call.input.excludeRefs = [...(exclusions?.value ?? []), ...(excluded ? [excluded] : [])];
       }
-      const marker = todoDispatchMarker(todo.id, todo.startedAt!);
-      const message = `${marker}\n${String(call.input.message)}`.slice(0, WORK_MESSAGE_MAX);
+      const message = String(call.input.message).slice(0, WORK_MESSAGE_MAX);
       call.input.message = message;
       const probe =
         target.verb === 'send'

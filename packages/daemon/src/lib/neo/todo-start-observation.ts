@@ -100,28 +100,37 @@ export async function observeTodoStart(
     input?.target.verb === 'send' || input?.target.verb === 'start' ? input.target : target;
   if (attempted.verb === 'send') return observeInput(attempted.ref, candidate, true, read);
   const daemon = attempted.place?.daemon;
-  const found = await read('work.find', {
-    adapters: [attempted.adapter],
-    ...(daemon ? { daemon } : { localOnly: true }),
-    includeClosed: true,
-    since: daemon ? 0 : claimedAt,
-    limit: 50,
-  });
-  const result = FindWorkResultSchema.safeParse(found.kind === 'completed' ? found.value : null);
-  if (!result.success) return { reason: null };
-  let pending = result.data.more || result.data.unreachable.length > 0;
-  for (const { work } of result.data.places) {
-    for (const { ref, lastActivityAt } of work) {
-      if (
-        ref.adapter !== attempted.adapter ||
-        ref.daemon !== daemon ||
-        (!daemon && lastActivityAt < claimedAt)
-      )
-        continue;
-      const observation = await observeInput(ref, candidate, false, read);
-      if ('reason' in observation) pending = true;
-      else if (observation.value) return observation;
+  let cursor: string | undefined;
+  const seen = new Set<string>();
+  let pending = false;
+  do {
+    const found = await read('work.find', {
+      adapters: [attempted.adapter],
+      ...(daemon ? { daemon } : { localOnly: true }),
+      includeClosed: true,
+      since: daemon ? 0 : claimedAt,
+      limit: 50,
+      ...(cursor ? { cursor } : {}),
+    });
+    const result = FindWorkResultSchema.safeParse(found.kind === 'completed' ? found.value : null);
+    if (!result.success) return { reason: null };
+    pending ||= result.data.unreachable.length > 0;
+    for (const { work } of result.data.places) {
+      for (const { ref, lastActivityAt } of work) {
+        if (
+          ref.adapter !== attempted.adapter ||
+          ref.daemon !== daemon ||
+          (!daemon && lastActivityAt < claimedAt)
+        )
+          continue;
+        const observation = await observeInput(ref, candidate, false, read);
+        if ('reason' in observation) pending = true;
+        else if (observation.value) return observation;
+      }
     }
-  }
+    cursor = result.data.more ? result.data.cursor : undefined;
+    if (result.data.more && (!cursor || seen.has(cursor))) return { reason: null };
+    if (cursor) seen.add(cursor);
+  } while (cursor);
   return pending ? { reason: null } : { value: null };
 }

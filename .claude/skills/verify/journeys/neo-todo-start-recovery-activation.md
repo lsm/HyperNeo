@@ -18,7 +18,8 @@ saves the RPC and writer evidence in `todo-start-recovery-activation.json`.
 This uses synthetic driver replies and exercises the Work card RPC.
 
 A peer fixture reports activity older than the local claim and omits the
-recent-input snapshot. The exact history lookup must restore its worker link
+recent-input snapshot. The worker appears on the second discovery page. The
+exact history lookup must restore its worker link
 without another dispatch.
 
 The same proof holds a driver start while the daemon shuts down, then releases
