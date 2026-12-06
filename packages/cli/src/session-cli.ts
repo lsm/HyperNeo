@@ -60,6 +60,7 @@ export function planSessionCommand(
     return (verdict === 'pass' || verdict === 'fail') &&
       flag === '--steps' &&
       stepIds?.every(Boolean) &&
+      !message.some((arg) => arg.startsWith('--')) &&
       text.trim()
       ? {
           value: { name: 'message.send', input: { to: target, text, check: { verdict, stepIds } } },
