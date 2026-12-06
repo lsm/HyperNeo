@@ -50,13 +50,14 @@ The schedule source does all reads and the send.
    threshold counts the same records the turn shows: a message with no text left (image or
    reference only) is not shown and does not count, and five todos with no messages are
    enough.
-3. **The cutoff moves only when the review completes.** The schedule note holds two cursors.
-   `lastRunAt` and the last human-message sequence mark the last completed review. `pending`
-   holds the cutoff of the review just sent (the time the source read its inputs and the
-   highest message sequence) and `lastTryOn`, its Eastern date. The scheduler writes `pending`
-   when the turn fires. The turn ends by telling Neo to call `memory.review.done`, a new
-   Neo-only operation with no input that copies `pending` into the completed cursors and
-   clears it. If Neo fails, is interrupted or never calls it, the completed cursors stay put
+3. **The cutoff moves only when the review completes.** The schedule note holds three
+   fields. `lastRunAt` and the last human-message sequence mark the last completed review.
+   `pending` holds the cutoff of the review just sent (the time the source read its inputs and
+   the highest message sequence). `lastTryOn` is the Eastern date of the last try, kept apart
+   from `pending`. The scheduler writes `pending` and `lastTryOn` when the turn fires. The turn
+   ends by telling Neo to call `memory.review.done`, a new Neo-only operation with no input
+   that copies `pending` into the completed cursors and clears `pending` only; `lastTryOn`
+   stays, so a completed review also blocks a second one that night. If Neo fails, is interrupted or never calls it, the completed cursors stay put
    and nothing is lost: `lastTryOn` stops a second try that night, and the next night's review
    reads every input since `lastRunAt` again. The digest includes the cursors, so a night with
    only todos or answers can still fire.
@@ -99,7 +100,8 @@ Memories need no card. They load only when a search hits them, so a wrong memory
    `memory.review.done` call). Tests call `buildNeoMemoryReview` directly. Four inputs are
    `not_due` and five are due at 03:00, also five todos with no messages. Three inputs on one
    night are `not_due`; three more the next night are due, and the turn shows all six. A busy
-   day at 14:00 is `not_due`, a second check at 03:20 after a 03:05 try is `not_due`. A try
+   day at 14:00 is `not_due`, a second check at 03:20 after a 03:05 try is `not_due`, also
+   when that try completed and five new inputs arrived since. A try
    that never completed leaves `lastRunAt` unchanged, so the next night is due with the same
    inputs plus the new ones.
 2. Wire: the source reads the note's cursors, finished todos and answered cards after
