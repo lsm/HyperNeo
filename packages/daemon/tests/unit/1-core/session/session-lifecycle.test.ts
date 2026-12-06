@@ -781,7 +781,7 @@ describe('SessionLifecycle', () => {
             maxTokens: 4096,
             temperature: 0.5,
             autoScroll: false,
-            thinkingLevel: 'think32k',
+            thinkingLevel: 'xhigh',
           }),
         }),
         expect.anything()
