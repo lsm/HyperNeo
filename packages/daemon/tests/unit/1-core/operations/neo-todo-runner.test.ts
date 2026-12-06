@@ -145,6 +145,7 @@ function setup(
   const checkedTodos: string[] = [];
   let status: unknown = null;
   let sendResult: unknown;
+  let found: unknown = { places: [], unreachable: [] };
   let result: NeoTodoCheckResult | null | undefined;
   const pack = {
     id: 'coding',
@@ -199,6 +200,7 @@ function setup(
           ok: true,
           value: { ref, receipt, lastActivityAt: 1_000, link: '/session/w' },
         });
+      if (name === 'work.find') return completed(found);
       if (name === 'work.send')
         return completed(sendResult ?? { ok: true, value: { delivered: true, receipt } });
       return completed(status);
@@ -251,6 +253,9 @@ function setup(
     add,
     setStatus: (value: unknown) => {
       status = value;
+    },
+    setFound: (value: unknown) => {
+      found = value;
     },
     setPrOpen: (value: boolean | Promise<boolean>) => {
       prOpen = value;
@@ -2432,22 +2437,61 @@ describe('neo todo runner', () => {
     });
   }
 
-  test('a start a restart interrupted blocks the todo on the next refresh', async () => {
-    const { store, runner, told, add } = setup();
-    const todo = add();
-    store.claimStart(todo, 2);
-    await runner.refresh(() => {});
-    expect(store.getTodo(todo.id)).toMatchObject({
-      state: 'blocked',
-      blockedBy: 'failure',
-      blockedReason: 'Start was interrupted; a session may have started without being recorded.',
-    });
-    expect(told).toEqual([]);
-    expect(await runner.retry(todo.id)).toMatchObject({
-      ok: false,
-      reason: expect.stringContaining('start_uncertain'),
-    });
-  });
+  for (const verb of ['send', 'start'] as const) {
+    for (const observation of ['landed', 'absent', 'unreachable'] as const) {
+      test(`restart recovers a ${verb} with ${observation} delivery`, async () => {
+        const h = setup();
+        try {
+          const todo = h.add();
+          if (verb === 'send') h.sessions.create(todo.id, { verb, ref });
+          h.store.claimStart(todo, 2);
+          const place = { machine: 'laptop', name: 'repo', folder: '/repo' };
+          const value = {
+            ref,
+            place,
+            title: 'Worker',
+            status: 'done',
+            lastActivityAt: 4,
+            recentInputs:
+              observation === 'landed'
+                ? [{ at: 3, text: `Todo dispatch: ${todo.id}/2\nBuild the rows.` }]
+                : [],
+          };
+          h.setStatus(
+            observation === 'unreachable' && verb === 'send'
+              ? { ok: false, reason: 'unreachable', detail: 'Offline' }
+              : { ok: true, value }
+          );
+          h.setFound({
+            places:
+              observation === 'landed'
+                ? [
+                    {
+                      place,
+                      work: [value],
+                      lastActivityAt: 4,
+                      openCount: 1,
+                      archivedCount: 0,
+                      adapters: [ref.adapter],
+                    },
+                  ]
+                : [],
+            unreachable:
+              observation === 'unreachable' ? [{ source: ref.adapter, reason: 'Offline' }] : [],
+          });
+          await h.runner.refresh(warn);
+          expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+          expect(h.sessions.readRef(todo.id)).toEqual(observation === 'unreachable' ? null : ref);
+          expect(h.calls.filter((call) => call.name === `work.${verb}`)).toHaveLength(
+            observation === 'absent' ? 1 : 0
+          );
+          expect(h.told).toEqual([]);
+        } finally {
+          h.db.close();
+        }
+      });
+    }
+  }
 
   test('a start the driver keeps refusing is retried twice, then is Neo’s with no card', async () => {
     const { db, store, add, told } = setup();
