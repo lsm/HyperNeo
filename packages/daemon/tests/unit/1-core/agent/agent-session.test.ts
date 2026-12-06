@@ -28,7 +28,6 @@ import {
 import { AgentChildProcessRepository } from '../../../../src/storage/repositories/agent-child-process-repository';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository';
 import { runMigration264 } from '../../../../src/storage/schema/m264-agent-child-processes';
-import { createNeoTables } from '../../../../src/storage/schema/neo';
 import { Database as SqliteDatabase } from '../../../../src/storage/sqlite-compat';
 import {
   clearContextClearBoundariesForTest,
@@ -51,6 +50,15 @@ import {
   createTestInternalEventBus,
   createTestSession,
 } from '../../../helpers/database';
+
+function setupMcpTestDatabase() {
+  let db: Database;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+  afterEach(() => db.close());
+  return () => db.getDatabase();
+}
 
 describe('AgentSession', () => {
   describe('session data structure', () => {
@@ -5096,6 +5104,7 @@ describe('AgentSession', () => {
   });
 
   describe('mergeRuntimeMcpServers', () => {
+    const getDatabase = setupMcpTestDatabase();
     const makeMockSession = (existingServers?: Record<string, unknown>): Session => ({
       id: 'space:worker:test',
       title: 'Space Worker',
@@ -5122,6 +5131,7 @@ describe('AgentSession', () => {
 
     const makeMocks = () => {
       const mockDb = {
+        getDatabase,
         writeSDKMessage: writeThroughRepo,
         getJobQueueRepo: mock(() => ({})),
         getSession: mock(() => null),
@@ -5278,15 +5288,12 @@ describe('AgentSession', () => {
     it.each(['neo', 'worker', 'ordinary'] as const)(
       'refreshes %s MCP servers through the ordinary session path',
       async (kind) => {
-        const sqlite = new SqliteDatabase(':memory:');
-        createNeoTables(sqlite);
         const session = makeMockSession();
         session.id = kind === 'ordinary' ? 'ordinary' : `neo:${kind}`;
-        const repo = new NeoRepository(sqlite);
+        const repo = new NeoRepository(getDatabase());
         if (kind !== 'ordinary')
           repo.reserveBinding({ sessionId: session.id, projectId: null, kind });
         const { mockDb, mockMessageHub, mockInternalEventBus, mockGetApiKey } = makeMocks();
-        mockDb.getDatabase = () => sqlite;
         const agentSession = new AgentSession(
           session,
           mockDb,
@@ -5317,7 +5324,6 @@ describe('AgentSession', () => {
         } finally {
           agentSession.queryObject = null;
           await agentSession.cleanup();
-          sqlite.close();
         }
       }
     );
@@ -5984,6 +5990,7 @@ describe('AgentSession', () => {
   });
 
   describe('MCP server reconciliation', () => {
+    const getDatabase = setupMcpTestDatabase();
     let mockSession: Session;
     let mockDb: Database;
     let mockMessageHub: MessageHub;
@@ -6003,6 +6010,7 @@ describe('AgentSession', () => {
       } as Session;
 
       mockDb = {
+        getDatabase,
         writeSDKMessage: writeThroughRepo,
         getJobQueueRepo: mock(() => ({})),
         getSession: mock(() => mockSession),
@@ -7557,6 +7565,7 @@ describe('AgentSession', () => {
   });
 
   describe('getOperationsCapabilityContribution', () => {
+    const getDatabase = setupMcpTestDatabase();
     function stubOperation(name: string) {
       return defineOperation({
         name,
@@ -7569,6 +7578,7 @@ describe('AgentSession', () => {
 
     function makeMocks() {
       const mockDb = {
+        getDatabase,
         writeSDKMessage: writeThroughRepo,
         getSession: mock(() => null),
         getGlobalSettings: mock(() => ({})),
