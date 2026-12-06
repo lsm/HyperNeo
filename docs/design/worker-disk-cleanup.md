@@ -15,28 +15,28 @@ Cleanup also deletes before it decides. The archive paths (`archiveCodexThread`,
 
 ## Rule
 
-No path deletes unpushed work, user content or a database. Nothing is deleted until every fact is read and confirmed again on a path no other writer knows. The only file removed without Git proving it is saved is the daemon's settings file, matched by exact content. No guessing by name or file type. Anything unproven is kept.
+An exclusive workspace is a disposable checkout assigned to one worker session at creation. Cleanup can remove it as a unit after that session's write access is gone and durable work is safe outside the workspace. Keep the checkout whenever either condition is unproven. Unpushed work, user content and databases must survive cleanup.
 
 ## Design
 
 1. **Never write into a tracked settings file.** Both writers resolve their real target first (`resolveSettingsTarget`, following symlinks) and ask Git whether that target is tracked (`git ls-files --error-unmatch`). For an environment-only write, a tracked target is skipped; the worker still gets the paths in its Runtime Location brief (`workerWorkLocationsBrief`). A sandboxed start whose policy target is tracked is refused with that reason, so the policy is never silently dropped.
 2. **Delete nothing unchecked.** In `cleanupOwnedWorktree` and its callers:
    - Archive paths stop calling `releaseWorkerSandbox` before cleanup. `releaseWorkerSandbox` and `releaseRemovedWorkerFolders` remove only empty folders, with `rmdir`, so every caller, including session deletion, leaves content in place. Work folders are not part of the checkout decision.
-   - Managed clones are kept. Their local-only history cannot be ruled out cheaply, so cleanup no longer removes them.
-   - Content: any untracked or ignored path keeps a linked worktree, and the `.DS_Store` and `tsbuildinfo` allowances are removed. Any index entry marked assume-unchanged or skip-worktree (`git ls-files -v`) also keeps it. The existing index, admin-folder and filesystem checks (`canRemoveExpandedWorktree`, `readGeneratedPaths`, `folderInUse`, the fresh re-check) stay on every path.
-   - History: removing a linked worktree deletes its own `HEAD`, `ORIG_HEAD`, reflog and per-worktree refs. Before removal, every commit those name, including both sides of each reflog entry, that is not reachable from a remote-tracking ref gets a ref `refs/hyperneo/kept/<worktree>/<commit>` in the main repository. A session branch that cleanup drops (`dropPublishedSessionBranch`) is handled the same way. History is then never lost, only moved; the objects already live in the shared store, so this costs no space.
-   - Stable through deletion: cleanup moves the checkout with `git worktree move` to a fresh hidden name in the same root, then reads `folderInUse`, status, the index flags and step 3's settings content again on the moved path. Any difference moves it back and keeps it. Otherwise it unlinks the settings file if step 3 accepts it and runs `git worktree remove` without `--force`.
-   - Keep markers are preserved as they are.
-3. **Accept the daemon's settings file.** After step 2, an untracked or ignored `.claude/settings.local.json` is the one allowed path, and only when its parsed content equals exactly `{ env: workerWorkEnvironment(directory) }`, what the daemon writes into an empty file. Any other key or value, such as a permission the human granted or a sandbox policy, keeps the worktree.
-4. **Archive a finished worker whose folder is unknown.** `releaseNeoTodoWorkers` (`packages/daemon/src/lib/neo/todo-release.ts`) records `worker_folder_unknown` as final and never archives. That is the most common reason a finished worker stays open, mostly for Codex workers. `requireNeoWorkerFolder` stops ending the release: the release still calls `neo.session.archive` and skips only the probe-session step that needs the folder. That archive reaches the checkout only through step 2. `kept_for_reuse` stays: it already releases when the matter's ask closes.
+   - Keep existing checkouts and managed clones whose exclusive ownership cannot be established. Leave existing keep markers in place. A failed start can remove a fresh checkout before it grants write access. Once access has been granted, failed starts must pass the same release gates as archive.
+3. **Create and release an exclusive workspace.** `work.start` provisions a new linked checkout and records exclusive placement against the session in `work_started_sessions` before granting write access. One session may use it across several turns or todos. Admission rejects attach, reuse by another session and user-selected directories for this mode. The driver must use an OS-enforced write boundary around the checkout and its per-worktree Git metadata. Only the owning runtime and the daemon have write access. A driver that cannot enforce that boundary refuses exclusive mode. An ownership marker, a process scan or a move to a hidden path cannot grant exclusivity.
+   - Archive through `neo.session.archive` fences new turns, resumes and daemon writes, including policy refreshes. It lets in-flight daemon writes finish, then stops the owning runtime and its children. The driver confirms their write access is gone, including access through open handles. It holds the filesystem boundary through inspection and removal. Keep the checkout if release is incomplete, the path identity changes or the daemon loses proof of the boundary. A retry must re-establish the same hold before doing anything destructive. A later reopen must use a different checkout once this one has entered release.
+   - Confirm durable work before reclaiming the checkout. Keep it on uncommitted tracked changes, hidden index changes or unexplained filesystem entries. Keep the index, admin-directory and filesystem checks on every removal path. Pin `HEAD`, worktree refs and pseudorefs (including `ORIG_HEAD`), both sides of every reflog entry, and any session branch to be dropped to `refs/hyperneo/kept/<worktree>/<commit>` when reachability from verified published refs cannot be established. Keep the checkout and branch if the history cannot be read or the pins cannot be created.
+   - Persist deliverables and databases outside the disposable workspace. Unclassified output, a database in the workspace, or an unproven handoff keeps the checkout. Accept regular files containing recognized Finder metadata. Accept Claude settings only if the entire parsed file matches the settings the daemon generated for that workspace, including any daemon-generated policy. A user edit or additional permission keeps the checkout. Build tools may use designated disposable outputs only where their retained outputs and databases are accounted for. There is no deletion based solely on a filename, extension or Git ignore rule.
+   - Once the release and preservation gates pass, remove the whole checkout while still holding the boundary. The checked removal can include approved generated content. The shared release helpers never recursively remove a checkout or work folder.
+4. **Archive a finished worker whose folder is unknown.** `releaseNeoTodoWorkers` (`packages/daemon/src/lib/neo/todo-release.ts`) records `worker_folder_unknown` as final and never archives. That is the most common reason a finished worker stays open, mostly for Codex workers. `requireNeoWorkerFolder` stops ending the release: the release still calls `neo.session.archive` and skips only the probe-session step that needs the folder. If archive cannot resolve an exclusive workspace and its owner, it leaves the checkout in place. `kept_for_reuse` stays: it already releases when the matter's ask closes.
 5. **Run the existing sweep hourly.** `work.cleanup.sweep` reschedules itself an hour later instead of a day. No new job or listing: it already finds sessions archived in the app through `work.status`.
 
 ## Limits
 
-- Cleanup keeps more than today: any checkout with untracked or ignored content (`node_modules`, a Rust `target/`, `.env`, `.DS_Store`, any database), any managed clone, and any sandboxed Claude worker whose settings file holds a policy. Removing those needs a human or a later design with ownership evidence.
-- Worktrees already marked as kept stay kept. So do worktrees with a daemon-edited tracked settings file or a settings file written before a later change to `workerWorkEnvironment`.
+- Existing workspaces cannot be promoted to exclusive ones. Shared checkouts, managed clones and checkouts with a keep marker stay protected.
+- An exclusive workspace with only Finder metadata or daemon-generated settings is eligible after release. An unexplained file, tracked local edit, user-added permission or database keeps it.
 - Non-empty `builds`, `scratch` and `gh-config` folders stay, including the cache folder sandbox setup creates. Freeing them needs its own ownership rule.
-- Evidence folders, which the sweep already removes on its own rules, and the `--force` release of a worktree whose start failed are unchanged.
+- Evidence folders remain under their own sweep rules.
 - Migration backups and proof simulators hold databases, so this design deletes neither.
 
 ## Deferred
@@ -45,7 +45,11 @@ No path deletes unpushed work, user content or a database. Nothing is deleted un
 
 ## Slices
 
-One PR per step, in step order. Step 2 lands before anything makes more checkouts removable or archives more.
+Land the steps in order. Step 2 lands before anything makes more checkouts removable or archives more. Split step 3 into two PRs. First prove exclusive admission and release for one driver without enabling checkout removal. Then wire preservation checks and whole-checkout removal for that driver. Steps 1, 2, 4 and 5 remain one PR each.
+
+## Proof
+
+Use the isolated daemon and synthetic checkouts through `work.start`, `neo.session.archive` and `work.cleanup.sweep`. Show that a second session and a process outside the owned runtime cannot write to the exclusive checkout. Confirm a live owner can neither be swept nor resume into a checkout during release. After release, prove that a checkout with published work and only Finder metadata and daemon-generated settings is reclaimed. Verify that losing the write boundary, a session with unsaved changes, a user settings edit and a database fixture each keep the checkout. Verify local-only Git history remains recoverable after an eligible checkout is removed.
 
 ## Not in scope
 
