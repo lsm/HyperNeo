@@ -7,10 +7,20 @@ const daemonRequire = createRequire(new URL('packages/daemon/package.json', root
 const stdioPath = daemonRequire.resolve('@modelcontextprotocol/sdk/client/stdio.js');
 const { version } = createRequire(stdioPath)('cross-spawn/package.json');
 const manifest = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
-const lockfile = readFileSync(new URL('bun.lock', root), 'utf8');
-const vulnerableEntries = [...lockfile.matchAll(/"cross-spawn@7\.1\.0"/g)].length;
-console.log(`MCP SDK resolves cross-spawn ${version}. Vulnerable lockfile entries: ${vulnerableEntries}.`);
-assert.equal(vulnerableEntries, 0);
+const lockfile = Bun.JSONC.parse(readFileSync(new URL('bun.lock', root), 'utf8'));
+const lockedVersions = Object.values(lockfile.packages)
+  .map(([locator]) => locator)
+  .filter((locator) => locator.startsWith('cross-spawn@'))
+  .map((locator) => locator.slice('cross-spawn@'.length));
+const affectedRange = '<6.0.8 || >=7.0.0 <7.1.1';
+const vulnerableVersions = lockedVersions.filter((lockedVersion) =>
+  Bun.semver.satisfies(lockedVersion, affectedRange)
+);
+console.log(
+  `MCP SDK resolves cross-spawn ${version}. Vulnerable lockfile entries: ${vulnerableVersions.length}.`
+);
+assert.deepEqual(vulnerableVersions, [], 'Lockfile contains versions affected by GHSA-w3gc-668g-rf8f');
+assert.ok(lockedVersions.includes(version), `Lockfile does not list cross-spawn ${version}`);
 assert.equal(version, manifest.overrides['cross-spawn']);
 
 const { Client } = daemonRequire('@modelcontextprotocol/sdk/client/index.js');

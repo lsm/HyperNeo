@@ -15,8 +15,8 @@ bash .claude/skills/verify/with-run.sh bash -c '
 '
 ```
 
-The proof reports the version resolved from the installed SDK and requires zero
-vulnerable lockfile entries. It starts a synthetic subprocess with the SDK's
-stdio client and checks its initialization and ping reply. It uses no daemon,
-provider, or network service. This smoke covers ordinary stdio launches on the
-proof host.
+The proof reports the version resolved from the installed SDK and checks every
+locked `cross-spawn` version against GHSA-w3gc-668g-rf8f. It starts a synthetic
+subprocess with the SDK's stdio client and checks its initialization and ping
+reply. It uses no daemon, provider, or network service. This smoke covers
+ordinary stdio launches on the proof host.
