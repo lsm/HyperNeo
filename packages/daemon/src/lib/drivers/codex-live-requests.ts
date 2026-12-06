@@ -1,7 +1,7 @@
 import type { JsonRpcNotification } from '@hyperneo/shared';
 import { Logger } from '../logger.ts';
 import { CodexRequestError, type CodexAppServer } from './codex-app-server.ts';
-import { activeCodexTurn, readRolloutTail } from './codex-desktop-adapter.ts';
+import { readOpenCodexTurn } from './codex-desktop-adapter.ts';
 
 const log = new Logger('codex-live-requests');
 const FIRST_RETRY_MS = 1_000;
@@ -137,9 +137,7 @@ export async function readCodexOpenThread(
   rolloutPath: string
 ): Promise<CodexOpenThread | null> {
   try {
-    const turn =
-      activeCodexTurn(await readRolloutTail(rolloutPath)) ??
-      activeCodexTurn(await readRolloutTail(rolloutPath, Number.MAX_SAFE_INTEGER));
+    const turn = await readOpenCodexTurn(rolloutPath);
     return turn ? { threadId, turnId: turn } : null;
   } catch {
     return { threadId };
@@ -307,7 +305,8 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
           try {
             await markLoaded(connection, server);
           } catch (error) {
-            log.warn('Could not list open Codex threads', error);
+            if (!ambiguous(server, 'thread/loaded/list', '', error))
+              log.warn('Could not list open Codex threads', error);
           }
         },
         (error) => {

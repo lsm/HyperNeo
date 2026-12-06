@@ -21,11 +21,14 @@ class FakeServer implements CodexAppServer {
   calls: Call[] = [];
   closed = false;
   listener?: (message: JsonRpcNotification) => void;
+  listFailure?: Error;
   constructor(
     private readonly onClose: () => void,
     private readonly loaded: string[]
   ) {}
   call(method: string, params: Record<string, unknown>) {
+    if (method === 'thread/loaded/list' && this.listFailure)
+      return Promise.reject(this.listFailure);
     if (method === 'thread/loaded/list')
       return Promise.resolve(
         params.cursor
@@ -64,7 +67,7 @@ const running = { type: 'active', activeFlags: [] };
 const idle = { type: 'idle' };
 const thread = (status: unknown, turns: unknown[] = []) => ({ thread: { status, turns } });
 
-function harness(open: CodexOpenThread[] = [], failConnects = 0) {
+function harness(open: CodexOpenThread[] = [], failConnects = 0, listFailures: Error[] = []) {
   const servers: FakeServer[] = [];
   const timers: { ms: number; run: () => void; cancelled: boolean }[] = [];
   let failures = failConnects;
@@ -72,6 +75,7 @@ function harness(open: CodexOpenThread[] = [], failConnects = 0) {
     connect: async (_signal, onClose) => {
       if (failures-- > 0) throw new Error('no socket');
       const server = new FakeServer(onClose, ['closed', ...open.map((thread) => thread.threadId)]);
+      server.listFailure = listFailures[servers.length];
       servers.push(server);
       return server;
     },
@@ -264,6 +268,20 @@ describe('createCodexLiveRequests', () => {
     server.take('thread/resume').resolve(thread(waiting, [{ id: 'T1', status: 'inProgress' }]));
     await tick();
     expect(live.facts('t')).toMatchObject({ live: { waiting: true, settled: true } });
+  });
+
+  test('a loaded-list timeout reconnects, while a refused list keeps the socket', async () => {
+    const h = harness([], 0, [
+      new Error('thread/loaded/list got no answer from the Codex app-server.'),
+      new CodexRequestError('thread/loaded/list: unsupported', {}),
+    ]);
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    expect(h.servers[0].closed).toBe(true);
+    expect(await h.fire()).toBe(1_000);
+    expect(h.servers).toHaveLength(2);
+    expect(h.servers[1].closed).toBe(false);
+    await live.close();
   });
 
   test('failed connects back off and close stops every retry', async () => {
