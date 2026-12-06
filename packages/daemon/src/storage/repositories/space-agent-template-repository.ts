@@ -1,3 +1,4 @@
+import { canonicalThinkingFields } from '../../lib/thinking-level-write.ts';
 import type {
   CreateSpaceAgentTemplateParams,
   SettingSource,
@@ -16,6 +17,7 @@ export class SpaceAgentTemplateRepository {
   constructor(private db: BunDatabase) {}
 
   createOwned(spaceId: string, params: CreateSpaceAgentTemplateParams): SpaceAgentTemplate {
+    params = canonicalThinkingFields(params);
     const now = Date.now();
     const version = this.nextVersionFor(spaceId, params.key);
     this.db
@@ -223,6 +225,7 @@ function updateAssignments(params: UpdateSpaceAgentTemplateParams): {
   fields: string[];
   values: SQLiteValue[];
 } {
+  params = canonicalThinkingFields(params);
   const fields: string[] = [];
   const values: SQLiteValue[] = [];
 

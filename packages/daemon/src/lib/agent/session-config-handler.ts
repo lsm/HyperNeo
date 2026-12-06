@@ -1,3 +1,4 @@
+import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import { resolveAutoCompactPercent, type Session } from '@hyperneo/shared';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import type { Database } from '../../storage/database.ts';
@@ -35,7 +36,7 @@ export class SessionConfigHandler {
   async updateConfig(configUpdates: Partial<Session['config']>): Promise<void> {
     const { session, db, internalEventBus } = this.ctx;
 
-    const changes = { ...configUpdates };
+    const changes = { ...canonicalThinkingLevel(configUpdates, storedThinking) };
     let refresh =
       'autoCompactWindow' in changes &&
       session.config.autoCompactWindow !== changes.autoCompactWindow;

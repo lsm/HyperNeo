@@ -313,7 +313,7 @@ describe('hyperneo adapter send and status', () => {
     };
     expect(await driver.resolveStartConfiguration!(request)).toMatchObject({
       ok: true,
-      value: { model: 'glm-5.3', provider: 'glm', effort: request.effort },
+      value: { model: 'glm-5.3', provider: 'glm', effort: 'high' },
     });
     expect(await adapter().resolveStartConfiguration!(request)).toBeNull();
     expect(events).toEqual([]);

@@ -11,6 +11,7 @@ import type {
 import {
   computeDefinitionVersion,
   verifyDefinitionVersion,
+  workflowWithCanonicalThinking,
 } from '../../lib/workflows/definition-version.ts';
 import {
   withRunTemplateSnapshots,
@@ -87,7 +88,9 @@ export class SpaceWorkflowRunRepository {
     const pinnedWorkflow = resolveTemplate
       ? withRunTemplateSnapshots(params.rawWorkflow, resolveTemplate)
       : params.rawWorkflow;
-    const { versionHash, payload } = computeDefinitionVersion(pinnedWorkflow);
+    const { versionHash, payload } = computeDefinitionVersion(
+      workflowWithCanonicalThinking(pinnedWorkflow)
+    );
     const appendVersion = new SpaceWorkflowDefinitionVersionRepository(this.db);
     return this.db.transaction(() => {
       appendVersion.appendVersion({
@@ -164,7 +167,9 @@ export class SpaceWorkflowRunRepository {
     const pinnedWorkflow = resolveTemplate
       ? withRunTemplateSnapshots(rawWorkflow, resolveTemplate)
       : rawWorkflow;
-    const { versionHash, payload } = computeDefinitionVersion(pinnedWorkflow);
+    const { versionHash, payload } = computeDefinitionVersion(
+      workflowWithCanonicalThinking(pinnedWorkflow)
+    );
     return gatewayFor(this.db).call(workflowRunPinWrites, 'pin', {
       runId,
       workflowId: rawWorkflow.id,

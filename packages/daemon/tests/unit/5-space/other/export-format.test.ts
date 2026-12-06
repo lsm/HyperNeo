@@ -34,6 +34,36 @@ function makeAgent(overrides: Partial<SpaceLongHorizonAgent> = {}): SpaceLongHor
   };
 }
 
+test('exports existing agent thinking as canonical v8 data', () => {
+  const agent = makeAgent({
+    thinkingLevel: 'think32k',
+    modelPool: [
+      { model: 'sonnet', maxConcurrent: 1, weight: 10, thinkingLevel: 'think16k' },
+      { model: 'opus', maxConcurrent: 1, weight: 20, thinkingLevel: null },
+    ],
+  });
+  expect(exportAgent(agent)).toMatchObject({
+    version: 8,
+    thinkingLevel: 'xhigh',
+    modelPool: [{ thinkingLevel: 'medium' }, { thinkingLevel: null }],
+  });
+});
+
+test('imports v7 aliases and auto as canonical levels', () => {
+  expect(
+    validateExportedAgent({
+      version: 7,
+      type: 'agent',
+      name: 'Coder',
+      thinkingLevel: ' AUTO ',
+      modelPool: [{ model: 'sonnet', maxConcurrent: 1, weight: 10, thinkingLevel: 'extra  high' }],
+    })
+  ).toMatchObject({
+    ok: true,
+    value: { thinkingLevel: 'off', modelPool: [{ thinkingLevel: 'xhigh' }] },
+  });
+});
+
 function makeMinimalAgent(overrides: Partial<SpaceLongHorizonAgent> = {}): SpaceLongHorizonAgent {
   return {
     id: 'agent-uuid-2',
@@ -115,7 +145,7 @@ describe('exportAgent', () => {
     const agent = makeAgent();
     const exported = exportAgent(agent);
 
-    expect(exported.version).toBe(7);
+    expect(exported.version).toBe(8);
     expect(exported.type).toBe('agent');
     expect(exported.name).toBe('My Coder');
     expect((exported as Record<string, unknown>).role).toBeUndefined();
@@ -353,9 +383,9 @@ describe('exportWorkflow', () => {
     expect((exported as Record<string, unknown>).config).toBeUndefined();
   });
 
-  test('has version 1 and type workflow', () => {
+  test('has version 8 and type workflow', () => {
     const exported = exportWorkflow(makeWorkflow(), []);
-    expect(exported.version).toBe(7);
+    expect(exported.version).toBe(8);
     expect(exported.type).toBe('workflow');
   });
 });
@@ -369,7 +399,7 @@ describe('exportBundle', () => {
       exportedFrom: '/workspace/foo',
     });
 
-    expect(bundle.version).toBe(7);
+    expect(bundle.version).toBe(8);
     expect(bundle.type).toBe('bundle');
     expect(bundle.name).toBe('My Bundle');
     expect(bundle.description).toBe('A test bundle');
@@ -394,14 +424,14 @@ describe('exportBundle', () => {
 });
 
 describe('validateExportedAgent', () => {
-  test('accepts a valid v1 agent', () => {
+  test('accepts a valid v8 agent', () => {
     const agent = makeAgent();
     const exported = exportAgent(agent);
     const result = validateExportedAgent(exported);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.value.name).toBe('My Coder');
-      expect(result.value.version).toBe(7);
+      expect(result.value.version).toBe(8);
     }
   });
 
@@ -517,7 +547,7 @@ describe('validateExportedAgent', () => {
     const result = validateExportedAgent(data);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.value.modelPool?.[0]?.thinkingLevel).toBe('think16k');
+      expect(result.value.modelPool?.[0]?.thinkingLevel).toBe('medium');
     }
   });
 
@@ -533,13 +563,13 @@ describe('validateExportedAgent', () => {
     }
   });
 
-  test('rejects version > 7 with "requires newer version" message', () => {
-    const data = { version: 8, type: 'agent', name: 'Bot', role: 'general' };
+  test('rejects version > 8 with "requires newer version" message', () => {
+    const data = { version: 9, type: 'agent', name: 'Bot', role: 'general' };
     const result = validateExportedAgent(data);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error).toContain('requires newer version');
-      expect(result.error).toContain('version 7');
+      expect(result.error).toContain('version 8');
     }
   });
 
@@ -581,7 +611,7 @@ describe('validateExportedAgent', () => {
 });
 
 describe('validateExportedWorkflow', () => {
-  test('accepts a valid v1 workflow', () => {
+  test('accepts a valid v8 workflow', () => {
     const workflow = makeWorkflow();
     const agents = [makeAgent(), makeMinimalAgent(), makeReviewerAgent()];
     const exported = exportWorkflow(workflow, agents);
@@ -589,7 +619,7 @@ describe('validateExportedWorkflow', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.value.name).toBe('CI Workflow');
-      expect(result.value.version).toBe(7);
+      expect(result.value.version).toBe(8);
       expect(result.value.startNode).toBe('Code step');
     }
   });
@@ -715,9 +745,9 @@ describe('validateExportedWorkflow', () => {
     }
   });
 
-  test('rejects version > 7 with "requires newer version"', () => {
+  test('rejects version > 8 with "requires newer version"', () => {
     const data = {
-      version: 8,
+      version: 9,
       type: 'workflow',
       name: 'Simple',
       nodes: [],
@@ -882,7 +912,7 @@ describe('validateExportedWorkflow — eventInterest topic/topicFrom', () => {
 });
 
 describe('validateExportBundle', () => {
-  test('accepts a valid v1 bundle', () => {
+  test('accepts a valid v8 bundle', () => {
     const agents = [makeAgent(), makeMinimalAgent(), makeReviewerAgent()];
     const workflows = [makeWorkflow()];
     const bundle = exportBundle(agents, workflows, 'Bundle');
@@ -890,14 +920,14 @@ describe('validateExportBundle', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.value.name).toBe('Bundle');
-      expect(result.value.version).toBe(7);
+      expect(result.value.version).toBe(8);
       expect(result.value.agents).toHaveLength(3);
       expect(result.value.workflows).toHaveLength(1);
     }
   });
 
-  test('rejects version > 1', () => {
-    const bundle = { ...exportBundle([], [], 'B'), version: 8 };
+  test('rejects version > 8', () => {
+    const bundle = { ...exportBundle([], [], 'B'), version: 9 };
     const result = validateExportBundle(bundle);
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -917,10 +947,10 @@ describe('validateExportBundle', () => {
     expect(validateExportBundle([]).ok).toBe(false);
   });
 
-  test('rejects bundle whose nested agent has version > 7', () => {
+  test('rejects bundle whose nested agent has version > 8', () => {
     const bundle = exportBundle([makeAgent()], [], 'B') as Record<string, unknown>;
     const agents = bundle.agents as Array<Record<string, unknown>>;
-    agents[0] = { ...agents[0], version: 8 };
+    agents[0] = { ...agents[0], version: 9 };
     const result = validateExportBundle(bundle);
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -929,10 +959,10 @@ describe('validateExportBundle', () => {
     }
   });
 
-  test('rejects bundle whose nested workflow has version > 7', () => {
+  test('rejects bundle whose nested workflow has version > 8', () => {
     const bundle = exportBundle([], [makeWorkflow()], 'B') as Record<string, unknown>;
     const workflows = bundle.workflows as Array<Record<string, unknown>>;
-    workflows[0] = { ...workflows[0], version: 8 };
+    workflows[0] = { ...workflows[0], version: 9 };
     const result = validateExportBundle(bundle);
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -1102,11 +1132,11 @@ describe('round-trip: export → JSON → validate', () => {
     const agents = [makeAgent()];
 
     const exported = exportWorkflow(workflow, agents);
-    expect(exported.version).toBe(7);
+    expect(exported.version).toBe(8);
     const result = validateExportedWorkflow(JSON.parse(JSON.stringify(exported)) as unknown);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.value.version).toBe(7);
+      expect(result.value.version).toBe(8);
       expect(result.value.nodes[0].agents[0].eventInterests?.[0]?.topicFrom).toEqual({
         source: 'primaryLink',
         pattern: 'github/{owner}/{repo}/pull_request/{number}.*',
@@ -1117,7 +1147,7 @@ describe('round-trip: export → JSON → validate', () => {
     const bundleResult = validateExportBundle(JSON.parse(JSON.stringify(bundle)) as unknown);
     expect(bundleResult.ok).toBe(true);
     if (bundleResult.ok) {
-      expect(bundleResult.value.version).toBe(7);
+      expect(bundleResult.value.version).toBe(8);
       expect(
         bundleResult.value.workflows[0].nodes[0].agents[0].eventInterests?.[0]?.topicFrom
       ).toBeDefined();

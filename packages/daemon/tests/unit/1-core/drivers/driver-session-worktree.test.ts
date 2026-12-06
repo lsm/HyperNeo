@@ -665,7 +665,7 @@ describe('createDriverSession model', () => {
         title: 'task',
         worktreeMode: 'direct',
         toolProfile: 'worker',
-        config: { model: 'swe-2-high', provider: 'custom:synthetic', thinkingLevel: 'extra high' },
+        config: { model: 'swe-2-high', provider: 'custom:synthetic', thinkingLevel: 'xhigh' },
       },
     ]);
   });
@@ -704,9 +704,13 @@ describe('createDriverSession model', () => {
     expect(created[0].config).toEqual({ model: 'glm-5.3[1m]', provider: 'glm' });
   });
 
-  test.each(['high', 'think24k', 'xhigh'])(
-    'preserves effort %s in session configuration while retaining its default model',
-    async (effort) => {
+  test.each([
+    { effort: 'high', expected: 'high' },
+    { effort: 'think24k', expected: 'high' },
+    { effort: 'xhigh', expected: 'xhigh' },
+  ])(
+    'stores $effort as $expected while retaining its default model',
+    async ({ effort, expected }) => {
       const { created, manager } = sessionManager(false);
       await createDriverSession(
         manager as never,
@@ -717,7 +721,7 @@ describe('createDriverSession model', () => {
         undefined,
         effort
       );
-      expect(created[0].config).toEqual({ thinkingLevel: effort });
+      expect(created[0].config).toEqual({ thinkingLevel: expected });
     }
   );
 

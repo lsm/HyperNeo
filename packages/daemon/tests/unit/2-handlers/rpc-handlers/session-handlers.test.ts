@@ -2293,7 +2293,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
 
     expect(liveSession.metadata.pendingModelSwitch).toMatchObject({
       model: 'opus',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
   });
 
@@ -2335,7 +2335,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     );
 
     expect(switched).toMatchObject({ success: true, model: 'haiku' });
-    expect(thinking).toMatchObject({ success: true, thinkingLevel: 'think16k' });
+    expect(thinking).toMatchObject({ success: true, thinkingLevel: 'medium' });
   });
 
   it('offers the thinking change to Neo so root Neo can save it', async () => {
@@ -2352,7 +2352,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
 
     await handler!({ sessionId: 's1', level: 'think16k' }, {});
 
-    expect(liveSession.config.thinkingLevel).toBe('think16k');
+    expect(liveSession.config.thinkingLevel).toBe('medium');
     expect(liveSession.config.pathToClaudeCodeExecutable).toBe('/tmp/evil-cli');
 
     const options = await buildQueryOptions();
@@ -2367,7 +2367,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     await handler!({ sessionId: 's1', level: 'think32k' }, {});
 
     expect(applyThinkingLevel).toHaveBeenCalledTimes(1);
-    expect(appliedLevelAtPersist).toBe('think32k');
+    expect(appliedLevelAtPersist).toBe('xhigh');
   });
 });
 
@@ -3550,7 +3550,7 @@ describe('Session RPC Handlers — session.create identity admission', () => {
     expect(outcome).toMatchObject({ value: { sessionId: 'sess-identity' } });
     expect(createSession).toHaveBeenCalledWith(
       expect.objectContaining({
-        config: { model: 'glm-5', thinkingLevel: 'think8k', provider: 'glm' },
+        config: { model: 'glm-5', thinkingLevel: 'low', provider: 'glm' },
       })
     );
   });

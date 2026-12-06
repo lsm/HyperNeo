@@ -132,6 +132,6 @@ describe('raw session.update provider switches', () => {
       harness: 'oxap-synthetic' as never,
     };
     await update({ thinkingLevel: 'think16k' });
-    expect(updateSession).toHaveBeenCalledWith('s1', { config: { thinkingLevel: 'think16k' } });
+    expect(updateSession).toHaveBeenCalledWith('s1', { config: { thinkingLevel: 'medium' } });
   });
 });

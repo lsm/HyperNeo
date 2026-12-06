@@ -1,3 +1,4 @@
+import { canonicalThinkingFields } from '../../lib/thinking-level-write.ts';
 import type {
   CreateSpaceAgentParams,
   SpaceAgent,
@@ -24,6 +25,7 @@ export class SpaceAgentRepository {
   constructor(private db: BunDatabase) {}
 
   create(params: CreateSpaceAgentParams): SpaceAgent {
+    params = canonicalThinkingFields(params);
     const id = params.id ?? generateUUID();
     const now = Date.now();
 
@@ -129,6 +131,7 @@ export class SpaceAgentRepository {
   }
 
   update(id: string, params: UpdateSpaceAgentParams): SpaceAgent | null {
+    params = canonicalThinkingFields(params);
     if (!this.getById(id)) return null;
     if (params.status === 'disabled' && this.isMigratedWorkerMirror(id)) {
       throw new Error('Agent status "disabled" cannot be set on a migrated worker agent');

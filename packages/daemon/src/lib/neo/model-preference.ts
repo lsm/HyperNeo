@@ -1,4 +1,4 @@
-import { thinkingRank } from '@hyperneo/shared/thinking';
+import { parseThinking, thinkingRank } from '@hyperneo/shared/thinking';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { ModelInfo } from '@hyperneo/shared';
 import type { NeoModelPreference } from '@hyperneo/shared/types/settings';
@@ -53,10 +53,13 @@ export function requireNeoPreferenceModel(
           reason: `invalid_model: ${entry.provider}/${entry.model} is not available.`,
         },
       };
+    const thinkingLevel = parseThinking(entry.thinkingLevel);
+    if (thinkingLevel === undefined)
+      return { reason: { ok: false, reason: `unsupported_thinking: ${entry.thinkingLevel}` } };
     entries.push({
       model: model.alias === entry.model ? model.id : entry.model,
       provider: model.provider,
-      thinkingLevel: readThinkingLevel(entry.thinkingLevel),
+      thinkingLevel,
       ...(entry.autoCompactPercent === undefined
         ? {}
         : { autoCompactPercent: entry.autoCompactPercent }),
@@ -89,7 +92,7 @@ export function preferenceFromSession(
   const percent = saved ? neoCompactPercentFor(saved, at) : undefined;
   return {
     ...at,
-    thinkingLevel: readThinkingLevel(pending?.thinkingLevel ?? session.config.thinkingLevel),
+    thinkingLevel: parseThinking(pending?.thinkingLevel ?? session.config.thinkingLevel) ?? 'off',
     ...(percent === undefined ? {} : { autoCompactPercent: percent }),
   };
 }

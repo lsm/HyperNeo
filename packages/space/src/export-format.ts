@@ -1,4 +1,9 @@
-import { ThinkingLevelSchema } from '../../daemon/src/lib/operations/thinking-level-schema.ts';
+import { decodeLegacyThinking } from '@hyperneo/shared/thinking';
+import {
+  canonicalThinkingFields,
+  requireThinking,
+  storedThinking,
+} from '../../daemon/src/lib/thinking-level-write.ts';
 import { z } from 'zod';
 import { validateGlobPattern } from '../../daemon/src/lib/external-events/topic-validator.ts';
 import { MAX_NODE_HANDOFF_TRANSITIONS, modelPoolEntryKey } from '@hyperneo/shared';
@@ -75,10 +80,12 @@ const eventInterestSchema = z
     message: 'exactly one of "topic" or "topicFrom" must be set',
   });
 
-const thinkingLevelSchema = z.preprocess(
-  (val) => (val === 'auto' ? 'off' : val),
-  ThinkingLevelSchema
-);
+const thinkingLevelSchema = z.string();
+
+function importThinking(version: number) {
+  return (level: string) =>
+    (version < 8 ? decodeLegacyThinking(level, 'level') : undefined) ?? requireThinking(level);
+}
 
 const exportedModelPoolSchema = z
   .array(
@@ -219,9 +226,9 @@ const exportedWorkflowNodeSchema = z.object({
     .optional(),
 });
 
-export const CURRENT_EXPORT_VERSION = 7 as const;
-const SUPPORTED_EXPORT_VERSIONS: ReadonlySet<number> = new Set<number>([1, 2, 3, 4, 5, 6, 7]);
-export type ExportVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export const CURRENT_EXPORT_VERSION = 8 as const;
+const SUPPORTED_EXPORT_VERSIONS: ReadonlySet<number> = new Set<number>([1, 2, 3, 4, 5, 6, 7, 8]);
+export type ExportVersion = SpaceExportBundle['version'];
 
 function asSupportedVersion(version: unknown): ExportVersion {
   return version as ExportVersion;
@@ -283,8 +290,8 @@ const exportBundleBaseSchema = z.object({
   type: z.literal('bundle'),
   name: z.string().min(1),
   description: z.string().optional(),
-  agents: z.array(exportedAgentBaseSchema),
-  workflows: z.array(exportedWorkflowBaseSchema),
+  agents: z.array(z.unknown()),
+  workflows: z.array(z.unknown()),
   exportedAt: z.number().int().positive(),
   exportedFrom: z.string().optional(),
 });
@@ -300,6 +307,7 @@ export function normalizeOverride(
 }
 
 export function exportAgent(agent: SpaceLongHorizonAgent): ExportedSpaceAgent {
+  agent = canonicalThinkingFields(agent, storedThinking);
   const exported: ExportedSpaceAgent = {
     version: CURRENT_EXPORT_VERSION,
     type: 'agent',
@@ -337,7 +345,8 @@ export function exportWorkflow(
   }
 
   const exportedNodes: ExportedWorkflowNode[] = nodes.map((node) => {
-    const exportedAgents: ExportedWorkflowNodeAgent[] = node.agents.map((a) => {
+    const exportedAgents: ExportedWorkflowNodeAgent[] = node.agents.map((rawAgent) => {
+      const a = canonicalThinkingFields(rawAgent, storedThinking);
       const entry: ExportedWorkflowNodeAgent = {
         name: a.name,
       };
@@ -461,7 +470,17 @@ export function validateExportedAgent(data: unknown): ValidationResult<ExportedS
       error: 'invalid: modelPool thinkingLevel requires export version 6 or newer',
     };
   }
-  return { ok: true, value: { version, ...result.data } };
+  try {
+    return {
+      ok: true,
+      value: canonicalThinkingFields(
+        { version, ...result.data },
+        importThinking(version)
+      ) as ExportedSpaceAgent,
+    };
+  } catch (error) {
+    return { ok: false, error: `invalid: ${(error as Error).message}` };
+  }
 }
 
 export function validateExportedWorkflow(data: unknown): ValidationResult<ExportedSpaceWorkflow> {
@@ -658,10 +677,16 @@ export function validateExportedWorkflow(data: unknown): ValidationResult<Export
     }
   }
 
-  return {
-    ok: true,
-    value: { version, ...result.data } as ExportedSpaceWorkflow,
-  };
+  try {
+    const decode = importThinking(version);
+    const nodes = result.data.nodes.map((node) => ({
+      ...node,
+      agents: node.agents.map((agent) => canonicalThinkingFields(agent, decode)),
+    }));
+    return { ok: true, value: { version, ...result.data, nodes } as ExportedSpaceWorkflow };
+  } catch (error) {
+    return { ok: false, error: `invalid: ${(error as Error).message}` };
+  }
 }
 
 export function validateExportBundle(data: unknown): ValidationResult<SpaceExportBundle> {
@@ -677,8 +702,8 @@ export function validateExportBundle(data: unknown): ValidationResult<SpaceExpor
     return { ok: false, error: `invalid: ${result.error.issues.map((i) => i.message).join('; ')}` };
   }
 
-  const raw = data as Record<string, unknown>;
-  const rawAgents = Array.isArray(raw.agents) ? raw.agents : [];
+  const rawAgents = result.data.agents;
+  const agents: ExportedSpaceAgent[] = [];
   for (let i = 0; i < rawAgents.length; i++) {
     const agentResult = validateExportedAgent(rawAgents[i]);
     if (!agentResult.ok) {
@@ -691,8 +716,10 @@ export function validateExportBundle(data: unknown): ValidationResult<SpaceExpor
         error: `agents[${i}]: version ${nestedAgentVersion} exceeds bundle version ${version}`,
       };
     }
+    agents.push({ ...agentResult.value, version });
   }
-  const rawWorkflows = Array.isArray(raw.workflows) ? raw.workflows : [];
+  const rawWorkflows = result.data.workflows;
+  const workflows: ExportedSpaceWorkflow[] = [];
   const bundleHandles = new Set<string>();
   for (let i = 0; i < rawWorkflows.length; i++) {
     const wfResult = validateExportedWorkflow(rawWorkflows[i]);
@@ -717,6 +744,7 @@ export function validateExportBundle(data: unknown): ValidationResult<SpaceExpor
       }
       bundleHandles.add(h);
     }
+    workflows.push({ ...wfResult.value, version });
   }
 
   return {
@@ -726,8 +754,8 @@ export function validateExportBundle(data: unknown): ValidationResult<SpaceExpor
       type: 'bundle',
       name: result.data.name,
       ...(result.data.description !== undefined ? { description: result.data.description } : {}),
-      agents: result.data.agents.map((a) => ({ version, ...a })),
-      workflows: result.data.workflows.map((w) => ({ version, ...w }) as ExportedSpaceWorkflow),
+      agents,
+      workflows,
       exportedAt: result.data.exportedAt,
       ...(result.data.exportedFrom !== undefined ? { exportedFrom: result.data.exportedFrom } : {}),
     },

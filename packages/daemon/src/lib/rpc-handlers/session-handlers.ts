@@ -1,3 +1,4 @@
+import { canonicalThinkingLevel, requireThinking } from '../thinking-level-write.ts';
 import type {
   CreateSessionRequest,
   GetSessionToolInventoryRequest,
@@ -366,7 +367,10 @@ export function setupSessionHandlers(
       sessionId: string;
     };
 
-    const draftWrite = (updates.metadata as Partial<SessionMetadata> | undefined)?.inputDraft;
+    const metadata = updates.metadata as Partial<SessionMetadata> | undefined;
+    if (metadata?.pendingModelSwitch)
+      metadata.pendingModelSwitch = canonicalThinkingLevel(metadata.pendingModelSwitch);
+    const draftWrite = metadata?.inputDraft;
     if (draftWrite !== undefined) {
       const existing = sessionManager.getSessionFromDB(targetSessionId);
       const meta = existing?.metadata;
@@ -841,7 +845,7 @@ export function setupSessionHandlers(
     const result = await setSessionThinkingLevel(
       sessionManager,
       agentSession,
-      readThinkingLevel(level),
+      requireThinking(level),
       level
     );
     if (!result.success) throw new Error(result.error);

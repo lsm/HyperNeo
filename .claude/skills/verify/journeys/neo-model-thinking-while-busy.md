@@ -20,8 +20,8 @@ next turn:
 - `busy`: Neo is processing on Sonnet, Thinking: Off.
 - `picked-while-busy`: after picking Busy Target and Medium thinking, the pill
   reads Busy Target, Thinking: Medium with "switches next turn", and the
-  session's queued switch carries `think16k`.
-- `applied`: once the reply ends, Neo runs Busy Target with `think16k` and the
+  session's queued switch carries `medium`.
+- `applied`: once the reply ends, Neo runs Busy Target with `medium` and the
   "switches next turn" label is gone.
 
 Evidence: `$RUN/evidence/neo-model-busy.json` and `<step>.png`. On a build

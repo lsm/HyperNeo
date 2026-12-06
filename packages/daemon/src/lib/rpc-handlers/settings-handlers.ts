@@ -18,6 +18,8 @@ import { refuseSecondLineRanker } from '../neo/pack-selection.ts';
 import { voiceParts } from '../voice/voice-parts.ts';
 import { Logger } from '../logger.ts';
 import { desktopThinkingLevelRefusal } from '../session/desktop-thinking-level.ts';
+import { canonicalThinkingLevel, requireThinking } from '../thinking-level-write.ts';
+import type { FallbackModelEntry } from '@hyperneo/shared';
 
 export const VOICE_CREDENTIAL_PROVIDER_ID = 'voice-transcription';
 export { EXA_CREDENTIAL_PROVIDER_ID };
@@ -29,20 +31,36 @@ type GlobalSettingsUpdateInput = {
 type GlobalSettingsUpdateAdmission = { value: GlobalSettingsUpdateInput } | { reason: string };
 type GlobalSettingsUpdate = (data: GlobalSettingsUpdateInput) => Promise<unknown>;
 
-function admitDesktopThinkingLevels(
-  data: GlobalSettingsUpdateInput
-): GlobalSettingsUpdateAdmission {
-  const entries = data.updates.desktopControlModels;
-  if (Array.isArray(entries)) {
-    for (const [index, entry] of entries.entries()) {
-      const reason = desktopThinkingLevelRefusal(
-        entry?.thinkingLevel,
-        `desktopControlModels[${index}].thinkingLevel`
-      );
-      if (reason) return { reason };
+function admitThinkingLevels(data: GlobalSettingsUpdateInput): GlobalSettingsUpdateAdmission {
+  const rows = (entries: FallbackModelEntry[], path: string) =>
+    entries.map((entry, index) =>
+      canonicalThinkingLevel(entry, (level) => {
+        const field = `${path}[${index}].thinkingLevel`;
+        const refusal =
+          path === 'desktopControlModels' && desktopThinkingLevelRefusal(level, field);
+        if (refusal) throw new Error(refusal);
+        return requireThinking(level, field);
+      })
+    );
+
+  try {
+    const updates = { ...canonicalThinkingLevel(data.updates) };
+    for (const field of ['fallbackModels', 'desktopControlModels'] as const) {
+      const entries = updates[field];
+      if (Array.isArray(entries)) updates[field] = rows(entries, field);
     }
+    if (updates.modelFallbackMap) {
+      updates.modelFallbackMap = Object.fromEntries(
+        Object.entries(updates.modelFallbackMap).map(([key, entries]) => [
+          key,
+          rows(entries, `modelFallbackMap[${key}]`),
+        ])
+      );
+    }
+    return { value: { ...data, updates } };
+  } catch (error) {
+    return { reason: error instanceof Error ? error.message : String(error) };
   }
-  return { value: data };
 }
 
 function admitSettingsOwnership(data: GlobalSettingsUpdateInput): GlobalSettingsUpdateAdmission {
@@ -56,7 +74,7 @@ function admitSettingsOwnership(data: GlobalSettingsUpdateInput): GlobalSettings
 function guardGlobalSettingsUpdate(save: GlobalSettingsUpdate): GlobalSettingsUpdate {
   const update = (superpipe({ save })('settings.global.update') as PipelineAPI)
     .input(['data'])
-    .pipe(admitDesktopThinkingLevels, 'data', 'result:outcome')
+    .pipe(admitThinkingLevels, 'data', 'result:outcome')
     .pipe(admitSettingsOwnership, 'outcome', 'result:outcome')
     .pipe('save', 'outcome', 'outcome')
     .endAsync('outcome') as GlobalSettingsUpdate;

@@ -59,7 +59,7 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
   --settings-only
 ```
 
-The helper saves `think16k` and `medium` through the live settings RPC. A
+The helper saves `think16k` and `medium` through the live settings RPC. Both entries are saved as `medium`. A
 subsequent save with `bogus` is refused with the field, value and supported
 levels, and the prior list stays saved. The helper then seeds `medium` in the
 synthetic DB and creates a desktop worker through the session lifecycle. The

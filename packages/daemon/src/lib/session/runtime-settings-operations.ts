@@ -1,5 +1,6 @@
+import { parseThinking } from '@hyperneo/shared/thinking';
 import type { Provider, Session, ThinkingLevel } from '@hyperneo/shared';
-import { acceptedThinkingLevel, PROVIDER_THINKING_MODES } from '@hyperneo/shared';
+import { PROVIDER_THINKING_MODES } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type {
@@ -166,7 +167,7 @@ function gateReady(
 }
 
 function resolveSettings(target: Target, input: Input) {
-  const thinkingLevel = acceptedThinkingLevel(input.thinkingLevel);
+  const thinkingLevel = parseThinking(input.thinkingLevel);
   if (input.thinkingLevel !== undefined && thinkingLevel === undefined)
     return { reason: { ok: false, reason: 'invalid_thinking_level' } as Failure };
   const available =

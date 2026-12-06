@@ -322,7 +322,7 @@ describe('session.runtimeSettings.update', () => {
     expect(result.ok).toBe(true);
     expect(h.persisted.get('plain')).toMatchObject({
       model: 'claude-haiku-4-5',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
     expect((result.notes as string[]).join(' ')).toContain('starts under it next time');
     expect(result.appliesFrom).toBe('next-turn');
@@ -450,7 +450,7 @@ describe('session.runtimeSettings.update', () => {
     });
     expect(result.ok).toBe(true);
     expect((result.notes as string[]).join(' ')).toContain('no-op');
-    expect(h.persisted.get('plain')).toMatchObject({ thinkingLevel: 'think32k' });
+    expect(h.persisted.get('plain')).toMatchObject({ thinkingLevel: 'xhigh' });
     expect(h.liveConfigs).toHaveLength(0);
   });
 

@@ -1,3 +1,4 @@
+import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import type {
   SessionToolApplication,
   SessionToolChoiceKey,
@@ -967,6 +968,7 @@ export class AgentSession
     skillsManager?: import('../skills-manager.ts').SkillsManager,
     appMcpServerRepo?: import('../../storage/repositories/app-mcp-server-repository.ts').AppMcpServerRepository
   ): Promise<AgentSession> {
+    init = canonicalThinkingLevel(init, storedThinking);
     let session = db.getSession(init.sessionId);
 
     if (!session) {
@@ -1105,7 +1107,7 @@ export class AgentSession
     const config: SessionConfig = {
       model: init.model ?? defaultModel,
       provider: init.provider as Provider | undefined,
-      thinkingLevel: init.thinkingLevel,
+      thinkingLevel: canonicalThinkingLevel(init, storedThinking).thinkingLevel,
       maxTokens: 4096,
       temperature: 1.0,
       systemPrompt: init.systemPrompt,
@@ -1986,7 +1988,7 @@ export class AgentSession
       return this.handleModelSwitch(model, provider, false, undefined, thinkingLevel);
     }
     const pending: PendingModelSwitch = { model, provider, requestedAt: Date.now() };
-    if (thinkingLevel !== undefined) pending.thinkingLevel = thinkingLevel;
+    if (thinkingLevel !== undefined) pending.thinkingLevel = storedThinking(thinkingLevel);
     await this.setPendingModelSwitch(pending);
     const applied =
       modelSwitchTiming(this.stateManager.getState().status) === 'now' &&

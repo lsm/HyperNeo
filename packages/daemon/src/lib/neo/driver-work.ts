@@ -1,3 +1,4 @@
+import { parseThinking } from '@hyperneo/shared/thinking';
 import { planNeoWorkerName } from './worker-name.ts';
 import {
   fillPrompt,
@@ -90,6 +91,29 @@ export const NeoTodoAddTargetSchema = z.discriminatedUnion('verb', [
 ]);
 
 export type NeoTodoAddTarget = z.infer<typeof NeoTodoAddTargetSchema>;
+
+type TargetEffortFields = { verb?: unknown; adapter?: unknown; ref?: unknown; effort?: unknown };
+
+export function canonicalNeoTarget<T extends TargetEffortFields | undefined>(
+  target: T
+): { value: T } | { reason: string } {
+  if (target?.effort === undefined) return { value: target };
+  const ref = target.verb === 'send' ? target.ref : undefined;
+  const adapter =
+    target.verb === 'start'
+      ? target.adapter
+      : ref && typeof ref === 'object' && 'adapter' in ref && ref.adapter;
+  if (adapter !== 'hyperneo') return { value: target };
+  const effort = parseThinking(target.effort);
+  return effort === undefined
+    ? { reason: `unsupported_thinking: Unknown HyperNeo effort ${String(target.effort)}.` }
+    : { value: { ...target, effort } };
+}
+
+export function neoTargetForStorage<T extends TargetEffortFields>(target: T): T {
+  const canonical = canonicalNeoTarget(target);
+  return 'value' in canonical ? canonical.value : target;
+}
 
 export async function neoTargetIdentityRefusal(
   target: NeoTodoAddTarget | undefined,

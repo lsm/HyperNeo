@@ -95,7 +95,7 @@ async function verifySettingsSave() {
   const saved = app.db.getGlobalSettings().desktopControlModels;
   writeFileSync(join(run, 'evidence/desktop-thinking-save.json'), JSON.stringify({ refusal, saved }, null, 2));
   assert.match(refusal ?? '', /desktopControlModels\[1\]\.thinkingLevel.*bogus.*medium/);
-  assert.deepEqual(saved, valid);
+  assert.deepEqual(saved, [{ ...valid[0], thinkingLevel: 'medium' }, valid[1]]);
   console.log('desktop thinking save PASS accepted=1 refused=1 rows=2');
 
   await endpoint('desk-first', 'anthropic-messages');
@@ -197,7 +197,7 @@ async function verifyDesktopStart() {
     template: 'worker.desktop',
     model: 'desk-first',
     provider: 'custom:desk-first',
-    effort: 'think8k',
+    effort: 'low',
     chain: list.slice(1),
     modelRequests: ['desk-first'],
   });

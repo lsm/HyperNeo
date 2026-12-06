@@ -31,6 +31,7 @@ import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import { planNeoHoldCard } from './daemon-cards.ts';
 import { openHumanCard } from './human-card.ts';
 import {
+  canonicalNeoTarget,
   NeoTodoAddTargetSchema,
   NeoTodoTargetSchema,
   neoTargetIdentityRefusal,
@@ -225,8 +226,10 @@ export async function resolveNeoTodoDraft(
           workerRemotes: resolved.workerRemotes,
         }
       : input;
-  const refused = identity && (await neoTargetIdentityRefusal(draft.target, identity));
-  return refused ? fail(refused) : { value: draft };
+  const target = canonicalNeoTarget(draft.target);
+  if ('reason' in target) return fail(target.reason);
+  const refused = identity && (await neoTargetIdentityRefusal(target.value, identity));
+  return refused ? fail(refused) : { value: { ...draft, target: target.value } };
 }
 
 export function neoTodoPlaceRefusal(

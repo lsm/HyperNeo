@@ -63,9 +63,9 @@ try {
   assert.deepEqual(settings(), before);
 
   await select.selectOption('think24k');
-  for (let i = 0; i < 40 && settings().thinkingLevel !== 'think24k'; i++) await page.waitForTimeout(100);
+  for (let i = 0; i < 40 && settings().thinkingLevel !== 'high'; i++) await page.waitForTimeout(100);
   const after = settings();
-  assert.equal(after.thinkingLevel, 'think24k');
+  assert.equal(after.thinkingLevel, 'high');
   assert.deepEqual({ ...after, thinkingLevel: before.thinkingLevel }, before, 'only thinkingLevel changed');
   evidence.writes = sent;
   evidence.after = after;
