@@ -189,7 +189,29 @@ try {
   assert.equal(earlierRetry.created, false);
   assert.deepEqual(earlierRetry.publication, revised.publication);
   observed.revised = revised.publication;
-  process.stdout.write(`Verified 7 refusals, 3 conflicts, 3 identical retries and ${cards.length + 1} stored publications.\n`);
+  ask.run('amended-ask', root, null);
+  question.run('amended', 'amended-ask', null, 'open', null);
+  const amendment = crypto.randomUUID();
+  const amended = await rpc<{ ok: boolean }>('neo.message.send', {
+    sessionId: root, requestId: amendment, content: 'Use 70% instead.', replyTo: { kind: 'question', id: 'amended' },
+  });
+  assert.equal(amended.ok, true, JSON.stringify(amended));
+  const stale = await publish('updated', 'amended', 'Updated, please sign.');
+  observed.stale = stale;
+  assert.equal(stale.accepted, false);
+  assert.equal(stale.reason, 'card_stale');
+  assert.match(stale.detail, /replaces: amended/);
+  const replacement = await invoke('neo.question.ask', {
+    askId: 'amended-ask', kind: 'reply', text: 'Sign the design: notice at 70%?', replaces: 'amended',
+    retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
+  });
+  observed.replacement = replacement;
+  assert.equal(replacement.ok, true, JSON.stringify(replacement));
+  const fresh = await publish('updated', replacement.question.id, 'Updated, please sign.');
+  observed.fresh = fresh;
+  assert.equal(fresh.accepted, true, JSON.stringify(fresh));
+  assert.deepEqual(fresh.publication.card, { askId: 'amended-ask', questionId: replacement.question.id });
+  process.stdout.write(`Verified 8 refusals, 3 conflicts, 3 identical retries and ${cards.length + 1} stored publications.\n`);
 } finally {
   await transport.close();
   await app.cleanup();

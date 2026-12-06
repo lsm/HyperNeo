@@ -44,8 +44,20 @@ export function readNeoRecentAnswerRows(db: Database, root: string | null) {
 
 export function readNeoConversationQuestion(db: Database, root: string, id: string) {
   const question = db
-    .prepare('SELECT ask_id AS askId, state, held_at AS heldAt FROM neo_questions WHERE id = ?')
-    .get(id) as { askId: string | null; state: NeoQuestion['state']; heldAt: number | null } | null;
+    .prepare(
+      `SELECT q.ask_id AS askId, q.state, q.held_at AS heldAt, EXISTS (
+        SELECT 1 FROM neo_conversation_asks m WHERE m.conversation_id = substr(?2, 5)
+          AND m.created_at > strftime('%Y-%m-%dT%H:%M:%fZ', q.created_at / 1000.0, 'unixepoch')
+          AND json_extract(m.payload_json, '$.replyTo.kind') = 'question'
+          AND json_extract(m.payload_json, '$.replyTo.id') = q.id) AS replied
+      FROM neo_questions q WHERE q.id = ?1`
+    )
+    .get(id, root) as {
+    askId: string | null;
+    state: NeoQuestion['state'];
+    heldAt: number | null;
+    replied: number;
+  } | null;
   return question?.askId &&
     readNeoConversationAskIds(db, root, [question.askId]).has(question.askId)
     ? { ...question, askId: question.askId }

@@ -1,4 +1,9 @@
-import type { NeoPublicationInput } from '@hyperneo/shared/types/neo-publication';
+import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import type {
+  NeoPublicationAppendResult,
+  NeoPublicationCard,
+  NeoPublicationInput,
+} from '@hyperneo/shared/types/neo-publication';
 import {
   NEO_DELIVERABLE_CHAR_LIMIT,
   NEO_REPLY_CHAR_LIMIT,
@@ -12,6 +17,37 @@ import { PublicHandoffReference } from '../handoffs/outbox.ts';
 import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 
 export const REPLY_CHAR_LIMIT = NEO_REPLY_CHAR_LIMIT;
+
+type CardRefusal = Extract<
+  NeoPublicationAppendResult,
+  { reason: 'unknown_card' | 'card_not_open' | 'card_stale' }
+>;
+
+export function admitPublicationCard(
+  questionId: string,
+  question: { askId: string; state: NeoQuestion['state']; heldAt: number | null } | null,
+  repliedSinceWritten: boolean
+): { value: NeoPublicationCard } | { reason: CardRefusal } {
+  if (!question) return { reason: { accepted: false, reason: 'unknown_card' } };
+  const state = question.state !== 'open' ? question.state : question.heldAt ? 'held' : 'open';
+  if (state !== 'open')
+    return {
+      reason: {
+        accepted: false,
+        reason: 'card_not_open',
+        detail: `Card ${questionId} is ${state}. Drop card or ask a new card, then retry the same requestId.`,
+      },
+    };
+  return repliedSinceWritten
+    ? {
+        reason: {
+          accepted: false,
+          reason: 'card_stale',
+          detail: `The human replied to card ${questionId} after it was written, so its text may be out of date. Ask it again with replaces: ${questionId} so it reflects their reply, then retry the same requestId with the new questionId. If it cannot be replaced (human_decision_required), drop card and say in the text what changed since the card was written.`,
+        },
+      }
+    : { value: { questionId, askId: question.askId } };
+}
 export const REPLY_FIELD_LIMIT = NEO_REPLY_FIELD_LIMIT;
 export const DELIVERABLE_CHAR_LIMIT = NEO_DELIVERABLE_CHAR_LIMIT;
 
