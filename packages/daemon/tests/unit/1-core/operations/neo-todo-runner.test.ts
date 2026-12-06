@@ -146,6 +146,7 @@ function setup(
   let status: unknown = null;
   let sendResult: unknown;
   let found: unknown = { places: [], unreachable: [] };
+  let history: unknown;
   let result: NeoTodoCheckResult | null | undefined;
   const pack = {
     id: 'coding',
@@ -201,6 +202,7 @@ function setup(
           value: { ref, receipt, lastActivityAt: 1_000, link: '/session/w' },
         });
       if (name === 'work.find') return completed(found);
+      if (name === 'work.read') return completed(history);
       if (name === 'work.send')
         return completed(sendResult ?? { ok: true, value: { delivered: true, receipt } });
       return completed(status);
@@ -214,7 +216,12 @@ function setup(
   const add = (
     check: NeoTodo['check'] = null,
     instruction: string | null = 'Build the rows.',
-    adapter = 'hyperneo'
+    adapter = 'hyperneo',
+    place: { machine: string; name: string; folder?: string; daemon?: string } = {
+      machine: 'laptop',
+      name: 'repo',
+      folder: '/repo',
+    }
   ) => {
     const todo = store.addTodo(
       crypto.randomUUID(),
@@ -233,7 +240,7 @@ function setup(
     sessions.create(todo.id, {
       verb: 'start',
       adapter,
-      place: { machine: 'laptop', name: 'repo', folder: '/repo' },
+      place,
     });
     return todo;
   };
@@ -253,6 +260,9 @@ function setup(
     add,
     setStatus: (value: unknown) => {
       status = value;
+    },
+    setHistory: (value: unknown) => {
+      history = value;
     },
     setFound: (value: unknown) => {
       found = value;
@@ -2491,6 +2501,52 @@ describe('neo todo runner', () => {
         }
       });
     }
+  }
+
+  for (const verb of ['start', 'send'] as const) {
+    test(`recovers a remote ${verb} whose worker clock is behind`, async () => {
+      const h = setup();
+      try {
+        const ref = { adapter: 'codex-desktop', id: 'remote-worker', daemon: 'peer' };
+        const place = { machine: 'peer', daemon: 'peer', name: 'repo' };
+        const todo = h.add(null, undefined, ref.adapter, place);
+        if (verb === 'send') h.sessions.queueOn(todo.id, ref, '');
+        h.store.claimStart(todo, 100);
+        const marker = `Todo dispatch: ${todo.id}/100`;
+        const worker = { ref, place, title: 'Worker', status: 'done', lastActivityAt: 5 };
+        h.setStatus({
+          ok: true,
+          value: verb === 'start' ? { ...worker, recentInputs: [{ at: 4, text: marker }] } : worker,
+        });
+        h.setFound({
+          places: [
+            {
+              place,
+              work: [worker],
+              lastActivityAt: 5,
+              openCount: 1,
+              archivedCount: 0,
+              adapters: [ref.adapter],
+            },
+          ],
+          unreachable: [],
+        });
+        h.setHistory({
+          ok: true,
+          value: {
+            sessionId: ref.id,
+            matchedInput: { adapter: ref.adapter, marker },
+            turns: [{ messageId: 'accepted', role: 'user', at: 4, text: marker }],
+          },
+        });
+        await h.runner.refresh(() => {});
+        expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+        expect(h.sessions.readRef(todo.id)).toEqual(ref);
+        expect(h.calls.filter(({ name }) => name === `work.${verb}`)).toHaveLength(0);
+      } finally {
+        h.db.close();
+      }
+    });
   }
 
   test('shutdown waits for an admitted start and leaves later work queued', async () => {

@@ -4,6 +4,7 @@ import type {
   TodoStartRecovery,
 } from '../../storage/repositories/neo-todo-start-recovery.ts';
 import { FindWorkResultSchema } from '../drivers/find-operation.ts';
+import { ReadWorkInputSchema, ReadWorkResultSchema } from '../drivers/read-operation.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import {
   messageOpening,
@@ -18,26 +19,60 @@ export const todoDispatchMarker = (id: string, claimedAt: number) =>
 type Observation = { value: RecoveredStart | null } | { reason: null };
 type Read = (name: string, input: Record<string, unknown>) => Promise<OperationOutcome>;
 
-function observeInput(
+async function readExactInput(ref: WorkRef, marker: string, read: Read) {
+  const input = ReadWorkInputSchema.safeParse({
+    sessionId: ref.id,
+    daemon: ref.daemon,
+    input: { adapter: ref.adapter, marker },
+  });
+  if (!input.success) return;
+  const outcome = await read('work.read', input.data);
+  const result = ReadWorkResultSchema.safeParse(
+    outcome.kind === 'completed' ? outcome.value : null
+  );
+  if (
+    !result.success ||
+    !result.data.ok ||
+    result.data.value.sessionId !== ref.id ||
+    result.data.value.matchedInput?.adapter !== ref.adapter ||
+    result.data.value.matchedInput.marker !== marker
+  )
+    return;
+  return result.data.value.turns.find(
+    ({ role, text }) => role === 'user' && (text === marker || text.startsWith(`${marker}\n`))
+  );
+}
+
+async function observeInput(
   ref: WorkRef,
-  outcome: OperationOutcome,
   { todo, claimedAt, input }: TodoStartRecovery,
-  known: boolean
-): Observation {
+  known: boolean,
+  read: Read
+): Promise<Observation> {
+  const outcome = await read('work.status', {
+    ref,
+    ...(ref.daemon ? {} : { since: Math.max(0, claimedAt - 1) }),
+  });
   const inputs = readDriverInputs(outcome);
   const live = readDriverLive(outcome);
-  if (!inputs || !live) return { reason: null };
   const opening = input && messageOpening(input.message);
   const marker = todoDispatchMarker(todo.id, claimedAt);
-  const landed = inputs.find(
-    ({ at, text }) =>
-      at >= claimedAt && (text.includes(marker) || (opening ? text.includes(opening) : known))
-  );
+  const landed =
+    inputs?.find(
+      ({ at, text }) =>
+        text.includes(marker) ||
+        (!ref.daemon && at >= claimedAt && (opening ? text.includes(opening) : known))
+    ) ?? (!inputs || ref.daemon ? await readExactInput(ref, marker, read) : undefined);
   if (landed)
     return {
-      value: { ref, startedAt: landed.at, link: live.link, ...readDriverIdentity(outcome) },
+      value: {
+        ref,
+        startedAt: ref.daemon ? claimedAt : landed.at,
+        link: live?.link,
+        ...readDriverIdentity(outcome),
+      },
     };
-  return live.status === 'queued' || (known && live.status === 'running')
+  return !inputs || !live || live.status === 'queued' || (known && live.status === 'running')
     ? { reason: null }
     : { value: null };
 }
@@ -63,20 +98,13 @@ export async function observeTodoStart(
   if (delivery?.notSent) return { value: null };
   const attempted =
     input?.target.verb === 'send' || input?.target.verb === 'start' ? input.target : target;
-  const readInput = async (ref: WorkRef, known: boolean) =>
-    observeInput(
-      ref,
-      await read('work.status', { ref, since: Math.max(0, claimedAt - 1) }),
-      candidate,
-      known
-    );
-  if (attempted.verb === 'send') return readInput(attempted.ref, true);
+  if (attempted.verb === 'send') return observeInput(attempted.ref, candidate, true, read);
   const daemon = attempted.place?.daemon;
   const found = await read('work.find', {
     adapters: [attempted.adapter],
     ...(daemon ? { daemon } : { localOnly: true }),
     includeClosed: true,
-    since: claimedAt,
+    since: daemon ? 0 : claimedAt,
     limit: 50,
   });
   const result = FindWorkResultSchema.safeParse(found.kind === 'completed' ? found.value : null);
@@ -84,9 +112,13 @@ export async function observeTodoStart(
   let pending = result.data.more || result.data.unreachable.length > 0;
   for (const { work } of result.data.places) {
     for (const { ref, lastActivityAt } of work) {
-      if (ref.adapter !== attempted.adapter || ref.daemon !== daemon || lastActivityAt < claimedAt)
+      if (
+        ref.adapter !== attempted.adapter ||
+        ref.daemon !== daemon ||
+        (!daemon && lastActivityAt < claimedAt)
+      )
         continue;
-      const observation = await readInput(ref, false);
+      const observation = await observeInput(ref, candidate, false, read);
       if ('reason' in observation) pending = true;
       else if (observation.value) return observation;
     }

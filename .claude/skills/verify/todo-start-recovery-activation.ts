@@ -44,6 +44,10 @@ const visible=()=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invo
 const ref = { adapter: 'hyperneo', id: 'recovered-worker' };
 const place = { machine: 'synthetic', name: 'Fixture', folder: join(run, 'workspace') };
 const work = { ref, place, title: 'Recovered worker', status: 'running', lastActivityAt: 4 };
+const peerRef={adapter:'codex-desktop',id:'peer-worker',daemon:'peer'};
+const peerPlace={machine:'peer',name:'Fixture',daemon:'peer'};
+const peerWork={...work,ref:peerRef,place:peerPlace};
+const peerMarker='Todo dispatch: peer-start/100';
 const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 }),store,sessions,write:async(op,args)=>{
   if ((args as {method?:string}).method === 'recover') recoveryWrites++;
   try { return await app.db.gateway.run(op,args); }
@@ -51,8 +55,23 @@ const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 })
 },packs:()=>[],changed:()=>{effects.push('changed');},
   tell: async () => {},
   attend:async(event)=>{ effects.push('tell'); notes.push(String(event.facts.text)); },
-  invoke:async(_caller,name)=>{
+  invoke:async(_caller,name,input)=>{
     calls.push(name);
+    if (name === 'work.find' && input.daemon === 'peer') {
+      assert.equal(input.since,0);
+      return {kind:'completed',value:{places:[{
+        place:peerPlace,work:[peerWork],lastActivityAt:4,openCount:1,archivedCount:0,adapters:[peerRef.adapter]
+      }],unreachable:[]}};
+    }
+    if (name === 'work.status' && (input.ref as {daemon?:string})?.daemon === 'peer')
+      return {kind:'completed',value:{ok:true,value:peerWork}};
+    if (name === 'work.read') {
+      assert.equal(input.daemon,'peer');
+      return {kind:'completed',value:{ok:true,value:{
+        sessionId:peerRef.id,matchedInput:{adapter:peerRef.adapter,marker:peerMarker},
+        turns:[{messageId:'accepted',role:'user',at:3,text:peerMarker}],
+      }}};
+    }
     if (name === 'work.find') return {kind:'completed',value:{places:[{
       place, work:[work], lastActivityAt:4, openCount:1, archivedCount:0, adapters:[ref.adapter]
     }],unreachable:[]}};
@@ -114,6 +133,16 @@ try {
   assert.equal(notes.length,0); assert.deepEqual(warnings,[]); result.lateBindingPreserved=true;
   assert.equal(mainSql,0); result.recoveryAdmissionMainSql=mainSql; result.recoveryWrites=recoveryWrites; result.noDispatch=calls.every(name=>name==='work.status' || name==='work.find');
   assert(result.noDispatch);
+  store.addTodo('peer-start','ask',{approvedAt:1,title:'Peer work',doneWhen:'Observed',check:null,instruction:'Continue work',named:null},1);
+  sessions.create('peer-start',{verb:'start',adapter:peerRef.adapter,place:peerPlace});
+  store.claimStart(store.getTodo('peer-start')!,100);
+  await refresh();
+  assert.deepEqual(warnings,[]);
+  assert.deepEqual(sessions.readRef('peer-start'),peerRef);
+  assert.equal((await visible()).entry.todos.find(todo=>todo.id==='peer-start')?.state,'doing');
+  assert.equal(calls.filter(name=>name==='work.read').length,1);
+  assert(!calls.some(name=>name==='work.start' || name==='work.send'));
+  result.peerMarkerRecovered=true;
   assert(service);
   seed('drain',false); seed('later',false);
   const registry=app.sessionManager.getOperationRegistry();
