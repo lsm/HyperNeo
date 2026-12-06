@@ -44,6 +44,7 @@ export const DesktopDispatchReply = z.object({
   decision: z.enum(['allowed', 'refused']),
   reason: z.string().nullable(),
   dispatched: z.boolean(),
+  clipboard_changed: z.boolean().optional(),
   content: z
     .array(z.looseObject({ type: z.string() }))
     .optional()

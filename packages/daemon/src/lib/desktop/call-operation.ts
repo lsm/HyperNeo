@@ -3,7 +3,9 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { z } from 'zod';
 import { McpAuditLogRepository } from '../../storage/repositories/mcp-audit-log-repository.ts';
+import { desktopClipboardWrites } from '../../storage/repositories/desktop-clipboard-worker.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { dispatchAuditedDesktopCall } from './call-audit.ts';
@@ -112,8 +114,10 @@ export function createDesktopCallOperation(
             arguments: input.args,
             turn: caller.desktopTurn ?? undefined,
           },
-          (entry) => {
-            audit.createEntry({ ...entry, agentName: caller.agentName, spaceId: caller.spaceId });
+          (entry, copyId) => {
+            const row = { ...entry, agentName: caller.agentName, spaceId: caller.spaceId };
+            if (copyId) return gatewayFor(db).call(desktopClipboardWrites, 'record', row, copyId);
+            audit.createEntry(row);
           }
         ),
       ['input', 'outcome', 'caller'],

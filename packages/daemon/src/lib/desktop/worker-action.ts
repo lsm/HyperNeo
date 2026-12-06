@@ -12,9 +12,12 @@ export const WorkerActionSchema = z.strictObject({
     .min(1)
     .max(200)
     .regex(/^[^\r\n\u2028\u2029]+$/),
-  call: DesktopCallInput.refine((call) => call.args.repeatable !== true, {
-    message: 'An action that needs approval cannot request a repeat.',
-  }),
+  call: DesktopCallInput.refine(
+    (call) => call.args.repeatable !== true && call.args.copy_step === undefined,
+    {
+      message: 'An action that needs approval cannot request repeat or copy tracking.',
+    }
+  ),
 });
 export type WorkerAction = z.infer<typeof WorkerActionSchema>;
 
