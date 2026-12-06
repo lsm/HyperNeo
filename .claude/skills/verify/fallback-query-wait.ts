@@ -281,7 +281,7 @@ try {
     assert(starts[1].model.includes(role ? 'opus' : 'sonnet'));
     assert.equal(
       (evidence.session as Session).config.thinkingLevel,
-      role ? ownFallback.thinkingLevel : override ? 'think16k' : 'think24k'
+      role ? 'low' : override ? 'medium' : 'high'
     );
     assert.equal(consumed.length, 2);
     const content = (value: unknown) =>

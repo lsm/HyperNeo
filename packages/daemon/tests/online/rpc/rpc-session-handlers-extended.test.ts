@@ -253,9 +253,7 @@ describe('Session RPC Handlers - Extended', () => {
       await expect(
         daemon.messageHub.request('session.thinking.set', { sessionId, level: 'invalid' })
       ).rejects.toThrow('unsupported_thinking');
-      expect(await daemon.messageHub.request('session.thinking.get', { sessionId })).toEqual({
-        thinkingLevel: 'medium',
-      });
+      expect((await getSession(sessionId)).config).toMatchObject({ thinkingLevel: 'medium' });
     });
 
     test('should error for non-existent session', async () => {
