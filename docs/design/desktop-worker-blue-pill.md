@@ -33,8 +33,10 @@ exists and what the note should hold. The hard fallback never calls a model, so 
 fast; it is only a floor, not the normal path.
 
 The decision stays one pure function: `decideContextBudgetCompaction` gains a desktop
-branch over `{ totalUsed, window, noticed }` returning `notice`, `pill` or `none`. It does
-not use the compaction cooldown, which is time-based. `noticed` is one flag on the live
+branch over `{ totalUsed, window, noticed }` returning `notice`, `pill` or `none`. It is
+evaluated right after `gateNoWindow`, before `gatePercentDisabled`, the cooldown and the
+compacting gates, so the 100% SDK percent below does not stop it. It does not use the
+compaction cooldown, which is time-based. `noticed` is one flag on the live
 session, set when the notice is enqueued and reset by the fresh context, so each context
 gets exactly one notice and the 85% check runs whether or not it was sent.
 
@@ -49,8 +51,9 @@ adapter table). Two adjustments make the daemon, not the SDK, own their context:
 - Daemon enforcement runs for them on every provider. Today
   `providerSkipsEnforcement` skips providers in `NATIVE_CONTEXT_WINDOW_PROVIDER_IDS`
   because the SDK compacts those itself.
-- Desktop sessions set the SDK auto-compact percent to its maximum (100), so the SDK's own
-  compaction fires only as a last backstop above the hard fallback.
+- Desktop sessions pass the SDK auto-compact percent at its maximum (100) and no
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW`; this wins over session, model and window overrides in
+  `query-options-builder.ts`, so the SDK's own compaction is only a last backstop.
 
 The two thresholds (70% and 85%) are product decisions for the human, not tuned values.
 
@@ -66,20 +69,25 @@ desktop branch of [`mcp-server.ts`](../../packages/daemon/src/lib/operations/mcp
   `worker`), as for `schedule.self.*`. There is no target input; it always acts on the
   caller. Notes are 1–4,000 characters.
 - Effect: the operation saves the note as `pendingHandoff` in the session's existing
-  `metadata` JSON and returns "Saved. End your turn now; you will continue in a fresh
-  context." It does not clear inside the tool call, because that would cut off the turn
-  waiting for this result. The daemon pill saves its own note the same way. While a
-  handoff is pending, a second `blue_pill` returns `exists`, the hard fallback does
-  nothing, and mailbox delivery to the session waits, so no message lands in the old
-  context or ahead of the resume.
-- At that turn's end (or after the interrupt, for the daemon pill), the daemon runs the
-  existing
+  `metadata` JSON and returns "Saved; continuing in a fresh context." It does not clear
+  inside the tool call, because the turn is waiting for this result. Right after the result
+  is returned the daemon interrupts the turn, so the model cannot keep going in the old
+  context. The daemon pill saves its own note and interrupts the same way. While a handoff
+  is pending, a second `blue_pill` returns `exists`, the hard fallback does nothing, and
+  mailbox delivery to the session waits, so no message lands in the old context or ahead
+  of the resume.
+- Once the turn has stopped, the daemon runs the existing
   [`AgentSession.startFreshContext()`](../../packages/daemon/src/lib/agent/agent-session.ts)
   (today used by Neo's restart) and sends one resume message through the session mailbox,
-  the durable path human and Neo messages already use. The resume holds the message that
-  dispatched the worker's current todo (not the session's first message, which can belong
-  to an earlier todo on a reused worker) and the note under a "Handoff from your earlier
+  the durable path human and Neo messages already use. The resume holds the worker's current
+  todo brief and the note under a "Handoff from your earlier
   context" heading. Then `pendingHandoff` is removed and held deliveries continue.
+
+The current todo is the open `doing` or `blocked` todo whose worker ref is this session,
+the same lookup `report` uses (`question-operations.ts`). Its brief is rebuilt by the
+function dispatch uses in `todo-runner.ts`, not read back from history, because a reused
+worker's earlier messages can belong to another todo. A worker with no current todo
+resumes with its session's first message.
 
 `pendingHandoff` is `{ id, note, fromSdkSessionId }`, so the note is never only in memory
 and no table or column is added. Each step checks recorded facts first, so a restart
