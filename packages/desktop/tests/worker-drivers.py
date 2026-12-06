@@ -1885,6 +1885,20 @@ if CommandLine.arguments.count == 2 {
         after = status()
         self.assertGreater(after['change_count'], before['change_count'])
         self.assertEqual(after, {'change_count': after['change_count'], 'byte_length': 10, 'type': 'text'})
+        refused = self.dispatch('clipboard_clear', {'pid': pid, 'fixture_away': False},
+                                workDir=str(self.work))['result']
+        self.assertEqual((refused['decision'], refused['reason'], refused['dispatched']),
+                         ('refused', 'clipboard_person_present', False), refused)
+        self.assertEqual(status(), after)
+        cleared = self.dispatch('clipboard_clear', {'pid': pid, 'fixture_away': True},
+                                workDir=str(self.work))['result']
+        self.assertEqual((cleared['decision'], cleared['reason'], cleared['dispatched']),
+                         ('allowed', None, True), cleared)
+        self.assertGreater(cleared['structuredContent']['change_count'], after['change_count'])
+        self.assertIsNone(cleared['structuredContent']['type'])
+        self.assertEqual(status(), cleared['structuredContent'])
+        subprocess.run([str(writer), self.pasteboard], check=True)
+        after = status()
         home = next(self.work.glob('d-*'))
         calls = [json.loads(line[len('call click '):])
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
