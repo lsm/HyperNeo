@@ -1849,6 +1849,63 @@ esac
         self.assertEqual(modes(chromium, True, window_id=window), calls + ['background', 'foreground'])
         print('chromium_key=one_foreground_retry native_key=background present=background no_window=background')
 
+    def test_saves_clipboard_to_a_new_private_file_before_clearing(self):
+        writer = self.root / 'seed-clipboard'
+        source = writer.with_suffix('.swift')
+        source.write_text('''import AppKit
+let board = NSPasteboard(name: NSPasteboard.Name(CommandLine.arguments[1]))
+board.clearContents()
+if CommandLine.arguments.count == 2 {
+    precondition(board.setString("fixture é", forType: .string))
+}
+''')
+        subprocess.run(['/usr/bin/swiftc', str(source), '-o', str(writer)], check=True)
+        subprocess.run([str(writer), self.pasteboard], check=True)
+        self.addCleanup(subprocess.run, [str(writer), self.pasteboard, 'clear'], check=True)
+        pid = finder()
+        self.call('fixture-admit', tool='clipboard_status', arguments={'pid': pid})
+
+        def run(tool, **arguments):
+            return self.dispatch(tool, {'pid': pid, **arguments}, workDir=str(self.work))['result']
+
+        def status():
+            return run('clipboard_status')['structuredContent']
+
+        before = status()
+        output = self.work / 'capture.bin'
+        self.call('fixture-dialog', tool='mock-deny')
+        denied = run('clipboard_save', filename=output.name, fixture_away=True)
+        self.assertEqual((denied['reason'], denied['dispatched']), ('owner_declined', False))
+        self.assertFalse(output.exists())
+        self.assertEqual(status(), before)
+        self.call('fixture-dialog', tool='mock-allow')
+        self.assertEqual(run('clipboard_save', filename='../outside')['reason'], 'invalid_filename')
+        existing = self.work / 'exists.bin'
+        existing.write_bytes(b'keep')
+        symlink = self.work / 'link.bin'
+        symlink.symlink_to(self.root / 'missing')
+        for path in [existing, symlink]:
+            refused = run('clipboard_save', filename=path.name)
+            self.assertEqual((refused['reason'], refused['dispatched']), ('destination_exists', False))
+            self.assertEqual(status(), before)
+        self.assertEqual(existing.read_bytes(), b'keep')
+        self.assertFalse(symlink.exists())
+        self.assertTrue(symlink.is_symlink())
+        saved = run('clipboard_save', filename=output.name)
+        self.assertEqual((saved['decision'], saved['reason'], saved['dispatched']), ('allowed', None, True))
+        self.assertEqual(saved['structuredContent'], {'byte_length': 10})
+        self.assertNotIn('content', saved)
+        self.assertEqual(output.read_bytes(), 'fixture é'.encode())
+        self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+        after = status()
+        self.assertGreater(after['change_count'], before['change_count'])
+        self.assertIsNone(after['byte_length'])
+        self.assertIsNone(after['type'])
+        self.assertEqual(run('clipboard_save', filename='empty.bin')['reason'], 'unverifiable')
+        self.assertFalse((self.work / 'empty.bin').exists())
+        self.assertEqual(status(), after)
+        print('clipboard_save=10_bytes mode=0600 clipboard=empty declined=preserved existing=preserved symlink=refused traversal=refused empty=unverifiable')
+
     def test_copy_counts_a_real_named_pasteboard_change_without_reading_content(self):
         writer = self.root / 'write-pasteboard'
         source = writer.with_suffix('.swift')
