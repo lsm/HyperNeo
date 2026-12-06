@@ -68,31 +68,34 @@ desktop branch of [`mcp-server.ts`](../../packages/daemon/src/lib/operations/mcp
 - Effect: the operation saves the note as `pendingHandoff` in the session's existing
   `metadata` JSON and returns "Saved. End your turn now; you will continue in a fresh
   context." It does not clear inside the tool call, because that would cut off the turn
-  waiting for this result. The daemon pill saves its own note the same way.
+  waiting for this result. The daemon pill saves its own note the same way. While a
+  handoff is pending, a second `blue_pill` returns `exists`, the hard fallback does
+  nothing, and mailbox delivery to the session waits, so no message lands in the old
+  context or ahead of the resume.
 - At that turn's end (or after the interrupt, for the daemon pill), the daemon runs the
   existing
   [`AgentSession.startFreshContext()`](../../packages/daemon/src/lib/agent/agent-session.ts)
-  (today used by Neo's restart), starts the query again and enqueues one durable resume
-  message: the session's original start message followed by the note under a "Handoff from
-  your earlier context" heading. Only then is `pendingHandoff` removed.
+  (today used by Neo's restart) and sends one resume message through the session mailbox,
+  the durable path human and Neo messages already use. The resume holds the message that
+  dispatched the worker's current todo (not the session's first message, which can belong
+  to an earlier todo on a reused worker) and the note under a "Handoff from your earlier
+  context" heading. Then `pendingHandoff` is removed and held deliveries continue.
 
 `pendingHandoff` is `{ id, note, fromSdkSessionId }`, so the note is never only in memory
-and no table or column is added. Each step checks recorded facts before acting, which
-makes a restart mid-way safe to finish:
+and no table or column is added. Each step checks recorded facts first, so a restart
+mid-way finishes the remaining steps without repeating done ones:
 
-- Clear only while `session.sdkSessionId` still equals `fromSdkSessionId`. Once the fresh
-  context has started, the id differs and the clear is skipped.
-- The resume message uses `id` as its message id and is skipped when the session already
-  has a message with that id.
+- Clear only while `session.sdkSessionId` still equals `fromSdkSessionId`.
+- Send the resume with `id` as its mailbox idempotency key.
 
 If the clear fails, `pendingHandoff` stays, no resume is sent into the old context, and
-the session shows the error through the existing query-failure path. The next send or
-daemon load retries the same steps. No compaction runs on this path.
+the session shows the error through the existing query-failure path. The next daemon load
+retries. No compaction runs on this path.
 
-The same swap covers the other place a desktop worker is compacted today: before an idle
-worker takes a new todo, `compactBeforeReuse` calls the adapter's `compact`. For a desktop
-session the HyperNeo adapter's `compact` runs `startFreshContext()` instead, with no note,
-because a new todo is a new job. The todo binding is set by dispatch as today.
+The other place a desktop worker is compacted today is `compactBeforeReuse`, before an
+idle worker takes a new todo. For a desktop session on the Claude Agent SDK harness, that
+path runs `startFreshContext()` instead, with no note, because a new todo is a new job.
+The adapter's `compact` verb itself is unchanged.
 
 ## Identity stays the same
 
@@ -115,11 +118,11 @@ the same session history.
 
 ## Build plan (after sign-off)
 
-1. `context.self.handoff` operation, the `blue_pill` tool, the prompt line, the
-   turn-end fresh-context resume and the desktop `compact` swap (~140 production lines).
-2. The desktop branch of the context-budget decision: notice, hard fallback, enforcement
-   for native-window providers and the SDK backstop percent (~80 production lines).
+One PR (~220 production lines), so the tool, the trigger and the suppressed compaction
+ship together and never act on one context side by side: the `context.self.handoff`
+operation and `blue_pill` tool, the prompt line, the desktop branch of the budget
+decision, the turn-end clear and resume, the reuse swap and the SDK backstop percent.
 
-Each slice updates the verify skill with a desktop-worker journey: run a desktop worker
+The PR updates the verify skill with a desktop-worker journey: run a desktop worker
 on a test daemon with low thresholds and see the notice, the `blue_pill` call, the fresh
 context and the same todo continuing in the same session.
