@@ -878,13 +878,15 @@ describe('neo todo runner refresh reports a pending release', () => {
     }
   });
 
-  test('keeps a worker whose folder cannot be found', async () => {
+  test('archives a finished worker whose folder cannot be found', async () => {
     const h = setup();
     try {
-      await h.finishTodo(h.add(started));
-      rmSync(h.folder(), { recursive: true, force: true });
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      h.setFolder(join(h.folder(), 'missing'));
       await h.refresh();
-      expect(h.archived).toEqual([]);
+      expect(h.archived).toEqual([worker]);
+      expect(h.released()).toEqual([{ todo_id: todo.id }]);
     } finally {
       h.db.close();
     }
@@ -1701,7 +1703,7 @@ describe('neo todo runner refresh settles shared and local-only work', () => {
       });
       await h.refresh();
       await h.refresh();
-      expect(h.archived).toEqual([worker]);
+      expect(h.archived).toEqual([worker, worker]);
       expect(h.released()).toHaveLength(2);
     } finally {
       h.db.close();
