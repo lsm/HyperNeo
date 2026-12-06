@@ -184,7 +184,7 @@ process.exit(await child.exited);
   }) as { payload?: { reasoning_level?: string } };
   assert.equal(off.payload?.reasoning_level, 'off');
   for (const [level, effort] of [['think8k', 'low'], ['medium', 'medium'], ['xhigh', 'xhigh']]) {
-    assert.deepEqual(await change(level), { success: true, thinkingLevel: level });
+    assert.deepEqual(await change(level), { success: true, thinkingLevel: effort });
     await turn(effort);
   }
   const evidenceDir = join(run, 'evidence');
