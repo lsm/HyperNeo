@@ -530,7 +530,7 @@ impl Drivers {
         if request.action == "build" {
             return Ok(json!({
                 "version": env!("CARGO_PKG_VERSION"),
-                "commit": env!("HYPERNEO_BUILD_COMMIT"),
+                "commit": option_env!("HYPERNEO_BUILD_COMMIT"),
             }));
         }
         if request.action == "closeEnded" {
@@ -1809,8 +1809,9 @@ mod peer_tests {
             .await
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(build["commit"], env!("HYPERNEO_BUILD_COMMIT"));
-        assert_eq!(build["commit"].as_str().unwrap().len(), 40);
+        let commit = build["commit"].as_str().unwrap();
+        assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
+        assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 
     #[tokio::test]
