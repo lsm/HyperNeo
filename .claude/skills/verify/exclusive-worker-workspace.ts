@@ -14,9 +14,11 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 mkdirSync(join(run, 'evidence'));
 copyFileSync(join(import.meta.dir, 'gh-stub.sh'), join(run, 'bin/gh'));
 process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
+process.env.GIT_ALLOW_PROTOCOL = 'file';
 
 const source = join(run, 'source');
 const remote = join(run, 'remote');
+const submodule = join(run, 'submodule');
 const identity = {
   GIT_AUTHOR_NAME: 'Synthetic',
   GIT_AUTHOR_EMAIL: 'synthetic@example.invalid',
@@ -30,8 +32,13 @@ const git = (cwd: string, ...args: string[]) =>
     env: { ...process.env, ...identity },
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
+git(run, 'init', '--initial-branch=dev', submodule);
+writeFileSync(join(submodule, 'fixture.txt'), 'Synthetic submodule');
+git(submodule, 'add', 'fixture.txt');
+git(submodule, 'commit', '-m', 'Initial submodule');
 git(run, 'init', '--initial-branch=dev', source);
-git(source, 'commit', '--allow-empty', '-m', 'Initial');
+git(source, 'submodule', 'add', submodule, 'dependency');
+git(source, 'commit', '-m', 'Initial');
 git(run, 'init', '--bare', '--initial-branch=dev', remote);
 git(source, 'remote', 'add', 'origin', remote);
 git(source, 'push', 'origin', 'dev');
@@ -159,6 +166,7 @@ try {
 
   const db = app.db.getDatabase();
   const beforeFailure = git(source, 'worktree', 'list', '--porcelain');
+  const branchesBeforeFailure = git(source, 'branch', '--format=%(refname)');
   db.exec(`CREATE TRIGGER reject_exclusive_owner BEFORE INSERT ON sessions
     WHEN NEW.title = 'Rejected exclusive owner'
     BEGIN SELECT RAISE(ABORT, 'synthetic session insert failure'); END`);
@@ -170,8 +178,13 @@ try {
       WHERE exclusive_workspace IS NOT NULL`)
       .get() as { count: number };
     const checkoutRemains = git(source, 'worktree', 'list', '--porcelain') !== beforeFailure;
-    evidence.rejectedStart = { claimsLeft: claimCount.count, checkoutRemains };
-    assert.deepEqual(evidence.rejectedStart, { claimsLeft: 0, checkoutRemains: false });
+    const branchRemains = git(source, 'branch', '--format=%(refname)') !== branchesBeforeFailure;
+    evidence.rejectedStart = { claimsLeft: claimCount.count, checkoutRemains, branchRemains };
+    assert.deepEqual(evidence.rejectedStart, {
+      claimsLeft: 0,
+      checkoutRemains: false,
+      branchRemains: false,
+    });
   } finally {
     db.exec('DROP TRIGGER reject_exclusive_owner');
   }
@@ -183,6 +196,8 @@ try {
   evidence.ownerPath = directory;
   assert.notEqual(directory, source);
   assert.equal(git(directory, 'rev-parse', '--git-common-dir'), join(source, '.git'));
+  evidence.submoduleInitialized = existsSync(join(directory, 'dependency/fixture.txt'));
+  assert.equal(evidence.submoduleInitialized, true);
   const nested = join(directory, 'nested');
   mkdirSync(nested);
 
