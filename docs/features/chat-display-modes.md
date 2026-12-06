@@ -164,8 +164,10 @@ This keeps a long session's snapshot to tens of KB instead of megabytes.
 
 Every chat surface except Neo's session pane mounts `ChatContainer` (`SpaceAgentChat`,
 `SpaceIsland`, `AgentOverlayChat`, `MainContent`), so they inherit the modes.
-`NeoSessionPane` uses a 20-message logical window. Every user message and every
-assistant turn occupies one slot. An assistant turn carries its replies and a
+`NeoSessionPane` uses a 20-message logical window. A prompt and the assistant turn
+that answers it share one slot. Inputs the SDK injects itself (compaction
+summaries, slash-command output, image notes) are neither prompts nor turn
+boundaries, so they stay inside the turn. An assistant turn carries its replies and a
 server-generated summary with tool and thinking counts and the current tool’s
 status. The details load when the reader expands the summary.
 
