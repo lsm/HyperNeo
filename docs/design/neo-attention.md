@@ -78,7 +78,9 @@ Three triggers, all coalesced into one pending run:
   settle signal is lost.
 
 Only one round runs at a time. The pending run is a set of flags, `p1` and `settled`, plus
-the sweep. A trigger that arrives while a round runs (a P1 included) adds its flag to the
+the sweep. `p1` only wakes a round early; it never decides what sends. Urgency comes from
+the rows the round reads: an eligible P1 row (held, pending, not covered) sends whatever
+started the round. A trigger that arrives while a round runs (a P1 included) adds its flag to the
 pending run; flags only accumulate, so a sweep arriving after a turn settled keeps
 `settled`. The rerun starts when the current round commits or aborts, reads everything
 held by then, and is judged on all its flags. A round that has nothing to send sends
@@ -88,10 +90,14 @@ What may send, by trigger and Neo's state when the round reads it:
 
 | Round has | Sends |
 |---|---|
-| `p1`, any state | every eligible line |
-| `settled`, any state | every eligible line, if a P1, a P2 or a due P3 is present |
-| sweep only, Neo idle | every eligible line, if a P1, a P2 or a due P3 is present |
-| sweep only, Neo busy | every eligible line, only if a P2 row has been held, or a P3 item has been due, for more than 30 minutes |
+| an eligible P1 row, any trigger, any state | every eligible line |
+| no eligible P1; `settled`, any state | every eligible line, if a P2 or a due P3 is present |
+| no eligible P1; Neo idle | every eligible line, if a P2 or a due P3 is present |
+| no eligible P1; Neo busy, no `settled` | every eligible line, only if a P2 row has been held, or a P3 item has been due, for more than 30 minutes |
+
+So a P1 held just before a crash, whose round was never requested, sends on the next
+sweep even while Neo is busy; and a `p1` flag whose row a card now covers sends nothing
+on its own.
 
 Anything else stays pending for the next round.
 
@@ -196,6 +202,8 @@ Acceptance:
 | A card covers a todo; its worker sends a `cardWaitProgress` report and another todo fails | both lines send; other held rows for the covered todo are dropped |
 | A turn settles while a round runs, then a sweep arrives | the rerun keeps `settled` and sends P2 and due P3 |
 | Neo is busy; a P2 row has been held 10 minutes and a sweep runs | nothing sends; at 30 minutes the sweep sends it |
+| The daemon stops after holding a P1 question, before requesting its round; Neo is busy | the next sweep sends it |
+| A round starts on `p1`, but a card now covers that P1 and only P4 rows remain | nothing sends; the P1 row is consumed as covered |
 | An external event was delivered before the upgrade and is retried after step 7 | refused by its existing receipt; not sent again |
 | Two worker questions on one todo before the round | both questions in one message, under that todo |
 | Five events and two stuck steps within one round | one message to Neo, ordered by level |
