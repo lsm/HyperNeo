@@ -20,8 +20,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-release=hyperneo-cua-driver-v0.67.0-2
-archive=hyperneo-cua-driver-0.67.0-2-darwin-universal
+release=hyperneo-cua-driver-v0.67.0-3
+archive=hyperneo-cua-driver-0.67.0-3-darwin-universal
 curl -fsSL --retry 3 -o "$root/driver.tgz" \
     "https://github.com/lsm/cua/releases/download/$release/$archive.tar.gz"
 cargo rustc --locked --quiet --manifest-path "$desktop/tests/driver-host/Cargo.toml" \
@@ -80,6 +80,19 @@ off = [w for w in windows if w.get('on_current_space') is False and w.get('layer
 report['off_space_windows'] = [{k: w.get(k) for k in ('window_id', 'title', 'space_ids')} for w in off]
 assert off, f'no {app_name} window on another desktop: {windows}'
 target = next(w for w in off if not window_id or str(w['window_id']) == window_id)
+target_display_space = target.get('current_space_id')
+has_target_display_space = type(target_display_space) is int and target_display_space > 0
+require_sibling = os.environ.get('VERIFY_CURRENT_SPACE_SIBLING') == '1'
+if require_sibling:
+    assert has_target_display_space, 'target window lacks a valid current_space_id'
+visible = [w['window_id'] for w in windows if has_target_display_space
+           and w.get('on_current_space') is True
+           and w.get('is_on_screen') is True and w.get('layer') == 0
+           and w.get('current_space_id') == target_display_space]
+report['target_display_current_space_id'] = target_display_space
+report['visible_sibling_window_ids'] = visible
+if require_sibling:
+    assert visible, f'no visible {app_name} sibling on the target display'
 report['space_before'] = active_space()
 raise_read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id'],
                                            'fixture_away': True, 'capture_mode': 'vision'})
