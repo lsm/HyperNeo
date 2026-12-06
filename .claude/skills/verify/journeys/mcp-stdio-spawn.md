@@ -1,11 +1,13 @@
 # MCP SDK starts a stdio server
 
 Run this journey for changes to the daemon's MCP SDK stdio launcher dependency.
-Use the repository's pinned Bun from the checkout root. On macOS, run the shared
-resource check before installing dependencies.
+Use the repository's pinned Bun from the checkout root.
 
 ```bash
-bun install --frozen-lockfile
+if [ "$(uname -s)" = Darwin ]; then
+  bash .claude/skills/verify/resource-check.sh
+fi && \
+bun install --frozen-lockfile && \
 bash .claude/skills/verify/with-run.sh bash -c '
   mkdir -p "$RUN/home" "$RUN/tmp"
   env -i PATH="$PATH" HOME="$RUN/home" TMPDIR="$RUN/tmp" NODE_ENV=test \
