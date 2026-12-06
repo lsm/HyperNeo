@@ -430,6 +430,12 @@ try {
       probe: { every: minutes, ask },
       until,
     });
+  const currentProbeSchedule = async () => {
+    const sourceId = `${todoId}:${todos.getTodo(todoId)!.wait!.since}`;
+    const schedule = (await schedules()).find((row) => row.sourceId === sourceId);
+    assert(schedule?.nextRunAt && schedule.pendingJobId);
+    return schedule;
+  };
   for (const [minutes, hours] of [
     [10, 1],
     [240, 16],
@@ -438,17 +444,34 @@ try {
     const { since, reviewAt: deadline } = todos.getTodo(todoId)!.wait!;
     assert.equal(deadline, since + hours * 3_600_000);
     assert((await readTodo(todoId)).status.includes(new Date(deadline!).toISOString()));
+    if (minutes === 10) {
+      const priorReviews = [...attention().matchAll(/\(probe-todo\): its wait is due for review/g)]
+        .length;
+      status = 'running';
+      await fire(await currentProbeSchedule(), 'skipped_busy');
+      now = deadline!;
+      await refresh();
+      assert.equal((await readTodo(todoId)).blockedBy, 'waiting');
+      await sweep();
+      assert.equal(
+        [...attention().matchAll(/\(probe-todo\): its wait is due for review/g)].length,
+        priorReviews + 1
+      );
+      status = 'done';
+    }
   }
   steps.defaultHours = { every10: 1, every240: 16 };
   assert(
     (await probeWait(10, { pack: 'core', kind: 'todo_done', params: { todoId: timedId } })).ok
   );
+  const conditionSchedule = await currentProbeSchedule();
   await refresh();
   assert.equal((await readTodo(todoId)).blockedBy, 'waiting');
   const timer = todos.getTodo(timedId)!;
   todos.updateTodo(timer, { state: 'done', finishedAt: now }, now);
   await refresh();
   assert.notEqual((await readTodo(todoId)).blockedBy, 'waiting');
+  await fire(conditionSchedule, 'source_gone');
   steps.conditionStillReleases = true;
   console.log(`wait-probe PASS ${JSON.stringify(steps)}`);
 } finally {
