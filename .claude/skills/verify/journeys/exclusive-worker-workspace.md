@@ -26,6 +26,10 @@ Finder metadata, and settings written by the daemon's Claude settings writer.
 Both archive and sweep reclaim those checkouts. Archive preserves a database,
 edited settings, a tracked edit hidden from status, an open file, and a replaced
 checkout path. A local commit left in the reflog and `ORIG_HEAD` is recoverable
-from a retained ref after cleanup removes its checkout.
+from a retained ref after cleanup removes its checkout. A commit created and
+reset during remote verification leaves its checkout in place. A subsequent
+sweep keeps a draft with only a local tracking ref. After the draft becomes
+reachable from an origin branch, sweep drops its recovery ref and preserves a
+separate unpublished draft.
 
 Read `observed.json` and require a zero exit code from the wrapper.

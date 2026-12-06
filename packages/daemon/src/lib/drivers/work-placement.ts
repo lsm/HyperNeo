@@ -21,6 +21,7 @@ import { exclusiveWorkerRoot } from './exclusive-worker-workspace.ts';
 const log = new Logger('work-placement');
 const execFileAsync = promisify(execFile);
 const REMOTE_VERIFICATION_TIMEOUT_MS = 10_000;
+const KEPT_REF_PREFIX = 'refs/hyperneo/kept/';
 
 async function releaseRemovedWorkerFolders(directory: string) {
   await releaseWorkerWorkFolders(directory).catch((error) =>
@@ -329,6 +330,42 @@ async function headIsPushed(directory: string, head: string): Promise<boolean> {
   return false;
 }
 
+export async function prunePublishedWorkerHistory(project: string): Promise<void> {
+  if (!isAbsolute(project)) return;
+  const git = remoteVerificationGit(project);
+  const rows = await git.raw([
+    'for-each-ref',
+    '--format=%(refname)%09%(objectname)%09%(objecttype)%09%(symref)',
+    KEPT_REF_PREFIX,
+  ]);
+  const pins = rows.split('\n').flatMap((line) => {
+    const [ref, commit, type, symbolic] = line.split('\t');
+    const match = /^refs\/hyperneo\/kept\/[0-9a-f-]{36}\/([0-9a-f]{40})$/.exec(ref);
+    return match && type === 'commit' && !symbolic && match[1] === commit ? [{ ref, commit }] : [];
+  });
+  if (
+    !pins.length ||
+    process.env.GIT_GRAFT_FILE ||
+    existsSync((await git.revparse(['--path-format=absolute', '--git-path', 'info/grafts'])).trim())
+  )
+    return;
+  const refs = await git.raw(['ls-remote', '--refs', '--', 'origin', 'refs/heads/*']);
+  const tips = [
+    ...new Set(
+      refs.split('\n').flatMap((line) => {
+        const [commit, ref] = line.split('\t');
+        return ref?.startsWith('refs/heads/') && /^[0-9a-f]{40}$/.test(commit) ? [commit] : [];
+      })
+    ),
+  ];
+  if (!tips.length) return;
+  await fetchVerificationTips(git, 'origin', tips);
+  for (const { ref, commit } of pins) {
+    if (!(await git.raw(['rev-list', '--max-count=1', commit, '--not', ...tips])).trim())
+      await git.raw(['update-ref', '--no-deref', '-d', ref, commit]);
+  }
+}
+
 export type WorktreeProtection = (
   directory: string,
   project?: string
@@ -391,11 +428,11 @@ async function readExclusiveCleanup(
     return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
 
   const published = await headIsPushed(canonical, head).catch(() => false);
-  if (published) history.delete(head);
   for (const commit of history) {
+    if (published && commit === head) continue;
     if ((await git.revparse(['--verify', `${commit}^{commit}`])).trim() !== commit)
       return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
-    await git.raw(['update-ref', `refs/hyperneo/kept/${basename(canonical)}/${commit}`, commit]);
+    await git.raw(['update-ref', `${KEPT_REF_PREFIX}${basename(canonical)}/${commit}`, commit]);
   }
   return {
     value: {
@@ -413,6 +450,9 @@ async function readExclusiveCleanup(
           !(await readGeneratedPaths(git, canonical, await linkedCleanupStatus(canonical), true))
         )
           return kept(directory, WORKTREE_UNSAVED[0]);
+        const currentHistory = await readExpandedWorktreeHistory(git, canonical, own, head, true);
+        if (!currentHistory || [...currentHistory].some((commit) => !history.has(commit)))
+          return kept(directory, WORKTREE_UNSAVED[1]);
         if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
         await git.raw(['--git-dir', common, 'worktree', 'remove', '--force', '--', canonical]);
         await releaseRemovedWorkerFolders(directory);

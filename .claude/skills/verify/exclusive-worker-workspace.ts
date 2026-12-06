@@ -472,7 +472,25 @@ try {
   );
   evidence.lateHistory = { receipt: lateReceipt, remains: existsSync(late.directory) };
 
-  git(reclaimSource, 'push', 'origin', `${history.draft}:refs/heads/published-draft`);
+  const draftTree = git(reclaimSource, 'rev-parse', `${history.draft}^{tree}`);
+  const publishedTip = git(
+    reclaimSource,
+    'commit-tree',
+    draftTree,
+    '-p',
+    history.draft,
+    '-m',
+    'Published tip'
+  );
+  git(reclaimSource, 'update-ref', 'refs/remotes/origin/published-draft', publishedTip);
+  await rpc('work.cleanup.sweep', {});
+  evidence.staleTrackingKept = pinnedCommits().includes(history.draft);
+  assert.equal(
+    evidence.staleTrackingKept,
+    true,
+    'A local tracking ref alone cannot establish publication.'
+  );
+  git(reclaimSource, 'push', 'origin', `${publishedTip}:refs/heads/published-draft`);
   const pruneSweep = await rpc('work.cleanup.sweep', {});
   const pins = pinnedCommits();
   evidence.pruning = {
@@ -488,6 +506,7 @@ try {
     },
     { remains: true, published: false, unpublished: true }
   );
+  assert.match(lateReceipt.value?.worktree?.reason, /unpushed commits/);
   console.log(
     'PASS: archive and sweep reclaimed released exclusive workspaces, preserved local data, and pinned unpublished history.'
   );
