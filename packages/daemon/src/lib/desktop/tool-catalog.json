@@ -43,6 +43,22 @@
     }
   },
   {
+    "name": "clipboard_clear",
+    "description": "Clear the clipboard before a copy. Requires an idle desktop or one-time secret-copy approval. Returns metadata only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pid": { "type": "integer" },
+        "secret_copy": {
+          "type": "boolean",
+          "description": "Request approval in a secret-copy flow."
+        }
+      },
+      "required": ["pid"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "launch_app",
     "description": "Launch only the authorized target application when human input has been idle for at least 60 seconds. Arbitrary arguments, URLs and helper-process launches are refused.",
     "inputSchema": {
@@ -87,7 +103,7 @@
   },
   {
     "name": "double_click",
-    "description": "Double-click inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+    "description": "Double-click in the approved window. Read get_window_state first. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -104,7 +120,7 @@
   },
   {
     "name": "right_click",
-    "description": "Open a context menu inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+    "description": "Open a context menu in the approved window. Read get_window_state first. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -121,7 +137,7 @@
   },
   {
     "name": "drag",
-    "description": "Drag between points inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+    "description": "Drag within the approved window. Read get_window_state first. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
       "properties": {

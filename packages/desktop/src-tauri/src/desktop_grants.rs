@@ -323,6 +323,39 @@ enum OwnerAnswer {
     Declined,
 }
 
+pub(super) fn approve_secret_clipboard_clear() -> bool {
+    #[cfg(test)]
+    if FIXTURE_DIALOG.lock().unwrap().0 != "real" {
+        return matches!(FIXTURE_DIALOG.lock().unwrap().0, "allow" | "mock-allow");
+    }
+    dispatch2::run_on_main(|mtm| {
+        let alert = NSAlert::new(mtm);
+        let zh = chinese();
+        alert.setMessageText(&NSString::from_str(if zh {
+            "为本次机密复制清空剪贴板？"
+        } else {
+            "Clear the clipboard for this secret copy?"
+        }));
+        alert.setInformativeText(&NSString::from_str(if zh {
+            "当前剪贴板内容将被清除。此授权仅限本次操作。"
+        } else {
+            "This will erase the current clipboard contents. Approval applies only to this clear."
+        }));
+        let decline =
+            alert.addButtonWithTitle(&NSString::from_str(if zh { "取消" } else { "Cancel" }));
+        decline.setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        let clear = alert.addButtonWithTitle(&NSString::from_str(if zh {
+            "清空剪贴板"
+        } else {
+            "Clear Clipboard"
+        }));
+        clear.setKeyEquivalent(&NSString::from_str(""));
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        alert.runModal() == NSAlertSecondButtonReturn
+    })
+}
+
 fn owner_allows(bundle_id: &str, requirement: &str, class: &str) -> Option<OwnerAnswer> {
     let wildcard = allows_wildcard(bundle_id);
     #[cfg(test)]
