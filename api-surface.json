@@ -65261,6 +65261,79 @@
     {
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "setting": {
+            "enum": [
+              "recordedModel",
+              "speechModel",
+              "speechVoice"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "setting"
+        ],
+        "type": "object"
+      },
+      "name": "voice.setPart",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "changed": {
+                "type": "boolean"
+              },
+              "setting": {
+                "enum": [
+                  "recordedModel",
+                  "speechModel",
+                  "speechVoice"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "setting",
+              "changed"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "value_not_chosen",
+                  "part_not_configured",
+                  "settings_changed_since_answer"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {},
         "type": "object"
       },
