@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
 import { SpaceWorkflowRepository } from '../../../packages/daemon/src/storage/repositories/space-workflow-repository.ts';
+import coreBaseline from '../../../packages/daemon/src/storage/schema/baseline-v041.json' with { type: 'json' };
 import { runMigration111 } from '../../../packages/daemon/src/storage/schema/migrations.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -73,9 +74,9 @@ if (process.argv.includes('--first-space')) {
   mkdirSync(join(run, 'data'));
   const db = new Database(config.dbPath);
   try {
+    for (const sql of coreBaseline) db.exec(sql);
     runMigration111(db);
-    db.exec(`CREATE TABLE migration_markers (key TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
-      CREATE TABLE migration_space_reclaims (migration_key TEXT PRIMARY KEY, reclaimed_at INTEGER NOT NULL)`);
+    db.exec('CREATE TABLE migration_markers (key TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)');
     const mark = db.prepare('INSERT INTO migration_markers (key, applied_at) VALUES (?, 1)');
     for (let version = 1; version <= 238; version++) mark.run(`migration_${version}`);
   } finally {
@@ -84,8 +85,8 @@ if (process.argv.includes('--first-space')) {
   try {
     const daemon = await start();
     const hub = await connect(daemon.server.port);
-    const result = await hub.request<{ spaces: unknown[] }>('space.list', {});
-    assert.deepEqual(result.spaces, []);
+    const result = await hub.request<unknown[]>('space.listWithTasks', { summary: true });
+    assert.deepEqual(result, []);
     writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(result, null, 2));
     console.log('PASS Space boots and lists no Spaces on a database with legacy GitHub tables');
   } finally {

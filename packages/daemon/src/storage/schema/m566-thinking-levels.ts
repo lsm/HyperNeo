@@ -87,16 +87,23 @@ function rewriteJson(db: Database, table: string, column: string, edit: JsonEdit
 }
 
 function rewriteAgentTable(db: Database, table: string): void {
-  if (!tableExists(db, table)) return;
-  const rows = db.query<{ row: number; value: string }, []>(
-    `SELECT rowid AS row, thinking_level AS value FROM ${table} WHERE thinking_level IS NOT NULL`
-  );
-  const update = db.prepare(`UPDATE ${table} SET thinking_level = ? WHERE rowid = ?`);
-  for (const { row, value } of rows.iterate()) {
-    const rewritten = level(value);
-    if (rewritten !== value) update.run(rewritten, row);
+  const columns = db
+    .query<{ name: string }, [string]>(
+      "SELECT name FROM pragma_table_info(?) WHERE name IN ('thinking_level', 'model_pool')"
+    )
+    .all(table);
+  if (columns.some(({ name }) => name === 'thinking_level')) {
+    const rows = db.query<{ row: number; value: string }, []>(
+      `SELECT rowid AS row, thinking_level AS value FROM ${table} WHERE thinking_level IS NOT NULL`
+    );
+    const update = db.prepare(`UPDATE ${table} SET thinking_level = ? WHERE rowid = ?`);
+    for (const { row, value } of rows.iterate()) {
+      const rewritten = level(value);
+      if (rewritten !== value) update.run(rewritten, row);
+    }
   }
-  rewriteJson(db, table, 'model_pool', rewriteLevels);
+  if (columns.some(({ name }) => name === 'model_pool'))
+    rewriteJson(db, table, 'model_pool', rewriteLevels);
 }
 
 function rewriteDefinition(value: unknown): void {

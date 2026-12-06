@@ -26,4 +26,4 @@ Fallback chain thinking and Neo thinking follows the model.
 
 Run the same helper with `--first-space` on a fresh synthetic database with
 historical GitHub tables and no Space rows. The first Space-enabled daemon must
-start and return an empty list over `space.list`.
+start and return an empty list over `space.listWithTasks`.
