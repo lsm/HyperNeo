@@ -2,9 +2,9 @@
 
 ## Busy temporary image
 
-On a Mac, use the Tauri bundler script from the CLI version used by the release
-job. For example, save the `bundle_dmg` source at the `tauri-cli-v2.13.0` tag in
-`tauri-apps/tauri` (`crates/tauri-bundler/src/bundle/macos/dmg/bundle_dmg`).
+On a Mac, use the `bundle_dmg` script from the published `tauri-bundler` crate
+used by the release job's pinned Tauri CLI. Tauri CLI 2.13.0 uses bundler 2.11.0
+(`src/bundle/macos/dmg/bundle_dmg` in the crate).
 The proof runs that script and holds the writable image busy with a process
 whose working directory is on the image. It uses a fixture folder and real
 `hdiutil`, with no app signing credentials.

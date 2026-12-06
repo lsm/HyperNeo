@@ -10,7 +10,8 @@ cleanup() {
         kill "$(cat "$run/holder")" 2>/dev/null || true
     fi
     if [[ -s "$run/mount" && -f "$(cat "$run/mount")/sample.txt" ]]; then
-        /usr/bin/hdiutil detach "$(cat "$run/device")" >/dev/null
+        /usr/bin/hdiutil detach "$(cat "$run/device")" >/dev/null ||
+            printf 'Could not detach the proof image during cleanup\n' >&2
     fi
     rm -rf "$run"
 }
