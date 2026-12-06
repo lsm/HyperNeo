@@ -576,14 +576,14 @@ export function activeCodexTurn(lines: readonly string[]): string | null | undef
   return undefined;
 }
 
+export async function readOpenCodexTurn(rolloutPath: string): Promise<string | null> {
+  const recent = activeCodexTurn(await readRolloutTail(rolloutPath));
+  if (recent !== undefined) return recent;
+  return activeCodexTurn(await readRolloutTail(rolloutPath, Number.MAX_SAFE_INTEGER)) ?? null;
+}
+
 async function readActiveCodexTurn(rolloutPath: string): Promise<string | null> {
-  try {
-    const recent = activeCodexTurn(await readRolloutTail(rolloutPath));
-    if (recent !== undefined) return recent;
-    return activeCodexTurn(await readRolloutTail(rolloutPath, Number.MAX_SAFE_INTEGER)) ?? null;
-  } catch {
-    return null;
-  }
+  return readOpenCodexTurn(rolloutPath).catch(() => null);
 }
 
 function turnStatus(thread: CodexThreadRow, state: CodexTurnState, now: number): WorkStatus {
