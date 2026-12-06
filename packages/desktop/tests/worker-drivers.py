@@ -83,7 +83,8 @@ with channel.makefile('rb') as stream:
                     'escalation': {'target': 'foreground', 'reason': 'delivery_failed'}}}
         if arguments.get('fixture_result') and arguments.get('delivery_mode') == 'background':
             result = arguments['fixture_result']
-        if arguments.get('fixture_copy'):
+        if (arguments.get('fixture_copy') and
+                arguments.get('fixture_copy_mode', arguments.get('delivery_mode')) == arguments.get('delivery_mode')):
             subprocess.run(arguments['fixture_copy'], check=True)
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
@@ -1909,11 +1910,17 @@ if CommandLine.arguments.count == 2 {
         self.assertGreater(status()['change_count'], after['change_count'])
         self.assertEqual(result['decision'], 'allowed', result)
         self.assertIs(result.get('clipboard_changed'), False, result)
+
+        result = self.dispatch('click', dict(press, fixture_copy=[str(writer), self.pasteboard],
+                              fixture_copy_mode='foreground', fixture_effect='suspected_noop',
+                              fixture_away=True, repeatable=True), workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), True, result)
         calls = [json.loads(line[len('call click '):])
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                  if line.startswith('call click ')]
-        self.assertEqual([args['delivery_mode'] for args in calls], ['background'] * 3)
-        print('clipboard_probe=metadata_only unchanged=unverified in_attempt=verified between_attempts=unverified retry=skipped')
+        self.assertEqual([args['delivery_mode'] for args in calls], ['background'] * 4 + ['foreground'])
+        print('clipboard_probe=metadata_only unchanged=unverified background=verified '
+              'between_attempts=unverified foreground=verified')
 
     def test_a_click_beside_a_control_presses_it(self):
         pid = finder()

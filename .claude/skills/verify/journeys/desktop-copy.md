@@ -25,10 +25,11 @@ python3 packages/desktop/tests/worker-drivers.py \
   WorkerDrivers.test_copy_counts_a_real_named_pasteboard_change_without_reading_content
 ```
 
-This uses a fresh named macOS pasteboard. The fake driver writes a known string
-to that pasteboard. The native tool must report only change count, byte length
-and type. A change during the background attempt must suppress the retry.
-Pass prints `clipboard_probe=metadata_only unchanged=unverified changed=verified retry=skipped`.
+This uses a fresh named macOS pasteboard. The native tool must report only
+change count, byte length and type. A write before the background reply verifies
+the step and suppresses retry. A write during the window check between attempts
+only suppresses retry. A write before the foreground reply verifies the retry.
+Pass prints `clipboard_probe=metadata_only unchanged=unverified background=verified between_attempts=unverified foreground=verified`.
 
 On an unlocked laptop with a signed Desktop build and an approved browser,
 open a task-owned page with a Copy button for a synthetic value. Read the

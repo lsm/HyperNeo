@@ -1,8 +1,6 @@
 use objc2::rc::{autoreleasepool, Retained};
 use objc2_app_kit::NSPasteboard;
 use serde_json::{json, Value};
-use std::time::Duration;
-use tokio::time::{sleep_until, Instant};
 
 fn pasteboard() -> Option<Retained<NSPasteboard>> {
     #[cfg(test)]
@@ -20,7 +18,14 @@ pub(super) fn change_count() -> Option<isize> {
     autoreleasepool(|_| pasteboard().map(|board| board.changeCount()))
 }
 
-pub(super) fn changed_since(before: isize) -> bool {
+/// Sample at the driver reply. macOS change counts do not identify the writer.
+pub(super) fn observed_copy(before: Option<isize>, reply: Option<&Value>) -> bool {
+    let Some(before) = before else { return false };
+    if !reply.is_some_and(|body| {
+        body["isError"] != true && body["structuredContent"]["effect"] != "refused"
+    }) {
+        return false;
+    }
     autoreleasepool(|_| {
         let Some(board) = pasteboard() else {
             return false;
@@ -30,16 +35,6 @@ pub(super) fn changed_since(before: isize) -> bool {
             && board.types().is_some_and(|types| !types.is_empty())
             && board.changeCount() == after
     })
-}
-
-pub(super) async fn observe_copy(before: Option<isize>, deadline: Instant) -> bool {
-    let Some(before) = before else { return false };
-    if changed_since(before) {
-        return true;
-    }
-    // A web handler can update the clipboard just after the input reply.
-    sleep_until(deadline.min(Instant::now() + Duration::from_millis(200))).await;
-    changed_since(before)
 }
 
 pub(super) fn status() -> Option<Value> {

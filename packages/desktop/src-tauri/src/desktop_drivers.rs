@@ -1251,7 +1251,13 @@ impl Drivers {
                         )
                         .await
                     };
-                    let mut copied = clipboard::observe_copy(before_copy, deadline).await;
+                    let mut copied = clipboard::observed_copy(
+                        before_copy,
+                        outcome
+                            .as_ref()
+                            .ok()
+                            .and_then(|result| result.as_ref().ok()),
+                    );
                     let point = arguments
                         .as_ref()
                         .and_then(|arguments| aim::landing(tool, arguments))
@@ -1292,7 +1298,8 @@ impl Drivers {
                             && !self.unconfirmed.lock().unwrap().contains(&worker_id)
                             && delivery::person_away(arguments)
                             && Instant::now() < deadline
-                            && !before_copy.is_some_and(clipboard::changed_since)
+                            // A write between attempts can prevent a replay, but cannot verify a copy.
+                            && (!copy_step || clipboard::change_count() == before_copy)
                         {
                             arguments["delivery_mode"] = json!("foreground");
                             outcome = timeout_at(
@@ -1300,11 +1307,16 @@ impl Drivers {
                                 active.channel.call(tool, Some(arguments.clone())),
                             )
                             .await;
-                            copied = clipboard::observe_copy(before_copy, deadline).await;
+                            copied = clipboard::observed_copy(
+                                before_copy,
+                                outcome
+                                    .as_ref()
+                                    .ok()
+                                    .and_then(|result| result.as_ref().ok()),
+                            );
                         }
                     }
                     let sent = active.channel.sent;
-                    copied |= before_copy.is_some_and(clipboard::changed_since);
                     let mut body = Value::Null;
                     let mut reason = match outcome {
                         Ok(Ok(result)) => {
