@@ -28,6 +28,25 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 mkdirSync(join(run, 'evidence'));
 copyFileSync(join(import.meta.dir, 'gh-stub.sh'), join(run, 'bin/gh'));
+const gitRace = join(run, 'git-race');
+mkdirSync(gitRace);
+const originalGit = Bun.which('git');
+assert(originalGit);
+process.env.VERIFY_RECLAIM_GIT = originalGit;
+process.env.VERIFY_RECLAIM_RACE = gitRace;
+writeFileSync(
+  join(run, 'bin/git'),
+  `#!/bin/sh
+race="$VERIFY_RECLAIM_RACE"
+if [ "$1" = ls-remote ] && [ -f "$race/checkout" ] && [ "$(pwd -P)" = "$(cat "$race/checkout")" ]; then
+  mv "$race/checkout" "$race/reached" || exit
+  "$VERIFY_RECLAIM_GIT" update-ref HEAD "$(cat "$race/draft")" || exit
+  "$VERIFY_RECLAIM_GIT" reset --hard "$(cat "$race/initial-head")" >/dev/null || exit
+fi
+exec "$VERIFY_RECLAIM_GIT" "$@"
+`,
+  { mode: 0o700 }
+);
 process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
 process.env.GIT_ALLOW_PROTOCOL = 'file';
 
@@ -419,23 +438,56 @@ try {
     }
   }
 
-  const history = await startReclaim();
-  writeFileSync(join(history.directory, 'draft.txt'), 'synthetic unpublished history');
-  git(history.directory, 'add', 'draft.txt');
-  const tree = git(history.directory, 'write-tree');
-  const draft = git(history.directory, 'commit-tree', tree, '-p', 'HEAD', '-m', 'Local draft');
-  git(history.directory, 'update-ref', 'HEAD', draft);
-  git(history.directory, 'reset', '--hard', 'origin/dev');
-  const historyReceipt = await rpc('neo.session.archive', { ref: history.ref });
-  const pins = git(
-    reclaimSource,
-    'for-each-ref',
-    '--format=%(objectname)',
-    'refs/hyperneo/kept/'
-  ).split('\n');
-  evidence.history = { receipt: historyReceipt, pinned: pins.includes(draft) };
-  assert.equal(historyReceipt.value?.worktree?.removed, true, JSON.stringify(evidence.history));
-  assert(pins.includes(draft), JSON.stringify(evidence.history));
+  const pinnedCommits = () =>
+    git(reclaimSource, 'for-each-ref', '--format=%(objectname)', 'refs/hyperneo/kept/').split('\n');
+  const preserveHistory = async (text: string) => {
+    const history = await startReclaim();
+    writeFileSync(join(history.directory, 'draft.txt'), text);
+    git(history.directory, 'add', 'draft.txt');
+    const tree = git(history.directory, 'write-tree');
+    const draft = git(history.directory, 'commit-tree', tree, '-p', 'HEAD', '-m', 'Local draft');
+    git(history.directory, 'update-ref', 'HEAD', draft);
+    git(history.directory, 'reset', '--hard', 'origin/dev');
+    const receipt = await rpc('neo.session.archive', { ref: history.ref });
+    const pinned = pinnedCommits().includes(draft);
+    assert.equal(receipt.value?.worktree?.removed, true, JSON.stringify(receipt));
+    assert(pinned, 'Reclaimed checkout must have a retained commit reference.');
+    return { draft, receipt, pinned };
+  };
+  const history = await preserveHistory('synthetic unpublished history');
+  evidence.history = history;
+  const privateHistory = await preserveHistory('another unpublished draft');
+
+  const late = await startReclaim();
+  const initialHead = git(late.directory, 'rev-parse', 'HEAD');
+  const tree = git(late.directory, 'rev-parse', 'HEAD^{tree}');
+  const lateDraft = git(late.directory, 'commit-tree', tree, '-p', initialHead, '-m', 'Late draft');
+  writeFileSync(join(gitRace, 'initial-head'), initialHead);
+  writeFileSync(join(gitRace, 'draft'), lateDraft);
+  writeFileSync(join(gitRace, 'checkout'), late.directory);
+  const lateReceipt = await rpc('neo.session.archive', { ref: late.ref });
+  assert(
+    existsSync(join(gitRace, 'reached')),
+    'Fixture must advance the reflog during remote verification.'
+  );
+  evidence.lateHistory = { receipt: lateReceipt, remains: existsSync(late.directory) };
+
+  git(reclaimSource, 'push', 'origin', `${history.draft}:refs/heads/published-draft`);
+  const pruneSweep = await rpc('work.cleanup.sweep', {});
+  const pins = pinnedCommits();
+  evidence.pruning = {
+    published: pins.includes(history.draft),
+    unpublished: pins.includes(privateHistory.draft),
+  };
+  assert(Array.isArray(pruneSweep.removed), JSON.stringify(pruneSweep));
+  assert.deepEqual(
+    {
+      remains: existsSync(late.directory),
+      published: pins.includes(history.draft),
+      unpublished: pins.includes(privateHistory.draft),
+    },
+    { remains: true, published: false, unpublished: true }
+  );
   console.log(
     'PASS: archive and sweep reclaimed released exclusive workspaces, preserved local data, and pinned unpublished history.'
   );
