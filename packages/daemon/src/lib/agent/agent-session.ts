@@ -69,7 +69,7 @@ import {
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
 import { operationsCapabilityContribution } from '../operations/door-briefing.ts';
 import { createOperationMcpServer } from '../operations/mcp-server.ts';
-import { desktopReportTarget } from '../desktop/opt-in.ts';
+import { todoWorkerReportTarget } from '../desktop/opt-in.ts';
 import {
   enabledOperationPacks,
   type OperationRegistry,
@@ -417,7 +417,15 @@ export class AgentSession
     inputOrigin?: () => { messageId: string } | null,
     desktopTurn?: () => DesktopTurn | null
   ): Parameters<typeof createOperationMcpServer> {
-    const desktop = this.session.config.toolProfile === 'desktop';
+    const profile = this.session.config.toolProfile;
+    const role = this.operationCallerIdentity().role;
+    const reportTarget = () => todoWorkerReportTarget(this.operationDatabase, this.session.id);
+    const descriptionRole =
+      profile === 'desktop'
+        ? 'desktop'
+        : role !== 'neo' && (profile === 'worker' || reportTarget())
+          ? 'worker'
+          : role;
     return [
       () => this.resolveOperationRegistry(),
       (operation) => {
@@ -435,8 +443,8 @@ export class AgentSession
         };
       },
       this.recordOperationRefusal,
-      desktop ? 'desktop' : this.operationCallerIdentity().role,
-      desktop ? () => desktopReportTarget(this.operationDatabase, this.session.id) : undefined,
+      descriptionRole,
+      descriptionRole === 'desktop' || descriptionRole === 'worker' ? reportTarget : undefined,
       () => {
         const provider = getProviderRegistry().get(this.providerId());
         return provider instanceof CustomEndpointProvider && provider.collapseDesktopObservations;

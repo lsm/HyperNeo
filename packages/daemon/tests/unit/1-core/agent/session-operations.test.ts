@@ -106,6 +106,19 @@ describe('session operation MCP attachment', () => {
     }
   });
 
+  test('a worker sees direct reporting and discovery alongside invoke', async () => {
+    const record = createTestSession('todo-worker');
+    record.config.toolProfile = 'worker';
+    await db.createSession(record);
+    const session = await restore(record.id);
+    expect(residentToolNames(session.getOperationMcpServer()).sort()).toEqual([
+      'invoke',
+      'operations_describe',
+      'operations_list',
+      'report',
+    ]);
+  });
+
   test('refreshes cached resident tools when the resolved caller role changes', async () => {
     const record = createTestSession('changing-role');
     await db.createSession(record);

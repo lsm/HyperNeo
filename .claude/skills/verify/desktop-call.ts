@@ -42,10 +42,22 @@ assert(![8399, 8499].includes(app.server.port));
 const model = 'desktop-template-proof';
 const instruction = 'Identify the open Calculator window.';
 const ordinaryInstruction = 'Summarize this ordinary task.';
+const ordinaryReport = 'The ordinary worker sent its milestone.';
 const bundleId = 'com.apple.calculator';
 const otherApp = 'com.apple.TextEdit';
 const toolPrefix = 'mcp__desktop__';
 const modelTools = ['report', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
+const ordinaryPrefix = 'mcp__hyperneo-operations__';
+const ordinaryCalls = [
+  { name: 'operations_list', input: { query: 'message.send' } },
+  { name: 'operations_describe', input: { name: 'message.send' } },
+  { name: 'report', input: { kind: 'done', text: ordinaryReport } },
+].map((call) => ({ ...call, name: ordinaryPrefix + call.name }));
+const ordinarySearch = {
+  name: 'ToolSearch',
+  input: { query: `select:${ordinaryCalls.map(({ name }) => name).join(',')}`, max_results: ordinaryCalls.length },
+};
+const ordinarySteps = [ordinarySearch, ...ordinaryCalls];
 const reportText = 'Calculator observation recorded.';
 const previousReport = 'Calculator was open. The previous worker stopped before pressing a key.';
 const toolCalls = [
@@ -55,9 +67,11 @@ const toolCalls = [
 ];
 const modelRequest = Promise.withResolvers<{ tools: string[]; system: string; brief: string }>();
 const ordinaryRequest = Promise.withResolvers<string>();
-type ModelBlock = { type: string; tool_use_id?: string; content?: string | { type: string; text?: string }[] };
+type ModelBlock = { type: string; tool_use_id?: string; is_error?: boolean; content?: string | { type: string; text?: string; tool_name?: string }[] };
 const modelResults = Promise.withResolvers<ModelBlock[]>();
+const ordinaryResults = Promise.withResolvers<ModelBlock[]>();
 let modelStep = 0;
+let ordinaryStep = 0;
 const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   const path = new URL(request.url).pathname;
   if (path.endsWith('/models')) return Response.json({ data: [{ id: model, type: 'model' }] });
@@ -65,22 +79,25 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (!path.endsWith('/messages')) return Response.json({});
   const body = await request.json() as { stream?: boolean; tools?: { name: string }[]; system?: unknown; messages?: { content: string | ModelBlock[] }[] };
   const brief = JSON.stringify(body.messages ?? []);
-  if (body.stream && brief.includes(ordinaryInstruction) && brief.includes('Worker delivery:'))
-    ordinaryRequest.resolve(brief);
+  const ordinary = body.stream && brief.includes(ordinaryInstruction) && brief.includes('Worker delivery:');
+  if (ordinary) ordinaryRequest.resolve(brief);
   if (brief.includes(instruction)) modelRequest.resolve({
     tools: (body.tools ?? []).map(({ name }) => name),
     system: JSON.stringify(body.system ?? ''),
     brief,
   });
-  const command = body.stream && brief.includes(instruction) ? toolCalls[modelStep++] : undefined;
+  const command = ordinary ? ordinarySteps[ordinaryStep++]
+    : body.stream && brief.includes(instruction) ? toolCalls[modelStep++] : undefined;
+  const results = () => (body.messages ?? []).flatMap(({ content }) =>
+    typeof content === 'string' ? [] : content.filter(block => block.type === 'tool_result')
+  );
+  if (ordinary && ordinaryStep === ordinarySteps.length + 1) ordinaryResults.resolve(results());
   if (body.stream && brief.includes(instruction) && modelStep === toolCalls.length + 1) {
-    modelResults.resolve((body.messages ?? []).flatMap(({ content }) =>
-      typeof content === 'string' ? [] : content.filter(block => block.type === 'tool_result')
-    ));
+    modelResults.resolve(results());
   }
   const usage = { input_tokens: 20, output_tokens: 5 };
   const block = command
-    ? { type: 'tool_use', id: `toolu_desktop_${modelStep}`, name: toolPrefix + command.name, input: {} }
+    ? { type: 'tool_use', id: ordinary ? `toolu_ordinary_${ordinaryStep}` : `toolu_desktop_${modelStep}`, name: ordinary ? command.name : toolPrefix + command.name, input: {} }
     : { type: 'text', text: '' };
   const text = 'Synthetic desktop reply.';
   const stopReason = command ? 'tool_use' : 'end_turn';
@@ -167,13 +184,15 @@ try {
   host.listen(join(run, 'data/desktop/control.sock'));
   await once(host, 'listening');
   await transport.connect();
+  const { servers } = await hub.request<{ servers: { id: string }[] }>('mcp.registry.list', {});
+  for (const { id } of servers) await hub.request('mcp.registry.setEnabled', { id, enabled: false });
   await hub.request('customEndpoints.add', { endpoint: {
     id: model, name: 'Synthetic desktop endpoint', type: 'anthropic-messages',
     baseUrl: `http://127.0.0.1:${mock.port}`, models: [{ id: model, name: 'Synthetic desktop model', capabilities: { toolUse: true } }],
   } });
   await hub.request('models.list', { forceRefresh: true });
   await hub.request('settings.global.update', { updates: {
-    coordinatorMode: true, desktopObservationCollapse: collapse,
+    coordinatorMode: false, desktopObservationCollapse: collapse,
     desktopControlModels: [{ provider: `custom:${model}`, model }],
   } });
   const sql = app.db.getDatabase();
@@ -212,6 +231,26 @@ try {
     .replaceAll(ordinaryTodo.todo.id, '<task>')
     .replace(/Worker delivery: [0-9a-f-]+/, 'Worker delivery: <delivery>');
   writeFileSync(join(run, 'evidence/ordinary-worker-brief.txt'), ordinaryText);
+  assert.match(ordinaryText, /use report \{kind, text\} for milestones/);
+  assert.match(ordinaryText, /Use operations_list to find operations, operations_describe \{name\} for their schemas/);
+  const ordinaryToolResults = await Promise.race([
+    ordinaryResults.promise,
+    delay(30_000, undefined, { ref: false }).then(() => { throw new Error('No ordinary worker tool results reached the model'); }),
+  ]);
+  writeFileSync(join(run, 'evidence/ordinary-worker-results.json'), JSON.stringify(ordinaryToolResults, null, 2));
+  assert.equal(ordinaryToolResults.length, ordinarySteps.length);
+  assert(ordinaryToolResults.every(({ is_error }) => !is_error));
+  const [searchResult, ...directResults] = ordinaryToolResults;
+  assert(Array.isArray(searchResult.content));
+  assert.deepEqual(searchResult.content.map(({ tool_name }) => tool_name), ordinaryCalls.map(({ name }) => name));
+  const [listResult, describeResult, reportResult] = directResults.map(({ content }) =>
+    typeof content === 'string' ? content : content?.map(({ text }) => text).join('') ?? ''
+  );
+  assert(JSON.parse(listResult).some(({ name }: { name: string }) => name === 'message.send'));
+  assert.equal(JSON.parse(describeResult).found, true);
+  assert.equal(reportResult, 'Report received.');
+  console.log(`ordinary worker MCP journey PASS direct_calls=${directResults.length} guidance=1`);
+  await hub.request('settings.global.update', { updates: { coordinatorMode: true } });
   const opened = await fromNeo('neo.ask.propose', { title: 'Inspect Calculator', sourcePlan: null, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
   assert(opened.ok, JSON.stringify(opened));
   const card = ask.listQuestions(opened.ask.id)[0]!;

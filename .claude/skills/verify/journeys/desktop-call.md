@@ -37,10 +37,13 @@ recorded approval must refuse capture before dispatch. Pass prints `desktop work
 `desktop-worker-template.json`. The signed host and its dialogs remain a separate journey.
 The desktop session has no second system prompt stored in its configuration.
 
-The runner also captures a non-desktop worker request. Compare
-`ordinary-worker-brief.txt` from the baseline and changed runs with `cmp`.
-The capture normalizes the generated IDs and fixture directory and omits the
-SDK's environment disclosure. The remaining task brief must match byte for byte.
+The runner first starts a non-desktop todo with Coordinator mode off. Its brief
+explains `report`, `operations_list`, `operations_describe`, and `invoke`. The
+scripted model selects the three dedicated tools via ToolSearch and uses each
+one. Inspect `ordinary-worker-results.json` and `ordinary-worker-brief.txt`.
+The brief capture normalizes generated IDs and paths and omits the SDK's
+environment disclosure. The runner enables Coordinator mode before starting
+the desktop todo to check that the desktop template ignores it.
 
 Pass `--long-brief` to the helper to send an oversized task with a configured
 payment preference and a seeded previous worker report. The provider must

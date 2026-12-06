@@ -29,7 +29,7 @@ export function withReplyLine(
     origin?.kind === 'session' ? origin.sessionId : parseRemoteAddress(from) ? from : null;
   if (!replyTo) return message;
   if (format === 'mcp')
-    return `${message}\n\nReport milestones with ${sessionReplyCall(replyTo)}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`;
+    return `${message}\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall(replyTo)}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`;
   const argument = sender
     ? `${shellArgument(replyTo)} --from ${shellArgument(sender)}`
     : shellArgument(replyTo);
