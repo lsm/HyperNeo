@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { z } from '../packages/daemon/node_modules/zod/index.js';
-import { THINKING_LEVELS } from '../packages/shared/src/types.ts';
 import { THINKING } from '../packages/shared/src/thinking.ts';
 import { CLIENT_EVENT_SCHEMAS } from '../packages/daemon/src/lib/operations/client-event-schemas.ts';
 import { clientEventMethods, saveApiSurface, serializeApiSurface } from './api-surface.ts';
@@ -244,10 +243,12 @@ test('session config model and session status retain their producer constraints'
   expect(valid(base)).toBe(true);
   expect(valid({ ...base, config: {} })).toBe(false);
   expect(valid({ ...base, status: 'not-a-session-status' })).toBe(false);
-  for (const thinkingLevel of ['think16k', 'medium', '  ExTrA\t HIGH ', 'THINK32K']) {
+  for (const thinkingLevel of ['medium', '  XHIGH ']) {
     expect(valid({ ...base, config: { ...base.config, thinkingLevel } })).toBe(true);
   }
-  expect(valid({ ...base, config: { ...base.config, thinkingLevel: 'think12k' } })).toBe(false);
+  for (const thinkingLevel of ['think16k', '  ExTrA\t HIGH ', 'THINK32K', 'think12k']) {
+    expect(valid({ ...base, config: { ...base.config, thinkingLevel } })).toBe(false);
+  }
 });
 test('generated event data schemas are stable and expose field types', () => {
   const first = serializeApiSurface([], events, [], CLIENT_EVENT_SCHEMAS);
@@ -263,10 +264,18 @@ test('generated event data schemas are stable and expose field types', () => {
   expect(level.type).toBe('string');
   expect(typeof level.pattern).toBe('string');
   const published = new RegExp(level.pattern);
-  for (const value of [...THINKING_LEVELS, ...THINKING, '  ExTrA\t HIGH ', 'THINK32K']) {
+  for (const value of [...THINKING, '  XHIGH ']) {
     expect(published.test(value)).toBe(true);
   }
-  for (const value of ['', 'auto', 'think12k', 'xhigh\nunknown']) {
+  for (const value of [
+    '',
+    'auto',
+    'think16k',
+    '  ExTrA\t HIGH ',
+    'THINK32K',
+    'think12k',
+    'xhigh\nunknown',
+  ]) {
     expect(published.test(value)).toBe(false);
   }
   expect(

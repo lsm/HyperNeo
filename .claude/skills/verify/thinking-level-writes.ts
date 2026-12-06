@@ -40,9 +40,9 @@ try {
   const model = { provider: 'anthropic', model: 'sonnet' };
   const save = (updates: Record<string, unknown>) => hub.request('settings.global.update', { updates });
   await save({
-    thinkingLevel: ' THINK32K ',
-    fallbackModels: [{ ...model, thinkingLevel: 'extra  high' }, model],
-    desktopControlModels: [{ ...model, thinkingLevel: 'think16k' }],
+    thinkingLevel: ' XHIGH ',
+    fallbackModels: [{ ...model, thinkingLevel: 'xhigh' }, model],
+    desktopControlModels: [{ ...model, thinkingLevel: 'medium' }],
   });
   const readSettings = async () => {
     const snapshot = await hub.request<{
@@ -58,10 +58,16 @@ try {
     fallbackModels: [{ ...model, thinkingLevel: 'xhigh' }, model],
     desktopControlModels: [{ ...model, thinkingLevel: 'medium' }],
   });
-  await assert.rejects(save({ thinkingLevel: 'off', fallbackModels: [{ ...model, thinkingLevel: 'auto' }] }), /unsupported_thinking/);
-  const after = await readSettings();
-  assert.equal(after.thinkingLevel, 'xhigh');
-  assert.deepEqual(after, settings);
+  const rejectedSettings = {
+    default: { thinkingLevel: ' THINK32K ' },
+    fallback: { thinkingLevel: 'off', fallbackModels: [{ ...model, thinkingLevel: 'extra  high' }] },
+    desktop: { thinkingLevel: 'off', desktopControlModels: [{ ...model, thinkingLevel: 'think16k' }] },
+  };
+  for (const patch of Object.values(rejectedSettings)) {
+    await assert.rejects(save(patch), /unsupported_thinking/);
+    assert.deepEqual(await readSettings(), settings);
+  }
+  evidence.rejectedSettings = Object.keys(rejectedSettings);
   const provider = 'custom:thinking-fixture';
   const fixture = { provider, model: 'fixture-sonnet' };
   const baseUrl = 'http://127.0.0.1:1';
