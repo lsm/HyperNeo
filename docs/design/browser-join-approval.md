@@ -31,55 +31,65 @@ reading an owner-only file, which the local CLI and the desktop shell already do
 
 ## The design
 
-There is one join page. Every new browser shows the same thing: a QR code and a short
-match code, then it waits. What differs is who presses Allow.
+There is one join page. Every new browser shows the same thing: a match code, a QR code
+when the phone can reach the address, then it waits. What differs is who approves.
 
 **1. The browser asks to join.** An unpaired browser opening HyperNeo creates a join
-request: a `pairing_requests` row that is bound at birth to a key the browser makes
-(Ed25519 through `@noble/curves`, which works on plain `http` where WebCrypto may not). The
-browser keeps the private key in memory, polls `/pair2/status`, and completes with the
-existing signed proof once the request is approved. `/pair2/complete` then sets the device
-cookie, as `answerPaired` does for `/pair`. When the request expires, the page makes a new
-one and redraws the QR code. Only the browser that holds the key can finish, so seeing the
-QR code or the request id is not enough to take the grant.
+request under new `/join` routes. A join request is a `pairing_requests` row marked as a
+browser join, bound at birth to a key the browser makes (Ed25519 through `@noble/curves`,
+since WebCrypto needs a secure context). The browser keeps the private key in memory, polls
+for its state, and completes with the existing signed proof once approved; completion sets
+the device cookie, as `answerPaired` does for `/pair`. Only the browser holding the key can
+finish, so seeing the QR code or the request id is not enough. When the request expires,
+the page makes a new one.
 
-**2. The page shows a QR code and a match code.** The QR code is a link,
-`<address>/pair/approve#<requestId>`. Its address is the first allowed host the browser
-did not load from (the same list `PairPhoneFlow.tsx` uses), so a phone can reach it when
-the browser is on `127.0.0.1`. The match code is four letters derived from the request
-and its binding nonce with the shared confirmation-code alphabet
-(`shared/pair-confirm-code`).
+A join request is never a first-device request. While the first-device window is open
+(a new daemon, or an open `hyperneo devices reset-human`), creation is refused and the page
+says to run `hyperneo open` on the daemon's machine. Otherwise an unauthenticated visitor
+could complete its own request as owner (`decidePairingComplete` in
+`daemon/src/lib/pairing/pair-request-v2.ts` grants first-device rows with no approval).
 
-**3. Anyone paired can approve, three ways.** The same pure gate decides all three: an
-active human device, or the terminal while terminal approval is allowed
-(`terminalMayApprove`); the request is pending and not expired; and the human picked the
-right match code. Every path asks the same thing: the approver sees the requester's name,
-address and browser and three match codes, one of them right, and taps the one the new
-browser shows. A wrong pick denies the request. No typing, and no path approves with a
-bare Allow.
+The `/join` routes reuse the v2 table and proof but are not behind `HYPERNEO_PAIRING_V2`,
+which today gates all of `/pair2` (`daemon/src/app.ts`).
 
-- *Scan.* A paired phone scans the QR code. Its browser, or the phone app, opens the
-  approve link with the pick. A scan alone proves nothing: a QR code can be relayed by
-  photo or chat, so the pick against the screen in front of the approver is what counts.
-  Device cookies are per host, so the phone must be paired on the host the link names;
-  otherwise the link opens the join page on the phone instead.
-- *Card.* Every paired browser and phone gets a card for each pending join request, with
-  the same pick.
+**2. The page shows a match code, and a QR code when it can.** The match code is four
+letters derived from the request and its binding nonce with the shared confirmation-code
+alphabet (`shared/pair-confirm-code`). The QR code is `<origin>/join/approve#<requestId>`
+on the page's own origin. On a loopback origin there is no address a phone can reach, so
+the page shows no QR code and points to the card and terminal paths.
+
+**3. Anyone paired can approve, three ways, one gate.** One pure gate decides all three:
+the approver is an active human device, or the terminal while terminal approval is allowed
+(`terminalMayApprove`); the request is a pending, unexpired join; and the human picked the
+right match code. The approver sees the requester's name, address and browser and three
+match codes, one of them right, and taps the one the new browser shows. A wrong pick
+denies the request. No typing, and no path approves with a bare Allow. The gate sits in
+the approval write itself: the existing `/pair2/approve`, which takes a bare request id,
+refuses join rows from the first slice that creates them.
+
+- *Scan.* A paired phone scans the QR code and gets the pick. A QR code can be relayed by
+  photo or chat, so the scan alone proves nothing. Device cookies are per host, so the
+  phone must be paired on the host the link names.
+- *Card.* Every paired browser and phone gets a card for each pending join request.
 - *Terminal.* `hyperneo devices approve` lists pending join requests and asks for the
-  same pick. It works over SSH, so a human with no paired device at hand but with access
-  to the daemon's machine can still get in.
+  pick. It works over SSH, so a human with no paired device at hand but with access to the
+  daemon's machine can still get in.
 
 When several approvers are around, whichever acts first wins. The others' cards close.
 
 **4. The same machine needs no approval.** `hyperneo open` asks the daemon over the local
-credential for a one-time link and opens the default browser on it. In the first-device
-window, it is the setup link and grants the owner. This is the one way a human at a
-terminal gets the setup link: the daemon does not print the token, because a daemon
-started by a service manager has no terminal and its output lands in logs. It prints
-only `Run hyperneo open to finish setup.` The desktop shell keeps reading the
-`setup-token` file (`docs/design/first-run-setup.md`, updated to match). Later it grants an ordinary human
-device, and only while terminal approval is allowed. Both redeem at `/setup`. The web app
-gets the `/setup` page that redeems the token from the URL fragment.
+credential for a one-time link and opens the default browser on it; the link redeems at
+`/setup`, and the web app gets that page.
+
+- In the first-device window it is the setup link and grants the owner. This is the one
+  way a human at a terminal gets the setup link. The daemon prints only `Run hyperneo open
+  to finish setup.`, because a daemon started by a service manager has no terminal and its
+  output lands in logs. The desktop shell keeps reading the `setup-token` file
+  (`docs/design/first-run-setup.md`, updated to match).
+- Later it grants an ordinary human device. That link lives 60 seconds, is tied to the
+  current reset window so `hyperneo devices reset-human` voids it, is checked against
+  terminal approval when redeemed, and is consumed in the same transaction as the grant,
+  so two redemptions grant once.
 
 **5. Nothing at hand.** With no paired device and no access to the daemon's machine,
 there is no way in. This is on purpose. With terminal approval turned off, the terminal
@@ -88,43 +98,53 @@ path is closed too, and the remedy stays `hyperneo devices reset-human`.
 ## Safety
 
 - A join request lives 90 seconds (`PAIRING_REQUEST_TTL_MS`) and grants nothing until
-  approved and completed with the bound key.
+  approved through the gate and completed with the bound key.
 - Creating a join request needs no credential, so it is new unauthenticated surface. It
-  stays behind the existing Host and Origin guard (`daemon/src/lib/pairing/origin-host.ts`),
-  so only someone who can reach the daemon can create one. Open join requests are capped,
-  and creating one deletes expired join rows that never completed in the same
-  transaction, so the table stays bounded at the cap. Nothing deletes `pairing_requests`
-  rows today (`daemon/src/storage/repositories/pairing-request-repository.ts`).
-  Creating one never calls the shared limiter's `fail`, so join traffic cannot lock out
-  code pairing (`daemon/src/lib/pairing/pairing-limiter.ts` locks all pairing for 15 minutes
-  after 20 failures an hour).
-- Every approval path requires the match pick, so a stray or relayed request cannot be
-  approved by a tap. A wrong pick denies it.
+  stays behind the existing Host and Origin guard (`daemon/src/lib/pairing/origin-host.ts`).
+  Open join requests are capped.
+- Join rows do not pile up. Creating one deletes expired, ungranted join rows in the same
+  transaction, and a completed join deletes its own row in the grant transaction; the
+  device row keeps the fact. Nothing deletes `pairing_requests` rows today
+  (`daemon/src/storage/repositories/pairing-request-repository.ts`); phone rows are
+  unchanged.
+- The `/join` routes never call the shared limiter's `fail`, on creation or on a refused
+  completion. `/pair` and `/pair2` share one limiter that locks all pairing for 15 minutes
+  after 20 failures an hour (`daemon/src/lib/pairing/pairing-limiter.ts`), so join traffic
+  must not count. A refused completion is safe to leave unlimited: it needs a signature
+  from the bound key.
 - Approval is refused for synthetic identities (`local-rpc:*`, `agent-read:*`) on the web
   routes, as today. The terminal path goes through its own operation, gated by
   `terminalMayApprove`.
-- First-device requests keep their own rule: they complete without approval only inside
-  the first-device window (`docs/design/pairing-v2-approval.md`).
+
+Residual limits, accepted:
+
+- A blind pick succeeds one time in three. The pick makes the approver look; it cannot
+  stop one who trusts a relayed QR code and match code together.
+- Over plain HTTP on a non-loopback address, an on-path attacker sees the match code, the
+  proof and the resulting cookie, as with every cookie today. Treat HTTP as safe only on
+  loopback or a trusted network such as a tailnet.
+- Reachable callers can fill the join cap. It bounds storage; it does not reserve a slot
+  for a real browser.
 
 ## What goes away
 
-The typed-code form on the browser pairing page. `POST /pair` stays for native clients
-and for daemon, relay and agent codes, which never run in a browser
-(`non_human_code_in_browser` in `daemon/src/lib/pairing/pair-route.ts`). `hyperneo pair`
-stays for those kinds. A browser's only way in becomes the join page, the setup link or
-`hyperneo open`.
+The typed-code form on the browser pairing page, once the join page ships. `POST /pair`
+still accepts human codes, including from a browser; the desktop connect flow in
+`docs/design/first-run-setup.md` uses it. `hyperneo pair` stays for phones, native clients
+and daemon, relay and agent codes.
 
 ## Change plan
 
 Each slice is one PR from `dev`, failing tests first.
 
-1. **Daemon: join requests.** A route that creates a request bound to the caller's key,
-   the match code, the cap, and the cookie on browser completion.
-2. **Daemon: the approve gate.** One pure decision for scan, card and terminal; a
-   `device.pair.join.approve` operation for the terminal.
-3. **Web: the join page.** QR code, match code, polling, renewal on expiry.
-4. **Web: approve link and cards.** `/pair/approve` and the three-choice card.
-5. **CLI: `hyperneo devices approve` and `hyperneo open`,** with the `/setup` page.
+1. **Daemon: join requests and the gate.** `/join` routes outside the v2 flag; rows marked
+   as joins, never first-device; the match code; the one approval gate, with
+   `/pair2/approve` refusing join rows; the cap, row deletion, and the cookie on completion.
+2. **Daemon and CLI: terminal approval.** A `device.pair.join.approve` operation and
+   `hyperneo devices approve`.
+3. **Web: the join page.** Match code, QR code off loopback, polling, renewal on expiry.
+4. **Web: approve link and cards.** `/join/approve` and the three-choice card.
+5. **CLI: `hyperneo open`,** the short-lived local link and the `/setup` page.
 6. **Delete:** the typed-code form on the browser pairing page.
 
 Acceptance:
@@ -134,13 +154,17 @@ Acceptance:
 | New browser, a paired phone scans its QR code and picks the right match code | the browser is in within one poll |
 | New browser, a paired browser picks the right match code | the browser is in |
 | The same with the wrong match code | the request is denied; the new page shows a fresh request |
+| `/pair2/approve` with a join request id | refused |
+| New browser while the first-device window is open | no join request; the page says to run `hyperneo open` |
+| New browser on a loopback origin | no QR code; card and terminal approval work |
 | New browser, `hyperneo devices approve` over SSH, terminal approval on | the browser is in |
 | The same with terminal approval off | refused |
 | Another browser that knows only the request id calls complete | refused |
 | `hyperneo open` on the daemon's machine | the default browser opens signed in |
+| The same link redeemed twice, after 60 seconds, or after a reset | one grant; then refused |
 | New daemon, `hyperneo open` | the setup link grants the owner |
-| Forty join requests in a minute from an unpaired visitor | the cap holds; `hyperneo pair` codes still redeem |
-| Join requests created for an hour | expired join rows are gone; the table holds at most the cap |
+| Forty join requests and forty bad completions in a minute | the cap holds; `hyperneo pair` codes still redeem |
+| Join requests made and completed for an hour | ungranted join rows never exceed the cap; completed joins leave no row |
 
 ## Out of scope
 
