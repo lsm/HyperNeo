@@ -6,23 +6,25 @@ import {
   type CreateMcpAuditLogParams,
 } from '../../storage/repositories/mcp-audit-log-repository.ts';
 import { type DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
+import { ClipboardStatus, CopyStep } from './clipboard-evidence.ts';
 
 type Reply = z.infer<typeof DesktopDispatchReply>;
 type Request = Parameters<typeof dispatchDesktopCall>[1];
 type AuditTarget = Pick<Reply, 'bundle_id' | 'class'>;
 type AuditOutcome =
-  | Pick<Reply, 'decision' | 'reason' | 'dispatched'>
+  | Pick<Reply, 'decision' | 'reason' | 'dispatched' | 'clipboard_changed'>
   | {
       decision: 'unknown';
-      reason: 'desktop_host_error';
+      reason: 'desktop_host_error' | 'copy_pending';
       dispatched: 'unknown';
-      error: string;
+      error?: string;
     };
 
 function desktopCallAuditEntry(
   { worker, todo, tool, callId }: Request,
   outcome: AuditOutcome,
-  target: AuditTarget
+  target: AuditTarget,
+  copyStep: string | undefined
 ): CreateMcpAuditLogParams {
   return {
     sessionId: worker,
@@ -37,6 +39,12 @@ function desktopCallAuditEntry(
       decision: outcome.decision,
       reason: outcome.reason,
       dispatched: outcome.dispatched,
+      copyStep,
+      clipboardChanged: copyStep
+        ? outcome.reason === null &&
+          outcome.dispatched === true &&
+          outcome.clipboard_changed === true
+        : undefined,
       error: 'error' in outcome ? outcome.error : undefined,
     }),
   };
@@ -63,10 +71,19 @@ function redactDesktopResult(reply: Reply): Reply {
 export async function dispatchAuditedDesktopCall(
   dataDir: string,
   input: Omit<Request, 'callId'>,
-  recordAudit: (entry: CreateMcpAuditLogParams) => void | Promise<void>,
+  recordAudit: (entry: CreateMcpAuditLogParams, copyId?: string) => void | Promise<void>,
   fallback: AuditTarget = { bundle_id: null, class: null }
 ): Promise<Reply> {
   const request = { ...input, callId: randomUUID() };
+  const copyStep = CopyStep.safeParse(input.arguments.copy_step).data;
+  const record = (outcome: AuditOutcome, target: AuditTarget = fallback) =>
+    recordAudit(
+      desktopCallAuditEntry(request, outcome, target, copyStep),
+      copyStep ? request.callId : undefined
+    );
+  if (copyStep) {
+    await record({ decision: 'unknown', reason: 'copy_pending', dispatched: 'unknown' });
+  }
   const reply = await dispatchDesktopCall(dataDir, request).catch(async (error: Error) => {
     const outcome = {
       decision: 'unknown',
@@ -74,15 +91,22 @@ export async function dispatchAuditedDesktopCall(
       dispatched: 'unknown',
       error: (error as NodeJS.ErrnoException).code ?? error.message,
     } as const;
-    await recordAudit(desktopCallAuditEntry(request, outcome, fallback));
+    await record(outcome);
     throw error;
   });
-  await recordAudit(
-    desktopCallAuditEntry(request, reply, {
-      bundle_id: reply.bundle_id ?? fallback.bundle_id,
-      class: reply.class ?? fallback.class,
-    })
-  );
+  await record(reply, {
+    bundle_id: reply.bundle_id ?? fallback.bundle_id,
+    class: reply.class ?? fallback.class,
+  });
+  if (request.tool === 'clipboard_status') {
+    const status = ClipboardStatus.safeParse(reply.structuredContent);
+    return {
+      ...reply,
+      reason: reply.reason ?? (status.success ? null : 'clipboard_unavailable'),
+      content: undefined,
+      structuredContent: reply.reason ? undefined : status.data,
+    };
+  }
   return redactDesktopResult(reply);
 }
 

@@ -1,5 +1,7 @@
 #[path = "desktop_aim.rs"]
 mod aim;
+#[path = "desktop_clipboard.rs"]
+mod clipboard;
 #[path = "desktop_daemon_peer.rs"]
 mod peer;
 pub(crate) use peer::wait_unreaped;
@@ -1026,7 +1028,8 @@ impl Drivers {
                             }
                         }
                     }
-                    if worker.is_none() {
+                    let tool = request.tool.as_deref().unwrap_or_default();
+                    if worker.is_none() && tool != "clipboard_status" {
                         self.start_driver(
                             &worker_id,
                             &directory,
@@ -1047,7 +1050,6 @@ impl Drivers {
                             false,
                         )));
                     }
-                    let tool = request.tool.as_deref().unwrap_or_default();
                     let current = target::resolve(
                         request.tool.as_deref().unwrap_or_default(),
                         request.arguments.as_ref().unwrap_or(&Value::Null),
@@ -1113,6 +1115,27 @@ impl Drivers {
                             false,
                         )));
                     };
+                    if tool == "clipboard_status" {
+                        let status = timeout_at(
+                            deadline.min(Instant::now() + limit),
+                            tokio::task::spawn_blocking(clipboard::status),
+                        )
+                        .await
+                        .ok()
+                        .and_then(|result| result.ok())
+                        .flatten();
+                        acting.settled = true;
+                        let reason = if status.is_some() {
+                            Value::Null
+                        } else {
+                            json!("clipboard_unavailable")
+                        };
+                        let mut reply = finish(bundle, class, "allowed", reason, false);
+                        if let Some(status) = status {
+                            reply["structuredContent"] = status;
+                        }
+                        return Ok(Some(reply));
+                    }
                     let active = worker.as_mut().unwrap();
                     let mut arguments = request.arguments.clone();
                     let repeatable = arguments
@@ -1120,6 +1143,11 @@ impl Drivers {
                         .and_then(Value::as_object_mut)
                         .and_then(|fields| fields.remove("repeatable"))
                         .is_some_and(|value| value == true);
+                    let copy_step = arguments
+                        .as_mut()
+                        .and_then(Value::as_object_mut)
+                        .and_then(|fields| fields.remove("copy_step"))
+                        .is_some_and(|value| value.is_string());
                     let mut raises = false;
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
@@ -1209,6 +1237,7 @@ impl Drivers {
                             .await;
                         }
                     }
+                    let before_copy = copy_step.then(clipboard::change_count).flatten();
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
@@ -1222,6 +1251,7 @@ impl Drivers {
                         )
                         .await
                     };
+                    let mut copied = clipboard::observe_copy(before_copy, deadline).await;
                     let point = arguments
                         .as_ref()
                         .and_then(|arguments| aim::landing(tool, arguments))
@@ -1235,6 +1265,7 @@ impl Drivers {
                     {
                         // Recheck for the person, stop and shutdown after the foreground wait.
                         if delivery::wants_foreground(tool, arguments, body, repeatable)
+                            && !copied
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
                             && tokio::select! {
@@ -1261,6 +1292,7 @@ impl Drivers {
                             && !self.unconfirmed.lock().unwrap().contains(&worker_id)
                             && delivery::person_away(arguments)
                             && Instant::now() < deadline
+                            && !before_copy.is_some_and(clipboard::changed_since)
                         {
                             arguments["delivery_mode"] = json!("foreground");
                             outcome = timeout_at(
@@ -1268,9 +1300,11 @@ impl Drivers {
                                 active.channel.call(tool, Some(arguments.clone())),
                             )
                             .await;
+                            copied = clipboard::observe_copy(before_copy, deadline).await;
                         }
                     }
                     let sent = active.channel.sent;
+                    copied |= before_copy.is_some_and(clipboard::changed_since);
                     let mut body = Value::Null;
                     let mut reason = match outcome {
                         Ok(Ok(result)) => {
@@ -1322,6 +1356,11 @@ impl Drivers {
                     delivery::reword(tool, &mut body);
                     delivery::drop_hidden_tools(tool, &mut body);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
+                    if copy_step {
+                        reply["clipboard_changed"] = json!(
+                            copied && sent && reply["reason"].is_null() && !Call::stopped(&call)
+                        );
+                    }
                     log::info!(
                         "Desktop dispatch {worker}: {reply}",
                         worker = request.worker

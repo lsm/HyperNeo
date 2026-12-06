@@ -14,6 +14,7 @@ const workers = new Set([
   'lib/neo/packs/coding/session-assignments-worker.ts',
   'lib/neo/packs/coding/unowned-claims-worker.ts',
   'storage/db-gateway/db-gateway-worker.ts',
+  'storage/repositories/desktop-clipboard-worker.ts',
   'storage/repositories/google-connections-worker.ts',
   'storage/repositories/remote-daemon-secret-worker.ts',
   'storage/repositories/mailbox-delivery-read-worker.ts',

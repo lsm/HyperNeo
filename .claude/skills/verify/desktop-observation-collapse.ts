@@ -45,6 +45,10 @@ const laterFailure = result('fail2', { ok: false, reason: 'busy' });
 const extraFailure = result('fail3', { ok: true, reason: 'driver_error' }, true);
 const read = result('read');
 const nonDesktop = result('other');
+const clipboard = {
+  type: 'tool_result', tool_use_id: 'clipboard',
+  content: [{ type: 'text', text: JSON.stringify({ ok: true, structuredContent: { change_count: 4, byte_length: 10, type: 'text' } }) }],
+};
 const success = result('click');
 const before = [
   ...earlier,
@@ -56,6 +60,7 @@ const before = [
     [call('read', 'get_window_state', { pid: 1, window_id: 2 }), call('other', 'invoke', { name: 'message.send' })],
     [read, nonDesktop]
   ),
+  ...step([call('clipboard', 'clipboard_status', { pid: 1 })], [clipboard]),
   assistant({ type: 'text', text: 'Carry forward the exact receipt AB0123.' }),
   user({ type: 'text', text: 'Keep going.' }),
 ];
@@ -123,6 +128,7 @@ async function verify(bridge: 'messages' | 'chat', collapseDesktopObservations: 
     assert.deepEqual(readResult(next, 'fail'), collapseDesktopObservations ? 'click element_token=s00000000:1 failed stale_target' : full(failure));
     assert.deepEqual(readResult(next, 'read'), collapseDesktopObservations ? 'get_window_state pid=1 window_id=2 ok' : full(read));
     assert.deepEqual(readResult(next, 'other'), full(nonDesktop));
+    assert.deepEqual(readResult(next, 'clipboard'), full(clipboard));
     assert(Array.isArray(next) && Array.isArray(first));
     assert.deepEqual(next.slice(0, earlier.length + 1), first.slice(0, earlier.length + 1));
     assert(JSON.stringify(next).includes('Carry forward the exact receipt AB0123.'));

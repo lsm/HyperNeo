@@ -20,7 +20,7 @@ if LEGACY_HOST:
     sys.argv.remove('--legacy-host')
 SIGNED = 'P5R65T296V.io.hyperneo.app' in subprocess.run(
     ['/usr/bin/codesign', '-d', '--entitlements', '-', '--xml', str(RUNNER)], capture_output=True, text=True).stdout
-FAKE = f'#!{sys.executable}\n' + '''import json, os, socket, sys, time
+FAKE = f'#!{sys.executable}\n' + '''import json, os, socket, subprocess, sys, time
 assert sys.argv[1:3] == ['__private-worker', '--generation'] and sys.argv[4:] == ['--transport-fd=3']
 assert 'FIXTURE_PARENT_ONLY' not in os.environ
 assert not any('API_KEY' in key for key in os.environ)
@@ -79,6 +79,8 @@ with channel.makefile('rb') as stream:
                     'escalation': {'target': 'foreground', 'reason': 'delivery_failed'}}}
         if arguments.get('fixture_result') and arguments.get('delivery_mode') == 'background':
             result = arguments['fixture_result']
+        if arguments.get('fixture_copy'):
+            subprocess.run(arguments['fixture_copy'], check=True)
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
                 'window_id': arguments['window_id'], 'screenshot_frame_valid': True,
@@ -260,11 +262,13 @@ class WorkerDrivers(unittest.TestCase):
         self.codesign.write_text(CODESIGN)
         self.codesign.chmod(0o700)
         self.path = str(self.bin) + ':/usr/bin:/bin:/usr/sbin:/sbin'
+        self.pasteboard = f'org.hyperneo.verify.{os.getpid()}.{time.monotonic_ns()}'
         self.daemon()
         self.process = subprocess.Popen(
             [str(RUNNER), str(self.root), str(self.binary), self.path],
             env={'HOME': str(self.root), 'PATH': self.path, 'NODE_ENV': 'test', 'FIXTURE_PARENT_ONLY': 'scrub-me',
-                 'FIXTURE_TARGET_BIRTH': str(self.root / 'target-birth.json')},
+                 'FIXTURE_TARGET_BIRTH': str(self.root / 'target-birth.json'),
+                 'FIXTURE_PASTEBOARD': self.pasteboard},
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(self.cleanup)
         ready = select.select([self.process.stdout], [], [], 15)[0]
@@ -1839,6 +1843,50 @@ esac
         calls += ['background']
         self.assertEqual(modes(chromium, True, window_id=window), calls + ['background', 'foreground'])
         print('chromium_key=one_foreground_retry native_key=background present=background no_window=background')
+
+    def test_copy_counts_a_real_named_pasteboard_change_without_reading_content(self):
+        writer = self.root / 'write-pasteboard'
+        source = writer.with_suffix('.swift')
+        source.write_text('''import AppKit
+let board = NSPasteboard(name: NSPasteboard.Name(CommandLine.arguments[1]))
+board.clearContents()
+if CommandLine.arguments.count == 2 {
+    precondition(board.setString("fixture é", forType: .string))
+}
+''')
+        subprocess.run(['/usr/bin/swiftc', str(source), '-o', str(writer)], check=True)
+        self.addCleanup(subprocess.run, [str(writer), self.pasteboard, 'clear'], check=True)
+        pid = finder()
+        self.call('fixture-admit', tool='clipboard_status', arguments={'pid': pid})
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+
+        def status():
+            reply = self.dispatch('clipboard_status', {'pid': pid}, workDir=str(self.work))['result']
+            self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
+            self.assertNotIn('content', reply)
+            return reply['structuredContent']
+
+        before = status()
+        self.assertEqual(before, {'change_count': before['change_count'], 'byte_length': None, 'type': None})
+        press = {'pid': pid, 'element_token': 's00000001:2', 'copy_step': 'copy-value',
+                 'fixture_timeline': str(self.root / 'timeline')}
+        result = self.dispatch('click', press, workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), False, result)
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        result = self.dispatch('click', dict(press, fixture_copy=[str(writer), self.pasteboard],
+                              fixture_effect='suspected_noop', fixture_away=True, repeatable=True),
+                              workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), True, result)
+        after = status()
+        self.assertGreater(after['change_count'], before['change_count'])
+        self.assertEqual(after, {'change_count': after['change_count'], 'byte_length': 10, 'type': 'text'})
+        home = next(self.work.glob('d-*'))
+        calls = [json.loads(line[len('call click '):])
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual([args['delivery_mode'] for args in calls], ['background', 'background'])
+        self.assertTrue(all('copy_step' not in args for args in calls))
+        print('clipboard_probe=metadata_only unchanged=unverified changed=verified retry=skipped')
 
     def test_a_click_beside_a_control_presses_it(self):
         pid = finder()

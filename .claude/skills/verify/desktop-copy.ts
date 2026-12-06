@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
+import type { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { McpAuditLogRepository } from '../../../packages/daemon/src/storage/repositories/mcp-audit-log-repository.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+
+const run = resolve(process.argv.at(-1)!);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert(!existsSync(join(run, 'data/daemon.db')));
+mkdirSync(join(run, 'data/desktop'), { recursive: true });
+mkdirSync(join(run, 'evidence'), { recursive: true });
+process.env.HYPERNEO_SPACE = 'on';
+
+const app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1',
+  dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), disableWorktrees: true }, verbose: false });
+const copyArrived = Promise.withResolvers<void>();
+const releaseCopy = Promise.withResolvers<boolean>();
+const sample = { change_count: 4, byte_length: 10, type: 'text' };
+const marker = 'synthetic-clipboard-content';
+const bundle = 'org.example.fixture';
+let nextCopy: boolean | Promise<boolean> = releaseCopy.promise;
+const host = createServer((socket) => {
+  let line = '';
+  socket.on('data', async (chunk) => {
+    line += chunk;
+    if (!line.includes('\n')) return;
+    const request = JSON.parse(line);
+    const status = request.tool === 'clipboard_status';
+    if (!status) copyArrived.resolve();
+    socket.end(JSON.stringify({ ok: true, result: {
+      call_id: request.callId, bundle_id: bundle, class: status ? 'observe' : 'pointer',
+      decision: 'allowed', reason: null, dispatched: !status,
+      ...(status ? { structuredContent: { ...sample, contents: marker }, content: [{ type: 'text', text: marker }] }
+        : { clipboard_changed: await nextCopy }),
+    } }) + '\n');
+  });
+});
+
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  host.listen(join(run, 'data/desktop/control.sock'));
+  await once(host, 'listening');
+  const worker = await app.sessionManager.createSession({ workspacePath: run, title: 'Copy fixture' });
+  const neo = `neo:${crypto.randomUUID()}`;
+  const db = app.db.getDatabase();
+  db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata)
+              VALUES (?, ?, ?, '2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z', 'active', '{}', '{}')`).run(neo, neo, run);
+  new NeoRepository(db).reserveBinding({ sessionId: neo, projectId: null, kind: 'neo' });
+  const store = new NeoAskTodoRepository(db);
+  const ask = 'copy-ask';
+  const todo = 'copy-todo';
+  const apps = JSON.stringify([{ bundleId: bundle, name: 'Fixture', seen: 'all' }]);
+  store.openAsk({ id: ask, sessionId: neo, projectId: null, originMessageId: null, title: 'Copy fixture', request: 'Copy the fixture', createdAt: 1 });
+  store.addTodo(todo, ask, { title: 'Copy', doneWhen: 'Copied', instruction: null, check: null, named: null }, 1);
+  new NeoTodoSessionRepository(db).bind(todo, { adapter: 'hyperneo', id: worker }, 2);
+  db.prepare('UPDATE neo_asks SET desktop_apps=? WHERE id=?').run(apps, ask);
+  db.prepare("UPDATE neo_todos SET desktop_apps=?, state='doing', approved_at=2 WHERE id=?").run(apps, todo);
+
+  const tools = new Map<string, ReturnType<typeof createOperationMcpHandler>>();
+  const registration = app.sessionManager.getSession(worker)!.getOperationMcpRegistration();
+  registration[3] = 'desktop';
+  registerOperationMcpTools((name, _description, _schema, call) => tools.set(name, call), ...registration);
+  const status = await tools.get('clipboard_status')!({ pid: 123 });
+  assert.deepEqual(JSON.parse(status.content[0].text).structuredContent, sample);
+  assert.equal(status.content.length, 1);
+  assert(!JSON.stringify(status).includes(marker));
+
+  const report = (text: string, copySteps?: string[]) => tools.get('report')!({ kind: 'done', text, copySteps });
+  const refusal = (value: Awaited<ReturnType<typeof report>>) => {
+    assert.equal(value.isError, true);
+    assert.match(value.content[0].text, /^clipboard_unchanged:/);
+  };
+  const audit = new McpAuditLogRepository(db);
+  audit.createEntry({ sessionId: worker, toolName: 'desktop.call', paramsSummary: JSON.stringify({ todo: 'earlier-todo', copyStep: 'copy-value', clipboardChanged: true }) });
+  refusal(await report('No matching attempt yet', ['copy-value']));
+  const click = () => tools.get('click')!({ pid: 123, element_token: 's00000001:2', copy_step: 'copy-value' });
+  const pending = click();
+  await copyArrived.promise;
+  refusal(await report('Still running'));
+  releaseCopy.resolve(false);
+  assert.equal(JSON.parse((await pending).content[0].text).clipboard_changed, false);
+  refusal(await report('No clipboard change'));
+  nextCopy = true;
+  assert.equal(JSON.parse((await click()).content[0].text).clipboard_changed, true);
+  refusal(await report('Another copy is missing', ['copy-value', 'other-step']));
+  assert.equal((await report('Copy verified', ['copy-value'])).content[0].text, 'Report received.');
+  const attempts = audit.listBySession(worker).flatMap((entry) => {
+    const summary = JSON.parse(entry.paramsSummary ?? '{}');
+    return summary.todo === todo && summary.copyStep ? [summary.clipboardChanged] : [];
+  });
+  assert.equal(attempts.length, 2);
+  assert(attempts.includes(false) && attempts.includes(true));
+  assert(!JSON.stringify(audit.listBySession(worker)).includes(marker));
+  const evidence = { metadata: sample, refused: 4, accepted: 1, auditedAttempts: attempts.length };
+  writeFileSync(join(run, 'evidence/clipboard.json'), JSON.stringify(evidence, null, 2));
+  console.log('desktop copy PASS metadata_fields=3 refused_reports=4 accepted_reports=1 audited_attempts=2');
+} finally {
+  releaseCopy.resolve(false);
+  await new Promise<void>((done) => host.close(() => done()));
+  await app.cleanup();
+}

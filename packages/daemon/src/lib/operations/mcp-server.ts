@@ -2,6 +2,7 @@ import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
 import { DESKTOP_MCP_SERVER_NAME, DESKTOP_SELF_WAKE_TOOLS } from '../desktop/worker-profile.ts';
 import { WorkerActionSchema } from '../desktop/worker-action.ts';
+import { CopySteps } from '../desktop/clipboard-evidence.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
 import { PlanCheckReportSchema } from '../messaging/message-send.ts';
 import {
@@ -43,6 +44,9 @@ const WorkerReport = z.object({
   kind: z.enum(['done', 'question', 'blocked', 'failed']),
   text: z.string().trim().min(1),
   check: PlanCheckReportSchema.optional(),
+  copySteps: CopySteps.optional().describe(
+    'IDs of completed copy steps marked on desktop actions.'
+  ),
   question: z
     .object({
       title: z.string().trim().min(1).max(80),
@@ -74,9 +78,11 @@ export function registerOperationMcpTools(
     register(
       'report',
       'Send a result, question or blocker for the assigned task. For a plan verdict, include check with the step IDs.',
-      WorkerReport.shape,
+      descriptionRole === 'desktop'
+        ? WorkerReport.shape
+        : WorkerReport.omit({ copySteps: true }).shape,
       async (args) => {
-        const { kind, text, question, check } = WorkerReport.parse(args);
+        const { kind, text, question, check, copySteps } = WorkerReport.parse(args);
         const target = reportTarget?.();
         if (!target || (question && kind !== 'question' && kind !== 'blocked')) {
           return {
@@ -91,6 +97,7 @@ export function registerOperationMcpTools(
             kind,
             text,
             ...(check ? { check } : {}),
+            ...(copySteps ? { copySteps } : {}),
             ...(question ? { question: { ...question, todoId: target.todoId } } : {}),
           },
         });

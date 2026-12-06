@@ -13,7 +13,7 @@
   },
   {
     "name": "get_window_state",
-    "description": "Read the authorized target window as accessibility content or an image after the required grants are verified. Call this before any click, drag or other pointer action; their x and y are pixels in this screenshot (Retina pixels, not points). Use fresh element handles for subsequent actions. A window on another desktop (on_current_space false) reads blank or stale. While nobody uses the Mac, this read tries to bring it here first, which fails if the app also has a window on this desktop; press_key cannot switch desktops, so then ask the person to move it.",
+    "description": "Read the approved window before pointer input. Use fresh tokens or screenshot pixels, not points. Off-Space windows can read blank or stale. This read tries to bring them here when idle. If it cannot, ask the person to move the window.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -33,6 +33,16 @@
     }
   },
   {
+    "name": "clipboard_status",
+    "description": "Read clipboard change count, first format byte length, and type for an approved app. No content.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "pid": { "type": "integer" } },
+      "required": ["pid"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "launch_app",
     "description": "Launch only the authorized target application when human input has been idle for at least 60 seconds. Arbitrary arguments, URLs and helper-process launches are refused.",
     "inputSchema": {
@@ -44,7 +54,7 @@
   },
   {
     "name": "open_tab",
-    "description": "Open a new window in running Google Chrome; returns its pid and window_id. Open Chrome pages this way: the window closes when the todo ends, while tabs from Cmd+T, Cmd+N or links stay open. automation_not_allowed: the human declined.",
+    "description": "Open a managed Chrome window and return its pid and window ID. Use this for Chrome pages so they close with the todo. automation_not_allowed means the human declined.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
   },
   {
@@ -60,9 +70,14 @@
         "y": { "type": "number" },
         "action": { "type": "string" },
         "button": { "enum": ["left", "right", "middle"], "type": "string" },
+        "copy_step": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,40}$",
+          "description": "Copy step ID; reuse it on retry."
+        },
         "repeatable": {
           "type": "boolean",
-          "description": "True only when sending the click twice has the same effect as sending it once, such as Copy. Desktop can retry uncertain delivery once while the Mac is idle."
+          "description": "Allow one idle retry only if two presses have the same effect as one."
         },
         "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
@@ -152,9 +167,14 @@
         "element_token": { "pattern": "^s[0-9a-f]{8}:[0-9]+$", "type": "string" },
         "key": { "type": "string" },
         "modifiers": { "items": { "type": "string" }, "type": "array" },
+        "copy_step": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,40}$",
+          "description": "Copy step ID; reuse it on retry."
+        },
         "repeatable": {
           "type": "boolean",
-          "description": "True only when sending the key twice has the same effect as sending it once. Desktop can retry uncertain delivery once while the Mac is idle."
+          "description": "Allow one idle retry only if two key presses have the same effect as one."
         },
         "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
