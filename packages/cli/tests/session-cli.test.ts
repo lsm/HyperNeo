@@ -52,6 +52,7 @@ describe('hyperneo send, question and build', () => {
       ['--check', 'fail', '--steps', 'a'],
       ['Checked.', '--steps', 'a'],
       ['--kind', 'done', '--check', 'pass', '--steps', 'a', 'Checked.'],
+      ['--check', 'pass', '--steps', 'a', '--kind', 'done', 'Checked.'],
     ])
       expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
   });
