@@ -1781,14 +1781,17 @@ esac
             self.assertIn('did not bring the window forward' if effect == 'refused' else 'Check the window',
                           text, (effect, reply))
             self.assertNotIn('delivery_mode', text, (effect, reply))
-        for effect, target in (('refused', {}), ('suspected_noop', {'element_token': 's00000001:2'})):
+        for effect, target in (('refused', {}), ('suspected_noop', {'element_token': 's00000001:2',
+                                                                  'repeatable': True})):
             before = len(calls)
             reply, calls = click(fixture_effect=effect, fixture_away=True, **target)
             self.assertEqual(len(calls) - before, 2, (effect, reply, calls))
             self.assertEqual(modes(calls, 2), ['background', 'foreground'], calls)
+            self.assertTrue(all('repeatable' not in attempt for attempt in calls[-2:]), calls)
             self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
-        for args in ({'fixture_away': False}, {'fixture_away': True, 'action': 'focus'},
-                     {'fixture_away': True, 'button': 'right'}):
+        for args in ({'fixture_away': True}, {'fixture_away': False, 'repeatable': True},
+                     {'fixture_away': True, 'repeatable': True, 'action': 'focus'},
+                     {'fixture_away': True, 'repeatable': True, 'button': 'right'}):
             before = len(calls)
             reply, calls = click(fixture_effect='suspected_noop', element_token='s00000001:2', **args)
             self.assertEqual(len(calls) - before, 1, calls)
@@ -1812,22 +1815,27 @@ esac
                     'escalation': {'target': 'foreground', 'reason': 'delivery_failed'}}
         native = {key: value for key, value in chromium.items() if key != 'escalation'}
 
-        def modes(structured, away, **target):
+        def modes(structured, away, repeatable=True, **target):
             reply = self.dispatch('press_key', {'pid': pid, 'key': 'Return', 'fixture_away': away,
+                                  'repeatable': repeatable,
                                   'fixture_result': {'structuredContent': structured}, **target},
                                   workDir=str(self.work))['result']
             self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
             self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
             home = next(self.work.glob('d-*'))
-            return [json.loads(line[len('call press_key '):])['delivery_mode']
-                    for line in (home.parent / f'log-{home.name}').read_text().splitlines()
-                    if line.startswith('call press_key ')]
+            calls = [json.loads(line[len('call press_key '):])
+                     for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                     if line.startswith('call press_key ')]
+            self.assertTrue(all('repeatable' not in attempt for attempt in calls), calls)
+            return [attempt['delivery_mode'] for attempt in calls]
 
         calls = modes(native, True, window_id=window)
         self.assertEqual(calls, ['background'])
         self.assertEqual(modes(chromium, False, window_id=window), calls + ['background'])
         calls += ['background']
         self.assertEqual(modes(chromium, True), calls + ['background'])
+        calls += ['background']
+        self.assertEqual(modes(chromium, True, repeatable=False, window_id=window), calls + ['background'])
         calls += ['background']
         self.assertEqual(modes(chromium, True, window_id=window), calls + ['background', 'foreground'])
         print('chromium_key=one_foreground_retry native_key=background present=background no_window=background')

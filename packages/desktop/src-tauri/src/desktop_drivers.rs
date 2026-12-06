@@ -1115,6 +1115,11 @@ impl Drivers {
                     };
                     let active = worker.as_mut().unwrap();
                     let mut arguments = request.arguments.clone();
+                    let repeatable = arguments
+                        .as_mut()
+                        .and_then(Value::as_object_mut)
+                        .and_then(|fields| fields.remove("repeatable"))
+                        .is_some_and(|value| value == true);
                     let mut raises = false;
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
@@ -1229,7 +1234,7 @@ impl Drivers {
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
                         // Recheck for the person, stop and shutdown after the foreground wait.
-                        if delivery::wants_foreground(tool, arguments, body)
+                        if delivery::wants_foreground(tool, arguments, body, repeatable)
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
                             && tokio::select! {

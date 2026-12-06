@@ -22,9 +22,8 @@ PAGE = b'''<!doctype html><title>Desktop press retry</title>
 <button>Press while focused</button>
 <p id="status">Press count: 0</p>
 <script>
-let count = 0;
 document.querySelector('button').onclick = () => {
-  if (document.hasFocus()) document.querySelector('#status').textContent = `Press count: ${++count}`;
+  if (document.hasFocus()) document.querySelector('#status').textContent = 'Press count: 1';
 };
 </script>'''
 
@@ -116,7 +115,10 @@ def verify(root, evidence, browser_pid, expected_count):
         assert idle_seconds() >= 5, 'The Mac is in use'
         subprocess.run(['open', '-a', 'Finder'], check=True)
         index = re.search(r'\[(\d+)\] AXButton[^\n]*Press while focused', before).group(1)
-        reply = dispatch('click', dict(window, element_token=f'{snapshot}:{index}'))
+        click = dict(window, element_token=f'{snapshot}:{index}')
+        if expected_count == 1:
+            click['repeatable'] = True
+        reply = dispatch('click', click)
         (evidence / 'click.json').write_text(json.dumps(reply, indent=2) + '\n')
         after, _ = read_window('after')
         count = int(re.search(r'Press count: (\d+)', after).group(1))

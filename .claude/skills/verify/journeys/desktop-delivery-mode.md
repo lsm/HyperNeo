@@ -12,7 +12,10 @@ The host starts pointer and keyboard actions with `delivery_mode:"background"`.
 After five seconds without keyboard or mouse input, it can retry once if the
 driver recommends foreground delivery for a refusal, a suspected no-op on
 an accessibility press, or an unverifiable Chromium or Electron key sent to
-a verified window. Foreground advice for an unconfirmed action becomes
+a verified window. A press or key with an uncertain outcome also requires
+`repeatable: true`. Use it only if sending the action twice has the same effect
+as sending it once. The host consumes the flag before dispatch. Approval cards
+reject it. Foreground advice becomes
 "Check the window for the expected change before repeating the action."
 A worker reply strips unsupported advice from structured text as well as the
 visible message. Suggested calls omit `delivery_mode`.
@@ -75,10 +78,10 @@ the last argument checks the original failure, a `suspected_noop` with the
 counter still at zero. A missing screenshot or locked screen stops the journey.
 
 For the key path, use a local page in a Chrome window opened by `open_tab`.
-Give the page a focus-gated key handler that increments a visible counter on
-Return. Read that window before switching focus away. After five idle seconds,
-send Return through `press_key` with the observed window ID. The counter must
-increment once. Read the window again and retain the driver reply and both
+Give the page a focus-gated key handler that sets a visible status on Return.
+Read the window before switching focus away. After five idle seconds, send
+Return through `press_key` with the observed window ID and `repeatable: true`.
+The status must change. Read the window again and retain the reply and both
 screenshots. Check the reply for unsupported foreground advice and arguments.
 
 ## Safari window reads

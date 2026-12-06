@@ -58,12 +58,17 @@ fn escalates(structured: &Value) -> bool {
 }
 
 /// Retry only when the driver recommends foreground and the action has a usable target.
-pub(super) fn wants_foreground(tool: &str, arguments: &Value, body: &Value) -> bool {
+pub(super) fn wants_foreground(
+    tool: &str,
+    arguments: &Value,
+    body: &Value,
+    repeatable: bool,
+) -> bool {
     let structured = &body["structuredContent"];
     escalates(structured)
         && match structured["effect"].as_str() {
             Some("refused") => true,
-            Some("suspected_noop") => {
+            Some("suspected_noop") if repeatable => {
                 tool == "click"
                     && arguments["element_token"].is_string()
                     && arguments["button"]
@@ -76,7 +81,9 @@ pub(super) fn wants_foreground(tool: &str, arguments: &Value, body: &Value) -> b
                     })
             }
             // The driver gives an unverifiable key a foreground escalation only for Chromium/Electron.
-            Some("unverifiable") => tool == "press_key" && arguments["window_id"].is_u64(),
+            Some("unverifiable") if repeatable => {
+                tool == "press_key" && arguments["window_id"].is_u64()
+            }
             _ => false,
         }
 }
@@ -287,7 +294,8 @@ mod tests {
         assert!(!wants_foreground(
             "click",
             &json!({"element_token": "s00000001:2"}),
-            &body
+            &body,
+            true,
         ));
     }
 
@@ -349,7 +357,7 @@ mod tests {
     #[test]
     fn foreground_escalation_covers_refusals_and_missed_presses() {
         let refused = |effect: &str| json!({"structuredContent": {"effect": effect, "escalation": {"recommended": "foreground"}}});
-        let foreground = |body: &Value| wants_foreground("click", &Value::Null, body);
+        let foreground = |body: &Value| wants_foreground("click", &Value::Null, body, false);
         assert!(foreground(&refused("refused")));
         assert!(!foreground(&refused("unverifiable")));
         let contract = |effect: &str, reason: &str| {
@@ -360,7 +368,8 @@ mod tests {
         assert!(!foreground(&contract("unverifiable", "delivery_failed")));
         let mut noop = contract("suspected_noop", "suspected_noop");
         let press = json!({"element_token": "s00000001:2"});
-        assert!(wants_foreground("click", &press, &noop));
+        assert!(!wants_foreground("click", &press, &noop, false));
+        assert!(wants_foreground("click", &press, &noop, true));
         reword("click", &mut noop);
         assert_eq!(
             noop["structuredContent"],
@@ -371,7 +380,7 @@ mod tests {
         assert!(!foreground(&other));
         let mut pixel = contract("suspected_noop", "suspected_noop");
         pixel["structuredContent"]["escalation"]["target"] = json!("pixel");
-        assert!(!wants_foreground("click", &press, &pixel));
+        assert!(!wants_foreground("click", &press, &pixel, true));
         let unchanged = pixel.clone();
         reword("click", &mut pixel);
         assert_eq!(pixel, unchanged);

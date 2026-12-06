@@ -13,8 +13,9 @@ Send questions through the authenticated worker session door. The worker's
 todo grants Chrome while the ask also includes 1Password. A question naming
 1Password returns `action_app_not_approved`. Return without an element or point
 returns `action_target_required`. A click without a revision returns
-`target_unverified`. A multiline summary and a forged approval field fail
-input validation. These refusals leave the host untouched.
+`target_unverified`. A multiline summary, a forged approval field, and a
+`repeatable: true` action fail input validation. These refusals leave the host
+untouched.
 
 With both apps granted on the todo, the host still receives only
 `get_window_state` for the requested pid and window, with Chrome as its sole

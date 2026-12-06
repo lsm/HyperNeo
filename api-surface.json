@@ -7142,6 +7142,10 @@
                     "minimum": -9007199254740991,
                     "type": "integer"
                   },
+                  "repeatable": {
+                    "description": "True only when sending the click twice has the same effect as sending it once, such as Copy. Desktop can retry uncertain delivery once while the Mac is idle.",
+                    "type": "boolean"
+                  },
                   "session": {
                     "type": "string"
                   },
@@ -7408,6 +7412,10 @@
                     "maximum": 9007199254740991,
                     "minimum": -9007199254740991,
                     "type": "integer"
+                  },
+                  "repeatable": {
+                    "description": "True only when sending the key twice has the same effect as sending it once. Desktop can retry uncertain delivery once while the Mac is idle.",
+                    "type": "boolean"
                   },
                   "session": {
                     "type": "string"
@@ -23131,6 +23139,10 @@
                                 "minimum": -9007199254740991,
                                 "type": "integer"
                               },
+                              "repeatable": {
+                                "description": "True only when sending the click twice has the same effect as sending it once, such as Copy. Desktop can retry uncertain delivery once while the Mac is idle.",
+                                "type": "boolean"
+                              },
                               "session": {
                                 "type": "string"
                               },
@@ -23397,6 +23409,10 @@
                                 "maximum": 9007199254740991,
                                 "minimum": -9007199254740991,
                                 "type": "integer"
+                              },
+                              "repeatable": {
+                                "description": "True only when sending the key twice has the same effect as sending it once. Desktop can retry uncertain delivery once while the Mac is idle.",
+                                "type": "boolean"
                               },
                               "session": {
                                 "type": "string"

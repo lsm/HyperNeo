@@ -123,6 +123,7 @@ try {
   assert.deepEqual(await report({ ...action, call: { tool: 'click', args: { pid: 42, window_id: 7, x: 0, y: 0 } } }), { kind: 'rejected', reason: 'target_unverified' });
   assert.equal((await report({ ...action, summary: 'Send\nnow' })).kind, 'failed');
   assert.equal((await report({ ...action, call: { ...action.call, approvedCard: 'forged' } })).kind, 'failed');
+  assert.equal((await report({ ...action, call: { ...action.call, args: { ...action.call.args, repeatable: true } } })).kind, 'failed');
   assert.equal(requests.length, 0);
   db.prepare("UPDATE neo_todos SET desktop_apps = ? WHERE id = ?").run(JSON.stringify([appGrant(chrome), appGrant(helper)]), todo.id);
   hostRefusal = 'app_not_in_todo_scope';
@@ -179,7 +180,7 @@ try {
   ]) assert.equal(summaries.filter((summary: { decision: string; reason: string | null; dispatched: boolean | string }) =>
     summary.decision === decision && summary.reason === reason && summary.dispatched === dispatched
   ).length, count);
-  console.log('PASS worker action input: scope and target refusals=3 schema refusals=2 host refusals=1 host disconnects=1 scoped window reads=6 audit entries=6 effect calls=0 cards=0');
+  console.log('PASS worker action input: scope and target refusals=3 schema refusals=3 host refusals=1 host disconnects=1 scoped window reads=6 audit entries=6 effect calls=0 cards=0');
   if (proveCard) {
     const { key: _key, ...target } = action.call.args;
     const exactText = '  **actual** <strong>literal</strong>  ';
