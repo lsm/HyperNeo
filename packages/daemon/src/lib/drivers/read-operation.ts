@@ -10,7 +10,7 @@ import { workResultSchema, type Result } from './types.ts';
 import { forwardWork, reject } from './work-operations.ts';
 
 const InputIdentity = z.object({
-  adapter: z.enum(['codex-desktop', 'claude-code', 'claude-desktop', 'copilot-cli']),
+  adapter: z.enum(['codex-desktop', 'claude-code', 'claude-desktop', 'copilot-cli', 'hyperneo']),
   marker: z
     .string()
     .min(1)

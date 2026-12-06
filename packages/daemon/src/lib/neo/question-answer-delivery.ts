@@ -161,6 +161,7 @@ export function createNeoQuestionAnswerDelivery(
             receipt = key;
           else if (NotSent.safeParse(value).success) store.questionAnswers.retry(route.id, key);
         } else if (
+          ref.adapter === 'hyperneo' ||
           !ReadWorkInputSchema.safeParse({
             sessionId: ref.id,
             input: { adapter: ref.adapter, marker: `[worker-answer:${key}]` },

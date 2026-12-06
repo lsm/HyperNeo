@@ -67271,7 +67271,8 @@
                   "codex-desktop",
                   "claude-code",
                   "claude-desktop",
-                  "copilot-cli"
+                  "copilot-cli",
+                  "hyperneo"
                 ],
                 "type": "string"
               },
@@ -67334,7 +67335,8 @@
                           "codex-desktop",
                           "claude-code",
                           "claude-desktop",
-                          "copilot-cli"
+                          "copilot-cli",
+                          "hyperneo"
                         ],
                         "type": "string"
                       },

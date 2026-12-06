@@ -6,6 +6,7 @@ import type {
 import { FindWorkResultSchema } from '../drivers/find-operation.ts';
 import { ReadWorkInputSchema, ReadWorkResultSchema } from '../drivers/read-operation.ts';
 import { workInputWindowIsFull } from '../drivers/work-messages.ts';
+import { todoDispatchMarker } from '../drivers/worker-provenance.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import {
   messageOpening,
@@ -13,9 +14,6 @@ import {
   readDriverInputs,
   readDriverLive,
 } from './driver-work.ts';
-
-export const todoDispatchMarker = (id: string, claimedAt: number) =>
-  `Todo dispatch: ${id}/${claimedAt}`;
 
 type Observation = { value: RecoveredStart | null } | { reason: null };
 type Read = (name: string, input: Record<string, unknown>) => Promise<OperationOutcome>;

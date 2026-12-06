@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { observeTodoStart, todoDispatchMarker } from './todo-start-observation.ts';
+import { observeTodoStart } from './todo-start-observation.ts';
 import type {
   RecoveredStart,
   TodoStartRecovery,
@@ -12,7 +12,11 @@ import { neoTrackerReads } from '../../storage/repositories/neo-tracker-mirror.t
 import { planNeoTrackerStarts } from './tracker-start-gate.ts';
 import { workerSandboxOn } from '../drivers/worker-sandbox.ts';
 import { gitWorktreeProject } from '../drivers/worktree-project.ts';
-import { withWorkerDeliveryId, withWorkerProvenance } from '../drivers/worker-provenance.ts';
+import {
+  todoDispatchMarker,
+  withWorkerDeliveryId,
+  withWorkerProvenance,
+} from '../drivers/worker-provenance.ts';
 import { createWorkQueue } from '../work-queue/sweep.ts';
 import {
   isNeoCardWait,
@@ -283,6 +287,8 @@ function planNeoTodoBlocked(
     ? null
     : { state: 'blocked', blockedBy, blockedReason, nextAction };
 }
+
+const START_RECOVERY_NOTICE_MS = 5 * 60_000;
 
 const NEO_TODO_STALL_NEXT = 'Continue it with new direction, reassign it, or close it.';
 
@@ -1096,12 +1102,20 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'result:candidate'
     )
     .pipe(
-      (candidate: TodoStartRecovery) =>
-        candidate.ask.status === 'open'
-          ? observeTodoStart(candidate, (name, input) =>
-              deps.invoke(caller(candidate.ask), name, input)
-            )
-          : { value: null },
+      async (candidate: TodoStartRecovery) => {
+        if (candidate.ask.status !== 'open') return { value: null };
+        const observation = await observeTodoStart(candidate, (name, input) =>
+          deps.invoke(caller(candidate.ask), name, input)
+        );
+        if ('reason' in observation && Date.now() - candidate.claimedAt >= START_RECOVERY_NOTICE_MS)
+          await note(
+            'todo.stalled',
+            candidate.todo,
+            candidate.claimedAt,
+            `Todo "${candidate.todo.title}" is waiting for worker confirmation after a restart. The daemon will keep checking.`
+          );
+        return observation;
+      },
       'candidate',
       'result:recovery'
     )

@@ -9,6 +9,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { withWorkerProvenance } from '../../../packages/daemon/src/lib/drivers/worker-provenance.ts';
 import { createFindWorkOperation } from '../../../packages/daemon/src/lib/drivers/find-operation.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
@@ -53,7 +54,7 @@ const peerPlace={machine:'peer',name:'Fixture',daemon:'peer'};
 const peerWork={...work,ref:peerRef,place:peerPlace};
 const peerMarker='Todo dispatch: peer-start/100';
 const tailRef={...ref,id:'tail-worker',daemon:'peer'};
-let tail=Array.from({length:8},(_,i)=>({at:6+i,text:'Later input'}));
+const tail=Array.from({length:8},(_,i)=>({at:6+i,text:'Later input'}));
 let mirrorFault=false;
 const peerSearch=createOperationRegistry([createFindWorkOperation({
   adapters:()=>[],
@@ -90,6 +91,10 @@ const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 })
       return {kind:'completed',value:{ok:true,value:peerWork}};
     if (name === 'work.read') {
       assert.equal(input.daemon,'peer');
+      if (input.sessionId===tailRef.id) {
+        const {daemon: _daemon,...local}=input;
+        return invokeOperation(app.sessionManager.getOperationRegistry(),name,local,_caller);
+      }
       return {kind:'completed',value:{ok:true,value:{
         sessionId:peerRef.id,matchedInput:{adapter:peerRef.adapter,marker:peerMarker},
         turns:[{messageId:'accepted',role:'user',at:3,text:peerMarker}],
@@ -168,16 +173,31 @@ try {
   result.peerMarkerRecovered=true;
   seed('missing-from-tail',false);
   sessions.queueOn('missing-from-tail',tailRef,'');
-  store.claimStart(store.getTodo('missing-from-tail')!,100);
+  const overdue=Date.now()-6*60_000;
+  store.claimStart(store.getTodo('missing-from-tail')!,overdue);
+  const marker=`Todo dispatch: missing-from-tail/${overdue}`;
+  await app.db.createSession({id:tailRef.id,title:'Peer worker',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
+  const saveTailInput=(status:'failed'|'consumed')=>app.db.getSDKMessageRepo().saveUserMessage(tailRef.id,{
+    type:'user',uuid:crypto.randomUUID(),session_id:tailRef.id,parent_tool_use_id:null,
+    message:{role:'user',content:withWorkerProvenance(`${marker}\nContinue work`,{
+      model:'fixture',effort:'medium',harness:'hyperneo',
+    })},
+  },status);
+  saveTailInput('failed');
+  assert.equal(app.db.getSDKMessageRepo().flushMessageSearchIndex().failed,0);
   await refresh();
   assert.equal((await visible()).entry.todos.find(todo=>todo.id==='missing-from-tail')?.state,'doing');
   assert.equal(sessions.readRef('missing-from-tail'),null);
   assert(!calls.some(name=>name==='work.start' || name==='work.send'));
-  tail=[{at:5,text:'Todo dispatch: missing-from-tail/100'}];
+  assert(notes.some(note=>note.includes('waiting for worker confirmation')));
+  result.overdueRecoverySurfaced=true;
+  saveTailInput('consumed');
+  assert.equal(app.db.getSDKMessageRepo().flushMessageSearchIndex().failed,0);
   await refresh();
   assert.deepEqual(warnings,[]);
   assert.deepEqual(sessions.readRef('missing-from-tail'),tailRef);
   result.cappedInputWindowStayedPending=true;
+  result.hyperneoMarkerRecoveredFromHistory=true;
 
   mirrorFault=true;
   assert.deepEqual(await invokeOperation(peerSearch,'work.find',{daemon:'peer',since:0},{
