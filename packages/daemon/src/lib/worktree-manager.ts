@@ -17,6 +17,7 @@ import type {
   Session,
 } from '@hyperneo/shared';
 import { Logger } from './logger.ts';
+import { exclusiveWorkerRoot } from './drivers/exclusive-worker-workspace.ts';
 import { getProjectShortKey, getWorktreeBaseDir } from './worktree-path-utils.ts';
 import { gitStatusKind, parseNumstatMap, parsePorcelainStatus } from './worktree-git-output.ts';
 
@@ -32,6 +33,7 @@ export interface CreateWorktreeOptions {
   repoPath: string;
   branchName?: string;
   baseBranch?: string;
+  exclusiveWorkspace?: true;
 }
 
 const MAX_REVIEW_FILES = 80;
@@ -820,7 +822,9 @@ export class WorktreeManager {
 
     const git = this.getGit(gitRoot);
 
-    const worktreesDir = this.getWorktreeBaseDir(gitRoot);
+    const worktreesDir = options.exclusiveWorkspace
+      ? exclusiveWorkerRoot()
+      : this.getWorktreeBaseDir(gitRoot);
     if (!existsSync(worktreesDir)) {
       mkdirSync(worktreesDir, { recursive: true });
     }
@@ -836,7 +840,8 @@ export class WorktreeManager {
     }
 
     try {
-      const branchExists = await this.checkBranchExists(gitRoot, branchName);
+      const branchExists =
+        !options.exclusiveWorkspace && (await this.checkBranchExists(gitRoot, branchName));
       if (branchExists) {
         this.logger.warn(`Stale branch detected: ${branchName} — deleting and recreating`);
         try {

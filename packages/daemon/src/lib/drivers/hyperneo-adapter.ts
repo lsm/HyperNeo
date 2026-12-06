@@ -59,6 +59,7 @@ import {
 import { reject } from './work-operations.ts';
 import { readWorkerLastTurn } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
+import { ExclusiveWorkspaceError } from './exclusive-worker-workspace.ts';
 
 const OPEN = `status IN ('active', 'paused', 'pending_worktree_choice')`;
 const OWN_SESSIONS = `space_id IS NULL AND room_id IS NULL AND id NOT LIKE 'neo:%' AND type IN ('worker', 'general')`;
@@ -178,7 +179,8 @@ export interface HyperneoSessionControl {
     inPlace?: boolean,
     prepared?: { sessionId: string; projectPath: string },
     workerTemplate?: string,
-    permissionMode?: HyperneoPermissionMode
+    permissionMode?: HyperneoPermissionMode,
+    exclusiveWorkspace?: true
   ): Promise<string>;
   resolveModel(model: string, provider?: string): Promise<{ id: string; provider: string } | null>;
   resolveDefaultModel?(): Promise<{ id: string; provider: string } | null>;
@@ -734,9 +736,12 @@ export async function createHyperneoSession(
       prepared ? true : request.inPlace,
       identity,
       context?.caller.source === 'internal' ? context.caller.workerTemplate : undefined,
-      request.permissionMode as HyperneoPermissionMode | undefined
+      request.permissionMode as HyperneoPermissionMode | undefined,
+      request.exclusiveWorkspace
     );
   } catch (error) {
+    if (error instanceof ExclusiveWorkspaceError)
+      return { reason: reject('invalid_place', error.message) };
     if (error instanceof ClaudeSettingsPolicyError)
       return { reason: reject('preparation_failed', error.message) };
     if (
@@ -842,6 +847,9 @@ export async function openHyperneoWork(
     ok: true,
     value: {
       ...work,
+      ...(request.exclusiveWorkspace
+        ? workExecutionLocation(row.directory ?? undefined, deps.machine)
+        : {}),
       ...(work.status === 'done' ? { status: 'queued' as const } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),

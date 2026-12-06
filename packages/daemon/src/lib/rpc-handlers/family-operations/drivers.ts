@@ -73,7 +73,7 @@ import { Logger } from '../../logger.ts';
 import { WorkDeliveryInputRepository } from '../../../storage/repositories/work-delivery-input-repository.ts';
 import { retargetDeliveryInput } from '../../../storage/repositories/work-turn-todo-worker.ts';
 import { readDriverOutcome } from '../../neo/driver-work.ts';
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { codexStatePath } from '../../../storage/codex-desktop-read.ts';
 import { homedir, hostname, totalmem } from 'node:os';
 import { join } from 'node:path';
@@ -177,6 +177,7 @@ import type { FamilyOperationContext } from './context.ts';
 import { embedQueryOrNull } from '../../../storage/vector-similarity.ts';
 import { matchModelIdOrName, usableModels } from '../../usable-models.ts';
 import { planWorkPlacement, type GitCheckout } from '../../drivers/work-placement.ts';
+import { ExclusiveWorkspaceError } from '../../drivers/exclusive-worker-workspace.ts';
 import { createUsageQueryOperation } from '../../usage/query.ts';
 
 const WORK_CHAT_LIMIT = 200;
@@ -223,12 +224,19 @@ export async function createDriverSession(
   inPlace = false,
   prepared?: { sessionId: string; projectPath: string },
   workerTemplate?: string,
-  permissionMode?: SessionConfig['permissionMode']
+  permissionMode?: SessionConfig['permissionMode'],
+  exclusiveWorkspace?: true
 ): Promise<string> {
   const gitRoot = inPlace
     ? null
     : (await sessionManager.getWorktreeManager().detectGitSupport(workspacePath)).gitRoot;
   const placement = planWorkPlacement(await checkoutAt(gitRoot));
+  if (
+    exclusiveWorkspace &&
+    (placement.kind !== 'worktree' ||
+      realpathSync.native(workspacePath) !== realpathSync.native(placement.repo))
+  )
+    throw new ExclusiveWorkspaceError('Choose the source repository root for exclusive work.');
   const template = workerTemplate
     ? getBuiltInSpaceAgentTemplates().find(({ key }) => key === workerTemplate)
     : undefined;
@@ -258,6 +266,7 @@ export async function createDriverSession(
         ? { sessionId: prepared.sessionId, executionProjectPath: prepared.projectPath }
         : {}),
       worktreeMode: placement.kind === 'worktree' ? 'worktree' : 'direct',
+      ...(exclusiveWorkspace ? { exclusiveWorkspace } : {}),
       toolProfile: template?.key === DESKTOP_WORKER_TEMPLATE_KEY ? 'desktop' : 'worker',
       ...(template ? { workerTemplate: template.key } : {}),
       ...(config || thinkingLevel || templateConfig || permissionMode
@@ -365,7 +374,8 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
       inPlace,
       prepared,
       workerTemplate,
-      permissionMode
+      permissionMode,
+      exclusiveWorkspace
     ) =>
       createDriverSession(
         sessionManager,
@@ -378,7 +388,8 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
         inPlace,
         prepared,
         workerTemplate,
-        permissionMode
+        permissionMode,
+        exclusiveWorkspace
       ),
     resolveModel: async (model, provider) =>
       resolveDriverModel(await readAvailableModels(), model, provider),

@@ -68310,6 +68310,11 @@
             "maxItems": 30,
             "type": "array"
           },
+          "exclusiveWorkspace": {
+            "const": true,
+            "description": "Start a new daemon-owned HyperNeo worktree from a source repository.",
+            "type": "boolean"
+          },
           "from": {
             "maxLength": 500,
             "minLength": 1,

@@ -1,4 +1,8 @@
 import { sameEffort } from '@hyperneo/shared/thinking';
+import {
+  EXCLUSIVE_WORKSPACE_REFUSAL,
+  isExclusiveWorkerPath,
+} from './exclusive-worker-workspace.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { WorkerInput } from '../../storage/repositories/worker-input-worker.ts';
 import {
@@ -253,6 +257,10 @@ export const StartWorkInputSchema = z.object({
   message: z.string().trim().min(1).max(100_000),
   excludeRefs: z.array(WorkRefSchema).max(WORK_START_EXCLUDE_REFS_MAX).optional(),
   createFolder: z.boolean().optional(),
+  exclusiveWorkspace: z
+    .literal(true)
+    .optional()
+    .describe('Start a new daemon-owned HyperNeo worktree from a source repository.'),
   provenance: z.boolean().optional(),
   preparation: workStartPreparation.schema.optional(),
   model: z.string().trim().min(1).max(200).optional(),
@@ -804,6 +812,30 @@ function admitPermissionMode(route: Route<'start'>, input: StartInput): Gate<Rou
       true
     ),
   };
+}
+
+function admitStartWorkspace(
+  route: Route<'start'>,
+  input: StartInput,
+  desktop: boolean
+): Gate<Route<'start'>> {
+  if ('local' in route && input.place.folder && isExclusiveWorkerPath(input.place.folder))
+    return { reason: reject('invalid_place', EXCLUSIVE_WORKSPACE_REFUSAL, true) };
+  if (
+    input.exclusiveWorkspace &&
+    (!('local' in route) ||
+      input.adapter !== 'hyperneo' ||
+      desktop ||
+      input.preparation ||
+      input.createFolder ||
+      input.inPlace ||
+      input.prepareFolder ||
+      input.checkPlan)
+  )
+    return {
+      reason: reject('unsupported', 'Exclusive work needs a new local HyperNeo worktree.', true),
+    };
+  return { value: route };
 }
 
 export async function startWork(
@@ -1571,6 +1603,7 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     'result:outcome'
   )
   .pipe(admitPermissionMode, ['outcome', 'input'], 'result:outcome')
+  .pipe(admitStartWorkspace, ['outcome', 'input', 'desktop'], 'result:outcome')
   .pipe(selectSendOrigin, ['input', 'caller'], 'from')
   .pipe(acceptWorkInput, ['input', 'from', 'caller', 'deps', 'records'], 'inputId')
   .pipe(workReplyInput, ['input', 'from', 'caller', 'deps'], 'deliveryInput')
@@ -1586,7 +1619,7 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     ) =>
       recordThrownWork(
         async () =>
-          (input.checkPlan || desktop
+          (input.checkPlan || desktop || input.exclusiveWorkspace
             ? null
             : await reuseIdleWorker(route, input, from, caller, deps, inputId)) ??
           startWork(route, input, from, caller, deps),
