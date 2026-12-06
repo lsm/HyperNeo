@@ -1275,9 +1275,14 @@ impl Drivers {
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
+                        let copy_target = before_copy.and(bundle.as_str());
+                        #[cfg(test)]
+                        let copy_target = copy_target.map(|bundle| {
+                            arguments["fixture_copy_bundle"].as_str().unwrap_or(bundle)
+                        });
                         // Recheck for the person, stop and shutdown after the foreground wait.
-                        if delivery::wants_foreground(tool, arguments, body, repeatable)
-                            && !copied
+                        if !copied
+                            && delivery::wants_foreground(tool, arguments, body, repeatable, copy_target)
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
                             && tokio::select! {
