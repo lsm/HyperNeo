@@ -42,8 +42,9 @@ try {
   db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata)
     VALUES (?, 'Synthetic Neo', ?, '2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z', 'active', '{"queryMode":"manual"}', '{}')`).run(owner, run);
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
-  const call = async (name: string, input: object) => {
-    const outcome = await invokeOperation(registry, name, input, caller);
+  const human = { source: 'rpc' as const, principal: 'local', sessionId: owner };
+  const call = async (name: string, input: object, actor: typeof caller | typeof human = caller) => {
+    const outcome = await invokeOperation(registry, name, input, actor);
     assert(outcome.kind === 'completed', JSON.stringify(outcome));
     observed[`${Object.keys(observed).length} ${name}`] = { input, reply: outcome.value };
     return outcome.value as { ok: boolean; reason?: string; todo?: NeoTodo };
@@ -68,8 +69,8 @@ try {
   assert(done.ok && done.todo?.state === 'done', `merged design closes: ${JSON.stringify(done)}`);
   const follow = await build('merged', [merged]);
   assert(follow.ok && follow.todo?.state === 'todo', `build follows the closed design: ${JSON.stringify(follow)}`);
-  const settledAsk = await call('neo.ask.read', { askId: 'merged' }) as unknown as { entry: { todos: { id: string; state: string }[] } };
-  assert.equal(settledAsk.entry.todos.find((todo) => todo.id === merged)?.state, 'done');
+  const read = await call('neo.ask.read', { askId: 'merged' }, human) as unknown as { entry: { todos: { id: string; state: string }[] } };
+  assert.deepEqual(Object.fromEntries(read.entry.todos.map((todo) => [todo.id, todo.state])), { [merged]: 'done', [follow.todo.id]: 'todo' });
 
   const open = design('open', 3);
   const early = await call('neo.todo.done', { todoId: open });

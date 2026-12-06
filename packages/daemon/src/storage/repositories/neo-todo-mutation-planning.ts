@@ -7,7 +7,8 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import { neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
-import { neoPlanRefusal, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
+import { neoPlanCompletion, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
+import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import {
   neoPlanStepLoss,
   neoTodosAfterWrites,
@@ -35,7 +36,7 @@ import type { WorkRef } from '../../lib/drivers/types.ts';
 
 type Input =
   | ({ kind: 'edit'; workerRemotes?: readonly string[] } & Parameters<typeof planNeoTodoEdit>[1])
-  | ({ kind: 'done' } & Parameters<typeof planNeoTodoDone>[1])
+  | ({ kind: 'done'; judgement?: NeoTodoJudgement } & Parameters<typeof planNeoTodoDone>[1])
   | ({ kind: 'remove' } & Parameters<typeof planNeoTodoRemove>[2]);
 type Plan = {
   todo: NeoTodo;
@@ -231,10 +232,13 @@ class NeoTodoMutationPlanner {
             input.kind === 'remove'
               ? planNeoTodoRemoval(todo, family, { ...input, replacedBy: patch.replacedBy }, now)
               : undefined;
-          const reason =
+          const { reason = null, standalone } =
             patch.state === 'done' && todo.plan
-              ? neoPlanRefusal(neoRecordedPlanFacts(todo, family, todos.listQuestions(todo.askId)))
-              : null;
+              ? neoPlanCompletion(
+                  neoRecordedPlanFacts(todo, family, todos.listQuestions(todo.askId)),
+                  (input.kind === 'done' && input.judgement) || { state: 'no_opinion' }
+                )
+              : {};
           const writes = [{ todo, patch }, ...(removal?.writes ?? [])];
           const refused =
             reason ??
@@ -247,7 +251,13 @@ class NeoTodoMutationPlanner {
               : null);
           return refused
             ? { reason: { ok: false as const, reason: refused } }
-            : { value: { ...plan, removal } };
+            : {
+                value: {
+                  ...plan,
+                  removal,
+                  ...(standalone ? { patch: { ...patch, producesFollowUp: undefined } } : {}),
+                },
+              };
         },
         ['outcome', 'input', 'now'],
         'result:outcome'

@@ -94,7 +94,18 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
       'request',
       'result:outcome'
     )
-    .pipe((outcome: Input) => outcome, 'outcome', 'input')
+    .pipe(
+      async (request: Input) => {
+        if (request.kind !== 'done') return request;
+        const todo = await deps.gateway.call(neoTodoReads, 'getTodo', request.todoId);
+        const pack = todo?.plan && deps.packs().find((entry) => entry.id === todo.check?.pack);
+        return pack && pack.readFacts && pack.judge
+          ? { ...request, judgement: pack.judge(todo, await pack.readFacts(todo)) }
+          : request;
+      },
+      'outcome',
+      'input'
+    )
     .pipe(
       (input: Input, caller: OperationCaller) =>
         input.kind === 'edit'
