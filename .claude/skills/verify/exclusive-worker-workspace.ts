@@ -348,6 +348,10 @@ try {
     return { ref, directory };
   };
   const direct = await startReclaim();
+  const directBranch = `refs/heads/session/${direct.ref.id}`;
+  const branches = () =>
+    git(reclaimSource, 'for-each-ref', '--format=%(refname)', 'refs/heads/').split('\n');
+  assert(branches().includes(directBranch));
   const directReceipt = await rpc('neo.session.archive', { ref: direct.ref });
   evidence.generatedArchive = { receipt: directReceipt, remains: existsSync(direct.directory) };
   assert.equal(
@@ -356,6 +360,17 @@ try {
     JSON.stringify(evidence.generatedArchive)
   );
   assert(!existsSync(direct.directory));
+  assert.equal((await rpc('neo.session.unarchive', { ref: direct.ref })).reason, 'not_open');
+  assert.equal(
+    await app.db.updateSession(direct.ref.id, { workspacePath: reclaimSource }),
+    'written'
+  );
+  const reclaimedResume = await rpc('neo.session.unarchive', { ref: direct.ref });
+  evidence.reclaimedOwner = {
+    resumeRefused: reclaimedResume.reason === 'not_open',
+    branchRemains: branches().includes(directBranch),
+  };
+  assert.deepEqual(evidence.reclaimedOwner, { resumeRefused: true, branchRemains: false });
 
   const swept = await startReclaim();
   const neo = `neo:${crypto.randomUUID()}`;
