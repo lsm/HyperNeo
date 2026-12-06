@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -50,7 +51,7 @@ let ws: WebSocket | undefined;
 try {
   app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
   assert.notEqual(app.server.port, 8399);
-  ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+  ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('connection failed')); });
   const rpc = (name: string, input: unknown) => new Promise<unknown>((done, fail) => {
     const id = crypto.randomUUID();
@@ -64,7 +65,7 @@ try {
       if (reply.error) fail(new Error(JSON.stringify(reply.error))); else done(reply.data);
     };
     ws!.addEventListener('message', receive);
-    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: name.startsWith('rpc:') ? name.slice(4) : 'operation.invoke', data: name.startsWith('rpc:') ? input : { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
   const request = {
     adapter: 'claude-desktop',
@@ -187,10 +188,44 @@ try {
     assert.equal(readFileSync(join(run, 'evidence/worker-cwd'), 'utf8'), before);
     evidence.push({ settingsShape: original, rejected, noChildLaunched: true, sourceUnchanged: true });
   }
+  mkdirSync(join(remote, '.claude'));
+  const settingsFile = '.claude/settings.local.json';
+  const originalSettings = '{ "env": { "PROJECT_SETTING": "retain" } }\n';
+  for (const target of [settingsFile, 'project-settings.json']) {
+    if (target !== settingsFile) {
+      rmSync(join(remote, settingsFile));
+      symlinkSync('../project-settings.json', join(remote, settingsFile));
+    }
+    writeFileSync(join(remote, target), originalSettings);
+    git(remote, 'add', '-f', ...new Set([settingsFile, target]));
+    git(remote, 'commit', '-m', 'synthetic tracked settings');
+
+    const withTrackedSettings = await rpc('work.start', { ...request, title: `Synthetic tracked settings at ${target}` }) as Result<WorkStarted>;
+    assert(withTrackedSettings.ok, JSON.stringify(withTrackedSettings));
+    const trackedWorker = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
+    const trackedLaunch = JSON.parse(readFileSync(join(run, 'evidence/worker-launch.json'), 'utf8'));
+    const unchanged = readFileSync(join(trackedWorker, target), 'utf8') === originalSettings;
+    const gitStatus = git(trackedWorker, 'status', '--porcelain');
+    const briefHasLocations = trackedLaunch.brief.includes(workerEnv.HYPERNEO_WORKTREES);
+    evidence.push({ target, unchanged, gitStatus, briefHasLocations });
+    assert(unchanged, `environment-only work.start changed tracked ${target}`);
+    assert.equal(gitStatus, '');
+    assert(briefHasLocations);
+
+    await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'always' } });
+    const sandboxed = await rpc('work.start', { ...request, title: `Synthetic sandboxed settings at ${target}` }) as Result<WorkStarted>;
+    evidence.push({ target, sandboxed });
+    assert(!sandboxed.ok, 'sandboxed work.start must refuse a tracked policy target');
+    assert.equal(sandboxed.reason, 'preparation_failed');
+    assert.match(sandboxed.detail ?? '', /tracked.*settings|settings.*tracked/i);
+    assert.equal(readFileSync(join(run, 'evidence/worker-cwd'), 'utf8'), trackedWorker);
+    assert.equal(readFileSync(join(remote, target), 'utf8'), originalSettings);
+    await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'off' } });
+  }
   const launchBeforeSettingsRefusal = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
   const clonesBefore = readdirSync(dirname(worker)).sort();
-  mkdirSync(join(remote, '.claude'));
-  writeFileSync(join(remote, '.claude/settings.local.json'), 'synthetic invalid JSON');
+  rmSync(join(remote, settingsFile));
+  writeFileSync(join(remote, settingsFile), 'synthetic invalid JSON');
   git(remote, 'add', '-f', '.claude/settings.local.json');
   git(remote, 'commit', '-m', 'synthetic unsupported worker settings');
   const settingsRefused = await rpc('work.start', request) as { ok: boolean; reason?: string; detail?: string };

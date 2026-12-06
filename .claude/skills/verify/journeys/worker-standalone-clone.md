@@ -43,6 +43,12 @@ and idempotent explicit resource release. Only selected local user/commit/signin
 configuration is copied; credential helpers, HTTP headers and key material are not.
 Signing-key access or a real signed commit is not tested.
 
+The tracked local settings cases use a regular file and a symlink to a tracked
+file. With sandboxing off, work.start leaves the tracked bytes and Git status
+unchanged and includes the Runtime Location brief in the launch. With sandboxing
+on, work.start reports why it cannot install the policy and never launches the
+worker. Both cases are recorded in `evidence/observed.json`.
+
 This slice proves checkout preparation through the actual daemon and Git, with a
 synthetic CLI peer. It does not prove OS sandbox enforcement, native path denials,
 real worker model behavior or Desktop rendering. Those belong to later slices of
