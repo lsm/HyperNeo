@@ -13,8 +13,9 @@ results and audited operation refusal. Catalog parity covers ordinary chats,
 Neo, the desktop tool profile, and a chat assigned an approved todo. The
 assigned chat calls `operations_list` and `operations_describe` directly and
 compares their results with `invoke`. It sends one `report` to the assigning
-Neo and places a human-decision question on the bound todo. It checks that swapping bearers is
-refused, and exercises the Origin, Host, media type and body size checks.
+Neo and places a human-decision question on the bound todo. It checks that
+swapping bearers is refused and exercises the Origin, Host, media type and body
+size checks.
 
 An MCP detach leaves its chat grant usable. Archiving and deleting the chat
 each make the old bearer return 401 for an operation read. Unarchiving needs
