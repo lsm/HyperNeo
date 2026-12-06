@@ -62,25 +62,29 @@ One operation, `context.self.handoff { note }`, exposed to desktop workers as th
 [`worker-profile.ts`](../../packages/daemon/src/lib/desktop/worker-profile.ts) and the
 desktop branch of [`mcp-server.ts`](../../packages/daemon/src/lib/operations/mcp-server.ts)).
 The caller must be a started local HyperNeo worker, as for `schedule.self.*`; the tool
-always acts on the caller. It keeps the note (1–4,000 characters) on the live session and
-returns "Saved. End your turn now; you will continue in a fresh context."
+always acts on the caller. It saves the note (1–4,000 characters) as `pendingHandoff` in
+the session's existing `metadata` JSON before it returns "Saved. End your turn now; you will continue in a fresh context."
 
 At the end of that turn the daemon:
 
-1. Saves the note as `pendingHandoff` in the session's existing `metadata` JSON.
-2. Runs the existing
+1. Runs the existing
    [`AgentSession.startFreshContext()`](../../packages/daemon/src/lib/agent/agent-session.ts),
    which Neo's restart already uses.
-3. Enqueues one resume message: the original task, the note under a "Handoff from your
+2. Enqueues one resume message: the original task, the note under a "Handoff from your
    earlier context" heading, and "Take a screenshot first and check whether your last
    action finished."
-4. Removes `pendingHandoff`.
+3. Removes `pendingHandoff`.
 
 The original task is the brief of the worker's current todo, found with
 `todoWorkerReportTarget(db, sessionId)` (the lookup the `report` tool uses) and rebuilt by
 the dispatch code in `todo-runner.ts`; a worker without a todo uses its session's first
-message. If the daemon restarts between steps 1 and 4, a session that loads with
-`pendingHandoff` runs steps 2–4 again. No compaction runs on this path.
+message. If the daemon restarts before step 3, a session that loads with `pendingHandoff` runs the
+steps again. No compaction runs on this path.
+
+The other place a desktop worker is compacted today is `compactBeforeReuse`, before an
+idle worker takes a new todo (`todo-runner.ts`, `work-operations.ts`). For these desktop
+sessions that path runs `startFreshContext()` instead, with no note, because a new todo is
+a new job; the session id and todo binding stay as they are.
 
 ## Identity stays the same
 
