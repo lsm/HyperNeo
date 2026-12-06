@@ -19,6 +19,10 @@ standalone questions in the Inbox.
 The helper also answers a separate card immediately before the publication's
 writer call, and checks that the writer refuses to store that reference.
 The reader returns exactly two publications with their card references.
+After the human replies to another open card over RPC, naming that card
+returns `card_stale` with a detail that says to replace it. Neo replaces the
+card through `neo.question.ask` and the same request ID then publishes with
+the new card.
 A separate quoted notice is then revised to carry both a quote and a card.
 After answering that card, a retry returns the same revision and removing the
 card from the retry conflicts. A later quote revision keeps the earlier

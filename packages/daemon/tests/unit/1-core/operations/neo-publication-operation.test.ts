@@ -60,6 +60,7 @@ describe('Neo publication without runtime input attribution', () => {
     createNeoTables(mailbox.db);
     runMigration283(mailbox.db);
     runMigration288(mailbox.db);
+    runMigration289(mailbox.db);
     runMigration387(mailbox.db);
     runMigration496(mailbox.db);
     runMigration515(mailbox.db);
@@ -152,7 +153,6 @@ describe('Neo publication without runtime input attribution', () => {
   });
 
   test('refuses a card the human replied to after it was written', async () => {
-    runMigration289(mailbox.db);
     mailbox.db
       .prepare(
         "INSERT INTO neo_asks(id, session_id, title, request, status, created_at, updated_at) VALUES (?, ?, 'Design', '', 'open', 1, 1)"

@@ -32,6 +32,9 @@ the question once and refuses the whole publication:
   [answered-card records](answered-card-records.md)); nothing new decides it.
 - `card_not_open` when the question is answered, retired or held. The detail
   names its state so Neo can drop the field or ask a new card.
+- `card_stale` when a human message in this conversation replied to the card
+  after it was written. The card's text predates that reply, so Neo replaces
+  the card before pointing at it.
 
 The gate runs only when no publication is stored yet for the `requestId`. A
 retry after a lost result keeps today's receipt rules (an identical retry

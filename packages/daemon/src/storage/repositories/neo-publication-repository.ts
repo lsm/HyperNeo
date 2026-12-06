@@ -14,16 +14,16 @@ import type {
 } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { admitNeoPublication, workerSession } from '../../lib/neo/publication.ts';
+import {
+  admitNeoPublication,
+  admitPublicationCard,
+  workerSession,
+} from '../../lib/neo/publication.ts';
 import type { Database } from '../sqlite-compat.ts';
 import type { OperationCaller } from '../../lib/operations/registry.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import { readNeoConversationQuestion } from './neo-answered-card-read.ts';
 
-type CardRefusal = Extract<
-  NeoPublicationAppendResult,
-  { reason: 'unknown_card' | 'card_not_open' }
->;
 export type NeoPublicationWriteResult = NeoPublicationAppendResult & { versionCreated?: true };
 type AppendOptions = { unownedReplyTo?: boolean; cardQuestionId?: string };
 
@@ -92,11 +92,7 @@ function resolvePublicationCard(
   db: Database,
   input: NeoPublicationInput,
   questionId: string
-):
-  | { value: NeoPublicationCard }
-  | {
-      reason: CardRefusal | { accepted: false; reason: 'publication_conflict' };
-    } {
+): { value: NeoPublicationCard } | { reason: NeoPublicationAppendResult & { accepted: false } } {
   const prior = new NeoPublicationRepository(db).publicationReceipt(
     input.conversationId,
     input.publicationId,
@@ -107,17 +103,7 @@ function resolvePublicationCard(
       ? { value: prior.card }
       : { reason: { accepted: false, reason: 'publication_conflict' } };
   const question = readNeoConversationQuestion(db, `neo:${input.conversationId}`, questionId);
-  if (!question) return { reason: { accepted: false, reason: 'unknown_card' } };
-  const state = question.state !== 'open' ? question.state : question.heldAt ? 'held' : 'open';
-  return state === 'open'
-    ? { value: { questionId, askId: question.askId } }
-    : {
-        reason: {
-          accepted: false,
-          reason: 'card_not_open',
-          detail: `Card ${questionId} is ${state}. Drop card or ask a new card, then retry the same requestId.`,
-        },
-      };
+  return admitPublicationCard(questionId, question, !!question?.replied);
 }
 
 function appendImmutable(
