@@ -1,8 +1,10 @@
 # Neo attention: one entry for everything the daemon tells Neo
 
-Status: the entry, the kinds and the owner table below are built. The 2026-12 revision
-(next section) replaces per-event delivery with one message per round. Where the two
-disagree, the revision wins.
+Status: the entry and the owner table below are built. Of the kinds, `todo.neo_step` was never
+built as its own kind: the turn list (`neo.turn_list`, `attention/sweep.ts`) stands in for
+it, and the coding kinds now built differ from the table (see `packs/coding/attention.ts`).
+The 2026-12 revision (next section) replaces per-event delivery with one message per round.
+Where the two disagree, the revision wins.
 
 ## Revision: one pipeline, one message per round
 
@@ -58,7 +60,7 @@ The kind's decision now returns a level instead of `wake` or `digest`. `drop` st
 | P1 decide now | starts a round at once | worker question, blocked or failed report; `turn.report` failed or needs_you; `worker.session_error`; `request.reply_failed`; `work.disk` at its floor; `coding.merge_held`, `coding.merge_failing`; scheduled wakes Neo set for itself |
 | P2 progress | next round | worker done reports, other `turn.report`; PR events (`coding.merge_confirmed`, external events, new PRs); finished-todo worker release; `todo.wait_ended` |
 | P3 stuck, nobody moved | next round, then again while unchanged | Neo-owned steps (the former turn list), `todo.stalled`, `todo.blocked`, `todo.unworked` not approved, `ask.idle`, `coding.idle_with_open_pr`, `model-routing.line_held`, `driver.health`, `coding.github_health` |
-| P4 for the record | only inside a message another level sends | `todo.line_moved`, `work.cleanup`, preference changes, retired questions, `work.disk` below its floor, `voice.key.saved` |
+| P4 for the record | only inside a message another level sends | `todo.line_moved`, `work.cleanup`, preference changes, retired questions, `work.disk` at its warn line (above the floor), `voice.key.saved` |
 
 ### One round
 
@@ -68,7 +70,9 @@ The kind's decision now returns a level instead of `wake` or `digest`. `drop` st
    subject; and per subject the told record (`neo_turn_told`, widened from steps to any
    subject: id, since, times, told at).
 2. **Plan**, pure, `planNeoRound(items, told, neoBusy, now)`:
-   - one item per subject; a covered subject is dropped, as today;
+   - one item per subject, at the highest level any of its inputs gives it (a held P1
+     failure report and a scanned P3 step for the same todo send as P1); a covered
+     subject is dropped, as today;
    - P1 present: send now;
    - else P2 or a due P3 present and Neo idle: send now;
    - else Neo busy: wait; the next round after Neo's turn ends sends;
@@ -93,7 +97,8 @@ counts as telling.
 
 The per-event wake in `neo.attention.tell`, the 15-minute flush timer, the turn list's own
 beat, the stall reminder writer and its three-reminder count, and each bypassing
-producer's own delivery and "told" record. `todo.neo_step` ladders become P3 repeats.
+producer's own delivery and "told" record. The turn list, which stands in for
+`todo.neo_step`, becomes the round's P3 scan; there are no step ladders to convert.
 
 ### Change plan
 
@@ -113,7 +118,8 @@ Acceptance:
 
 | Case | Expected |
 |---|---|
-| A step fails while Neo is busy | Neo's next message after its turn names it, at P3 |
+| A prerequisite or wait fails while Neo is busy, seen only by the scan | Neo's next message after its turn names it, at P3 |
+| A worker reports a failure | a round starts at once; its todo is one P1 line, not also a P3 line |
 | Five events and two stuck steps within one round | one message to Neo, ordered by level |
 | A worker asks a question | a round starts at once with the question first |
 | A stuck step stays unchanged | told again every 30 minutes; the human card opens only after two tells and a day |
