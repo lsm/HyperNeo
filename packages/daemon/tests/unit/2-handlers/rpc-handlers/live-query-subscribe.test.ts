@@ -415,6 +415,22 @@ describe('setupLiveQueryHandlers', () => {
     ).rejects.toThrow('limit must be an integer in [1, 200]');
   });
 
+  test('subscribe messages.bySession.logical: reports its 20-message cap', async () => {
+    const logical = createMockSetup();
+    const stop = setupLiveQueryHandlers(logical.hub, engine, db, async () => ({ rows: [] }));
+    try {
+      await expect(
+        logical.callHandler('liveQuery.subscribe', {
+          queryName: 'messages.bySession.logical',
+          params: ['session-window-cap', 21],
+          subscriptionId: 'sub-logical-cap',
+        })
+      ).rejects.toThrow('limit must be an integer in [1, 20]');
+    } finally {
+      stop();
+    }
+  });
+
   test.each([
     'spaceTaskActivity.byTask',
     'spaceTaskMessages.byTask',

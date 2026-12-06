@@ -187,6 +187,8 @@ try {
       );
     assert.equal((await read('earlier', { before: first.rows[0] })).rows.length, 20);
     assert.equal((await read('expand', { turnId: first.rows.at(-1)!.id })).rows.length, 179);
+    if (i === 0)
+      await save('user', 'Synthetic system event after the first read', undefined, 'system');
   }
   writeFileSync(join(evidence, 'query-timing.json'), JSON.stringify(timing, null, 2));
   const pairing = new DevicePairingRepository(raw).createCode('human', null, true, Date.now());

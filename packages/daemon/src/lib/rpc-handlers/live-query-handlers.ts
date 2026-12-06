@@ -213,17 +213,13 @@ export function setupLiveQueryHandlers(
         throw new Error(`Unauthorized: session "${targetSessionId}" not found`);
       }
       const limit = params[1];
-      if (
-        typeof limit !== 'number' ||
-        !Number.isInteger(limit) ||
-        limit <= 0 ||
-        limit >
-          (queryName === LOGICAL_MESSAGE_QUERY
-            ? SESSION_TRANSCRIPT_PAGE_SIZE
-            : MAX_MESSAGES_BY_SESSION_WINDOW)
-      ) {
+      const maximum =
+        queryName === LOGICAL_MESSAGE_QUERY
+          ? SESSION_TRANSCRIPT_PAGE_SIZE
+          : MAX_MESSAGES_BY_SESSION_WINDOW;
+      if (typeof limit !== 'number' || !Number.isInteger(limit) || limit <= 0 || limit > maximum) {
         throw new Error(
-          `Unauthorized: ${queryName} limit must be an integer in [1, ${MAX_MESSAGES_BY_SESSION_WINDOW}], got ${String(limit)}`
+          `Unauthorized: ${queryName} limit must be an integer in [1, ${maximum}], got ${String(limit)}`
         );
       }
     }

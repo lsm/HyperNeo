@@ -9,6 +9,8 @@ type Position = { timestamp: string; rowid: number };
 type Row = Position & Record<string, unknown> & { id: string; boundary: number; kind: string };
 type WireRow = Record<string, unknown> & { id: string; timestamp: number; rowid: number };
 type Block = Record<string, unknown>;
+type PagePosition = Row & { toolResultOnly: number };
+type PageRow = PagePosition & { read: () => Block };
 type Cursor = { timestamp: number; rowid: number };
 export type SessionTranscriptRead = { before?: Cursor; turnId?: string; after?: Cursor };
 
@@ -29,20 +31,45 @@ const RESULT_FACTS = `(SELECT json_object('type', 'user', 'message', json_object
 const CHAT_ROWS = `message_type IN ('assistant', 'user')
   AND send_status IS NOT 'deferred' AND message_subtype_norm != 'thinking_tokens'`;
 const DETAILS_LIMIT = 200;
+const STEP_CACHE_SIZE = 16_384;
+const STEP_CACHE_ENTRY_CHARS = 2_048;
+const transcriptStepCache = new WeakMap<Database, Map<string, Block>>();
 
-function readRows(db: Database, sessionId: string, before?: Cursor) {
+function* readRows(db: Database, sessionId: string, before?: Cursor): Iterable<PageRow> {
   const start = cursorPosition(before);
   const next = start && nextBoundary(db, sessionId, start, '>=');
-  return db
+  const rows = db
     .prepare(`SELECT id, timestamp, seq AS rowid, message_type AS kind, origin,
     send_status AS sendStatus, ${BOUNDARY} AS boundary, session_id AS sessionId,
-    CASE WHEN ${SESSION_BILLING_TERMINAL} THEN NULL
-      WHEN message_type = 'user' AND ${TOOL_RESULT_ONLY} THEN ${RESULT_FACTS}
-      ELSE ${BODY} END AS content
+    (message_type = 'user' AND ${TOOL_RESULT_ONLY}) AS toolResultOnly
     FROM sdk_messages WHERE ${TOP_LEVEL} AND ((${CHAT_ROWS}) OR (${BOUNDARY}))
       ${next ? `AND ${POSITION} <= (?2, ?3)` : ''}
     ORDER BY timestamp DESC, seq DESC`)
-    .iterate(sessionId, ...(next ? [next.timestamp, next.rowid] : [])) as Iterable<Row>;
+    .iterate(sessionId, ...(next ? [next.timestamp, next.rowid] : [])) as Iterable<PagePosition>;
+  const body = db.prepare(`SELECT ${BODY} AS content FROM sdk_messages WHERE seq = ?`);
+  const result = db.prepare(`SELECT ${RESULT_FACTS} AS content FROM sdk_messages WHERE seq = ?`);
+  let cache = transcriptStepCache.get(db);
+  if (!cache) transcriptStepCache.set(db, (cache = new Map()));
+  for (const row of rows) {
+    const stepRow = row.kind === 'assistant' || row.toolResultOnly === 1;
+    let message: Block | undefined;
+    yield {
+      ...row,
+      read: () => {
+        if (message) return message;
+        const stored = stepRow ? cache.get(row.id) : undefined;
+        if (stored) return (message = stored);
+        const record = (row.toolResultOnly ? result : body).get(row.rowid) as { content: string };
+        const parsed = parse(record.content);
+        message = row.kind === 'assistant' ? projectAssistantSteps(parsed) : parsed;
+        if (stepRow && JSON.stringify(message).length <= STEP_CACHE_ENTRY_CHARS) {
+          if (cache.size === STEP_CACHE_SIZE) cache.delete(cache.keys().next().value!);
+          cache.set(row.id, message);
+        }
+        return message;
+      },
+    };
+  }
 }
 
 function cursorPosition(cursor?: Cursor): Position | undefined {
@@ -63,9 +90,9 @@ function nextBoundary(db: Database, sessionId: string, start: Position, comparis
     .get(sessionId, start.timestamp, start.rowid) as Position | null;
 }
 
-function parse(row: Row): Record<string, unknown> {
+function parse(content: string): Block {
   try {
-    return JSON.parse(String(row.content)) ?? {};
+    return JSON.parse(content) ?? {};
   } catch {
     return {};
   }
@@ -104,45 +131,73 @@ function summaryText(input: unknown) {
   return text?.slice(0, 500).split('\n', 1)[0] ?? '';
 }
 
-function summarize(rows: Row[], ended: boolean, neo: boolean): WireRow | undefined {
+function projectAssistantSteps(message: Block): Block {
+  const content = blocksOf(message).map((block) => {
+    if (block.type === 'thinking' || block.type === 'redacted_thinking')
+      return { type: block.type };
+    if (block.type === 'tool_use')
+      return {
+        type: block.type,
+        id: block.id,
+        name: block.name,
+        summary: summaryText(block.input),
+      };
+    return block;
+  });
+  return { ...message, message: { content } };
+}
+
+function summarize(rows: PageRow[], ended: boolean, neo: boolean): WireRow | undefined {
   const replies: WireRow[] = [];
-  const tools: { id: unknown; name: string; input: unknown }[] = [];
   const results = new Map<unknown, boolean>();
   let thinking = 0;
+  let tools = 0;
   let start: Row | undefined;
+  let current: SessionTurnSummary['current'];
+  let latest: SessionTurnSummary['current'];
   for (const row of rows) {
-    const message = parse(row);
+    if (row.kind !== 'assistant' && current) continue;
+    const message = row.read();
     const blocks = blocksOf(message);
+    if (row.kind !== 'assistant') {
+      for (const block of blocks.toReversed())
+        if (block.type === 'tool_result' && !results.has(block.tool_use_id))
+          results.set(block.tool_use_id, block.is_error === true);
+      continue;
+    }
     const text = blocks.filter((block) => visible(block, neo));
-    if (row.kind === 'assistant') {
-      if (text.length) replies.push(wire(row, message, text));
-      for (const block of blocks) {
-        if (block.type === 'thinking' || block.type === 'redacted_thinking') thinking++;
-        else if (block.type === 'tool_use')
-          tools.push({ id: block.id, name: String(block.name ?? 'Tool'), input: block.input });
+    if (text.length) {
+      replies.push(wire(row, message, text));
+      start = row;
+    }
+    for (const block of blocks.toReversed()) {
+      if (block.type === 'thinking' || block.type === 'redacted_thinking') {
+        thinking++;
+        start = row;
+      } else if (block.type === 'tool_use') {
+        tools++;
+        start = row;
+        if (current) continue;
+        const outcome = results.get(block.id);
+        const tool: NonNullable<SessionTurnSummary['current']> = {
+          name: String(block.name ?? 'Tool'),
+          summary: String(block.summary ?? ''),
+          status:
+            outcome === undefined
+              ? ended
+                ? 'interrupted'
+                : 'running'
+              : outcome
+                ? 'failed'
+                : 'completed',
+        };
+        latest ??= tool;
+        if (ended || outcome === undefined) current = tool;
       }
-      if (!start && (text.length || tools.length || thinking)) start = row;
-    } else {
-      for (const block of blocks)
-        if (block.type === 'tool_result') results.set(block.tool_use_id, block.is_error === true);
     }
   }
   if (!start) return;
-  const last = ended
-    ? tools.at(-1)
-    : (tools.findLast((tool) => !results.has(tool.id)) ?? tools.at(-1));
-  const current: SessionTurnSummary['current'] = last && {
-    name: last.name,
-    summary: summaryText(last.input),
-    status: !results.has(last.id)
-      ? ended
-        ? 'interrupted'
-        : 'running'
-      : results.get(last.id)
-        ? 'failed'
-        : 'completed',
-  };
-  const tail = rows.at(-1)!;
+  const tail = rows[0];
   return {
     type: 'assistant',
     id: start.id,
@@ -150,10 +205,10 @@ function summarize(rows: Row[], ended: boolean, neo: boolean): WireRow | undefin
     rowid: start.rowid,
     timestamp: Date.parse(start.timestamp),
     turn: {
-      replies,
+      replies: replies.reverse(),
       thinking,
-      tools: tools.length,
-      current,
+      tools,
+      current: current ?? latest,
       ended,
       end: Date.parse(tail.timestamp),
       revision: tail.rowid,
@@ -162,7 +217,7 @@ function summarize(rows: Row[], ended: boolean, neo: boolean): WireRow | undefin
 }
 
 function projectPage(
-  source: Iterable<Row>,
+  source: Iterable<PageRow>,
   limit: number,
   before: Cursor | undefined,
   sessionId: string
@@ -172,11 +227,11 @@ function projectPage(
     !before ||
     row.timestamp < before.timestamp ||
     (row.timestamp === before.timestamp && row.rowid < before.rowid);
-  let group: Row[] = [];
+  let group: PageRow[] = [];
   let users: WireRow[] = [];
   let ended = false;
   const flush = () => {
-    const turn = summarize(group.reverse(), ended, sessionId.startsWith('neo:'));
+    const turn = summarize(group, ended, sessionId.startsWith('neo:'));
     if (turn && withinPage(turn)) users.push(turn);
     rows.push(...users.sort((a, b) => b.timestamp - a.timestamp || b.rowid - a.rowid));
     group = [];
@@ -186,9 +241,10 @@ function projectPage(
   for (const row of source) {
     if (row.boundary) flush();
     if (rows.length > limit) break;
-    if (row.kind === 'assistant') group.push(row);
+    if (row.kind === 'assistant' || row.toolResultOnly) group.push(row);
+    if (row.toolResultOnly) continue;
     if (row.kind !== 'user') continue;
-    const message = parse(row);
+    const message = row.read();
     const content = (message.message as { content?: unknown } | undefined)?.content;
     const blocks = blocksOf(message);
     const toolResult = blocks.some((block) => block.type === 'tool_result');

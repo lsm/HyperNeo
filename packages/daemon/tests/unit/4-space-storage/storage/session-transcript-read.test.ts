@@ -149,4 +149,16 @@ describe('readSessionTranscript', () => {
       'late',
     ]);
   });
+
+  test('updates the current tool as parallel results arrive and the transcript is rewound', () => {
+    put('start', 'user', 'Start');
+    put('parallel', 'assistant', [tool(1), tool(2)]);
+    put('second-result', 'user', result(2, true));
+    const current = () => readSessionTranscript(db, 's', {}).rows.at(-1)?.turn;
+    expect(current()).toMatchObject({ tools: 2, current: { summary: '1.txt', status: 'running' } });
+    put('first-result', 'user', result(1));
+    expect(current()).toMatchObject({ tools: 2, current: { summary: '2.txt', status: 'failed' } });
+    db.prepare('DELETE FROM sdk_messages WHERE id = ?').run('first-result');
+    expect(current()).toMatchObject({ tools: 2, current: { summary: '1.txt', status: 'running' } });
+  });
 });

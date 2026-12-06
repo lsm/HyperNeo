@@ -169,6 +169,10 @@ assistant turn occupies one slot. An assistant turn carries its replies and a
 server-generated summary with tool and thinking counts and the current tool’s
 status. The details load when the reader expands the summary.
 
+The reader checks row order and membership on each update and reuses cached
+step facts from immutable message rows. It reads tool result status only until
+it identifies the current tool. Cache contents stay in the reader process.
+
 - Subscribe to `messages.bySession.logical` with `[sessionId, 20]`. Read
   `metadata.hasMore` from snapshots and deltas.
 - Call `message.sessionTranscript` with `{ sessionId, before }` for previous
