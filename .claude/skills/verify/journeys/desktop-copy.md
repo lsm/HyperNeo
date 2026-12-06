@@ -9,18 +9,21 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
 ```
 
 Expect `clipboard` to contain `changed`, `type` and `byte_length` on input
-results, or `unverifiable` when the host cannot observe an action. An unchanged
+results, with `was_empty` on changed results, or `unverifiable` when the host
+cannot observe an action. An unchanged
 count returns null for `type` and `byte_length` without reading pasteboard data.
 The reply and audit must contain zero clipboard content. A clipboard copy described in
 the task or report requires evidence. The wording check recognizes common
 value copies, including tracking numbers. Reports such as “copied it” need
 clipboard context in the task or a `copy_step` ID to establish what was copied.
 An ordinary file copy can finish without changing the clipboard. A change from
-an unlabeled action on the current todo permits an unlabeled clipboard copy report.
-Explicit step IDs require their own
-settled evidence. An older host's positive change flag can verify a labeled step
-when the metadata field is absent. The audit entry keeps its ID and shows when the
-result was recorded. Keep
+an unlabeled action on the current todo permits an unlabeled clipboard copy
+report when the clipboard was previously empty and now holds bytes. Explicit
+step IDs require their own settled evidence. Overwrites, zero-byte writes and
+older hosts without the empty sample cannot verify copies. Clearance alone
+cannot verify a copy. The clear reply and its audit contain empty metadata when
+confirmed, and unsupported hosts return `unverifiable`. The copy audit entry
+keeps its ID and shows when the result was recorded. Keep
 `clipboard.json`, `proof.log` and the wrapper exit status.
 
 The desktop observation collapse journey also checks that older clipboard
@@ -35,7 +38,11 @@ python3 packages/desktop/tests/worker-drivers.py \
 ```
 
 This uses a fresh named macOS pasteboard. An unlabeled click and key press
-must each report metadata for an unchanged and a changed pasteboard.
+must each report metadata for an unchanged and a changed pasteboard. A press
+that overwrites a nonempty pasteboard records the change without proving a
+copy. With a present person, an ordinary clear or a declined secret-copy
+clear leaves the pasteboard unchanged. An idle clear and a one-time approval
+each empty the pasteboard. The fixture supplies the approval response.
 A write before the background reply verifies
 the step and suppresses retry. A write during the window check between attempts
 only suppresses retry. A write before the foreground reply verifies the retry.
@@ -50,13 +57,19 @@ verifies the copy from the new count. An explicit pixel escalation keeps the
 press in the background.
 Expect `chromium_copy=one_foreground_retry present=clipboard_unchanged nonrepeatable=no_retry pixel_route=no_retry background_copy=no_retry safari=no_retry`.
 
-On an unlocked laptop with a signed Desktop build and an approved browser,
-open a task-owned page with a Copy button for a synthetic value. Read the
-window, call `clipboard_status`, and click without `copy_step`. Call
-`clipboard_status` again. The count must increase and the reply must contain
-no text from the clipboard. Report that you copied the value. Save both tool
-replies and the report receipt. Repeat with a no-op button in a fresh copy todo
-and check that the done report is refused.
+On an unlocked laptop with a signed Desktop build, the person's permission
+to replace the clipboard, and an approved browser, open a task-owned page
+with a Copy button for a synthetic value. Seed the clipboard with a synthetic
+value. Read the window, wait until the person is away, and call
+`clipboard_clear`. Check that `clipboard_status` reports empty metadata.
+Click without `copy_step` and check that the count increases, `was_empty` is
+true, and the reply contains no clipboard contents. Report that you copied
+the value. Save the tool replies and report receipt. Repeat with a no-op
+button in a fresh copy todo and check that the done report is refused.
+For the attended secret-copy case, repeat with synthetic data while the
+person is present and `secret_copy: true`. Cancel first, check that the
+count and type are unchanged, then approve a new clear and check that the
+clipboard is empty.
 
 For the Chromium retry, start with Chrome behind another app and use a Copy
 button that writes only when the page has focus. After five seconds without

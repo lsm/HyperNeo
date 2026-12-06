@@ -7101,6 +7101,39 @@
               "args": {
                 "additionalProperties": false,
                 "properties": {
+                  "pid": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "secret_copy": {
+                    "description": "Ask for one-time approval while the person is present in an authorized secret-copy flow.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "pid"
+                ],
+                "type": "object"
+              },
+              "tool": {
+                "const": "clipboard_clear",
+                "description": "Clear the clipboard before a copy action in an approved app and return empty metadata. The person must be away, or approve this one clear in an authorized secret-copy flow.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool",
+              "args"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "additionalProperties": false,
+                "properties": {
                   "bundle_id": {
                     "type": "string"
                   },
@@ -7717,6 +7750,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "was_empty": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -23191,6 +23227,39 @@
                           "tool": {
                             "const": "clipboard_status",
                             "description": "Read clipboard change count, first format byte length, and type for an approved app. No content.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "tool",
+                          "args"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "args": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "pid": {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              "secret_copy": {
+                                "description": "Ask for one-time approval while the person is present in an authorized secret-copy flow.",
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "pid"
+                            ],
+                            "type": "object"
+                          },
+                          "tool": {
+                            "const": "clipboard_clear",
+                            "description": "Clear the clipboard before a copy action in an approved app and return empty metadata. The person must be away, or approve this one clear in an authorized secret-copy flow.",
                             "type": "string"
                           }
                         },

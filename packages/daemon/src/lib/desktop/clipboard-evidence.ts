@@ -8,10 +8,19 @@ export const ClipboardStatus = z.object({
   type: z.enum(['text', 'html', 'rtf', 'image', 'url', 'other']).nullable(),
 });
 export const ClipboardChange = z.union([
-  ClipboardStatus.omit({ change_count: true }).extend({ changed: z.boolean() }),
+  ClipboardStatus.omit({ change_count: true }).extend({
+    changed: z.boolean(),
+    was_empty: z.boolean().optional(),
+  }),
   z.literal('unverifiable'),
 ]);
 export const observesClipboard = (tool: string) => tool === 'click' || tool === 'press_key';
+export const provesClipboardCopy = (clipboard: z.infer<typeof ClipboardChange>) =>
+  clipboard !== 'unverifiable' &&
+  clipboard.changed &&
+  clipboard.was_empty === true &&
+  clipboard.type !== null &&
+  (clipboard.byte_length ?? 0) > 0;
 
 type CopyTask = { title: string; instruction: string | null; doneWhen: string | null };
 export type CopyAttempt = { step: string | null; changed: number };

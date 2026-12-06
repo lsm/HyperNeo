@@ -107,6 +107,14 @@ export function createDesktopCallOperation(
     )
     .pipe(decideDesktopCall, 'facts', 'result:outcome')
     .pipe(
+      (input: z.infer<typeof Input>, binding: Binding) =>
+        input.tool === 'clipboard_clear' && process.platform !== 'darwin'
+          ? refuse('unverifiable')
+          : { value: binding },
+      ['input', 'outcome'],
+      'result:outcome'
+    )
+    .pipe(
       (input: z.infer<typeof Input>, binding: Binding, caller: OperationCaller) =>
         dispatchAuditedDesktopCall(
           options.dataDir ?? getDataDir(),

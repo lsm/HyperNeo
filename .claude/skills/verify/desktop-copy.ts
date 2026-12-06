@@ -29,7 +29,9 @@ const releaseCopy = Promise.withResolvers<boolean>();
 const sample = { change_count: 4, byte_length: 10, type: 'text' };
 const marker = 'synthetic-clipboard-content';
 const bundle = 'org.example.fixture';
-let nextCopy: boolean | Promise<boolean> | 'legacy' | 'unverifiable' | null = releaseCopy.promise;
+let nextCopy: boolean | Promise<boolean> | 'legacy' | 'overwrite' | 'empty' | 'unverifiable' | null = releaseCopy.promise;
+let nextClear: 'clipboard_person_present' | 'tool_not_allowed' | null = 'clipboard_person_present';
+const empty = { change_count: 5, byte_length: null, type: null };
 const host = createServer((socket) => {
   let line = '';
   socket.on('data', async (chunk) => {
@@ -37,6 +39,15 @@ const host = createServer((socket) => {
     if (!line.includes('\n')) return;
     const request = JSON.parse(line);
     const status = request.tool === 'clipboard_status';
+    if (request.tool === 'clipboard_clear') {
+      socket.end(JSON.stringify({ ok: true, result: {
+        call_id: request.callId, bundle_id: bundle, class: 'keyboard',
+        decision: nextClear ? 'refused' : 'allowed', reason: nextClear, dispatched: !nextClear,
+        structuredContent: { ...empty, contents: marker },
+        content: [{ type: 'text', text: marker }],
+      } }) + '\n');
+      return;
+    }
     if (request.arguments.copy_step) copyArrived.resolve();
     const changed = status ? null : await nextCopy;
     socket.end(JSON.stringify({ ok: true, result: {
@@ -45,7 +56,9 @@ const host = createServer((socket) => {
       ...(status ? { structuredContent: { ...sample, contents: marker }, content: [{ type: 'text', text: marker }] }
         : changed === null ? {} : changed === 'legacy' ? { clipboard_changed: true }
         : changed === 'unverifiable' ? { clipboard: 'unverifiable', clipboard_changed: true } : {
-          clipboard: { changed, byte_length: changed ? sample.byte_length : null, type: changed ? sample.type : null, contents: marker },
+          clipboard: { changed: Boolean(changed), was_empty: changed === 'overwrite' ? false : true,
+            byte_length: changed === 'empty' ? 0 : changed ? sample.byte_length : null,
+            type: changed ? sample.type : null, contents: marker },
         }),
     } }) + '\n');
   });
@@ -80,14 +93,41 @@ try {
   assert.deepEqual(JSON.parse(status.content[0].text).structuredContent, sample);
   assert.equal(status.content.length, 1);
   assert(!JSON.stringify(status).includes(marker));
+  const clear = async () => {
+    const reply = await tools.get('clipboard_clear')!({ pid: 123 });
+    assert(!JSON.stringify(reply).includes(marker));
+    return JSON.parse(reply.content[0].text);
+  };
+  assert.equal((await clear()).reason, process.platform === 'darwin' ? 'clipboard_person_present' : 'unverifiable');
+  nextClear = 'tool_not_allowed';
+  assert.equal((await clear()).reason, 'unverifiable');
+  if (process.platform === 'darwin') {
+    nextClear = null;
+    assert.deepEqual((await clear()).structuredContent, empty);
+  }
 
-  const report = (text: string, copySteps?: string[]) => tools.get('report')!({ kind: 'done', text, copySteps });
+  let accepted = 0;
+  let refused = 0;
+  const report = async (text: string, copySteps?: string[]) => {
+    const reply = await tools.get('report')!({ kind: 'done', text, copySteps });
+    if (reply.isError) refused++;
+    else if (reply.content[0].text === 'Report received.') accepted++;
+    return reply;
+  };
   const refusal = async (text: string, steps?: string[]) => {
     const value = await report(text, steps);
     assert.equal(value.isError, true, `Unexpected report result for ${text}: ${value.content[0].text}`);
     assert.match(value.content[0].text, /^clipboard_unchanged:/);
   };
   const audit = new McpAuditLogRepository(db);
+  if (process.platform === 'darwin') {
+    const receipt = audit.listBySession(worker).find((entry) => {
+      const summary = JSON.parse(entry.paramsSummary ?? '{}');
+      return summary.tool === 'clipboard_clear' && summary.dispatched;
+    });
+    assert(receipt);
+    assert.deepEqual(JSON.parse(receipt.paramsSummary!).cleared, empty);
+  }
   audit.createEntry({ sessionId: worker, toolName: 'desktop.call', paramsSummary: JSON.stringify({ todo: 'earlier-todo', copyStep: 'copy-value', clipboardChanged: true }) });
   await refusal('Task finished');
   db.prepare("UPDATE neo_todos SET done_when = 'Fixture ready', instruction = 'Read clipboard status' WHERE id = ?").run(todo);
@@ -112,10 +152,16 @@ try {
   assert.equal(unlabeledLegacy.clipboard, 'unverifiable');
   assert(!('clipboard_changed' in unlabeledLegacy));
   await refusal('The fixture is ready');
+  nextCopy = 'overwrite';
+  assert.equal(JSON.parse((await clickUnlabeled()).content[0].text).clipboard.was_empty, false);
+  await refusal('Replaced pre-existing clipboard data');
+  nextCopy = 'empty';
+  assert.equal(JSON.parse((await clickUnlabeled()).content[0].text).clipboard.byte_length, 0);
+  await refusal('Empty copy');
   nextCopy = true;
   const unlabeled = await clickUnlabeled();
   assert.deepEqual(JSON.parse(unlabeled.content[0].text).clipboard, {
-    changed: true, byte_length: 10, type: 'text',
+    changed: true, was_empty: true, byte_length: 10, type: 'text',
   });
   assert(!JSON.stringify(unlabeled).includes(marker));
   assert.equal((await report('The fixture was copied to the clipboard')).content[0].text, 'Report received.');
@@ -146,24 +192,25 @@ try {
   await refusal('Copy evidence was unverifiable', ['copy-value']);
   nextCopy = 'legacy';
   const legacy = JSON.parse((await click()).content[0].text);
-  assert.equal(legacy.clipboard_changed, true);
+  assert.equal(legacy.clipboard_changed, false);
   assert.equal(legacy.clipboard, 'unverifiable');
-  assert.equal((await report('Copy verified by the older host', ['copy-value'])).content[0].text, 'Report received.');
+  await refusal('The older host could not prove a copy', ['copy-value']);
   assert(audit.listBySession(worker).some((entry) => {
     const summary = JSON.parse(entry.paramsSummary ?? '{}');
     return summary.todo === todo && !summary.copyStep && summary.clipboard?.changed === true;
   }));
   const attempts = audit.listBySession(worker).flatMap((entry) => {
     const summary = JSON.parse(entry.paramsSummary ?? '{}');
-    return summary.todo === todo && summary.copyStep ? [summary.clipboardChanged ?? summary.clipboard?.changed] : [];
+    return summary.todo === todo && summary.copyStep ? [summary.clipboard?.changed === true] : [];
   });
   assert.equal(attempts.length, 4);
   assert(attempts.includes(false) && attempts.includes(true));
   assert(!JSON.stringify(audit.listBySession(worker)).includes(marker));
-  const evidence = { metadata: sample, refused: 11, accepted: 5, auditedAttempts: attempts.length,
+  const evidence = { metadata: sample, refused, accepted, auditedAttempts: attempts.length,
+    clear_receipt: process.platform === 'darwin' ? empty : 'unverifiable',
     auditTimestampAdvanced: settledEntry.timestamp > pendingEntry.timestamp };
   writeFileSync(join(run, 'evidence/clipboard.json'), JSON.stringify(evidence, null, 2));
-  console.log('desktop copy PASS metadata_fields=3 refused_reports=11 accepted_reports=5 audited_attempts=4 unlabeled_changes=1 non_clipboard_copy=accepted legacy_copy=accepted settlement_timestamp=advanced');
+  console.log(`desktop copy PASS refused_reports=${refused} accepted_reports=${accepted} audited_attempts=${attempts.length} overwrite=refused empty_write=refused legacy_copy=refused settlement_timestamp=advanced`);
 } finally {
   releaseCopy.resolve(false);
   await new Promise<void>((done) => host.close(() => done()));

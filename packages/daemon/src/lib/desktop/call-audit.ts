@@ -6,13 +6,20 @@ import {
   type CreateMcpAuditLogParams,
 } from '../../storage/repositories/mcp-audit-log-repository.ts';
 import { type DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
-import { ClipboardStatus, CopyStep, observesClipboard } from './clipboard-evidence.ts';
+import {
+  ClipboardStatus,
+  CopyStep,
+  observesClipboard,
+  provesClipboardCopy,
+} from './clipboard-evidence.ts';
 
 type Reply = z.infer<typeof DesktopDispatchReply>;
 type Request = Parameters<typeof dispatchDesktopCall>[1];
 type AuditTarget = Pick<Reply, 'bundle_id' | 'class'>;
 type AuditOutcome =
-  | (Pick<Reply, 'decision' | 'reason' | 'dispatched' | 'clipboard'> & { legacyCopy?: true })
+  | (Pick<Reply, 'decision' | 'reason' | 'dispatched' | 'clipboard'> & {
+      cleared?: z.infer<typeof ClipboardStatus>;
+    })
   | {
       decision: 'unknown';
       reason: 'desktop_host_error' | 'copy_pending';
@@ -41,7 +48,7 @@ function desktopCallAuditEntry(
       dispatched: outcome.dispatched,
       copyStep,
       clipboard: observesClipboard(tool) && 'clipboard' in outcome ? outcome.clipboard : undefined,
-      clipboardChanged: 'legacyCopy' in outcome ? outcome.legacyCopy : undefined,
+      cleared: 'cleared' in outcome ? outcome.cleared : undefined,
       error: 'error' in outcome ? outcome.error : undefined,
     }),
   };
@@ -94,36 +101,39 @@ export async function dispatchAuditedDesktopCall(
   const clipboardTool = observesClipboard(input.tool);
   const completed =
     clipboardTool && reply.decision === 'allowed' && reply.reason === null && reply.dispatched;
-  const legacyCopy =
-    completed &&
-    copyStep !== undefined &&
-    reply.clipboard === undefined &&
-    reply.clipboard_changed === true;
   if (clipboardTool) {
     reply.clipboard = completed ? (reply.clipboard ?? 'unverifiable') : 'unverifiable';
-    reply.clipboard_changed = copyStep
-      ? legacyCopy ||
-        (reply.clipboard !== 'unverifiable' &&
-          reply.clipboard.changed &&
-          reply.clipboard.type !== null)
-      : undefined;
+    reply.clipboard_changed = copyStep ? provesClipboardCopy(reply.clipboard) : undefined;
   }
-  await record(
-    { ...reply, legacyCopy: legacyCopy || undefined },
-    {
-      bundle_id: reply.bundle_id ?? fallback.bundle_id,
-      class: reply.class ?? fallback.class,
-    }
-  );
-  if (request.tool === 'clipboard_status') {
+  const target = {
+    bundle_id: reply.bundle_id ?? fallback.bundle_id,
+    class: reply.class ?? fallback.class,
+  };
+  if (request.tool === 'clipboard_status' || request.tool === 'clipboard_clear') {
     const status = ClipboardStatus.safeParse(reply.structuredContent);
+    const clearing = request.tool === 'clipboard_clear';
+    const cleared =
+      clearing &&
+      reply.decision === 'allowed' &&
+      reply.dispatched &&
+      !reply.reason &&
+      status.data?.type === null &&
+      status.data.byte_length === null
+        ? status.data
+        : undefined;
+    const reason = clearing
+      ? ((reply.reason === 'tool_not_allowed' ? 'unverifiable' : reply.reason) ??
+        (cleared ? null : 'unverifiable'))
+      : (reply.reason ?? (status.success ? null : 'clipboard_unavailable'));
+    await record({ ...reply, reason, cleared }, target);
     return {
       ...reply,
-      reason: reply.reason ?? (status.success ? null : 'clipboard_unavailable'),
+      reason,
       content: undefined,
-      structuredContent: reply.reason ? undefined : status.data,
+      structuredContent: reason ? undefined : status.data,
     };
   }
+  await record(reply, target);
   return redactDesktopResult(reply);
 }
 

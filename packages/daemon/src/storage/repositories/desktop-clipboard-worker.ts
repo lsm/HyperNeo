@@ -1,4 +1,4 @@
-import type { CopyAttempt } from '../../lib/desktop/clipboard-evidence.ts';
+import { ClipboardChange, provesClipboardCopy } from '../../lib/desktop/clipboard-evidence.ts';
 import { desktopApps, todoWorkerReportRow } from '../../lib/desktop/opt-in.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -15,20 +15,25 @@ class DesktopClipboardRepository {
           .prepare('SELECT title, instruction, done_when AS doneWhen FROM neo_todos WHERE id = ?')
           .get(target.id) as { title: string; instruction: string | null; doneWhen: string | null })
       : undefined;
-    const attempts = this.db
+    const rows = this.db
       .prepare(
         `SELECT params_summary->>'$.copyStep' AS step,
-                CASE WHEN params_summary->>'$.clipboard.changed' = 1
-                       AND params_summary->>'$.clipboard.type' IS NOT NULL THEN 1
-                     WHEN params_summary->>'$.clipboardChanged' = 1 THEN 1
-                     ELSE 0 END AS changed
+                params_summary->'$.clipboard' AS clipboard
          FROM mcp_audit_log
          WHERE session_id = ? AND tool_name = 'desktop.call' AND json_valid(params_summary)
            AND params_summary->>'$.todo' = ?
            AND (params_summary->>'$.copyStep' IS NOT NULL OR params_summary->'$.clipboard' IS NOT NULL)
          ORDER BY rowid DESC`
       )
-      .all(worker, target.id) as CopyAttempt[];
+      .all(worker, target.id) as { step: string | null; clipboard: string | null }[];
+    const attempts = rows.map(({ step, clipboard }) => ({
+      step,
+      changed: Number(
+        provesClipboardCopy(
+          ClipboardChange.safeParse(JSON.parse(clipboard ?? 'null')).data ?? 'unverifiable'
+        )
+      ),
+    }));
     return { task, attempts };
   }
 

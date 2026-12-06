@@ -43,6 +43,22 @@
     }
   },
   {
+    "name": "clipboard_clear",
+    "description": "Clear the clipboard before a copy action in an approved app and return empty metadata. The person must be away, or approve this one clear in an authorized secret-copy flow.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pid": { "type": "integer" },
+        "secret_copy": {
+          "type": "boolean",
+          "description": "Ask for one-time approval while the person is present in an authorized secret-copy flow."
+        }
+      },
+      "required": ["pid"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "launch_app",
     "description": "Launch only the authorized target application when human input has been idle for at least 60 seconds. Arbitrary arguments, URLs and helper-process launches are refused.",
     "inputSchema": {

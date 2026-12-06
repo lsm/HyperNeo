@@ -1890,13 +1890,32 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual((refused['decision'], refused['reason'], refused['dispatched']),
                          ('refused', 'clipboard_person_present', False), refused)
         self.assertEqual(status(), after)
-        cleared = self.dispatch('clipboard_clear', {'pid': pid, 'fixture_away': True},
+        def clear(**arguments):
+            result = self.dispatch('clipboard_clear', {'pid': pid, **arguments},
+                                   workDir=str(self.work))['result']
+            self.assertEqual((result['decision'], result['reason'], result['dispatched']),
+                             ('allowed', None, True), result)
+            self.assertIsNone(result['structuredContent']['type'])
+            self.assertEqual(status(), result['structuredContent'])
+            return result['structuredContent']
+
+        secret_args = {'pid': pid, 'secret_copy': True, 'fixture_away': False}
+        self.call('fixture-dialog', tool='mock-deny')
+        declined = self.dispatch('clipboard_clear', secret_args, workDir=str(self.work))['result']
+        self.assertEqual(declined['reason'], 'owner_declined', declined)
+        self.assertEqual(status(), after)
+        self.call('fixture-dialog', tool='mock-allow')
+        approved = clear(secret_copy=True, fixture_away=False)
+        self.assertGreater(approved['change_count'], after['change_count'])
+        self.call('fixture-dialog', tool='mock-deny')
+        subprocess.run([str(writer), self.pasteboard], check=True)
+        after = status()
+        refused = self.dispatch('clipboard_clear', {'pid': pid, 'fixture_away': False},
                                 workDir=str(self.work))['result']
-        self.assertEqual((cleared['decision'], cleared['reason'], cleared['dispatched']),
-                         ('allowed', None, True), cleared)
-        self.assertGreater(cleared['structuredContent']['change_count'], after['change_count'])
-        self.assertIsNone(cleared['structuredContent']['type'])
-        self.assertEqual(status(), cleared['structuredContent'])
+        self.assertEqual(refused['reason'], 'clipboard_person_present', refused)
+        self.assertEqual(status(), after)
+        cleared = clear(fixture_away=True)
+        self.assertGreater(cleared['change_count'], after['change_count'])
         subprocess.run([str(writer), self.pasteboard], check=True)
         after = status()
         home = next(self.work.glob('d-*'))
@@ -1925,6 +1944,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(result['decision'], 'allowed', result)
         self.assertIs(result.get('clipboard_changed'), False, result)
 
+        clear(fixture_away=True)
         result = self.dispatch('click', dict(press, fixture_copy=[str(writer), self.pasteboard],
                               fixture_copy_mode='foreground', fixture_effect='suspected_noop',
                               fixture_away=True, repeatable=True), workDir=str(self.work))['result']
@@ -1937,7 +1957,7 @@ if CommandLine.arguments.count == 2 {
                              fixture_copy_mode='foreground', fixture_copy_bundle='com.google.Chrome',
                              fixture_result={'structuredContent': {'effect': 'unverifiable'}},
                              fixture_away=True, repeatable=True)
-        unchanged = status()['change_count']
+        unchanged = clear(fixture_away=True)['change_count']
         pixel_route = {'structuredContent': {'effect': 'unverifiable', 'escalation': {'target': 'px'}}}
         for overrides in ({'fixture_away': False}, {'repeatable': False}, {'fixture_result': pixel_route}):
             result = self.dispatch('click', dict(chromium_copy, **overrides), workDir=str(self.work))['result']
@@ -1947,6 +1967,7 @@ if CommandLine.arguments.count == 2 {
         self.assertIs(result.get('clipboard_changed'), True, result)
         self.assertGreater(status()['change_count'], unchanged)
 
+        clear(fixture_away=True)
         result = self.dispatch('click', dict(chromium_copy, fixture_away=True, fixture_copy_mode='background'),
                                workDir=str(self.work))['result']
         self.assertIs(result.get('clipboard_changed'), True, result)
@@ -1975,13 +1996,21 @@ if CommandLine.arguments.count == 2 {
         for tool, args in [('click', {'element_token': 's00000001:2'}),
                            ('press_key', {'key': 'Return'})]:
             action = {'pid': pid, **args, 'fixture_timeline': str(self.root / 'timeline')}
+            overwrite = self.dispatch(tool, dict(action, copy_step='copy-value',
+                                                   fixture_copy=[str(writer), self.pasteboard]),
+                                      workDir=str(self.work))['result']
+            self.assertIs(overwrite.get('clipboard_changed'), False, overwrite)
+            self.assertEqual(overwrite.get('clipboard'), {
+                'changed': True, 'was_empty': False, 'type': 'text', 'byte_length': 10}, overwrite)
+            clear(fixture_away=True)
             unchanged = self.dispatch(tool, action, workDir=str(self.work))['result']
             self.assertEqual(unchanged.get('clipboard'), {
                 'changed': False, 'type': None, 'byte_length': None}, unchanged)
             changed = self.dispatch(tool, dict(action, fixture_copy=[str(writer), self.pasteboard]),
                                     workDir=str(self.work))['result']
             self.assertEqual(changed.get('clipboard'), {
-                'changed': True, 'type': 'text', 'byte_length': 10}, changed)
+                'changed': True, 'was_empty': True, 'type': 'text', 'byte_length': 10}, changed)
+        print('clipboard_clear=idle_and_approved present=unchanged declined=unchanged overwrite=unverified')
         print('clipboard_probe=metadata_only unchanged=unverified background=verified '
               'between_attempts=unverified foreground=verified unlabeled_tools=2 unlabeled_chromium=no_retry')
 

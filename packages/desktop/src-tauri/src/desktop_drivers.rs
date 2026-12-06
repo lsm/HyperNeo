@@ -1051,7 +1051,7 @@ impl Drivers {
                         }
                     }
                     let tool = request.tool.as_deref().unwrap_or_default();
-                    if worker.is_none() && tool != "clipboard_status" {
+                    if worker.is_none() && !matches!(tool, "clipboard_status" | "clipboard_clear") {
                         self.start_driver(
                             &worker_id,
                             &directory,
@@ -1137,6 +1137,54 @@ impl Drivers {
                             false,
                         )));
                     };
+                    if tool == "clipboard_clear" {
+                        let arguments = request.arguments.as_ref().unwrap_or(&Value::Null);
+                        let before = clipboard::change_count();
+                        let approval = if arguments["secret_copy"] == true
+                            && !delivery::person_away(arguments)
+                        {
+                            Some(owner_answer(deadline, async {
+                                match tokio::task::spawn_blocking(grants::approve_secret_clipboard_clear).await {
+                                    Ok(true) => "allowed",
+                                    Ok(false) => "owner_declined",
+                                    Err(_) => "guards_unavailable",
+                                }
+                            })
+                            .await)
+                        } else {
+                            None
+                        };
+                        acting.settled = true;
+                        if Call::stopped(&call) {
+                            return Ok(Some(stopped()));
+                        }
+                        if screen_locked() {
+                            return Ok(Some(finish(bundle, class, "refused", json!("screen_locked"), false)));
+                        }
+                        if let Some(reason) = clipboard::clear_refusal(
+                            delivery::person_away(arguments),
+                            approval,
+                        ) {
+                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                        }
+                        if self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                            || Instant::now() >= deadline
+                        {
+                            return Ok(Some(finish(bundle, class, "refused", json!("unverifiable"), false)));
+                        }
+                        if approval.is_some()
+                            && target::resolve(tool, arguments, observed.get("instance"))["value"] != observed
+                        {
+                            return Ok(Some(finish(bundle, class, "refused", json!("target_mismatch"), false)));
+                        }
+                        let (sent, status) = clipboard::clear(before);
+                        let reason = if status.is_some() { Value::Null } else { json!("unverifiable") };
+                        let mut reply = finish(bundle, class, "allowed", reason, sent);
+                        if let Some(status) = status {
+                            reply["structuredContent"] = status;
+                        }
+                        return Ok(Some(reply));
+                    }
                     if tool == "clipboard_status" {
                         let status = timeout_at(
                             deadline.min(Instant::now() + limit),
@@ -1260,7 +1308,7 @@ impl Drivers {
                         }
                     }
                     let track_clipboard = clipboard::tracks(tool) && !raises;
-                    let before_copy = track_clipboard.then(clipboard::change_count).flatten();
+                    let before_copy = track_clipboard.then(clipboard::baseline).flatten();
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
@@ -1327,7 +1375,7 @@ impl Drivers {
                             && delivery::person_away(arguments)
                             && Instant::now() < deadline
                             // A write between attempts can prevent a replay, but cannot verify a copy.
-                            && before_copy.is_none_or(|before| clipboard::change_count() == Some(before))
+                            && before_copy.is_none_or(|before| clipboard::change_count() == Some(before.count))
                         {
                             arguments["delivery_mode"] = json!("foreground");
                             outcome = timeout_at(
@@ -1401,8 +1449,7 @@ impl Drivers {
                             clipboard = json!("unverifiable");
                         }
                         if copy_step {
-                            reply["clipboard_changed"] =
-                                json!(clipboard["changed"] == true && clipboard["type"].is_string());
+                            reply["clipboard_changed"] = json!(clipboard::proves_copy(&clipboard));
                         }
                         reply["clipboard"] = clipboard;
                     }
