@@ -68,6 +68,8 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'Explain why this change has no deployable behavior before recording smoke as inapplicable.',
   running_build_must_contain_merge:
     'Observe the named running build and confirm it contains the merge commit before recording smoke.',
+  desktop_app_must_contain_merge:
+    'The HyperNeo desktop app beside that daemon runs a build without the merge commit. Tell the human the app needs the new build; record smoke after it runs one containing the merge.',
   already_claimed:
     'Another start already claimed this card. Read the card with neo.snapshot and wait for that start to finish instead of starting it again.',
   already_started:

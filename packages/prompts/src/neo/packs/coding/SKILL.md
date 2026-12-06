@@ -163,7 +163,11 @@ work open. Use its returned SHA-pinned command only after re-reading the head
 immediately before the repository-authorized manual merge. Never enable auto-merge.
 After deployment, have the assigned Verify actor smoke the changed behavior and
 relay `neo.coding.smoke` with its actor/ref, merge commit, actual running build and
-evidence; failure keeps the todo open. Non-deployable work records inapplicability
+evidence; failure keeps the todo open. Where the HyperNeo desktop app runs beside
+the daemon, deployed means both run builds containing the merge: `system.health`
+shows the app's `desktopApp` build and whether it matches the daemon. Never call
+work deployed when only the daemon was updated; tell the human the app still needs
+the new build. Non-deployable work records inapplicability
 with a reason. Existing historical outcomes and unassigned legacy todos keep their
 original checks; do not backfill assignments onto completed work.
 

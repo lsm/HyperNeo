@@ -29,6 +29,8 @@ import { sessionProjectionReads } from '../storage/repositories/session-projecti
 import type { DaemonInternalEventMap, InternalEventBus } from './internal-event-bus.ts';
 import { sanitizeGlobalSettings } from './rpc-handlers/settings-handlers.ts';
 import { BUILD_METADATA } from './build-metadata.ts';
+import { getDataDir } from './data-dir.ts';
+import { readDesktopAppHealth } from './desktop/app-build.ts';
 
 const startTime = Date.now();
 
@@ -318,6 +320,7 @@ export class StateProjectionService {
             .getDatabase()
             .gateway.call(healthSessionCountReads, 'countHumanSessions'),
         },
+        desktopApp: await readDesktopAppHealth(getDataDir(), BUILD_METADATA.commit),
       },
 
       apiConnection: this.apiConnectionState,

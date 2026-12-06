@@ -527,6 +527,12 @@ impl Drivers {
         {
             return Err("Desktop host is shutting down".into());
         }
+        if request.action == "build" {
+            return Ok(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "commit": option_env!("HYPERNEO_BUILD_COMMIT"),
+            }));
+        }
         if request.action == "closeEnded" {
             return self
                 .close_ended(request.todos.as_deref().unwrap_or_default())
@@ -1270,9 +1276,14 @@ impl Drivers {
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
+                        let copy_target = before_copy.filter(|_| copy_step).and(bundle.as_str());
+                        #[cfg(test)]
+                        let copy_target = copy_target.map(|bundle| {
+                            arguments["fixture_copy_bundle"].as_str().unwrap_or(bundle)
+                        });
                         // Recheck for the person, stop and shutdown after the foreground wait.
-                        if delivery::wants_foreground(tool, arguments, body, repeatable)
-                            && clipboard["changed"] != true
+                        if clipboard["changed"] != true
+                            && delivery::wants_foreground(tool, arguments, body, repeatable, copy_target)
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
                             && tokio::select! {
@@ -1797,6 +1808,21 @@ mod peer_tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         false
+    }
+
+    #[tokio::test]
+    async fn build_reports_the_app_version_and_commit() {
+        let directory = tempfile::tempdir().unwrap();
+        let drivers = locked_use_drivers(&directory, None);
+        let request = serde_json::from_str(r#"{"action":"build"}"#).unwrap();
+        let build = drivers
+            .request(request, Instant::now() + Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
+        let commit = build["commit"].as_str().unwrap();
+        assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
+        assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 
     #[tokio::test]

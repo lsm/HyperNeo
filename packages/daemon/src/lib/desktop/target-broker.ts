@@ -33,11 +33,11 @@ const Reply = z.object({
   ]),
 });
 
-function ask(socket: string, request: Record<string, unknown>) {
+export function ask(socket: string, request: Record<string, unknown>, waitMs = 50000) {
   return new Promise<string | null>((resolve) => {
     const client = createConnection(socket);
     let text = '';
-    const timer = setTimeout(() => finish(null), 50000);
+    const timer = setTimeout(() => finish(null), waitMs);
     function finish(line: string | null) {
       clearTimeout(timer);
       client.destroy();
