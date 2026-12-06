@@ -3,6 +3,7 @@ import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
 import { DESKTOP_MCP_SERVER_NAME, DESKTOP_SELF_WAKE_TOOLS } from '../desktop/worker-profile.ts';
 import { WorkerActionSchema } from '../desktop/worker-action.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
+import { PlanCheckReportSchema } from '../messaging/message-send.ts';
 import {
   createOperationMcpHandler,
   OperationMcpInvocationSchema,
@@ -40,6 +41,7 @@ type OperationMcpRegistration = [
 const DesktopReport = z.object({
   kind: z.enum(['done', 'question', 'blocked', 'failed']),
   text: z.string().trim().min(1),
+  check: PlanCheckReportSchema.optional(),
   question: z
     .object({
       title: z.string().trim().min(1).max(80),
@@ -78,10 +80,10 @@ export function registerOperationMcpTools(
     }
     register(
       'report',
-      'Send a result, question or blocker for the assigned task.',
+      'Send a result, question or blocker for the assigned task. For a plan verdict, include check with the step IDs.',
       DesktopReport.shape,
       async (args) => {
-        const { kind, text, question } = DesktopReport.parse(args);
+        const { kind, text, question, check } = DesktopReport.parse(args);
         const target = reportTarget?.();
         if (!target || (question && kind !== 'question' && kind !== 'blocked')) {
           return {
@@ -95,6 +97,7 @@ export function registerOperationMcpTools(
             to: target.to,
             kind,
             text,
+            ...(check ? { check } : {}),
             ...(question ? { question: { ...question, todoId: target.todoId } } : {}),
           },
         });
@@ -106,7 +109,7 @@ export function registerOperationMcpTools(
               content: [
                 {
                   type: 'text',
-                  text: (question?.action && result?.reason) || 'Report was not delivered.',
+                  text: result?.reason || 'Report was not delivered.',
                 },
               ],
             };

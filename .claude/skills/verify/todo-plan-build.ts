@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import type { Result, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import type { Result, WorkRef, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { neoPlanRefusal, neoRecordedPlanFacts } from '../../../packages/daemon/src/lib/neo/todo-follow-up.ts';
+import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
+import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { WorkDeliveryInputRepository } from '../../../packages/daemon/src/storage/repositories/work-delivery-input-repository.ts';
@@ -21,6 +24,7 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const folder = join(run, 'project');
 mkdirSync(join(run, 'evidence'), { recursive: true });
 mkdirSync(folder);
+copyFileSync(new URL('./gh-stub.sh', import.meta.url), join(run, 'bin/gh'));
 for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'])
   assert(!process.env[key]);
 const mock = await createMockApiServer({ port: 0 });
@@ -38,6 +42,8 @@ const hub = new MessageHub({ defaultSessionId: 'global' });
 const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws` });
 hub.registerTransport(transport);
 const observed: Record<string, unknown> = {};
+let desktop: ReturnType<typeof createOperationMcpServer> | undefined;
+let client: Client | undefined;
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
@@ -91,14 +97,17 @@ try {
     'Document cache expiry', 'Cover the requirements', 'Synthetic design', 'Preserve cache keys', 'Additional notes',
     'Fail if any step’s done condition can pass before that step’s work is done',
     '- Add expiry (step): no check; done when Built',
+    'hyperneo send <neo> --check pass|fail --steps', 'use report with kind "done"',
   ])
     assert(delivery.message.includes(item), item);
   assert(delivery.outcome && 'ref' in delivery.outcome && delivery.outcome.model, JSON.stringify(delivery.outcome));
   observed.brief = delivery.message;
-  const send = (from: string, stepIds: string[]) => invokeOperation(registry, 'message.send', {
-    to: owner, text: `Synthetic check ${stepIds.join(',')}`, check: { verdict: 'pass', stepIds },
+  const send = (from: string, stepIds: string[], verdict: 'pass' | 'fail' = 'pass') => invokeOperation(registry, 'message.send', {
+    to: owner, text: `Synthetic ${verdict} check ${stepIds.join(',')}`, check: { verdict, stepIds },
   }, { source: 'internal', sessionId: from, role: 'direct_task_worker' });
-  observed.noDoerReport = await send(result.value.ref.id, ['step']);
+  const noDoerReceipt = await send(result.value.ref.id, ['step']);
+  observed.noDoerReport = noDoerReceipt;
+  assert(noDoerReceipt.kind === 'completed' && (noDoerReceipt.value as { kind: string }).kind === 'accepted');
   const noDoer = store.getTodo('plan')?.planCheck;
   assert(noDoer && 'stepIds' in noDoer, JSON.stringify(observed.noDoerReport));
   assert.deepEqual(noDoer.stepIds, ['step']);
@@ -107,19 +116,98 @@ try {
     neoRecordedPlanFacts(store.getTodo('plan')!, store.listTodos('ask'), []),
     'check'
   );
-  const cli = Bun.spawn([
-    process.execPath, 'packages/cli/main.ts', 'send', owner, '--from', result.value.ref.id,
-    '--check', 'pass', '--steps', 'step', 'Checked the plan from the CLI.',
-  ], { stdout: 'pipe', stderr: 'pipe' });
-  const [cliExit, cliOutput, cliError] = await Promise.all([
-    cli.exited, new Response(cli.stdout).text(), new Response(cli.stderr).text(),
-  ]);
-  observed.cli = { exit: cliExit, output: cliOutput, error: cliError };
-  assert.equal(cliExit, 0, cliError);
-  assert.equal(JSON.parse(cliOutput).kind, 'accepted');
+  const deliveryStore = new WorkDeliveryInputRepository(db);
+  const recordedChecker = async (ref: WorkRef, model?: string) => {
+    const receipt = await deliveryStore.accept('plan', `session:${owner}`, { ...delivery.target, adapter: ref.adapter }, 'Synthetic external checker', 4);
+    await deliveryStore.recordOutcome(receipt, { ref, model }, 5);
+  };
+  const codexChecker = { adapter: 'codex-desktop', id: 'synthetic-codex-checker' };
+  await recordedChecker(codexChecker, 'synthetic-codex-model');
+  const cliSend = async (steps: string) => {
+    const cli = Bun.spawn([
+      process.execPath, 'packages/cli/main.ts', 'send', owner, '--from', `${codexChecker.adapter}:${codexChecker.id}`,
+      '--check', 'pass', '--steps', steps, 'Checked the plan from the CLI.',
+    ], { stdout: 'pipe', stderr: 'pipe' });
+    const [exit, stdout, stderr] = await Promise.all([
+      cli.exited, new Response(cli.stdout).text(), new Response(cli.stderr).text(),
+    ]);
+    assert(stdout, stderr);
+    return { exit, reply: JSON.parse(stdout) };
+  };
+  const cliAccepted = await cliSend('step');
+  observed.cli = cliAccepted;
+  assert.equal(cliAccepted.exit, 0);
+  assert.equal(cliAccepted.reply.kind, 'accepted');
   assert.equal(planCheckReason(), null, 'the CLI report must satisfy the plan-check gate');
   db.prepare("UPDATE neo_todos SET plan_check_json=NULL WHERE id='plan'").run();
-  const deliveryStore = new WorkDeliveryInputRepository(db);
+
+  desktop = createOperationMcpServer(registry, () => ({
+    role: 'direct_task_worker', profile: 'desktop', sessionId: result.value.ref.id,
+  }), undefined, 'desktop', () => ({ to: owner, todoId: 'plan' }));
+  client = new Client({ name: 'plan-check-proof', version: '1' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await desktop.instance.connect(serverSide);
+  await client.connect(clientSide);
+  const desktopSend = (stepIds: string[]) => client!.callTool({
+    name: 'report', arguments: { kind: 'done', text: 'Checked the plan from desktop.', check: { verdict: 'pass', stepIds } },
+  });
+  const desktopAccepted = await desktopSend(['step']);
+  assert.deepEqual(desktopAccepted.content, [{ type: 'text', text: 'Report received.' }]);
+  assert.equal(planCheckReason(), null, 'the desktop report must satisfy the plan-check gate');
+  observed.desktop = desktopAccepted;
+  db.prepare("UPDATE neo_todos SET plan_check_json=NULL WHERE id='plan'").run();
+
+  const rejected: string[] = [];
+  const mailboxCount = () => (db.prepare("SELECT COUNT(*) AS count FROM job_queue WHERE queue = 'mailbox'").get() as { count: number }).count;
+  const refuses = async (reason: string, from = result.value.ref.id, stepIds = ['step']) => {
+    const before = mailboxCount();
+    const checkBefore = store.getTodo('plan')?.planCheck;
+    const outcome = await send(from, stepIds);
+    assert(outcome.kind === 'completed');
+    assert.deepEqual(outcome.value, { kind: 'rejected', reason });
+    assert.deepEqual(store.getTodo('plan')?.planCheck, checkBefore);
+    assert.equal(mailboxCount(), before);
+    rejected.push(reason);
+  };
+  await refuses('no_check_delivery', 'codex-desktop:unknown-checker');
+  const planState = store.getTodo('plan')!.state;
+  db.prepare("UPDATE neo_todos SET state='removed' WHERE id='plan'").run();
+  await refuses('todo_gone');
+  db.prepare("UPDATE neo_todos SET state=? WHERE id='plan'").run(planState);
+  await recordedChecker({ adapter: 'codex-desktop', id: 'unknown-model' });
+  await refuses('checker_model_unknown', 'codex-desktop:unknown-model');
+  const setDoer = (id: string, model: string | null) => {
+    db.prepare("DELETE FROM neo_todo_roles WHERE todo_id='plan' AND role='do'").run();
+    db.prepare("INSERT INTO neo_todo_roles (todo_id,role,adapter,id,model,at) VALUES ('plan','do','hyperneo',?,?,6)").run(id, model);
+  };
+  setDoer('synthetic-author', null);
+  await refuses('doer_model_unknown');
+  setDoer(result.value.ref.id, delivery.outcome.model);
+  await refuses('checker_is_doer');
+  setDoer('synthetic-author', delivery.outcome.model);
+  await refuses('same_model_as_doer');
+  db.prepare("DELETE FROM neo_todo_roles WHERE todo_id='plan' AND role='do'").run();
+  await refuses('steps_differ: expected step', result.value.ref.id, ['wrong']);
+  const beforeRefusedTools = mailboxCount();
+  const badCli = await cliSend('wrong');
+  assert.equal(badCli.exit, 1);
+  assert.deepEqual(badCli.reply, { kind: 'rejected', reason: 'steps_differ: expected step' });
+  const badDesktop = await desktopSend(['wrong']);
+  assert.equal(badDesktop.isError, true);
+  assert.deepEqual(badDesktop.content, [{ type: 'text', text: 'steps_differ: expected step' }]);
+  assert.equal(mailboxCount(), beforeRefusedTools);
+  assert.match(planCheckReason() ?? '', /^plan_check_missing/);
+  const extraStep = store.addTodo('extra', 'ask', { title: 'Extra step', doneWhen: 'Built', check: null, instruction: null, named: null, dependsOn: ['plan'] }, 6);
+  await refuses('steps_changed');
+  store.updateTodo(extraStep, { state: 'removed' }, 7);
+  const beforeFail = mailboxCount();
+  const fail = await send(result.value.ref.id, ['step'], 'fail');
+  assert(fail.kind === 'completed' && (fail.value as { kind: string }).kind === 'accepted');
+  assert.equal(mailboxCount(), beforeFail + 1);
+  assert.match(planCheckReason() ?? '', /^plan_check_missing/);
+  observed.refusals = rejected;
+  observed.failDeliveredWithoutCheck = true;
+
   const author = await deliveryStore.accept('plan', `session:${owner}`, {
     verb: 'start', adapter: 'hyperneo',
     place: { machine: 'synthetic', name: 'Other daemon', daemon: 'synthetic-remote' },
@@ -129,8 +217,6 @@ try {
     ref: { adapter: 'hyperneo', id: 'synthetic-author', daemon: 'synthetic-remote' },
     model: 'synthetic-author-model',
   }, 3);
-  await send(result.value.ref.id, ['wrong']);
-  assert.equal(store.getTodo('plan')?.planCheck, undefined);
   const report = await send(result.value.ref.id, ['step']);
   observed.report = report;
   const recorded = store.getTodo('plan')?.planCheck;
@@ -143,12 +229,14 @@ try {
   }, caller);
   observed.card = card;
   assert(card.kind === 'completed' && (card.value as { ok: boolean }).ok, JSON.stringify(card));
-  console.log('PASS: dormant admission, empty plan refusal, checker brief with step-coverage rule and pack step checks, no-doer plan pass, mismatched report, remote-authored plan pass, sign-off card; count=7');
+  console.log(`PASS: three report paths; ${rejected.length} refusal reasons; fail delivered without a passing check; sign-off card opened`);
 } catch (error) {
   observed.error = String(error);
   throw error;
 } finally {
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(observed, null, 2));
+  await client?.close();
+  await desktop?.instance.close();
   transport.disconnect?.();
   await Promise.race([app.cleanup(), new Promise((done) => setTimeout(done, 10_000))]);
   await mock.stop();

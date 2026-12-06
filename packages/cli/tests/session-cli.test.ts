@@ -30,6 +30,31 @@ describe('hyperneo send, question and build', () => {
       planSessionCommand(['send', 'neo:root', 'PR merged', '--kind', 'done'], 'worker')
     ).toHaveProperty('reason');
   });
+  test('send --check submits a verdict and named steps with the report text', () => {
+    expect(
+      planSessionCommand(
+        ['send', 'neo:root', '--check', 'pass', '--steps', 'a,b', 'Checked.'],
+        'worker'
+      )
+    ).toEqual({
+      value: {
+        name: 'message.send',
+        input: {
+          to: 'neo:root',
+          text: 'Checked.',
+          check: { verdict: 'pass', stepIds: ['a', 'b'] },
+        },
+      },
+    });
+    for (const args of [
+      ['--check', 'unknown', '--steps', 'a', 'Checked.'],
+      ['--check', 'fail', '--steps', 'a,', 'Checked.'],
+      ['--check', 'fail', '--steps', 'a'],
+      ['Checked.', '--steps', 'a'],
+      ['--kind', 'done', '--check', 'pass', '--steps', 'a', 'Checked.'],
+    ])
+      expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
+  });
   test('a misplaced --from flag fails instead of silently becoming report text', () => {
     for (const args of [
       ['send', 'neo:root', '--kind', 'done', '--from', 'copilot-cli:w1', 'shipped'],

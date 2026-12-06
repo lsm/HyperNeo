@@ -53,6 +53,21 @@ export function planSessionCommand(
   if (command === 'usage') return planUsageCommand(args.slice(1), now);
   if (command === 'send' && (target === '--from' || rest.includes('--from')))
     return { reason: SESSION_CLI_USAGE };
+  if (command === 'send' && target && rest[0] === '--check') {
+    const [, verdict, flag, steps, ...message] = rest;
+    const stepIds = steps?.split(',').map((id) => id.trim());
+    const text = message.join(' ');
+    return (verdict === 'pass' || verdict === 'fail') &&
+      flag === '--steps' &&
+      stepIds?.every(Boolean) &&
+      text.trim()
+      ? {
+          value: { name: 'message.send', input: { to: target, text, check: { verdict, stepIds } } },
+        }
+      : { reason: SESSION_CLI_USAGE };
+  }
+  if (command === 'send' && (rest.includes('--check') || rest.includes('--steps')))
+    return { reason: SESSION_CLI_USAGE };
   if (command === 'send' && target && rest[0] === '--kind') {
     const kind = WORKER_REPORT_KINDS.find((value) => value === rest[1]);
     const text = rest.slice(2).join(' ');
