@@ -70,6 +70,7 @@ import {
   readDriverFolder,
   isWaitingOnPrompt,
   readDriverLastInputAt,
+  readDriverHolds,
   readDriverLive,
   readDriverOutcome,
   readDriverSendBaseline,
@@ -851,8 +852,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     for (const [worker, { id, ref }] of targets) {
       const ask = store.getAsk(store.getTodo(id)?.askId ?? '');
       if (!ask || !ref || ref.adapter === 'space') continue;
-      const live = await workerLive(ask, ref);
-      if (isBusyWork(live?.status)) busy.push(worker);
+      const synced = await sessions.read('syncedLive', ref);
+      if (
+        isBusyWork(synced?.status) ||
+        readDriverHolds(await deps.invoke(caller(ask), 'work.status', { ref }))
+      )
+        busy.push(worker);
     }
     return busy;
   };

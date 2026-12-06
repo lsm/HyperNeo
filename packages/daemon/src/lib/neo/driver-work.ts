@@ -33,7 +33,7 @@ import {
   type WorkTurnQuestion,
   WorkTurnQuestionSchema,
 } from '../drivers/types.ts';
-import { WORK_MESSAGE_MAX } from '../drivers/work-operations.ts';
+import { isBusyWork, WORK_MESSAGE_MAX } from '../drivers/work-operations.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import { NeoReadWorkTarget } from './read-work.ts';
@@ -370,6 +370,11 @@ function parseDriverStatus(outcome: OperationOutcome): DriverStatus | null {
 export function readDriverFolder(outcome: OperationOutcome): string | undefined {
   const status = parseDriverStatus(outcome);
   return status?.execution?.directory ?? status?.place?.folder;
+}
+
+export function readDriverHolds(outcome: OperationOutcome): boolean {
+  const reply = parseDriverStatusReply(outcome);
+  return reply?.ok ? isBusyWork(reply.value.status) : reply?.reason === 'busy';
 }
 
 export function readDriverLive(outcome: OperationOutcome): {
