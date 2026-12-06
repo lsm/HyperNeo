@@ -92,11 +92,18 @@ try {
   await refusal('Task finished');
   db.prepare("UPDATE neo_todos SET done_when = 'Fixture ready', instruction = 'Read clipboard status' WHERE id = ?").run(todo);
   await refusal('Copied the fixture to the clipboard');
+  await refusal('Copied the tracking number');
+  db.prepare("UPDATE neo_todos SET done_when = 'Value copied' WHERE id = ?").run(todo);
+  await refusal('Value ready');
+  db.prepare("UPDATE neo_todos SET instruction = 'Copy the tracking number', done_when = 'Fixture ready' WHERE id = ?").run(todo);
+  await refusal('Done, copied it');
   const clickUnlabeled = () => tools.get('click')!({ pid: 123, element_token: 's00000001:2' });
   db.prepare("UPDATE neo_todos SET instruction = 'Copy the build log into the ticket', done_when = 'Build log copied into the ticket' WHERE id = ?").run(todo);
   nextCopy = false;
   assert.equal(JSON.parse((await clickUnlabeled()).content[0].text).clipboard.changed, false);
   assert.equal((await report('Copied the build log into the ticket')).content[0].text, 'Report received.');
+  db.prepare("UPDATE neo_todos SET instruction = 'Copy the tracking number into the ticket', done_when = 'Tracking number copied into the ticket' WHERE id = ?").run(todo);
+  assert.equal((await report('Copied the tracking number into the ticket')).content[0].text, 'Report received.');
   db.prepare("UPDATE neo_todos SET instruction = 'Copy the fixture to the clipboard', done_when = 'Fixture ready' WHERE id = ?").run(todo);
   nextCopy = null;
   assert.equal(JSON.parse((await clickUnlabeled()).content[0].text).clipboard, 'unverifiable');
@@ -153,10 +160,10 @@ try {
   assert.equal(attempts.length, 4);
   assert(attempts.includes(false) && attempts.includes(true));
   assert(!JSON.stringify(audit.listBySession(worker)).includes(marker));
-  const evidence = { metadata: sample, refused: 8, accepted: 4, auditedAttempts: attempts.length,
+  const evidence = { metadata: sample, refused: 11, accepted: 5, auditedAttempts: attempts.length,
     auditTimestampAdvanced: settledEntry.timestamp > pendingEntry.timestamp };
   writeFileSync(join(run, 'evidence/clipboard.json'), JSON.stringify(evidence, null, 2));
-  console.log('desktop copy PASS metadata_fields=3 refused_reports=8 accepted_reports=4 audited_attempts=4 unlabeled_changes=1 non_clipboard_copy=accepted legacy_copy=accepted settlement_timestamp=advanced');
+  console.log('desktop copy PASS metadata_fields=3 refused_reports=11 accepted_reports=5 audited_attempts=4 unlabeled_changes=1 non_clipboard_copy=accepted legacy_copy=accepted settlement_timestamp=advanced');
 } finally {
   releaseCopy.resolve(false);
   await new Promise<void>((done) => host.close(() => done()));

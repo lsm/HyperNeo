@@ -1954,7 +1954,7 @@ if CommandLine.arguments.count == 2 {
         del unlabeled_copy['copy_step']
         result = self.dispatch('click', unlabeled_copy, workDir=str(self.work))['result']
         self.assertEqual(result.get('clipboard'), {
-            'changed': False, 'type': 'text', 'byte_length': 10}, result)
+            'changed': False, 'type': None, 'byte_length': None}, result)
         self.assertEqual(status()['change_count'], unchanged)
 
         self.call('fixture-admit', tool='press_key', arguments={'pid': pid})
@@ -1963,7 +1963,7 @@ if CommandLine.arguments.count == 2 {
             action = {'pid': pid, **args, 'fixture_timeline': str(self.root / 'timeline')}
             unchanged = self.dispatch(tool, action, workDir=str(self.work))['result']
             self.assertEqual(unchanged.get('clipboard'), {
-                'changed': False, 'type': 'text', 'byte_length': 10}, unchanged)
+                'changed': False, 'type': None, 'byte_length': None}, unchanged)
             changed = self.dispatch(tool, dict(action, fixture_copy=[str(writer), self.pasteboard]),
                                     workDir=str(self.work))['result']
             self.assertEqual(changed.get('clipboard'), {
