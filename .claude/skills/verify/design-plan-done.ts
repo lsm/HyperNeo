@@ -1,6 +1,6 @@
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
@@ -82,6 +82,7 @@ try {
   const unchecked = await call('neo.todo.done', { todoId: stepped });
   assert(!unchecked.ok && unchecked.reason?.startsWith('plan_check_missing'), `steps still need the plan check: ${JSON.stringify(unchecked)}`);
   assert.match(unchecked.reason ?? '', /work\.start checkPlan/);
+  assert(!readFileSync(join(run, 'evidence/gh.log'), 'utf8').includes('/pull/2'), 'a plan with steps reads no PR facts');
   const raced = design('raced', 4);
   const racing = call('neo.todo.done', { todoId: raced });
   await new Promise((done) => setTimeout(done, 500));

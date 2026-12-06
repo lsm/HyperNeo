@@ -20,6 +20,7 @@ import type { AdapterIdentity } from '../drivers/types.ts';
 import { canonicalNeoTarget, neoTargetIdentityRefusal } from './driver-work.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { getDataDir } from '../data-dir.ts';
+import { livePlanSteps } from './todo-follow-up.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import {
   readNeoTodoCompletion,
@@ -98,7 +99,10 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
       async (request: Input) => {
         if (request.kind !== 'done') return request;
         const todo = await deps.gateway.call(neoTodoReads, 'getTodo', request.todoId);
-        const pack = todo?.plan && deps.packs().find((entry) => entry.id === todo.check?.pack);
+        if (!todo?.plan || !['todo', 'doing', 'blocked'].includes(todo.state)) return request;
+        const family = await deps.gateway.call(neoTodoReads, 'listFamilyTodos', todo.askId);
+        if (livePlanSteps(todo.id, family).length) return request;
+        const pack = deps.packs().find((entry) => entry.id === todo.check?.pack);
         return pack && pack.readFacts && pack.judge
           ? {
               ...request,
