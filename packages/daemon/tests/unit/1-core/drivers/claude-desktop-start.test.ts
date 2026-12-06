@@ -136,6 +136,7 @@ describe('claude-desktop start', () => {
         const cwd = args.includes('--worktree')
           ? join(spawnOptions?.cwd ?? '', '.claude', 'worktrees', worktree)
           : (spawnOptions?.cwd ?? '');
+        if (args.includes('--worktree') && code === 0) mkdirSync(cwd, { recursive: true });
         const transcripts = join(dir, 'projects', cwd.replace(/[/.]/g, '-'));
         mkdirSync(transcripts, { recursive: true });
         const desktop = options.desktop ?? 'imported';

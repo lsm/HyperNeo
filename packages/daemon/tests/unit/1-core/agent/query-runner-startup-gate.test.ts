@@ -291,6 +291,7 @@ describe('QueryRunner startup gate', () => {
     };
 
     await runner.start();
+    await ctx.queryPromise;
 
     expect(spawned).toHaveLength(0);
     expect(handleErrorSpy).toHaveBeenCalledWith(
