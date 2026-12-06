@@ -24,8 +24,8 @@ describe('parseThinking', () => {
     ['think48k', 'max'],
     ['think64k', 'ultra'],
     [' Extra \t High ', 'xhigh'],
-  ])('reads legacy %s as %s', (value, canonical) => {
-    expect(parseThinking(value)).toBe(canonical);
+  ])('only decodes legacy %s as %s through the legacy reader', (value, canonical) => {
+    expect(parseThinking(value)).toBeUndefined();
     expect(decodeLegacyThinking(value, 'level')).toBe(canonical);
   });
 

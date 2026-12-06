@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { SettingSource, ThinkingLevel } from '@hyperneo/shared';
+import type { SettingSource } from '@hyperneo/shared';
 import { SpaceLongHorizonAgentRepository } from '../../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { runMigration223 } from '../../../../../src/storage/schema/m223-unify-space-agents-copy.ts';
 import { createTables, runMigrations } from '../../../../../src/storage/schema/index.ts';
@@ -172,7 +172,7 @@ function mapperSource(seed: WorkerSeed) {
     status: seed.status,
     description: seed.description,
     model: seed.model,
-    thinkingLevel: seed.thinkingLevel as ThinkingLevel | null,
+    thinkingLevel: seed.thinkingLevel,
     provider: seed.provider,
     customPrompt: seed.customPrompt,
     instructions: seed.instructions,

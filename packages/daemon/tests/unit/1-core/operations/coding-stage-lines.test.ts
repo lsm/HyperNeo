@@ -36,7 +36,7 @@ describe('codingCandidateLine', () => {
 
   test('an omitted model resolves to the default line; effort is not part of the line and is kept as given', async () => {
     expect((await codingCandidateLine(lines, { adapter: 'hyperneo' })).line).toEqual(opusLine);
-    for (const effort of ['think24k', 'High', 'high']) {
+    for (const effort of ['High', 'high']) {
       const input: { adapter: string; model?: string; effort: string } = {
         adapter: 'hyperneo',
         effort,
@@ -47,6 +47,14 @@ describe('codingCandidateLine', () => {
         target: { adapter: 'hyperneo', model: 'claude-opus-5-5', effort },
       });
     }
+  });
+
+  test('a retired HyperNeo effort leaves the candidate unconfigured', async () => {
+    const target = { adapter: 'hyperneo', effort: 'think24k' };
+    expect(await codingCandidateLine(lines, target)).toEqual({
+      line: { provider: '', model: '', harness: 'hyperneo' },
+      target,
+    });
   });
 
   test('a hyperneo model that is unknown or unavailable has no provider', async () => {

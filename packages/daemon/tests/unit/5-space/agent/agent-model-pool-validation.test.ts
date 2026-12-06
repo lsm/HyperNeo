@@ -36,7 +36,7 @@ describe('validateAgentModelPool thinkingLevel', () => {
     expect(await validateAgentModelPool([entry({ thinkingLevel: null })])).toBeNull();
   });
 
-  test.each(['off', 'think8k', 'think16k', 'think24k', 'think32k'])('accepts %s', async (level) => {
+  test.each(['off', 'low', 'medium', 'high', 'xhigh'])('accepts %s', async (level) => {
     expect(await validateAgentModelPool([entry({ thinkingLevel: level })])).toBeNull();
   });
 

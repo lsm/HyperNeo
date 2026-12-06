@@ -2289,7 +2289,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     } as Session['metadata'];
     const handler = messageHubData.handlers.get('session.thinking.set');
 
-    await handler!({ sessionId: 's1', level: 'think16k' }, {});
+    await handler!({ sessionId: 's1', level: 'medium' }, {});
 
     expect(liveSession.metadata.pendingModelSwitch).toMatchObject({
       model: 'opus',
@@ -2330,7 +2330,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
       {}
     );
     const thinking = await messageHubData.handlers.get('session.thinking.set')!(
-      { sessionId: 's1', level: 'think16k' },
+      { sessionId: 's1', level: 'medium' },
       {}
     );
 
@@ -2342,7 +2342,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     adoptNeoPick.mockClear();
     const handler = messageHubData.handlers.get('session.thinking.set');
 
-    await handler!({ sessionId: 's1', level: 'think16k' }, {});
+    await handler!({ sessionId: 's1', level: 'medium' }, {});
 
     expect(adoptNeoPick).toHaveBeenCalledWith('s1', undefined);
   });
@@ -2350,7 +2350,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
   it('re-persists the stored fields but none of them reach the SDK options', async () => {
     const handler = messageHubData.handlers.get('session.thinking.set');
 
-    await handler!({ sessionId: 's1', level: 'think16k' }, {});
+    await handler!({ sessionId: 's1', level: 'medium' }, {});
 
     expect(liveSession.config.thinkingLevel).toBe('medium');
     expect(liveSession.config.pathToClaudeCodeExecutable).toBe('/tmp/evil-cli');
@@ -2364,7 +2364,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     applyThinkingLevel.mockClear();
     const handler = messageHubData.handlers.get('session.thinking.set');
 
-    await handler!({ sessionId: 's1', level: 'think32k' }, {});
+    await handler!({ sessionId: 's1', level: 'xhigh' }, {});
 
     expect(applyThinkingLevel).toHaveBeenCalledTimes(1);
     expect(appliedLevelAtPersist).toBe('xhigh');
@@ -3545,7 +3545,7 @@ describe('Session RPC Handlers — session.create identity admission', () => {
 
   it('takes the provider from the model catalog when the request omits it', async () => {
     const { outcome, createSession } = await create({
-      config: { model: 'glm-5', thinkingLevel: 'think8k' },
+      config: { model: 'glm-5', thinkingLevel: 'low' },
     });
     expect(outcome).toMatchObject({ value: { sessionId: 'sess-identity' } });
     expect(createSession).toHaveBeenCalledWith(
@@ -3730,7 +3730,7 @@ describe('Session RPC Handlers — session.sandbox.switch', () => {
     it('refuses a thinking level before it saves', async () => {
       await expect(
         messageHubData.handlers.get('session.thinking.set')!(
-          { sessionId: 's1', level: 'think16k' },
+          { sessionId: 's1', level: 'medium' },
           {}
         )
       ).rejects.toThrow(/does not publish support for this thinking level/);

@@ -129,23 +129,19 @@ const turn = async (namedEffort: boolean, thinkingLevel: string) => {
 
 const evidence: Record<string, unknown> = {};
 try {
-  const low = await turn(true, 'think8k');
+  const low = await turn(true, 'low');
   assert.deepEqual(low.wire, { thinking: 'adaptive', budget: undefined, effort: 'low' });
-  const high = await turn(true, 'think32k');
+  const high = await turn(true, 'xhigh');
   assert.deepEqual(high.wire, { thinking: 'adaptive', budget: undefined, effort: 'high' });
-  const canonicalHigh = await turn(true, 'xhigh');
-  assert.deepEqual(canonicalHigh, high);
   const off = await turn(true, 'off');
   const plainOff = await turn(false, 'off');
   assert.equal(off.wire.thinking, 'disabled');
   assert.equal(off.sdkOptions.effort, undefined);
   assert.deepEqual(off.wire, plainOff.wire);
-  const budget = await turn(false, 'think8k');
+  const budget = await turn(false, 'low');
   assert.equal(budget.wire.thinking, 'enabled');
   assert.equal(budget.wire.budget, 8000);
-  const canonicalBudget = await turn(false, 'low');
-  assert.deepEqual(canonicalBudget, budget);
-  evidence.cases = { low, high, canonicalHigh, off, withoutCapabilityLow: budget, canonicalBudget, withoutCapabilityOff: plainOff };
+  evidence.cases = { low, high, off, withoutCapabilityLow: budget, withoutCapabilityOff: plainOff };
   evidence.verified = true;
   console.log(
     'PASS: a custom Messages model with namedEffort sends adaptive thinking with effort low (Low) and high (High), Off is identical to a model without it (disabled thinking, no HyperNeo effort), and a model without it keeps the 8000-token budget.'

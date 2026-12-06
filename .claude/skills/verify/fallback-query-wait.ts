@@ -14,7 +14,7 @@ const run = resolve(process.argv.at(-1)!);
 const cancel = process.argv.includes('--cancel');
 const override = process.argv.includes('--override');
 const role = process.argv.includes('--neo') ? 'neo' : process.argv.includes('--front') ? 'front' : null;
-const ownFallback = { provider: 'anthropic', model: 'opus', thinkingLevel: 'think8k' as const };
+const ownFallback = { provider: 'anthropic', model: 'opus', thinkingLevel: 'low' as const };
 let resultAnnounced = false;
 let allowInterrupt = () => {};
 const interruptGate = new Promise<void>((done) => {
@@ -189,10 +189,10 @@ try {
   await app.settingsManager.updateGlobalSettingsAsync({
     modelFallbackMap: {
       [override ? 'anthropic/haiku' : 'anthropic/opus']: [
-        { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'think16k' },
+        { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'medium' },
       ],
     },
-    fallbackModels: [{ provider: 'anthropic', model: 'sonnet', thinkingLevel: 'think24k' }],
+    fallbackModels: [{ provider: 'anthropic', model: 'sonnet', thinkingLevel: 'high' }],
   });
   let roleSessionId: string | undefined;
   if (role) {

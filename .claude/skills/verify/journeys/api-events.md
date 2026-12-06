@@ -18,8 +18,8 @@ listen/say through RPC/MCP, including actual local audio/end/failure frames; and
 voice-stream RPCs relaying a local ASR transcript. Every received payload must
 validate against its source-owned Zod schema, and all five speech variants must
 arrive. The virtual session projection exercises the supported null-session
-case. The populated session emits both `medium` and `think16k` after a live
-thinking change. Contract tests check the published thinking vocabulary and
+case. The populated session emits `medium` and then `high` after a live
+thinking change. The thinking RPC refuses `think16k`. Contract tests check the published thinking vocabulary and
 populated processing/question shapes.
 
 Check stable export bytes, refusal of missing phone schemas, and payload drift

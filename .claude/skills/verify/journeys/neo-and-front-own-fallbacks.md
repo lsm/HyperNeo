@@ -8,7 +8,7 @@ bash .claude/skills/verify/proof-run.sh <absolute-fresh-evidence-dir> .claude/sk
 ```
 
 The helper saves a global chain (Sonnet) and, for Neo and the front, their own
-fallback list (Opus at think8k). With `--neo` it binds a synthetic `neo:` root
+fallback list (Opus at low). With `--neo` it binds a synthetic `neo:` root
 session; with `--front` it creates the front session whose id derives from the
 Neo conversation. Each session hits the scripted usage limit on Haiku.
 

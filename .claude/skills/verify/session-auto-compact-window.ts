@@ -122,7 +122,7 @@ try {
       title: 'Synthetic session window',
       workspacePath: join(run, 'workspace'),
       config: {
-        thinkingLevel: 'think24k',
+        thinkingLevel: 'high',
         provider: 'kimi',
         model: model.id,
         ...(window === undefined ? {} : { autoCompactWindow: window }),

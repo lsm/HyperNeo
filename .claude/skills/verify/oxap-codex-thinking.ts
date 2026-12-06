@@ -111,9 +111,10 @@ process.exit(await child.exited);
     hub.request<{ sessionId: string }>('session.create', {
       title, workspacePath: workspace, config: { model, provider: 'anthropic-codex', thinkingLevel },
     });
-  await assert.rejects(create(luna, 'Luna ultra refusal', 'think64k'), /does not publish support/);
+  await assert.rejects(create(luna, 'Legacy thinking refusal', 'think64k'), /unsupported_thinking/);
+  await assert.rejects(create(luna, 'Luna ultra refusal', 'ultra'), /does not publish support/);
   await assert.rejects(create(sol, 'Sol ultra refusal', 'ultra'), /OXAP.*cannot send ultra/);
-  const { sessionId } = await create(luna, 'GPT-6 Luna', 'think24k');
+  const { sessionId } = await create(luna, 'GPT-6 Luna', 'high');
   const { sessionId: solSessionId } = await create(sol, 'GPT-6.2 Sol', 'max');
   const session = async () => (await hub.request<{ session: Session }>('session.get', { sessionId })).session;
   const change = (level: string, id = sessionId) => hub.request('session.thinking.set', { sessionId: id, level });
@@ -135,7 +136,8 @@ process.exit(await child.exited);
   await turn('high');
   const thread = (await session()).sdkSessionId;
   assert(thread);
-  await assert.rejects(change('think64k'), /does not publish support/);
+  await assert.rejects(change('think64k'), /unsupported_thinking/);
+  await assert.rejects(change('ultra'), /does not publish support/);
   await assert.rejects(change('ultra', solSessionId), /OXAP.*cannot send ultra/);
   assert.equal((await session()).config.thinkingLevel, 'high');
   const daemon = app;
@@ -163,11 +165,11 @@ process.exit(await child.exited);
       wire.request = nativeRequest;
     }
   };
-  await verifyLostReceipt(() => change('think48k'));
+  await verifyLostReceipt(() => change('max'));
   await hub.request('session.resetQuery', { sessionId, restartQuery: false });
   await verifyLostReceipt(() => hub.request('operation.invoke', {
     name: 'session.runtimeSettings.update',
-    input: { sessionId, model: sol, thinkingLevel: 'think48k' },
+    input: { sessionId, model: sol, thinkingLevel: 'max' },
   }));
 
   const off = await wire.request('settings', {
@@ -183,7 +185,7 @@ process.exit(await child.exited);
     },
   }) as { payload?: { reasoning_level?: string } };
   assert.equal(off.payload?.reasoning_level, 'off');
-  for (const [level, effort] of [['think8k', 'low'], ['medium', 'medium'], ['xhigh', 'xhigh']]) {
+  for (const [level, effort] of [['low', 'low'], ['medium', 'medium'], ['xhigh', 'xhigh']]) {
     assert.deepEqual(await change(level), { success: true, thinkingLevel: effort });
     await turn(effort);
   }
@@ -229,7 +231,7 @@ process.exit(await child.exited);
     }
     await waitFor(() => isIdle(solSessionId), 'Sol turn did not settle');
   } else {
-    assert.deepEqual(await change('think48k'), { success: true, thinkingLevel: 'max' });
+    assert.deepEqual(await change('max'), { success: true, thinkingLevel: 'max' });
   }
   await turn('max');
   assert.equal((await session()).config.thinkingLevel, 'max');
