@@ -14,10 +14,10 @@ import {
 import { uptime } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { readProcessIdentity, type ProcessIdentity } from '../lib/runtime-process-identity.ts';
 import { isSqliteBusyError } from './busy-retry.ts';
 import { Database } from './sqlite-compat.ts';
 
-const EMPTY_LOCK_GRACE_MS = 10_000;
 const BOOT_TIME_MARGIN_MS = 2_000;
 const SQLITE_OWNER = 'hyperneo-sqlite-lock';
 
@@ -32,22 +32,30 @@ function isProcessAlive(pid: number): boolean {
 }
 
 const legacyLockBlocks = (superpipe({})('database-lock.legacy-admission') as PipelineAPI)
-  .input(['raw', 'modifiedAt', 'now', 'bootedAt', 'pidAlive'])
+  .input(['raw', 'modifiedAt', 'bootedAt', 'pidAlive', 'identity'])
   .pipe(
-    (raw: string, modifiedAt: number, now: number, bootedAt: number, pidAlive: boolean) => {
-      if (modifiedAt < bootedAt - BOOT_TIME_MARGIN_MS) return false;
-      if (raw === '') return now - modifiedAt < EMPTY_LOCK_GRACE_MS;
-      return raw.split('\n')[1] !== SQLITE_OWNER && pidAlive;
+    (
+      raw: string,
+      modifiedAt: number,
+      bootedAt: number,
+      pidAlive: boolean,
+      identity: ProcessIdentity | null
+    ) => {
+      if (raw === '') return true;
+      if (raw.split('\n')[1] === SQLITE_OWNER || !pidAlive) return false;
+      if (!identity) return true;
+      const startedAt = identity.seconds * 1_000 + identity.microseconds / 1_000;
+      return modifiedAt >= Math.min(bootedAt, startedAt) - BOOT_TIME_MARGIN_MS;
     },
-    ['raw', 'modifiedAt', 'now', 'bootedAt', 'pidAlive'],
+    ['raw', 'modifiedAt', 'bootedAt', 'pidAlive', 'identity'],
     'blocked'
   )
   .end('blocked') as (
   raw: string,
   modifiedAt: number,
-  now: number,
   bootedAt: number,
-  pidAlive: boolean
+  pidAlive: boolean,
+  identity: ProcessIdentity | null
 ) => boolean;
 
 export class DatabaseLock {
@@ -88,22 +96,20 @@ export class DatabaseLock {
     mkdirSync(dirname(this.lockPath), { recursive: true });
 
     const lease = new Database(`${this.lockPath}.sqlite`);
-    let fenced = false;
     try {
       lease.exec('BEGIN EXCLUSIVE');
       this.fenceLegacyStarts();
-      fenced = true;
-      this.removeAbandonedLegacyFile(this.lockPath);
-      writeFileSync(this.lockPath, `${process.pid}\n${SQLITE_OWNER}\n`, {
-        flag: 'wx',
-        mode: 0o600,
-      });
-    } catch (error) {
       try {
-        if (fenced) rmdirSync(this.legacyFence);
+        this.removeAbandonedLegacyFile(this.lockPath);
+        writeFileSync(this.lockPath, `${process.pid}\n${SQLITE_OWNER}\n`, {
+          flag: 'wx',
+          mode: 0o600,
+        });
       } finally {
-        lease.close();
+        rmdirSync(this.legacyFence);
       }
+    } catch (error) {
+      lease.close();
       if (isSqliteBusyError(error) || (error as NodeJS.ErrnoException).code === 'EEXIST')
         throw this.lockedError();
       throw error;
@@ -130,10 +136,11 @@ export class DatabaseLock {
     try {
       const raw = readFileSync(fd, 'utf8').trim();
       const file = fstatSync(fd);
-      const now = Date.now();
-      const bootedAt = now - uptime() * 1_000;
       const pid = Number.parseInt(raw, 10);
-      if (legacyLockBlocks(raw, file.mtimeMs, now, bootedAt, isProcessAlive(pid)))
+      const pidAlive = pid !== process.pid && isProcessAlive(pid);
+      const bootedAt = Date.now() - uptime() * 1_000;
+      const identity = pidAlive && file.mtimeMs < bootedAt ? readProcessIdentity(pid) : null;
+      if (legacyLockBlocks(raw, file.mtimeMs, bootedAt, pidAlive, identity))
         throw this.lockedError(
           raw === '' ? 'A legacy lock is being created.' : `Legacy lock PID: ${pid}.`
         );
@@ -155,11 +162,7 @@ export class DatabaseLock {
     try {
       rmSync(this.lockPath, { force: true });
     } finally {
-      try {
-        rmdirSync(this.legacyFence);
-      } finally {
-        lease.close();
-      }
+      lease.close();
     }
   }
 

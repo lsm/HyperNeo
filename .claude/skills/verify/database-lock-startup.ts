@@ -33,6 +33,20 @@ utimesSync(pidFile, 0, 0);
 
 const main = fileURLToPath(new URL('../../../packages/daemon/main.ts', import.meta.url));
 const preload = join(run, 'legacy-lock.ts');
+const steppedClock = join(run, 'stepped-clock.ts');
+const reusedPid = join(run, 'reused-pid.ts');
+writeFileSync(
+  steppedClock,
+  `
+    const realNow = Date.now;
+    Date.now = () => realNow() + (365 * 24 * 60 * 60 * 1_000);
+  `
+);
+writeFileSync(
+  reusedPid,
+  `import { writeFileSync } from 'node:fs';
+   writeFileSync(process.env.DB_PATH + '.lock', String(process.pid));\n`
+);
 if (legacySource) {
   writeFileSync(
     preload,
@@ -55,8 +69,10 @@ const terminate = () => {
 process.once('SIGINT', terminate);
 process.once('SIGTERM', terminate);
 
-function start(label: string, legacy = false) {
-  const child = spawn(process.execPath, legacy ? ['--preload', preload, main] : [main], {
+const preloads = { legacy: preload, 'stepped-clock': steppedClock, 'reused-pid': reusedPid };
+function start(label: string, mode?: keyof typeof preloads) {
+  const preloaded = mode && preloads[mode];
+  const child = spawn(process.execPath, preloaded ? ['--preload', preloaded, main] : [main], {
     env: {
       HOME: process.env.HOME,
       TMPDIR: process.env.TMPDIR,
@@ -139,15 +155,15 @@ function start(label: string, legacy = false) {
 }
 
 const owned: ReturnType<typeof start>[] = [];
-function daemon(label: string, legacy = false) {
-  const daemon = start(label, legacy);
+function daemon(label: string, mode?: keyof typeof preloads) {
+  const daemon = start(label, mode);
   owned.push(daemon);
   return daemon;
 }
 try {
   const current = daemon('stale-pid-recovered');
   await current.ready();
-  if (legacySource) await daemon('legacy-refused-while-current-holds', true).refused();
+  if (legacySource) await daemon('legacy-refused-while-current-holds', 'legacy').refused();
 
   const marker = readFileSync(pidFile, 'utf8');
   rmSync(pidFile);
@@ -155,6 +171,7 @@ try {
   writeFileSync(pidFile, marker);
   await current.stop('SIGKILL');
   assert(existsSync(pidFile), 'Expected the killed daemon to leave its compatibility record');
+  assert(!existsSync(`${pidFile}.takeover`));
   assert.match(marker, /^\d+\n.+/);
   writeFileSync(pidFile, marker.replace(/^\d+/, String(process.pid)));
 
@@ -163,22 +180,30 @@ try {
   await restarted.stop('SIGTERM');
   assert(!existsSync(pidFile));
 
+  const reused = daemon('starter-pid-reclaimed', 'reused-pid');
+  await reused.ready();
+  await reused.stop('SIGTERM');
+
   const alias = join(data, 'alias.db');
   linkSync(db, alias);
   await daemon('hard-linked-database-refused').refused(/multiple hard links/);
   rmSync(alias);
 
   if (legacySource) {
-    const legacy = daemon('legacy-started-after-current-stopped', true);
+    const legacy = daemon('legacy-started-after-current-stopped', 'legacy');
     await legacy.ready();
     assert.equal(readFileSync(pidFile, 'utf8'), String(legacy.pid));
     await daemon('current-refused-while-legacy-holds').refused();
+    await daemon('current-refused-after-clock-step', 'stepped-clock').refused();
     await legacy.stop('SIGTERM');
     const upgraded = daemon('current-started-after-legacy-stopped');
     await upgraded.ready();
-    await upgraded.stop('SIGTERM');
+    await upgraded.stop('SIGKILL');
+    const downgraded = daemon('legacy-started-after-current-sigkill', 'legacy');
+    await downgraded.ready();
+    await downgraded.stop('SIGTERM');
   }
-  console.log(`Verified ${legacySource ? 7 : 4} startup outcomes`);
+  console.log(`Verified ${legacySource ? 10 : 5} startup outcomes`);
 } finally {
   terminate();
   await Promise.all(owned.map((daemon) => daemon.exited));

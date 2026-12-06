@@ -18,8 +18,8 @@ Use this runbook when:
 The daemon opens the DB in WAL mode with `busy_timeout=5000`, `synchronous=NORMAL`,
 and `foreign_keys=ON`. It holds an exclusive SQLite transaction on `<db>.lock.sqlite`.
 Leave that file in place between runs so every daemon locks the same file.
-`<db>.lock` and the `<db>.lock.takeover` directory coordinate with older daemons
-and offline rebuilds.
+`<db>.lock` coordinates with older daemons and offline rebuilds. The daemon
+uses `<db>.lock.takeover` only while publishing that compatibility record.
 A clean shutdown runs `PRAGMA optimize` followed by `wal_checkpoint(TRUNCATE)`, so the `-wal`
 file is normally empty or absent while the daemon is stopped.
 
@@ -58,6 +58,11 @@ A clean shutdown removes the compatibility files. After a forced stop, the OS
 releases the transaction immediately and the next daemon startup clears its old
 compatibility records. Check the service manager to confirm the daemon is stopped
 before offline maintenance.
+
+A legacy record naming another live PID is reclaimed only when the OS can
+confirm that the process started after the previous-boot record was written.
+An ambiguous legacy record requires checking the old daemon before removing
+the record.
 
 ### 2) Check free disk space
 
