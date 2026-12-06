@@ -1,5 +1,5 @@
 import { PackageDownloadError } from './npm-package-download.ts';
-import { TrackedClaudeSettingsError } from '../drivers/claude-native-writes.ts';
+import { ClaudeSettingsPolicyError } from '../drivers/claude-native-writes.ts';
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { hasExplicitAutoCompactChoice } from '../session/create-session-config.ts';
 import type {
@@ -1742,10 +1742,10 @@ export class QueryRunner {
         return;
       }
       this.ctx.attemptTokens.invalidate(attemptToken);
-      const trackedSettings = error instanceof TrackedClaudeSettingsError;
-      if ((trackedSettings || error instanceof PackageDownloadError) && !cancelled && owns()) {
-        const category = trackedSettings ? ErrorCategory.VALIDATION : ErrorCategory.SESSION;
-        const failure = trackedSettings
+      const policyRefused = error instanceof ClaudeSettingsPolicyError;
+      if ((policyRefused || error instanceof PackageDownloadError) && !cancelled && owns()) {
+        const category = policyRefused ? ErrorCategory.VALIDATION : ErrorCategory.SESSION;
+        const failure = policyRefused
           ? new MessageDeliveryTerminalTurnError(error.message, category)
           : error;
         messageQueue.clear(failure);
@@ -1757,7 +1757,7 @@ export class QueryRunner {
           category,
           failure.message,
           stateManager.getState(),
-          { kind: trackedSettings ? 'worker_settings_tracked' : 'package_download_failure' },
+          { kind: policyRefused ? 'worker_settings_policy_refused' : 'package_download_failure' },
           owns
         );
         await stateManager.setIdle({ owner });

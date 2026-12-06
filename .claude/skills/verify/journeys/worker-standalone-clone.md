@@ -45,17 +45,16 @@ Signing-key access or a real signed commit is not tested.
 
 The tracked local settings cases use a regular file and a symlink to a tracked
 file. With sandboxing off, work.start leaves the tracked bytes and Git status
-unchanged and includes the Runtime Location brief in the launch. Desktop adopts
-the prepared conversation and uses the paths in that brief when the daemon skips
-the settings write. In that case the Desktop handoff does not export the daemon's
-work location variables. With sandboxing on, work.start reports why it cannot
-install the policy and never launches the Desktop worker. A sandboxed SDK start
-reports the same refusal for the regular file. A synthetic Git ownership refusal
-also leaves settings unchanged, allows the unsandboxed start with its brief, and
-blocks sandboxed starts before launch. Stop each synthetic Desktop worker and send
-it another message through
-work.send. Its headless launch receives the same work locations without changing
-the tracked file. With a legacy sandbox marker present, sending returns a
+unchanged and includes the Runtime Location brief in the launch. When the daemon
+skips the settings write, the prepared conversation's brief is the source of
+daemon-provided work paths in Desktop. With sandboxing on, work.start reports why
+it cannot install the policy and never launches the Desktop worker. A sandboxed
+SDK start reports the same refusal for the regular file. A synthetic Git ownership
+refusal also leaves settings unchanged, allows the unsandboxed start with its
+brief, and blocks sandboxed starts before launch. Stop each synthetic Desktop
+worker and send it another message through work.send. Its headless launch receives
+the same work locations without changing the tracked file. With a legacy sandbox
+marker present, sending returns a
 preparation failure with recovery guidance and starts no child. Inspect
 `evidence/observed.json` for the replies and settings observations.
 

@@ -42,7 +42,7 @@ import type { MessageHub, Session } from '@hyperneo/shared';
 import type { QueryRunnerContext } from '../../../../src/lib/agent/query-runner';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import type { AskUserQuestionHandler } from '../../../../src/lib/agent/ask-user-question-handler';
-import { TrackedClaudeSettingsError } from '../../../../src/lib/drivers/claude-native-writes';
+import { ClaudeSettingsPolicyError } from '../../../../src/lib/drivers/claude-native-writes';
 import { MessageQueue } from '../../../../src/lib/agent/message-queue';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
@@ -285,7 +285,7 @@ describe('QueryRunner startup gate', () => {
 
   it('reports a terminal error with recovery guidance when the sandbox policy is tracked', async () => {
     const { runner, ctx } = createRunner('tracked-settings');
-    const refused = new TrackedClaudeSettingsError();
+    const refused = new ClaudeSettingsPolicyError('tracked');
     ctx.optionsBuilder.build = async () => {
       throw refused;
     };
@@ -300,7 +300,7 @@ describe('QueryRunner startup gate', () => {
       ErrorCategory.VALIDATION,
       expect.stringContaining('untracked'),
       expect.any(Object),
-      { kind: 'worker_settings_tracked' },
+      { kind: 'worker_settings_policy_refused' },
       expect.any(Function)
     );
   });

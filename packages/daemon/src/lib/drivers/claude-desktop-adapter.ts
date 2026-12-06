@@ -8,10 +8,10 @@ import { releaseWorkerSandbox, workerSandboxOn } from './worker-sandbox.ts';
 import { createHash } from 'node:crypto';
 import { getDataDir } from '../data-dir.ts';
 import {
+  ClaudeSettingsPolicyError,
   installClaudeNativeWrites,
   prepareClaudeWorkEnvironment,
   readClaudeWorkerSandbox,
-  TrackedClaudeSettingsError,
 } from './claude-native-writes.ts';
 import { collectDescendantPids, listProcesses, type ProcessLister } from '../process-watchdog.ts';
 import {
@@ -1358,7 +1358,7 @@ export async function resumeIdleClaudeSession(
   const folder = record.cwd ?? record.originCwd ?? deps.homeDir;
   const policy = await readClaudeWorkerSandbox(folder).then(
     (value) => ({ value }),
-    trackedPolicyRefusal
+    settingsPolicyRefusal
   );
   if ('reason' in policy) return policy;
   if (running(liveSessions)) return { value: liveSessions };
@@ -1617,7 +1617,7 @@ export async function importClaudeDesktopSession(
 ): Promise<Result<ClaudeDesktopRecord & { cliSessionId: string }>> {
   const launched = await launchInClaudeDesktop(cliSessionId, cwd, deps).then(
     (value) => ({ value }),
-    trackedPolicyRefusal
+    settingsPolicyRefusal
   );
   if ('reason' in launched) return launched.reason;
   if (launched.value !== 0)
@@ -1635,8 +1635,8 @@ export async function importClaudeDesktopSession(
   );
 }
 
-function trackedPolicyRefusal(error: unknown): { reason: Rejected } {
-  if (error instanceof TrackedClaudeSettingsError)
+function settingsPolicyRefusal(error: unknown): { reason: Rejected } {
+  if (error instanceof ClaudeSettingsPolicyError)
     return { reason: reject('preparation_failed', error.message) };
   throw error;
 }

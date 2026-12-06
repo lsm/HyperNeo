@@ -30,10 +30,14 @@ const WorkSettings = z.object({ env: z.record(z.string(), z.unknown()).optional(
 const Marker = z.object({ roots: z.array(z.string().refine(isAbsolute)).min(1) });
 const execGit = promisify(execFile);
 
-export class TrackedClaudeSettingsError extends Error {
-  constructor() {
+type SettingsTracking = 'tracked' | 'untracked' | 'unverified';
+
+export class ClaudeSettingsPolicyError extends Error {
+  constructor(tracking: Exclude<SettingsTracking, 'untracked'>) {
     super(
-      'The Claude settings file required for the native write policy is tracked by Git. Use a checkout where .claude/settings.local.json and its target are untracked.'
+      tracking === 'tracked'
+        ? 'The Claude settings file required for the native write policy is tracked by Git. Use a checkout where .claude/settings.local.json and its target are untracked.'
+        : 'Git could not verify the Claude settings file required for the native write policy. Make the checkout readable by Git, then try again.'
     );
   }
 }
@@ -113,7 +117,7 @@ async function writeAtomic(path: string, value: unknown) {
   }
 }
 
-async function trackedSettings(path: string, cwd = dirname(path)) {
+async function settingsTracking(path: string, cwd = dirname(path)): Promise<SettingsTracking> {
   const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C' };
   for (const key of [
     'GIT_DIR',
@@ -128,12 +132,13 @@ async function trackedSettings(path: string, cwd = dirname(path)) {
       cwd,
       env,
     });
-    return true;
+    return 'tracked';
   } catch (error) {
     const { code, stderr } = error as { code?: number | string; stderr?: string };
-    if (code === 1 && stderr?.includes('did not match any file(s) known to git')) return false;
-    if (code === 128 && stderr?.startsWith('fatal: not a git repository')) return false;
-    throw error;
+    if (code === 1 && stderr?.includes('did not match any file(s) known to git'))
+      return 'untracked';
+    if (code === 128 && stderr?.startsWith('fatal: not a git repository')) return 'untracked';
+    return 'unverified';
   }
 }
 
@@ -143,8 +148,10 @@ async function requireUntrackedPolicy(root: string) {
     throw new Error('Native write policy requires an in-clone .claude directory');
   const path = join(await realpath(folder), 'settings.local.json');
   const target = await resolveSettingsTarget(path);
-  if ((await trackedSettings(path)) || (target !== path && (await trackedSettings(target))))
-    throw new TrackedClaudeSettingsError();
+  const direct = await settingsTracking(path);
+  const tracking =
+    direct === 'untracked' && target !== path ? await settingsTracking(target) : direct;
+  if (tracking !== 'untracked') throw new ClaudeSettingsPolicyError(tracking);
   return path;
 }
 
@@ -302,7 +309,7 @@ export async function prepareClaudeWorkEnvironment(directory: string) {
         existing,
       } = await readClaudeWorkSettings(directory);
       if (currentPath !== path) throw new Error('Claude settings target changed before writing');
-      if (await trackedSettings(path, gitCwd)) return;
+      if ((await settingsTracking(path, gitCwd)) !== 'untracked') return;
       await mkdir(folder, { recursive: true });
       const env: Record<string, unknown> = { ...existing.env, ...workerWorkEnvironment(directory) };
       delete env.HYPERNEO_EVIDENCE;
