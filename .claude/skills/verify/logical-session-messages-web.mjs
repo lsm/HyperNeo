@@ -63,7 +63,9 @@ try {
   await prompt.waitFor();
   observed.promptCount = await prompt.count();
   observed.summary = await summary.innerText();
-  observed.turnSummaryCount = await pane.getByRole('button', { name: /tool calls/ }).count();
+  observed.turnSummaryCount = await pane
+    .getByRole('button', { name: /\b(?:30|60) tool calls/ })
+    .count();
   observed.systemInputCount = await pane.getByText('Synthetic urgent system event').count();
   const earlier = pane.getByRole('button', { name: 'Load earlier messages' });
   observed.earlierButton = await earlier.count();

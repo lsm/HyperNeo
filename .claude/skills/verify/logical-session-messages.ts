@@ -35,6 +35,8 @@ const app = await createDaemonApp({
 const worker = 'window-worker';
 const root = `neo:${crypto.randomUUID()}`;
 const now = new Date();
+const stress = process.argv.includes('--stress');
+const historicCalls = 4_000;
 try {
   assert.notEqual(app.server.port, 8399);
   await app.spaceRuntimeService?.ready();
@@ -78,7 +80,7 @@ try {
   ).content[0];
   assert(publication.type === 'text' && JSON.parse(publication.text).accepted);
 
-  if (process.argv.includes('--stress')) {
+  if (stress) {
     raw
       .prepare(`WITH RECURSIVE history(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM history WHERE n < 50000)
       INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, info_level,
@@ -106,8 +108,39 @@ try {
       } as SDKMessage)
     );
   };
+  const seedLongTurn = () => {
+    const at = new Date().toISOString();
+    const insert = raw.prepare(`INSERT INTO sdk_messages (id, session_id, message_type,
+      sdk_message, timestamp, first_block_type, has_tool_result, tool_result_only,
+      info_level, replacement_metadata_normalized)
+      VALUES (?, ?, ?, '', ?, ?, ?, ?, 0, 1)`);
+    const body = raw.prepare('INSERT INTO sdk_message_bodies (seq, sdk_message) VALUES (?, ?)');
+    const largeOutput = 'x'.repeat(128 * 1024);
+    raw.transaction(() => {
+      for (let i = 1; i <= historicCalls; i++) {
+        const id = `historic-${i}`;
+        const tool = { type: 'tool_use', id, name: 'Read', input: { file_path: `${id}.txt` } };
+        const call = insert.run(id, worker, 'assistant', at, 'tool_use', 0, 0);
+        body.run(
+          call.lastInsertRowid,
+          JSON.stringify({ type: 'assistant', uuid: id, message: { content: [tool] } })
+        );
+        const resultId = `${id}-result`;
+        const result = insert.run(resultId, worker, 'user', at, 'tool_result', 1, 1);
+        body.run(
+          result.lastInsertRowid,
+          JSON.stringify({
+            type: 'user',
+            uuid: resultId,
+            message: { content: [{ type: 'tool_result', tool_use_id: id, content: largeOutput }] },
+          })
+        );
+      }
+    })();
+  };
   for (let i = 1; i <= 25; i++) {
     await save('user', `Earlier message ${i}`);
+    if (stress && i === 20) seedLongTurn();
     await save('assistant', [{ type: 'text', text: `Earlier answer ${i}` }]);
   }
   const inputId = crypto.randomUUID();
@@ -131,16 +164,6 @@ try {
   const live = await app.sessionManager.getSessionForControl(worker);
   assert(live);
   await live.stateManager.setProcessing(inputId);
-  const pairing = new DevicePairingRepository(raw).createCode('human', null, true, Date.now());
-  await verifyAnsweredCardsWeb(
-    app,
-    run,
-    'en',
-    'reference',
-    pairing.code,
-    'logical-session-messages-web.mjs'
-  );
-  await live.stateManager.setIdle();
   const timing = { first: [] as number[], earlier: [] as number[], expand: [] as number[] };
   const read = async (name: keyof typeof timing, args = {}) => {
     const start = performance.now();
@@ -156,10 +179,26 @@ try {
   for (let i = 0; i < 5; i++) {
     const first = await read('first');
     assert.equal(first.rows.length, 20);
+    if (stress)
+      assert(
+        first.rows.some(
+          (row) => (row.turn as { tools: number } | undefined)?.tools === historicCalls
+        )
+      );
     assert.equal((await read('earlier', { before: first.rows[0] })).rows.length, 20);
     assert.equal((await read('expand', { turnId: first.rows.at(-1)!.id })).rows.length, 179);
   }
   writeFileSync(join(evidence, 'query-timing.json'), JSON.stringify(timing, null, 2));
+  const pairing = new DevicePairingRepository(raw).createCode('human', null, true, Date.now());
+  await verifyAnsweredCardsWeb(
+    app,
+    run,
+    'en',
+    'reference',
+    pairing.code,
+    'logical-session-messages-web.mjs'
+  );
+  await live.stateManager.setIdle();
   assert(Math.max(...Object.values(timing).flat()) < 250, JSON.stringify(timing));
 } finally {
   await app.cleanup();
