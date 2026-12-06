@@ -1237,7 +1237,8 @@ impl Drivers {
                             .await;
                         }
                     }
-                    let before_copy = copy_step.then(clipboard::change_count).flatten();
+                    let track_clipboard = clipboard::tracks(tool) && !raises;
+                    let before_copy = track_clipboard.then(clipboard::change_count).flatten();
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
@@ -1251,7 +1252,7 @@ impl Drivers {
                         )
                         .await
                     };
-                    let mut copied = clipboard::observed_copy(
+                    let mut clipboard = clipboard::observe(
                         before_copy,
                         outcome
                             .as_ref()
@@ -1271,7 +1272,7 @@ impl Drivers {
                     {
                         // Recheck for the person, stop and shutdown after the foreground wait.
                         if delivery::wants_foreground(tool, arguments, body, repeatable)
-                            && !copied
+                            && clipboard["changed"] != true
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
                             && tokio::select! {
@@ -1299,7 +1300,7 @@ impl Drivers {
                             && delivery::person_away(arguments)
                             && Instant::now() < deadline
                             // A write between attempts can prevent a replay, but cannot verify a copy.
-                            && (!copy_step || clipboard::change_count() == before_copy)
+                            && before_copy.is_none_or(|before| clipboard::change_count() == Some(before))
                         {
                             arguments["delivery_mode"] = json!("foreground");
                             outcome = timeout_at(
@@ -1307,7 +1308,7 @@ impl Drivers {
                                 active.channel.call(tool, Some(arguments.clone())),
                             )
                             .await;
-                            copied = clipboard::observed_copy(
+                            clipboard = clipboard::observe(
                                 before_copy,
                                 outcome
                                     .as_ref()
@@ -1368,10 +1369,15 @@ impl Drivers {
                     delivery::reword(tool, &mut body);
                     delivery::drop_hidden_tools(tool, &mut body);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
-                    if copy_step {
-                        reply["clipboard_changed"] = json!(
-                            copied && sent && reply["reason"].is_null() && !Call::stopped(&call)
-                        );
+                    if clipboard::tracks(tool) {
+                        if !sent || !reply["reason"].is_null() || Call::stopped(&call) {
+                            clipboard = json!("unverifiable");
+                        }
+                        if copy_step {
+                            reply["clipboard_changed"] =
+                                json!(clipboard["changed"] == true && clipboard["type"].is_string());
+                        }
+                        reply["clipboard"] = clipboard;
                     }
                     log::info!(
                         "Desktop dispatch {worker}: {reply}",

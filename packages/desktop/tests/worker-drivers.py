@@ -1921,7 +1921,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual([args['delivery_mode'] for args in calls], ['background'] * 4 + ['foreground'])
         self.call('fixture-admit', tool='press_key', arguments={'pid': pid})
         for tool, args in [('click', {'element_token': 's00000001:2'}),
-                           ('press_key', {'key': 'super+c'})]:
+                           ('press_key', {'key': 'Return'})]:
             action = {'pid': pid, **args, 'fixture_timeline': str(self.root / 'timeline')}
             unchanged = self.dispatch(tool, action, workDir=str(self.work))['result']
             self.assertEqual(unchanged.get('clipboard'), {
