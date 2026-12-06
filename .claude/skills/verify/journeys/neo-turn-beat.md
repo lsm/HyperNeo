@@ -13,12 +13,13 @@ The helper seeds ten steps with no instruction or worker on a synthetic Neo
 session and runs the real sweep (`NeoService.sweepPacks`) twice at each time,
 with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
 
-- at the start, one "Steps waiting on your next move (10)" message, not ten;
+- the prompt context (the path the `UserPromptSubmit` hook uses) shows the
+  list first, and the sweep right after still sends one "Steps waiting on
+  your next move (10)" message, not ten: showing the list in a prompt does
+  not count as telling Neo;
 - ten minutes later nothing new;
-- a step that fails at 12 minutes shows in the prompt context at 13 minutes
-  (the same path the `UserPromptSubmit` hook uses), and the sweep at 14
-  minutes still sends a new list naming it as new: showing the list in a
-  prompt does not count as telling Neo;
+- a step that fails at 12 minutes is woken at 14 minutes with a new list that
+  marks it new;
 - at 30 minutes nothing new, because that wake was 16 minutes earlier;
 - a removed step is gone from the next list;
 - just before one day no card; at one day each step still on the list that

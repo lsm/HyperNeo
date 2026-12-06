@@ -123,7 +123,15 @@ try {
     return seen;
   };
 
-  let seen = await sweep('two sweeps at the start', 0);
+  const prompt = await createNeoPlanContext(
+    async () => ({ asks: [], todos: [], questions: [] }),
+    12_000,
+    neoTurnContext(app.db)
+  )('prompt');
+  evidence.promptContext = prompt;
+  assert.match(prompt, /Steps waiting on your next move \(10\)/, 'the prompt shows the list');
+  let seen = await sweep('two sweeps at the start, after a prompt showed the list', 0);
+  assert.equal(seen.lists.length, 1, 'the prompt showing does not delay the wake');
   assert.equal(seen.lists.length, 1, 'ten waiting steps are one list message');
   assert.equal(seen.lists[0]!.split('\n').length, 11, 'the list names all ten steps');
   assert.equal((await sweep('two sweeps ten minutes later', 10)).lists.length, 1);
@@ -134,16 +142,8 @@ try {
     { state: 'blocked', blockedBy: 'failure' },
     at + 12 * MINUTE
   );
-  clock = at + 13 * MINUTE;
-  const prompt = await createNeoPlanContext(
-    async () => ({ asks: [], todos: [], questions: [] }),
-    12_000,
-    neoTurnContext(app.db)
-  )('prompt');
-  evidence.promptContext = prompt;
-  assert.match(prompt, /\(failed-step\): it failed/, 'the prompt shows the failed step');
-  seen = await sweep('a failed step wakes Neo on the next beat after a prompt showed it', 14);
-  assert.equal(seen.lists.length, 2, 'the prompt showing does not delay the wake');
+  seen = await sweep('a failed step wakes Neo on the next beat', 14);
+  assert.equal(seen.lists.length, 2, 'a step joining the list wakes Neo at once');
   assert.match(seen.lists[1]!, /\(failed-step\): it failed; waiting 2m; new/);
   assert.equal((await sweep('two sweeps at 30 minutes', 30)).lists.length, 2);
   todos.updateTodo(todos.getTodo('failed-step')!, { state: 'removed', reason: 'Synthetic' }, clock);
