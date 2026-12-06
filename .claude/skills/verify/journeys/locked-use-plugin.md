@@ -183,17 +183,17 @@ workers again after an unlock. With an injected idle clock and paused time, they
 also check that owner-input suppression refuses before 600 seconds even when the
 input clock was already idle (an event tap disabled without input), refuses after
 later input until a full 600 idle seconds pass, and then admits a worker without
-a manual unlock. Locked-launch and crash suppression stay refused after 600 idle
-seconds.
+a manual unlock. An ordinary locked launch requires both 600 seconds since
+launch and 600 seconds of input idle time. After a guardian crash or a restart
+following an unclean Desktop exit, workers remain refused until manual unlock.
 
 ## Attended signed Desktop checks
 
 Use a signed Apple Silicon build on an Apple Silicon Mac and a signed Intel
 build on an Intel Mac. Run each with the owner present, Locked Use installed
 alongside OpenAI, and Accessibility and Input Monitoring granted. Save the
-active unlock rule before and after. Launch Desktop while unlocked or unlock it
-manually once if it was launched from a locked screen. When inducing owner input,
-use the physical keyboard or pointing device.
+active unlock rule before and after. Start with Desktop open and the Mac
+unlocked. When inducing owner input, use the physical keyboard or pointing device.
 
 Retain the Desktop log entries prefixed `Locked Use`, which include
 `allow_answered`, `owner_input`, the guardian's `ended` reason and suppression
@@ -242,3 +242,12 @@ they never reach the guardian. The diagnostics contain no UI values or input.
    HyperNeo session, during HyperNeo suppression and after a HyperNeo session.
    During suppression, confirm there are no HyperNeo Allow replies and that
    OpenAI relocks normally. Compare the saved rule with the active rule.
+5. Quit Desktop normally. With the Mac locked, launch the signed test build
+   without local keyboard or pointer input. Request Calculator through a worker
+   immediately and check for `screen_locked`. Wait for 10 minutes after launch
+   and 10 continuous minutes of physical input idle time. Repeat the Calculator
+   action and read its result through Desktop. Check that the cover appeared,
+   the Mac relocked, and the log records `Locked Use suppression cleared after idle`.
+   On the test instance, repeat after terminating Desktop without shutdown.
+   After both intervals, confirm the same action still returns `screen_locked`.
+   Unlock with the password, lock again, and confirm the Calculator action works.
