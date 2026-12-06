@@ -46,6 +46,7 @@ const NEO_TODO_STATUS_EN = {
   'todo.doing': 'In progress',
   'todo.held': 'On hold',
   'todo.waitingOn': 'Waiting: {reason}',
+  'todo.waitProbe': 'Checks every {every} min until {reviewAt}',
   'todo.blocked': 'Blocked: {reason}',
   'todo.waitingResult': 'Waiting for its result',
   'todo.checking': 'Session reported; checking',
@@ -73,8 +74,22 @@ export function neoTodoStatusLine(
   }
   if (neoTodoHeldBy(todo, cards) || (todo.state === 'blocked' && todo.blockedBy === 'held'))
     return coded('todo.held');
-  if (todo.state === 'blocked' && todo.blockedBy === 'waiting')
-    return coded('todo.waitingOn', { reason: todo.blockedReason ?? '' });
+  if (todo.state === 'blocked' && todo.blockedBy === 'waiting') {
+    const waiting = coded('todo.waitingOn', { reason: todo.blockedReason ?? '' });
+    const wait = todo.wait;
+    return wait?.probe && wait.reviewAt !== undefined
+      ? neoStatusLine(NEO_TODO_STATUS_EN, [
+          ...waiting.statusCodes,
+          {
+            code: 'todo.waitProbe',
+            params: {
+              every: String(wait.probe.every),
+              reviewAt: new Date(wait.reviewAt).toISOString(),
+            },
+          },
+        ])
+      : waiting;
+  }
   if (todo.state === 'blocked' && todo.blockedBy === 'check') return coded('todo.waitingResult');
   if (todo.state === 'blocked') return coded('todo.blocked', { reason: todo.blockedReason ?? '' });
   if (packLine) return packLine;

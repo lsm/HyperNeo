@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
 import { neoDerivedId } from '../neo/derived-id.ts';
+import { waitProbeExpired } from '../neo/wait-probe.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { type Job } from '../../storage/repositories/job-queue-repository.ts';
@@ -38,13 +39,15 @@ export function createWorkerInputDelivery(
   const gateway = gatewayFor(db);
   const read = async (job: Job) => {
     const stored = await gateway.call(workerInputReads, 'read', job);
+    const probe = stored.payload.caller.waitProbe;
     if (
       !stored.ref ||
       stored.closed ||
       !stored.head ||
       stored.payload.dispatched ||
       stored.outcome ||
-      stored.initialOutcome
+      stored.initialOutcome ||
+      (probe && waitProbeExpired(stored.probeTodo, probe, Date.now()))
     )
       return { ...stored, status: null };
     const route = routeStatus({ ref: stored.ref }, deps);
@@ -71,13 +74,22 @@ export function createWorkerInputDelivery(
         )
       : facts.payload.inputId;
   const decide = (
-    facts: Facts
+    facts: Facts,
+    now: number
   ): {
-    action: 'wait' | 'fail' | 'send' | 'uncertain' | 'confirm';
+    action: 'wait' | 'fail' | 'send' | 'uncertain' | 'confirm' | 'expire';
     detail: string;
     report?: true;
     busyHyperneoId?: string;
   } => {
+    const probe = facts.payload.caller.waitProbe;
+    if (
+      !facts.payload.dispatched &&
+      !facts.outcome &&
+      probe &&
+      waitProbeExpired(facts.probeTodo, probe, now)
+    )
+      return { action: 'expire', detail: 'probe_expired' };
     if (facts.failure !== null) return { action: 'fail', detail: facts.failure };
     if (facts.payload.dispatched)
       return {
@@ -145,6 +157,10 @@ export function createWorkerInputDelivery(
     return { failure: outcome.failure };
   };
   const apply = async (job: Job, facts: Facts, plan: ReturnType<typeof decide>) => {
+    if (plan.action === 'expire') {
+      await gateway.call(workerInputWrites, 'settle', job, { failure: plan.detail, notSent: true });
+      return { outcome: plan.detail };
+    }
     if (plan.action === 'confirm') {
       await gateway.call(workerInputWrites, 'settle', job, facts.initialOutcome!);
       return { inputId: facts.payload.inputId };
@@ -244,7 +260,8 @@ export function createWorkerInputDelivery(
   const deliver = (superpipe({})('deliver-worker-input') as PipelineAPI)
     .input(['job'])
     .pipe(read, 'job', 'facts')
-    .pipe(decide, 'facts', 'plan')
+    .pipe(() => Date.now(), 'facts', 'now')
+    .pipe(decide, ['facts', 'now'], 'plan')
     .pipe(apply, ['job', 'facts', 'plan'], 'result')
     .endAsync('result') as (job: Job) => Promise<Record<string, unknown>>;
   let active = false;

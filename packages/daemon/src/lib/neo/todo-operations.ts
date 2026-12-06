@@ -8,6 +8,7 @@ import type {
   NeoTodo,
   NeoTodoCheck,
   NeoTodoHolder,
+  NeoTodoWait,
 } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -363,6 +364,7 @@ type EditPlan = Omit<z.infer<typeof Edit>, 'hold' | 'wait'> & {
   wait?: string | null;
   until?: NeoTodoCheck;
   reviewAt?: number;
+  probe?: NeoTodoWait['probe'];
   driverLimit?: 'continue' | 'start';
   resumeWorker?: true;
   waitResult?: { since: number; failure?: { url: string; reason: string } };
@@ -378,6 +380,7 @@ const Wait = z.object({
   todoId: Text,
   reason: Text.nullable().describe('What this step waits for; null stops waiting.'),
   until: z.unknown().optional().describe('Pack condition; the todo resumes when it is met.'),
+  probe: z.object({ every: z.number().int().min(1).max(240), ask: Text }).optional(),
   reviewAt: z
     .number()
     .optional()
@@ -408,7 +411,7 @@ export function admitNeoTodoWait(
 ): Gate<Parameters<WriteNeoTodoPause>[0]> {
   const hasEnd = input.until !== undefined || input.reviewAt !== undefined;
   if (input.reason === null)
-    return hasEnd
+    return hasEnd || input.probe !== undefined
       ? fail('invalid_wait: stopping a wait takes only todoId and reason null.')
       : { value: { todoId: input.todoId, wait: null } };
   if (!hasEnd)
@@ -428,6 +431,7 @@ export function admitNeoTodoWait(
       wait: input.reason,
       ...(input.until ? { until: input.until } : {}),
       ...(input.reviewAt !== undefined ? { reviewAt: input.reviewAt } : {}),
+      ...(input.probe ? { probe: input.probe } : {}),
     },
   };
 }
@@ -445,6 +449,7 @@ export type WriteNeoTodoPause = (
     wait?: string | null;
     until?: NeoTodoCheck;
     reviewAt?: number;
+    probe?: NeoTodoWait['probe'];
   },
   caller: OperationCaller
 ) => Promise<TodoReceipt | Rejection>;
@@ -609,6 +614,7 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
               wait: {
                 since,
                 ...(input.until ? { until: input.until } : {}),
+                ...(input.probe ? { probe: input.probe } : {}),
                 ...(input.reviewAt || input.until
                   ? { reviewAt: input.reviewAt ?? since + 7 * 24 * 3_600_000 }
                   : {}),

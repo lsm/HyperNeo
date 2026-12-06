@@ -89,6 +89,7 @@ export interface NeoTodoWait {
   since: number;
   until?: NeoTodoCheck;
   reviewAt?: number;
+  probe?: { every: number; ask: string };
   failed?: { at: number; url: string; reason: string };
   driverLimit?: 'continue' | 'start';
   resumeWorker?: true;

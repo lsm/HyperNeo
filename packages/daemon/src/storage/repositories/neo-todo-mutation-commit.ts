@@ -11,6 +11,7 @@ import { queueNeoRequestReply } from '../../lib/neo/request-todo.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { neoDoneByDoer } from '../../lib/neo/todo-remaining.ts';
 import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
+import { sessionScheduleCreateWrites } from './session-schedule-create-write.ts';
 
 type Planner = InstanceType<typeof neoTodoMutationReads.Repository>;
 type Plan = Extract<ReturnType<Planner['plan']>, { patch: NeoTodoPatch }>;
@@ -118,6 +119,20 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
       const committed = todos.commitState(plan.todo.id, plan.patch, args.now, {
         state: 'no_opinion',
       });
+      const wait = committed.todo?.wait;
+      if (wait?.probe && plan.probeTarget)
+        new sessionScheduleCreateWrites.Repository(db).create(
+          {
+            sourceKind: 'wait_probe',
+            sourceId: `${plan.todo.id}:${wait.since}`,
+            cadence: { kind: 'every', everyMs: wait.probe.every * 60_000 },
+            target: plan.probeTarget,
+            note: null,
+            nudgeEvery: 1,
+            createdBySession: todos.getAsk(plan.todo.askId)?.sessionId ?? null,
+          },
+          wait.since
+        );
       for (const { todo, patch } of plan.removal?.writes ?? [])
         todos.updateTodo(todo, patch, args.now);
       if (args.input.kind === 'edit' && args.input.target)

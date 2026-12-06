@@ -1,4 +1,5 @@
 import type { WorkRef } from '../../lib/drivers/types.ts';
+import { waitProbeExpired, waitProbeTodoId } from '../../lib/neo/wait-probe.ts';
 import type { OperationCaller } from '../../lib/operations/registry.ts';
 import { ChangeRecorder, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
@@ -96,6 +97,16 @@ export class WorkerInputJobs {
     return started ? ref : null;
   }
 
+  waitProbeFacts(sourceId: string) {
+    const todo = new NeoAskTodoRepository(this.db).getTodo(waitProbeTodoId(sourceId));
+    const queued = !!this.db
+      .prepare(`SELECT 1 FROM job_queue
+        WHERE queue = 'worker_input' AND status IN ('pending', 'processing')
+        AND json_extract(payload, '$.caller.waitProbe.sourceId') = ? LIMIT 1`)
+      .get(sourceId);
+    return { todo, queued };
+  }
+
   read(job: Job) {
     const payload = job.payload as WorkerInputPayload;
     const row = this.db
@@ -113,6 +124,9 @@ export class WorkerInputJobs {
     const ref = this.resolveTarget(target);
     const todos = new NeoAskTodoRepository(this.db);
     const todo = row.todoId ? todos.getTodo(row.todoId) : null;
+    const probeTodo = payload.caller.waitProbe
+      ? todos.getTodo(waitProbeTodoId(payload.caller.waitProbe.sourceId))
+      : null;
     const ask = todo ? todos.getAsk(todo.askId) : null;
     const closed =
       !!row.todoId && (!todo || !ask || ask.status !== 'open' || todo.state === 'removed');
@@ -146,7 +160,7 @@ export class WorkerInputJobs {
             )?.outcome ?? null)
         : null;
     const failure = outcome && 'failure' in outcome ? outcome.failure : null;
-    return { ...row, failure, payload, ref, closed, head, todo, initialOutcome };
+    return { ...row, failure, payload, ref, closed, head, todo, probeTodo, initialOutcome };
   }
 
   wait(
@@ -173,6 +187,8 @@ export class WorkerInputJobs {
   dispatch(job: Job): boolean {
     const current = this.read(job);
     if (!current.head || current.closed || !current.ref) return false;
+    const probe = current.payload.caller.waitProbe;
+    if (probe && waitProbeExpired(current.probeTodo, probe, Date.now())) return false;
     const changed = this.db
       .prepare(`UPDATE job_queue SET payload = json_set(payload, '$.dispatched', json('true'))
       WHERE id = ? AND status = 'processing' AND json_extract(payload, '$.__claimToken') = ?
@@ -248,5 +264,5 @@ export const workerInputReads = defineRepositoryOp(
   'work.workerInput.read',
   'read',
   WorkerInputJobs,
-  ['read']
+  ['read', 'waitProbeFacts']
 );

@@ -1,4 +1,4 @@
-import type { en } from './en.ts';
+import { en } from './en.ts';
 
 export const zhHans: Record<keyof typeof en, string> = {
   'time.justNow': '刚刚',
@@ -256,6 +256,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'todo.doing': '进行中',
   'todo.held': '已搁置',
   'todo.waitingOn': '等待中：{reason}',
+  'todo.waitProbe': en['todo.waitProbe'],
   'todo.blocked': '卡住了：{reason}',
   'todo.waitingResult': '等结果',
   'todo.nextAction': '下一步：{action}',
