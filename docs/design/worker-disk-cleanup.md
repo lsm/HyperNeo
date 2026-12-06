@@ -15,7 +15,7 @@ Cleanup also deletes before it decides. The archive paths (`archiveCodexThread`,
 
 ## Rule
 
-A disposable workspace belongs to exactly one worker session. Nothing in it is deleted until that session is released: stopped with its writers, and barred from reopening. Then, with results and unpushed work saved and databases kept outside it, the whole workspace is removed, generated files included. A workspace whose ownership or safe release cannot be proven is kept. An in-memory lease or a rename proves nothing: a probe wrote into a renamed checkout after its final clean scan, and Git still read it as clean.
+A disposable workspace belongs to exactly one worker session. Nothing in it is deleted until that session is released: stopped with its writers, and barred from reopening. Then, with results and unpushed work saved and databases kept outside it, the whole workspace is removed, generated files included. A workspace whose ownership or safe release cannot be proven is kept. An in-memory lease, a rename or a process scan alone proves nothing: a probe wrote into a renamed checkout after its final clean scan, and Git still read it as clean.
 
 ## Design
 
@@ -29,15 +29,16 @@ A disposable workspace belongs to exactly one worker session. Nothing in it is d
 3. **One owner, released before removal.**
    - Admission: a workspace records its owning session when it is created. Starting, resuming or attaching any other session to that folder is refused at admission, on every start path.
    - Release follows the end of the owning session (archived by HyperNeo or in the app) or of the workspace, never the end of a todo: one native thread can span todos.
-   - Release stops the session and every process with a working directory or open file inside the workspace (`folderInUse(path, true)`), then records the released state so admission refuses reopening that session or attaching any session to the folder. Only then does cleanup save history, check for unsaved work and run `git worktree remove` without `--force`.
-   - A session that cannot be stopped, a process that stays, an adapter that cannot refuse a reopen, or a workspace with no recorded single owner keeps the workspace.
+   - Release fences new turns, resumes and daemon policy refreshes (`installClaudeNativeWrites` rewrites sibling workers' settings), records the released state so admission refuses reopening that session or attaching any session to the folder, and drains every process with a working directory or open file inside the workspace (`folderInUse(path, true)`).
+   - A fence and a process scan still miss a host process that opens the path after the scan. So the driver then puts an OS-enforced write boundary around the checkout and its per-worktree Git metadata, and holds it through inspection and deletion. Only inside that boundary does cleanup save history, check for unsaved work and run `git worktree remove` without `--force`.
+   - A session that cannot be stopped, a process that stays, an adapter that cannot refuse a reopen, a driver that cannot enforce the write boundary, or a workspace with no recorded single owner keeps the workspace.
 4. **Archive a finished worker whose folder is unknown.** `releaseNeoTodoWorkers` (`packages/daemon/src/lib/neo/todo-release.ts`) records `worker_folder_unknown` as final and never archives. That is the most common reason a finished worker stays open, mostly for Codex workers. `requireNeoWorkerFolder` stops ending the release: the release still calls `neo.session.archive` and skips only the probe-session step that needs the folder. That archive ends the session, and only that end reaches the checkout, through steps 2 and 3. `kept_for_reuse` stays: it already releases when the matter's ask closes.
 5. **Run the existing sweep hourly.** `work.cleanup.sweep` reschedules itself an hour later instead of a day. No new job or listing: it already finds sessions archived in the app through `work.status`.
 
 ## Limits
 
 - Cleanup keeps any workspace with unsaved work or a database, any managed clone, and any workspace created before admission recorded its single owner. Removing those needs a human.
-- A workspace whose session cannot be stopped or barred from reopening is kept until it can.
+- A workspace whose session cannot be stopped or barred from reopening, or whose driver cannot hold an OS write boundary, is kept until it can.
 - Worktrees already marked as kept stay kept. So do worktrees with a daemon-edited tracked settings file.
 - Non-empty `builds`, `scratch` and `gh-config` folders stay, including the cache folder sandbox setup creates. Freeing them needs its own ownership rule.
 - Evidence folders, which the sweep already removes on its own rules, and the `--force` release of a worktree whose start failed are unchanged.
