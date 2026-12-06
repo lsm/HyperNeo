@@ -42,7 +42,8 @@ git(remote, 'commit', '-am', 'new base');
 const latest = git(remote, 'rev-parse', 'HEAD');
 writeFileSync(join(source, 'code.txt'), 'human dirty bytes');
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/claude-b1-cli.ts', import.meta.url));
-writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && !process.argv[process.argv.indexOf('-n') + 1]?.startsWith('desktop-helper-')) { writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd()); writeFileSync(${JSON.stringify(join(run, 'evidence/worker-launch.json'))}, JSON.stringify({ settings: process.argv[process.argv.indexOf('--settings') + 1], brief: process.argv[process.argv.indexOf('--append-system-prompt') + 1] })); }\nif (process.argv.includes('--resume') && process.argv[process.argv.indexOf('--resume') + 1] === '0aa00000-0000-4000-8000-000000009105') writeFileSync(${JSON.stringify(join(run, 'evidence/user-resume-args.json'))}, JSON.stringify(process.argv.slice(2)));\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) process.exit(1);\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+const resumeArgs = join(run, 'evidence/resume-args.json');
+writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && !process.argv[process.argv.indexOf('-n') + 1]?.startsWith('desktop-helper-')) { writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd()); writeFileSync(${JSON.stringify(join(run, 'evidence/worker-launch.json'))}, JSON.stringify({ settings: process.argv[process.argv.indexOf('--settings') + 1], brief: process.argv[process.argv.indexOf('--append-system-prompt') + 1] })); }\nif (process.argv.includes('--resume')) writeFileSync(${JSON.stringify(resumeArgs)}, JSON.stringify(process.argv.slice(2)));\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) process.exit(1);\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 writeFileSync(join(run, 'bin/script'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\nif (existsSync(${JSON.stringify(join(run, 'fail-import'))})) { writeFileSync(join(process.cwd(), 'retained-human-note.txt'), 'Synthetic human bytes during handoff'); process.exit(1); }\nprocess.argv.push('--synthetic-desktop-import');\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 for (const name of ['open', 'gh']) writeFileSync(join(run, 'bin', name), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const evidence: unknown[] = [];
@@ -193,6 +194,7 @@ try {
   const originalSettings = '{ "env": { "PROJECT_SETTING": "retain" } }\n';
   await rpc('rpc:customEndpoints.add', { endpoint: { id: 'synthetic', name: 'Synthetic', type: 'anthropic-messages', baseUrl: 'http://127.0.0.1:1', models: [{ id: 'synthetic', name: 'Synthetic' }] } });
   await rpc('rpc:models.list', { forceRefresh: true });
+  const nativeState = join(run, 'evidence/native-sessions.json');
   for (const target of [settingsFile, 'project-settings.json']) {
     if (target !== settingsFile) {
       rmSync(join(remote, settingsFile));
@@ -213,6 +215,34 @@ try {
     assert(unchanged, `environment-only work.start changed tracked ${target}`);
     assert.equal(gitStatus, '');
     assert(briefHasLocations);
+
+    const ref = withTrackedSettings.value.ref;
+    const cliId = ref.id.replace(/^local_/, '');
+    const nativeSessions = JSON.parse(readFileSync(nativeState, 'utf8')) as { id: string; pid: number }[];
+    const stopped = nativeSessions.find((session) => session.id === cliId);
+    assert(stopped);
+    stopped.pid = 0;
+    writeFileSync(nativeState, JSON.stringify(nativeSessions));
+    const send = (message: string) => rpc('work.send', { ref, message });
+    const resumed = await send('Resume the unsandboxed worker') as { ok: boolean };
+    assert(resumed.ok, JSON.stringify(resumed));
+    const args = JSON.parse(readFileSync(resumeArgs, 'utf8')) as string[];
+    assert.equal(args[args.indexOf('--resume') + 1], cliId);
+    assert(args.includes('--settings'), 'headless worker resume must carry work locations');
+    assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]).env, JSON.parse(trackedLaunch.settings).env);
+    assert.equal(git(trackedWorker, 'status', '--porcelain'), '');
+    evidence.push({ target, resumed, resumeSettings: JSON.parse(args[args.indexOf('--settings') + 1]) });
+
+    const markerPath = join(trackedWorker, '.git/hyperneo-native-writes.json');
+    writeFileSync(markerPath, JSON.stringify({ roots: [source] }));
+    const legacy = await send('Resume the legacy sandboxed worker') as Result<unknown>;
+    assert(!legacy.ok, 'legacy sandboxed worker with tracked settings must refuse the turn');
+    assert.equal(legacy.reason, 'preparation_failed');
+    assert.match(legacy.detail ?? '', /untracked/i);
+    assert.deepEqual(JSON.parse(readFileSync(resumeArgs, 'utf8')), args, 'no child launched for the refused turn');
+    assert.equal(git(trackedWorker, 'status', '--porcelain'), '');
+    evidence.push({ target, legacy, trackedSettingsUnchanged: readFileSync(join(trackedWorker, target), 'utf8') === originalSettings });
+    rmSync(markerPath);
 
     await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'always' } });
     const sandboxed = await rpc('work.start', { ...request, title: `Synthetic sandboxed settings at ${target}` }) as Result<WorkStarted>;
@@ -260,14 +290,13 @@ try {
   const userDirectory = join(run, 'user-workspace');
   mkdirSync(userDirectory);
   const userSession = { id: userId, title: 'Synthetic user session', cwd: userDirectory, permissionMode: 'auto', pid: 0, status: 'idle' };
-  const nativeState = join(run, 'evidence/native-sessions.json');
   writeFileSync(nativeState, JSON.stringify([...JSON.parse(readFileSync(nativeState, 'utf8')), userSession]));
   writeFileSync(join(run, 'home/Library/Application Support/Claude/claude-code-sessions/synthetic/account', `local_${userId}.json`), JSON.stringify({ sessionId: `local_${userId}`, cliSessionId: userId, cwd: userDirectory, title: userSession.title, permissionMode: 'auto', lastActivityAt: Date.now() }));
   const sender = '0bb00000-0000-4000-8000-000000009105';
   await app.db.createSession({ id: sender, title: 'Synthetic sender', workspacePath: userDirectory, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, totalCost: 0 } });
   const userSend = await rpc('work.send', { ref: { adapter: 'claude-desktop', id: `local_${userId}` }, from: `session:${sender}`, message: 'Synthetic user-created idle resume' }) as { ok: boolean };
   assert.equal(userSend.ok, true, JSON.stringify(userSend));
-  const userArgs = JSON.parse(readFileSync(join(run, 'evidence/user-resume-args.json'), 'utf8')) as string[];
+  const userArgs = JSON.parse(readFileSync(resumeArgs, 'utf8')) as string[];
   assert(!userArgs.includes('--settings'));
   assert(!userArgs.includes('--append-system-prompt'));
   assert(!userArgs.join(' ').includes('HYPERNEO_'));

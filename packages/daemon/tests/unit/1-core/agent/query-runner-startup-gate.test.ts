@@ -42,6 +42,7 @@ import type { MessageHub, Session } from '@hyperneo/shared';
 import type { QueryRunnerContext } from '../../../../src/lib/agent/query-runner';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import type { AskUserQuestionHandler } from '../../../../src/lib/agent/ask-user-question-handler';
+import { TrackedClaudeSettingsError } from '../../../../src/lib/drivers/claude-native-writes';
 import { MessageQueue } from '../../../../src/lib/agent/message-queue';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
@@ -52,7 +53,7 @@ import type { QueryLike } from '../../../../src/lib/agent/query-like';
 import { QueryAttemptRegistry } from '../../../../src/lib/agent/query-attempt-token';
 import type { QueryOptionsBuilder } from '../../../../src/lib/agent/query-options-builder';
 import type { SDKMessageHandler } from '../../../../src/lib/agent/sdk-message-handler';
-import type { ErrorManager } from '../../../../src/lib/error-manager';
+import { ErrorCategory, type ErrorManager } from '../../../../src/lib/error-manager';
 import type { Logger } from '../../../../src/lib/logger';
 import type { Database } from '../../../../src/storage/database';
 
@@ -280,6 +281,27 @@ describe('QueryRunner startup gate', () => {
     delete process.env.ANTHROPIC_API_KEY;
     queryFactory = null;
     resetSdkStartupGateForTests();
+  });
+
+  it('reports a terminal error with recovery guidance when the sandbox policy is tracked', async () => {
+    const { runner, ctx } = createRunner('tracked-settings');
+    const refused = new TrackedClaudeSettingsError();
+    ctx.optionsBuilder.build = async () => {
+      throw refused;
+    };
+
+    await runner.start();
+
+    expect(spawned).toHaveLength(0);
+    expect(handleErrorSpy).toHaveBeenCalledWith(
+      'tracked-settings',
+      expect.objectContaining({ name: 'MessageDeliveryTerminalTurnError' }),
+      ErrorCategory.VALIDATION,
+      expect.stringContaining('untracked'),
+      expect.any(Object),
+      { kind: 'worker_settings_tracked' },
+      expect.any(Function)
+    );
   });
 
   async function startObservedRunner(id: string) {
