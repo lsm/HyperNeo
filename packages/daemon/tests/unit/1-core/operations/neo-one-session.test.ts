@@ -115,9 +115,10 @@ describe('Neo as one session', () => {
     expect(added).toMatchObject({ value: { ok: true } });
     const id = (added as { value: { todo: { id: string } } }).value.todo.id;
 
-    service.todos.claimStart(service.todos.getTodo(id)!, 6);
-    service.todoSessions.create(id, { verb: 'start' } as never);
-    await service.todoRunner.refresh(() => {});
+    await service.todoRunner.recompute(service.todos.getTodo(id)!, {}, 6, {
+      state: 'failed',
+      reason: 'The worker refused the start.',
+    });
     expect(service.todos.getTodo(id)).toMatchObject({ state: 'blocked', blockedBy: 'failure' });
     expect(told).toEqual([]);
     await service['sweepAttention'](Date.now());
