@@ -36,6 +36,8 @@ export const FindWorkInputSchema = z.object({
   includeClosed: z.boolean().default(false),
   limit: z.number().int().min(1).max(50).default(20),
   localOnly: z.boolean().default(false),
+  daemon: z.string().min(1).optional(),
+  since: z.number().int().nonnegative().optional(),
   cursor: z
     .string()
     .regex(/^\d+\.\d+$/)
@@ -106,6 +108,7 @@ function describe(error: unknown): string {
 }
 
 export function selectFindAdapters(input: FindInput, deps: FindWorkDeps): WorkAdapter[] {
+  if (input.daemon) return [];
   return deps
     .adapters()
     .filter(
@@ -129,6 +132,7 @@ export function toFindQuery(input: FindInput): FindQuery {
         spaceId: input.spaceId,
         includeClosed: input.includeClosed,
         limit: input.session ? 50 : input.limit,
+        ...(input.since === undefined ? {} : { all: true }),
       };
 }
 
@@ -269,9 +273,10 @@ async function findOnDaemon(
   input: FindInput,
   deps: FindWorkDeps
 ): Promise<SourceOutcome> {
+  const { daemon: _daemon, ...query } = input;
   const reply = FindWorkResultSchema.safeParse(
     await deps.remote.invoke(daemonId, 'work.find', {
-      ...input,
+      ...query,
       cursor: undefined,
       localOnly: true,
     })
@@ -289,7 +294,11 @@ async function findOnDaemon(
 
 export async function findRemotely(input: FindInput, deps: FindWorkDeps): Promise<SourceOutcome> {
   if (input.localOnly) return { groups: [], unreachable: [] };
-  const daemons = deps.remote.list();
+  const daemons = deps.remote
+    .list()
+    .filter(({ daemonId }) => !input.daemon || daemonId === input.daemon);
+  if (input.daemon && !daemons.length)
+    return { groups: [], unreachable: [{ source: input.daemon, reason: 'Daemon unavailable' }] };
   const settled = await Promise.allSettled(
     daemons.map(({ daemonId }) => findOnDaemon(daemonId, input, deps))
   );
@@ -378,8 +387,17 @@ export function combineFindResults(
   budget = FIND_RESULT_BUDGET_CHARS,
   own: ReadonlySet<string> = new Set()
 ): FindResult {
+  const groups = [...local.groups, ...remote.groups];
+  const since = input.since;
+  const recent =
+    since === undefined
+      ? groups
+      : groups.flatMap((group) => {
+          const work = group.work.filter(({ lastActivityAt }) => lastActivityAt >= since);
+          return work.length ? [{ ...group, work }] : [];
+        });
   const searched = ownPlacesFirst(
-    mergePlaceGroups([...local.groups, ...remote.groups], Number.MAX_SAFE_INTEGER),
+    mergePlaceGroups(recent, Number.MAX_SAFE_INTEGER),
     input.id ? new Set() : own
   );
   const named = keepFindSession(searched, input.session);
@@ -417,6 +435,17 @@ const runFindWork = (superpipe({})('work.find') as PipelineAPI)
   .pipe(toFindQuery, 'input', 'query')
   .pipe(readNamedFolder, ['input', 'deps'], 'named')
   .pipe(findLocally, ['adapters', 'query'], 'local')
+  .pipe(
+    (local: SourceOutcome, input: FindInput, adapters: readonly WorkAdapter[]) => {
+      if (!input.localOnly || !input.adapters?.length || adapters.length) return local;
+      return {
+        ...local,
+        unreachable: input.adapters.map((source) => ({ source, reason: 'Adapter unavailable' })),
+      };
+    },
+    ['local', 'input', 'adapters'],
+    'local'
+  )
   .pipe(addNamedPlace, ['local', 'named', 'deps'], 'local')
   .pipe(
     async (local: SourceOutcome, input: FindInput) => ({

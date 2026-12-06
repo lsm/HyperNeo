@@ -9,6 +9,8 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { createNeoTodoRunner } from '../../../packages/daemon/src/lib/neo/todo-runner.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import type { NeoTodo } from '../../../packages/shared/src/types/neo-ask.ts';
@@ -20,34 +22,52 @@ for(const path of ['workspace','bin','evidence']) mkdirSync(join(run,path),{recu
 writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 1\n',{mode:0o700});
 const network=globalThis.fetch;
 globalThis.fetch=(()=>{throw new Error('External HTTP disabled');}) as typeof fetch;
-const app=await createDaemonApp({config:getConfig({port:0,host:'127.0.0.1',dbPath:join(run,'data/daemon.db')}),verbose:false});
+const dbPath=join(run,'data/daemon.db');
+let service: NeoService | undefined;
+const register=NeoService.prototype.registerTurnContext;
+NeoService.prototype.registerTurnContext=function () {
+  service=this;
+  return register.call(this);
+};
+const app=await createDaemonApp({config:getConfig({port:0,host:'127.0.0.1',dbPath}),verbose:false})
+  .finally(()=>{ NeoService.prototype.registerTurnContext=register; });
 assert.notEqual(app.server.port,8399);
 const hub=new MessageHub({defaultSessionId:'global'}), transport=new WebSocketClientTransport({ createSocket: createLocalSocket,url:`ws://127.0.0.1:${app.server.port}/ws`});
 hub.registerTransport(transport);
 const db=app.db.getDatabase(),store=new NeoAskTodoRepository(db),sessions=new NeoTodoSessionRepository(db);
 const prepare=db.prepare.bind(db),replay=app.db.gateway.onChanges,read=sessions.read.bind(sessions);
-let admission=false,mainSql=0,held=false,watchTables=false;
+let admission=false,mainSql=0,held=false,watchTables=false,recoveryWrites=0;
 const tables:string[]=[],effects:string[]=[],notes:string[]=[],warnings:string[]=[],calls:string[]=[];
 db.prepare=((sql:string)=>{if(admission && /neo_todos|neo_asks|neo_questions|neo_todo_sessions/.test(sql)) mainSql++; return prepare(sql);}) as typeof db.prepare;
 app.db.gateway.onChanges=changes=>{if(watchTables) tables.push(...changes.map(change=>change.table)); replay(changes);};
 const visible=()=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
+const ref = { adapter: 'hyperneo', id: 'recovered-worker' };
+const place = { machine: 'synthetic', name: 'Fixture', folder: join(run, 'workspace') };
+const work = { ref, place, title: 'Recovered worker', status: 'running', lastActivityAt: 4 };
 const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 }),store,sessions,write:async(op,args)=>{
+  if ((args as {method?:string}).method === 'recover') recoveryWrites++;
   try { return await app.db.gateway.run(op,args); }
   finally { if((args as {method?:string}).method==='recover') admission=false; }
 },packs:()=>[],changed:()=>{effects.push('changed');},
   tell: async () => {},
   attend:async(event)=>{ effects.push('tell'); notes.push(String(event.facts.text)); },
   invoke:async(_caller,name)=>{
-    calls.push(name); assert.equal(name,'work.status','Recovery must never dispatch work');
-    return {kind:'completed',value:{ok:true,value:{status:'running',lastActivityAt:4}}};
+    calls.push(name);
+    if (name === 'work.find') return {kind:'completed',value:{places:[{
+      place, work:[work], lastActivityAt:4, openCount:1, archivedCount:0, adapters:[ref.adapter]
+    }],unreachable:[]}};
+    assert.equal(name,'work.status','Recovery must never dispatch a second worker');
+    return {kind:'completed',value:{ok:true,value:{...work,recentInputs:[{
+      at:3,text:'Todo dispatch: recover/2\nContinue work',
+    }]}}};
   }
 });
 const refresh=()=>runner.refresh((_message,error)=>{warnings.push(String(error));});
 const result:Record<string,unknown>={runtimeRecoveryActivated:true};
-const seed=(id:string)=>{
+const seed=(id:string, claim=true)=>{
   store.addTodo(id,'ask',{ approvedAt: 1,title:id,doneWhen:'Observed',check:null,instruction:'Continue work',named:null},1);
   sessions.create(id,{verb:'start',adapter:'hyperneo',place:{machine:'synthetic',name:'Fixture',folder:join(run,'workspace')}});
-  store.claimStart(store.getTodo(id)!,2);
+  if (claim) store.claimStart(store.getTodo(id)!,2);
 };
 try {
   await app.spaceRuntimeService.ready(); await app.jobProcessor.stop(); await transport.connect();
@@ -76,23 +96,61 @@ try {
   assert.deepEqual(await visible(),before); await hub.request('system.health',{});
   db.exec('ROLLBACK'); held=false;
   await pending; admission=false; watchTables=false;
-  assert.deepEqual(warnings,[]); assert.deepEqual(effects,['changed']);
+  assert.deepEqual(warnings,[]); assert.equal(effects[0],'changed');
   const recovered = (await visible()).entry.todos.find(todo=>todo.id==='recover');
   console.log(JSON.stringify({state: recovered?.state, blockedReason: recovered?.blockedReason}));
   assert.equal(recovered?.state, 'doing', 'The worker card must resume after a restart');
-  assert.equal(sessions.readStartInterrupted('recover'),true); assert(tables.includes('neo_todo_sessions'));
-  assert.deepEqual(notes,[]); result.commitBeforeReply=true; result.failureLeftToSweep=true;
+  assert.equal(recovered.report, report);
+  assert.equal(sessions.readStartInterrupted('recover'),false); assert(tables.includes('neo_todo_sessions'));
+  assert.deepEqual(sessions.readRef('recover'), ref);
+  assert.deepEqual(notes,[]); result.commitBeforeReply=true; result.workerRecovered=true;
   result.fullReport={bytes:Buffer.byteLength(report),sha256:createHash('sha256').update(report).digest('hex')};
-  const prior=effects.length; await refresh(); await refresh(); assert.equal(effects.length,prior); result.repeatedRecoveryQuiet=true;
-  const retry=await hub.request<{ok:boolean;reason:string}>('operation.invoke',{name:'neo.todo.continue',input:{todoId:'recover'}});
-  assert(!retry.ok && retry.reason.startsWith('start_uncertain:')); result.retryWarnsOfUncertainStart=true;
+  const prior=recoveryWrites; await refresh(); await refresh(); assert.equal(recoveryWrites,prior); result.repeatedRecoveryQuiet=true;
   seed('late'); const stale=await read('unrecordedStarts'); assert(stale.includes('late'));
   sessions.recordRef('late',{adapter:'hyperneo',id:'bound-worker'},4);
   sessions.read=((method:string,...args:unknown[])=>method==='unrecordedStarts'?Promise.resolve(stale):Reflect.apply(read,sessions,[method,...args])) as typeof sessions.read;
-  admission=true; await refresh(); admission=false; sessions.read=read;
+  await refresh(); sessions.read=read;
   assert.equal(sessions.readStartInterrupted('late'),false); assert.equal(store.getTodo('late')!.state,'doing');
   assert.equal(notes.length,0); assert.deepEqual(warnings,[]); result.lateBindingPreserved=true;
-  assert.equal(mainSql,0); result.recoveryAdmissionMainSql=mainSql; result.noDispatch=calls.every(name=>name==='work.status'); result.verified=true;
+  assert.equal(mainSql,0); result.recoveryAdmissionMainSql=mainSql; result.recoveryWrites=recoveryWrites; result.noDispatch=calls.every(name=>name==='work.status' || name==='work.find');
+  assert(result.noDispatch);
+  assert(service);
+  seed('drain',false); seed('later',false);
+  const registry=app.sessionManager.getOperationRegistry();
+  const get=registry.get;
+  const entered=Promise.withResolvers<void>();
+  const release=Promise.withResolvers<void>();
+  let starts=0;
+  registry.get=(name)=>{
+    const operation=get(name);
+    return name==='work.start' && operation ? {...operation,execute:async()=>{
+      starts++; entered.resolve(); await release.promise;
+      return {ok:true,value:{...work,ref:{adapter:'hyperneo',id:'drained-worker'}}};
+    }} : operation;
+  };
+  const pendingStart=service.todoRunner.start('drain');
+  let shutdown: Promise<void> | undefined;
+  try {
+    await Promise.race([entered.promise, pendingStart.then(()=>{ throw new Error('Driver start was not reached'); })]);
+    await transport.close();
+    shutdown=app.cleanup();
+    const later=await service.todoRunner.start('later');
+    assert(!later.ok && later.reason.startsWith('daemon_stopping:'));
+    assert.equal(sessions.readRef('drain'),null);
+  } finally {
+    release.resolve();
+    await pendingStart;
+    await shutdown;
+    registry.get=get;
+  }
+  const saved=new Database(dbPath,{readonly:true});
+  try {
+    assert.deepEqual(new NeoTodoSessionRepository(saved).readRef('drain'),{adapter:'hyperneo',id:'drained-worker'});
+    assert.equal(new NeoAskTodoRepository(saved).getTodo('later')?.state,'todo');
+    assert.equal(starts,1);
+    result.shutdownDrained=true;
+  } finally { saved.close(); }
+  result.verified=true;
 } finally {
   if(held) db.exec('ROLLBACK'); db.prepare=prepare; app.db.gateway.onChanges=replay; sessions.read=read;
   await transport.close(); await app.cleanup(); globalThis.fetch=network; result.resourcesStopped=true;

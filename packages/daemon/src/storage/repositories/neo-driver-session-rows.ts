@@ -198,8 +198,10 @@ export class NeoDriverSessionRows {
       .run(check.checkedAt, check.unchecked ? 1 : 0, id);
   }
 
-  recordStartInterrupted(id: string): void {
-    this.db.prepare(`UPDATE ${this.table} SET start_interrupted = 1 WHERE ${this.key} = ?`).run(id);
+  recordStartInterrupted(id: string, interrupted = true): void {
+    this.db
+      .prepare(`UPDATE ${this.table} SET start_interrupted = ? WHERE ${this.key} = ?`)
+      .run(Number(interrupted), id);
   }
 
   clearRetries(id: string): void {

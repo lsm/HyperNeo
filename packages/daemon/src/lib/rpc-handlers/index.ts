@@ -240,6 +240,7 @@ export type RPCHandlerCleanup = () => void | Promise<void>;
 
 export interface RPCHandlerSetupResult<SpaceServices> {
   cleanup: RPCHandlerCleanup;
+  drainTodoStarts: () => Promise<void>;
   space?: SpaceServices;
   sessionScheduler: SessionScheduler;
   handlePeerMessage: (req: Request) => Promise<Response>;
@@ -713,6 +714,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
   }
 
   return {
+    drainTodoStarts: neoService.todoRunner.drainStarts,
     cleanup: async () => {
       try {
         try {

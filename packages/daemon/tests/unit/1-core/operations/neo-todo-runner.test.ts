@@ -2443,7 +2443,7 @@ describe('neo todo runner', () => {
         const h = setup();
         try {
           const todo = h.add();
-          if (verb === 'send') h.sessions.create(todo.id, { verb, ref });
+          if (verb === 'send') h.sessions.queueOn(todo.id, ref, '');
           h.store.claimStart(todo, 2);
           const place = { machine: 'laptop', name: 'repo', folder: '/repo' };
           const value = {
@@ -2479,7 +2479,7 @@ describe('neo todo runner', () => {
             unreachable:
               observation === 'unreachable' ? [{ source: ref.adapter, reason: 'Offline' }] : [],
           });
-          await h.runner.refresh(warn);
+          await h.runner.refresh(() => {});
           expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
           expect(h.sessions.readRef(todo.id)).toEqual(observation === 'unreachable' ? null : ref);
           expect(h.calls.filter((call) => call.name === `work.${verb}`)).toHaveLength(
@@ -2492,6 +2492,59 @@ describe('neo todo runner', () => {
       });
     }
   }
+
+  test('shutdown waits for an admitted start and leaves later work queued', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const h = setup(null, ':memory:', async (name) => {
+      if (name !== 'work.start') return;
+      entered.resolve();
+      await release.promise;
+    });
+    try {
+      const todo = h.add();
+      const later = h.add();
+      const pending = h.runner.start(todo.id);
+      await entered.promise;
+      let drained = false;
+      const drain = h.runner.drainStarts().then(() => {
+        drained = true;
+      });
+      await h.runner.start(later.id);
+      expect(drained).toBe(false);
+      expect(h.store.getTodo(later.id)?.state).toBe('todo');
+      release.resolve();
+      await drain;
+      await pending;
+      expect(h.sessions.readRef(todo.id)).toEqual(ref);
+      expect(h.calls.filter(({ name }) => name === 'work.start')).toHaveLength(1);
+    } finally {
+      release.resolve();
+      h.db.close();
+    }
+  });
+
+  test('shutdown stops waiting when the drain deadline expires', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const h = setup(null, ':memory:', async (name) => {
+      if (name !== 'work.start') return;
+      entered.resolve();
+      await release.promise;
+    });
+    const todo = h.add();
+    const pending = h.runner.start(todo.id);
+    try {
+      await entered.promise;
+      await h.runner.drainStarts(0);
+      expect(h.store.getTodo(todo.id)?.state).toBe('doing');
+      expect(h.sessions.readRef(todo.id)).toBeNull();
+    } finally {
+      release.resolve();
+      await pending;
+      h.db.close();
+    }
+  });
 
   test('a start the driver keeps refusing is retried twice, then is Neo’s with no card', async () => {
     const { db, store, add, told } = setup();

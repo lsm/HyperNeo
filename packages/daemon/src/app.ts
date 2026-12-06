@@ -1842,6 +1842,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         return;
       }
       isCleanedUp = true;
+      await rpcHandlers.drainTodoStarts();
       await stopAttachmentSweep();
       db.stopSdkMessageColumnsBackfill();
       startupLogCaptureCleanup = null;

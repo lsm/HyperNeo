@@ -1,3 +1,8 @@
+import { observeTodoStart, todoDispatchMarker } from './todo-start-observation.ts';
+import type {
+  RecoveredStart,
+  TodoStartRecovery,
+} from '../../storage/repositories/neo-todo-start-recovery.ts';
 import { type GoalStepReopenResult, neoGoalStepId } from './goal-sink.ts';
 import { todoEvidenceFile } from '../work-locations.ts';
 import type { NeoWorkerNameSource } from './worker-name.ts';
@@ -443,7 +448,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'status'
     )
     .endAsync('status') as (todoId: string, ref: WorkRef, ask: NeoAsk) => Promise<OperationOutcome>;
-  const starting = new Set<string>();
+  const starting = new Map<Promise<unknown>, string>();
+  let drainingStarts = false;
   const compacting = new Map<string, () => void>();
   let reportCursor = 0;
   const caller = (ask: NeoAsk) => driverWorkCaller({ originSessionId: ask.sessionId });
@@ -710,7 +716,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (exclusions || excluded)
           call.input.excludeRefs = [...(exclusions?.value ?? []), ...(excluded ? [excluded] : [])];
       }
-      const message = String(call.input.message);
+      const marker = todoDispatchMarker(todo.id, todo.startedAt!);
+      const message = `${marker}\n${String(call.input.message)}`.slice(0, WORK_MESSAGE_MAX);
+      call.input.message = message;
       const probe =
         target.verb === 'send'
           ? {
@@ -1062,43 +1070,76 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     },
     deps.limits
   );
-  const fill = () => queue.fill();
+  const fill = () => (drainingStarts ? Promise.resolve() : queue.fill());
   const advance = () => fill().catch(() => undefined);
 
-  const start = async (todoId: string, replaced?: WorkRef) => {
-    const tracked = starting.has(todoId);
-    starting.add(todoId);
+  const trackStart = async <T>(todoId: string, pending: Promise<T>) => {
+    starting.set(pending, todoId);
     try {
-      return await claimAndDispatch(todoId, replaced);
+      return await pending;
     } finally {
-      if (!tracked) starting.delete(todoId);
+      starting.delete(pending);
     }
   };
+
+  const start = async (todoId: string, replaced?: WorkRef) =>
+    drainingStarts
+      ? fail('daemon_stopping: queued work will start after restart.').reason
+      : trackStart(todoId, claimAndDispatch(todoId, replaced));
 
   const recoverStart = (superpipe({})('neo.todo.recover-committed-start') as PipelineAPI)
     .input(['todoId'])
     .pipe(
-      (todoId: string) =>
-        deps.write(neoTodoRunnerWrites, { method: 'recover', args: [todoId, Date.now()] }),
+      async (todoId: string) => {
+        const candidate = await sessions.read('startRecovery', todoId);
+        return candidate ? { value: candidate } : { reason: null };
+      },
       'todoId',
+      'result:candidate'
+    )
+    .pipe(
+      (candidate: TodoStartRecovery) =>
+        candidate.ask.status === 'open'
+          ? observeTodoStart(candidate, (name, input) =>
+              deps.invoke(caller(candidate.ask), name, input)
+            )
+          : { value: null },
+      'candidate',
+      'result:recovery'
+    )
+    .pipe(
+      (candidate: TodoStartRecovery, recovered: RecoveredStart | null) =>
+        deps.write(neoTodoRunnerWrites, {
+          method: 'recover',
+          args: [candidate.todo.id, candidate.claimedAt, recovered, Date.now()],
+        }),
+      ['candidate', 'recovery'],
       'receipt'
     )
     .pipe(
       (receipt: ReturnType<InstanceType<typeof neoTodoRunnerWrites.Repository>['recover']>) => {
         if (receipt.changed) deps.changed();
-        return receipt.recovery ? { value: receipt.recovery } : { reason: null };
       },
       'receipt',
-      'result:recovery'
-    )
-    .pipe(
-      async ({ todo }: { todo: NeoTodo }) => {
-        if (['done', 'blocked'].includes(todo.state)) await noteState(todo);
-      },
-      'recovery',
       'notified'
     )
     .endAsync('notified') as (todoId: string) => Promise<void | null>;
+
+  const drainStarts = async (timeoutMs = 5_000) => {
+    drainingStarts = true;
+    if (!starting.size) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.allSettled(starting.keys()),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   const noteTurnQuestion = async (
     todoId: string,
@@ -1824,18 +1865,22 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .pipe(
       async ({ ask, ref, place }: Rescue, reopened: NeoTodo) => {
         const record = await sessions.read('startedIdentity', ref);
-        return dispatch({
-          todo: { ...reopened, instruction: reopened.instruction ?? neoTodoHandoff(reopened) },
-          ask,
-          target: {
-            verb: 'start',
-            adapter: ref.adapter,
-            place,
-            ...(record?.provider ? { provider: record.provider } : {}),
-            ...(record?.model ? { model: record.model } : {}),
-            ...(record?.effort ? { effort: record.effort } : {}),
-          },
-        });
+        if (drainingStarts) return null;
+        return trackStart(
+          reopened.id,
+          dispatch({
+            todo: { ...reopened, instruction: reopened.instruction ?? neoTodoHandoff(reopened) },
+            ask,
+            target: {
+              verb: 'start',
+              adapter: ref.adapter,
+              place,
+              ...(record?.provider ? { provider: record.provider } : {}),
+              ...(record?.model ? { model: record.model } : {}),
+              ...(record?.effort ? { effort: record.effort } : {}),
+            },
+          })
+        );
       },
       ['rescue', 'reopened'],
       'dispatched'
@@ -2225,9 +2270,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         await check(todo, Date.now()).catch((error) => warn('Todo check pending', error));
       }
     },
+    drainStarts,
     async refresh(warn: (message: string, error: unknown) => void): Promise<void> {
       for (const todoId of await sessions.read('unrecordedStarts')) {
-        if (starting.has(todoId)) continue;
+        if (drainingStarts || [...starting.values()].includes(todoId)) continue;
         await recoverStart(todoId).catch((error) => warn('Todo start recovery pending', error));
       }
       const candidates = [];

@@ -1,3 +1,4 @@
+import { interruptedTodoStart, readTodoStartRecovery } from './neo-todo-start-recovery.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { NeoStepRead } from '../../lib/neo/attention/sweep.ts';
@@ -95,6 +96,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   read(
     method: 'unrecordedStarts'
   ): Promise<ReturnType<NeoTodoSessionRepository['unrecordedStarts']>>;
+  read(
+    method: 'startRecovery',
+    todoId: string
+  ): Promise<ReturnType<NeoTodoSessionRepository['startRecovery']>>;
   read(method: 'awaitingReports'): Promise<ReturnType<NeoTodoSessionRepository['awaitingReports']>>;
   read(
     method: 'nudgeContext',
@@ -772,15 +777,20 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       : null;
   }
 
+  startRecovery(todoId: string) {
+    return readTodoStartRecovery(new NeoAskTodoRepository(this.db), this, todoId);
+  }
+
   unrecordedStarts(): string[] {
     return (
       this.db
         .prepare(
           `SELECT s.todo_id AS todoId FROM neo_todo_sessions s
              JOIN neo_todos t ON t.id = s.todo_id
-            WHERE s.ref IS NULL AND t.state = 'doing'`
+            WHERE s.ref IS NULL AND (t.state = 'doing'
+              OR (t.state = 'blocked' AND t.blocked_by = 'failure' AND t.blocked_reason = ?))`
         )
-        .all() as { todoId: string }[]
+        .all(interruptedTodoStart) as { todoId: string }[]
     ).map((row) => row.todoId);
   }
 
@@ -991,6 +1001,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
   [
     'readCard',
     'unrecordedStarts',
+    'startRecovery',
     'awaitingReports',
     'nudgeContext',
     'nudgeFacts',

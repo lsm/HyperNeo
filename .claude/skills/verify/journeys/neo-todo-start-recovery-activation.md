@@ -1,41 +1,22 @@
-# Activate atomic interrupted-start recovery (#8712 core 3b)
+# Resume a todo after an interrupted start
 
-Use SKILL.md's resource guard and guarded metadata-only wrapper with existing
-dependencies and a fresh absolute evidence directory:
+Run the guarded proof from the checkout under test with a fresh evidence directory.
 
 ```sh
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/todo-start-recovery-activation.ts verify
 ```
 
-This journey calls the actual runner refresh path with the isolated daemon's
-writer worker. Complete Work cards are read through the real `neo.ask.read`
-WebSocket operation. Before activation, an injected failed recovery leaves the
-interruption flag set even though the card change rolls back; the red proof
-fails on that incorrect retry prohibition.
+The helper seeds the persisted claim left by a restart, supplies a transcript
+from a synthetic driver, and runs the real runner refresh and writer. Read the
+Work card through `neo.ask.read` over WebSocket. It should be doing with its
+original report and the recovered worker ref. No second worker should start.
 
-After activation, failed recovery must preserve the flag and card together and
-send no notice or table notification. Hold a WAL lock: refresh cannot return
-success or emit effects before commit, while health and card reads still
-answer. Release it: the failed Work card must retain its full Unicode report,
-and the runner must announce exactly one committed change and send Neo no
-note of its own: the attention sweep tells a failed todo. Repeated refreshes
-stay quiet. The real `neo.todo.continue` operation must
-warn `start_uncertain` only after successful recovery.
+The helper also holds a WAL lock and injects a write fault to check that the
+card stays unchanged until recovery commits. A ref bound before the recovery
+read should be preserved. Repeated refreshes should stay quiet. The wrapper
+saves the RPC and writer evidence in `todo-start-recovery-activation.json`.
+This uses synthetic driver replies and exercises the Work card RPC.
 
-Seed a stale candidate whose worker has since bound: recovery must retain its
-doing state without an interrupted flag or recovery notice. Only work.status
-may reach the scripted driver; recovery must never dispatch a worker. Trace
-main SQL from candidate discovery until each recovery writer receipt returns;
-later worker observation and the rest of refresh remain outside this slice's
-SQL claim.
-
-Run the existing in-flight-start recovery guard regression unchanged. It holds
-a committed claim's return while refresh runs and requires the start to remain
-doing without an interruption flag. The activation must keep the starting
-Set check outside the writer; no database-only predicate replaces it. Other
-runner controls retain completed, blocked, removed and late-bound decisions.
-
-Run focused runner/recovery/state suites and the full check. The helper closes its daemon
-and transport in finally, writes `todo-start-recovery-activation.json`, and the wrapper
-saves evidence before removing temporary synthetic HOME/data. No live daemon, real
-provider, browser, real worker dispatch or latency-target pass is claimed.
+The same proof holds a driver start while the daemon shuts down, then releases
+the driver and reopens the database read-only. The admitted todo should retain
+the worker ref and work submitted during shutdown should still be queued.
