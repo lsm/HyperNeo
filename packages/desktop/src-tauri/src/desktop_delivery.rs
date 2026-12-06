@@ -1,9 +1,8 @@
 use serde_json::{json, Value};
 
 /// Seconds without keyboard or mouse input before HyperNeo may bring a window forward.
-#[cfg(not(test))]
 const AWAY: f64 = 5.0;
-const MISSED: &str = "You may have missed: check the screenshot, or click by element_token.";
+const MISSED: &str = "Check the window for the expected change before repeating the action.";
 const KEPT: &str = "This cannot be done in the background, and HyperNeo did not bring the \
                     window forward: act by element_token, or try again later.";
 const TOOLS: [&str; 7] = [
@@ -22,7 +21,6 @@ pub(super) fn chosen(tool: &str) -> bool {
 }
 
 /// Seconds since the last physical keyboard, mouse or trackpad input on this Mac.
-#[cfg(not(test))]
 pub(super) fn seconds_since_input() -> f64 {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
@@ -39,7 +37,15 @@ pub(super) fn person_away(_: &Value) -> bool {
 }
 
 #[cfg(test)]
+pub(super) fn live_proof() -> bool {
+    std::env::var_os("FIXTURE_REAL_DESKTOP").is_some()
+}
+
+#[cfg(test)]
 pub(super) fn person_away(arguments: &Value) -> bool {
+    if live_proof() {
+        return seconds_since_input() >= AWAY;
+    }
     arguments["fixture_away"] == true
         || arguments["fixture_away"]
             .as_str()
@@ -51,10 +57,26 @@ fn escalates(structured: &Value) -> bool {
     escalation["target"] == "foreground" || escalation["recommended"] == "foreground"
 }
 
-/// The driver refused background input before sending any, and asks for foreground.
-pub(super) fn wants_foreground(body: &Value) -> bool {
+/// A refused action or a likely missed accessibility press can ask for foreground delivery.
+pub(super) fn wants_foreground(tool: &str, arguments: &Value, body: &Value) -> bool {
     let structured = &body["structuredContent"];
-    structured["effect"] == "refused" && escalates(structured)
+    escalates(structured)
+        && match structured["effect"].as_str() {
+            Some("refused") => true,
+            Some("suspected_noop") => {
+                tool == "click"
+                    && arguments["element_token"].is_string()
+                    && arguments["button"]
+                        .as_str()
+                        .is_none_or(|button| button == "left")
+                    && arguments["action"].as_str().is_none_or(|action| {
+                        ["press", "click", "AXPress", "AXClick"]
+                            .iter()
+                            .any(|press| action.eq_ignore_ascii_case(press))
+                    })
+            }
+            _ => false,
+        }
 }
 
 /// Driver tools HyperNeo does not expose, which driver hints still name.
@@ -226,7 +248,11 @@ mod tests {
             body["structuredContent"]["next_call"]["tool"],
             "get_window_state"
         );
-        assert!(!wants_foreground(&body));
+        assert!(!wants_foreground(
+            "click",
+            &json!({"element_token": "s00000001:2"}),
+            &body
+        ));
     }
 
     #[test]
@@ -249,19 +275,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_refusal_asks_for_foreground() {
+    fn foreground_escalation_covers_refusals_and_missed_presses() {
         let refused = |effect: &str| json!({"structuredContent": {"effect": effect, "escalation": {"recommended": "foreground"}}});
-        assert!(wants_foreground(&refused("refused")));
-        assert!(!wants_foreground(&refused("unverifiable")));
+        let foreground = |body: &Value| wants_foreground("click", &Value::Null, body);
+        assert!(foreground(&refused("refused")));
+        assert!(!foreground(&refused("unverifiable")));
         let contract = |effect: &str, reason: &str| {
             json!({"structuredContent": {"effect": effect,
                 "escalation": {"target": "foreground", "reason": reason}}})
         };
-        assert!(wants_foreground(&contract("refused", "delivery_failed")));
-        assert!(!wants_foreground(&contract(
-            "unverifiable",
-            "delivery_failed"
-        )));
+        assert!(foreground(&contract("refused", "delivery_failed")));
+        assert!(!foreground(&contract("unverifiable", "delivery_failed")));
         let mut noop = contract("suspected_noop", "suspected_noop");
         reword("click", &mut noop);
         assert_eq!(
@@ -270,7 +294,7 @@ mod tests {
         );
         let mut other = contract("refused", "window_not_foreground");
         other["structuredContent"]["escalation"]["target"] = json!("page");
-        assert!(!wants_foreground(&other));
+        assert!(!foreground(&other));
         let mut pixel = contract("suspected_noop", "suspected_noop");
         pixel["structuredContent"]["escalation"]["target"] = json!("pixel");
         let unchanged = pixel.clone();

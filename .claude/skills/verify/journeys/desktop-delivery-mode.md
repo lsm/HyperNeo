@@ -8,15 +8,14 @@ dispatch:
 cd packages/daemon && bunx vitest run tests/unit/1-core/desktop/mcp-proxy.test.ts
 ```
 
-The host sends every pointer and keyboard action with
-`delivery_mode:"background"`. It retries once in the foreground only when the
-driver refused (`effect: refused`, nothing sent) with a foreground escalation
-and the Mac has had no keyboard or mouse input for 5 seconds. A
-`suspected_noop` or `unverifiable` result is never retried. Its foreground
-advice becomes "You may have missed: check the screenshot, or click by
-element_token." A refusal that is not retried, for any reason, says it cannot
-be done in the background and HyperNeo did not bring the window forward. A
-retry is never sent once the call deadline has passed.
+The host starts pointer and keyboard actions with `delivery_mode:"background"`.
+After five seconds without keyboard or mouse input, it can retry once if the
+driver recommends foreground delivery for a refusal or a suspected no-op on
+an accessibility press. Other suspected no-ops and all unverifiable actions
+stay in the background. Foreground advice for an unconfirmed action becomes
+"Check the window for the expected change before repeating the action."
+A refusal that stays in the background says HyperNeo did not bring the window
+forward. The retry still needs time left on the call deadline.
 
 Fake driver, no GUI input (also runs in CI). Build the fixture as in
 `desktop-driver-private-channel.md`, then:
@@ -36,7 +35,7 @@ retry checks the stop, shutdown and unconfirmed-driver state after the lock.
 Pass prints `stopped_turn=no_foreground_retry`.
 
 Pass prints `delivery=host_chosen missed_hint=reworded
-foreground=only_refused_while_away returned=stayed_background` and
+foreground=refusal_or_missed_press_while_away returned=stayed_background` and
 `foreground=serialized`, then `OK`. The host checks idle time again just before
 a foreground retry, so a person who came back while the call waited keeps
 background input. The foreground lock is taken only for that retry, so a
@@ -44,6 +43,32 @@ worker whose action goes in the background never waits for it. The fake driver
 returns the 0.67 contract escalation, `{target: "foreground", reason}`. The fixture stands in for idle time with `fixture_away`
 (a flag, or a file that the fake driver deletes during the background attempt).
 The release host reads the HID idle time instead.
+
+## Focus-gated web button on a laptop
+
+Use an unlocked Mac with Firefox and the Developer ID Application identity
+used by the private-channel journey. The signed driver needs Accessibility and
+Screen Recording. Run while nobody is using the Mac. The helper uses a fresh
+Firefox profile and a loopback page, and closes the browser it started.
+
+```bash
+bash .claude/skills/verify/resource-check.sh && \
+  cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml \
+    --bin desktop-driver-fixture -- --cfg test
+APPLE_SIGNING_IDENTITY="$SIGNING_IDENTITY" \
+  python3 .claude/skills/verify/desktop-press-retry.py \
+  "${CARGO_TARGET_DIR:-packages/desktop/tests/driver-host/target}/debug/desktop-driver-fixture" \
+  "$DRIVER_ARCHIVE" "$RUN/evidence" 1
+```
+
+Use the pinned archive named in `packages/desktop/prepare-cua-driver.sh`.
+The helper uses the real HID idle time. It reads the button in its own Firefox
+window and switches focus to Finder before pressing the button once through
+the host. The page increments only when focused. Pass shows `Press count: 0`
+before and `Press count: 1` after, with foreground delivery in `click.json`.
+Inspect `before.png` and `after.png` for the visible counter. Passing `0` as
+the last argument checks the original failure, a `suspected_noop` with the
+counter still at zero. A missing screenshot or locked screen stops the journey.
 
 ## Safari window reads
 

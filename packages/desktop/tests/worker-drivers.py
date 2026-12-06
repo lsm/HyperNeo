@@ -1776,16 +1776,17 @@ esac
             self.assertEqual(modes(calls, 1), ['background'], (effect, calls))
             text = json.dumps([reply.get('content'), reply.get('structuredContent')])
             self.assertNotIn('foreground', text, (effect, reply))
-            self.assertIn('did not bring the window forward' if effect == 'refused' else 'You may have missed',
+            self.assertIn('did not bring the window forward' if effect == 'refused' else 'Check the window',
                           text, (effect, reply))
-            self.assertIn('element_token', text, (effect, reply))
+            self.assertNotIn('delivery_mode', text, (effect, reply))
         for effect, target in (('refused', {}), ('suspected_noop', {'element_token': 's00000001:2'})):
             before = len(calls)
             reply, calls = click(fixture_effect=effect, fixture_away=True, **target)
             self.assertEqual(len(calls) - before, 2, (effect, reply, calls))
             self.assertEqual(modes(calls, 2), ['background', 'foreground'], calls)
             self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
-        for args in ({'fixture_away': False}, {'fixture_away': True, 'action': 'focus'}):
+        for args in ({'fixture_away': False}, {'fixture_away': True, 'action': 'focus'},
+                     {'fixture_away': True, 'button': 'right'}):
             before = len(calls)
             reply, calls = click(fixture_effect='suspected_noop', element_token='s00000001:2', **args)
             self.assertEqual(len(calls) - before, 1, calls)
