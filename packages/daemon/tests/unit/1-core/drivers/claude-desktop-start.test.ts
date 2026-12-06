@@ -637,7 +637,7 @@ describe('claude-desktop start', () => {
   });
 
   test.each([{ exit: 1 }, { silent: true }])(
-    'an unconfirmed Claude start releases its prepared clone: %j',
+    'an unconfirmed Claude start keeps its prepared clone: %j',
     async (failure) => {
       let released = 0;
       const driver = adapter({
@@ -657,7 +657,7 @@ describe('claude-desktop start', () => {
         user
       );
       expect(result.ok).toBe(false);
-      expect(released).toBe(1);
+      expect(released).toBe(0);
     }
   );
 

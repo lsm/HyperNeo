@@ -1563,6 +1563,7 @@ export async function startCodexThread(
     let threadId: string | null = null;
     let releaseTitle: (() => void) | undefined;
     let workFolder: CodexWorkFolder | null = null;
+    let exposedWorkFolder = false;
     try {
       const configuration = await selectCodexConfiguration(
         { model: request.model, effort: request.effort },
@@ -1611,6 +1612,7 @@ export async function startCodexThread(
           ? { model_reasoning_effort: configuration.value.effort }
           : {}),
       };
+      exposedWorkFolder = true;
       const started = await server.call('thread/start', {
         projectId,
         developerInstructions: workerWorkLocationsBrief(workFolder.cwd),
@@ -1727,7 +1729,7 @@ export async function startCodexThread(
       );
     } finally {
       releaseTitle?.();
-      if (!threadId) {
+      if (!exposedWorkFolder) {
         await workFolder?.release();
         if (request.preparation) await releaseWorkerSandbox(workFolder?.cwd);
       }
@@ -1895,7 +1897,6 @@ async function archiveCodexThread(
 ): Promise<Result<WorkArchived>> {
   const { id, folder, archived } = detail.thread;
   if (archived) {
-    await releaseWorkerSandbox(folder);
     const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
     return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
   }
@@ -1907,7 +1908,6 @@ async function archiveCodexThread(
       if (codexAppHoldsThread(error, id)) return reject('busy', CODEX_APP_HOLDS_THREAD);
       throw error;
     }
-    await releaseWorkerSandbox(folder);
     const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
     return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
   });

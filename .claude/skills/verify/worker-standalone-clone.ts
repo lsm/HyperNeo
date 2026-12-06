@@ -43,7 +43,7 @@ const latest = git(remote, 'rev-parse', 'HEAD');
 writeFileSync(join(source, 'code.txt'), 'human dirty bytes');
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/claude-b1-cli.ts', import.meta.url));
 const resumeArgs = join(run, 'evidence/resume-args.json');
-writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && !process.argv[process.argv.indexOf('-n') + 1]?.startsWith('desktop-helper-')) { writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd()); writeFileSync(${JSON.stringify(join(run, 'evidence/worker-launch.json'))}, JSON.stringify({ settings: process.argv[process.argv.indexOf('--settings') + 1], brief: process.argv[process.argv.indexOf('--append-system-prompt') + 1] })); }\nif (process.argv.includes('--resume')) writeFileSync(${JSON.stringify(resumeArgs)}, JSON.stringify(process.argv.slice(2)));\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) process.exit(1);\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && !process.argv[process.argv.indexOf('-n') + 1]?.startsWith('desktop-helper-')) { writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd()); writeFileSync(${JSON.stringify(join(run, 'evidence/worker-launch.json'))}, JSON.stringify({ settings: process.argv[process.argv.indexOf('--settings') + 1], brief: process.argv[process.argv.indexOf('--append-system-prompt') + 1] })); }\nif (process.argv.includes('--resume')) writeFileSync(${JSON.stringify(resumeArgs)}, JSON.stringify(process.argv.slice(2)));\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) {\n  if (process.cwd().startsWith(${JSON.stringify(join(run, 'data/claude-worktrees') + '/')})) writeFileSync('failed-start.txt', 'synthetic uncommitted output');\n  process.exit(1);\n}\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 writeFileSync(join(run, 'bin/script'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\nif (existsSync(${JSON.stringify(join(run, 'fail-import'))})) { writeFileSync(join(process.cwd(), 'retained-human-note.txt'), 'Synthetic human bytes during handoff'); process.exit(1); }\nprocess.argv.push('--synthetic-desktop-import');\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 for (const name of ['open', 'gh']) writeFileSync(join(run, 'bin', name), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const evidence: unknown[] = [];
@@ -143,7 +143,7 @@ try {
   assert.equal(failedStart.ok, false);
   const failedDirectory = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
   assert.notEqual(failedDirectory, worker);
-  assert.equal(existsSync(failedDirectory), false, 'unconfirmed start releases its private clone');
+  assert.equal(readFileSync(join(failedDirectory, 'failed-start.txt'), 'utf8'), 'synthetic uncommitted output');
   assert.equal(existsSync(worker), true, 'confirmed worker clone is retained');
   const inPlaceDirectory = join(run, 'in-place-workspace');
   mkdirSync(inPlaceDirectory);
@@ -327,7 +327,7 @@ try {
   assert(!userArgs.join(' ').includes('HYPERNEO_'));
   assert.equal(existsSync(join(userDirectory, '.claude')), false);
   evidence.push({ userCreatedIdleResume: userSend, workerFlagsAbsent: true, userProjectSettingsAbsent: true });
-  evidence.push({ port: app.server.port, worker, ownGit: true, independentObjectInodes: true, workerCommitAbsentInSource: true, dirtySourcePreserved: true, localIdentityPreserved: true, targetBranchVerified: true, onlyVerifiedRefRetained: true, lfsExplicitlyRefusedBeforeLaunch: true, failedStartCloneReleased: true, confirmedCloneRetained: true, status, scope: 'actual daemon/RPC/Git; synthetic Claude CLI; no OS sandbox claim in slice 1' });
+  evidence.push({ port: app.server.port, worker, ownGit: true, independentObjectInodes: true, workerCommitAbsentInSource: true, dirtySourcePreserved: true, localIdentityPreserved: true, targetBranchVerified: true, onlyVerifiedRefRetained: true, lfsExplicitlyRefusedBeforeLaunch: true, failedStartOutputRetained: true, confirmedCloneRetained: true, status, scope: 'actual daemon/RPC/Git; synthetic Claude CLI; no OS sandbox claim in slice 1' });
   console.log(`PASS prepared standalone clone, independent commit, and project settings preserved; sandboxed Desktop and SDK starts refuse a tracked policy target: ${run}/evidence/observed.json`);
 } finally {
   ws?.close();

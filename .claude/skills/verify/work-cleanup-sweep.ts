@@ -94,15 +94,14 @@ try {
   assert(existsSync(trees.todo), 'an unauthorized caller cannot release the worktree');
   evidence.first = await rpc();
   const first = evidence.first as { reply: { removed: { directory: string; reason: string }[]; kept: Record<string, string[]> } };
-  assert.deepEqual(first.reply.removed.toSorted((a, b) => a.directory.localeCompare(b.directory)), [
-    { directory: trees.todo, reason: 'todo done' },
-  ].toSorted((a, b) => a.directory.localeCompare(b.directory)));
+  assert.deepEqual(first.reply.removed, []);
+  assert(Object.values(first.reply.kept).some((kept) => kept.includes(trees.todo)));
   assert(first.reply.kept.error.includes(broken), 'listing failure is retained without aborting the sweep');
   assert.equal(existsSync(trees.clean), true, JSON.stringify(evidence.first));
   assert(first.reply.kept.not_started_by_us.includes(trees.clean));
-  assert.equal(existsSync(trees.todo), false, JSON.stringify(evidence.first));
+  assert.equal(existsSync(trees.todo), true, JSON.stringify(evidence.first));
   assert(raw.prepare('SELECT released_at FROM work_started_sessions WHERE id = ?').get(todoWorker));
-  assert(raw.prepare("SELECT 1 FROM pack_facts WHERE todo_id = ? AND pack = 'core' AND key = 'released'").get(todo.id));
+  assert.equal(app.db.getSession(todoWorker)?.status, 'archived');
   for (const path of [trees.unsaved, trees.live, unknown, humanCodex, humanClaude]) assert(existsSync(path), path);
   const receipt = JSON.stringify(evidence.first);
   assert(Object.entries(first.reply.kept).some(([reason, kept]) => reason.includes('changes') && kept.includes(trees.unsaved)), receipt);
@@ -127,7 +126,7 @@ try {
   evidence.mailbox = raw.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all();
   assert(JSON.stringify(evidence.mailbox).includes('Work cleanup:'), 'cleanup reaches the attention digest');
   evidence.retained = [trees.clean, trees.unsaved, trees.live, unknown, humanCodex, humanClaude].length;
-  console.log('PASS: RPC removed one finished worker worktree; retained an unmarked archived worktree and 5 live, unsaved, unknown or human folders; attention digest delivered; repeat sweep and daily job completed with one next-day run scheduled.');
+  console.log('PASS: the sweep archived a finished worker and retained all legacy checkouts; repeat sweep and daily job completed with one next-day run scheduled.');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/work-cleanup-sweep.json'), JSON.stringify(evidence, null, 2));

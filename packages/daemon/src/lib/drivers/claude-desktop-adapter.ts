@@ -1797,11 +1797,7 @@ export async function startClaudeSession(
           )
         ? { ok: true as const }
         : reject('not_delivered', 'the message did not appear in the session transcript');
-  if (!started.ok) {
-    await prepared?.value.release();
-    if (prepared) await releaseWorkerSandbox(prepared.value.directory);
-    return started;
-  }
+  if (!started.ok) return started;
   const record: ClaudeDesktopRecord = {
     sessionId,
     cliSessionId,
@@ -2015,7 +2011,6 @@ async function archiveClaudeSession(
     return reject('busy', 'The Claude session still has a live turn.');
   const refused = admit();
   if (refused) return refused;
-  await releaseWorkerSandbox(record.cwd);
   const cwd = record.cwd;
   const cleanup = () =>
     cwd

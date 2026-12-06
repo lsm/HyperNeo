@@ -581,7 +581,7 @@ describe('neo todo runner refresh releases removed todos and busy folders', () =
       busy.kill();
       await new Promise((done) => busy.once('exit', done));
       await h.refresh();
-      expect(existsSync(linked)).toBe(false);
+      expect(existsSync(linked)).toBe(true);
       expect(h.released()).toHaveLength(1);
     } finally {
       busy.kill();
@@ -746,7 +746,7 @@ describe('neo todo runner refresh retries a folder whose process check failed', 
         expect(h.released()).toEqual([]);
         process.env.PATH = path;
         await h.refresh();
-        expect(existsSync(linked)).toBe(false);
+        expect(existsSync(linked)).toBe(true);
         expect(h.released()).toHaveLength(1);
       } finally {
         process.env.PATH = path;
@@ -758,7 +758,7 @@ describe('neo todo runner refresh retries a folder whose process check failed', 
 
 describe('neo todo runner refresh on Linux', () => {
   test.skipIf(process.platform !== 'linux')(
-    'finds a process inside the folder without lsof and removes it once the process exits',
+    'finds a live process without lsof and keeps the legacy checkout after exit',
     async () => {
       const h = setup();
       const root = join(scratch, `nolsof-${crypto.randomUUID()}`);
@@ -784,7 +784,7 @@ describe('neo todo runner refresh on Linux', () => {
         busy.kill();
         await new Promise((done) => busy.once('exit', done));
         await h.refresh();
-        expect(existsSync(linked)).toBe(false);
+        expect(existsSync(linked)).toBe(true);
         expect(h.released()).toHaveLength(1);
       } finally {
         process.env.PATH = path;

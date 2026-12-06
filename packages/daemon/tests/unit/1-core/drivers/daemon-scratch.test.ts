@@ -8,6 +8,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  rmdirSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -50,12 +51,12 @@ function deadPid() {
   return child.pid;
 }
 
-test('normal shutdown removes only freshly daemon-owned scratch', async () => {
+test('normal shutdown preserves nonempty daemon-owned scratch', async () => {
   await prepareDaemonWorkerSandbox(root);
   writeFileSync(join(runtime(), 'temp'), 'synthetic');
   expect(existsSync(marker())).toBe(true);
   await collectDaemonScratch(false);
-  expect(existsSync(runtime())).toBe(false);
+  expect(readFileSync(join(runtime(), 'temp'), 'utf8')).toBe('synthetic');
   expect(existsSync(marker())).toBe(false);
 });
 
@@ -69,8 +70,9 @@ test('existing unmarked Desktop scratch is never adopted or automatically remove
   expect(readFileSync(join(runtime(), 'retained'), 'utf8')).toBe('desktop');
 });
 
-test('startup reclaims old scratch with a positively dead owner', async () => {
-  await prepareDaemonWorkerSandbox(root);
+test('startup reclaims empty old scratch with a positively dead owner', async () => {
+  const env = await prepareDaemonWorkerSandbox(root);
+  rmdirSync(env.XDG_CACHE_HOME);
   ageOwner(deadPid());
   await collectDaemonScratch();
   expect(existsSync(runtime())).toBe(false);
@@ -175,6 +177,7 @@ test('renewal drops dead owner guards before their PIDs can be reused', async ()
   const retired = deadPid();
   ageOwner(retired);
   await prepareDaemonWorkerSandbox(root);
+  rmdirSync(join(runtime(), 'cache'));
   const kill = process.kill.bind(process);
   vi.spyOn(process, 'kill').mockImplementation((pid, signal) =>
     pid === retired ? true : kill(pid, signal)

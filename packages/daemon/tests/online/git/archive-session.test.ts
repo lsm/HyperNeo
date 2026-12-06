@@ -129,8 +129,10 @@ describe('Archive Session', () => {
           const session = await getSession(sessionId);
           expect(session.status).toBe('archived');
           expect(session.archivedAt).toBeString();
-          expect(result.worktree, JSON.stringify(result.worktree)).toMatchObject({ removed: true });
-          expect(session.worktree).toBeUndefined();
+          expect(result.worktree, JSON.stringify(result.worktree)).toMatchObject({
+            removed: false,
+          });
+          expect(session.worktree).toBeDefined();
         } finally {
           fs.rmSync(repoPath, { recursive: true, force: true });
         }

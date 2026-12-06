@@ -303,7 +303,7 @@ describe('hyperneoSessionControl interrupt', () => {
 });
 
 describe('hyperneoSessionControl archive', () => {
-  test('an admitted archive retry releases an already archived SDK worker runtime', async () => {
+  test('an admitted archive retry keeps the SDK worker runtime', async () => {
     const root = mkdtempSync(join(tmpdir(), 'archived-runtime-'));
     mkdirSync(join(root, '.git'));
     const env = await prepareWorkerSandbox(root);
@@ -333,8 +333,8 @@ describe('hyperneoSessionControl archive', () => {
         ok: true,
         value: { archived: false },
       });
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
       expect(existsSync(root)).toBe(true);
     } finally {
       await releaseWorkerSandbox(root);
