@@ -39,7 +39,7 @@ separate choice, and that is where a code and an approval belong.
 `pairing-v2-approval.md` is open (no human phone has ever paired, or a lost-phone reset from
 `hyperneo devices reset-human` is open), the daemon makes a one-time setup token when it
 starts. Minting and redeeming both check that same window, so after a reset and a restart
-the daemon prints a new setup link. It writes the token to `<data-dir>/setup-token` as an owner-only file, checked the way `daemon/src/lib/pairing/local-credential.ts` checks the local credential (no group or other permission bits and the owner uid on POSIX, file ACLs through `checkWindowsCredential` on Windows),
+the daemon makes a new setup token. It writes the token to `<data-dir>/setup-token` as an owner-only file, checked the way `daemon/src/lib/pairing/local-credential.ts` checks the local credential (no group or other permission bits and the owner uid on POSIX, file ACLs through `checkWindowsCredential` on Windows),
 and prints only `Run hyperneo open to finish setup.` A human at a terminal gets the link from `hyperneo open`, which opens `<url>/setup#<token>` in the default browser, where `<url>` is the dialable address `runtime.json` already advertises (`dialableHost` in `daemon/src/lib/runtime-descriptor.ts`: the bound host, with a wildcard bind shown as `127.0.0.1`). See `browser-join-approval.md`.
 The daemon log records only that a setup link exists. Opening the link grants the browser
 the first human device, the same grant as a first-device pairing today. The token stops

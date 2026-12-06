@@ -65,8 +65,8 @@ right match code. The approver sees the requester's name, address and browser an
 match codes, one of them right, and taps the one the new browser shows. A wrong pick
 denies the request. No typing, and no path approves with a bare Allow. Join rows are
 handled only by the `/join` routes. From the first slice that creates them, every existing
-`/pair2` reader and writer (pending, approve, deny, cancel, complete) is scoped to phone
-rows, so no legacy path can list, approve, deny, cancel or complete a join row.
+`/pair2` reader and writer (status, pending, approve, deny, cancel, complete) is scoped to phone
+rows, so no legacy path can read, list, approve, deny, cancel or complete a join row.
 
 - *Scan.* A paired phone scans the QR code and gets the pick. A QR code can be relayed by
   photo or chat, so the scan alone proves nothing. Device cookies are per host, so the
@@ -158,7 +158,7 @@ Acceptance:
 | New browser, a paired phone scans its QR code and picks the right match code | the browser is in within one poll |
 | New browser, a paired browser picks the right match code | the browser is in |
 | The same with the wrong match code | the request is denied; the new page shows a fresh request |
-| `/pair2` pending, approve, deny, cancel or complete on a join row, with the v2 flag on | not listed; refused |
+| `/pair2` status, pending, approve, deny, cancel or complete on a join row, with the v2 flag on | not found; not listed; refused |
 | Many bad join completions in a minute | the `/join` bound refuses the excess; code pairing still works |
 | New browser while the first-device window is open | no join request; the page says to run `hyperneo open` |
 | New browser on a loopback origin | no QR code; card and terminal approval work |
