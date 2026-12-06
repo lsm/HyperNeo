@@ -720,9 +720,11 @@ export async function createHyperneoSession(
     : null;
   if (prepared && !prepared.ok) return { reason: prepared };
   let sessionId: string | undefined;
+  let exposedWorkFolder = false;
   try {
     if (prepared && workerSandboxOn(request.preparation?.sandbox))
       await installClaudeNativeWrites(prepared.value.directory, [folder], true);
+    exposedWorkFolder = true;
     sessionId = await deps.sessions.create(
       prepared?.value.directory ?? folder,
       request.title,
@@ -745,7 +747,7 @@ export async function createHyperneoSession(
       return { reason: reject('unsupported_model', error.message) };
     throw error;
   } finally {
-    if (!sessionId && prepared) {
+    if (!exposedWorkFolder && prepared) {
       await prepared.value.release();
       await releaseWorkerSandbox(prepared.value.directory);
     }

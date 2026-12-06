@@ -131,7 +131,7 @@ try {
     const reply = await archive(id);
     assert.equal(reply.success, true, JSON.stringify(reply));
     evidence[key] = { archive: reply.success, status: (await app.db.getSession(id))?.status, exists: existsSync(directory) };
-    assert.equal(reply.worktree?.removed, key === 'clean', JSON.stringify(reply));
+    assert.equal(reply.worktree?.removed, false, JSON.stringify(reply));
     if (key === 'dirty') {
       unlinkSync(join(directory, 'draft.txt'));
       const retry = await archive(id);
@@ -147,25 +147,25 @@ try {
     }
   }
   assert.deepEqual(evidence, {
-    clean: { archive: true, status: 'archived', exists: false },
+    clean: { archive: true, status: 'archived', exists: true },
     dirty: { archive: true, status: 'archived', exists: true },
     marked: { exists: true, reason: 'Previously marked as kept unsaved work; kept.' },
     'local-tag': { archive: true, status: 'archived', exists: true },
     'active-peer': { archive: true, status: 'archived', exists: true },
     'open-card': { archive: true, status: 'archived', exists: true },
     unreachable: { archive: true, status: 'archived', exists: true },
-    retry: { removed: true, exists: false },
+    retry: { removed: false, exists: true },
   });
   const sweep = await rpc('work.cleanup.sweep', {});
   evidence.sweep = sweep;
   const removed = new Set(sweep.removed.map(({ directory }: { directory: string }) => directory));
-  assert.equal(removed.has(terminal['pr-merged']), true, JSON.stringify(sweep));
-  assert.equal(removed.has(terminal['pr-closed']), true, JSON.stringify(sweep));
-  assert.equal(existsSync(terminal['pr-merged']), false);
-  assert.equal(existsSync(terminal['pr-closed']), false);
+  assert.equal(removed.has(terminal['pr-merged']), false, JSON.stringify(sweep));
+  assert.equal(removed.has(terminal['pr-closed']), false, JSON.stringify(sweep));
+  assert.equal(existsSync(terminal['pr-merged']), true);
+  assert.equal(existsSync(terminal['pr-closed']), true);
   assert.equal(existsSync(terminal['pr-open']), true);
   const starterCases = [
-    { key: 'finder', removed: true, path: '.DS_Store' },
+    { key: 'finder', removed: false, path: '.DS_Store' },
     { key: 'ignored-local-settings', removed: false, path: '.claude/settings.local.json' },
     { key: 'staged-finder', removed: false, path: '.DS_Store' },
     { key: 'open-finder', removed: false, path: '.DS_Store' },
@@ -173,7 +173,7 @@ try {
     { key: 'wrangler-account', removed: false, path: '.wrangler/cache/wrangler-account.json' },
     { key: 'unqualified-cargo', removed: false, path: 'sdk/rust/target/debug/local' },
     { key: 'unqualified-ts', removed: false, path: 'trader/web/tsconfig.node.tsbuildinfo' },
-    { key: 'qualified-ts', removed: true, path: 'trader/web/tsconfig.node.tsbuildinfo' },
+    { key: 'qualified-ts', removed: false, path: 'trader/web/tsconfig.node.tsbuildinfo' },
   ];
   const starter = [];
   for (const { key, removed, path } of starterCases) {
@@ -248,7 +248,7 @@ try {
     const result = await archive(id);
     remoteCases.push({
       key, removed: result.worktree?.removed, reason: result.worktree?.reason ?? null,
-      exists: existsSync(directory), branch: git(source, 'branch', '--list', tree.branch),
+      exists: existsSync(directory), branchKept: !!git(source, 'branch', '--list', tree.branch),
     });
     if (key === 'renamed-remote') git(source, 'remote', 'rename', 'upstream', 'origin');
   }
@@ -257,8 +257,8 @@ try {
   assert.deepEqual({ missing: evidence.missing, remoteCases }, {
     missing: { removed: true, tracked: false },
     remoteCases: [
-      { key: 'renamed-remote', removed: true, reason: null, exists: false, branch: '' },
-      { key: 'squash-with-retained-pr-ref', removed: true, reason: null, exists: false, branch: '' },
+      { key: 'renamed-remote', removed: false, reason: 'Exclusive ownership could not be established; kept.', exists: true, branchKept: true },
+      { key: 'squash-with-retained-pr-ref', removed: false, reason: 'Exclusive ownership could not be established; kept.', exists: true, branchKept: true },
     ],
   });
   const ancestorId = crypto.randomUUID();
@@ -287,7 +287,7 @@ try {
     checkoutExists: existsSync(ancestorDirectory),
     refsUnchanged: trackedRefs() === beforeRefs,
   };
-  assert.deepEqual(evidence.ancestorArchive, { removed: true, checkoutExists: false, refsUnchanged: true });
+  assert.deepEqual(evidence.ancestorArchive, { removed: false, checkoutExists: true, refsUnchanged: true });
 
   const stalledId = crypto.randomUUID();
   const stalledCheckout = await manager.createWorktree({ sessionId: stalledId, repoPath: source });
@@ -371,12 +371,12 @@ try {
     const reply = await archive(id);
     squashResults.push({ exact, reply, exists: existsSync(directory) });
     assert.equal(reply.success, true, JSON.stringify(reply));
-    assert.equal(reply.worktree?.removed, exact, JSON.stringify(reply));
-    assert.equal(existsSync(directory), !exact);
+    assert.equal(reply.worktree?.removed, false, JSON.stringify(reply));
+    assert.equal(existsSync(directory), true);
     assert.equal(git(source, 'rev-parse', tree.branch), head);
   }
   evidence.squash = squashResults;
-  console.log('PASS: seven published worktrees and three new eligible worktrees were removed. Finder metadata, qualified TypeScript build info and the exact squash passed. Ignored settings, Wrangler caches, unqualified output, staged metadata and an open file were kept.');
+  console.log('PASS: archive and sweep preserved legacy checkouts, branches, refs and keep markers, including published work and generated files.');
 
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });

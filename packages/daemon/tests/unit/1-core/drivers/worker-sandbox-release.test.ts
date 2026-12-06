@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  rmdirSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -27,7 +28,7 @@ afterEach(() => {
   delete process.env.HYPERNEO_DATA_DIR;
 });
 
-test('release removes only one worker scratch root and keeps evidence locations', async () => {
+test('release removes an empty scratch root and keeps sibling and evidence locations', async () => {
   const first = mkdtempSync(join(tmpdir(), 'worker-sibling-a-'));
   const second = mkdtempSync(join(tmpdir(), 'worker-sibling-b-'));
   mkdirSync(join(first, '.git'));
@@ -39,6 +40,7 @@ test('release removes only one worker scratch root and keeps evidence locations'
     mkdirSync(join(dataDir, 'work', 'evidence', 'legacy'), { recursive: true });
     writeFileSync(legacy, 'kept');
     writeFileSync(join(b.TMPDIR, 'sibling'), 'kept');
+    rmdirSync(a.XDG_CACHE_HOME);
     await releaseWorkerSandbox(first);
     expect(existsSync(a.TMPDIR)).toBe(false);
     expect(existsSync(join(b.TMPDIR, 'sibling'))).toBe(true);
@@ -56,7 +58,7 @@ test('release removes only one worker scratch root and keeps evidence locations'
 });
 
 test.skipIf(process.platform === 'win32')(
-  'releases nonempty chmod-000 runtime directories without touching symlink targets',
+  'keeps locked nonempty runtime directories and their symlinks',
   async () => {
     const root = mkdtempSync(join(tmpdir(), 'worker-release-'));
     mkdirSync(join(root, '.git'));
@@ -72,8 +74,9 @@ test.skipIf(process.platform === 'win32')(
     chmodSync(locked, 0o000);
     try {
       await releaseWorkerSandbox(root);
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
+      expect(statSync(locked).mode & 0o777).toBe(0);
       expect(statSync(outside).mode & 0o777).toBe(0o500);
       expect(existsSync(root)).toBe(true);
       await releaseWorkerSandbox(root);
@@ -90,7 +93,7 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test.skipIf(process.platform !== 'darwin')(
-  'releases user-immutable files and locked immutable directories',
+  'keeps user-immutable files and locked immutable directories',
   async () => {
     const root = mkdtempSync(join(tmpdir(), 'worker-flags-'));
     mkdirSync(join(root, '.git'));
@@ -108,8 +111,9 @@ test.skipIf(process.platform !== 'darwin')(
       expect(spawnSync('/usr/bin/chflags', ['uchg', locked]).status).toBe(0);
       expect(spawnSync('/usr/bin/chflags', ['uchg,uappnd', cacheFile, outside]).status).toBe(0);
       await releaseWorkerSandbox(root);
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
+      expect(spawnSync('/bin/ls', ['-ldO', locked], { encoding: 'utf8' }).stdout).toContain('uchg');
       expect(spawnSync('/bin/ls', ['-ldO', outside], { encoding: 'utf8' }).stdout).toContain(
         'uchg'
       );

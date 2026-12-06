@@ -24,14 +24,14 @@ object hardlinks to the source. Focused Git tests also start from a source that
 borrows objects: `--dissociate` must leave no alternates dependency in the clone. A real edit/add/commit in that directory must
 use the source repo-local identity/signing policy and produce a commit absent
 from the source object store, preserving source HEAD and
-dirty bytes. A synthetic CLI refusal after preparation must release only its new
-clone, keeping the confirmed worker clone.
+dirty bytes. A failing CLI writes a synthetic draft before it exits. Its
+checkout and draft remain, along with the confirmed worker checkout.
 
 The B1 handoff case separately confirms a preparation transcript, injects native
 import failure and writes synthetic human bytes into that new execution clone.
 Those bytes and its HEAD remain; the refusal reports the retained session ID and
-directory for recovery. This differs from a CLI preparation that never confirms
-any session: only the latter releases its unused private clone.
+directory for recovery. Prelaunch settings refusal still releases the unused
+private clone.
 
 The tracked Git LFS case explicitly refuses preparation before CLI launch; it
 does not materialize LFS objects, download them or copy their cache/credentials.

@@ -447,7 +447,7 @@ describe('codex-desktop adapter status and send', () => {
   });
 
   test.each(['clean', 'dirty', 'unpushed'])(
-    'archive removes only a clean pushed owned worktree: %s',
+    'archive keeps a legacy owned worktree: %s',
     async (state) => {
       const { repo, git } = createPushedWorkerRepo(dir);
       const worktrees = join(dir, 'worktrees'),
@@ -485,9 +485,9 @@ describe('codex-desktop adapter status and send', () => {
       const result = await driver.archive!(ref('idle'), () => null);
       expect(result).toMatchObject({
         ok: true,
-        value: { archived: true, worktree: { directory: folder, removed: state === 'clean' } },
+        value: { archived: true, worktree: { directory: folder, removed: false } },
       });
-      expect(existsSync(folder)).toBe(state !== 'clean');
+      expect(existsSync(folder)).toBe(true);
       if (state !== 'clean')
         expect(JSON.stringify(result)).toMatch(state === 'dirty' ? /changes/ : /unpushed/);
     }
@@ -518,36 +518,14 @@ describe('codex-desktop adapter status and send', () => {
       }));
       const result = await driver.archive!({ adapter: driver.id, id: 'idle' }, () => null);
       expect(result.ok).toBe(true);
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
       expect(existsSync(root)).toBe(true);
       await releaseWorkerSandbox(root);
       expect(calls).toEqual(['thread/archive']);
       expect(closed).toBe(true);
     }
   );
-
-  test('raises a runtime removal failure after archiving so the release retries it', async () => {
-    const calls: string[] = [];
-    const driver = adapter(0, '', async () => ({
-      call: async (method) => {
-        calls.push(method);
-        return {};
-      },
-      close: () => {},
-    }));
-    const failure = vi
-      .spyOn(sandbox, 'releaseWorkerSandbox')
-      .mockRejectedValue(new Error('synthetic EBUSY'));
-    try {
-      await expect(driver.archive!({ adapter: driver.id, id: 'idle' }, () => null)).rejects.toThrow(
-        'synthetic EBUSY'
-      );
-      expect(calls).toEqual(['thread/archive']);
-    } finally {
-      failure.mockRestore();
-    }
-  });
 
   test('unarchives an archived Codex thread and leaves an open one alone', async () => {
     const calls: string[] = [];
@@ -570,7 +548,7 @@ describe('codex-desktop adapter status and send', () => {
     expect(calls).toEqual(['thread/unarchive:old']);
   });
 
-  test('retries runtime release for an already archived Codex thread', async () => {
+  test('keeps runtime files for an already archived Codex thread', async () => {
     const root = join(dir, 'prepared');
     mkdirSync(join(root, '.git'), { recursive: true });
     const env = await prepareWorkerSandbox(root);
@@ -583,8 +561,8 @@ describe('codex-desktop adapter status and send', () => {
         ok: true,
         value: { archived: false },
       });
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
     } finally {
       await releaseWorkerSandbox(root);
     }

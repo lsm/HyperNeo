@@ -326,7 +326,7 @@ describe('codex-desktop start', () => {
     expect(released).toBe(false);
   });
 
-  test('an unconfirmed prepared profile releases its clone and runtime without opening a turn', async () => {
+  test('an unconfirmed prepared profile keeps its clone and runtime without opening a turn', async () => {
     dir = mkdtempSync(join(tmpdir(), 'codex-unconfirmed-'));
     mkdirSync(join(dir, '.git'));
     const prepare = vi
@@ -362,8 +362,8 @@ describe('codex-desktop start', () => {
       });
       expect(calls.some(([method]) => method === 'thread/start')).toBe(true);
       expect(calls.some(([method]) => method === 'desktop/start-turn')).toBe(false);
-      expect(released).toBe(true);
-      expect(release).toHaveBeenCalledWith(dir);
+      expect(released).toBe(false);
+      expect(release).not.toHaveBeenCalled();
       expect(closed()).toBe(true);
     } finally {
       prepare.mockRestore();
@@ -398,7 +398,7 @@ describe('codex-desktop start', () => {
     expect(existsSync(join(dir, '.git/hyperneo-worker-sandbox'))).toBe(false);
   });
 
-  test('failed preparation creates no thread and a failed thread start releases the prepared directory', async () => {
+  test('failed preparation creates no thread and a failed thread start keeps the prepared directory', async () => {
     dir = mkdtempSync(join(tmpdir(), 'codex-sandbox-'));
     mkdirSync(join(dir, '.git'));
     let released = false;
@@ -434,7 +434,7 @@ describe('codex-desktop start', () => {
       expect(calls).toHaveLength(failedPreparation ? 0 : 1);
       expect(spawned).toEqual([]);
     }
-    expect(released).toBe(true);
+    expect(released).toBe(false);
   });
 
   test('resolves an alias and returns the model confirmed by thread/start', async () => {
@@ -1326,16 +1326,12 @@ describe('codex-desktop start', () => {
     ]);
   });
 
-  test('removes the worktree when no thread starts', async () => {
+  test('keeps the worktree when thread creation is unconfirmed', async () => {
     const { instance, spawned } = adapter({ call: async () => ({}) }, ['/focus/dolmen'], {
       root: '/focus/dolmen',
     });
     expect(await instance.start?.(request, user)).toMatchObject({ ok: false });
-    expect(spawned.map(({ args }) => args.slice(0, 3))).toEqual([
-      ['git', 'worktree', 'add'],
-      ['git', 'worktree', 'remove'],
-    ]);
-    expect(spawned[1].args.at(-1)).toBe('/codex/worktrees/abcd1234/dolmen');
+    expect(spawned.map(({ args }) => args.slice(0, 3))).toEqual([['git', 'worktree', 'add']]);
   });
 
   test('does not start a thread when the worktree cannot be created', async () => {

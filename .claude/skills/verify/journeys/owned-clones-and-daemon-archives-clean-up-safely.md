@@ -21,16 +21,11 @@ limited to children of the proof process. The helper moves the pending driver
 refresh job to now, waits for the archives, stops the process, and runs another
 refresh.
 
-End state in `work-cleanup-owned-folders.json`: the published clone is removed and
-the unpublished one kept with its local commit. The clean worker is `archived`,
-its worktree folder and `session/<id>` branch are gone. The worker with unsaved
-work is `archived` and keeps its folder. The busy worker is `archived` with its
-folder and lock kept and no `core/released` fact. After its process exits, a later
-refresh clears the stale lock, removes the folder, and records the release.
-Before the kept worktree was reported back, the busy worker was recorded as
-released while its folder stayed. Before the step-4 change the published clone
-is kept as "not a linked worker worktree", so the helper fails.
+End state in `work-cleanup-owned-folders.json`: both legacy clones remain, and
+the unpublished commit is still on its local branch. All three daemon sessions
+are archived and keep their worktrees and branches. The busy worker keeps its
+worktree and lock while the process is live. After it exits, the refresh can
+record the worker's release while retaining the checkout.
 
-The Desktop adapter's own archive call and a daemon archive that races a new edit
-are covered by the focused unit tests, not this helper. No model, provider,
-Desktop app or real data is used.
+The Desktop adapter's archive path is covered separately by focused tests. The
+helper uses synthetic Git and daemon data without a model or Desktop app.

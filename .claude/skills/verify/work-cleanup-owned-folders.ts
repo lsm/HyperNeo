@@ -54,8 +54,8 @@ git(unpublished, 'commit', '-q', '--allow-empty', '-m', 'never pushed');
 git(unpublished, 'switch', '-q', '--detach', 'origin/dev');
 evidence.publishedClone = await cleanupOwnedWorktree(published, [desktopRoot]);
 evidence.unpublishedClone = await cleanupOwnedWorktree(unpublished, [desktopRoot]);
-assert.deepEqual(evidence.publishedClone, { directory: published, removed: true });
-assert.equal(existsSync(published), false);
+assert.deepEqual(evidence.publishedClone, { directory: published, removed: false, reason: 'Exclusive ownership could not be established; kept.' });
+assert.equal(existsSync(published), true);
 assert.equal((evidence.unpublishedClone as { removed: boolean }).removed, false);
 assert.equal(git(unpublished, 'log', '-1', '--format=%s', 'local-only'), 'never pushed');
 
@@ -98,13 +98,13 @@ try {
   refreshNow();
   const status = async (id: string) => (await app.db.getSession(id))?.status;
   const deadline = Date.now() + 60_000;
-  const branchLeft = () => git(source, 'branch', '--list', trees.clean.branch);
-  while (((await status(workers.clean)) !== 'archived' || (await status(workers.busy)) !== 'archived' || existsSync(trees.clean.worktreePath) || branchLeft()) && Date.now() < deadline)
+  const branchLeft = () => git(source, 'for-each-ref', '--format=%(refname:short)', `refs/heads/${trees.clean.branch}`);
+  while (((await status(workers.clean)) !== 'archived' || (await status(workers.busy)) !== 'archived') && Date.now() < deadline)
     await new Promise((done) => setTimeout(done, 500));
   evidence.cleanWorker = { status: await status(workers.clean), folderExists: existsSync(trees.clean.worktreePath),
     branch: branchLeft() };
   evidence.unsavedWorker = { status: await status(workers.unsaved), folderExists: existsSync(trees.unsaved.worktreePath) };
-  assert.deepEqual(evidence.cleanWorker, { status: 'archived', folderExists: false, branch: '' });
+  assert.deepEqual(evidence.cleanWorker, { status: 'archived', folderExists: true, branch: trees.clean.branch });
   assert.deepEqual(evidence.unsavedWorker, { status: 'archived', folderExists: true });
   evidence.busyWorkerWhileRunning = { status: await status(workers.busy), folderExists: existsSync(trees.busy.worktreePath), released: released('todo-busy') };
   assert.deepEqual(evidence.busyWorkerWhileRunning, { status: 'archived', folderExists: true, released: 0 });
@@ -112,13 +112,13 @@ try {
   busy.kill();
   await new Promise((done) => busy.once('exit', done));
   const retryDeadline = Date.now() + 60_000;
-  while ((existsSync(trees.busy.worktreePath) || !released('todo-busy')) && Date.now() < retryDeadline) {
+  while (!released('todo-busy') && Date.now() < retryDeadline) {
     refreshNow();
     await new Promise((done) => setTimeout(done, 500));
   }
   evidence.busyWorkerAfterExit = { status: await status(workers.busy), folderExists: existsSync(trees.busy.worktreePath), released: released('todo-busy') };
-  assert.deepEqual(evidence.busyWorkerAfterExit, { status: 'archived', folderExists: false, released: 1 });
-  console.log('PASS: the daemon kept the busy worktree locked, then removed it and recorded one release after its process exited. It also removed the clean worktree and published clone, and kept the unsaved worktree and unpublished clone.');
+  assert.deepEqual(evidence.busyWorkerAfterExit, { status: 'archived', folderExists: true, released: 1 });
+  console.log('PASS: the daemon archived workers and kept all legacy checkouts and branches. The busy worker became releasable after its process exited.');
 } finally {
   for (const child of children) child.kill();
   writeFileSync(join(run, 'evidence/work-cleanup-owned-folders.json'), JSON.stringify(evidence, null, 2));

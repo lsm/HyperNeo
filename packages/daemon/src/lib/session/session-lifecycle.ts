@@ -2,11 +2,7 @@ import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.
 import { join } from 'node:path';
 import { getDataDir } from '../data-dir.ts';
 import { OperationMcpHttpServer } from '../operations/operation-http-server.ts';
-import {
-  cleanupOwnedWorktree,
-  releaseRemovedWorkerFolders,
-  worktreeUnverified,
-} from '../drivers/work-placement.ts';
+import { cleanupOwnedWorktree, worktreeUnverified } from '../drivers/work-placement.ts';
 import { protectWorktree } from '../work-cleanup/protection.ts';
 import { lookupWorktreeBaseDir } from '../worktree-path-utils.ts';
 import { releaseWorkerSandbox } from '../drivers/worker-sandbox.ts';
@@ -688,7 +684,6 @@ export class SessionLifecycle {
       directory,
       [lookupWorktreeBaseDir(project), join(getDataDir(), 'worktrees')],
       {
-        branch: worktree?.branch,
         protection: protectWorktree(this.db, { adapter: 'hyperneo', id: session.id }),
       }
     );
@@ -854,8 +849,6 @@ export class SessionLifecycle {
     } catch (error) {
       this.logger.error('[SessionLifecycle] archiveResources: OXAP detach failed:', error);
     }
-    await releaseWorkerSandbox(sessionSdkPath(session));
-
     await this.update(sessionId, { status: 'archived', archivedAt });
     completedPhases.push('db-mark-archived');
 
@@ -1022,10 +1015,8 @@ export class SessionLifecycle {
 
       if (session?.worktree) {
         try {
-          await this.worktreeManager.removeWorktree(session.worktree, true);
-          await releaseRemovedWorkerFolders(session.worktree.worktreePath);
-          const stillExists = await this.worktreeManager.verifyWorktree(session.worktree);
-          completedPhases.push(stillExists ? 'worktree-cleanup-partial' : 'worktree-cleanup');
+          const cleanup = await this.cleanupSessionWorktree(session);
+          completedPhases.push(cleanup?.removed ? 'worktree-cleanup' : 'worktree-kept');
         } catch (error) {
           const errorMsg = error instanceof Error ? error.message : String(error);
           this.logger.error(
