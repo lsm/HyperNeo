@@ -32,7 +32,8 @@ export class McpAuditLogRepository {
       .prepare(
         `INSERT INTO mcp_audit_log (id, timestamp, agent_name, session_id, tool_name, params_summary, space_id, task_id, workflow_run_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET params_summary = excluded.params_summary, agent_name = excluded.agent_name,
+         ON CONFLICT(id) DO UPDATE SET timestamp = excluded.timestamp,
+           params_summary = excluded.params_summary, agent_name = excluded.agent_name,
            space_id = excluded.space_id, task_id = excluded.task_id, workflow_run_id = excluded.workflow_run_id
          WHERE ? AND mcp_audit_log.tool_name = 'desktop.call' AND excluded.tool_name = 'desktop.call'
            AND mcp_audit_log.session_id = excluded.session_id
