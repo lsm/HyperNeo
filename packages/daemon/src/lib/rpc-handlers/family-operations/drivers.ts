@@ -130,8 +130,14 @@ import {
 import { startCodexDesktopTurn } from '../../drivers/codex-desktop-handoff.ts';
 import {
   createCodexDesktopAdapter,
+  readCodexThread,
   type CodexSnapshot,
 } from '../../drivers/codex-desktop-adapter.ts';
+import {
+  createCodexLiveRequests,
+  readCodexOpenThread,
+  type CodexLiveRequests,
+} from '../../drivers/codex-live-requests.ts';
 import { createFindWorkOperation } from '../../drivers/find-operation.ts';
 import {
   createWorkActivityReadOperation,
@@ -647,6 +653,23 @@ function codexDesktopAdapters(
   ];
 }
 
+function startCodexLiveRequests(recoverAppServer: () => Promise<boolean>): CodexLiveRequests {
+  const socketPath = codexAppServerSocketPath(codexWorkerHome());
+  const statePath = codexStatePath(homedir());
+  return createCodexLiveRequests({
+    connect: (signal, onClose) =>
+      connectRecoveredCodexAppServer(
+        (bounded) => connectCodexAppServer(socketPath, undefined, { signal: bounded, onClose }),
+        recoverAppServer,
+        signal
+      ),
+    readOpenThread: async (threadId) => {
+      const detail = readCodexThread(statePath, threadId);
+      return detail ? readCodexOpenThread(threadId, detail.thread.rolloutPath) : null;
+    },
+  });
+}
+
 export function registerDriverOperations(context: FamilyOperationContext): OperationDefinition[] {
   const prepareExecution: WorkExecutionPreparer = (request, location) =>
     workStartPreparation.prepare(request, location, context.executionPreparations?.() ?? [], {
@@ -740,16 +763,22 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   context.driverCleanup?.push(
     startCuChecker(() => context.deps.db.getGlobalSettings().codexCuAutoReap !== false)
   );
-  const codex = () =>
-    codexDesktopAdapters(
+  const recoverCodexAppServer = async () => (await context.deps.codexSetup?.recover()) ?? false;
+  let codexLive: CodexLiveRequests | undefined;
+  context.driverCleanup?.push(async () => codexLive?.close());
+  const codex = () => {
+    const created = codexDesktopAdapters(
       (statePath, includeClosed, idPrefix, fullTitles) =>
         context.deps.db.readCodexSnapshotAsync(statePath, includeClosed, idPrefix, fullTitles),
       searchChats,
       prepareExecution,
       context.deps.admitCodexWork,
-      async () => (await context.deps.codexSetup?.recover()) ?? false,
+      recoverCodexAppServer,
       () => syncSessions('codex-desktop')
     ).map(gate);
+    if (created.length) codexLive = startCodexLiveRequests(recoverCodexAppServer);
+    return created;
+  };
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
   const copilotDesktop = createCopilotDesktopAdapter(
     (query, id) =>
@@ -869,6 +898,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       selectedCodex = selected;
       const index = adapters.findIndex((adapter) => adapter.id === 'codex-desktop');
       if (index >= 0) adapters.splice(index, 1);
+      void codexLive?.close();
+      codexLive = undefined;
       if (selected) adapters.push(...codex());
     }
     return [
