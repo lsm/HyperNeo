@@ -1,11 +1,26 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { prepareClaudeWorkEnvironment } from '../../../packages/daemon/src/lib/drivers/claude-native-writes.ts';
 import { folderInUse } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -45,7 +60,7 @@ git(source, 'push', 'origin', 'dev');
 const provider = 'custom:synthetic';
 const model = 'claude-haiku-4-5-20251001';
 const prompt = 'Exclusive workspace admission proof';
-let observedTurn = false;
+let observedTurns = 0;
 const finishTurn = Promise.withResolvers<void>();
 const mock = Bun.serve({
   hostname: '127.0.0.1',
@@ -69,7 +84,7 @@ const mock = Bun.serve({
     if (!path.endsWith('/messages')) return new Response(null, { status: 404 });
     const body = (await request.json()) as { stream?: boolean; messages?: unknown[] };
     if (JSON.stringify(body.messages).includes(prompt)) {
-      observedTurn = true;
+      observedTurns++;
       await finishTurn.promise;
     }
     const text = 'Exclusive workspace proof reply';
@@ -149,6 +164,39 @@ const start = (folder: string, exclusiveWorkspace = false, title = 'Exclusive wo
 const checkout = async (sessionId: string) =>
   (await rpc('rpc:session.get', { sessionId })).session.worktree.worktreePath;
 
+function writeFinderMetadata(directory: string) {
+  const data = Buffer.alloc(0x5004);
+  const allocator = 0x1000;
+  data.writeUInt32BE(1, 0);
+  data.write('Bud1', 4);
+  data.writeUInt32BE(allocator, 8);
+  data.writeUInt32BE(0x800, 12);
+  data.writeUInt32BE(allocator, 16);
+  data.writeUInt32BE(3, allocator + 4);
+  data.writeUInt32BE(0x100b, allocator + 12);
+  data.writeUInt32BE(0x2005, allocator + 16);
+  data.writeUInt32BE(0x400c, allocator + 20);
+  const directoryTable = allocator + 12 + 256 * 4;
+  data.writeUInt32BE(1, directoryTable);
+  data.writeUInt8(4, directoryTable + 4);
+  data.write('DSDB', directoryTable + 5);
+  data.writeUInt32BE(1, directoryTable + 9);
+  data.writeUInt32BE(2, 0x2004);
+  data.writeUInt32BE(1, 0x2010);
+  data.writeUInt32BE(4096, 0x2014);
+  writeFileSync(join(directory, '.DS_Store'), data);
+}
+
+async function ensureFinished(sessionId: string, previousTurns: number) {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const state = app.sessionManager.getCachedSession(sessionId)?.getProcessingState().status;
+    if (observedTurns > previousTurns && state === 'idle') return;
+    await Bun.sleep(100);
+  }
+  assert.fail('The real SDK did not finish its fixture turn.');
+}
+
 try {
   await rpc('rpc:customEndpoints.add', {
     endpoint: {
@@ -218,8 +266,8 @@ try {
   assert(chat.error, 'A direct chat attached to the exclusive checkout through an alias.');
 
   const deadline = Date.now() + 60_000;
-  while (!observedTurn && Date.now() < deadline) await Bun.sleep(100);
-  assert(observedTurn, 'The Claude SDK must send the worker turn to the local model.');
+  while (!observedTurns && Date.now() < deadline) await Bun.sleep(100);
+  assert(observedTurns, 'The Claude SDK must send the worker turn to the local model.');
   evidence.liveRuntime = await folderInUse(directory);
   assert.equal(evidence.liveRuntime, true, 'The SDK process is using the checkout.');
   const liveArchive = await rpc('neo.session.archive', { ref });
@@ -250,12 +298,142 @@ try {
   evidence.send = send;
   assert.equal(send.ok, false, JSON.stringify(send));
 
+  const turnsBeforeNext = observedTurns;
   const next = await start(source, true);
   assert(next.ok, JSON.stringify(next));
   assert.notEqual(await checkout(next.value.ref.id), directory);
   evidence.freshCheckout = true;
+  await ensureFinished(next.value.ref.id, turnsBeforeNext);
+  const reclaimSource = join(run, 'reclaim-source');
+  const reclaimRemote = join(run, 'reclaim-origin');
+  git(run, 'init', '--initial-branch=dev', reclaimSource);
+  writeFileSync(join(reclaimSource, 'tracked.txt'), 'published');
+  git(reclaimSource, 'add', '.');
+  git(reclaimSource, 'commit', '-m', 'Published fixture');
+  git(run, 'init', '--bare', '--initial-branch=dev', reclaimRemote);
+  git(reclaimSource, 'remote', 'add', 'origin', reclaimRemote);
+  git(reclaimSource, 'push', 'origin', 'dev');
+
+  const startReclaim = async () => {
+    const previousTurns = observedTurns;
+    const started = await start(reclaimSource, true);
+    assert(started.ok, JSON.stringify(started));
+    const ref = started.value.ref;
+    const directory = await checkout(ref.id);
+    await ensureFinished(ref.id, previousTurns);
+    writeFinderMetadata(directory);
+    await (await prepareClaudeWorkEnvironment(directory))();
+    return { ref, directory };
+  };
+  const direct = await startReclaim();
+  const directReceipt = await rpc('neo.session.archive', { ref: direct.ref });
+  evidence.generatedArchive = { receipt: directReceipt, remains: existsSync(direct.directory) };
+  assert.equal(
+    directReceipt.value?.worktree?.removed,
+    true,
+    JSON.stringify(evidence.generatedArchive)
+  );
+  assert(!existsSync(direct.directory));
+
+  const swept = await startReclaim();
+  const neo = `neo:${crypto.randomUUID()}`;
+  const now = Date.now();
+  const iso = new Date(now).toISOString();
+  db.prepare(`INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
+    VALUES (?,?, 'general', ?,?,?, 'active', '{}', '{}')`).run(
+    neo,
+    'Synthetic Neo',
+    join(run, 'home'),
+    iso,
+    iso
+  );
+  new NeoRepository(db).reserveBinding({ sessionId: neo, kind: 'neo', projectId: null });
+  const todos = new NeoAskTodoRepository(db);
+  const ask = todos.openAsk({
+    id: 'exclusive-cleanup-ask',
+    sessionId: neo,
+    projectId: null,
+    originMessageId: null,
+    title: 'Synthetic cleanup',
+    request: 'Archive the finished worker',
+    createdAt: now,
+  });
+  const todo = todos.addTodo(
+    'exclusive-cleanup-todo',
+    ask.id,
+    { title: 'Finished worker', doneWhen: 'Done', instruction: null, named: null, check: null },
+    now
+  );
+  new NeoTodoSessionRepository(db).create(todo.id, { verb: 'start', adapter: 'hyperneo' });
+  db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(
+    JSON.stringify(swept.ref),
+    todo.id
+  );
+  todos.updateTodo(todo, { state: 'done', finishedAt: now }, now);
+  const sweep = await rpc('work.cleanup.sweep', {});
+  evidence.generatedSweep = { receipt: sweep, remains: existsSync(swept.directory) };
+  assert(
+    sweep.removed.some(({ directory }: { directory: string }) => directory === swept.directory),
+    JSON.stringify(evidence.generatedSweep)
+  );
+  assert(!existsSync(swept.directory));
+
+  const retained = [];
+  for (const reason of ['database', 'settings', 'hidden-edit', 'open-handle', 'changed-path']) {
+    const worker = await startReclaim();
+    let handle: number | undefined;
+    if (reason === 'database') {
+      const database = new Database(join(worker.directory, 'record.db'));
+      database.exec('CREATE TABLE synthetic_record (id INTEGER)');
+      database.close();
+    }
+    if (reason === 'settings') {
+      const settings = join(worker.directory, '.claude/settings.local.json');
+      const original = JSON.parse(readFileSync(settings, 'utf8'));
+      writeFileSync(settings, JSON.stringify({ ...original, permissions: { allow: ['Read'] } }));
+    }
+    if (reason === 'hidden-edit') {
+      git(worker.directory, 'update-index', '--assume-unchanged', 'tracked.txt');
+      writeFileSync(join(worker.directory, 'tracked.txt'), 'private edit');
+    }
+    if (reason === 'open-handle') handle = openSync(join(worker.directory, '.DS_Store'), 'r');
+    if (reason === 'changed-path') {
+      const original = `${worker.directory}-original`;
+      renameSync(worker.directory, original);
+      mkdirSync(worker.directory);
+      copyFileSync(join(original, '.git'), join(worker.directory, '.git'));
+      writeFileSync(join(worker.directory, 'tracked.txt'), 'published');
+      assert(existsSync(original));
+    }
+    try {
+      const receipt = await rpc('neo.session.archive', { ref: worker.ref });
+      retained.push({ reason, receipt, remains: existsSync(worker.directory) });
+      evidence.retained = retained;
+      assert.equal(receipt.value?.worktree?.removed, false, JSON.stringify(retained.at(-1)));
+      assert(existsSync(worker.directory));
+    } finally {
+      if (handle !== undefined) closeSync(handle);
+    }
+  }
+
+  const history = await startReclaim();
+  writeFileSync(join(history.directory, 'draft.txt'), 'synthetic unpublished history');
+  git(history.directory, 'add', 'draft.txt');
+  git(history.directory, 'commit', '-m', 'Local draft');
+  const draft = git(history.directory, 'rev-parse', 'HEAD');
+  git(history.directory, 'reset', '--hard', 'origin/dev');
+  const historyReceipt = await rpc('neo.session.archive', { ref: history.ref });
+  const pins = git(
+    reclaimSource,
+    'for-each-ref',
+    '--format=%(objectname)',
+    'refs/hyperneo/kept/'
+  ).split('\n');
+  evidence.history = { receipt: historyReceipt, pinned: pins.includes(draft) };
+  assert.equal(historyReceipt.value?.worktree?.removed, true, JSON.stringify(evidence.history));
+  assert(pins.includes(draft), JSON.stringify(evidence.history));
   console.log(
-    'PASS: the daemon assigned separate linked checkouts, refused a second writer, and fenced the archived owner.'
+    'PASS: archive and sweep reclaimed released exclusive workspaces, preserved local data, and pinned unpublished history.'
   );
 } finally {
   finishTurn.resolve();
