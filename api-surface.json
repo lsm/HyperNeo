@@ -522,7 +522,7 @@
                       "type": "string"
                     },
                     "thinkingLevel": {
-                      "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                      "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                       "type": "string"
                     }
                   },
@@ -1051,7 +1051,7 @@
           },
           "thinkingLevel": {
             "description": "Thinking level override",
-            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
             "type": "string"
           },
           "tools": {
@@ -1148,7 +1148,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                               "type": "string"
                             },
                             {
@@ -1220,7 +1220,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                         "type": "string"
                       },
                       {
@@ -1407,7 +1407,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                               "type": "string"
                             },
                             {
@@ -1479,7 +1479,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                         "type": "string"
                       },
                       {
@@ -1675,7 +1675,7 @@
                               "thinkingLevel": {
                                 "anyOf": [
                                   {
-                                    "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                                    "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                                     "type": "string"
                                   },
                                   {
@@ -1747,7 +1747,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                               "type": "string"
                             },
                             {
@@ -1828,7 +1828,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                               "type": "string"
                             },
                             {
@@ -2531,7 +2531,7 @@
                     "thinkingLevel": {
                       "anyOf": [
                         {
-                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                           "type": "string"
                         },
                         {
@@ -2617,7 +2617,7 @@
           "thinkingLevel": {
             "anyOf": [
               {
-                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                 "type": "string"
               },
               {
@@ -2705,7 +2705,7 @@
                             "thinkingLevel": {
                               "anyOf": [
                                 {
-                                  "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                                  "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                                   "type": "string"
                                 },
                                 {
@@ -2782,7 +2782,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                         "type": "string"
                       },
                       {
@@ -2987,7 +2987,7 @@
           },
           "thinkingLevel": {
             "description": "Thinking level override",
-            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
             "type": "string"
           }
         },
@@ -3077,7 +3077,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                               "type": "string"
                             },
                             {
@@ -3149,7 +3149,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                         "type": "string"
                       },
                       {
@@ -3517,7 +3517,7 @@
                     "thinkingLevel": {
                       "anyOf": [
                         {
-                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                          "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                           "type": "string"
                         },
                         {
@@ -3578,7 +3578,7 @@
           "thinkingLevel": {
             "anyOf": [
               {
-                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                 "type": "string"
               },
               {
@@ -3665,7 +3665,7 @@
                             "thinkingLevel": {
                               "anyOf": [
                                 {
-                                  "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                                  "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                                   "type": "string"
                                 },
                                 {
@@ -3742,7 +3742,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                         "type": "string"
                       },
                       {
@@ -3914,7 +3914,7 @@
           "thinkingLevel": {
             "anyOf": [
               {
-                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                 "type": "string"
               },
               {
@@ -4024,7 +4024,7 @@
                         "thinkingLevel": {
                           "anyOf": [
                             {
-                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                               "type": "string"
                             },
                             {
@@ -4096,7 +4096,7 @@
                   "thinkingLevel": {
                     "anyOf": [
                       {
-                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                         "type": "string"
                       },
                       {
@@ -34410,7 +34410,7 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
-                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                               "type": "string"
                             }
                           },
@@ -34433,7 +34433,7 @@
                         "type": "boolean"
                       },
                       "thinkingLevel": {
-                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                         "type": "string"
                       }
                     },
@@ -46435,7 +46435,7 @@
                               "type": "string"
                             },
                             "thinkingLevel": {
-                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                              "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                               "type": "string"
                             }
                           },
@@ -46458,7 +46458,7 @@
                         "type": "boolean"
                       },
                       "thinkingLevel": {
-                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+                        "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
                         "type": "string"
                       }
                     },
@@ -57693,7 +57693,7 @@
             "type": "string"
           },
           "thinkingLevel": {
-            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA]|[tT][hH][iI][nN][kKK]8[kKK]|[tT][hH][iI][nN][kKK]16[kKK]|[tT][hH][iI][nN][kKK]24[kKK]|[tT][hH][iI][nN][kKK]32[kKK]|[eE][xX][tT][rR][aA]\\s+[hH][iI][gG][hH]|[tT][hH][iI][nN][kKK]48[kKK]|[tT][hH][iI][nN][kKK]64[kKK])\\s*$",
+            "pattern": "^\\s*(?:[oO][fF][fF]|[lL][oO][wW]|[mM][eE][dD][iI][uU][mM]|[hH][iI][gG][hH]|[xX][hH][iI][gG][hH]|[mM][aA][xX]|[uU][lL][tT][rR][aA])\\s*$",
             "type": "string"
           },
           "title": {

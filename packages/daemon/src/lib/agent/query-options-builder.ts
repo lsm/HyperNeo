@@ -27,7 +27,6 @@ import type {
   SkillEnablementOverride,
   SystemPromptConfig,
   ThinkingConfig,
-  ThinkingLevel,
   ValidationResult,
 } from '@hyperneo/shared';
 import {
@@ -345,7 +344,7 @@ export function offEffort(
 
 export function liveThinkingUpdate(
   resolved: { thinking?: ThinkingConfig; effort?: ThinkingEffort },
-  level: ThinkingLevel
+  level: Thinking
 ): { maxThinkingTokens?: number; effortLevel?: ThinkingEffort; disableThinking?: boolean } {
   const { thinking, effort } = resolved;
   const maxThinkingTokens = !thinking
@@ -354,7 +353,7 @@ export function liveThinkingUpdate(
       ? 0
       : thinking.type === 'enabled'
         ? thinking.budgetTokens
-        : (thinkingBudget(parseThinking(level) ?? 'off') ?? thinkingBudget('low'));
+        : (thinkingBudget(level) ?? thinkingBudget('low'));
   return {
     maxThinkingTokens,
     effortLevel: effort,

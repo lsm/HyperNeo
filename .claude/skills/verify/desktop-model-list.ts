@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { MessageHub, WebSocketClientTransport, type GlobalSettings } from '../../../packages/shared/src/mod.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -79,10 +79,10 @@ const endpoint = (id: string, type: 'anthropic-messages' | 'openai-chat') => {
 };
 async function verifySettingsSave() {
   const valid = [
-    { provider: 'custom:desk-first', model: 'desk-first', thinkingLevel: 'think16k' },
+    { provider: 'custom:desk-first', model: 'desk-first', thinkingLevel: ' MEDIUM ' },
     { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'medium' },
   ];
-  const invalid = [valid[0], { ...valid[1], thinkingLevel: 'bogus' }];
+  const invalid = [valid[0], { ...valid[1], thinkingLevel: 'think16k' }];
   const save = (desktopControlModels: typeof valid) =>
     hub.request('settings.global.update', { updates: { desktopControlModels } });
   await save(valid);
@@ -94,16 +94,12 @@ async function verifySettingsSave() {
   }
   const saved = app.db.getGlobalSettings().desktopControlModels;
   writeFileSync(join(run, 'evidence/desktop-thinking-save.json'), JSON.stringify({ refusal, saved }, null, 2));
-  assert.match(refusal ?? '', /desktopControlModels\[1\]\.thinkingLevel.*bogus.*medium/);
+  assert.match(refusal ?? '', /desktopControlModels\[1\]\.thinkingLevel.*think16k.*medium/);
   assert.deepEqual(saved, [{ ...valid[0], thinkingLevel: 'medium' }, valid[1]]);
   console.log('desktop thinking save PASS accepted=1 refused=1 rows=2');
 
   await endpoint('desk-first', 'anthropic-messages');
   await hub.request('models.list', { forceRefresh: true });
-  const legacyEntry = { ...valid[0], thinkingLevel: 'medium' };
-  app.db.updateGlobalSettings({
-    desktopControlModels: [legacyEntry, valid[1]] as unknown as GlobalSettings['desktopControlModels'],
-  });
   configureLogger({ level: LogLevel.WARN });
   const warnings: string[] = [];
   const unsubscribe = subscribeToStructuredLogs(({ level, module, message }) => {
@@ -116,11 +112,11 @@ async function verifySettingsSave() {
     });
     const worker = (await app.sessionManager.getSessionAsync(sessionId))!.getSessionData();
     const { model, thinkingLevel } = worker.config;
-    writeFileSync(join(run, 'evidence/desktop-thinking-legacy.json'), JSON.stringify({ model, thinkingLevel, warnings }, null, 2));
+    writeFileSync(join(run, 'evidence/desktop-thinking-worker.json'), JSON.stringify({ model, thinkingLevel, warnings }, null, 2));
     assert.equal(model, 'desk-first');
     assert.equal(thinkingLevel, 'medium');
     assert.equal(warnings.length, 0);
-    console.log('desktop thinking legacy PASS model=desk-first level=medium warnings=0');
+    console.log('desktop thinking worker PASS model=desk-first level=medium warnings=0');
   } finally {
     unsubscribe();
   }
@@ -137,7 +133,7 @@ async function verifyDesktopStart() {
   }>('models.list', { forceRefresh: true });
   const list = [
     { provider: 'custom:eyes-off', model: 'eyes-off' },
-    { provider: 'custom:desk-first', model: 'desk-first', thinkingLevel: 'think8k' },
+    { provider: 'custom:desk-first', model: 'desk-first', thinkingLevel: 'low' },
     { provider: 'custom:desk-second', model: 'desk-second' },
   ];
   await hub.request('settings.global.update', { updates: { desktopControlModels: list } });
@@ -167,7 +163,7 @@ async function verifyDesktopStart() {
   };
 
   const added = await desktopTodo('Read the Calculator display', {
-    model: 'desk-second', provider: 'custom:desk-second', effort: 'think16k',
+    model: 'desk-second', provider: 'custom:desk-second', effort: 'medium',
   });
   const ref = added.todo ? new NeoTodoSessionRepository(sql).readRef(added.todo.id) : null;
   const eligible = list.map(({ model, provider }) =>

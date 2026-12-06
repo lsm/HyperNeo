@@ -1061,8 +1061,7 @@ describe('hyperneo adapter start and stop', () => {
 
   test.each([
     [' high ', 'high'],
-    ['extra  high', 'xhigh'],
-    [' THINK24K ', 'high'],
+    [' XHIGH ', 'xhigh'],
   ])('reports canonical effort for %s after the worker confirms it', async (effort, confirmed) => {
     const result = await adapter({ effort: () => confirmed }).start!(
       { place: place('/focus/notes'), title: 'task', message: 'write it', effort },
@@ -1081,22 +1080,24 @@ describe('hyperneo adapter start and stop', () => {
     expect(handed).toEqual([]);
   });
 
-  test.each([{ model: 'unavailable' }, { effort: 'unknown' }])(
-    'refuses unsupported configuration before creating a session: %j',
-    async (configuration) => {
-      expect(
-        await adapter().start!(
-          { place: place('/focus/notes'), title: 'essay', message: 'write it', ...configuration },
-          from
-        )
-      ).toMatchObject({
-        ok: false,
-        reason: 'model' in configuration ? 'unsupported_model' : 'unsupported_effort',
-      });
-      expect(events).toEqual([]);
-      expect(handed).toEqual([]);
-    }
-  );
+  test.each([
+    { model: 'unavailable' },
+    { effort: 'unknown' },
+    { effort: 'extra  high' },
+    { effort: ' THINK24K ' },
+  ])('refuses unsupported configuration before creating a session: %j', async (configuration) => {
+    expect(
+      await adapter().start!(
+        { place: place('/focus/notes'), title: 'essay', message: 'write it', ...configuration },
+        from
+      )
+    ).toMatchObject({
+      ok: false,
+      reason: 'model' in configuration ? 'unsupported_model' : 'unsupported_effort',
+    });
+    expect(events).toEqual([]);
+    expect(handed).toEqual([]);
+  });
 
   test.each(['gpt-6-luna', null])(
     'keeps the first message unsent for observed model %s',

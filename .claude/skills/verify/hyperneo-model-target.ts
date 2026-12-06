@@ -107,11 +107,17 @@ try {
     assert.equal((await rpc('session.thinking.get', { sessionId: id })).thinkingLevel, 'high');
     assert(result.value.receipt.inputId);
   });
-  await check('legacy effort keeps its spelling and has a canonical work receipt', async () => {
-    const effort = 'Extra  High';
-    const result = await start('swe-2-high', effort); assert.equal(result.ok, true, JSON.stringify(result));
+  await check('canonical effort is normalized before delivery', async () => {
+    const result = await start('swe-2-high', ' XHIGH '); assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.value.effort, 'xhigh');
-    assert.equal(app.sessionManager.getSessionFromDB(result.value.ref.id)!.config.thinkingLevel, effort);
+    assert.equal(app.sessionManager.getSessionFromDB(result.value.ref.id)!.config.thinkingLevel, 'xhigh');
+  });
+  await check('legacy effort refuses before a worker starts', async () => {
+    const before = app.db.getDatabase().prepare('SELECT COUNT(*) AS n FROM sessions').get();
+    const result = await start('swe-2-high', 'Extra  High');
+    assert.equal(result.ok, false, JSON.stringify(result));
+    assert.equal(result.reason, 'unsupported_effort');
+    assert.deepEqual(app.db.getDatabase().prepare('SELECT COUNT(*) AS n FROM sessions').get(), before);
   });
   assert(cases.every((item) => item.passed), JSON.stringify(cases));
 } finally {

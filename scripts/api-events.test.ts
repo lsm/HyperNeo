@@ -173,7 +173,7 @@ test('populated session states retain phone-read fields and extensible metadata'
       createdAt: 'now',
       lastActiveAt: 'now',
       status: 'active',
-      config: { model: 'model', provider: 'provider', thinkingLevel: 'think32k', future: true },
+      config: { model: 'model', provider: 'provider', thinkingLevel: 'xhigh', future: true },
       metadata: { pendingModelSwitch: { model: 'next', provider: 'provider' }, future: true },
     },
   };

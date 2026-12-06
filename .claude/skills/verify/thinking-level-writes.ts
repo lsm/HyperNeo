@@ -64,7 +64,7 @@ try {
     desktop: { thinkingLevel: 'off', desktopControlModels: [{ ...model, thinkingLevel: 'think16k' }] },
   };
   for (const patch of Object.values(rejectedSettings)) {
-    await assert.rejects(save(patch), /unsupported_thinking/);
+    await assert.rejects(save(patch), /unsupported_thinking|desktopControlModels.*unknown thinking level/);
     assert.deepEqual(await readSettings(), settings);
   }
   evidence.rejectedSettings = Object.keys(rejectedSettings);
@@ -88,29 +88,33 @@ try {
   await hub.request('models.list', { forceRefresh: true });
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: join(run, 'workspace'), worktreeMode: 'direct',
-    config: { ...fixture, thinkingLevel: 'think16k' },
+    config: { ...fixture, thinkingLevel: 'medium' },
   });
+  await assert.rejects(hub.request('session.create', {
+    workspacePath: join(run, 'workspace'), worktreeMode: 'direct',
+    config: { ...fixture, thinkingLevel: 'think16k' },
+  }), /unsupported_thinking/);
   const session = async () => (await hub.request<{ session: Session }>('session.get', { sessionId })).session;
   assert.equal((await session()).config.thinkingLevel, 'medium');
-  await hub.request('session.thinking.set', { sessionId, level: 'extra  high' });
+  await hub.request('session.thinking.set', { sessionId, level: ' XHIGH ' });
   assert.equal((await session()).config.thinkingLevel, 'xhigh');
-  await assert.rejects(hub.request('session.thinking.set', { sessionId, level: 'auto' }), /unsupported_thinking/);
+  await assert.rejects(hub.request('session.thinking.set', { sessionId, level: 'extra  high' }), /unsupported_thinking/);
   assert.equal((await session()).config.thinkingLevel, 'xhigh');
   evidence.session = { created: 'medium', updated: 'xhigh', invalidRefused: true };
 
   const preference = await invoke<{ ok: boolean; preferences: { thinkingLevel: string } }>('neo.preferences.set', {
-    ...fixture, thinkingLevel: 'think32k', fallbacks: [{ ...fixture, thinkingLevel: 'think16k' }],
+    ...fixture, thinkingLevel: 'xhigh', fallbacks: [{ ...fixture, thinkingLevel: 'medium' }],
   });
   assert.deepEqual(preference, { ok: true, preferences: {
     ...fixture, thinkingLevel: 'xhigh', fallbacks: [{ ...fixture, thinkingLevel: 'medium' }],
   } });
-  const rejectedPreference = await invoke('neo.preferences.set', { ...fixture, thinkingLevel: 'auto' });
+  const rejectedPreference = await invoke('neo.preferences.set', { ...fixture, thinkingLevel: 'think32k' });
   assert.match(JSON.stringify(rejectedPreference), /unsupported_thinking/);
   evidence.preference = preference;
 
   const root = await invoke<{ sessionId: string }>('neo.open');
-  const target = { ...fixture, verb: 'start', adapter: 'hyperneo', effort: 'extra  high' };
-  const planner = { ...fixture, effort: 'THINK16K' };
+  const target = { ...fixture, verb: 'start', adapter: 'hyperneo', effort: ' XHIGH ' };
+  const planner = { ...fixture, effort: 'medium' };
   const goalDraft = { ownerSessionId: root.sessionId, title: 'Synthetic goal', doneTest: 'Observe the saved configuration.',
     planner, sink: { id: 'neo.todo', settings: { target } } };
   const goal = await invoke<{ accepted: boolean; goal: { planner: unknown; sink: unknown } }>('goal.session.create', goalDraft);
@@ -121,7 +125,7 @@ try {
   const native = await invoke<typeof goal>('goal.session.create', { ...goalDraft, title: 'Native goal',
     sink: { id: 'neo.todo', settings: { target: nativeTarget } } });
   assert.deepEqual(native.goal.sink, { id: 'neo.todo', settings: { target: nativeTarget } });
-  const refused = await invoke('goal.session.create', { ...goalDraft, planner: { ...planner, effort: 'auto' } });
+  const refused = await invoke('goal.session.create', { ...goalDraft, planner: { ...planner, effort: 'THINK16K' } });
   assert.deepEqual(refused, { accepted: false, reason: 'unsupported_thinking' });
   evidence.goals = [goal.goal, native.goal, refused];
 
@@ -140,7 +144,7 @@ try {
   assert(added.ok && added.todo, JSON.stringify(added));
   const storedTarget = app.db.getDatabase().prepare('SELECT target FROM neo_todo_sessions WHERE todo_id = ?').get(added.todo.id) as { target: string };
   assert.equal(JSON.parse(storedTarget.target).effort, 'xhigh');
-  const invalidTarget = await fromNeo('neo.todo.add', { ...draft, title: 'Invalid worker', target: { ...target, effort: 'auto' } });
+  const invalidTarget = await fromNeo('neo.todo.add', { ...draft, title: 'Invalid worker', target: { ...target, effort: 'extra  high' } });
   assert.match(invalidTarget.reason, /unsupported_thinking/);
   evidence.todo = { target: JSON.parse(storedTarget.target), invalidTarget };
 
@@ -149,23 +153,23 @@ try {
   });
   const { agent } = await hub.request<{ agent: SpaceAgent }>('spaceAgentV2.create', {
     spaceId, displayName: 'Thinking agent', handle: 'thinking-agent',
-    thinkingLevel: 'think24k', modelPool: [{ ...fixture, maxConcurrent: 1, weight: 1, thinkingLevel: 'think16k' }],
+    thinkingLevel: 'high', modelPool: [{ ...fixture, maxConcurrent: 1, weight: 1, thinkingLevel: 'medium' }],
   });
   assert.equal(agent.thinkingLevel, 'high');
   assert.equal(agent.modelPool?.[0]?.thinkingLevel, 'medium');
   const { template } = await hub.request<{ template: SpaceAgentTemplate }>('spaceAgentTemplate.create', {
-    spaceId, key: 'fixture.thinking', handle: 'thinking-template', thinkingLevel: 'THINK32K',
+    spaceId, key: 'fixture.thinking', handle: 'thinking-template', thinkingLevel: 'xhigh',
   });
   assert.equal(template.thinkingLevel, 'xhigh');
-  const slot = { templateKey: template.key, name: 'Worker', agentId: '', thinkingLevel: 'think8k',
-    modelPool: [{ ...fixture, maxConcurrent: 1, weight: 1, thinkingLevel: 'think24k' }] };
+  const slot = { templateKey: template.key, name: 'Worker', agentId: '', thinkingLevel: 'low',
+    modelPool: [{ ...fixture, maxConcurrent: 1, weight: 1, thinkingLevel: 'high' }] };
   const { workflow } = await hub.request<{ workflow: SpaceWorkflow }>('spaceWorkflow.create', {
     spaceId, name: 'Thinking workflow', nodes: [{ name: 'Start', agents: [slot] }],
   });
   assert.equal(workflow.nodes[0]?.agents[0]?.thinkingLevel, 'low');
   assert.equal(workflow.nodes[0]?.agents[0]?.modelPool?.[0]?.thinkingLevel, 'high');
   await assert.rejects(hub.request('spaceWorkflow.update', {
-    id: workflow.id, spaceId, name: 'Must not save', nodes: [{ ...workflow.nodes[0], agents: [{ ...slot, thinkingLevel: 'auto' }] }],
+    id: workflow.id, spaceId, name: 'Must not save', nodes: [{ ...workflow.nodes[0], agents: [{ ...slot, thinkingLevel: 'think8k' }] }],
   }), /unsupported_thinking/);
   const unchanged = await hub.request<{ workflow: SpaceWorkflow }>('spaceWorkflow.get', { id: workflow.id });
   assert.equal(unchanged.workflow.name, workflow.name);
@@ -175,6 +179,11 @@ try {
   const legacyAgent = { type: 'agent', version: 7, name: 'Imported fixture', thinkingLevel: ' AUTO ',
     modelPool: [{ model: fixture.model, maxConcurrent: 1, weight: 1, thinkingLevel: 'extra  high' }] };
   const legacyBundle = { version: 7, type: 'bundle', name: 'Historic fixture', agents: [legacyAgent], workflows: [], exportedAt: 1 };
+  await assert.rejects(hub.request('spaceImport.execute', {
+    spaceId, bundle: { ...legacyBundle, version: 8, agents: [
+      { ...legacyAgent, version: 8, thinkingLevel: 'think16k' },
+    ] },
+  }), /unsupported_thinking/);
   await hub.request('spaceImport.execute', { spaceId, bundle: legacyBundle });
   const { bundle } = await hub.request<{ bundle: SpaceExportBundle }>('spaceExport.bundle', { spaceId });
   assert.equal(bundle.version, 8);

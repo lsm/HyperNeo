@@ -1,5 +1,5 @@
 import type { ModelInfo } from '../models.ts';
-import { THINKING_OPTIONS, type ThinkingLevel } from '../types.ts';
+import { THINKING_OPTIONS, type Thinking } from '../types.ts';
 import { parseThinking, supportedThinking, toNative } from '../thinking.ts';
 
 export type OxapInitDetails = {
@@ -189,7 +189,7 @@ export function oxapThinkingOptions(harness: unknown, model: ModelInfo | null | 
   );
 }
 
-export function oxapCodexReasoning(level: ThinkingLevel | undefined): string | undefined {
+export function oxapCodexReasoning(level: Thinking | undefined): string | undefined {
   const thinking = parseThinking(level);
   return (
     thinking &&

@@ -2555,7 +2555,7 @@ describe('AnthropicToCodexBridgeProvider', () => {
       await p.ensureBridgeStarted('gpt-5.3-codex', { sessionId: 'sess-123' });
       const cfg = p.buildSdkConfig('gpt-5.3-codex', { sessionId: 'sess-123' });
 
-      p.setSessionThinkingConfig('sess-123', 'think32k');
+      p.setSessionThinkingConfig('sess-123', 'xhigh');
 
       const resp = await fetch(`${cfg.envVars.ANTHROPIC_BASE_URL}/v1/messages`, {
         method: 'POST',
@@ -2581,7 +2581,7 @@ describe('AnthropicToCodexBridgeProvider', () => {
       await p.ensureBridgeStarted('gpt-5.3-codex', { sessionId: 'sess-env' });
       const cfg = p.buildSdkConfig('gpt-5.3-codex', { sessionId: 'sess-env' });
 
-      p.setSessionThinkingConfig('sess-env', 'think16k');
+      p.setSessionThinkingConfig('sess-env', 'medium');
 
       const resp = await fetch(`${cfg.envVars.ANTHROPIC_BASE_URL}/v1/messages`, {
         method: 'POST',
@@ -2607,7 +2607,7 @@ describe('AnthropicToCodexBridgeProvider', () => {
       await p.ensureBridgeStarted('gpt-5.3-codex', { sessionId: 'sess-789' });
       const cfg = p.buildSdkConfig('gpt-5.3-codex', { sessionId: 'sess-789' });
 
-      p.setSessionThinkingConfig('sess-789', 'think32k');
+      p.setSessionThinkingConfig('sess-789', 'xhigh');
       p.setSessionThinkingConfig('sess-789', 'off');
       p.setSessionThinkingConfig('sess-789', undefined);
 
@@ -2632,7 +2632,7 @@ describe('AnthropicToCodexBridgeProvider', () => {
   describe('setSessionThinkingConfig (no bridge required)', () => {
     it('is a no-op when no bridge server is active', async () => {
       const p = makeProvider({ OPENAI_API_KEY: 'sk-test' });
-      expect(() => p.setSessionThinkingConfig('sess-456', 'think16k')).not.toThrow();
+      expect(() => p.setSessionThinkingConfig('sess-456', 'medium')).not.toThrow();
     });
   });
 });

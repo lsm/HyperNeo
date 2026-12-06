@@ -744,7 +744,7 @@ describe('startEmbeddedServer', () => {
           },
         ] as never
     );
-    const levels: Record<string, string> = { s1: 'think32k', s2: 'think16k' };
+    const levels: Record<string, string> = { s1: 'xhigh', s2: 'medium' };
     const s2 = await startEmbeddedServer(cap, '/tmp', (sessionId) => levels[sessionId]);
     try {
       const ask = (model: string, sessionId?: string) =>

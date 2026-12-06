@@ -827,7 +827,7 @@ describe('CustomEndpointProvider', () => {
       p.buildSdkConfig('qwen2.5-7b');
       await p.ensureBridgeStarted('qwen2.5-vl-7b');
       p.buildSdkConfig('qwen2.5-vl-7b');
-      p.setSessionThinkingConfig('sess-1', 'think8k');
+      p.setSessionThinkingConfig('sess-1', 'low');
       expect(fake.thinkingConfigs).toHaveLength(2);
       expect(fake.thinkingConfigs[0]).toMatchObject({
         sessionId: 'sess-1',

@@ -656,7 +656,7 @@ describe('createDriverSession model', () => {
       'swe-2-high',
       async () => offers(),
       'custom:synthetic',
-      'extra high',
+      'xhigh',
       true
     );
     expect(created).toEqual([
@@ -706,7 +706,7 @@ describe('createDriverSession model', () => {
 
   test.each([
     { effort: 'high', expected: 'high' },
-    { effort: 'think24k', expected: 'high' },
+    { effort: ' HIGH ', expected: 'high' },
     { effort: 'xhigh', expected: 'xhigh' },
   ])(
     'stores $effort as $expected while retaining its default model',
