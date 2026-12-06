@@ -441,16 +441,18 @@ const runFindWork = (superpipe({})('work.find') as PipelineAPI)
   .pipe(expandFindFolder, ['input', 'deps'], 'input')
   .pipe(toFindQuery, 'input', 'query')
   .pipe(readNamedFolder, ['input', 'deps'], 'named')
-  .pipe(findLocally, ['adapters', 'query'], 'local')
   .pipe(
-    (local: SourceOutcome, input: FindInput, adapters: readonly WorkAdapter[]) => {
-      if (!input.localOnly || !input.adapters?.length || adapters.length) return local;
-      return {
-        ...local,
-        unreachable: input.adapters.map((source) => ({ source, reason: 'Adapter unavailable' })),
-      };
-    },
-    ['local', 'input', 'adapters'],
+    (adapters: WorkAdapter[], query: FindQuery, input: FindInput) =>
+      input.localOnly && input.adapters?.length && !adapters.length
+        ? {
+            groups: [],
+            unreachable: input.adapters.map((source) => ({
+              source,
+              reason: 'Adapter unavailable',
+            })),
+          }
+        : findLocally(adapters, query),
+    ['adapters', 'query', 'input'],
     'local'
   )
   .pipe(addNamedPlace, ['local', 'named', 'deps'], 'local')

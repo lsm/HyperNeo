@@ -9,6 +9,10 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { createFindWorkOperation } from '../../../packages/daemon/src/lib/drivers/find-operation.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
+import { NEO_WORK_BLOCKER } from '../../../packages/prompts/src/mod.ts';
 import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { createNeoTodoRunner } from '../../../packages/daemon/src/lib/neo/todo-runner.ts';
@@ -48,6 +52,21 @@ const peerRef={adapter:'codex-desktop',id:'peer-worker',daemon:'peer'};
 const peerPlace={machine:'peer',name:'Fixture',daemon:'peer'};
 const peerWork={...work,ref:peerRef,place:peerPlace};
 const peerMarker='Todo dispatch: peer-start/100';
+const peerSearch=createOperationRegistry([createFindWorkOperation({
+  adapters:()=>[],
+  remote:{
+    list:()=>[{daemonId:'peer'}],
+    invoke:async(daemon,name,input)=>{
+      assert.equal(daemon,'peer'); assert.equal(name,'work.find');
+      assert.equal(input.since,0); assert.equal(input.localOnly,true);
+      if (!input.cursor) return {places:[],unreachable:[],more:true,cursor:'50.0'};
+      assert.equal(input.cursor,'50.0');
+      return {places:[{
+        place:peerPlace,work:[peerWork],lastActivityAt:4,openCount:1,archivedCount:0,adapters:[peerRef.adapter]
+      }],unreachable:[]};
+    }
+  }
+})]);
 const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 }),store,sessions,write:async(op,args)=>{
   if ((args as {method?:string}).method === 'recover') recoveryWrites++;
   try { return await app.db.gateway.run(op,args); }
@@ -57,14 +76,8 @@ const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 })
   attend:async(event)=>{ effects.push('tell'); notes.push(String(event.facts.text)); },
   invoke:async(_caller,name,input)=>{
     calls.push(name);
-    if (name === 'work.find' && input.daemon === 'peer') {
-      assert.equal(input.since,0);
-      if (!input.cursor) return {kind:'completed',value:{places:[],unreachable:[],more:true,cursor:'50.0'}};
-      assert.equal(input.cursor,'50.0');
-      return {kind:'completed',value:{places:[{
-        place:peerPlace,work:[peerWork],lastActivityAt:4,openCount:1,archivedCount:0,adapters:[peerRef.adapter]
-      }],unreachable:[]}};
-    }
+    if (name === 'work.find' && input.daemon === 'peer')
+      return invokeOperation(peerSearch,name,input,_caller);
     if (name === 'work.adapters' && input.daemon === 'peer')
       return {kind:'completed',value:{ok:true,value:[{id:peerRef.adapter,capabilities:['status']}]}};
     if (name === 'work.status' && (input.ref as {daemon?:string})?.daemon === 'peer')
@@ -87,8 +100,8 @@ const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 })
 });
 const refresh=()=>runner.refresh((_message,error)=>{warnings.push(String(error));});
 const result:Record<string,unknown>={runtimeRecoveryActivated:true};
-const seed=(id:string, claim=true)=>{
-  store.addTodo(id,'ask',{ approvedAt: 1,title:id,doneWhen:'Observed',check:null,instruction:'Continue work',named:null},1);
+const seed=(id:string, claim=true, instruction='Continue work')=>{
+  store.addTodo(id,'ask',{ approvedAt: 1,title:id,doneWhen:'Observed',check:null,instruction,named:null},1);
   sessions.create(id,{verb:'start',adapter:'hyperneo',place:{machine:'synthetic',name:'Fixture',folder:join(run,'workspace')}});
   if (claim) store.claimStart(store.getTodo(id)!,2);
 };
@@ -148,7 +161,7 @@ try {
   assert(!calls.some(name=>name==='work.start' || name==='work.send'));
   result.peerMarkerRecovered=true;
   assert(service);
-  seed('drain',false); seed('later',false);
+  seed('drain',false,'Keep working. '.repeat(2000)); seed('later',false);
   const registry=app.sessionManager.getOperationRegistry();
   const get=registry.get;
   const entered=Promise.withResolvers<void>();
@@ -156,7 +169,11 @@ try {
   let starts=0;
   registry.get=(name)=>{
     const operation=get(name);
-    return name==='work.start' && operation ? {...operation,execute:async()=>{
+    return name==='work.start' && operation ? {...operation,execute:async(input)=>{
+      const {message}=input as {message:string};
+      assert.match(message,/^Todo dispatch:/); assert(message.length<=20_000);
+      assert(message.includes(NEO_WORK_BLOCKER));
+      result.cappedDispatchKeptFooter=true;
       starts++; entered.resolve(); await release.promise;
       return {ok:true,value:{...work,ref:{adapter:'hyperneo',id:'drained-worker'}}};
     }} : operation;

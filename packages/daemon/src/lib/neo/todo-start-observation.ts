@@ -30,14 +30,7 @@ async function readExactInput(ref: WorkRef, marker: string, read: Read) {
   const result = ReadWorkResultSchema.safeParse(
     outcome.kind === 'completed' ? outcome.value : null
   );
-  if (
-    !result.success ||
-    !result.data.ok ||
-    result.data.value.sessionId !== ref.id ||
-    result.data.value.matchedInput?.adapter !== ref.adapter ||
-    result.data.value.matchedInput.marker !== marker
-  )
-    return;
+  if (!result.success || !result.data.ok) return;
   return result.data.value.turns.find(
     ({ role, text }) => role === 'user' && (text === marker || text.startsWith(`${marker}\n`))
   );
@@ -115,18 +108,11 @@ export async function observeTodoStart(
     const result = FindWorkResultSchema.safeParse(found.kind === 'completed' ? found.value : null);
     if (!result.success) return { reason: null };
     pending ||= result.data.unreachable.length > 0;
-    for (const { work } of result.data.places) {
-      for (const { ref, lastActivityAt } of work) {
-        if (
-          ref.adapter !== attempted.adapter ||
-          ref.daemon !== daemon ||
-          (!daemon && lastActivityAt < claimedAt)
-        )
-          continue;
-        const observation = await observeInput(ref, candidate, false, read);
-        if ('reason' in observation) pending = true;
-        else if (observation.value) return observation;
-      }
+    for (const { ref } of result.data.places.flatMap(({ work }) => work)) {
+      if (ref.adapter !== attempted.adapter || ref.daemon !== daemon) continue;
+      const observation = await observeInput(ref, candidate, false, read);
+      if ('reason' in observation) pending = true;
+      else if (observation.value) return observation;
     }
     cursor = result.data.more ? result.data.cursor : undefined;
     if (result.data.more && (!cursor || seen.has(cursor))) return { reason: null };

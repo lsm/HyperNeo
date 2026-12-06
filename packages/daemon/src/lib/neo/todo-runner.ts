@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { observeTodoStart, todoDispatchMarker } from './todo-start-observation.ts';
 import type {
   RecoveredStart,
@@ -1071,16 +1072,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     },
     deps.limits
   );
-  const fill = () => (drainingStarts ? Promise.resolve() : queue.fill());
+  const fill = () => queue.fill();
   const advance = () => fill().catch(() => undefined);
 
-  const trackStart = async <T>(todoId: string, pending: Promise<T>) => {
+  const trackStart = <T>(todoId: string, pending: Promise<T>) => {
     starting.set(pending, todoId);
-    try {
-      return await pending;
-    } finally {
-      starting.delete(pending);
-    }
+    return pending.finally(() => starting.delete(pending));
   };
 
   const start = async (todoId: string, replaced?: WorkRef) =>
@@ -1129,16 +1126,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const drainStarts = async (timeoutMs = 5_000) => {
     drainingStarts = true;
     if (!starting.size) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timer = new AbortController();
     try {
       await Promise.race([
         Promise.allSettled(starting.keys()),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, timeoutMs);
-        }),
+        delay(timeoutMs, undefined, { signal: timer.signal }),
       ]);
     } finally {
-      clearTimeout(timer);
+      timer.abort();
     }
   };
 
@@ -1814,7 +1809,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         const todo = store.getTodo(listed.id) ?? listed;
         const ask = store.getAsk(todo.askId);
         const ref = sessions.readRef(todo.id);
-        return todo.state === 'blocked' &&
+        return !drainingStarts &&
+          todo.state === 'blocked' &&
           todo.blockedBy === 'stalled' &&
           ask?.status === 'open' &&
           ref
@@ -1867,21 +1863,19 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       async ({ ask, ref, place }: Rescue, reopened: NeoTodo) => {
         const record = await sessions.read('startedIdentity', ref);
         if (drainingStarts) return null;
-        return trackStart(
-          reopened.id,
-          dispatch({
-            todo: { ...reopened, instruction: reopened.instruction ?? neoTodoHandoff(reopened) },
-            ask,
-            target: {
-              verb: 'start',
-              adapter: ref.adapter,
-              place,
-              ...(record?.provider ? { provider: record.provider } : {}),
-              ...(record?.model ? { model: record.model } : {}),
-              ...(record?.effort ? { effort: record.effort } : {}),
-            },
-          })
-        );
+        const pending = dispatch({
+          todo: { ...reopened, instruction: reopened.instruction ?? neoTodoHandoff(reopened) },
+          ask,
+          target: {
+            verb: 'start',
+            adapter: ref.adapter,
+            place,
+            ...(record?.provider ? { provider: record.provider } : {}),
+            ...(record?.model ? { model: record.model } : {}),
+            ...(record?.effort ? { effort: record.effort } : {}),
+          },
+        });
+        return trackStart(reopened.id, pending);
       },
       ['rescue', 'reopened'],
       'dispatched'
