@@ -1,4 +1,4 @@
-import { THINKING_OPTIONS } from '@hyperneo/shared';
+import { legacyThinkingLevel, THINKING_OPTIONS } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 
@@ -21,9 +21,10 @@ const normalized = (value: string) => value.trim().toLowerCase().replace(/\s+/g,
 export function resolveHyperneoThinking(value: string | undefined) {
   if (value === undefined) return undefined;
   const effort = normalized(value);
-  return THINKING_OPTIONS.find(
-    (entry) => entry.value === effort || entry.label.toLowerCase() === effort
+  const option = THINKING_OPTIONS.find(
+    (entry) => legacyThinkingLevel(entry.value) === effort || entry.label.toLowerCase() === effort
   );
+  return option && { ...option, value: legacyThinkingLevel(option.value) };
 }
 
 const refuse = (reason: z.infer<typeof RefusalSchema>, detail: string): Gate<never> => ({

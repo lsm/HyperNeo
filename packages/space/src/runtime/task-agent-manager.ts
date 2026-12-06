@@ -3342,7 +3342,7 @@ export class TaskAgentManager {
             name: slot.name,
             model: slot.model,
             provider: slot.provider?.trim() || undefined,
-            thinkingLevel: slot.thinkingLevel,
+            thinkingLevel: slot.thinkingLevel ?? undefined,
           },
           []
         );
@@ -3358,7 +3358,7 @@ export class TaskAgentManager {
         name: slot.name,
         model: slot.model,
         provider: slot.provider?.trim() || undefined,
-        thinkingLevel: slot.thinkingLevel,
+        thinkingLevel: slot.thinkingLevel ?? undefined,
       },
       registryAgent ? [registryAgent] : []
     );

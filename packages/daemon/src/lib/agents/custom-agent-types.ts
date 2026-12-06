@@ -8,7 +8,7 @@ import type {
   SpaceTask,
   SpaceWorkflow,
   SpaceWorkflowRun,
-  ThinkingLevel,
+  Thinking,
 } from '@hyperneo/shared';
 import type {
   AgentMemoryCoreEntry,
@@ -27,7 +27,7 @@ export interface SlotResolutionContext {
 export interface SlotOverrides {
   model?: string;
   provider?: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
   customPrompt?: string;
   replaceAgentPrompt?: boolean;
   disabledSkillIds?: string[];

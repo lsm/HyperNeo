@@ -1187,7 +1187,7 @@ describe('NodeConfigPanel', () => {
       const step = makeStep({
         agentId: '',
         agents: [
-          { agentId: '', templateKey: 'planner-v1', name: 'planner', thinkingLevel: 'think16k' },
+          { agentId: '', templateKey: 'planner-v1', name: 'planner', thinkingLevel: 'medium' },
           { agentId: '', templateKey: 'coder-v1', name: 'coder' },
         ],
       });
@@ -1196,7 +1196,7 @@ describe('NodeConfigPanel', () => {
       const thinkingSelects = entries.map(
         (entry) => entry.querySelectorAll('select')[1] as HTMLSelectElement
       );
-      expect(thinkingSelects[0].value).toBe('think16k');
+      expect(thinkingSelects[0].value).toBe('medium');
       expect(thinkingSelects[1].value).toBe('');
     });
 
@@ -1232,9 +1232,9 @@ describe('NodeConfigPanel', () => {
       });
       const { getAllByTestId } = render(<NodeConfigPanel {...makeProps({ step, onUpdate })} />);
       const thinkingSelect = getAllByTestId('agent-entry')[0].querySelectorAll('select')[1];
-      fireEvent.change(thinkingSelect, { target: { value: 'think32k' } });
+      fireEvent.change(thinkingSelect, { target: { value: 'xhigh' } });
       const updatedStep = onUpdate.mock.calls[onUpdate.mock.calls.length - 1][0];
-      expect(updatedStep.agents[0].thinkingLevel).toBe('think32k');
+      expect(updatedStep.agents[0].thinkingLevel).toBe('xhigh');
       expect(updatedStep.agents[1].thinkingLevel).toBeUndefined();
     });
 
@@ -1243,7 +1243,7 @@ describe('NodeConfigPanel', () => {
       const step = makeStep({
         agentId: '',
         agents: [
-          { agentId: '', templateKey: 'planner-v1', name: 'planner', thinkingLevel: 'think16k' },
+          { agentId: '', templateKey: 'planner-v1', name: 'planner', thinkingLevel: 'medium' },
           { agentId: '', templateKey: 'coder-v1', name: 'coder' },
         ],
       });
@@ -1831,7 +1831,7 @@ describe('NodeConfigPanel', () => {
       const stored: Partial<WorkflowNodeAgent> = {
         model: 'gpt-5.4',
         provider: 'openai',
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
       };
       const { getByTestId } = render(
         <ControlledPanel initial={slotStep(stored)} onUpdate={onUpdate} />
@@ -1847,7 +1847,7 @@ describe('NodeConfigPanel', () => {
         name: 'coder',
         model: 'gpt-5.4',
         provider: 'openai',
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
         modelPool: undefined,
       });
     });

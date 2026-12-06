@@ -57,7 +57,7 @@ function fullParams(): CreateSpaceAgentTemplateParams {
     model: 'claude-opus-5',
     provider: 'anthropic',
     modelPool: [{ model: 'claude-opus-5', provider: 'anthropic', maxConcurrent: 2, weight: 3 }],
-    thinkingLevel: 'think16k',
+    thinkingLevel: 'medium',
     settingSources: ['user', 'project'],
     tools: ['Read', 'Grep', 'Glob'],
   };

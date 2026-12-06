@@ -74,7 +74,7 @@ interface PresetDefinition {
   handle: string;
   description: string;
   tools: string[];
-  thinkingLevel?: import('@hyperneo/shared').ThinkingLevel;
+  thinkingLevel?: import('@hyperneo/shared').Thinking;
   customPrompt: string;
 }
 

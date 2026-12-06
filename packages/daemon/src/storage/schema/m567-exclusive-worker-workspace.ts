@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
 
-export const runMigration566 = (
+export const runMigration567 = (
   superpipe({})('database.migrate.exclusive-worker-workspace') as PipelineAPI
 )
   .input(['db'])

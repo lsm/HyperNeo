@@ -413,21 +413,21 @@ test('Front keeps ordinary model settings and preserves a usable conversation', 
   const ask = { conversationId, askOrigin: { sessionId: root, messageId: root } };
   const first = await frontSession(service, ask, {
     ...model,
-    thinkingLevel: 'think24k',
+    thinkingLevel: 'high',
     autoCompactPercent: 80,
   });
   const sdkSessionId = crypto.randomUUID();
   await db.updateSession(first.id, { sdkSessionId });
   const next = await frontSession(service, ask, {
     ...model,
-    thinkingLevel: 'think24k',
+    thinkingLevel: 'high',
     autoCompactPercent: 80,
   });
   expect(next.sdkSessionId).toBe(sdkSessionId);
   expect(next.config).toMatchObject({
     model: 'fixture',
     provider: 'glm',
-    thinkingLevel: 'think24k',
+    thinkingLevel: 'high',
     autoCompactPercent: 80,
     queryMode: 'immediate',
   });

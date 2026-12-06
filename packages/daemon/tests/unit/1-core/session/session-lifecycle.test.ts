@@ -767,7 +767,7 @@ describe('SessionLifecycle', () => {
           maxTokens: 4096,
           temperature: 0.5,
           autoScroll: false,
-          thinkingLevel: 'think32k',
+          thinkingLevel: 'xhigh',
         },
       });
 
@@ -1223,11 +1223,11 @@ describe('SessionLifecycle', () => {
     it('refuses an explicit thinking level for an OXAP chat but not the global default', async () => {
       await expect(
         lifecycle.create({
-          config: { provider: 'anthropic-codex', model: 'gpt-5.5', thinkingLevel: 'think16k' },
+          config: { provider: 'anthropic-codex', model: 'gpt-5.5', thinkingLevel: 'medium' },
         })
       ).rejects.toThrow(/does not publish support for this thinking level/);
       expect(createdSessions).toHaveLength(0);
-      mockDb.getGlobalSettings = settings({ thinkingLevel: 'think16k' }) as never;
+      mockDb.getGlobalSettings = settings({ thinkingLevel: 'medium' }) as never;
       await lifecycle.create({ config: { provider: 'anthropic-codex', model: 'gpt-5.5' } });
       expect(createdSessions.map((session) => session.config.harness)).toEqual(['oxap-codex']);
     });

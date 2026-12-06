@@ -179,12 +179,12 @@ describe('TemplateModelFields', () => {
     const onChange = vi.fn();
     const { getByTestId } = render(
       <TemplateModelFields
-        value={{ model: 'minimax-1', provider: 'minimax', thinkingLevel: 'think8k' }}
+        value={{ model: 'minimax-1', provider: 'minimax', thinkingLevel: 'low' }}
         onChange={onChange}
       />
     );
     const select = getByTestId('template-model-fields-thinking-level') as HTMLSelectElement;
-    await waitFor(() => expect(select.value).toBe('think8k'));
+    await waitFor(() => expect(select.value).toBe('low'));
     expect(select.textContent).toContain('Low');
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -199,17 +199,8 @@ describe('TemplateModelFields', () => {
     );
     const thinkingSelect = getByTestId('template-model-fields-thinking-level') as HTMLSelectElement;
     const options = Array.from(thinkingSelect.options).map((option) => option.value);
-    expect(options).toContain('think8k');
-    expect(options).toEqual([
-      '',
-      'off',
-      'think8k',
-      'think16k',
-      'think24k',
-      'think32k',
-      'think48k',
-      'think64k',
-    ]);
+    expect(options).toContain('low');
+    expect(options).toEqual(['', 'off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
   });
 
   it('associates labels with their selects via htmlFor/id', () => {
@@ -252,7 +243,7 @@ describe('TemplateModelFields', () => {
     const onChange = vi.fn();
     const { getByTestId } = render(
       <TemplateModelFields
-        value={{ model: 'claude-sonnet-4-6', provider: 'anthropic', thinkingLevel: 'think8k' }}
+        value={{ model: 'claude-sonnet-4-6', provider: 'anthropic', thinkingLevel: 'low' }}
         onChange={onChange}
       />
     );
@@ -262,7 +253,7 @@ describe('TemplateModelFields', () => {
     expect(onChange).toHaveBeenCalledWith({
       model: null,
       provider: null,
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
     });
   });
 
@@ -270,7 +261,7 @@ describe('TemplateModelFields', () => {
     const onChange = vi.fn();
     const { getByTestId } = render(
       <TemplateModelFields
-        value={{ model: null, provider: null, thinkingLevel: 'think8k' }}
+        value={{ model: null, provider: null, thinkingLevel: 'low' }}
         onChange={onChange}
       />
     );
@@ -280,7 +271,7 @@ describe('TemplateModelFields', () => {
     expect(onChange).toHaveBeenCalledWith({
       model: 'minimax-1',
       provider: 'minimax',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
     });
   });
 
@@ -311,39 +302,21 @@ describe('TemplateModelFields', () => {
     );
     const select = getByTestId('template-model-fields-thinking-level') as HTMLSelectElement;
     const values = Array.from(select.options).map((option) => option.value);
-    expect(values).toEqual([
-      '',
-      'off',
-      'think8k',
-      'think16k',
-      'think24k',
-      'think32k',
-      'think48k',
-      'think64k',
-    ]);
+    expect(values).toEqual(['', 'off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
   });
 
   it('preserves a saved thinking level when the selected model is absent from the catalog', async () => {
     const onChange = vi.fn();
     const { getByTestId } = render(
       <TemplateModelFields
-        value={{ model: 'kimi-k3-2m', provider: 'kimi', thinkingLevel: 'think8k' }}
+        value={{ model: 'kimi-k3-2m', provider: 'kimi', thinkingLevel: 'low' }}
         onChange={onChange}
       />
     );
     const select = getByTestId('template-model-fields-thinking-level') as HTMLSelectElement;
     await waitFor(() => {
       const values = Array.from(select.options).map((option) => option.value);
-      expect(values).toEqual([
-        '',
-        'off',
-        'think8k',
-        'think16k',
-        'think24k',
-        'think32k',
-        'think48k',
-        'think64k',
-      ]);
+      expect(values).toEqual(['', 'off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
     });
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -352,23 +325,14 @@ describe('TemplateModelFields', () => {
     const onChange = vi.fn();
     const { getByTestId } = render(
       <TemplateModelFields
-        value={{ model: 'kimi-k3-1m', provider: 'kimi', thinkingLevel: 'think8k' }}
+        value={{ model: 'kimi-k3-1m', provider: 'kimi', thinkingLevel: 'low' }}
         onChange={onChange}
       />
     );
     const select = getByTestId('template-model-fields-thinking-level') as HTMLSelectElement;
     await waitFor(() => {
       const values = Array.from(select.options).map((option) => option.value);
-      expect(values).toEqual([
-        '',
-        'off',
-        'think8k',
-        'think16k',
-        'think24k',
-        'think32k',
-        'think48k',
-        'think64k',
-      ]);
+      expect(values).toEqual(['', 'off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
     });
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -376,24 +340,24 @@ describe('TemplateModelFields', () => {
   it('pre-fills thinking level from value', () => {
     const { getByTestId } = render(
       <TemplateModelFields
-        value={{ model: null, provider: null, thinkingLevel: 'think16k' }}
+        value={{ model: null, provider: null, thinkingLevel: 'medium' }}
         onChange={vi.fn()}
       />
     );
     const select = getByTestId('template-model-fields-thinking-level') as HTMLSelectElement;
-    expect(select.value).toBe('think16k');
+    expect(select.value).toBe('medium');
   });
 
   it('emits thinking level when an option is selected', () => {
     const onChange = vi.fn();
     const { getByTestId } = render(<TemplateModelFields value={EMPTY_VALUE} onChange={onChange} />);
     const select = getByTestId('template-model-fields-thinking-level') as HTMLSelectElement;
-    select.value = 'think24k';
+    select.value = 'high';
     fireEvent.change(select);
     expect(onChange).toHaveBeenCalledWith({
       model: null,
       provider: null,
-      thinkingLevel: 'think24k',
+      thinkingLevel: 'high',
     });
   });
 
@@ -401,7 +365,7 @@ describe('TemplateModelFields', () => {
     const onChange = vi.fn();
     const { getByTestId } = render(
       <TemplateModelFields
-        value={{ model: 'claude-sonnet-4-6', provider: 'anthropic', thinkingLevel: 'think8k' }}
+        value={{ model: 'claude-sonnet-4-6', provider: 'anthropic', thinkingLevel: 'low' }}
         onChange={onChange}
       />
     );

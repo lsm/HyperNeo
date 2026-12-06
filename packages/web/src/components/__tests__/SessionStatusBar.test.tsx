@@ -131,7 +131,7 @@ describe('SessionStatusBar', () => {
     fireEvent.change(getByRole('slider', { name: 'Thinking' }), { target: { value: '4' } });
 
     expect(onThinkingLevelChange).toHaveBeenCalledTimes(1);
-    expect(onThinkingLevelChange.mock.calls[0][0]).toBe('think32k');
+    expect(onThinkingLevelChange.mock.calls[0][0]).toBe('xhigh');
   });
 
   it.each([

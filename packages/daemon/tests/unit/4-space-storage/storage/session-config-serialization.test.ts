@@ -116,7 +116,7 @@ describe('session config serialization in SQLite', () => {
     );
     repository.updateSession('s1', {
       config: {
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
         workerOperations: [{ id: 7 }],
       } as unknown as Partial<SessionConfig>,
     });
@@ -125,7 +125,7 @@ describe('session config serialization in SQLite', () => {
       provider: 'anthropic',
       maxTokens: 4096,
       temperature: 0.7,
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
   });
 

@@ -4,7 +4,7 @@ import type {
   Session,
   SessionConfig,
   CurrentModelInfo,
-  ThinkingLevel,
+  Thinking,
   MessageHub,
   AgentProcessingState,
 } from '@hyperneo/shared';
@@ -104,7 +104,7 @@ const admitNonInterruptingSwitch = (superpipe({})('non-interrupting-model-switch
 
 export interface RuntimeSettingsCommit {
   readonly snapshot: SessionRuntimeSettingsSnapshot;
-  readonly thinkingLevel?: ThinkingLevel;
+  readonly thinkingLevel?: Thinking;
   readonly isCurrentOwner?: () => boolean;
 }
 
@@ -362,7 +362,7 @@ export class ModelSwitchHandler {
   async invalidModel(
     newModel: string,
     newProvider: string,
-    thinkingLevel?: ThinkingLevel
+    thinkingLevel?: Thinking
   ): Promise<string | null> {
     const { session, db } = this.ctx;
     const switched = decideSwitch(
@@ -391,7 +391,7 @@ export class ModelSwitchHandler {
     nonInterrupting = false,
     commit?: RuntimeSettingsCommit,
     deferQueryStart = false,
-    thinkingLevel?: ThinkingLevel
+    thinkingLevel?: Thinking
   ): Promise<ModelSwitchResult> {
     if (commit && !nonInterrupting)
       throw new Error('runtime settings commit requires the non-interrupting opt-in');

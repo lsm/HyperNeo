@@ -259,10 +259,10 @@ describe('admitUpdateSessionConfig', () => {
   });
 
   it('refuses a thinking level for an OXAP row without thinking support', () => {
-    expect(() => admitUpdateSessionConfig({ thinkingLevel: 'think16k' }, undefined, oxap)).toThrow(
+    expect(() => admitUpdateSessionConfig({ thinkingLevel: 'medium' }, undefined, oxap)).toThrow(
       /does not publish support for this thinking level/
     );
-    expect(admitUpdateSessionConfig({ thinkingLevel: 'think16k' }, undefined, sdk)).toEqual({
+    expect(admitUpdateSessionConfig({ thinkingLevel: 'medium' }, undefined, sdk)).toEqual({
       thinkingLevel: 'medium',
     });
   });
@@ -345,7 +345,7 @@ describe('admitUpdateSessionConfig', () => {
   it('admits every non-rejected field in the shared policy table', () => {
     const sentinels: Record<string, unknown> = {};
     for (const field of UPDATABLE_SESSION_CONFIG_FIELDS)
-      sentinels[field] = field === 'thinkingLevel' ? 'think16k' : `sentinel:${field}`;
+      sentinels[field] = field === 'thinkingLevel' ? 'medium' : `sentinel:${field}`;
 
     const admitted = admitUpdateSessionConfig(sentinels as Partial<SessionConfig>) as Record<
       string,
@@ -586,8 +586,8 @@ describe('SessionLifecycle.create', () => {
 
   describe('desktop-control model list', () => {
     const desktopControlModels: NonNullable<Session['metadata']['desktopControlChain']> = [
-      { provider: 'desk-a', model: 'a1', thinkingLevel: 'think8k' },
-      { provider: 'desk-b', model: 'b1', thinkingLevel: 'think16k' },
+      { provider: 'desk-a', model: 'a1', thinkingLevel: 'low' },
+      { provider: 'desk-b', model: 'b1', thinkingLevel: 'medium' },
     ];
     const seeing = (id: string) =>
       ({
@@ -662,7 +662,7 @@ describe('SessionLifecycle.create', () => {
     it('lets a requested effort win over the listed one', async () => {
       await lifecycle.create({
         workerTemplate: 'worker.desktop',
-        config: { thinkingLevel: 'think32k' },
+        config: { thinkingLevel: 'xhigh' },
       });
 
       expect(createdSessions[0]!.config.thinkingLevel).toBe('xhigh');

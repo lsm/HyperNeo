@@ -1,5 +1,5 @@
 import type { TaskCore, TaskLifecycleStatus, TaskPriority } from './task-core.ts';
-import type { ThinkingLevel } from '../types.ts';
+import type { Thinking } from '../thinking.ts';
 import type { TaskRestriction } from './neo.ts';
 import type { McpServerConfig } from './sdk-config.ts';
 import type { SettingSource } from './settings.ts';
@@ -50,7 +50,7 @@ export interface SpaceLongHorizonAgentTemplate {
   model?: string | null;
   provider?: string | null;
   modelPool?: AgentModelPoolEntry[] | null;
-  thinkingLevel?: ThinkingLevel | null;
+  thinkingLevel?: Thinking | null;
   settingSources?: SettingSource[] | null;
   labels?: string[];
   version?: number;
@@ -67,7 +67,7 @@ export interface SpaceLongHorizonAgent {
   instructions: string;
   autonomyLevel: SpaceAgentAutonomyLevel | null;
   model: string | null;
-  thinkingLevel: ThinkingLevel | null;
+  thinkingLevel: Thinking | null;
   provider: string | null;
   settingSources: SettingSource[] | null;
   toolPermissions: Record<string, unknown>;
@@ -88,7 +88,7 @@ export interface CreateSpaceLongHorizonAgentParams {
   instructions?: string;
   autonomyLevel?: SpaceAgentAutonomyLevel | null;
   model?: string | null;
-  thinkingLevel?: ThinkingLevel | null;
+  thinkingLevel?: Thinking | null;
   provider?: string | null;
   settingSources?: SettingSource[] | null;
   toolPermissions?: Record<string, unknown>;
@@ -105,7 +105,7 @@ export interface UpdateSpaceLongHorizonAgentParams {
   instructions?: string;
   autonomyLevel?: SpaceAgentAutonomyLevel | null;
   model?: string | null;
-  thinkingLevel?: ThinkingLevel | null;
+  thinkingLevel?: Thinking | null;
   provider?: string | null;
   settingSources?: SettingSource[] | null;
   toolPermissions?: Record<string, unknown> | null;
@@ -125,7 +125,7 @@ export interface SpaceAgentTemplate {
   model: string | null;
   provider: string | null;
   modelPool: AgentModelPoolEntry[] | null;
-  thinkingLevel: ThinkingLevel | null;
+  thinkingLevel: Thinking | null;
   settingSources: SettingSource[] | null;
   tools: string[] | null;
   labels: string[];
@@ -146,7 +146,7 @@ export interface CreateSpaceAgentTemplateParams {
   model?: string | null;
   provider?: string | null;
   modelPool?: AgentModelPoolEntry[] | null;
-  thinkingLevel?: ThinkingLevel | null;
+  thinkingLevel?: Thinking | null;
   settingSources?: SettingSource[] | null;
   tools?: string[] | null;
   labels?: string[] | null;
@@ -161,7 +161,7 @@ export interface UpdateSpaceAgentTemplateParams {
   model?: string | null;
   provider?: string | null;
   modelPool?: AgentModelPoolEntry[] | null;
-  thinkingLevel?: ThinkingLevel | null;
+  thinkingLevel?: Thinking | null;
   settingSources?: SettingSource[] | null;
   tools?: string[] | null;
   labels?: string[] | null;
@@ -280,7 +280,7 @@ export interface SpaceConfig {
 
 export interface TaskAgentConfig {
   model?: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
   customPrompt?: string;
   settingSources?: SettingSource[];
 }
@@ -1086,7 +1086,7 @@ export interface AgentModelPoolEntry {
   provider?: string;
   maxConcurrent: number;
   weight: number;
-  thinkingLevel?: ThinkingLevel | null;
+  thinkingLevel?: Thinking | null;
 }
 
 export interface WorkflowNodeAgent {
@@ -1096,7 +1096,7 @@ export interface WorkflowNodeAgent {
   model?: string;
   provider?: string;
   modelPool?: AgentModelPoolEntry[];
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking | null;
   customPrompt?: WorkflowNodeAgentOverride;
   replaceAgentPrompt?: boolean;
   disabledSkillIds?: string[];
@@ -1251,7 +1251,7 @@ export interface ExportedWorkflowNodeAgent {
   model?: string;
   provider?: string;
   modelPool?: AgentModelPoolEntry[];
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
   systemPrompt?: WorkflowNodeAgentOverride | string;
   replaceAgentPrompt?: boolean;
   instructions?: WorkflowNodeAgentOverride | string;
@@ -1285,7 +1285,7 @@ export interface ExportedSpaceAgent {
   handle?: string;
   description?: string;
   model?: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
   provider?: string;
   systemPrompt?: string;
   instructions?: string;

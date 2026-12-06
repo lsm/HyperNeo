@@ -2,7 +2,7 @@ import type {
   AgentModelPoolEntry,
   HandoffTransition,
   NodeExecutionStatus,
-  ThinkingLevel,
+  Thinking,
   WorkflowChannel,
   WorkflowNodeAgent,
   WorkflowNodeAgentOverride,
@@ -17,7 +17,7 @@ export interface NodeDraft {
   model?: string;
   provider?: string;
   modelPool?: AgentModelPoolEntry[];
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
   customPrompt?: WorkflowNodeAgentOverride;
   replaceAgentPrompt?: boolean;
   disabledSkillIds?: string[];

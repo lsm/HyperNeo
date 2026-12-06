@@ -37,8 +37,8 @@ describe('selectDesktopControlModel', () => {
   test('starts on the first listed model that is available, keeping its effort, and snapshots the canonical list', async () => {
     const result = await selectDesktopControlModel(
       [
-        { provider: 'a', model: 'one', thinkingLevel: 'think8k' },
-        { provider: 'b', model: 'two-alias', thinkingLevel: 'think16k' },
+        { provider: 'a', model: 'one', thinkingLevel: 'low' },
+        { provider: 'b', model: 'two-alias', thinkingLevel: 'medium' },
         { provider: 'c', model: 'three' },
       ],
       [],
@@ -48,10 +48,10 @@ describe('selectDesktopControlModel', () => {
         c: seeing(),
       })
     );
-    expect(result.selected).toEqual({ provider: 'b', model: 'two', thinkingLevel: 'think16k' });
+    expect(result.selected).toEqual({ provider: 'b', model: 'two', thinkingLevel: 'medium' });
     expect(result.chain).toEqual([
-      { provider: 'a', model: 'one', thinkingLevel: 'think8k' },
-      { provider: 'b', model: 'two', thinkingLevel: 'think16k' },
+      { provider: 'a', model: 'one', thinkingLevel: 'low' },
+      { provider: 'b', model: 'two', thinkingLevel: 'medium' },
       { provider: 'c', model: 'three' },
     ]);
   });
