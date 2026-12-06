@@ -53,7 +53,9 @@ adapter table). Two adjustments make the daemon, not the SDK, own their context:
   because the SDK compacts those itself.
 - Desktop sessions pass the SDK auto-compact percent at its maximum (100) and no
   `CLAUDE_CODE_AUTO_COMPACT_WINDOW`; this wins over session, model and window overrides in
-  `query-options-builder.ts`, so the SDK's own compaction is only a last backstop.
+  `query-options-builder.ts` and in the final child environment `query-runner.ts` builds,
+  so the SDK's own compaction is only a last backstop. `/compact` entries still queued for
+  a desktop session are dropped with `removePendingInternalCompactions()` when it starts.
 
 The two thresholds (70% and 85%) are product decisions for the human, not tuned values.
 
@@ -85,7 +87,8 @@ desktop branch of [`mcp-server.ts`](../../packages/daemon/src/lib/operations/mcp
 
 The current todo is the open `doing` or `blocked` todo whose worker ref is this session,
 the same lookup `report` uses (`question-operations.ts`). Its brief is rebuilt by the
-function dispatch uses in `todo-runner.ts`, not read back from history, because a reused
+same code dispatch runs in `todo-runner.ts` (for a desktop worker, the computer-use pack's
+`workerTemplateBrief` and template context), not read back from history, because a reused
 worker's earlier messages can belong to another todo. A worker with no current todo
 resumes with its session's first message.
 
@@ -93,7 +96,10 @@ resumes with its session's first message.
 and no table or column is added. Each step checks recorded facts first, so a restart
 mid-way finishes the remaining steps without repeating done ones:
 
-- Clear only while `session.sdkSessionId` still equals `fromSdkSessionId`.
+- Clear only while the stored `sdkSessionId` still equals `fromSdkSessionId`.
+  `startFreshContext()` writes the retired-context metadata and the cleared id in one
+  session update, after the query stops, so a crash leaves either the old state or the
+  cleared one, never half.
 - Send the resume with `id` as its mailbox idempotency key.
 
 If the clear fails, `pendingHandoff` stays, no resume is sent into the old context, and
