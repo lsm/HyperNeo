@@ -55,11 +55,16 @@ try {
   const add = (id: string, models: { id: string; name: string }[]) => rpc('customEndpoints.add', { endpoint: {
     id, name: id, type: 'anthropic-messages', baseUrl: `http://127.0.0.1:${endpointPort}`, models,
   } });
-  await add('synthetic', [{ id: 'swe-2-high', name: 'SWE-2 High' }]);
+  await add('synthetic', [
+    { id: 'swe-2-high', name: 'SWE-2 High' },
+    { id: 'other-high', name: 'swe-2-high' },
+    { id: 'duplicate-one', name: 'Ambiguous offer' },
+    { id: 'duplicate-two', name: 'Ambiguous offer' },
+  ]);
   await rpc('models.list', { forceRefresh: true });
-  const start = (model: string, effort?: string) => invoke('work.start', {
+  const start = (model: string, effort = 'off', provider = 'custom:synthetic') => invoke('work.start', {
     adapter: 'hyperneo', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic' },
-    title: 'Synthetic target', message: 'Synthetic input', model, ...(effort ? { effort } : {}),
+    title: 'Synthetic target', message: 'Synthetic input', model, provider, effort,
   });
   const check = async (name: string, action: () => Promise<void>) => {
     try { await action(); cases.push({ name, passed: true }); }
@@ -74,25 +79,23 @@ try {
     const session = app.sessionManager.getSessionFromDB(result.value.ref.id)!;
     assert.equal(session.config.model, 'swe-2-high'); assert.equal(session.config.provider, 'custom:synthetic');
   });
-  await add('other', [{ id: 'other-high', name: 'SWE-2 High' }]);
-  await rpc('models.list', { forceRefresh: true });
   await check('ambiguous name refuses and lists matching ids', async () => {
     const before = app.db.getDatabase().prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number };
-    const result = await start('SWE-2 High'); assert.equal(result.reason, 'unsupported_model');
-    assert.match(result.detail, /swe-2-high/); assert.match(result.detail, /other-high/);
+    const result = await start('Ambiguous offer'); assert.equal(result.reason, 'unsupported_model');
+    assert.match(result.detail, /duplicate-one/); assert.match(result.detail, /duplicate-two/);
     assert.deepEqual(app.db.getDatabase().prepare('SELECT COUNT(*) AS n FROM sessions').get(), before);
   });
-  await check('exact id wins despite duplicate display names', async () => {
+  await check('exact id wins over another model’s display name', async () => {
     const result = await start('swe-2-high'); assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(app.sessionManager.getSessionFromDB(result.value.ref.id)!.config.provider, 'custom:synthetic');
   });
   await add('same-id', [{ id: 'swe-2-high', name: 'Unique other offer' }]);
   await rpc('models.list', { forceRefresh: true });
   await check('display name retains provider when ids are shared', async () => {
-    const result = await start('Unique other offer'); assert.equal(result.ok, true, JSON.stringify(result));
+    const result = await start('Unique other offer', 'off', 'custom:same-id'); assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(app.sessionManager.getSessionFromDB(result.value.ref.id)!.config.provider, 'custom:same-id');
   });
-  await check('shared exact id retains catalog precedence', async () => {
+  await check('shared exact id retains the requested provider', async () => {
     const result = await start('swe-2-high'); assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(app.sessionManager.getSessionFromDB(result.value.ref.id)!.config.provider, 'custom:synthetic');
   });
@@ -100,14 +103,15 @@ try {
     const result = await start('swe-2-high', 'high'); assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.value.effort, 'high');
     const id = result.value.ref.id;
-    assert.equal(app.sessionManager.getSessionFromDB(id)!.config.thinkingLevel, 'think24k');
-    assert.equal((await rpc('session.thinking.get', { sessionId: id })).thinkingLevel, 'think24k');
+    assert.equal(app.sessionManager.getSessionFromDB(id)!.config.thinkingLevel, 'high');
+    assert.equal((await rpc('session.thinking.get', { sessionId: id })).thinkingLevel, 'high');
     assert(result.value.receipt.inputId);
   });
-  await check('effort whitespace is normalized through the real start operation', async () => {
-    const result = await start('swe-2-high', ' Extra  High '); assert.equal(result.ok, true, JSON.stringify(result));
-    assert.equal(result.value.effort, 'extra high');
-    assert.equal(app.sessionManager.getSessionFromDB(result.value.ref.id)!.config.thinkingLevel, 'think32k');
+  await check('legacy effort keeps its spelling and has a canonical work receipt', async () => {
+    const effort = 'Extra  High';
+    const result = await start('swe-2-high', effort); assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.value.effort, 'xhigh');
+    assert.equal(app.sessionManager.getSessionFromDB(result.value.ref.id)!.config.thinkingLevel, effort);
   });
   assert(cases.every((item) => item.passed), JSON.stringify(cases));
 } finally {
