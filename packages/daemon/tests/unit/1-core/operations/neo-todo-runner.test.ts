@@ -5038,6 +5038,48 @@ describe('a todo for a busy worker', () => {
       h.db.close();
     }
   });
+
+  const synced = (h: ReturnType<typeof setup>, status: string) =>
+    h.db
+      .prepare(
+        `INSERT OR REPLACE INTO work_sessions
+         (adapter, id, name, status, last_activity_at, updated_at) VALUES (?, ?, 'W', ?, 1, 0)`
+      )
+      .run(ref.adapter, ref.id, status);
+
+  test.each(['needs_you', 'done'])(
+    'a saved %s row holds the send while a direct read says busy',
+    async (status) => {
+      const h = setup();
+      try {
+        const todo = waitingOn(h);
+        synced(h, status);
+        h.setStatus({ ok: false, reason: 'busy', detail: 'Status is being reconciled.' });
+        await h.runner.refresh(() => {});
+        expect(sends(h)).toEqual([]);
+        expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'todo', startedAt: null });
+
+        h.setStatus(idle);
+        await h.runner.refresh(() => {});
+        expect(sends(h)).toHaveLength(1);
+      } finally {
+        h.db.close();
+      }
+    }
+  );
+
+  test('a saved done row releases the send when the direct read says the worker is gone', async () => {
+    const h = setup();
+    try {
+      waitingOn(h);
+      synced(h, 'done');
+      h.setStatus({ ok: false, reason: 'not_found', detail: 'No such worker.' });
+      await h.runner.refresh(() => {});
+      expect(sends(h)).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
 });
 
 describe('worker progress under a card wait', () => {
