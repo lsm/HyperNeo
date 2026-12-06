@@ -1,3 +1,4 @@
+import { runMigration568 } from './m568-neo-turn-told.ts';
 import { runMigration567 } from './m567-exclusive-worker-workspace.ts';
 import { runMigration566 } from './m566-thinking-levels.ts';
 import { runMigration565 } from './m565-neo-question-action.ts';
@@ -1169,6 +1170,7 @@ export function runMigrations(
   run(migrationMarkerKey(565), () => runMigration565(db));
   run(migrationMarkerKey(566), () => runMigration566(db));
   run(migrationMarkerKey(567), () => runMigration567(db));
+  run(migrationMarkerKey(568), () => runMigration568(db));
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
 }

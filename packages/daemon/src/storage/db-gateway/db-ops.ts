@@ -1,6 +1,7 @@
 import {
   neoTurnLastShown,
-  neoTurnMarkShown,
+  neoTurnMarkTold,
+  neoTurnTold,
   neoUnresolvedHumanInputs,
 } from '../repositories/neo-turn-list-worker.ts';
 import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
@@ -318,7 +319,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     reserveNeoHomeProjects,
     neoTodoSessionReads,
     neoTurnLastShown,
-    neoTurnMarkShown,
+    neoTurnMarkTold,
+    neoTurnTold,
     neoUnresolvedHumanInputs,
     workCleanupReads,
     workCleanupWrites,

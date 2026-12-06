@@ -4,6 +4,8 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createNeoPlanContext } from '../../../packages/daemon/src/lib/neo/plan-context-pipeline.ts';
+import { neoTurnContext } from '../../../packages/daemon/src/lib/neo/turn-context.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
@@ -125,7 +127,26 @@ try {
   assert.equal(seen.lists.length, 1, 'ten waiting steps are one list message');
   assert.equal(seen.lists[0]!.split('\n').length, 11, 'the list names all ten steps');
   assert.equal((await sweep('two sweeps ten minutes later', 10)).lists.length, 1);
+
+  add('failed-step', at + 11 * MINUTE);
+  todos.updateTodo(
+    todos.getTodo('failed-step')!,
+    { state: 'blocked', blockedBy: 'failure' },
+    at + 12 * MINUTE
+  );
+  clock = at + 13 * MINUTE;
+  const prompt = await createNeoPlanContext(
+    async () => ({ asks: [], todos: [], questions: [] }),
+    12_000,
+    neoTurnContext(app.db)
+  )('prompt');
+  evidence.promptContext = prompt;
+  assert.match(prompt, /\(failed-step\): it failed/, 'the prompt shows the failed step');
+  seen = await sweep('a failed step wakes Neo on the next beat after a prompt showed it', 14);
+  assert.equal(seen.lists.length, 2, 'the prompt showing does not delay the wake');
+  assert.match(seen.lists[1]!, /\(failed-step\): it failed; waiting 2m; new/);
   assert.equal((await sweep('two sweeps at 30 minutes', 30)).lists.length, 2);
+  todos.updateTodo(todos.getTodo('failed-step')!, { state: 'removed', reason: 'Synthetic' }, clock);
 
   todos.updateTodo(todos.getTodo('step-9')!, { state: 'removed', reason: 'Synthetic' }, clock);
   seen = await sweep('a removed step leaves the next list', 60);
@@ -172,6 +193,9 @@ try {
   todoSessions.recordRef('idle-step', worker, clock);
   todos.updateTodo(todos.getTodo('idle-step')!, { state: 'doing', startedAt: clock }, clock);
   todoSessions.recordNudge('idle-step', { since: clock, nudges: 0, live: 'done' });
+  const idleMinute = (clock - at) / MINUTE;
+  await sweep('the idle step joins the list', idleMinute + 1);
+  await sweep('the idle step is woken again', idleMinute + 31);
   const idleCard = () =>
     todos.listQuestions('ask').find((card) => card.cause === 'neo_turn_overdue:idle-step')?.state;
   await sweep('a started step with an idle worker at one day', (3 * DAY) / MINUTE + 1);
@@ -315,6 +339,8 @@ try {
   todos.updateTodo(remaining, { state: 'removed', reason: 'No longer needed' }, clock);
   seen = await sweep('a recent removal makes an old ask ready to settle', removalMinute);
   assert.match(seen.lists.at(-1)!, /Ask "ask-with-removed-step".*waiting 0m; new/);
+  assert.equal(todos.listQuestions(removedAskId).length, 0);
+  await sweep('the ready ask is woken again', removalMinute + 30);
   assert.equal(todos.listQuestions(removedAskId).length, 0);
   await sweep('one day after removing the last live step', removalMinute + DAY / MINUTE);
   assert.equal(todos.listQuestions(removedAskId).length, 1);

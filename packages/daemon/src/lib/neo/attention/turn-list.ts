@@ -9,6 +9,7 @@ export type NeoTurnEntry = Pick<NeoTodo, 'id' | 'title'> & {
     | { reason: 'message_unanswered'; sessionId: string }
   );
 export type NeoTurnListSource = 'compact' | 'prompt' | 'beat';
+export type NeoTurnTold = { id: string; since: number; times: number };
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -58,14 +59,27 @@ export function neoTurnListDue(
   return source === 'compact' || lastShownAt === null || now - lastShownAt >= SHOW_EVERY;
 }
 
+export const neoTurnTimes = (
+  entry: Pick<NeoTurnEntry, 'id' | 'since'>,
+  told: readonly NeoTurnTold[]
+): number => told.find((item) => item.id === entry.id && item.since === entry.since)?.times ?? 0;
+
 export function planNeoTurnList(
   list: readonly NeoTurnEntry[],
   lastShownAt: number | null,
   now: number,
-  source: NeoTurnListSource
+  source: NeoTurnListSource,
+  told?: readonly NeoTurnTold[]
 ): 'show' | 'none' {
-  return list.length && neoTurnListDue(lastShownAt, now, source) ? 'show' : 'none';
+  const joined = told !== undefined && list.some((entry) => !neoTurnTimes(entry, told));
+  return list.length && (joined || neoTurnListDue(lastShownAt, now, source)) ? 'show' : 'none';
 }
+
+export const planNeoTurnTold = (
+  list: readonly NeoTurnEntry[],
+  told: readonly NeoTurnTold[]
+): NeoTurnTold[] =>
+  list.map(({ id, since }) => ({ id, since, times: neoTurnTimes({ id, since }, told) + 1 }));
 
 function waited(ms: number): string {
   if (ms >= DAY) return `${Math.floor(ms / DAY)}d`;
@@ -107,9 +121,9 @@ export function renderNeoTurnList(list: readonly NeoTurnEntry[], now: number): s
 }
 
 export function planNeoTurnEscalation(
-  list: readonly NeoTurnEntry[],
+  list: readonly (NeoTurnEntry & { woken: number })[],
   opened: ReadonlySet<string>,
   now: number
 ): NeoTurnEntry[] {
-  return list.filter((item) => now - item.since >= DAY && !opened.has(item.id));
+  return list.filter((item) => now - item.since >= DAY && item.woken >= 2 && !opened.has(item.id));
 }
