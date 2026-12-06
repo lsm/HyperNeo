@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Duration, Instant};
 
@@ -77,6 +79,7 @@ impl Call {
 #[derive(Clone)]
 pub(crate) struct Gatekeeper {
     messages: mpsc::UnboundedSender<Message>,
+    unlock_required: Arc<AtomicBool>,
 }
 
 enum Message {
@@ -119,7 +122,7 @@ type IdleClock = fn() -> f64;
 
 enum State {
     Idle,
-    /// `since` is set only for owner-input suppression, which clears after ten quiet minutes.
+    /// A timestamp allows suppression to clear after ten quiet minutes.
     Suppressed {
         wait_for_lock: bool,
         since: Option<Instant>,
@@ -186,13 +189,22 @@ impl Gatekeeper {
         guardian: PathBuf,
         enabled: impl Fn(&str) -> bool + Send + 'static,
         probes: Option<(LockState, IdleClock)>,
+        previous_unclean: bool,
     ) -> (Self, impl std::future::Future<Output = ()> + Send) {
         let (messages, inbox) = mpsc::unbounded_channel();
         let own = messages.downgrade();
+        let unlock_required = Arc::new(AtomicBool::new(previous_unclean));
         (
-            Self { messages },
-            run(inbox, own, guardian, enabled, probes),
+            Self {
+                messages,
+                unlock_required: unlock_required.clone(),
+            },
+            run(inbox, own, guardian, enabled, probes, unlock_required),
         )
+    }
+
+    pub(super) fn manual_unlock_required(&self) -> bool {
+        self.unlock_required.load(Ordering::Acquire)
     }
 
     pub(super) async fn gate(
@@ -296,6 +308,17 @@ fn setup_refusal(reasons: &str) -> &'static str {
         .unwrap_or(SCREEN_LOCKED)
 }
 
+fn startup_state(locked: Option<bool>, previous_unclean: bool, now: Instant) -> State {
+    if locked == Some(false) && !previous_unclean {
+        return State::Idle;
+    }
+    let confirmed_locked = locked == Some(true);
+    State::Suppressed {
+        wait_for_lock: previous_unclean && !confirmed_locked,
+        since: (confirmed_locked && !previous_unclean).then_some(now),
+    }
+}
+
 fn suppressed(wait_for_lock: bool, since: Option<Instant>) -> State {
     log::info!("Locked Use suppressed");
     State::Suppressed {
@@ -304,7 +327,12 @@ fn suppressed(wait_for_lock: bool, since: Option<Instant>) -> State {
     }
 }
 
-fn observe_lock(state: State, locked: Option<bool>, idle: Option<IdleClock>) -> State {
+fn observe_lock(
+    state: State,
+    locked: Option<bool>,
+    idle: Option<IdleClock>,
+    unlock_required: &AtomicBool,
+) -> State {
     match (state, locked) {
         (
             State::Suppressed {
@@ -328,6 +356,7 @@ fn observe_lock(state: State, locked: Option<bool>, idle: Option<IdleClock>) -> 
             },
             Some(false),
         ) => {
+            unlock_required.store(false, Ordering::Release);
             log::info!("Locked Use suppression cleared after unlock");
             State::Idle
         }
@@ -341,14 +370,20 @@ async fn run(
     path: PathBuf,
     enabled: impl Fn(&str) -> bool,
     probes: Option<(LockState, IdleClock)>,
+    unlock_required: Arc<AtomicBool>,
 ) {
     let lock_state = probes.map(|(lock_state, _)| lock_state);
     let idle = probes.map(|(_, idle)| idle);
-    let mut state = if lock_state.is_some_and(|read| read() != Some(false)) {
-        suppressed(false, None)
-    } else {
-        State::Idle
-    };
+    let mut state = lock_state.map_or(State::Idle, |read| {
+        startup_state(
+            read(),
+            unlock_required.load(Ordering::Acquire),
+            Instant::now(),
+        )
+    });
+    if matches!(state, State::Suppressed { .. }) {
+        log::info!("Locked Use suppressed");
+    }
     let mut owner_input = false;
     let mut blocked = BTreeSet::new();
     let mut acting: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
@@ -360,7 +395,7 @@ async fn run(
             State::Suppressed { .. } => tokio::select! {
                 message = inbox.recv() => (message, None),
                 _ = tokio::time::sleep(LOCK_CHECK), if lock_state.is_some() => {
-                    state = observe_lock(state, lock_state.and_then(|read| read()), idle);
+                    state = observe_lock(state, lock_state.and_then(|read| read()), idle, &unlock_required);
                     continue;
                 }
             },
@@ -449,10 +484,12 @@ async fn run(
                     let crashed = !matches!(event, Some(GuardianEvent::Exited { crashed: false }));
                     drop(release(state));
                     let state = if crashed {
+                        unlock_required.store(true, Ordering::Release);
                         observe_lock(
                             suppressed(true, None),
                             lock_state.and_then(|read| read()),
                             idle,
+                            &unlock_required,
                         )
                     } else if owner_input {
                         suppressed(false, Some(Instant::now()))
@@ -478,7 +515,12 @@ async fn run(
                 call,
                 reply,
             } => match if matches!(state, State::Suppressed { .. }) {
-                observe_lock(state, lock_state.map_or(Some(locked), |read| read()), idle)
+                observe_lock(
+                    state,
+                    lock_state.map_or(Some(locked), |read| read()),
+                    idle,
+                    &unlock_required,
+                )
             } else {
                 state
             } {
@@ -720,6 +762,7 @@ mod tests {
             guardian,
             |_| true,
             Some((|| Some(LOCKED.load(Ordering::SeqCst)), || 0.0)),
+            false,
         );
         tokio::spawn(task);
         assert!(gate.gate("first", true, None).await.is_err());
@@ -768,6 +811,7 @@ mod tests {
                 || Some(LOCKED.load(Ordering::SeqCst)),
                 || IDLE.load(Ordering::SeqCst) as f64,
             )),
+            false,
         );
         let started = Instant::now();
         tokio::spawn(task);
@@ -796,20 +840,71 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_locked_launch_and_a_crash_stay_suppressed_after_ten_quiet_minutes() {
+    async fn a_locked_launch_resumes_after_ten_quiet_minutes_since_launch() {
+        static IDLE: AtomicU64 = AtomicU64::new(10_000);
+        let dir = tempfile::tempdir().unwrap();
+        let guardian = guardian_script(
+            dir.path(),
+            "echo 'covered 1'\necho unlocked\nwhile read line; do :; done\necho 'ended stopped'",
+        );
+        let (gate, task) = Gatekeeper::new(
+            guardian,
+            |_| true,
+            Some((|| Some(true), || IDLE.load(Ordering::SeqCst) as f64)),
+            false,
+        );
+        tokio::time::pause();
+        tokio::spawn(task);
+        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+        tokio::time::advance(RESUME - Duration::from_secs(1)).await;
+        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+
+        IDLE.store(599, Ordering::SeqCst);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+        IDLE.store(600, Ordering::SeqCst);
+        tokio::time::resume();
+        assert_eq!(gate.gate("first", true, None).await, Ok(()));
+        assert!(gate.retired("first").await);
+    }
+
+    #[tokio::test]
+    async fn restarting_after_a_desktop_crash_requires_a_manual_unlock() {
+        static LOCKED: AtomicBool = AtomicBool::new(true);
+        let dir = tempfile::tempdir().unwrap();
+        let guardian = guardian_script(
+            dir.path(),
+            "echo 'covered 1'\necho unlocked\nwhile read line; do :; done\necho 'ended stopped'",
+        );
+        let (gate, task) = Gatekeeper::new(
+            guardian,
+            |_| true,
+            Some((|| Some(LOCKED.load(Ordering::SeqCst)), || 10_000.0)),
+            true,
+        );
+        tokio::time::pause();
+        tokio::spawn(task);
+        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+        tokio::time::advance(RESUME + Duration::from_secs(1)).await;
+        tokio::time::resume();
+        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+        LOCKED.store(false, Ordering::SeqCst);
+        assert_eq!(gate.gate("first", false, None).await, Ok(()));
+        LOCKED.store(true, Ordering::SeqCst);
+        assert_eq!(gate.gate("first", true, None).await, Ok(()));
+        assert!(gate.retired("first").await);
+    }
+
+    #[tokio::test]
+    async fn a_guardian_crash_stays_suppressed_after_ten_quiet_minutes() {
         static LOCKED: AtomicBool = AtomicBool::new(false);
         let dir = tempfile::tempdir().unwrap();
         let guardian = guardian_script(dir.path(), "echo 'covered 1'\nkill -9 $$");
-        let (launched, task) = Gatekeeper::new(
-            guardian.clone(),
-            |_| true,
-            Some((|| Some(true), || 10_000.0)),
-        );
-        tokio::spawn(task);
         let (crashed, task) = Gatekeeper::new(
             guardian,
             |_| true,
             Some((|| Some(LOCKED.load(Ordering::SeqCst)), || 10_000.0)),
+            false,
         );
         tokio::spawn(task);
         assert!(crashed.gate("first", true, None).await.is_err());
@@ -818,7 +913,6 @@ mod tests {
 
         tokio::time::pause();
         tokio::time::advance(RESUME + Duration::from_secs(1)).await;
-        assert!(launched.gate("first", true, None).await.is_err());
         assert!(crashed.gate("first", true, None).await.is_err());
     }
 

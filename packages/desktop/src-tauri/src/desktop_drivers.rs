@@ -200,7 +200,7 @@ pub(crate) struct Control {
     drivers: Arc<Drivers>,
     task: StdMutex<Option<JoinHandle<()>>>,
     socket: PathBuf,
-    _lock: File,
+    lock: File,
 }
 
 #[derive(serde::Deserialize)]
@@ -291,11 +291,16 @@ impl Control {
             }
             return Err(error.into());
         }
+        // A nonempty control lock records a crash or an instance whose exit is still unknown.
+        let mut previous_unclean = lock.metadata()?.len() != 0;
+        lock.set_len(1)?;
+        lock.sync_data()?;
         let socket = directory.join("control.sock");
         if let Ok(metadata) = socket.symlink_metadata() {
             if !metadata.file_type().is_socket() {
                 return Err("Invalid Desktop control endpoint".into());
             }
+            previous_unclean = true;
             std::fs::remove_file(&socket)?;
         }
         record::retire_leftovers(&directory).await?;
@@ -312,6 +317,7 @@ impl Control {
             locked_use_guardian(&binary),
             move |worker| record::ensure_enabled(&workers.join(worker)).is_ok(),
             probes,
+            previous_unclean,
         );
         tokio::spawn(gatekeeper);
         let drivers = Arc::new(Drivers {
@@ -420,7 +426,7 @@ impl Control {
             drivers,
             task: StdMutex::new(Some(task)),
             socket,
-            _lock: lock,
+            lock,
         }))
     }
     pub(crate) async fn shutdown(&self) {
@@ -446,12 +452,22 @@ impl Control {
             .iter()
             .map(|(id, slot)| (id.clone(), slot.clone()))
             .collect();
+        let mut clean = true;
         for (id, slot) in slots {
             if let Err(error) = self.drivers.retire(&id, &mut *slot.lock().await).await {
                 log::error!("Driver shutdown failed: {error}");
+                clean = false;
             }
         }
-        let _ = std::fs::remove_file(&self.socket);
+        let socket_removed = match std::fs::remove_file(&self.socket) {
+            Ok(()) => true,
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        };
+        if clean && socket_removed && !self.drivers.locked.manual_unlock_required() {
+            if let Err(error) = self.lock.set_len(0).and_then(|()| self.lock.sync_data()) {
+                log::error!("Could not record clean Desktop shutdown: {error}");
+            }
+        }
     }
 }
 impl Drop for Control {
@@ -1752,7 +1768,8 @@ mod peer_tests {
     }
 
     fn idle_gatekeeper() -> locked_use::Gatekeeper {
-        let (locked, gatekeeper) = locked_use::Gatekeeper::new(PathBuf::new(), |_| true, None);
+        let (locked, gatekeeper) =
+            locked_use::Gatekeeper::new(PathBuf::new(), |_| true, None, false);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(gatekeeper);
         }
@@ -1766,6 +1783,7 @@ mod peer_tests {
             path.clone(),
             move |worker| record::ensure_enabled(&workers.join(worker)).is_ok(),
             None,
+            false,
         );
         tokio::spawn(gatekeeper);
         if let Some(script) = guardian {
