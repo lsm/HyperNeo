@@ -120,7 +120,12 @@ above, except `todo.done`, which stays dropped (a finished todo is told with its
      `turn.report` with `cardWaitProgress`, which still sends. The predicate moves out of
      `decide.ts` so `tell` and the plan share it. A dropped held row is consumed, not sent;
    - a P3 item whose subject also has a P1 line in the same message is left out; it is
-     not counted as told, so its episode keeps its count and stays due;
+     not counted as told, so its episode keeps its count and stays due. A held P3 row left
+     out this way stays pending, not consumed;
+   - a held P3 row (a producer's one-shot escalation, such as `coding.pr_sweep`, which marks
+     its own reminders spent once the hold succeeds) is due when held: it can start a round
+     by itself with no scanned state, and for the busy rule its age counts from when it was
+     held. It is told once and consumed with the message;
    - whether to send follows the trigger table above;
    - a P3 item is due when its condition is new, or when it passes the next rung of its
      kind's ladder (`ladder` in `decide.ts`, counted from its `since`). Ladders stay as
@@ -193,10 +198,16 @@ round owns their path.
 5. **Wire:** the round scans `todo.stalled`; the stall reminder writer stops sending.
 6. **Wire, one PR each:** move onto `tell` the runner's `tell`, worker reports and
    questions, session question notices, external events for Neo's session, scheduled
-   wakes, preference changes (`preferenceChanged` in `service.ts`) and retired-question
-   notes (`neo-question-retired:` in `neo-ask-todo-repository.ts`). After the last of
-   these, the round is the only daemon writer to Neo's session. Each passes the id it delivers under today as the event id and its receipt key
-   as the row's dedupe key, so its own delivery goes but its receipts stay the record.
+   wakes, and preference changes (`preferenceChanged` in `service.ts`). Each passes the id
+   it delivers under today as the event id and its receipt key as the row's dedupe key, so
+   its own delivery goes but its receipts stay the record. Retired-question notes are the
+   exception: retiring a question and enqueueing its note are one repository write today
+   (`retireCheckedQuestion` in `neo-ask-todo-repository.ts`), so that write holds the P4
+   row in the same transaction instead of calling `tell` afterwards, under the same id
+   `neo-question-retired:<question id>`. A crash leaves both or neither. A note enqueued
+   before the upgrade stays in the mailbox and is delivered as today; the question is
+   already retired, so it cannot be held again. After the last of these PRs, the round is
+   the only daemon writer to Neo's session.
 7. **Delete:** the round adopts any level-less rows still pending as P2 (same ids,
    receipts updated as `attach` does); then remove the 15-minute flush, the turn list beat
    and the stall reminder writer. Receipt lookups stay: they are the dedupe path.
@@ -211,6 +222,10 @@ Acceptance:
 | A turn settles while a round runs, then a sweep arrives | the rerun keeps `settled` and sends P2 and due P3 |
 | Neo is busy; a P2 row has been held 10 minutes and a sweep runs | nothing sends; at 30 minutes the sweep sends it |
 | The daemon stops after holding a P1 question, before requesting its round; Neo is busy | the next sweep sends it |
+| The PR sweep holds its escalation; nothing is scanned for that PR; Neo is idle | the next round sends it at P3; it is told once |
+| The same PR escalation is held beside a P1 line for that PR | the P1 sends; the escalation row stays pending for the next round |
+| The daemon crashes during a question retirement | either the question is still open and no row is held, or it is retired and its row is held; the note sends once |
+| A retired-question note was enqueued before the upgrade | delivered once from the mailbox; no held row is created for it |
 | A round starts on `p1`, but a card now covers that P1 and only P4 rows remain | nothing sends; the P1 row is consumed as covered |
 | An external event was delivered before the upgrade and is retried after step 7 | refused by its existing receipt; not sent again |
 | Two worker questions on one todo before the round | both questions in one message, under that todo |
