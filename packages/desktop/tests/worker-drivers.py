@@ -1922,6 +1922,20 @@ if CommandLine.arguments.count == 2 {
         print('clipboard_probe=metadata_only unchanged=unverified background=verified '
               'between_attempts=unverified foreground=verified')
 
+        chromium_copy = dict(press, fixture_copy=[str(writer), self.pasteboard],
+                             fixture_copy_mode='foreground', fixture_copy_bundle='com.google.Chrome',
+                             fixture_result={'structuredContent': {'effect': 'unverifiable', 'path': 'ax'}})
+        unchanged = status()['change_count']
+        result = self.dispatch('click', dict(chromium_copy, fixture_away=False),
+                               workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), False, result)
+        self.assertEqual(status()['change_count'], unchanged)
+        result = self.dispatch('click', dict(chromium_copy, fixture_away=True),
+                               workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), True, result)
+        self.assertGreater(status()['change_count'], unchanged)
+        print('chromium_copy=one_foreground_retry present=clipboard_unchanged')
+
     def test_a_click_beside_a_control_presses_it(self):
         pid = finder()
         window = owned_window(pid)
