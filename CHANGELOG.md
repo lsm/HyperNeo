@@ -4,6 +4,18 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.67.1] - 2026-12-05
+
+This release includes the changes listed in the [v0.67.0 changelog](https://github.com/lsm/HyperNeo/blob/v0.67.0/CHANGELOG.md#0670---2026-12-05).
+
+- Retry the temporary disk image eject during macOS installer packaging, with a force eject limited to the image created by the bundler (#12499).
+- Give todo workers dedicated MCP tools to report to the assigning Neo and inspect available operations and their schemas (#12497).
+- Let waiting desktop workers periodically check conditions only they can see. At the review deadline, Neo takes another look while the worker remains assigned to the wait (#12484, #12492).
+- Accept both thinking-level vocabularies in runtime settings and display the same label for equivalent levels (#12490).
+- Name the unfinished steps when Mark done is refused in web chat, including legacy steps that still block completion (#12486).
+- Document the worker workspace cleanup design, including exclusive ownership and a recorded handoff before deletion (#12489, #12496).
+- API compatibility since v0.67.0. The pinned phone inventory reports 3 breaking, 0 risky, and 0 safe changes. The full report lists 30 breaking, 21 risky, and 9 safe changes. The phone report flags the expanded thinking-level values in `neo.open`, `neo.snapshot`, and `state.session`. Since the last published release, v0.66.0, the phone inventory reports 4 breaking, 1 risky, and 3 safe changes.
+
 ## [0.67.0] - 2026-12-05
 
 ### Neo chat and Inbox
