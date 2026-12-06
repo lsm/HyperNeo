@@ -1,57 +1,97 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { planNeoTodoFailure } from '../../lib/neo/todo-runner.ts';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { WorkRef } from '../../lib/drivers/types.ts';
+import type { DriverSent } from '../../lib/neo/driver-work.ts';
 import type { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
 import type { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 
-type Recovery = { todo: NeoTodo; ask: NeoAsk };
-type Facts = {
-  todo: NeoTodo | null;
-  ask: NeoAsk | null;
-  ref: ReturnType<NeoTodoSessionRepository['readRef']>;
+export const interruptedTodoStart =
+  'Start was interrupted; a session may have started without being recorded.';
+
+function isUnrecordedTodoStart(todo: NeoTodo): boolean {
+  return (
+    todo.state === 'doing' ||
+    (todo.state === 'blocked' &&
+      todo.blockedBy === 'failure' &&
+      todo.blockedReason === interruptedTodoStart)
+  );
+}
+
+export function readTodoStartRecovery(
+  store: NeoAskTodoRepository,
+  sessions: NeoTodoSessionRepository,
+  id: string
+) {
+  const todo = store.getTodo(id);
+  const target = sessions.get(id);
+  if (
+    !todo ||
+    todo.startedAt === null ||
+    !isUnrecordedTodoStart(todo) ||
+    sessions.readRef(id) ||
+    (target?.verb !== 'send' && target?.verb !== 'start')
+  )
+    return null;
+  const ask = store.getAsk(todo.askId);
+  const input = sessions.inputs
+    .list(id)
+    .findLast((input) => input.acceptedAt >= todo.startedAt! && input.target.verb !== 'todo');
+  return ask ? { todo, ask, target, input, claimedAt: todo.startedAt } : null;
+}
+
+export type TodoStartRecovery = NonNullable<ReturnType<typeof readTodoStartRecovery>>;
+export type RecoveredStart = {
+  ref: WorkRef;
+  startedAt?: number;
+  link?: string;
+  model?: string | null;
+  effort?: string | null;
+  sent?: DriverSent;
 };
 
+function commitRecovery(
+  store: NeoAskTodoRepository,
+  sessions: NeoTodoSessionRepository,
+  { todo, ask, claimedAt }: TodoStartRecovery,
+  recovered: RecoveredStart | null,
+  now: number
+) {
+  const { id } = todo;
+  const receipt = store.commitState(
+    id,
+    { state: recovered ? 'doing' : 'todo', startedAt: recovered ? claimedAt : null, reason: null },
+    now,
+    { state: 'no_opinion' }
+  );
+  sessions.recordStartInterrupted(id, false);
+  if (recovered && receipt.todo?.state !== 'removed')
+    sessions.recordDispatch({
+      ...recovered,
+      todoId: id,
+      askId: ask.id,
+      startedAt: recovered.startedAt ?? claimedAt,
+      observed: { model: recovered.model ?? undefined, effort: recovered.effort ?? undefined },
+      sent: recovered.sent ?? null,
+      keepIdentity: true,
+    });
+  return { todo: receipt.todo!, ask: store.getAsk(ask.id)! };
+}
+
 export const recoverNeoTodoStart = (superpipe({})('neo.todo.recover-start-state') as PipelineAPI)
-  .input(['store', 'sessions', 'id', 'now'])
+  .input(['store', 'sessions', 'id', 'claimedAt', 'recovered', 'now'])
+  .pipe(readTodoStartRecovery, ['store', 'sessions', 'id'], 'candidate')
   .pipe(
-    (store: NeoAskTodoRepository, sessions: NeoTodoSessionRepository, id: string): Facts => {
-      const todo = store.getTodo(id);
-      return { todo, ask: todo ? store.getAsk(todo.askId) : null, ref: sessions.readRef(id) };
-    },
-    ['store', 'sessions', 'id'],
-    'facts'
+    (candidate: TodoStartRecovery | null, claimedAt: number) =>
+      candidate?.claimedAt === claimedAt ? { value: candidate } : { reason: null },
+    ['candidate', 'claimedAt'],
+    'result:current'
   )
-  .pipe(
-    ({ todo, ask, ref }: Facts) =>
-      todo?.state === 'doing' && ask && ref === null ? { value: { todo, ask } } : { reason: null },
-    'facts',
-    'result:recovery'
-  )
-  .pipe(
-    (
-      store: NeoAskTodoRepository,
-      sessions: NeoTodoSessionRepository,
-      plan: Recovery,
-      now: number
-    ): Recovery => {
-      sessions.recordStartInterrupted(plan.todo.id);
-      const receipt = store.commitState(
-        plan.todo.id,
-        planNeoTodoFailure(
-          plan.todo,
-          'Start was interrupted; a session may have started without being recorded.'
-        ) ?? {},
-        now,
-        { state: 'no_opinion' }
-      );
-      return { todo: receipt.todo!, ask: store.getAsk(plan.ask.id)! };
-    },
-    ['store', 'sessions', 'recovery', 'now'],
-    'recovery'
-  )
-  .end('recovery') as (
+  .pipe(commitRecovery, ['store', 'sessions', 'current', 'recovered', 'now'], 'receipt')
+  .end('receipt') as (
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   id: string,
+  claimedAt: number,
+  recovered: RecoveredStart | null,
   now: number
-) => Recovery | null;
+) => ReturnType<typeof commitRecovery> | undefined;

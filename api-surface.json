@@ -66215,6 +66215,10 @@
             "pattern": "^\\d+\\.\\d+$",
             "type": "string"
           },
+          "daemon": {
+            "minLength": 1,
+            "type": "string"
+          },
           "folder": {
             "minLength": 1,
             "type": "string"
@@ -66248,6 +66252,11 @@
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
+          },
+          "since": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "spaceId": {
             "minLength": 1,
@@ -67399,7 +67408,8 @@
                   "codex-desktop",
                   "claude-code",
                   "claude-desktop",
-                  "copilot-cli"
+                  "copilot-cli",
+                  "hyperneo"
                 ],
                 "type": "string"
               },
@@ -67462,7 +67472,8 @@
                           "codex-desktop",
                           "claude-code",
                           "claude-desktop",
-                          "copilot-cli"
+                          "copilot-cli",
+                          "hyperneo"
                         ],
                         "type": "string"
                       },

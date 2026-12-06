@@ -1,3 +1,9 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { observeTodoStart } from './todo-start-observation.ts';
+import type {
+  RecoveredStart,
+  TodoStartRecovery,
+} from '../../storage/repositories/neo-todo-start-recovery.ts';
 import { type GoalStepReopenResult, neoGoalStepId } from './goal-sink.ts';
 import { todoEvidenceFile } from '../work-locations.ts';
 import type { NeoWorkerNameSource } from './worker-name.ts';
@@ -6,7 +12,11 @@ import { neoTrackerReads } from '../../storage/repositories/neo-tracker-mirror.t
 import { planNeoTrackerStarts } from './tracker-start-gate.ts';
 import { workerSandboxOn } from '../drivers/worker-sandbox.ts';
 import { gitWorktreeProject } from '../drivers/worktree-project.ts';
-import { withWorkerDeliveryId, withWorkerProvenance } from '../drivers/worker-provenance.ts';
+import {
+  todoDispatchMarker,
+  withWorkerDeliveryId,
+  withWorkerProvenance,
+} from '../drivers/worker-provenance.ts';
 import { createWorkQueue } from '../work-queue/sweep.ts';
 import {
   isNeoCardWait,
@@ -278,6 +288,8 @@ function planNeoTodoBlocked(
     : { state: 'blocked', blockedBy, blockedReason, nextAction };
 }
 
+const START_RECOVERY_NOTICE_MS = 5 * 60_000;
+
 const NEO_TODO_STALL_NEXT = 'Continue it with new direction, reassign it, or close it.';
 
 const idleMinutes = (incident: { since: number }, now: number) =>
@@ -443,7 +455,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'status'
     )
     .endAsync('status') as (todoId: string, ref: WorkRef, ask: NeoAsk) => Promise<OperationOutcome>;
-  const starting = new Set<string>();
+  const starting = new Map<Promise<unknown>, string>();
+  let drainingStarts = false;
   const compacting = new Map<string, () => void>();
   let reportCursor = 0;
   const caller = (ask: NeoAsk) => driverWorkCaller({ originSessionId: ask.sessionId });
@@ -665,6 +678,24 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const localStart = target.verb === 'start' && !target.place?.daemon;
     const names = localStart ? deps.workerNames?.() : undefined;
     const deliver = async () => {
+      if (target.verb === 'start' && templateBrief === undefined && prepare?.workerStartBrief) {
+        const oldStatus =
+          replaced && !replaced.daemon
+            ? await deps.invoke(caller(ask), 'work.status', { ref: replaced }).catch(() => null)
+            : null;
+        const folder = oldStatus ? readDriverFolder(oldStatus) : undefined;
+        card.instruction = await prepare.workerStartBrief(
+          card.instruction,
+          replaced
+            ? {
+                ...target.preparationParameters,
+                replacedWorker: { ...replaced, ...(folder ? { folder } : {}) },
+              }
+            : target.preparationParameters
+        );
+      }
+      const marker = todoDispatchMarker(todo.id, todo.startedAt!);
+      card.instruction = `${marker}\n${card.instruction}`;
       const call = driverWorkCall(
         target,
         card,
@@ -681,22 +712,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           ? await names?.(target.adapter, target.place)
           : undefined
       );
-      if (target.verb === 'start' && templateBrief === undefined && prepare?.workerStartBrief) {
-        const oldStatus =
-          replaced && !replaced.daemon
-            ? await deps.invoke(caller(ask), 'work.status', { ref: replaced }).catch(() => null)
-            : null;
-        const folder = oldStatus ? readDriverFolder(oldStatus) : undefined;
-        call.input.message = await prepare.workerStartBrief(
-          String(call.input.message),
-          replaced
-            ? {
-                ...target.preparationParameters,
-                replacedWorker: { ...replaced, ...(folder ? { folder } : {}) },
-              }
-            : target.preparationParameters
-        );
-      }
       if (target.verb === 'start' && prepare?.prepareExecution && workerSandboxOn(target.sandbox))
         call.input.preparation = {
           pack: prepare.id,
@@ -710,7 +725,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (exclusions || excluded)
           call.input.excludeRefs = [...(exclusions?.value ?? []), ...(excluded ? [excluded] : [])];
       }
-      const message = String(call.input.message);
+      const message = String(call.input.message).slice(0, WORK_MESSAGE_MAX);
+      call.input.message = message;
       const probe =
         target.verb === 'send'
           ? {
@@ -1065,40 +1081,75 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const fill = () => queue.fill();
   const advance = () => fill().catch(() => undefined);
 
-  const start = async (todoId: string, replaced?: WorkRef) => {
-    const tracked = starting.has(todoId);
-    starting.add(todoId);
-    try {
-      return await claimAndDispatch(todoId, replaced);
-    } finally {
-      if (!tracked) starting.delete(todoId);
-    }
+  const trackStart = <T>(todoId: string, pending: Promise<T>) => {
+    starting.set(pending, todoId);
+    return pending.finally(() => starting.delete(pending));
   };
+
+  const start = async (todoId: string, replaced?: WorkRef) =>
+    drainingStarts
+      ? fail('daemon_stopping: queued work will start after restart.').reason
+      : trackStart(todoId, claimAndDispatch(todoId, replaced));
 
   const recoverStart = (superpipe({})('neo.todo.recover-committed-start') as PipelineAPI)
     .input(['todoId'])
     .pipe(
-      (todoId: string) =>
-        deps.write(neoTodoRunnerWrites, { method: 'recover', args: [todoId, Date.now()] }),
+      async (todoId: string) => {
+        const candidate = await sessions.read('startRecovery', todoId);
+        return candidate ? { value: candidate } : { reason: null };
+      },
       'todoId',
+      'result:candidate'
+    )
+    .pipe(
+      async (candidate: TodoStartRecovery) => {
+        if (candidate.ask.status !== 'open') return { value: null };
+        const observation = await observeTodoStart(candidate, (name, input) =>
+          deps.invoke(caller(candidate.ask), name, input)
+        );
+        if ('reason' in observation && Date.now() - candidate.claimedAt >= START_RECOVERY_NOTICE_MS)
+          await note(
+            'todo.stalled',
+            candidate.todo,
+            candidate.claimedAt,
+            `Todo "${candidate.todo.title}" is waiting for worker confirmation after a restart. The daemon will keep checking.`
+          );
+        return observation;
+      },
+      'candidate',
+      'result:recovery'
+    )
+    .pipe(
+      (candidate: TodoStartRecovery, recovered: RecoveredStart | null) =>
+        deps.write(neoTodoRunnerWrites, {
+          method: 'recover',
+          args: [candidate.todo.id, candidate.claimedAt, recovered, Date.now()],
+        }),
+      ['candidate', 'recovery'],
       'receipt'
     )
     .pipe(
       (receipt: ReturnType<InstanceType<typeof neoTodoRunnerWrites.Repository>['recover']>) => {
         if (receipt.changed) deps.changed();
-        return receipt.recovery ? { value: receipt.recovery } : { reason: null };
       },
       'receipt',
-      'result:recovery'
-    )
-    .pipe(
-      async ({ todo }: { todo: NeoTodo }) => {
-        if (['done', 'blocked'].includes(todo.state)) await noteState(todo);
-      },
-      'recovery',
       'notified'
     )
     .endAsync('notified') as (todoId: string) => Promise<void | null>;
+
+  const drainStarts = async (timeoutMs = 5_000) => {
+    drainingStarts = true;
+    if (!starting.size) return;
+    const timer = new AbortController();
+    try {
+      await Promise.race([
+        Promise.allSettled(starting.keys()),
+        delay(timeoutMs, undefined, { signal: timer.signal }),
+      ]);
+    } finally {
+      timer.abort();
+    }
+  };
 
   const noteTurnQuestion = async (
     todoId: string,
@@ -1772,7 +1823,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         const todo = store.getTodo(listed.id) ?? listed;
         const ask = store.getAsk(todo.askId);
         const ref = sessions.readRef(todo.id);
-        return todo.state === 'blocked' &&
+        return !drainingStarts &&
+          todo.state === 'blocked' &&
           todo.blockedBy === 'stalled' &&
           ask?.status === 'open' &&
           ref
@@ -1824,7 +1876,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .pipe(
       async ({ ask, ref, place }: Rescue, reopened: NeoTodo) => {
         const record = await sessions.read('startedIdentity', ref);
-        return dispatch({
+        if (drainingStarts) return null;
+        const pending = dispatch({
           todo: { ...reopened, instruction: reopened.instruction ?? neoTodoHandoff(reopened) },
           ask,
           target: {
@@ -1836,6 +1889,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             ...(record?.effort ? { effort: record.effort } : {}),
           },
         });
+        return trackStart(reopened.id, pending);
       },
       ['rescue', 'reopened'],
       'dispatched'
@@ -2225,9 +2279,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         await check(todo, Date.now()).catch((error) => warn('Todo check pending', error));
       }
     },
+    drainStarts,
     async refresh(warn: (message: string, error: unknown) => void): Promise<void> {
       for (const todoId of await sessions.read('unrecordedStarts')) {
-        if (starting.has(todoId)) continue;
+        if (drainingStarts || [...starting.values()].includes(todoId)) continue;
         await recoverStart(todoId).catch((error) => warn('Todo start recovery pending', error));
       }
       const candidates = [];

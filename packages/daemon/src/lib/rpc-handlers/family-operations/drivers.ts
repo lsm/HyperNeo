@@ -1239,7 +1239,9 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     createReadWorkOperation({
       readTurns,
       readInput: async (sessionId, input) =>
-        input.adapter === 'codex-desktop' || input.adapter === 'claude-code'
+        input.adapter === 'codex-desktop' ||
+        input.adapter === 'claude-code' ||
+        input.adapter === 'hyperneo'
           ? context.deps.db.gateway.call(readWorkInput, 'find', sessionId, {
               adapter: input.adapter,
               marker: input.marker,

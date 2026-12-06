@@ -65,7 +65,7 @@ HOME and daemon data, and exits after cleanup. The wrapper saves evidence outsid
 its disposable run and removes that run immediately. GUI rendering, real external
 apps and agent triage remain unverified by this journey.
 
-Adapters outside work.read's exact-input schema retain their work.status route;
+HyperNeo and adapters outside work.read's exact-input schema keep their question-answer work.status route;
 never pass an unsupported adapter to the exact lookup. Status retains its
 persisted dispatch-time anchor and accepts only an exact leading marker in the
 assigned worker's projected user input. Unit fixtures use workInput's actual
@@ -77,4 +77,4 @@ The Space fallback regression calls the actual readHyperneoInputs reader with
 60 older landed SDK inputs, the accepted answer and 160 later inputs. The answer
 must reconcile once without resending; asking since epoch returns the oldest 50
 inputs and fails. The status-only fallback keeps its existing timestamp/window
-limits; clock-independent exact lookup remains the four named native adapters.
+limits; clock-independent question-answer lookup remains the four named native adapters.

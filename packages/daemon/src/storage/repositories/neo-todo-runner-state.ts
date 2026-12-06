@@ -6,7 +6,7 @@ import {
 } from '../../lib/neo/goal-sink.ts';
 import { type NeoWorkerBlocker, recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
-import { recoverNeoTodoStart } from './neo-todo-start-recovery.ts';
+import { type RecoveredStart, recoverNeoTodoStart } from './neo-todo-start-recovery.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoDriverTarget } from '../../lib/neo/driver-work.ts';
@@ -269,8 +269,9 @@ class NeoTodoRunnerState {
   restoreGoalStep(id: string, reopen: GoalStepReopen, now: number) {
     restoreNeoGoalStep(this.db, reopen, this.store.getTodo(id), now);
   }
-  recover(id: string, now: number) {
-    const recovery = recoverNeoTodoStart(this.store, this.sessions, id, now);
+  recover(id: string, claimedAt: number, recovered: RecoveredStart | null, now: number) {
+    const recovery =
+      recoverNeoTodoStart(this.store, this.sessions, id, claimedAt, recovered, now) ?? null;
     if (recovery) this.changes?.notifyChange('neo_todo_sessions');
     return { recovery, changed: this.changed };
   }

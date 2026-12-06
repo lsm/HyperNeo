@@ -12,7 +12,7 @@ import { createComputerUsePack } from '../../../../src/lib/neo/packs/computer-us
 import { createDelegationPack } from '../../../../src/lib/neo/packs/delegation/pack.ts';
 import { createPackPreferenceOperations } from '../../../../src/lib/neo/preference-operations.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
-import { NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
+import { NEO_PACK_CODING_WORKER_RULES, NEO_WORK_BLOCKER } from '@hyperneo/prompts';
 import { createNeoQuestionAnswerDelivery } from '../../../../src/lib/neo/question-answer-delivery.ts';
 import { driverExchangeReport, readDriverLanded } from '../../../../src/lib/neo/driver-work.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -145,6 +145,8 @@ function setup(
   const checkedTodos: string[] = [];
   let status: unknown = null;
   let sendResult: unknown;
+  let found: (cursor: unknown) => unknown = () => ({ places: [], unreachable: [] });
+  let history: unknown;
   let result: NeoTodoCheckResult | null | undefined;
   const pack = {
     id: 'coding',
@@ -199,6 +201,8 @@ function setup(
           ok: true,
           value: { ref, receipt, lastActivityAt: 1_000, link: '/session/w' },
         });
+      if (name === 'work.find') return completed(found(input.cursor));
+      if (name === 'work.read') return completed(history);
       if (name === 'work.send')
         return completed(sendResult ?? { ok: true, value: { delivered: true, receipt } });
       return completed(status);
@@ -212,7 +216,12 @@ function setup(
   const add = (
     check: NeoTodo['check'] = null,
     instruction: string | null = 'Build the rows.',
-    adapter = 'hyperneo'
+    adapter = 'hyperneo',
+    place: { machine: string; name: string; folder?: string; daemon?: string } = {
+      machine: 'laptop',
+      name: 'repo',
+      folder: '/repo',
+    }
   ) => {
     const todo = store.addTodo(
       crypto.randomUUID(),
@@ -231,7 +240,7 @@ function setup(
     sessions.create(todo.id, {
       verb: 'start',
       adapter,
-      place: { machine: 'laptop', name: 'repo', folder: '/repo' },
+      place,
     });
     return todo;
   };
@@ -251,6 +260,15 @@ function setup(
     add,
     setStatus: (value: unknown) => {
       status = value;
+    },
+    setHistory: (value: unknown) => {
+      history = value;
+    },
+    setFound: (value: unknown) => {
+      found = () => value;
+    },
+    setFindPage: (value: (cursor: unknown) => unknown) => {
+      found = value;
     },
     setPrOpen: (value: boolean | Promise<boolean>) => {
       prOpen = value;
@@ -325,6 +343,8 @@ describe('neo todo runner', () => {
       expect(message).toContain('"payment":{"value":"self","configured":false}');
       expect(message).toContain('CAPTCHAs always belong to the human');
       expect(message).toContain('Long task.');
+      expect(message).toContain(NEO_WORK_BLOCKER);
+      expect(message).toMatch(/^Todo dispatch:/);
       expect(message.length).toBeLessThanOrEqual(20_000);
     } finally {
       h.db.close();
@@ -2432,21 +2452,211 @@ describe('neo todo runner', () => {
     });
   }
 
-  test('a start a restart interrupted blocks the todo on the next refresh', async () => {
-    const { store, runner, told, add } = setup();
-    const todo = add();
-    store.claimStart(todo, 2);
-    await runner.refresh(() => {});
-    expect(store.getTodo(todo.id)).toMatchObject({
-      state: 'blocked',
-      blockedBy: 'failure',
-      blockedReason: 'Start was interrupted; a session may have started without being recorded.',
+  for (const verb of ['send', 'start'] as const) {
+    for (const observation of ['landed', 'absent', 'unreachable'] as const) {
+      test(`restart recovers a ${verb} with ${observation} delivery`, async () => {
+        const h = setup();
+        try {
+          const todo = h.add();
+          if (verb === 'send') h.sessions.queueOn(todo.id, ref, '');
+          const claimedAt = Date.now() - 1_000;
+          h.store.claimStart(todo, claimedAt);
+          const place = { machine: 'laptop', name: 'repo', folder: '/repo' };
+          const value = {
+            ref,
+            place,
+            title: 'Worker',
+            status: 'done',
+            lastActivityAt: claimedAt + 2,
+            recentInputs:
+              observation === 'landed'
+                ? [
+                    {
+                      at: claimedAt + 1,
+                      text: `Todo dispatch: ${todo.id}/${claimedAt}\nBuild the rows.`,
+                    },
+                  ]
+                : [],
+          };
+          h.setStatus(
+            observation === 'unreachable' && verb === 'send'
+              ? { ok: false, reason: 'unreachable', detail: 'Offline' }
+              : { ok: true, value }
+          );
+          h.setFound({
+            places:
+              observation === 'landed'
+                ? [
+                    {
+                      place,
+                      work: [value],
+                      lastActivityAt: claimedAt + 2,
+                      openCount: 1,
+                      archivedCount: 0,
+                      adapters: [ref.adapter],
+                    },
+                  ]
+                : [],
+            unreachable:
+              observation === 'unreachable' ? [{ source: ref.adapter, reason: 'Offline' }] : [],
+          });
+          await h.runner.refresh(() => {});
+          expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+          expect(h.sessions.readRef(todo.id)).toEqual(observation === 'unreachable' ? null : ref);
+          expect(h.calls.filter((call) => call.name === `work.${verb}`)).toHaveLength(
+            observation === 'absent' ? 1 : 0
+          );
+          expect(h.told).toEqual([]);
+        } finally {
+          h.db.close();
+        }
+      });
+    }
+  }
+
+  for (const verb of ['start', 'send'] as const) {
+    test(`recovers a remote ${verb} whose worker clock is behind`, async () => {
+      const h = setup();
+      try {
+        const ref = { adapter: 'codex-desktop', id: 'remote-worker', daemon: 'peer' };
+        const place = { machine: 'peer', daemon: 'peer', name: 'repo' };
+        const todo = h.add(null, undefined, ref.adapter, place);
+        if (verb === 'send') h.sessions.queueOn(todo.id, ref, '');
+        const claimedAt = Date.now() - 1_000;
+        const peerAt = claimedAt - 2_000;
+        h.store.claimStart(todo, claimedAt);
+        const marker = `Todo dispatch: ${todo.id}/${claimedAt}`;
+        const worker = { ref, place, title: 'Worker', status: 'done', lastActivityAt: peerAt };
+        h.setStatus({
+          ok: true,
+          value:
+            verb === 'start' ? { ...worker, recentInputs: [{ at: peerAt, text: marker }] } : worker,
+        });
+        h.setFindPage((cursor) =>
+          cursor
+            ? {
+                places: [
+                  {
+                    place,
+                    work: [worker],
+                    lastActivityAt: peerAt,
+                    openCount: 1,
+                    archivedCount: 0,
+                    adapters: [ref.adapter],
+                  },
+                ],
+                unreachable: [],
+              }
+            : { places: [], unreachable: [], more: true, cursor: '50.0' }
+        );
+        h.setHistory({
+          ok: true,
+          value: {
+            sessionId: ref.id,
+            matchedInput: { adapter: ref.adapter, marker },
+            turns: [{ messageId: 'accepted', role: 'user', at: peerAt, text: marker }],
+          },
+        });
+        await h.runner.refresh(() => {});
+        expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+        expect(h.sessions.readRef(todo.id)).toEqual(ref);
+        if (verb === 'start')
+          expect(
+            h.calls.filter(({ name }) => name === 'work.find').map(({ input }) => input.cursor)
+          ).toEqual([undefined, '50.0']);
+        expect(h.calls.filter(({ name }) => name === `work.${verb}`)).toHaveLength(0);
+      } finally {
+        h.db.close();
+      }
     });
-    expect(told).toEqual([]);
-    expect(await runner.retry(todo.id)).toMatchObject({
-      ok: false,
-      reason: expect.stringContaining('start_uncertain'),
+  }
+
+  test('an incomplete peer input window cannot authorize a repeat send', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      const remote = { ...ref, daemon: 'peer' };
+      h.sessions.queueOn(todo.id, remote, '');
+      const claimedAt = Date.now() - 1_000;
+      const peerAt = claimedAt - 2_000;
+      h.store.claimStart(todo, claimedAt);
+      const worker = { ref: remote, status: 'done', lastActivityAt: peerAt + 8 };
+      const later = Array.from({ length: 8 }, (_, i) => ({
+        at: peerAt + 1 + i,
+        text: 'Later input',
+      }));
+      h.setStatus({ ok: true, value: { ...worker, recentInputs: later } });
+      await h.runner.refresh(() => {});
+      expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+      expect(h.sessions.readRef(todo.id)).toBeNull();
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(0);
+
+      h.setStatus({
+        ok: true,
+        value: {
+          ...worker,
+          recentInputs: [{ at: peerAt, text: `Todo dispatch: ${todo.id}/${claimedAt}` }],
+        },
+      });
+      await h.runner.refresh(() => {});
+      expect(h.sessions.readRef(todo.id)).toEqual(remote);
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(0);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('shutdown waits for an admitted start and leaves later work queued', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const h = setup(null, ':memory:', async (name) => {
+      if (name !== 'work.start') return;
+      entered.resolve();
+      await release.promise;
     });
+    try {
+      const todo = h.add();
+      const later = h.add();
+      const pending = h.runner.start(todo.id);
+      await entered.promise;
+      let drained = false;
+      const drain = h.runner.drainStarts().then(() => {
+        drained = true;
+      });
+      await h.runner.start(later.id);
+      expect(drained).toBe(false);
+      expect(h.store.getTodo(later.id)?.state).toBe('todo');
+      release.resolve();
+      await drain;
+      await pending;
+      expect(h.sessions.readRef(todo.id)).toEqual(ref);
+      expect(h.calls.filter(({ name }) => name === 'work.start')).toHaveLength(1);
+    } finally {
+      release.resolve();
+      h.db.close();
+    }
+  });
+
+  test('shutdown stops waiting when the drain deadline expires', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const h = setup(null, ':memory:', async (name) => {
+      if (name !== 'work.start') return;
+      entered.resolve();
+      await release.promise;
+    });
+    const todo = h.add();
+    const pending = h.runner.start(todo.id);
+    try {
+      await entered.promise;
+      await h.runner.drainStarts(0);
+      expect(h.store.getTodo(todo.id)?.state).toBe('doing');
+      expect(h.sessions.readRef(todo.id)).toBeNull();
+    } finally {
+      release.resolve();
+      await pending;
+      h.db.close();
+    }
   });
 
   test('a start the driver keeps refusing is retried twice, then is Neo’s with no card', async () => {

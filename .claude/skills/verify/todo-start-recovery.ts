@@ -32,7 +32,8 @@ db.prepare=((sql:string)=>{if(record && /neo_todos|neo_asks|neo_questions|neo_to
 app.db.gateway.onChanges=changes=>{if(record) tables.push(...changes.map(change=>change.table)); replay(changes);};
 const off=hub.onEvent('neo.changed',()=>{neoEvents++;});
 type Receipt={recovery:{todo:NeoTodo;ask:NeoAsk}|null;changed:boolean};
-const recover=(id:string,now=10)=>app.db.gateway.run({name:'neo.todoRunnerWrites',mode:'write',run:()=>{throw new Error('Recovery must run in the writer worker');}} as DbOp<object,Receipt>,{method:'recover',args:[id,now]});
+const ref={adapter:'hyperneo',id:'recovered-worker'};
+const recover=(id:string,now=10)=>app.db.gateway.run({name:'neo.todoRunnerWrites',mode:'write',run:()=>{throw new Error('Recovery must run in the writer worker');}} as DbOp<object,Receipt>,{method:'recover',args:[id,2,{ref},now]});
 const visible=()=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
 const result:Record<string,unknown>={runtimeCallersMoved:false};
 const seed=(id:string)=>{
@@ -67,13 +68,12 @@ try {
   await hub.request('system.health',{});
   db.exec('ROLLBACK'); held=false;
   const receipt=await pending; record=false;
-  assert.equal(receipt.recovery?.todo.state,'blocked'); assert.equal(receipt.recovery?.todo.blockedBy,'failure'); assert.equal(receipt.recovery?.todo.report,report); assert(receipt.changed);
-  assert.equal(sessions.readStartInterrupted('recover'),true);
-  assert((await visible()).entry.todos.some(todo=>todo.id==='recover' && todo.state==='blocked' && todo.report===report));
+  assert.equal(receipt.recovery?.todo.state,'doing'); assert.equal(receipt.recovery?.todo.blockedBy,null); assert.equal(receipt.recovery?.todo.report,report); assert(receipt.changed);
+  assert.equal(sessions.readStartInterrupted('recover'),false);
+  assert.deepEqual(sessions.readRef('recover'),ref);
+  assert((await visible()).entry.todos.some(todo=>todo.id==='recover' && todo.state==='doing' && todo.report===report));
   assert(tables.includes('neo_todo_sessions')); assert(tables.includes('neo_questions'));
-  const retry=await hub.request<{ok:boolean;reason:string}>('operation.invoke',{name:'neo.todo.continue',input:{todoId:'recover'}});
-  assert(!retry.ok && retry.reason.startsWith('start_uncertain:'));
-  result.commitBeforeReply=true; result.retryWarnsOfUncertainStart=true;
+  result.commitBeforeReply=true; result.workerRecovered=true;
   result.fullReport={bytes:Buffer.byteLength(report),sha256:createHash('sha256').update(report).digest('hex')};
   seed('late'); assert(sessions.unrecordedStarts().includes('late'));
   sessions.recordRef('late',{adapter:'hyperneo',id:'bound-worker'},4);

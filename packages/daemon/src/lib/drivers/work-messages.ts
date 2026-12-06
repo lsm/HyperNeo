@@ -1,7 +1,7 @@
 import type { WorkExchangeEntry, WorkInput } from './types.ts';
 
-const RECENT_INPUTS = 8;
-const INPUTS_AFTER = 50;
+export const RECENT_INPUTS = 8;
+export const INPUTS_AFTER = 50;
 const INPUT_TEXT_LIMIT = 160;
 const EXCHANGE_TEXT_LIMIT = 4_000;
 const EXCHANGE_ENTRIES = 40;
@@ -31,6 +31,10 @@ export function workInput(
         ...(human === undefined ? {} : { human }),
       }
     : null;
+}
+
+export function workInputWindowIsFull(inputs: readonly WorkInput[], since?: number): boolean {
+  return inputs.length >= (since === undefined ? RECENT_INPUTS : INPUTS_AFTER);
 }
 
 export function recentWorkInputs(inputs: readonly WorkInput[], since?: number): WorkInput[] {
