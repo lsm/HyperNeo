@@ -112,7 +112,8 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
   };
   const prepareSweep = (
     data: string,
-    before: Awaited<ReturnType<typeof readDisk>>
+    before: Awaited<ReturnType<typeof readDisk>>,
+    reportWithoutRemovals: boolean
   ): WorkCleanupDependencies => {
     const errors = new Set<string>();
     const list = (root: string) => children(root, errors);
@@ -402,14 +403,16 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         );
         for (const folder of unsaved)
           await db.gateway.call(workCleanupWrites, 'markGone', `unsaved:${folder}`, now);
-        await context.workCleanupAttention?.({
-          kind: 'work.cleanup',
-          subject: { type: 'work_cleanup', id: 'local' },
-          since: now,
-          facts: {
-            text: `Work cleanup: removed ${digest.removed.length} folders; volume available-space change: ${(after.bavail - before.bavail) * after.bsize} bytes. Kept by reason: ${JSON.stringify(digest.kept)}.`,
-          },
-        });
+        if (reportWithoutRemovals || digest.removed.length > 0) {
+          await context.workCleanupAttention?.({
+            kind: 'work.cleanup',
+            subject: { type: 'work_cleanup', id: 'local' },
+            since: now,
+            facts: {
+              text: `Work cleanup: removed ${digest.removed.length} folders; volume available-space change: ${(after.bavail - before.bavail) * after.bsize} bytes. Kept by reason: ${JSON.stringify(digest.kept)}.`,
+            },
+          });
+        }
         for (const folder of unsaved) {
           const since = rows.get(`unsaved:${folder}`);
           if (since === undefined || now - since < 3 * DAY || rows.has(`told:${folder}`)) continue;
@@ -430,7 +433,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     };
   };
   const sweep = (superpipe({})('work.cleanup.sweep') as PipelineAPI)
-    .input('user')
+    .input(['user', 'reportWithoutRemovals'])
     .pipe(
       (user: OperationCaller | undefined) => {
         if (!user) return { value: true };
@@ -446,10 +449,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     )
     .pipe(getDataDir, undefined, 'data')
     .pipe(readDisk, 'data', 'before')
-    .pipe(prepareSweep, ['data', 'before'], 'dependencies')
+    .pipe(prepareSweep, ['data', 'before', 'reportWithoutRemovals'], 'dependencies')
     .pipe(sweepWorkCleanup, 'dependencies', 'outcome')
     .endAsync('outcome') as (
-    user?: OperationCaller
+    user: OperationCaller | undefined,
+    reportWithoutRemovals: boolean
   ) => Promise<
     Awaited<ReturnType<typeof sweepWorkCleanup>> | { accepted: false; reason: 'human_or_neo_only' }
   >;
@@ -462,9 +466,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       activeStatuses: ['pending'],
       runAt: Date.now() + SWEEP_INTERVAL_MS,
     });
-  jobProcessor.register(queue, async () => {
+  jobProcessor.register(queue, async (job) => {
     try {
-      return await sweep();
+      return await sweep(undefined, job.payload.reason === 'disk');
     } finally {
       schedule();
     }
@@ -482,6 +486,6 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       z.object({ accepted: z.literal(false), reason: z.literal('human_or_neo_only') }),
     ]),
     policy: { safetyClass: 'mutate', roles: ['neo'] },
-    execute: async (_input, user) => sweep(user),
+    execute: async (_input, user) => sweep(user, true),
   });
 }

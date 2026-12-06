@@ -20,11 +20,13 @@ An archived session without a worker-start marker keeps its worktree. A finished
 todo's worker is archived and fenced, and its legacy checkout remains. Unmarked,
 unsaved, active and ownerless folders also stay. Human Codex and Claude folders are excluded from the receipt. The attention
 entry records a cleanup digest, and a second sweep is safe.
-It then runs the registered cleanup job once and observes exactly one pending
-next run, scheduled an hour later. The RPC and scheduled job both enter the
-cleanup pipeline. A direct operation call
-also checks that an unauthorized caller cannot release the worktree.
-Fresh worker and todo evidence files keep their exact contents through both RPC calls and the scheduled job.
+It then runs the registered cleanup job and observes exactly one pending next
+run, scheduled an hour later. The hourly job queues a digest only if it removes
+folders. The helper verifies that two manual sweeps and one low-disk sweep queue
+their digests, while an hourly sweep with no removals queues none. A direct
+operation call also checks that an unauthorized caller cannot release the
+worktree. Fresh worker and todo evidence files keep their exact contents through
+both RPC calls and the jobs.
 
 `work-cleanup-sweep.json` records both RPC receipts, the delivered digest and
 the next run's scheduled time.
