@@ -13,8 +13,8 @@ with the original task plus the note.
 
 ## Trigger: how the model knows it is nearly full
 
-The model cannot see its own token count. The daemon can: every streamed event and every
-turn end already updates `ContextInfo` and runs
+The model cannot see its own token count. The daemon can: every fifth streamed event
+(`CONTEXT_REFRESH_EVENT_INTERVAL`) and every turn end already update `ContextInfo` and run
 [`enforceContextBudget`](../../packages/daemon/src/lib/agent/context-budget-enforcement.ts)
 (called from
 [`sdk-message-handler.ts`](../../packages/daemon/src/lib/agent/sdk-message-handler.ts),
@@ -33,9 +33,17 @@ exists and what the note should hold. The hard fallback never calls a model, so 
 fast; it is only a floor, not the normal path.
 
 The decision stays one pure function: `decideContextBudgetCompaction` gains a desktop
-branch returning `notice`, `pill` or `none`. The existing cooldown keys stop a repeat
-notice; a fresh context re-arms it. Two adjustments make the daemon, not the SDK, own a
-desktop context:
+branch over `{ totalUsed, window, noticed }` returning `notice`, `pill` or `none`. It does
+not use the compaction cooldown, which is time-based. `noticed` is one flag on the live
+session, set when the notice is enqueued and reset by the fresh context, so each context
+gets exactly one notice and the 85% check runs whether or not it was sent.
+
+Usage is sampled, not exact, so one large screenshot can jump past both lines before the
+notice is read. That is fine: the next sample at or above 85% takes the pill. If the
+provider rejects the request as too long first (`prompt_too_long`, which today trips the
+circuit breaker), a desktop session takes the same daemon pill instead of stopping.
+
+Two adjustments make the daemon, not the SDK, own a desktop context:
 
 - Daemon enforcement runs for desktop sessions on every provider. Today
   `providerSkipsEnforcement` skips providers in `NATIVE_CONTEXT_WINDOW_PROVIDER_IDS`
@@ -56,19 +64,26 @@ desktop branch of [`mcp-server.ts`](../../packages/daemon/src/lib/operations/mcp
   (`work_started_sessions`, `{ adapter: 'hyperneo', id: caller.sessionId }`, kind
   `worker`), as for `schedule.self.*`. There is no target input; it always acts on the
   caller. Notes are 1–4,000 characters.
-- Effect: the operation remembers the note on the live session and returns "Saved. End
-  your turn now; you will continue in a fresh context." It does not clear inside the tool
-  call, because that would cut off the turn waiting for this result.
-- At that turn's end, the daemon runs the existing
+- Effect: the operation saves the note as `pendingHandoff` in the session's existing
+  `metadata` JSON and returns "Saved. End your turn now; you will continue in a fresh
+  context." It does not clear inside the tool call, because that would cut off the turn
+  waiting for this result. The daemon pill saves its own note the same way.
+- At that turn's end (or after the interrupt, for the daemon pill), the daemon runs the
+  existing
   [`AgentSession.startFreshContext()`](../../packages/daemon/src/lib/agent/agent-session.ts)
-  (today used by Neo's restart), then enqueues one resume message: the session's original
-  start message followed by the note under a "Handoff from your earlier context" heading.
+  (today used by Neo's restart), starts the query again and enqueues one durable resume
+  message: the session's original start message followed by the note under a "Handoff from
+  your earlier context" heading. Only then is `pendingHandoff` removed.
 
-The note is saved once, as that resume message in the session's own history; no new table
-or column. If the daemon restarts between the tool call and the turn end, the note is lost
-and the worker simply continues in its old context; the notice or the hard fallback fires
-again. If `startFreshContext` fails, the daemon falls back to the existing compaction so
-the worker never stalls.
+So the note is never only in memory, and no table or column is added. A session that
+loads with `pendingHandoff` set (a daemon restart mid-way) finishes the same steps;
+clearing a context that is already fresh is harmless. If the clear itself fails, the
+resume message is still sent, into the old context, and the worker goes on rather than
+stalling; the 85% check fires again later. No compaction runs on this path.
+
+`blue_pill` is offered only to sessions that can clear: the Claude Agent SDK harness
+always can, an OXAP session only when its app-server has `clear` (see below). Other desktop
+sessions keep today's compaction unchanged; the two paths never run on one session.
 
 ## Identity stays the same
 
@@ -84,7 +99,7 @@ the same session history.
 | Adapter | Supported | Why |
 |---|---|---|
 | HyperNeo, local, Claude Agent SDK harness | Yes, first | Desktop workers run here today (`usesDesktopWorkerSettings` requires adapter `hyperneo` and a local place). The daemon sees token usage and owns `startFreshContext`. |
-| HyperNeo, local, Codex (OXAP) harness | Yes, when the app-server supports thread clear | `startFreshContext` uses `oxap.clear`; without it the clear is refused and the fallback compaction runs. |
+| HyperNeo, local, Codex (OXAP) harness | Yes, when the app-server supports thread clear | `startFreshContext` uses `oxap.clear`; without it `blue_pill` is not offered and today's compaction stays. |
 | HyperNeo on another daemon | No | Desktop workers start only on the local daemon. |
 | Claude Desktop | No | No desktop workers run there; the daemon sees no live token usage and has no clear or compact verb (`compact` is absent from its adapter). |
 | Codex Desktop | No | No desktop workers run there; the adapter can compact an idle thread but has no clear verb. |
