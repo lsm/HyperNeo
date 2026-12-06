@@ -16,7 +16,9 @@ const TOP_LEVEL = `session_id = ?1 AND parent_tool_use_id IS NULL
   AND COALESCE(internal_compaction_turn, 0) = 0`;
 const TOOL_RESULT_ONLY = 'COALESCE(tool_result_only, 1 - is_renderable) = 1';
 const BOUNDARY = `((${SESSION_BILLING_TERMINAL}) OR (message_type = 'user'
-  AND COALESCE(send_status, 'consumed') = 'consumed' AND NOT (${TOOL_RESULT_ONLY})))`;
+  AND COALESCE(send_status, 'consumed') = 'consumed'
+  AND COALESCE(input_kind, '') != 'system' AND COALESCE(is_replay, 0) = 0
+  AND NOT (${TOOL_RESULT_ONLY})))`;
 const POSITION = '(timestamp, seq)';
 const BODY = sdkMessageBodyAt('sdk_messages.seq');
 const RESULT_FACTS = `(SELECT json_object('type', 'user', 'message', json_object('content',
