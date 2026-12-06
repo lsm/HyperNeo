@@ -63,9 +63,10 @@ the approver is an active human device, or the terminal while terminal approval 
 (`terminalMayApprove`); the request is a pending, unexpired join; and the human picked the
 right match code. The approver sees the requester's name, address and browser and three
 match codes, one of them right, and taps the one the new browser shows. A wrong pick
-denies the request. No typing, and no path approves with a bare Allow. The gate sits in
-the approval write itself: the existing `/pair2/approve`, which takes a bare request id,
-refuses join rows from the first slice that creates them.
+denies the request. No typing, and no path approves with a bare Allow. Join rows are
+handled only by the `/join` routes. From the first slice that creates them, every existing
+`/pair2` reader and writer (pending, approve, deny, cancel, complete) is scoped to phone
+rows, so no legacy path can list, approve, deny, cancel or complete a join row.
 
 - *Scan.* A paired phone scans the QR code and gets the pick. A QR code can be relayed by
   photo or chat, so the scan alone proves nothing. Device cookies are per host, so the
@@ -110,8 +111,10 @@ path is closed too, and the remedy stays `hyperneo devices reset-human`.
 - The `/join` routes never call the shared limiter's `fail`, on creation or on a refused
   completion. `/pair` and `/pair2` share one limiter that locks all pairing for 15 minutes
   after 20 failures an hour (`daemon/src/lib/pairing/pairing-limiter.ts`), so join traffic
-  must not count. A refused completion is safe to leave unlimited: it needs a signature
-  from the bound key.
+  must not count. Two separate facts about completion: only the bound key can complete,
+  and a request grants once; but every attempt, valid or not, costs a signature check. So
+  `/join` has its own per-minute bound on completion attempts, apart from the shared
+  limiter.
 - Approval is refused for synthetic identities (`local-rpc:*`, `agent-read:*`) on the web
   routes, as today. The terminal path goes through its own operation, gated by
   `terminalMayApprove`.
@@ -138,8 +141,9 @@ and daemon, relay and agent codes.
 Each slice is one PR from `dev`, failing tests first.
 
 1. **Daemon: join requests and the gate.** `/join` routes outside the v2 flag; rows marked
-   as joins, never first-device; the match code; the one approval gate, with
-   `/pair2/approve` refusing join rows; the cap, row deletion, and the cookie on completion.
+   as joins, never first-device; the match code; the one approval gate; every `/pair2`
+   reader and writer scoped to phone rows; the cap, the completion bound, row deletion,
+   and the cookie on completion.
 2. **Daemon and CLI: terminal approval.** A `device.pair.join.approve` operation and
    `hyperneo devices approve`.
 3. **Web: the join page.** Match code, QR code off loopback, polling, renewal on expiry.
@@ -154,7 +158,8 @@ Acceptance:
 | New browser, a paired phone scans its QR code and picks the right match code | the browser is in within one poll |
 | New browser, a paired browser picks the right match code | the browser is in |
 | The same with the wrong match code | the request is denied; the new page shows a fresh request |
-| `/pair2/approve` with a join request id | refused |
+| `/pair2` pending, approve, deny, cancel or complete on a join row, with the v2 flag on | not listed; refused |
+| Many bad join completions in a minute | the `/join` bound refuses the excess; code pairing still works |
 | New browser while the first-device window is open | no join request; the page says to run `hyperneo open` |
 | New browser on a loopback origin | no QR code; card and terminal approval work |
 | New browser, `hyperneo devices approve` over SSH, terminal approval on | the browser is in |
