@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -13,8 +13,10 @@ import {
   canRemoveExpandedWorktree,
   fetchVerificationTips,
   headMatchesLandedSquash,
+  readExpandedWorktreeHistory,
   readGeneratedPaths,
 } from './worktree-cleanup-facts.ts';
+import { exclusiveWorkerRoot } from './exclusive-worker-workspace.ts';
 
 const log = new Logger('work-placement');
 const execFileAsync = promisify(execFile);
@@ -242,6 +244,10 @@ function linkedCleanupStatus(directory: string) {
       'core.fsmonitor=false',
       '-c',
       'core.filemode=true',
+      '-c',
+      'core.trustctime=true',
+      '-c',
+      'core.checkStat=default',
       'status',
       '--porcelain=v1',
       '-z',
@@ -327,13 +333,94 @@ export type WorktreeProtection = (
   directory: string,
   project?: string
 ) => Promise<string | undefined>;
-type CleanupOptions = { protection?: WorktreeProtection };
+type ExclusiveWorkspace = { folder: string; identity: string };
+type CleanupOptions = { protection?: WorktreeProtection; exclusive?: ExclusiveWorkspace };
+type VerifiedCleanupFacts = CleanupFacts & { remove?: () => Promise<Cleanup> };
 
 const kept = (directory: string, reason: string): Cleanup => ({
   directory,
   removed: false,
   reason,
 });
+
+function directoryIdentity(path: string): string | undefined {
+  const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  if (stat?.isDirectory()) return `${stat.dev}:${stat.ino}`;
+}
+
+async function readExclusiveCleanup(
+  directory: string,
+  canonical: string,
+  git: SimpleGit,
+  common: string,
+  own: string,
+  claim: ExclusiveWorkspace,
+  protection: WorktreeProtection,
+  project?: string
+): Promise<{ value: VerifiedCleanupFacts } | { reason: Cleanup }> {
+  const root = exclusiveWorkerRoot();
+  const adminParent = join(common, 'worktrees');
+  const adminIdentity = directoryIdentity(own);
+  const checkoutLink = join(canonical, '.git');
+  const adminLink = join(own, 'gitdir');
+  const matchesIdentity = () =>
+    directoryIdentity(directory) === claim.identity &&
+    directoryIdentity(own) === adminIdentity &&
+    lstatSync(checkoutLink).isFile() &&
+    lstatSync(adminLink).isFile() &&
+    realpathSync(readFileSync(adminLink, 'utf8').trim()) === checkoutLink;
+  if (
+    canonical !== claim.folder ||
+    !directoryIdentity(root) ||
+    dirname(canonical) !== realpathSync(root) ||
+    dirname(own) !== adminParent ||
+    !directoryIdentity(adminParent) ||
+    !adminIdentity ||
+    !matchesIdentity()
+  )
+    return { reason: kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN) };
+  const inUse = async () =>
+    (await Promise.all([folderInUse(canonical, true), folderInUse(own, true)])).some(Boolean);
+  if (await inUse()) return { reason: kept(directory, WORKTREE_IN_USE) };
+  if (await workerWorktreeHasSubmodules(canonical))
+    return { reason: kept(directory, WORKTREE_SUBMODULES) };
+  const head = (await git.revparse(['HEAD'])).trim();
+  const status = await linkedCleanupStatus(canonical);
+  const history = await readExpandedWorktreeHistory(git, canonical, own, head, true);
+  if (!history || !(await readGeneratedPaths(git, canonical, status, true)))
+    return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
+
+  const published = await headIsPushed(canonical, head).catch(() => false);
+  if (published) history.delete(head);
+  for (const commit of history) {
+    if ((await git.revparse(['--verify', `${commit}^{commit}`])).trim() !== commit)
+      return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
+    await git.raw(['update-ref', `refs/hyperneo/kept/${basename(canonical)}/${commit}`, commit]);
+  }
+  return {
+    value: {
+      dirty: false,
+      pushed: true,
+      submodules: false,
+      otherCloneState: false,
+      inUse: false,
+      remove: async () => {
+        if (await inUse()) return kept(directory, WORKTREE_IN_USE);
+        const protectedReason = await protection(directory, project);
+        if (protectedReason) return kept(directory, protectedReason);
+        if (
+          (await git.revparse(['HEAD'])).trim() !== head ||
+          !(await readGeneratedPaths(git, canonical, await linkedCleanupStatus(canonical), true))
+        )
+          return kept(directory, WORKTREE_UNSAVED[0]);
+        if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
+        await git.raw(['--git-dir', common, 'worktree', 'remove', '--force', '--', canonical]);
+        await releaseRemovedWorkerFolders(directory);
+        return { directory, removed: true };
+      },
+    },
+  };
+}
 
 async function readCleanupFacts(
   directory: string,
@@ -369,6 +456,17 @@ async function readCleanupFacts(
   const project = cloneSource ?? (basename(common) === '.git' ? dirname(common) : undefined);
   const protectedReason = await options.protection?.(directory, project);
   if (protectedReason) return { reason: kept(directory, protectedReason) };
+  if (options.exclusive && options.protection && !clone)
+    return readExclusiveCleanup(
+      directory,
+      canonical,
+      git,
+      common,
+      own,
+      options.exclusive,
+      options.protection,
+      project
+    );
   const head = (await git.revparse(['HEAD'])).trim();
   const branch = (await git.raw(['branch', '--show-current'])).trim();
   if (cloneSource !== undefined)
@@ -437,9 +535,10 @@ const runOwnedWorktreeCleanup = (superpipe({})('worker-worktree-cleanup') as Pip
   .pipe(settleAbsentCheckout, 'directory', 'result:outcome')
   .pipe(readCleanupFacts, ['outcome', 'roots', 'options'], 'result:outcome')
   .pipe(
-    (facts: CleanupFacts, directory: string) => {
+    async (facts: VerifiedCleanupFacts, directory: string) => {
       const plan = planOwnedWorktreeCleanup(facts);
-      return kept(directory, 'reason' in plan ? plan.reason : WORKTREE_EXCLUSIVITY_UNPROVEN);
+      if ('reason' in plan) return kept(directory, plan.reason);
+      return facts.remove?.() ?? kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
     },
     ['outcome', 'directory'],
     'outcome'

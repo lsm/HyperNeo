@@ -273,6 +273,9 @@ try {
   const liveArchive = await rpc('neo.session.archive', { ref });
   evidence.liveArchive = liveArchive;
   assert.equal(liveArchive.reason, 'busy', JSON.stringify(liveArchive));
+  const liveSweep = await rpc('work.cleanup.sweep', {});
+  evidence.liveSweepKept = liveSweep.kept.live?.includes(directory) ?? false;
+  assert.equal(evidence.liveSweepKept, true, JSON.stringify(liveSweep));
   finishTurn.resolve();
   for (let tries = 0; tries < 60; tries++) {
     const state = app.sessionManager.getCachedSession(ref.id)?.getProcessingState().status;
@@ -419,8 +422,9 @@ try {
   const history = await startReclaim();
   writeFileSync(join(history.directory, 'draft.txt'), 'synthetic unpublished history');
   git(history.directory, 'add', 'draft.txt');
-  git(history.directory, 'commit', '-m', 'Local draft');
-  const draft = git(history.directory, 'rev-parse', 'HEAD');
+  const tree = git(history.directory, 'write-tree');
+  const draft = git(history.directory, 'commit-tree', tree, '-p', 'HEAD', '-m', 'Local draft');
+  git(history.directory, 'update-ref', 'HEAD', draft);
   git(history.directory, 'reset', '--hard', 'origin/dev');
   const historyReceipt = await rpc('neo.session.archive', { ref: history.ref });
   const pins = git(

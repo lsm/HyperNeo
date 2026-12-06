@@ -1,6 +1,8 @@
 # Daily worker worktree cleanup
 
-The sweep archives eligible finished workers and keeps their legacy checkouts. Worker and todo evidence
+The sweep archives eligible finished workers and keeps their legacy checkouts.
+The [exclusive workspace journey](exclusive-worker-workspace.md) exercises
+reclaiming a released exclusive checkout through the same sweep. Worker and todo evidence
 live separately under `work/evidence`; fresh evidence stays here, and its
 age/reference cleanup is covered by `work-cleanup-evidence.md`.
 

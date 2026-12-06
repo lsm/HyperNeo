@@ -15,9 +15,17 @@ checks that the checkout is linked to the source Git repository and has an
 initialized submodule. It tries another worker in that checkout and a direct
 chat through a symlink to a subdirectory. Both are refused.
 The real Claude SDK sends a turn to a synthetic loopback model. While that turn
-is held, `neo.session.archive` refuses to archive it. The helper then finishes
-the turn and archives the owner. It checks that no process still holds the
-checkout and that the checkout remains in the admission slice. Sending and
-reopening are refused. A second owner starts in a different checkout.
+is held, `neo.session.archive` refuses to archive it and `work.cleanup.sweep`
+keeps it live. The helper finishes the turn and archives the owner. It checks
+that no process still holds the checkout, which is kept because it has a
+submodule. Sending and reopening are refused. A second owner starts in a fresh
+checkout.
+
+A separate synthetic repository supplies linked checkouts with published work,
+Finder metadata, and settings written by the daemon's Claude settings writer.
+Both archive and sweep reclaim those checkouts. Archive preserves a database,
+edited settings, a tracked edit hidden from status, an open file, and a replaced
+checkout path. A local commit left in the reflog and `ORIG_HEAD` is recoverable
+from a retained ref after cleanup removes its checkout.
 
 Read `observed.json` and require a zero exit code from the wrapper.
