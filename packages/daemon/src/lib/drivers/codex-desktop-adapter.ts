@@ -44,7 +44,16 @@ import {
   steerCodexDesktopTurn,
 } from './codex-desktop-handoff.ts';
 import { codexInterruptFailure } from './codex-interrupt-failure.ts';
+import type { CodexLiveRequests, CodexThreadFacts } from './codex-live-requests.ts';
 import { selectCodexConfiguration } from './codex-start-configuration.ts';
+import {
+  admitCodexStatus,
+  type CodexRolloutTurn,
+  type CodexStatusDecision,
+  createCodexListing,
+  decideCodexStatus,
+  listedCodexStatus,
+} from './codex-work-status.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
 import { matchChatsBy } from './match-chats.ts';
@@ -170,6 +179,7 @@ export interface CodexDesktopAdapterDeps {
   gitCheckout: (folder: string) => Promise<GitCheckout | null>;
   newId: () => string;
   searchChats?: (text: string) => Promise<readonly WorkChatMatch[]>;
+  liveRequests?: Pick<CodexLiveRequests, 'facts' | 'reconcile'>;
 }
 
 export interface CodexThreadDetail {
@@ -265,15 +275,20 @@ async function resolveCodexFolders(snapshot: CodexSnapshot, deps: CodexDesktopAd
   );
 }
 
+export type CodexListThread = (thread: CodexThreadRow) => {
+  status: WorkStatus;
+  lastActivityAt: number;
+};
+
 export function buildCodexGroups(
   snapshot: CodexSnapshot,
   query: FindQuery,
   deps: Omit<CodexDesktopAdapterDeps, 'statePath'>,
   matched: ReadonlyMap<string, WorkChatMatch>,
-  folders: ReadonlyMap<string, string>
+  folders: ReadonlyMap<string, string>,
+  list: CodexListThread
 ): PlaceGroup[] {
   const text = query.text?.toLowerCase();
-  const now = deps.now();
   return codexPlaces(snapshot, folders)
     .filter((place) => !query.folder || place.folder === query.folder)
     .filter((place) => query.includeClosed || place.openCount > 0 || place.known)
@@ -301,8 +316,7 @@ export function buildCodexGroups(
               title: thread.title,
               place: linked,
               ...workExecutionLocation(thread.folder, deps.machine),
-              status: codexStatus(thread, now),
-              lastActivityAt: thread.updatedAt,
+              ...list(thread),
               link: `codex://threads/${thread.id}`,
             },
             matched.get(thread.id)
@@ -337,7 +351,7 @@ export async function loadCodexSnapshot(
 }
 
 const runCodexFind = (superpipe({})('codex-find-work') as PipelineAPI)
-  .input(['query', 'deps', 'chats'])
+  .input(['query', 'deps', 'chats', 'list'])
   .pipe(skipSpaceQuery, 'query', 'result:groups')
   .pipe(loadCodexSnapshot, ['query', 'deps'], 'snapshot')
   .pipe(matchCodexThreads, 'chats', 'matched')
@@ -348,18 +362,20 @@ const runCodexFind = (superpipe({})('codex-find-work') as PipelineAPI)
       query: FindQuery,
       deps: CodexDesktopAdapterDeps,
       matched: ReadonlyMap<string, WorkChatMatch>,
-      folders: ReadonlyMap<string, string>
+      folders: ReadonlyMap<string, string>,
+      list: CodexListThread
     ) =>
       runLagPhase('scanner:codex_desktop:groups', () =>
-        buildCodexGroups(snapshot, query, deps, matched, folders)
+        buildCodexGroups(snapshot, query, deps, matched, folders, list)
       ),
-    ['snapshot', 'query', 'deps', 'matched', 'folders'],
+    ['snapshot', 'query', 'deps', 'matched', 'folders', 'list'],
     'groups'
   )
   .endAsync('groups') as (
   query: FindQuery,
   deps: CodexDesktopAdapterDeps,
-  chats: readonly WorkChatMatch[]
+  chats: readonly WorkChatMatch[],
+  list: CodexListThread
 ) => Promise<PlaceGroup[]>;
 
 export function readCodexThread(statePath: string, id: string): CodexThreadDetail | null {
@@ -1302,19 +1318,49 @@ export async function withdrawCodexMessage(
   });
 }
 
+const NO_CODEX_FACTS: CodexThreadFacts = { terminal: new Set(), reconciling: false };
+
+export async function readCodexRolloutTurn(detail: CodexThreadDetail): Promise<CodexRolloutTurn> {
+  try {
+    const turnId = await readOpenCodexTurn(detail.thread.rolloutPath);
+    return turnId ? { state: 'open', turnId } : { state: 'closed' };
+  } catch {
+    return { state: 'unknown' };
+  }
+}
+
+function reconcileBusyCodexThread(
+  decision: CodexStatusDecision,
+  detail: CodexThreadDetail,
+  deps: CodexDesktopAdapterDeps
+) {
+  if ('busy' in decision) deps.liveRequests?.reconcile(detail.thread.id, decision.busy.rolloutTurn);
+}
+
 const runCodexStatus = (superpipe({})('codex-work-status') as PipelineAPI)
-  .input(['ref', 'deps', 'since', 'receipt'])
+  .input(['ref', 'deps', 'since', 'receipt', 'compacting'])
   .pipe(requireCodexThread, ['ref', 'deps'], 'result:outcome')
   .pipe((detail: CodexThreadDetail) => detail, 'outcome', 'detail')
   .pipe(readCodexTurn, ['detail', 'since'], 'turn')
   .pipe(readCodexInputEvidence, ['detail', 'receipt'], 'evidence')
   .pipe(describeCodexThread, ['detail', 'turn', 'deps'], 'outcome')
   .pipe(withCodexInputEvidence, ['outcome', 'evidence'], 'outcome')
+  .pipe(readCodexRolloutTurn, 'detail', 'rolloutTurn')
+  .pipe(
+    (detail: CodexThreadDetail, deps: CodexDesktopAdapterDeps) =>
+      deps.liveRequests?.facts(detail.thread.id) ?? NO_CODEX_FACTS,
+    ['detail', 'deps'],
+    'facts'
+  )
+  .pipe(decideCodexStatus, ['outcome', 'rolloutTurn', 'facts', 'compacting'], 'decision')
+  .pipe(reconcileBusyCodexThread, ['decision', 'detail', 'deps'])
+  .pipe(admitCodexStatus, 'decision', 'result:outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
   deps: CodexDesktopAdapterDeps,
   since: number | undefined,
-  receipt: CodexReceipt | undefined
+  receipt: CodexReceipt | undefined,
+  compacting: boolean
 ) => Promise<Result<WorkDetail>>;
 
 const runCodexSend = (superpipe({})('codex-send-work') as PipelineAPI)
@@ -1960,6 +2006,16 @@ const runCodexUnarchive = (superpipe({})('codex-unarchive-work') as PipelineAPI)
 export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAdapter {
   const compactions = new Map<string, Promise<Result<{ compacted: boolean }>>>();
   const admit = deps.admitWork ?? (<T>(send: () => Promise<T>) => send());
+  const listing = createCodexListing();
+  const list: CodexListThread = (thread) =>
+    listing.publish(
+      thread.id,
+      listedCodexStatus(
+        codexStatus(thread, deps.now()),
+        deps.liveRequests?.facts(thread.id) ?? NO_CODEX_FACTS
+      ),
+      thread.updatedAt
+    );
   const deliver = async (
     ref: WorkRef,
     message: string,
@@ -1999,15 +2055,15 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       runCodexFind(
         query,
         deps,
-        query.text && !query.spaceId && deps.searchChats ? await deps.searchChats(query.text) : []
+        query.text && !query.spaceId && deps.searchChats ? await deps.searchChats(query.text) : [],
+        list
       ),
     sessions: async () =>
       (await loadCodexSnapshot({ includeClosed: true, limit: 0 }, deps)).threads.map((thread) => ({
         id: thread.id,
         name: thread.title,
-        status: codexStatus(thread, deps.now()),
+        ...list(thread),
         ...(thread.archived ? { archived: true } : {}),
-        lastActivityAt: thread.updatedAt,
       })),
     resolveStartConfiguration: (request) =>
       withCodexAppServer({ appServer: deps.bootstrapServer }, (server) =>
@@ -2019,12 +2075,8 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
     steer: (ref, message, context) => deliver(ref, message, context.from, 'steer'),
     queue: (ref, message, context) => deliver(ref, message, context.from, 'queue'),
     withdraw: (ref, queuedSubmissionId) => runCodexWithdraw(ref, queuedSubmissionId, deps),
-    status: async (ref, since, receipt) => {
-      const result = await runCodexStatus(ref, deps, since, receipt);
-      if (result.ok && compactions.has(ref.id) && !result.value.archived)
-        return { ok: true, value: { ...result.value, status: 'running' } };
-      return result;
-    },
+    status: (ref, since, receipt) =>
+      runCodexStatus(ref, deps, since, receipt, compactions.has(ref.id)),
     turns: (ref, cursor, limit) => runCodexTurns(ref, cursor, limit, deps),
     stop: (ref) => runCodexStop(ref, deps),
     compact: async (ref) => {
