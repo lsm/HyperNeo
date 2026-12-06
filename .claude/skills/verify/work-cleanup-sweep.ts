@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { requestWorkCleanupSweep } from '../../../packages/daemon/src/lib/work-cleanup/disk-guard.ts';
 import { todoEvidenceFile, workerWorkKey } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -111,6 +112,9 @@ try {
   evidence.second = await rpc();
   assert.equal(existsSync(trees.clean), true);
   assert((evidence.second as typeof first).reply.kept.not_started_by_us.includes(trees.clean));
+  const cleanupNotes = raw.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes' AND instr(payload, 'Work cleanup:') > 0");
+  const manualNotes = cleanupNotes.all().length;
+  assert.equal(manualNotes, 2, 'manual sweeps queue a cleanup digest');
   raw.prepare("UPDATE job_queue SET run_at = ? WHERE status = 'pending'").run(Date.now() + 2 * 86400000);
   const job = app.jobQueue.enqueue({ queue: 'work.cleanup.sweep', payload: {}, runAt: Date.now() });
   await app.jobProcessor.tick();
@@ -127,6 +131,18 @@ try {
   evidence.nextRun = { runAt: nextRunAt, delayFromCompletionMs: nextRunAt - completedAt, pendingCount: next.length };
   assert(nextRunAt >= startedAt + hourMs && nextRunAt <= completedAt + hourMs,
     `expected one-hour reschedule, got ${nextRunAt - completedAt} ms after the sweep`);
+  const scheduledNotes = cleanupNotes.all().length - manualNotes;
+  evidence.digests = { manual: manualNotes, scheduled: scheduledNotes };
+  assert.equal(scheduledNotes, 0, 'a scheduled sweep with no removals queues no cleanup digest');
+  const diskJob = requestWorkCleanupSweep(app.jobQueue);
+  assert(diskJob);
+  await app.jobProcessor.tick();
+  await app.jobProcessor.stop();
+  assert.equal(app.jobQueue.getJob(diskJob.id)?.status, 'completed');
+  const diskNotes = cleanupNotes.all().length - manualNotes;
+  evidence.digests = { manual: manualNotes, scheduled: scheduledNotes, disk: diskNotes };
+  assert.equal(diskNotes, 1, 'a low-disk sweep queues a cleanup digest');
+  assert.deepEqual(app.jobQueue.listJobs({ queue: 'work.cleanup.sweep', status: 'pending' }).map(({ id }) => id), [next[0].id]);
   for (const file of retainedEvidence) assert.equal(readFileSync(file, 'utf8'), 'Retained completion evidence');
   evidence.retainedEvidence = retainedEvidence;
   evidence.mailbox = raw.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all();
