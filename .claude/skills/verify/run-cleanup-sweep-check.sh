@@ -15,12 +15,12 @@ trap cleanup EXIT
 set -m
 
 # Signals go to real processes. Only the sweep's process snapshot is simulated.
-for _ in orphan-daemon orphan-mock owned young unrelated legacy legacy-mock; do
+for _ in orphan-daemon orphan-mock owned young unrelated legacy legacy-mock orphan-watch; do
   bash -c 'sleep 300 & echo $!; wait' > "$fixture/child.${#groups[@]}" &
   groups+=("$!")
 done
 for _ in $(seq 1 100); do
-  [ ! -s "$fixture/child.6" ] || break
+  [ ! -s "$fixture/child.7" ] || break
   sleep 0.05
 done
 child=$(cat "$fixture/child.0")
@@ -36,6 +36,7 @@ $UID ${groups[3]} 1 ${groups[3]} 02:59:59 S hyperneo-verify:0:mock-api .claude/s
 $UID ${groups[4]} 1 ${groups[4]} 04:00:00 S bun run packages/cli/main.ts --port 8399 --host 127.0.0.1 --db-path /tmp/other/data/daemon.db
 $UID ${groups[5]} 1 ${groups[5]} 04:00:00 S bun run packages/cli/main.ts --port 9302 --host 127.0.0.1 --db-path /tmp/hyperneo-verify.legacy/data/daemon.db
 $UID ${groups[6]} 1 ${groups[6]} 04:00:00 S bun .claude/skills/verify/mock-api.ts
+$UID ${groups[7]} 1 ${groups[7]} 04:00:00 S hyperneo-verify:0:watch /repo/.claude/skills/verify/launch.sh --watch-owner
 ROWS
 cat > "$fixture/ps" <<'PS'
 #!/bin/bash
@@ -48,7 +49,7 @@ PS
 chmod +x "$fixture/ps"
 PATH="$fixture:$PATH" "$HERE/with-run.sh" true
 survivors=0
-for pid in "${groups[0]}" "${groups[1]}" "${groups[5]}" "${groups[6]}" \
+for pid in "${groups[0]}" "${groups[1]}" "${groups[5]}" "${groups[6]}" "${groups[7]}" \
   "$child" "$legacy_daemon_child" "$legacy_mock_child"; do
   if ps -p "$pid" -o stat= | awk '$1 !~ /^Z/ {live=1} END {exit !live}'; then
     survivors=$((survivors + 1))
