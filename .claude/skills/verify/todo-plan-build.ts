@@ -6,6 +6,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { neoPlanRefusal, neoRecordedPlanFacts } from '../../../packages/daemon/src/lib/neo/todo-follow-up.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { WorkDeliveryInputRepository } from '../../../packages/daemon/src/storage/repositories/work-delivery-input-repository.ts';
@@ -101,6 +102,22 @@ try {
   const noDoer = store.getTodo('plan')?.planCheck;
   assert(noDoer && 'stepIds' in noDoer, JSON.stringify(observed.noDoerReport));
   assert.deepEqual(noDoer.stepIds, ['step']);
+  db.prepare("UPDATE neo_todos SET plan_check_json=NULL WHERE id='plan'").run();
+  const planCheckReason = () => neoPlanRefusal(
+    neoRecordedPlanFacts(store.getTodo('plan')!, store.listTodos('ask'), []),
+    'check'
+  );
+  const cli = Bun.spawn([
+    process.execPath, 'packages/cli/main.ts', 'send', owner, '--from', result.value.ref.id,
+    '--check', 'pass', '--steps', 'step', 'Checked the plan from the CLI.',
+  ], { stdout: 'pipe', stderr: 'pipe' });
+  const [cliExit, cliOutput, cliError] = await Promise.all([
+    cli.exited, new Response(cli.stdout).text(), new Response(cli.stderr).text(),
+  ]);
+  observed.cli = { exit: cliExit, output: cliOutput, error: cliError };
+  assert.equal(cliExit, 0, cliError);
+  assert.equal(JSON.parse(cliOutput).kind, 'accepted');
+  assert.equal(planCheckReason(), null, 'the CLI report must satisfy the plan-check gate');
   db.prepare("UPDATE neo_todos SET plan_check_json=NULL WHERE id='plan'").run();
   const deliveryStore = new WorkDeliveryInputRepository(db);
   const author = await deliveryStore.accept('plan', `session:${owner}`, {
