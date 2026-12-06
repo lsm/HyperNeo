@@ -34,6 +34,36 @@ function makeAgent(overrides: Partial<SpaceLongHorizonAgent> = {}): SpaceLongHor
   };
 }
 
+test('exports existing agent thinking as canonical v8 data', () => {
+  const agent = makeAgent({
+    thinkingLevel: 'think32k',
+    modelPool: [
+      { model: 'sonnet', maxConcurrent: 1, weight: 10, thinkingLevel: 'think16k' },
+      { model: 'opus', maxConcurrent: 1, weight: 20, thinkingLevel: null },
+    ],
+  });
+  expect(exportAgent(agent)).toMatchObject({
+    version: 8,
+    thinkingLevel: 'xhigh',
+    modelPool: [{ thinkingLevel: 'medium' }, { thinkingLevel: null }],
+  });
+});
+
+test('imports v7 aliases and auto as canonical levels', () => {
+  expect(
+    validateExportedAgent({
+      version: 7,
+      type: 'agent',
+      name: 'Coder',
+      thinkingLevel: ' AUTO ',
+      modelPool: [{ model: 'sonnet', maxConcurrent: 1, weight: 10, thinkingLevel: 'extra  high' }],
+    })
+  ).toMatchObject({
+    ok: true,
+    value: { thinkingLevel: 'off', modelPool: [{ thinkingLevel: 'xhigh' }] },
+  });
+});
+
 function makeMinimalAgent(overrides: Partial<SpaceLongHorizonAgent> = {}): SpaceLongHorizonAgent {
   return {
     id: 'agent-uuid-2',
