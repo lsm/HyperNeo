@@ -16,5 +16,7 @@ through each path and opens the real sign-off card. It checks all eight refusal
 reasons, verifies rejected reports neither write a plan check nor queue a turn,
 and observes a failed verdict delivered without a passing check. The CLI exits
 nonzero and the desktop MCP tool shows the reason for a mismatched step list.
+Keep questions and remaining work in separate reports so they can be accepted
+even if a plan check is refused.
 The remote author delivery is a fixture. No model turn runs. Keep
 `observed.json`, `proof.log` and the wrapper exit status.

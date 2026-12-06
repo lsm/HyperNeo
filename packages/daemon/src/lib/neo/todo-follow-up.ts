@@ -191,6 +191,7 @@ export function neoPlanCheckBrief(
     'Fail if any step’s done condition can pass before that step’s work is done, for example a check on the first of several PRs.',
     'Report to Neo using message.send with check: { verdict: "pass" or "fail", stepIds: the IDs below }.',
     'From Bash use hyperneo send <neo> --check pass|fail --steps <id,id,…> "verdict and evidence". In a desktop worker use report with kind "done", text and the same check object.',
+    'Send questions and remaining work separately. A refused plan check rejects the whole report.',
     'If the plan-check receipt is refused and you cannot fix it by resending, report the reason with --kind blocked in the CLI or kind "blocked" in desktop report.',
     JSON.stringify(plan, null, 2),
     ...facts,

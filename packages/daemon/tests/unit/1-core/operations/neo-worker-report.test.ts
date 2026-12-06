@@ -1427,6 +1427,19 @@ test("a done report's remaining lands on the named todo only from that todo's do
     expect(elsewhere.kind).toBe('completed');
     expect(remaining('todo')).toBeNull();
 
+    const refusedCheck = await send({
+      to: 'neo',
+      kind: 'done',
+      text: 'First PR merged and the plan passes',
+      check: { verdict: 'pass', stepIds: ['step'] },
+      remaining: { todoId: 'todo', items: ['next PR'] },
+    });
+    expect(refusedCheck).toEqual({
+      kind: 'completed',
+      value: { kind: 'rejected', reason: 'no_check_delivery' },
+    });
+    expect(remaining('todo')).toBeNull();
+
     await send({
       to: 'neo',
       kind: 'done',
