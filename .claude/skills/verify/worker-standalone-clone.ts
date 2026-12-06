@@ -191,6 +191,8 @@ try {
   mkdirSync(join(remote, '.claude'));
   const settingsFile = '.claude/settings.local.json';
   const originalSettings = '{ "env": { "PROJECT_SETTING": "retain" } }\n';
+  await rpc('rpc:customEndpoints.add', { endpoint: { id: 'synthetic', name: 'Synthetic', type: 'anthropic-messages', baseUrl: 'http://127.0.0.1:1', models: [{ id: 'synthetic', name: 'Synthetic' }] } });
+  await rpc('rpc:models.list', { forceRefresh: true });
   for (const target of [settingsFile, 'project-settings.json']) {
     if (target !== settingsFile) {
       rmSync(join(remote, settingsFile));
@@ -220,6 +222,13 @@ try {
     assert.match(sandboxed.detail ?? '', /tracked.*settings|settings.*tracked/i);
     assert.equal(readFileSync(join(run, 'evidence/worker-cwd'), 'utf8'), trackedWorker);
     assert.equal(readFileSync(join(remote, target), 'utf8'), originalSettings);
+    if (target === settingsFile) {
+      const sdkWorker = await rpc('work.start', { ...request, adapter: 'hyperneo', provider: 'custom:synthetic', model: 'synthetic', title: 'Synthetic sandboxed SDK worker' }) as Result<WorkStarted>;
+      evidence.push({ target, sdkWorker });
+      assert(!sdkWorker.ok, 'sandboxed SDK work.start must refuse a tracked policy target');
+      assert.equal(sdkWorker.reason, 'preparation_failed');
+      assert.match(sdkWorker.detail ?? '', /tracked.*settings|settings.*tracked/i);
+    }
     await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'off' } });
   }
   const launchBeforeSettingsRefusal = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
@@ -265,7 +274,7 @@ try {
   assert.equal(existsSync(join(userDirectory, '.claude')), false);
   evidence.push({ userCreatedIdleResume: userSend, workerFlagsAbsent: true, userProjectSettingsAbsent: true });
   evidence.push({ port: app.server.port, worker, ownGit: true, independentObjectInodes: true, workerCommitAbsentInSource: true, dirtySourcePreserved: true, localIdentityPreserved: true, targetBranchVerified: true, onlyVerifiedRefRetained: true, lfsExplicitlyRefusedBeforeLaunch: true, failedStartCloneReleased: true, confirmedCloneRetained: true, status, scope: 'actual daemon/RPC/Git; synthetic Claude CLI; no OS sandbox claim in slice 1' });
-  console.log(`PASS prepared standalone clone, independent commit, dirty source preservation and explicit refusal: ${run}/evidence/observed.json`);
+  console.log(`PASS prepared standalone clone, independent commit, and project settings preserved; sandboxed Desktop and SDK starts refuse a tracked policy target: ${run}/evidence/observed.json`);
 } finally {
   ws?.close();
   await app?.cleanup();

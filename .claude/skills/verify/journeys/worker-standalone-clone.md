@@ -47,7 +47,8 @@ The tracked local settings cases use a regular file and a symlink to a tracked
 file. With sandboxing off, work.start leaves the tracked bytes and Git status
 unchanged and includes the Runtime Location brief in the launch. With sandboxing
 on, work.start reports why it cannot install the policy and never launches the
-worker. Both cases are recorded in `evidence/observed.json`.
+Desktop worker. A sandboxed SDK start reports the same refusal for the regular
+file. Inspect `evidence/observed.json` for the replies and settings observations.
 
 This slice proves checkout preparation through the actual daemon and Git, with a
 synthetic CLI peer. It does not prove OS sandbox enforcement, native path denials,
