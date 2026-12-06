@@ -37,5 +37,9 @@ printf '%s' "$APPLE_DESKTOP_PROVISIONING_PROFILE" | base64 -D > src-tauri/embedd
 # Tauri signs externalBin entries with the app's entitlements. A custom file
 # keeps the daemon's signature when Tauri signs the enclosing app and makes the DMG.
 signing_config="{\"bundle\":{\"externalBin\":[],\"macOS\":{\"files\":{\"MacOS/hyperneo\":\"${sidecar#src-tauri/}\"}}}}"
-cargo tauri build --config cua-driver-bundle.json --config "$signing_config" "$@"
+(
+    source ./tauri-dmg-detach.sh
+    export -f hdiutil
+    cargo tauri build --config cua-driver-bundle.json --config "$signing_config" "$@"
+)
 bash verify-macos-bundle.sh "${CARGO_TARGET_DIR:-src-tauri/target}/${target:+$target/}release/bundle/macos/HyperNeo.app"
