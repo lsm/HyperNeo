@@ -89,13 +89,19 @@ try {
       .run(worker);
   }
 
-  const save = async (type: 'user' | 'assistant', content: unknown, uuid = crypto.randomUUID()) => {
+  const save = async (
+    type: 'user' | 'assistant',
+    content: unknown,
+    uuid = crypto.randomUUID(),
+    inputKind?: 'system'
+  ) => {
     assert(
       await app.db.saveSDKMessage(worker, {
         type,
         uuid,
         session_id: worker,
         parent_tool_use_id: null,
+        inputKind,
         message: { role: type, content },
       } as SDKMessage)
     );
@@ -120,10 +126,21 @@ try {
           content: `Synthetic result ${i}\n${'x'.repeat(64 * 1024)}`,
         },
       ]);
+    if (i === 30) await save('user', 'Synthetic urgent system event', undefined, 'system');
   }
   const live = await app.sessionManager.getSessionForControl(worker);
   assert(live);
   await live.stateManager.setProcessing(inputId);
+  const pairing = new DevicePairingRepository(raw).createCode('human', null, true, Date.now());
+  await verifyAnsweredCardsWeb(
+    app,
+    run,
+    'en',
+    'reference',
+    pairing.code,
+    'logical-session-messages-web.mjs'
+  );
+  await live.stateManager.setIdle();
   const timing = { first: [] as number[], earlier: [] as number[], expand: [] as number[] };
   const read = async (name: keyof typeof timing, args = {}) => {
     const start = performance.now();
@@ -144,16 +161,6 @@ try {
   }
   writeFileSync(join(evidence, 'query-timing.json'), JSON.stringify(timing, null, 2));
   assert(Math.max(...Object.values(timing).flat()) < 250, JSON.stringify(timing));
-  const pairing = new DevicePairingRepository(raw).createCode('human', null, true, Date.now());
-  await verifyAnsweredCardsWeb(
-    app,
-    run,
-    'en',
-    'reference',
-    pairing.code,
-    'logical-session-messages-web.mjs'
-  );
-  await live.stateManager.setIdle();
 } finally {
   await app.cleanup();
   writeFileSync(join(evidence, 'cleanup.json'), JSON.stringify({ resourcesClosed: true }));

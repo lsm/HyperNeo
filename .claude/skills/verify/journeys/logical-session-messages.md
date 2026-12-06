@@ -2,7 +2,8 @@
 
 Build web and use the shared isolated setup in SKILL.md. Run the browser
 fixture against a synthetic Neo work session with 25 short exchanges followed
-by a turn containing 60 tool calls and 60 thinking blocks.
+by a turn containing 60 tool calls and 60 thinking blocks. An urgent system
+input arrives halfway through the turn and stays hidden.
 
 ```sh
 NODE_PATH=<Playwright modules> VERIFY_BROWSER=<Chromium executable> \
@@ -10,7 +11,7 @@ NODE_PATH=<Playwright modules> VERIFY_BROWSER=<Chromium executable> \
 ```
 
 Open the work session from its Neo publication. The original prompt and the
-running summary belong on the first page. The summary shows 60 tool calls and
+running summary belong on the first page. One summary shows 60 tool calls and
 60 thinking blocks. The WebSocket sends 20 logical rows with no step bodies.
 Expanding makes one request, reveals all 60 calls, and lets the first result
 open. Load two earlier pages and confirm the original prompt is still present.

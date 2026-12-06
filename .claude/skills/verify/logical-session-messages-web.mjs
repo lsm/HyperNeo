@@ -63,6 +63,8 @@ try {
   await prompt.waitFor();
   observed.promptCount = await prompt.count();
   observed.summary = await summary.innerText();
+  observed.turnSummaryCount = await pane.getByRole('button', { name: /tool calls/ }).count();
+  observed.systemInputCount = await pane.getByText('Synthetic urgent system event').count();
   const earlier = pane.getByRole('button', { name: 'Load earlier messages' });
   observed.earlierButton = await earlier.count();
   observed.closedDetailsRequests = expandedRequests;
@@ -70,6 +72,8 @@ try {
   console.log(JSON.stringify(observed));
   assert.equal(observed.promptCount, 1, 'The original prompt must appear in the first page');
   assert.match(observed.summary, /60 tool calls · 60 thinking/);
+  assert.equal(observed.turnSummaryCount, 1);
+  assert.equal(observed.systemInputCount, 0);
   assert.match(observed.summary, /sample-60\.txt\s+Running/);
   assert.deepEqual(observed.wire, { rows: 20, containsDetails: false });
   assert.equal(observed.closedDetailsRequests, 0);

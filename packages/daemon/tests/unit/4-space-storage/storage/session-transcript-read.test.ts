@@ -18,18 +18,26 @@ function put(
   id: string,
   type: string,
   content?: unknown,
-  options: { status?: string; parent?: string; session?: string } = {}
+  options: {
+    status?: string;
+    parent?: string;
+    session?: string;
+    inputKind?: 'system';
+    isReplay?: boolean;
+  } = {}
 ) {
   const message = {
     type,
     uuid: id,
+    inputKind: options.inputKind,
+    isReplay: options.isReplay,
     parent_tool_use_id: options.parent,
     message: { role: type, content },
   };
   const facts = deriveSdkMessageColumns(message);
   db.prepare(`INSERT INTO sdk_messages
-    (id, session_id, message_type, sdk_message, timestamp, send_status, is_terminal, parent_tool_use_id, has_tool_result, tool_result_only)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    (id, session_id, message_type, sdk_message, timestamp, send_status, is_terminal, parent_tool_use_id, has_tool_result, tool_result_only, input_kind, is_replay)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     id,
     options.session ?? 's',
     type,
@@ -39,7 +47,9 @@ function put(
     Number(type === 'result'),
     options.parent ?? null,
     facts.has_tool_result,
-    facts.tool_result_only
+    facts.tool_result_only,
+    facts.input_kind,
+    facts.is_replay
   );
 }
 
@@ -119,5 +129,24 @@ describe('readSessionTranscript', () => {
     const after = first.rows.at(-1) as SessionTranscriptRow;
     const last = readSessionTranscript(db, 's', { turnId: 'call-0', after });
     expect(last).toMatchObject({ rows: [{ id: 'call-200' }], hasMore: false });
+  });
+
+  test('keeps system inputs and replayed prompts from splitting a turn', () => {
+    put('first', 'user', 'Start');
+    put('early', 'assistant', [tool(1)]);
+    put('wake', 'user', 'Urgent event', { inputKind: 'system' });
+    put('middle', 'assistant', [tool(2)]);
+    put('replay', 'user', 'Replayed prompt', { isReplay: true });
+    put('late', 'assistant', [tool(3)]);
+    const page = readSessionTranscript(db, 's', {});
+    expect(page.rows.map((row) => row.id)).toEqual(['first', 'early', 'replay']);
+    expect(page.rows[1].turn).toMatchObject({ tools: 3, ended: false });
+    const older = readSessionTranscript(db, 's', { before: page.rows[2] });
+    expect(older.rows[1].turn).toMatchObject({ tools: 3 });
+    expect(readSessionTranscript(db, 's', { turnId: 'early' }).rows.map((row) => row.id)).toEqual([
+      'early',
+      'middle',
+      'late',
+    ]);
   });
 });
