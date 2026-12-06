@@ -120,7 +120,7 @@ export function NeoComposer({
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle');
   const [interim, setInterim] = useState('');
   const voiceBusy = voicePhase !== 'idle';
-  const showVoiceRecording = voiceBusy && voicePhase !== 'starting';
+  const showVoiceRecording = voicePhase === 'recording' || voicePhase === 'working';
   const recordingVoice = voicePhase === 'recording';
   const listening = recordingVoice || voicePhase === 'working';
   const attachments = useNeoAttachments(sessionId);
@@ -183,7 +183,7 @@ export function NeoComposer({
     setFocused(true);
   };
   const showStop =
-    !!onStop && store.isWorking.value && !showVoiceRecording && !draft.trim() && !hasAttachments;
+    !!onStop && store.isWorking.value && !voiceBusy && !draft.trim() && !hasAttachments;
   const quoteAuthor = quote?.author === 'You' ? t('chat.you') : 'Neo';
   const thought = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -213,7 +213,6 @@ export function NeoComposer({
     finishVoice.current = finish;
   }, []);
   const fileInput = useRef<HTMLInputElement>(null);
-  const inFlight = useRef(false);
   const sendingText = useRef<string | null>(null);
   const sendingQuote = useRef<NeoQuote | undefined>(undefined);
   const alive = useRef(true);
@@ -254,7 +253,6 @@ export function NeoComposer({
     if (sendingText.current === submitted) return;
     sendingText.current = submitted;
     sendingQuote.current = quote;
-    inFlight.current = true;
     setSending(true);
     onError('');
     const current = () => alive.current && currentSession.current === sessionId;
@@ -299,7 +297,6 @@ export function NeoComposer({
       if (sendingText.current === submitted) {
         sendingText.current = null;
         sendingQuote.current = undefined;
-        inFlight.current = false;
         if (current()) setSending(false);
       }
     }
@@ -317,17 +314,10 @@ export function NeoComposer({
     const composed =
       record.sendText ??
       combineVoiceSubmission(record.sendDraft ?? draft, transcript, record.sendContext?.suffix);
-    if (!composed.trim() || inFlight.current || sending || !connected || noNetwork)
-      return { kind: 'unconfirmed' };
-    inFlight.current = true;
-    setSending(true);
+    if (!composed.trim() || !connected || noNetwork) return { kind: 'unconfirmed' };
     onError('');
     const hub = connectionManager.getHubIfConnected();
-    if (!hub) {
-      inFlight.current = false;
-      setSending(false);
-      return { kind: 'unconfirmed' };
-    }
+    if (!hub) return { kind: 'unconfirmed' };
     try {
       const outcome = await submitVoiceSendIntent(hub, record, composed);
       if (
@@ -361,9 +351,6 @@ export function NeoComposer({
       return outcome;
     } catch {
       return { kind: 'unconfirmed' };
-    } finally {
-      inFlight.current = false;
-      if (alive.current) setSending(false);
     }
   }
   const showQuote = quote && (!sending || quote !== sendingQuote.current);
@@ -475,7 +462,7 @@ export function NeoComposer({
           text={draft}
           start={draft.length}
           end={draft.length}
-          transcribing={voicePhase === 'sending' || voicePhase === 'drafting'}
+          transcribing={false}
           interim={interim}
           newLine
           hint={listening ? t('composer.listening') : undefined}

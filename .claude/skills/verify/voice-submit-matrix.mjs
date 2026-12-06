@@ -137,7 +137,7 @@ try {
       0
     );
     await call('release');
-    await form.getByRole('button', { name: 'Start voice input', exact: true }).waitFor();
+    await form.getByTestId('voice-transcribing').waitFor({ state: 'hidden' });
     await form.locator('textarea').waitFor();
     await page.waitForTimeout(150);
     if (item.action === 'stop-only') {

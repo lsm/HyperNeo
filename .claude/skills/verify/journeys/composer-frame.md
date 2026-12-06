@@ -81,9 +81,8 @@ library compatibility helper otherwise rewrites fireEvent.change back to input).
 For transcription progress, run `composer-transcribing.sh 19346` through the same
 wrapper on a designated test host. The ASR fixture takes an optional fourth
 argument in milliseconds; this journey delays final output by four seconds.
-Both themes and widths must show a spinner only inside the initiating Stop or
-Send button, plain Transcribing text instead of waveform bars, and no extra draft
-status line. Retain eight screenshots and transcribing.json. The shared default
+Both themes and widths must show a separate Transcribing status, remove the
+recording panel and make the mic available while the reply is pending. Retain eight screenshots and transcribing.json. The shared default
 ASR has no delay; a preview can use five seconds without changing app timing.
 The browser waits for actual interim text inside the recording draft and a timer
 advance before stopping, so a too-short fake recording cannot take the silence
@@ -91,7 +90,7 @@ rejection path instead of the transcription path.
 
 The same wrapper also runs composer-review-scope.mjs against the real classic
 /session route. Classic recording must retain red waveform bars, a filled 36px
-cancel control and inline transcription progress outside .neo-shell. Four theme/
+cancel control during capture and separate transcription progress after stop. Four theme/
 viewport combinations cover that surface; two additional Neo views verify the
 Chinese transcription label. The ASR fixture accepts both live WebSocket audio
 and batch HTTP uploads, with the same optional finalization delay.

@@ -8,9 +8,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const launched = chromium.launch({
   executablePath: process.env.VERIFY_BROWSER,
   handleSIGTERM: false,
-  args: [
-    '--autoplay-policy=no-user-gesture-required',
-  ],
+  args: ['--autoplay-policy=no-user-gesture-required'],
 });
 const results = {};
 
@@ -38,8 +36,15 @@ try {
   const storageState = await pairing.storageState();
   await pairing.close();
 
-  for (const hasTouch of [false, true]) {
-    const name = hasTouch ? 'touch' : 'desktop';
+  const cases = [
+    { surface: 'neo', hasTouch: false, streaming: false },
+    { surface: 'neo', hasTouch: true, streaming: true },
+    { surface: 'neo', hasTouch: true, streaming: false, send: true },
+    { surface: 'session', hasTouch: false, streaming: false },
+    { surface: 'session', hasTouch: true, streaming: false },
+  ];
+  for (const { surface, hasTouch, streaming, send } of cases) {
+    const name = `${surface}-${hasTouch ? 'touch' : 'desktop'}${send ? '-send' : ''}`;
     const result = (results[name] = {});
     const context = await browser.newContext({
       storageState,
@@ -90,13 +95,20 @@ try {
     };
     const press = (button) => (hasTouch ? button.tap() : button.click());
     try {
-      await page.goto(`${fixture.base}/neo`);
+      await call('mode', { streaming });
+      await page.goto(`${fixture.base}/${surface === 'neo' ? 'neo' : `session/${fixture.sessionId}`}`);
       assert.equal(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), hasTouch);
-      const form = page.locator('form.neo-composer-input');
+      const form = surface === 'neo'
+        ? page.locator('form.neo-composer-input')
+        : page.locator('form').filter({ has: page.locator('textarea') }).or(
+            page.locator('form').filter({ has: page.getByTestId('voice-recording-panel') })
+          );
       const start = form.getByRole('button', { name: 'Start voice input', exact: true });
       const cancel = form.getByRole('button', { name: 'Cancel microphone startup', exact: true });
       const stop = form.getByRole('button', {
-        name: 'Stop recording and keep the text as a draft',
+        name: surface === 'neo'
+          ? 'Stop recording and keep the text as a draft'
+          : 'Stop recording and transcribe',
         exact: true,
       });
       const bars = form.getByTestId('voice-bars');
@@ -117,7 +129,7 @@ try {
       assert.equal(await form.getByText('Listening. Your words appear here.').count(), 0);
       await press(cancel);
       await start.waitFor();
-      assert.equal((await call('stats')).received, 0);
+      if (!streaming) assert.equal((await call('stats')).received, 0);
       assert.equal(await draft.inputValue(), 'Typed first');
       await page.evaluate(() => window.discardCapture());
 
@@ -131,7 +143,7 @@ try {
       assert(result.delayMs >= 200, 'Waveform must give the microphone time to stabilize');
       await page.waitForFunction(() =>
         [...document.querySelectorAll('[data-testid="voice-bars"] > div')].some(
-          (bar) => Number(bar.style.transform.match(/scaleY\(([^)]+)\)/)?.[1]) > 0.1
+          (bar) => Number(bar.style.transform.slice(7, -1)) > 0.1
         )
       );
       await page.screenshot({ path: `${run}/evidence/${name}-recording.png` });
@@ -143,7 +155,10 @@ try {
         downloadThroughput: 50_000,
         uploadThroughput: 50_000,
       });
-      await press(stop);
+      const finish = send
+        ? form.getByRole('button', { name: 'Stop recording and send the message', exact: true })
+        : stop;
+      await press(finish);
       const deadline = Date.now() + 12_000;
       do {
         result.asr = await call('stats');
@@ -151,29 +166,61 @@ try {
         await new Promise((resolve) => setTimeout(resolve, 25));
       } while (Date.now() < deadline);
       assert(result.asr.held, 'Stopping must submit captured audio for transcription');
-      assert(result.asr.bytes >= 8_044, 'The WAV must include audio captured during startup');
+      assert.equal(result.asr.route, streaming ? 'streaming' : 'batch');
+      assert(result.asr.bytes >= (streaming ? 1 : 8_044), 'ASR must receive captured audio');
       await page.screenshot({ path: `${run}/evidence/${name}-transcribing.png` });
       result.micAvailable = (await start.count()) === 1 && (await start.isEnabled());
       result.waveformVisible = (await form.getByTestId('voice-recording-panel').count()) !== 0;
       assert(result.micAvailable, 'The mic must unlock while transcription is held');
       assert(!result.waveformVisible, 'Stop must remove the waveform');
-      await page.evaluate(() => window.discardCapture());
+      await page.evaluate(() => {
+        window.discardCapture();
+        window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), 50);
+        window.cancelAnimationFrame = clearTimeout;
+      });
       await press(start);
       await page.waitForFunction(() => typeof window.releaseCapture === 'function');
       await page.evaluate(() => window.releaseCapture());
       await bars.waitFor();
       assert((await call('stats')).held, 'A new recording must run while transcription is held');
+      const before = (await call('observed')).receipts.length;
       await call('release');
+      await page.waitForTimeout(650);
+      const cadence = await bars.locator('div').evaluateAll((columns) => ({
+        available: columns.length,
+        painted: columns.filter((column) => Number(column.style.transform.slice(7, -1)) > 0.1).length,
+      }));
+      result.cadence = cadence;
+      assert(cadence.available >= 18);
+      assert(
+        cadence.painted >= Math.min(25, cadence.available),
+        'Waveform must advance by elapsed time at 20 frames per second'
+      );
+      await page.screenshot({ path: `${run}/evidence/${name}-recording-again.png` });
       assert(await bars.isVisible(), 'The previous transcript must leave capture running');
       await press(form.getByRole('button', { name: 'Cancel recording', exact: true }));
-      await page.waitForFunction(
-        () =>
-          document.querySelector('form.neo-composer-input textarea')?.value ===
-          'Typed first\nSpoken after startup'
-      );
-      result.draft = await draft.inputValue();
-      result.sends = (await call('observed')).receipts.length;
-      assert.equal(result.sends, 0);
+      if (send) {
+        const sendDeadline = Date.now() + 12_000;
+        let seen;
+        do {
+          seen = await call('observed');
+          if (seen.receipts.length > before) break;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        } while (Date.now() < sendDeadline);
+        result.sends = seen.receipts.length - before;
+        assert.equal(result.sends, 1);
+        assert.equal(seen.durable.length, 1);
+        assert.match(JSON.stringify(seen.receipts.at(-1).input), /Spoken after startup/);
+      } else {
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll('form textarea')].some(
+            (field) => field.value.includes('Typed first') && field.value.includes('Spoken after startup')
+          )
+        );
+        result.draft = await draft.inputValue();
+        result.sends = (await call('observed')).receipts.length - before;
+        assert.equal(result.sends, 0);
+      }
     } catch (error) {
       result.error = String(error);
       await page.screenshot({ path: `${run}/evidence/${name}-failure.png` });

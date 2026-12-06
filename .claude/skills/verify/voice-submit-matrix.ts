@@ -84,7 +84,7 @@ const asr = Bun.serve({
       const current = socket.data.current;
       if (typeof message !== 'string') {
         current.bytes += message.byteLength;
-        socket.send(streamFinal('Interim speech', false));
+        if (phase !== 'capture-readiness') socket.send(streamFinal('Interim speech', false));
         return;
       }
       if (JSON.parse(message).type === 'CloseStream') {
@@ -137,7 +137,8 @@ try {
   const conversationId = root.slice(4);
   const publicationId = crypto.randomUUID();
   const at = new Date().toISOString();
-  await app.db.createSession({
+  const sessionId = crypto.randomUUID();
+  const session = {
     id: root,
     title: 'Synthetic voice send',
     workspacePath: join(run, 'workspace'),
@@ -146,7 +147,10 @@ try {
     status: 'active',
     config: { queryMode: 'manual' },
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0 },
-  });
+  } as const;
+  await app.db.createSession(session);
+  if (phase === 'capture-readiness')
+    await app.db.createSession({ ...session, id: sessionId, title: 'Synthetic session voice' });
   const raw = app.db.getDatabase();
   new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   raw
@@ -259,6 +263,7 @@ try {
       asr: `http://127.0.0.1:${asr.port}`,
       phase,
       publicationId,
+      sessionId,
       code: pair.code,
     })
   );

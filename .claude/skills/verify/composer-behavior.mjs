@@ -66,11 +66,11 @@ try {
     await form.getByTestId('voice-transcribing').waitFor();
     const oldId = await waitForOrdinal(context, beforeFinish);
     const oldText = `Proof transcript ${oldId}.`;
-    const cancel = form.getByRole('button', { name: 'Cancel recording', exact: true });
+    const cancel = form.getByRole('button', { name: 'Cancel transcription', exact: true });
     assert.equal(await cancel.isEnabled(), true);
     await page.screenshot({ path: `${run}/evidence/${mode}-${width}-${intent}-pending.png` });
     await cancel.click();
-    await form.getByRole('button', { name: 'Start voice input', exact: true }).waitFor();
+    await form.getByTestId('voice-transcribing').waitFor({ state: 'hidden' });
     assert.equal(await input.inputValue(), 'Original draft.');
     if (mode !== 'streaming') await waitForCancellation(context, oldId);
     await page.getByTestId('pending-voice-audio-tray').waitFor({ state: 'hidden' });
@@ -82,7 +82,7 @@ try {
     await form.getByTestId('voice-transcribing').waitFor();
     const newText = `Proof transcript ${await waitForOrdinal(context, beforeNewFinish)}.`;
     assert.notEqual(newText, oldText);
-    await form.getByRole('button', { name: 'Start voice input', exact: true }).waitFor();
+    await form.getByTestId('voice-transcribing').waitFor({ state: 'hidden' });
     assert.equal(await input.inputValue(), `Original draft.\n${newText}`);
     assert.equal((await page.locator('article').allTextContents()).join('\n').includes(oldText), false);
     receipts.push({ mode, theme, width, intent, cancelledTextDiscarded: true, nextRecordingPreserved: true });
@@ -115,7 +115,7 @@ try {
     const stoppedAtMs = Date.now() - began;
     assert(stoppedAtMs >= 239000 && stoppedAtMs <= 250000, `cap stopped at ${stoppedAtMs}ms`);
     await page.screenshot({ path: `${run}/evidence/cap-transcribing.png` });
-    await form.getByRole('button', { name: 'Start voice input', exact: true }).waitFor();
+    await form.getByTestId('voice-transcribing').waitFor({ state: 'hidden' });
     assert.match(await input.inputValue(), /^Capped draft\.\nProof transcript \d+\.$/);
     await page.getByTestId('pending-voice-audio-tray').waitFor({ state: 'hidden' });
     await page.screenshot({ path: `${run}/evidence/cap-draft.png` });

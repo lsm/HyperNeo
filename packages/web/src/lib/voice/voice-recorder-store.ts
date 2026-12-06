@@ -52,6 +52,7 @@ class VoiceRecorderStore {
     ownerScopeId?: string | null,
     ownerTaskId?: string | null
   ): Promise<void> => {
+    if (this.stopping) await this.teardown();
     if (this.isRecording.value || this.starting || this.stopping)
       throw new Error('Voice recorder is busy');
     if (this.stoppedByLimit && this.recordingOwnerId.value !== null) {

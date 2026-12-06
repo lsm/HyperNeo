@@ -77,6 +77,10 @@ beforeEach(() => {
   voice.recording = false;
   voice.starting = false;
   voice.hub = null;
+  voice.stop.mockImplementation(async () => {
+    voice.recording = false;
+    return { audioBase64: 'aGk=', mimeType: 'audio/wav', peakLevel: 0.5 };
+  });
 });
 afterEach(cleanup);
 
@@ -250,7 +254,7 @@ describe('Neo voice', () => {
         intent: 'draft',
         sendDraft: 'typed first',
       },
-      expect.objectContaining({ stopRecording: voice.stop })
+      expect.objectContaining({ stopRecording: expect.any(Function) })
     );
     expect(voice.deleteRecord).toHaveBeenCalledWith('recording');
   });
@@ -363,13 +367,11 @@ describe('Neo voice', () => {
       const stop = screen.getByRole('button', {
         name: 'Stop recording and keep the text as a draft',
       });
-      voice.recording = false;
       if (via === 'Stop') fireEvent.click(stop);
       else (sendFromComposer as unknown as (intent: 'draft' | 'send') => void)('send');
       await waitFor(() => expect(onPhase).toHaveBeenLastCalledWith(phase));
-      expect(stop.hasAttribute('disabled')).toBe(true);
-      expect(stop.getAttribute('aria-busy')).toBe(String(phase === 'drafting'));
-      expect(Boolean(stop.querySelector('[aria-label="Loading"]'))).toBe(phase === 'drafting');
+      expect(stop.isConnected).toBe(false);
+      expect(screen.getByTestId('voice-transcribing')).toBeTruthy();
       finish({ kind: 'silent-recording' });
       await waitFor(() => expect(onPhase).toHaveBeenLastCalledWith('idle'));
     }
@@ -489,10 +491,11 @@ describe('Neo voice', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Stop recording and keep the text as a draft' })
     );
+    await waitFor(() => expect(dependencies).toBeDefined());
     view.unmount();
     expect(dependencies?.isMounted()).toBe(false);
     expect(dependencies?.currentSessionId()).toBe('neo:club');
-    expect(voice.cancel).toHaveBeenCalled();
+    expect(voice.cancel).not.toHaveBeenCalled();
     finish({
       kind: 'routed',
       outcome: { kind: 'deliver-unmounted', transcript: 'Eight people', mode: 'stay' },
