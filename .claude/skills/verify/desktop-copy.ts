@@ -45,7 +45,7 @@ const host = createServer((socket) => {
       ...(status ? { structuredContent: { ...sample, contents: marker }, content: [{ type: 'text', text: marker }] }
         : changed === null ? {} : changed === 'legacy' ? { clipboard_changed: true }
         : changed === 'unverifiable' ? { clipboard: 'unverifiable', clipboard_changed: true } : {
-          clipboard: { changed, byte_length: sample.byte_length, type: sample.type, contents: marker },
+          clipboard: { changed, byte_length: changed ? sample.byte_length : null, type: changed ? sample.type : null, contents: marker },
         }),
     } }) + '\n');
   });

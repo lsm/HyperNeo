@@ -9,11 +9,15 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
 ```
 
 Expect `clipboard` to contain `changed`, `type` and `byte_length` on input
-results, or `unverifiable` when the host cannot observe an action. The reply
-and audit must contain zero clipboard content. A clipboard copy described in
-the task or report requires evidence. An ordinary file copy can finish without
-changing the clipboard. A change from an unlabeled action on the current todo
-permits an unlabeled clipboard copy report. Explicit step IDs require their own
+results, or `unverifiable` when the host cannot observe an action. An unchanged
+count returns null for `type` and `byte_length` without reading pasteboard data.
+The reply and audit must contain zero clipboard content. A clipboard copy described in
+the task or report requires evidence. The wording check recognizes common
+value copies, including tracking numbers. Reports such as “copied it” need
+clipboard context in the task or a `copy_step` ID to establish what was copied.
+An ordinary file copy can finish without changing the clipboard. A change from
+an unlabeled action on the current todo permits an unlabeled clipboard copy report.
+Explicit step IDs require their own
 settled evidence. An older host's positive change flag can verify a labeled step
 when the metadata field is absent. The audit entry keeps its ID and shows when the
 result was recorded. Keep

@@ -23,16 +23,17 @@ export type ClipboardEvidenceRead = (
 
 const CLIPBOARD_DESTINATION =
   /\b(?:copy|copied|copying|put|placed?|saved?)\b[^.!?\n]*\b(?:on|in|to|into|onto) (?:the )?(?:clipboard|pasteboard)\b|(?:\u590d\u5236|\u62f7\u8d1d)[^\n]*\u526a\u8d34\u677f/i;
-const CLIPBOARD_SELECTION = /\b(?:copy|copied|copying) (?:the )?(?:selection|selected text)\b/i;
-const CLIPBOARD_CONTROL =
-  /\b(?:click|press|select|choose) (?:the )?["'`]?copy (?:link|url|text)\b/i;
+const COPYABLE_VALUE =
+  '(?:value|tracking number|reference number|confirmation number|link|url|selection|selected text|text)';
+const COPY_VALUE = new RegExp(
+  String.raw`\b(?:(?:copy|copied|copying)\s+(?:(?:the|this|that)\s+)?${COPYABLE_VALUE}` +
+    String.raw`|${COPYABLE_VALUE}\s+(?:(?:was|is)\s+)?copied)\b(?!\s+(?:file|document)\b)` +
+    String.raw`(?![^.!?\n]*\b(?:into|onto)\b|\s+to\s+(?:(?:a|an|the)\s+)?(?:file|folder|ticket|document)\b)`,
+  'i'
+);
 
 function mentionsClipboardCopy(text: string) {
-  return (
-    CLIPBOARD_DESTINATION.test(text) ||
-    CLIPBOARD_SELECTION.test(text) ||
-    CLIPBOARD_CONTROL.test(text)
-  );
+  return CLIPBOARD_DESTINATION.test(text) || COPY_VALUE.test(text);
 }
 
 export function requireVerifiedCopy(
