@@ -1,11 +1,11 @@
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
-import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { todoEvidenceFile, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -15,6 +15,7 @@ mkdirSync(join(run, 'evidence'), { recursive: true });
 const evidence: Record<string, unknown> = {};
 
 const repo = join(run, 'repo');
+const origin = join(run, 'origin.git');
 const git = (...args: string[]) => {
   const result = spawnSync(
     'git',
@@ -27,18 +28,26 @@ const git = (...args: string[]) => {
 mkdirSync(repo);
 git('init', '-b', 'dev');
 git('commit', '--allow-empty', '-m', 'synthetic');
+git('init', '--bare', '-b', 'dev', origin);
+git('remote', 'add', 'origin', origin);
+git('push', 'origin', 'dev');
 
 const places = ['builds', 'scratch', 'ghConfig', 'evidence'] as const;
-function plantFolders(root: string) {
-  const locations = workerWorkLocations(root);
+const locationsFor = (root: string) => ({ ...workerWorkLocations(root), evidence: dirname(todoEvidenceFile(basename(root))) });
+function plantFolders(root: string, emptyBuilds = false) {
+  const locations = locationsFor(root);
   for (const place of places) {
     mkdirSync(locations[place], { recursive: true });
-    writeFileSync(join(locations[place], 'synthetic'), place);
+    if (place !== 'builds' || !emptyBuilds) writeFileSync(join(locations[place], 'synthetic'), place);
   }
   return locations;
 }
-const present = (root: string) =>
-  Object.fromEntries(places.map((place) => [place, existsSync(join(workerWorkLocations(root)[place], 'synthetic'))]));
+const contents = (root: string) =>
+  Object.fromEntries(places.map((place) => {
+    const file = join(locationsFor(root)[place], 'synthetic');
+    return [place, existsSync(file) ? readFileSync(file, 'utf8') : null];
+  }));
+const keptContents = Object.fromEntries(places.map((place) => [place, place]));
 
 const config = () => getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') });
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
@@ -65,11 +74,11 @@ async function rpc(method: string, data: unknown) {
   return reply;
 }
 
-async function worktreeSession(name: string) {
-  const worktreePath = join(run, 'worktrees', name);
+async function worktreeSession(name: string, missing = false) {
+  const worktreePath = join(run, 'data/worktrees', name);
   const branch = `session/${name}`;
-  git('worktree', 'add', '-b', branch, worktreePath, 'dev');
-  plantFolders(worktreePath);
+  if (!missing) git('worktree', 'add', '-b', branch, worktreePath, 'dev');
+  plantFolders(worktreePath, missing);
   const now = new Date().toISOString();
   await app!.db.createSession({
     id: name,
@@ -90,20 +99,19 @@ try {
   await app.jobProcessor.stop();
   assert.notEqual(app.server.port, 8399);
 
-  const sibling = join(run, 'worktrees', 'sibling');
+  const sibling = join(run, 'data/worktrees', 'sibling');
   plantFolders(sibling);
   const archived = await worktreeSession('archived');
   const archive = await rpc('session.archive', { sessionId: 'archived', confirmed: true });
   assert(!archive.error, JSON.stringify(archive));
-  evidence.archive = { treeRemoved: !existsSync(archived), folders: present(archived), sibling: present(sibling) };
-  assert.deepEqual(present(archived), { builds: false, scratch: false, ghConfig: false, evidence: true });
-  assert.deepEqual(present(sibling), { builds: true, scratch: true, ghConfig: true, evidence: true });
+  evidence.archive = { checkoutKept: existsSync(archived), folders: contents(archived), sibling: contents(sibling) };
 
   const deleted = await worktreeSession('deleted');
+  const note = join(deleted, 'unsaved.txt');
+  writeFileSync(note, 'synthetic local draft');
   const removal = await rpc('session.delete', { sessionId: 'deleted', confirmed: true });
   assert(!removal.error, JSON.stringify(removal));
-  evidence.delete = { treeRemoved: !existsSync(deleted), folders: present(deleted) };
-  assert.deepEqual(present(deleted), { builds: false, scratch: false, ghConfig: false, evidence: true });
+  evidence.delete = { checkoutKept: existsSync(deleted), noteKept: existsSync(note), folders: contents(deleted) };
 
   const inPlace = join(run, 'in-place');
   mkdirSync(inPlace);
@@ -121,30 +129,19 @@ try {
   });
   const kept = await rpc('session.archive', { sessionId: 'in-place', confirmed: true });
   assert(!kept.error, JSON.stringify(kept));
-  evidence.inPlace = { folderKept: existsSync(inPlace), folders: present(inPlace) };
-  assert.deepEqual(present(inPlace), { builds: true, scratch: false, ghConfig: true, evidence: true });
+  evidence.inPlace = { folderKept: existsSync(inPlace), folders: contents(inPlace) };
 
-  const blocked = await worktreeSession('blocked');
-  const blockedBuilds = workerWorkLocations(blocked).builds;
-  const originalSpawn = Bun.spawn;
-  Bun.spawn = ((args, options) => {
-    if (Array.isArray(args) && args.includes('worker-runtime-cleanup') && args.includes(blockedBuilds)) {
-      args = [...args];
-      args[args.indexOf('/bin/sh') + 2] = "printf 'synthetic cleanup boundary unavailable' >&2; exit 23";
-    }
-    return originalSpawn(args, options);
-  }) as typeof Bun.spawn;
-  let failed: Record<string, unknown>;
-  try {
-    failed = await rpc('session.archive', { sessionId: 'blocked', confirmed: true });
-  } finally {
-    Bun.spawn = originalSpawn;
-  }
-  const row = app.db.getSession('blocked');
-  evidence.failure = { rpcError: failed.error ?? null, status: row?.status, folders: present(blocked) };
-  assert(!failed.error, JSON.stringify(failed));
-  assert.equal(row?.status, 'archived');
-  assert.deepEqual(present(blocked), { builds: true, scratch: false, ghConfig: false, evidence: true });
+  const missing = await worktreeSession('missing', true);
+  const missingArchive = await rpc('session.archive', { sessionId: 'missing', confirmed: true });
+  assert(!missingArchive.error, JSON.stringify(missingArchive));
+  evidence.missing = { emptyBuildsRemoved: !existsSync(workerWorkLocations(missing).builds), folders: contents(missing) };
+
+  assert.deepEqual(evidence.archive, { checkoutKept: true, folders: keptContents, sibling: keptContents });
+  assert.deepEqual(evidence.delete, { checkoutKept: true, noteKept: true, folders: keptContents });
+  assert.equal(readFileSync(note, 'utf8'), 'synthetic local draft');
+  assert.equal(git('rev-parse', 'session/deleted'), git('rev-parse', 'dev'));
+  assert.deepEqual(evidence.inPlace, { folderKept: true, folders: keptContents });
+  assert.deepEqual(evidence.missing, { emptyBuildsRemoved: true, folders: { ...keptContents, builds: null } });
 
   const health = await rpc('system.health', {});
   assert(!health.error, JSON.stringify(health));
@@ -152,7 +149,7 @@ try {
   assert(existsSync(join(run, 'data/daemon.db')));
   assert.equal(readFileSync(join(workerWorkLocations(sibling).ghConfig, 'synthetic'), 'utf8'), 'ghConfig');
   evidence.passed = true;
-  console.log('PASS archive and delete remove a removed tree\'s work folders; in-place, sibling and evidence folders stay; failure is nonfatal');
+  console.log('PASS archive and delete preserve legacy worktrees, saved branches and nonempty worker folders; a missing checkout leaves only its nonempty folders');
 } finally {
   ws?.close();
   await app?.cleanup();
