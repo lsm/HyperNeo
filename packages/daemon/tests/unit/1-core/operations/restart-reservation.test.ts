@@ -15,7 +15,7 @@ import {
   createTestSession,
 } from '../../../helpers/database.ts';
 
-const clear = { neo: 'idle', streams: false, speech: false } as const;
+const clear = { neo: 'idle', streams: false, speech: false, workerTurn: false } as const;
 const caller = {
   source: 'mcp',
   principal: 'session-door',
@@ -23,16 +23,15 @@ const caller = {
   device: { deviceId: 'fixture', kind: 'human' },
 } as const;
 
-test('only all-clear facts admit a restart', () => {
-  expect(planRestartReservation(clear)).toEqual({ value: true });
-  for (const facts of [
-    { ...clear, neo: 'busy' },
-    { ...clear, neo: 'unavailable' },
-    { ...clear, streams: true },
-    { ...clear, speech: true },
-  ]) {
-    expect(planRestartReservation(facts)).toHaveProperty('reason');
-  }
+test.each([
+  { facts: clear, expected: { value: true } },
+  { facts: { ...clear, neo: 'busy' }, expected: { reason: 'neo_busy' } },
+  { facts: { ...clear, neo: 'unavailable' }, expected: { reason: 'unavailable' } },
+  { facts: { ...clear, streams: true }, expected: { reason: 'voice_busy' } },
+  { facts: { ...clear, speech: true }, expected: { reason: 'voice_busy' } },
+  { facts: { ...clear, workerTurn: true }, expected: { reason: 'worker_busy' } },
+])('planRestartReservation admits only clear facts (%j)', ({ facts, expected }) => {
+  expect(planRestartReservation(facts)).toEqual(expected);
 });
 
 test('reservation expires without extending on a repeated request', () => {
