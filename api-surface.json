@@ -7107,7 +7107,7 @@
                     "type": "integer"
                   },
                   "secret_copy": {
-                    "description": "Ask for one-time approval while the person is present in an authorized secret-copy flow.",
+                    "description": "Request approval in a secret-copy flow.",
                     "type": "boolean"
                   }
                 },
@@ -7118,7 +7118,7 @@
               },
               "tool": {
                 "const": "clipboard_clear",
-                "description": "Clear the clipboard before a copy action in an approved app and return empty metadata. The person must be away, or approve this one clear in an authorized secret-copy flow.",
+                "description": "Clear the clipboard before a copy. Requires an idle desktop or one-time secret-copy approval. Returns metadata only.",
                 "type": "string"
               }
             },
@@ -7286,7 +7286,7 @@
               },
               "tool": {
                 "const": "double_click",
-                "description": "Double-click inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+                "description": "Double-click in the approved window. Read get_window_state first. Use screenshot pixels.",
                 "type": "string"
               }
             },
@@ -7335,7 +7335,7 @@
               },
               "tool": {
                 "const": "right_click",
-                "description": "Open a context menu inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+                "description": "Open a context menu in the approved window. Read get_window_state first. Use screenshot pixels.",
                 "type": "string"
               }
             },
@@ -7397,7 +7397,7 @@
               },
               "tool": {
                 "const": "drag",
-                "description": "Drag between points inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+                "description": "Drag within the approved window. Read get_window_state first. Use screenshot pixels.",
                 "type": "string"
               }
             },
@@ -23248,7 +23248,7 @@
                                 "type": "integer"
                               },
                               "secret_copy": {
-                                "description": "Ask for one-time approval while the person is present in an authorized secret-copy flow.",
+                                "description": "Request approval in a secret-copy flow.",
                                 "type": "boolean"
                               }
                             },
@@ -23259,7 +23259,7 @@
                           },
                           "tool": {
                             "const": "clipboard_clear",
-                            "description": "Clear the clipboard before a copy action in an approved app and return empty metadata. The person must be away, or approve this one clear in an authorized secret-copy flow.",
+                            "description": "Clear the clipboard before a copy. Requires an idle desktop or one-time secret-copy approval. Returns metadata only.",
                             "type": "string"
                           }
                         },
@@ -23427,7 +23427,7 @@
                           },
                           "tool": {
                             "const": "double_click",
-                            "description": "Double-click inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+                            "description": "Double-click in the approved window. Read get_window_state first. Use screenshot pixels.",
                             "type": "string"
                           }
                         },
@@ -23476,7 +23476,7 @@
                           },
                           "tool": {
                             "const": "right_click",
-                            "description": "Open a context menu inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+                            "description": "Open a context menu in the approved window. Read get_window_state first. Use screenshot pixels.",
                             "type": "string"
                           }
                         },
@@ -23538,7 +23538,7 @@
                           },
                           "tool": {
                             "const": "drag",
-                            "description": "Drag between points inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+                            "description": "Drag within the approved window. Read get_window_state first. Use screenshot pixels.",
                             "type": "string"
                           }
                         },
