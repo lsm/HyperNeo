@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseLock } from '../../../../src/storage/database-lock';
@@ -120,6 +128,21 @@ describe('DatabaseLock', () => {
   });
 
   describe('stale lock detection', () => {
+    it('should start when a previous-boot lock names a live unrelated process', () => {
+      const unrelatedPid = process.ppid;
+      expect(unrelatedPid).toBeGreaterThan(0);
+      process.kill(unrelatedPid, 0);
+      writeFileSync(lockPath, String(unrelatedPid));
+      utimesSync(lockPath, 0, 0);
+
+      const lock = new DatabaseLock(dbPath);
+      try {
+        expect(() => lock.acquire()).not.toThrow();
+      } finally {
+        lock.release();
+      }
+    });
+
     it('should take over a stale lock from a dead process', () => {
       writeFileSync(lockPath, '2147483647', 'utf-8');
 
