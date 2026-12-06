@@ -2459,17 +2459,23 @@ describe('neo todo runner', () => {
         try {
           const todo = h.add();
           if (verb === 'send') h.sessions.queueOn(todo.id, ref, '');
-          h.store.claimStart(todo, 2);
+          const claimedAt = Date.now() - 1_000;
+          h.store.claimStart(todo, claimedAt);
           const place = { machine: 'laptop', name: 'repo', folder: '/repo' };
           const value = {
             ref,
             place,
             title: 'Worker',
             status: 'done',
-            lastActivityAt: 4,
+            lastActivityAt: claimedAt + 2,
             recentInputs:
               observation === 'landed'
-                ? [{ at: 3, text: `Todo dispatch: ${todo.id}/2\nBuild the rows.` }]
+                ? [
+                    {
+                      at: claimedAt + 1,
+                      text: `Todo dispatch: ${todo.id}/${claimedAt}\nBuild the rows.`,
+                    },
+                  ]
                 : [],
           };
           h.setStatus(
@@ -2484,7 +2490,7 @@ describe('neo todo runner', () => {
                     {
                       place,
                       work: [value],
-                      lastActivityAt: 4,
+                      lastActivityAt: claimedAt + 2,
                       openCount: 1,
                       archivedCount: 0,
                       adapters: [ref.adapter],
@@ -2516,12 +2522,15 @@ describe('neo todo runner', () => {
         const place = { machine: 'peer', daemon: 'peer', name: 'repo' };
         const todo = h.add(null, undefined, ref.adapter, place);
         if (verb === 'send') h.sessions.queueOn(todo.id, ref, '');
-        h.store.claimStart(todo, 100);
-        const marker = `Todo dispatch: ${todo.id}/100`;
-        const worker = { ref, place, title: 'Worker', status: 'done', lastActivityAt: 5 };
+        const claimedAt = Date.now() - 1_000;
+        const peerAt = claimedAt - 2_000;
+        h.store.claimStart(todo, claimedAt);
+        const marker = `Todo dispatch: ${todo.id}/${claimedAt}`;
+        const worker = { ref, place, title: 'Worker', status: 'done', lastActivityAt: peerAt };
         h.setStatus({
           ok: true,
-          value: verb === 'start' ? { ...worker, recentInputs: [{ at: 4, text: marker }] } : worker,
+          value:
+            verb === 'start' ? { ...worker, recentInputs: [{ at: peerAt, text: marker }] } : worker,
         });
         h.setFindPage((cursor) =>
           cursor
@@ -2530,7 +2539,7 @@ describe('neo todo runner', () => {
                   {
                     place,
                     work: [worker],
-                    lastActivityAt: 5,
+                    lastActivityAt: peerAt,
                     openCount: 1,
                     archivedCount: 0,
                     adapters: [ref.adapter],
@@ -2545,7 +2554,7 @@ describe('neo todo runner', () => {
           value: {
             sessionId: ref.id,
             matchedInput: { adapter: ref.adapter, marker },
-            turns: [{ messageId: 'accepted', role: 'user', at: 4, text: marker }],
+            turns: [{ messageId: 'accepted', role: 'user', at: peerAt, text: marker }],
           },
         });
         await h.runner.refresh(() => {});
@@ -2568,9 +2577,14 @@ describe('neo todo runner', () => {
       const todo = h.add();
       const remote = { ...ref, daemon: 'peer' };
       h.sessions.queueOn(todo.id, remote, '');
-      h.store.claimStart(todo, 100);
-      const worker = { ref: remote, status: 'done', lastActivityAt: 13 };
-      const later = Array.from({ length: 8 }, (_, i) => ({ at: 6 + i, text: 'Later input' }));
+      const claimedAt = Date.now() - 1_000;
+      const peerAt = claimedAt - 2_000;
+      h.store.claimStart(todo, claimedAt);
+      const worker = { ref: remote, status: 'done', lastActivityAt: peerAt + 8 };
+      const later = Array.from({ length: 8 }, (_, i) => ({
+        at: peerAt + 1 + i,
+        text: 'Later input',
+      }));
       h.setStatus({ ok: true, value: { ...worker, recentInputs: later } });
       await h.runner.refresh(() => {});
       expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
@@ -2579,7 +2593,10 @@ describe('neo todo runner', () => {
 
       h.setStatus({
         ok: true,
-        value: { ...worker, recentInputs: [{ at: 5, text: `Todo dispatch: ${todo.id}/100` }] },
+        value: {
+          ...worker,
+          recentInputs: [{ at: peerAt, text: `Todo dispatch: ${todo.id}/${claimedAt}` }],
+        },
       });
       await h.runner.refresh(() => {});
       expect(h.sessions.readRef(todo.id)).toEqual(remote);
