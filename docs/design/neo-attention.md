@@ -60,9 +60,9 @@ The kind's decision now returns a level instead of `wake` or `digest`. `drop` st
 
 | Level | Sends | Kinds |
 |---|---|---|
-| P1 decide now | starts a round at once | worker question, blocked or failed report; `turn.report` failed or needs_you; `worker.session_error`; `request.reply_failed`; `work.disk` at its floor; `coding.merge_held`, `coding.merge_failing`; scheduled wakes Neo set for itself |
-| P2 progress | when Neo's turn settles | worker done reports, other `turn.report`; PR events (`coding.merge_confirmed`, external events, new PRs); finished-todo worker release; `todo.wait_ended`; `voice.key.saved` (it asks Neo to run the voice tests) |
-| P3 stuck, nobody moved | when Neo's turn settles, then again while unchanged | Neo-owned steps (the former turn list), `todo.stalled`, `todo.blocked`, `todo.unworked` not approved, `ask.idle`, `coding.idle_with_open_pr`, `model-routing.line_held`, `driver.health`, `coding.github_health` |
+| P1 decide now | starts a round at once | worker question, blocked or failed report; `turn.report` failed or needs_you; `worker.session_error`; `request.reply_failed`; `work.disk` at its floor; `coding.merge_held`, `coding.merge_failing`; `coding.github_budget` (hold GitHub-heavy work until the reset); scheduled wakes Neo set for itself |
+| P2 progress | when Neo's turn settles | worker done reports, other `turn.report`; PR events (`coding.merge_confirmed`, external events, new PRs, `coding.pr_unowned`); `coding.review_after_approval` (add the review todo); finished-todo worker release; `todo.wait_ended`; `voice.key.saved` (it asks Neo to run the voice tests) |
+| P3 stuck, nobody moved | when Neo's turn settles, then again while unchanged | Neo-owned steps (the former turn list, `neo.turn_list`), `todo.stalled`, `todo.blocked`, `todo.unworked` not approved, `ask.idle`, `coding.idle_with_open_pr`, `model-routing.line_held`, `driver.health`, `coding.github_health`, `coding.pr_sweep` (the PR sweep's escalation after its own owner reminders) |
 | P4 for the record | only inside a message another level sends | `todo.line_moved`, `work.cleanup`, preference changes, retired questions, `work.disk` at its warn line (above the floor) |
 
 ### When a round runs
@@ -100,6 +100,12 @@ sweep even while Neo is busy; and a `p1` flag whose row a card now covers sends 
 on its own.
 
 Anything else stays pending for the next round.
+
+A level says how fast a held event sends; a kind's ladder still says when the same
+condition counts as told again. So a P1 kind with a ladder, today only
+`coding.merge_failing` (4 h), sends at once and again at its rung if its producer reports
+it unchanged. Every kind registered in `decide.ts` and the packs has a level in the table
+above, except `todo.done`, which stays dropped (a finished todo is told with its ask).
 
 ### One round
 
