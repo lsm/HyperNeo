@@ -7204,7 +7204,7 @@
               },
               "tool": {
                 "const": "click",
-                "description": "Click or focus an element or point inside the authorized target window. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points). Secure and credential surfaces are refused.",
+                "description": "Click or focus an element or point inside the authorized target window. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points). Secure and credential surfaces are refused. The result includes clipboard change metadata, never clipboard contents.",
                 "type": "string"
               }
             },
@@ -7477,7 +7477,7 @@
               },
               "tool": {
                 "const": "press_key",
-                "description": "Send a key to the authorized target window after checking the focused field and requested effect. On macOS, * is not a key name. For * and other shifted symbols, send the base key with shift in modifiers (for example, key 8 with shift for * on a US keyboard). Unknown key names return driver_error. Credential entry, clipboard shortcuts and process-launch shortcuts are refused.",
+                "description": "Send a key to the authorized target window after checking the focused field and requested effect. On macOS, * is not a key name. For * and other shifted symbols, send the base key with shift in modifiers (for example, key 8 with shift for * on a US keyboard). Unknown key names return driver_error. Credential entry, clipboard shortcuts and process-launch shortcuts are refused. The result includes clipboard change metadata, never clipboard contents.",
                 "type": "string"
               }
             },
@@ -7680,6 +7680,58 @@
                   "null"
                 ]
               },
+              "clipboard": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "byte_length": {
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "changed": {
+                        "type": "boolean"
+                      },
+                      "type": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "text",
+                              "html",
+                              "rtf",
+                              "image",
+                              "url",
+                              "other"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "byte_length",
+                      "type",
+                      "changed"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "const": "unverifiable",
+                    "type": "string"
+                  }
+                ]
+              },
               "clipboard_changed": {
                 "type": "boolean"
               },
@@ -7733,6 +7785,10 @@
           {
             "additionalProperties": false,
             "properties": {
+              "clipboard": {
+                "const": "unverifiable",
+                "type": "string"
+              },
               "decision": {
                 "const": "refused",
                 "type": "string"
@@ -23252,7 +23308,7 @@
                           },
                           "tool": {
                             "const": "click",
-                            "description": "Click or focus an element or point inside the authorized target window. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points). Secure and credential surfaces are refused.",
+                            "description": "Click or focus an element or point inside the authorized target window. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points). Secure and credential surfaces are refused. The result includes clipboard change metadata, never clipboard contents.",
                             "type": "string"
                           }
                         },
@@ -23525,7 +23581,7 @@
                           },
                           "tool": {
                             "const": "press_key",
-                            "description": "Send a key to the authorized target window after checking the focused field and requested effect. On macOS, * is not a key name. For * and other shifted symbols, send the base key with shift in modifiers (for example, key 8 with shift for * on a US keyboard). Unknown key names return driver_error. Credential entry, clipboard shortcuts and process-launch shortcuts are refused.",
+                            "description": "Send a key to the authorized target window after checking the focused field and requested effect. On macOS, * is not a key name. For * and other shifted symbols, send the base key with shift in modifiers (for example, key 8 with shift for * on a US keyboard). Unknown key names return driver_error. Credential entry, clipboard shortcuts and process-launch shortcuts are refused. The result includes clipboard change metadata, never clipboard contents.",
                             "type": "string"
                           }
                         },

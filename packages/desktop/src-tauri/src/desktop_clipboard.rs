@@ -2,6 +2,10 @@ use objc2::rc::{autoreleasepool, Retained};
 use objc2_app_kit::NSPasteboard;
 use serde_json::{json, Value};
 
+pub(super) fn tracks(tool: &str) -> bool {
+    matches!(tool, "click" | "press_key")
+}
+
 fn pasteboard() -> Option<Retained<NSPasteboard>> {
     #[cfg(test)]
     {
@@ -19,22 +23,22 @@ pub(super) fn change_count() -> Option<isize> {
 }
 
 /// Sample at the driver reply. macOS change counts do not identify the writer.
-pub(super) fn observed_copy(before: Option<isize>, reply: Option<&Value>) -> bool {
-    let Some(before) = before else { return false };
+pub(super) fn observe(before: Option<isize>, reply: Option<&Value>) -> Value {
     if !reply.is_some_and(|body| {
         body["isError"] != true && body["structuredContent"]["effect"] != "refused"
     }) {
-        return false;
+        return json!("unverifiable");
     }
-    autoreleasepool(|_| {
-        let Some(board) = pasteboard() else {
-            return false;
-        };
-        let after = board.changeCount();
-        after > before
-            && board.types().is_some_and(|types| !types.is_empty())
-            && board.changeCount() == after
-    })
+    before
+        .and_then(|before| {
+            let mut sample = status()?;
+            let after = sample.as_object_mut()?.remove("change_count")?.as_i64()?;
+            (after >= before as i64).then(|| {
+                sample["changed"] = json!(after > before as i64);
+                sample
+            })
+        })
+        .unwrap_or_else(|| json!("unverifiable"))
 }
 
 pub(super) fn status() -> Option<Value> {

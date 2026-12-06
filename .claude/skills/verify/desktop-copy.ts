@@ -29,7 +29,7 @@ const releaseCopy = Promise.withResolvers<boolean>();
 const sample = { change_count: 4, byte_length: 10, type: 'text' };
 const marker = 'synthetic-clipboard-content';
 const bundle = 'org.example.fixture';
-let nextCopy: boolean | Promise<boolean> = releaseCopy.promise;
+let nextCopy: boolean | Promise<boolean> | null = releaseCopy.promise;
 const host = createServer((socket) => {
   let line = '';
   socket.on('data', async (chunk) => {
@@ -37,12 +37,15 @@ const host = createServer((socket) => {
     if (!line.includes('\n')) return;
     const request = JSON.parse(line);
     const status = request.tool === 'clipboard_status';
-    if (!status) copyArrived.resolve();
+    if (request.arguments.copy_step) copyArrived.resolve();
+    const changed = status ? null : await nextCopy;
     socket.end(JSON.stringify({ ok: true, result: {
       call_id: request.callId, bundle_id: bundle, class: status ? 'observe' : 'pointer',
       decision: 'allowed', reason: null, dispatched: !status,
       ...(status ? { structuredContent: { ...sample, contents: marker }, content: [{ type: 'text', text: marker }] }
-        : { clipboard_changed: await nextCopy }),
+        : changed === null ? {} : {
+          clipboard: { changed, byte_length: sample.byte_length, type: sample.type, contents: marker },
+        }),
     } }) + '\n');
   });
 });
@@ -63,7 +66,7 @@ try {
   const todo = 'copy-todo';
   const apps = JSON.stringify([{ bundleId: bundle, name: 'Fixture', seen: 'all' }]);
   store.openAsk({ id: ask, sessionId: neo, projectId: null, originMessageId: null, title: 'Copy fixture', request: 'Copy the fixture', createdAt: 1 });
-  store.addTodo(todo, ask, { title: 'Copy', doneWhen: 'Copied', instruction: null, check: null, named: null }, 1);
+  store.addTodo(todo, ask, { title: 'Transfer fixture', doneWhen: 'Copied', instruction: null, check: null, named: null }, 1);
   new NeoTodoSessionRepository(db).bind(todo, { adapter: 'hyperneo', id: worker }, 2);
   db.prepare('UPDATE neo_asks SET desktop_apps=? WHERE id=?').run(apps, ask);
   db.prepare("UPDATE neo_todos SET desktop_apps=?, state='doing', approved_at=2 WHERE id=?").run(apps, todo);
@@ -78,21 +81,39 @@ try {
   assert(!JSON.stringify(status).includes(marker));
 
   const report = (text: string, copySteps?: string[]) => tools.get('report')!({ kind: 'done', text, copySteps });
-  const refusal = (value: Awaited<ReturnType<typeof report>>) => {
-    assert.equal(value.isError, true);
+  const refusal = async (text: string, steps?: string[]) => {
+    const value = await report(text, steps);
+    assert.equal(value.isError, true, `Unexpected report result for ${text}: ${value.content[0].text}`);
     assert.match(value.content[0].text, /^clipboard_unchanged:/);
   };
   const audit = new McpAuditLogRepository(db);
   audit.createEntry({ sessionId: worker, toolName: 'desktop.call', paramsSummary: JSON.stringify({ todo: 'earlier-todo', copyStep: 'copy-value', clipboardChanged: true }) });
-  refusal(await report('No matching attempt yet', ['copy-value']));
+  await refusal('Task finished');
+  db.prepare("UPDATE neo_todos SET done_when = 'Fixture ready', instruction = 'Read clipboard status' WHERE id = ?").run(todo);
+  await refusal('Copied the fixture');
+  assert.equal((await report('Reviewed the copy of the page')).content[0].text, 'Report received.');
+  db.prepare("UPDATE neo_todos SET instruction = 'Copy the fixture' WHERE id = ?").run(todo);
+  const clickUnlabeled = () => tools.get('click')!({ pid: 123, element_token: 's00000001:2' });
+  nextCopy = null;
+  assert.equal(JSON.parse((await clickUnlabeled()).content[0].text).clipboard, 'unverifiable');
+  await refusal('The fixture is ready');
+  nextCopy = true;
+  const unlabeled = await clickUnlabeled();
+  assert.deepEqual(JSON.parse(unlabeled.content[0].text).clipboard, {
+    changed: true, byte_length: 10, type: 'text',
+  });
+  assert(!JSON.stringify(unlabeled).includes(marker));
+  assert.equal((await report('The fixture was copied')).content[0].text, 'Report received.');
+  await refusal('No matching attempt yet', ['copy-value']);
   const click = () => tools.get('click')!({ pid: 123, element_token: 's00000001:2', copy_step: 'copy-value' });
+  nextCopy = releaseCopy.promise;
   const pending = click();
   await copyArrived.promise;
   const pendingEntry = audit.listBySession(worker).find((entry) =>
     JSON.parse(entry.paramsSummary ?? '{}').reason === 'copy_pending'
   );
   assert(pendingEntry);
-  refusal(await report('Still running'));
+  await refusal('Still running');
   await delay(20);
   const releasedAt = Date.now();
   releaseCopy.resolve(false);
@@ -100,22 +121,26 @@ try {
   const settledEntry = audit.listBySession(worker).find((entry) => entry.id === pendingEntry.id);
   assert(settledEntry);
   assert(settledEntry.timestamp >= releasedAt, 'The copy audit should show when the result was recorded');
-  refusal(await report('No clipboard change'));
+  await refusal('No clipboard change');
   nextCopy = true;
   assert.equal(JSON.parse((await click()).content[0].text).clipboard_changed, true);
-  refusal(await report('Another copy is missing', ['copy-value', 'other-step']));
+  await refusal('Another copy is missing', ['copy-value', 'other-step']);
   assert.equal((await report('Copy verified', ['copy-value'])).content[0].text, 'Report received.');
+  assert(audit.listBySession(worker).some((entry) => {
+    const summary = JSON.parse(entry.paramsSummary ?? '{}');
+    return summary.todo === todo && !summary.copyStep && summary.clipboard?.changed === true;
+  }));
   const attempts = audit.listBySession(worker).flatMap((entry) => {
     const summary = JSON.parse(entry.paramsSummary ?? '{}');
-    return summary.todo === todo && summary.copyStep ? [summary.clipboardChanged] : [];
+    return summary.todo === todo && summary.copyStep ? [summary.clipboard?.changed] : [];
   });
   assert.equal(attempts.length, 2);
   assert(attempts.includes(false) && attempts.includes(true));
   assert(!JSON.stringify(audit.listBySession(worker)).includes(marker));
-  const evidence = { metadata: sample, refused: 4, accepted: 1, auditedAttempts: attempts.length,
+  const evidence = { metadata: sample, refused: 7, accepted: 3, auditedAttempts: attempts.length,
     auditTimestampAdvanced: settledEntry.timestamp > pendingEntry.timestamp };
   writeFileSync(join(run, 'evidence/clipboard.json'), JSON.stringify(evidence, null, 2));
-  console.log('desktop copy PASS metadata_fields=3 refused_reports=4 accepted_reports=1 audited_attempts=2 settlement_timestamp=advanced');
+  console.log('desktop copy PASS metadata_fields=3 refused_reports=7 accepted_reports=3 audited_attempts=2 unlabeled_changes=1 settlement_timestamp=advanced');
 } finally {
   releaseCopy.resolve(false);
   await new Promise<void>((done) => host.close(() => done()));

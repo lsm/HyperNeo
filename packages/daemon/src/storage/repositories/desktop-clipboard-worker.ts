@@ -1,5 +1,5 @@
 import type { CopyAttempt } from '../../lib/desktop/clipboard-evidence.ts';
-import { todoWorkerReportTarget } from '../../lib/desktop/opt-in.ts';
+import { desktopApps, todoWorkerReportRow } from '../../lib/desktop/opt-in.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { McpAuditLogRepository, type CreateMcpAuditLogParams } from './mcp-audit-log-repository.ts';
@@ -8,18 +8,28 @@ class DesktopClipboardRepository {
   constructor(private readonly db: Database) {}
 
   evidence(worker: string, recipient: string) {
-    const target = todoWorkerReportTarget(this.db, worker);
-    if (!target || target.to !== recipient) return [];
-    return this.db
+    const target = todoWorkerReportRow(this.db, worker);
+    if (!target || target.ownerSession !== recipient) return { attempts: [] };
+    const task = desktopApps(target).length
+      ? (this.db
+          .prepare('SELECT title, instruction, done_when AS doneWhen FROM neo_todos WHERE id = ?')
+          .get(target.id) as { title: string; instruction: string | null; doneWhen: string | null })
+      : undefined;
+    const attempts = this.db
       .prepare(
         `SELECT params_summary->>'$.copyStep' AS step,
-                params_summary->>'$.clipboardChanged' AS changed
+                CASE WHEN params_summary->>'$.clipboard.changed' = 1
+                       AND params_summary->>'$.clipboard.type' IS NOT NULL THEN 1
+                     WHEN params_summary->>'$.clipboardChanged' = 1 THEN 1
+                     ELSE 0 END AS changed
          FROM mcp_audit_log
          WHERE session_id = ? AND tool_name = 'desktop.call' AND json_valid(params_summary)
-           AND params_summary->>'$.todo' = ? AND params_summary->>'$.copyStep' IS NOT NULL
+           AND params_summary->>'$.todo' = ?
+           AND (params_summary->>'$.copyStep' IS NOT NULL OR params_summary->'$.clipboard' IS NOT NULL)
          ORDER BY rowid DESC`
       )
-      .all(worker, target.todoId) as CopyAttempt[];
+      .all(worker, target.id) as CopyAttempt[];
+    return { task, attempts };
   }
 
   record(entry: CreateMcpAuditLogParams, id: string) {

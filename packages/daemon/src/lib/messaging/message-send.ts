@@ -21,7 +21,7 @@ import { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
 import { WorkerActionSchema } from '../desktop/worker-action.ts';
 import {
   CopySteps,
-  unverifiedCopyStep,
+  requireVerifiedCopy,
   type ClipboardEvidenceRead,
 } from '../desktop/clipboard-evidence.ts';
 import { handoffPromptToMailbox, type MailboxHandoffOutcome } from '../mailbox/handoff.ts';
@@ -356,22 +356,24 @@ function admitOperationMessage(
     : { value: input };
 }
 
-async function requireCopyEvidence(input: SendInput, origin: string, read: ClipboardEvidenceRead) {
-  if (input.kind === 'done') {
-    const worker = sessionSender(origin);
-    const step = unverifiedCopyStep(
-      worker ? await read(worker, input.sessionId) : [],
-      input.copySteps ?? []
-    );
-    if (step)
-      return {
-        reason: {
-          kind: 'rejected',
-          reason: `clipboard_unchanged: No clipboard change verified for copy step ${step}.`,
-        },
-      };
-  }
-  return { value: input };
+function readCopyEvidence(input: SendInput, origin: string, read: ClipboardEvidenceRead) {
+  const worker = input.kind === 'done' ? sessionSender(origin) : undefined;
+  return worker ? read(worker, input.sessionId) : { attempts: [] };
+}
+
+function requireCopyEvidence(
+  input: SendInput,
+  evidence: Awaited<ReturnType<ClipboardEvidenceRead>>
+) {
+  if (input.kind !== 'done') return { value: input };
+  const reason = requireVerifiedCopy(
+    evidence,
+    input.copySteps ?? [],
+    plainText(input.message.message.content)
+  );
+  return reason
+    ? { reason: { kind: 'rejected' as const, reason: `clipboard_unchanged: ${reason}` } }
+    : { value: input };
 }
 
 export function selectMessageOrigin(caller: OperationCaller): string {
@@ -566,7 +568,8 @@ const runSendMessage = (superpipe({})('message.send') as PipelineAPI)
   .pipe(retryIdentity, ['input', 'origin'], 'retry')
   .pipe(replaySend, ['receipt', 'retry', 'jobQueue'], 'result:receipt')
   .pipe(resolveMessageTarget, ['receipt', 'resolveAgent'], 'result:receipt')
-  .pipe(requireCopyEvidence, ['receipt', 'origin', 'readClipboardEvidence'], 'result:receipt')
+  .pipe(readCopyEvidence, ['receipt', 'origin', 'readClipboardEvidence'], 'clipboardEvidence')
+  .pipe(requireCopyEvidence, ['receipt', 'clipboardEvidence'], 'result:receipt')
   .pipe(forwardRemoteMessage, ['receipt', 'origin', 'forwardRemote'], 'result:receipt')
   .pipe(requireTargetSession, ['receipt', 'sessionStatus'], 'result:receipt')
   .pipe(requireNeoProjectTarget, ['receipt', 'caller', 'inNeoProject'], 'result:receipt')
@@ -622,7 +625,7 @@ export function createSendMessageOperation(
   isNeo: (sessionId: string) => boolean = () => false,
   report: SessionReportHandler = async () => null,
   inNeoProject: (sessionId: string) => boolean = () => true,
-  readClipboardEvidence: ClipboardEvidenceRead = () => []
+  readClipboardEvidence: ClipboardEvidenceRead = () => ({ attempts: [] })
 ) {
   const ordinaryLimit = createSessionSendLimiter();
   const limit: SessionSendLimiter = {
