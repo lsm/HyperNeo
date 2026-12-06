@@ -9,9 +9,7 @@ const launched = chromium.launch({
   executablePath: process.env.VERIFY_BROWSER,
   handleSIGTERM: false,
   args: [
-    '--use-fake-ui-for-media-stream',
-    '--use-fake-device-for-media-stream',
-    `--use-file-for-fake-audio-capture=${run}/tone.wav`,
+    '--autoplay-policy=no-user-gesture-required',
   ],
 });
 const results = {};
@@ -52,6 +50,20 @@ try {
       locale: 'en-US',
     });
     await context.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const audio = new AudioContext();
+        const tone = audio.createOscillator();
+        const output = audio.createMediaStreamDestination();
+        tone.connect(output);
+        tone.start();
+        const track = output.stream.getAudioTracks()[0];
+        const stop = track.stop.bind(track);
+        track.stop = () => {
+          stop();
+          void audio.close();
+        };
+        return output.stream;
+      };
       const connect = MediaStreamAudioSourceNode.prototype.connect;
       const heldConnections = [];
       window.discardCapture = () => {
@@ -123,6 +135,14 @@ try {
         )
       );
       await page.screenshot({ path: `${run}/evidence/${name}-recording.png` });
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await cdp.send('Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 400,
+        downloadThroughput: 50_000,
+        uploadThroughput: 50_000,
+      });
       await press(stop);
       const deadline = Date.now() + 12_000;
       do {
@@ -132,7 +152,20 @@ try {
       } while (Date.now() < deadline);
       assert(result.asr.held, 'Stopping must submit captured audio for transcription');
       assert(result.asr.bytes >= 8_044, 'The WAV must include audio captured during startup');
+      await page.screenshot({ path: `${run}/evidence/${name}-transcribing.png` });
+      result.micAvailable = (await start.count()) === 1 && (await start.isEnabled());
+      result.waveformVisible = (await form.getByTestId('voice-recording-panel').count()) !== 0;
+      assert(result.micAvailable, 'The mic must unlock while transcription is held');
+      assert(!result.waveformVisible, 'Stop must remove the waveform');
+      await page.evaluate(() => window.discardCapture());
+      await press(start);
+      await page.waitForFunction(() => typeof window.releaseCapture === 'function');
+      await page.evaluate(() => window.releaseCapture());
+      await bars.waitFor();
+      assert((await call('stats')).held, 'A new recording must run while transcription is held');
       await call('release');
+      assert(await bars.isVisible(), 'The previous transcript must leave capture running');
+      await press(form.getByRole('button', { name: 'Cancel recording', exact: true }));
       await page.waitForFunction(
         () =>
           document.querySelector('form.neo-composer-input textarea')?.value ===
