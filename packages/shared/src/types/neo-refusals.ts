@@ -148,6 +148,18 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'A replyTo id is not a consumed human message in this Neo conversation. Cite received human message ids from this conversation, or omit replyTo to leave attribution unspecified.',
   invalid_report:
     'A report needs status reported or failed and at most 12000 characters of text. Fix the report and send it again.',
+  no_check_delivery:
+    'This session has no recorded plan-check assignment from the receiving Neo. Ask Neo for a new checker assignment.',
+  todo_gone: 'The plan todo is no longer open. Ask Neo whether a new check is needed.',
+  checker_model_unknown:
+    'The checker delivery has no recorded model. Ask Neo to start a checker with a recorded model.',
+  doer_model_unknown:
+    'The plan author has no recorded model. Ask Neo to verify the author’s model before requesting another check.',
+  checker_is_doer: 'The checker is the plan author. Ask Neo to assign a separate checker.',
+  same_model_as_doer:
+    'The checker used the plan author’s model and a different model is available. Ask Neo to assign a checker with a different model.',
+  steps_changed:
+    'The plan steps changed after the brief. Ask Neo for the current steps and check them again.',
   invalid_target_binding:
     'The target session is bound to a different card. Pick a session that is free, or no target.',
   invalid_target_reference:
