@@ -362,6 +362,7 @@ export interface StartRequest {
   sessionTitle?: string;
   prepareFolder?: () => { value: string } | { reason: Rejected };
   inPlace?: boolean;
+  exclusiveWorkspace?: true;
   place: Place;
   title: string;
   message: string;

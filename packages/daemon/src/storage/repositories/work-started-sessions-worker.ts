@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { WorkerReuseFacts } from '../../lib/drivers/worker-reuse.ts';
@@ -95,7 +96,8 @@ export function recordWorkerStarted(
   db.transaction(() => {
     recordStartedWork(db, ref, Date.now(), false, false, undefined, 'worker');
     db.prepare(`UPDATE work_started_sessions SET started_by = ?, todo_id = ?,
-    ask_id = (SELECT ask_id FROM neo_todos WHERE id = ?), machine = ?, folder = ?, harness = ?,
+    ask_id = (SELECT ask_id FROM neo_todos WHERE id = ?), machine = ?,
+    folder = CASE WHEN exclusive_workspace IS NULL THEN ? ELSE folder END, harness = ?,
     provider = ?, model = ?, effort = ?, preparation = ? WHERE adapter = ? AND id = ?`).run(
       facts.startedBy,
       facts.todoId ?? null,
@@ -390,6 +392,13 @@ export function readReusableWorkers(
 class WorkStartedSessionReads {
   constructor(private readonly db: BunDatabase) {}
 
+  hasExclusiveWorkspace(id: string): boolean {
+    return !!this.db
+      .prepare(`SELECT 1 FROM work_started_sessions
+      WHERE adapter = 'hyperneo' AND id = ? AND exclusive_workspace IS NOT NULL`)
+      .get(id);
+  }
+
   todoRoles(todoId: string) {
     return readTodoRoles(this.db, todoId);
   }
@@ -506,8 +515,25 @@ class WorkStartedSessionReads {
   }
 }
 
+const claimExclusive = (superpipe({})('work.claim-exclusive-workspace') as PipelineAPI)
+  .input(['db', 'id', 'folder', 'identity'])
+  .pipe(
+    (db: BunDatabase, id: string, folder: string, identity: string) => {
+      db.prepare(`INSERT INTO work_started_sessions
+      (adapter, id, kind, started_at, folder, exclusive_workspace)
+      VALUES ('hyperneo', ?, 'worker', ?, ?, ?)`).run(id, Date.now(), folder, identity);
+    },
+    ['db', 'id', 'folder', 'identity'],
+    'done'
+  )
+  .end('done') as (db: BunDatabase, id: string, folder: string, identity: string) => void;
+
 class WorkStartedSessionWrites {
   constructor(private readonly db: BunDatabase) {}
+
+  claimExclusiveWorkspace(id: string, folder: string, identity: string): void {
+    claimExclusive(this.db, id, folder, identity);
+  }
 
   recordStarted(
     ref: StartedWork,
@@ -543,6 +569,7 @@ export const workStartedSessionReads = defineRepositoryOp(
     'reusableWorkers',
     'todoRoles',
     'workerPreparations',
+    'hasExclusiveWorkspace',
   ]
 );
 
@@ -550,7 +577,7 @@ export const workStartedSessionWrites = defineRepositoryOp(
   'work.startedSessionWrites',
   'write',
   WorkStartedSessionWrites,
-  ['recordStarted', 'markUnusable', 'recordArchived']
+  ['recordStarted', 'markUnusable', 'recordArchived', 'claimExclusiveWorkspace']
 );
 
 export function readReleaseReuseRow(db: BunDatabase, todoId: string) {

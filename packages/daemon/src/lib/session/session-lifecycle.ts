@@ -1,8 +1,18 @@
 import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import { join } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
 import { getDataDir } from '../data-dir.ts';
 import { OperationMcpHttpServer } from '../operations/operation-http-server.ts';
 import { cleanupOwnedWorktree, worktreeUnverified } from '../drivers/work-placement.ts';
+import {
+  EXCLUSIVE_WORKSPACE_REFUSAL,
+  ExclusiveWorkspaceError,
+  isExclusiveWorkerPath,
+} from '../drivers/exclusive-worker-workspace.ts';
+import {
+  workStartedSessionReads,
+  workStartedSessionWrites,
+} from '../../storage/repositories/work-started-sessions-worker.ts';
 import { protectWorktree } from '../work-cleanup/protection.ts';
 import { lookupWorktreeBaseDir } from '../worktree-path-utils.ts';
 import { releaseWorkerSandbox } from '../drivers/worker-sandbox.ts';
@@ -94,6 +104,7 @@ export interface CreateSessionParams {
   harness?: Session['config']['harness'];
   worktreeBaseBranch?: string;
   worktreeMode?: 'worktree' | 'direct';
+  exclusiveWorkspace?: true;
   detectGit?: false;
   title?: string;
   sessionId?: string;
@@ -134,6 +145,8 @@ export class SessionLifecycle {
 
     const providedWorkspacePath = params.workspacePath?.trim();
     const baseWorkspacePath = providedWorkspacePath ? providedWorkspacePath : undefined;
+    if (baseWorkspacePath && isExclusiveWorkerPath(baseWorkspacePath))
+      throw new ExclusiveWorkspaceError(EXCLUSIVE_WORKSPACE_REFUSAL);
 
     const requestedWorktreeMode = params.worktreeMode as unknown;
     if (
@@ -202,6 +215,10 @@ export class SessionLifecycle {
     const harness = selectSessionEngine(
       params.harness ?? engineForProvider(provider, providerRecord)
     );
+    if (params.exclusiveWorkspace && (!shouldCreateWorktree || !isGitRepo || harness !== 'sdk'))
+      throw new ExclusiveWorkspaceError(
+        'Exclusive work needs a new linked worktree and the Claude SDK.'
+      );
     if (isOxapHarness(harness)) {
       const refusal =
         codexSessionRefusal(
@@ -246,9 +263,10 @@ export class SessionLifecycle {
 
     let worktreeMetadata: WorktreeMetadata | undefined;
     let sessionWorkspacePath: string | null = baseWorkspacePath ?? null;
-    const initialBranchName = shouldSkipAutoTitle
-      ? generateBranchName(providedTitle!, sessionId)
-      : `session/${sessionId}`;
+    const initialBranchName =
+      shouldSkipAutoTitle && !params.exclusiveWorkspace
+        ? generateBranchName(providedTitle!, sessionId)
+        : `session/${sessionId}`;
 
     if (shouldCreateWorktree) {
       try {
@@ -256,7 +274,8 @@ export class SessionLifecycle {
           sessionId,
           baseWorkspacePath,
           initialBranchName,
-          params.worktreeBaseBranch || 'HEAD'
+          params.worktreeBaseBranch || 'HEAD',
+          params.exclusiveWorkspace
         );
 
         if (result) {
@@ -368,6 +387,17 @@ export class SessionLifecycle {
     };
 
     try {
+      if (params.exclusiveWorkspace && worktreeMetadata) {
+        const folder = realpathSync.native(worktreeMetadata.worktreePath);
+        const { dev, ino } = lstatSync(folder, { bigint: true });
+        await this.db.gateway.call(
+          workStartedSessionWrites,
+          'claimExclusiveWorkspace',
+          sessionId,
+          folder,
+          `${dev}:${ino}`
+        );
+      }
       await this.db.createSession(session, {
         enforceWorkspaceOwnership: true,
         ownershipPath: baseWorkspacePath ?? undefined,
@@ -395,7 +425,8 @@ export class SessionLifecycle {
     sessionId: string,
     baseWorkspacePath: string,
     branchName: string,
-    baseBranch?: string
+    baseBranch?: string,
+    exclusiveWorkspace?: true
   ): Promise<WorktreeMetadata | undefined> {
     try {
       const result = await this.worktreeManager.createWorktree({
@@ -403,6 +434,7 @@ export class SessionLifecycle {
         repoPath: baseWorkspacePath,
         branchName,
         baseBranch,
+        exclusiveWorkspace,
       });
 
       if (result) {
@@ -543,6 +575,8 @@ export class SessionLifecycle {
     if (!normalizedPath) {
       throw new Error('Workspace path cannot be empty');
     }
+    if (isExclusiveWorkerPath(normalizedPath))
+      throw new ExclusiveWorkspaceError(EXCLUSIVE_WORKSPACE_REFUSAL);
 
     const spaceId = session.context?.spaceId;
     if (spaceId && !this.db.isWorkspaceRegisteredToSpace(spaceId, normalizedPath)) {
@@ -723,6 +757,15 @@ export class SessionLifecycle {
     return this.operationMcp.close();
   }
 
+  private hasExclusiveWorkspace(session: Session): boolean | Promise<boolean> {
+    const directory = session.worktree?.worktreePath ?? session.workspacePath;
+    return (
+      !!directory &&
+      isExclusiveWorkerPath(directory) &&
+      this.db.gateway.call(workStartedSessionReads, 'hasExclusiveWorkspace', session.id)
+    );
+  }
+
   unarchive(sessionId: string): Promise<SessionUnarchive> {
     return this.withSessionResources(sessionId, async (): Promise<SessionUnarchive> => {
       const session = this.db.getSession(sessionId);
@@ -730,6 +773,8 @@ export class SessionLifecycle {
       if (session.status === 'active') return { success: true, unarchived: false };
       if (session.status !== 'archived')
         return { success: false, reason: 'Only archived sessions can be reopened' };
+      if (await this.hasExclusiveWorkspace(session))
+        return { success: false, reason: 'Start new work to use a fresh exclusive workspace.' };
       return this.restoreArchivedSession(session);
     });
   }
@@ -821,7 +866,6 @@ export class SessionLifecycle {
     sessionId: string,
     trigger: ArchiveResourcesTrigger
   ): Promise<WorktreeCleanup | undefined> {
-    const grantSession = await this.operationMcp.revoke(sessionId);
     const agentSession = this.sessionCache.has(sessionId) ? this.sessionCache.get(sessionId) : null;
     const session = this.db.getSession(sessionId);
     if (!session) {
@@ -831,6 +875,9 @@ export class SessionLifecycle {
 
     const completedPhases: string[] = [];
     const archivedAt = new Date().toISOString();
+    const exclusive = await this.hasExclusiveWorkspace(session);
+    if (exclusive) await this.update(sessionId, { status: 'archived', archivedAt });
+    const grantSession = await this.operationMcp.revoke(sessionId);
 
     if (agentSession) {
       try {
@@ -849,7 +896,7 @@ export class SessionLifecycle {
     } catch (error) {
       this.logger.error('[SessionLifecycle] archiveResources: OXAP detach failed:', error);
     }
-    await this.update(sessionId, { status: 'archived', archivedAt });
+    if (!exclusive) await this.update(sessionId, { status: 'archived', archivedAt });
     completedPhases.push('db-mark-archived');
 
     try {
