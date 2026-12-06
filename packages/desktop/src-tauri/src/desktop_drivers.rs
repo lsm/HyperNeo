@@ -1074,7 +1074,9 @@ impl Drivers {
                     #[cfg(not(test))]
                     let limit = Duration::from_secs(30);
                     #[cfg(test)]
-                    let limit = if request
+                    let limit = if delivery::live_proof() {
+                        Duration::from_secs(30)
+                    } else if request
                         .arguments
                         .as_ref()
                         .is_some_and(|args| args["fixture_timeline"].is_string())
@@ -1113,6 +1115,11 @@ impl Drivers {
                     };
                     let active = worker.as_mut().unwrap();
                     let mut arguments = request.arguments.clone();
+                    let repeatable = arguments
+                        .as_mut()
+                        .and_then(Value::as_object_mut)
+                        .and_then(|fields| fields.remove("repeatable"))
+                        .is_some_and(|value| value == true);
                     let mut raises = false;
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
@@ -1226,10 +1233,8 @@ impl Drivers {
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
-                        // Only a refused action goes foreground, while nobody is at the Mac,
-                        // also after waiting for another worker's foreground action. A stop or
-                        // shutdown during the wait keeps the background result.
-                        if delivery::wants_foreground(body)
+                        // Recheck for the person, stop and shutdown after the foreground wait.
+                        if delivery::wants_foreground(tool, arguments, body, repeatable)
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
                             && tokio::select! {

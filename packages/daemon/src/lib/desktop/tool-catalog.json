@@ -60,6 +60,10 @@
         "y": { "type": "number" },
         "action": { "type": "string" },
         "button": { "enum": ["left", "right", "middle"], "type": "string" },
+        "repeatable": {
+          "type": "boolean",
+          "description": "True only when sending the click twice has the same effect as sending it once, such as Copy. Desktop can retry uncertain delivery once while the Mac is idle."
+        },
         "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
@@ -148,6 +152,10 @@
         "element_token": { "pattern": "^s[0-9a-f]{8}:[0-9]+$", "type": "string" },
         "key": { "type": "string" },
         "modifiers": { "items": { "type": "string" }, "type": "array" },
+        "repeatable": {
+          "type": "boolean",
+          "description": "True only when sending the key twice has the same effect as sending it once. Desktop can retry uncertain delivery once while the Mac is idle."
+        },
         "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
