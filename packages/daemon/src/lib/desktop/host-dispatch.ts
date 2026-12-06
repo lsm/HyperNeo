@@ -46,7 +46,7 @@ export const DesktopDispatchReply = z.object({
   reason: z.string().nullable(),
   dispatched: z.boolean(),
   clipboard_changed: z.boolean().optional(),
-  clipboard: ClipboardChange.optional().catch(undefined),
+  clipboard: ClipboardChange.optional().catch('unverifiable'),
   content: z
     .array(z.looseObject({ type: z.string() }))
     .optional()

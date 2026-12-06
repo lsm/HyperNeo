@@ -100,6 +100,10 @@ try {
   db.prepare("UPDATE neo_todos SET instruction = 'Copy the fixture to the clipboard', done_when = 'Fixture ready' WHERE id = ?").run(todo);
   nextCopy = null;
   assert.equal(JSON.parse((await clickUnlabeled()).content[0].text).clipboard, 'unverifiable');
+  nextCopy = 'legacy';
+  const unlabeledLegacy = JSON.parse((await clickUnlabeled()).content[0].text);
+  assert.equal(unlabeledLegacy.clipboard, 'unverifiable');
+  assert(!('clipboard_changed' in unlabeledLegacy));
   await refusal('The fixture is ready');
   nextCopy = true;
   const unlabeled = await clickUnlabeled();

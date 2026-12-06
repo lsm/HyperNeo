@@ -12,7 +12,7 @@ type Reply = z.infer<typeof DesktopDispatchReply>;
 type Request = Parameters<typeof dispatchDesktopCall>[1];
 type AuditTarget = Pick<Reply, 'bundle_id' | 'class'>;
 type AuditOutcome =
-  | Pick<Reply, 'decision' | 'reason' | 'dispatched' | 'clipboard'>
+  | (Pick<Reply, 'decision' | 'reason' | 'dispatched' | 'clipboard'> & { legacyCopy?: true })
   | {
       decision: 'unknown';
       reason: 'desktop_host_error' | 'copy_pending';
@@ -41,6 +41,7 @@ function desktopCallAuditEntry(
       dispatched: outcome.dispatched,
       copyStep,
       clipboard: observesClipboard(tool) && 'clipboard' in outcome ? outcome.clipboard : undefined,
+      clipboardChanged: 'legacyCopy' in outcome ? outcome.legacyCopy : undefined,
       error: 'error' in outcome ? outcome.error : undefined,
     }),
   };
@@ -90,22 +91,30 @@ export async function dispatchAuditedDesktopCall(
     await record(outcome);
     throw error;
   });
-  if (observesClipboard(input.tool)) {
-    reply.clipboard =
-      reply.decision === 'allowed' && reply.reason === null && reply.dispatched
-        ? (reply.clipboard ?? 'unverifiable')
-        : 'unverifiable';
-    if (copyStep) {
-      reply.clipboard_changed =
-        reply.clipboard !== 'unverifiable' &&
-        reply.clipboard.changed &&
-        reply.clipboard.type !== null;
-    }
+  const clipboardTool = observesClipboard(input.tool);
+  const completed =
+    clipboardTool && reply.decision === 'allowed' && reply.reason === null && reply.dispatched;
+  const legacyCopy =
+    completed &&
+    copyStep !== undefined &&
+    reply.clipboard === undefined &&
+    reply.clipboard_changed === true;
+  if (clipboardTool) {
+    reply.clipboard = completed ? (reply.clipboard ?? 'unverifiable') : 'unverifiable';
+    reply.clipboard_changed = copyStep
+      ? legacyCopy ||
+        (reply.clipboard !== 'unverifiable' &&
+          reply.clipboard.changed &&
+          reply.clipboard.type !== null)
+      : undefined;
   }
-  await record(reply, {
-    bundle_id: reply.bundle_id ?? fallback.bundle_id,
-    class: reply.class ?? fallback.class,
-  });
+  await record(
+    { ...reply, legacyCopy: legacyCopy || undefined },
+    {
+      bundle_id: reply.bundle_id ?? fallback.bundle_id,
+      class: reply.class ?? fallback.class,
+    }
+  );
   if (request.tool === 'clipboard_status') {
     const status = ClipboardStatus.safeParse(reply.structuredContent);
     return {

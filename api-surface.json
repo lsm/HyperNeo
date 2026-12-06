@@ -7730,7 +7730,8 @@
                     "const": "unverifiable",
                     "type": "string"
                   }
-                ]
+                ],
+                "default": "unverifiable"
               },
               "clipboard_changed": {
                 "type": "boolean"

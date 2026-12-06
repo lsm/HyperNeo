@@ -21,10 +21,19 @@ export type ClipboardEvidenceRead = (
   recipient: string
 ) => ClipboardEvidence | Promise<ClipboardEvidence>;
 
-const COPY_REQUEST =
-  /\b(?:copied|copying)\b|(?:^|[.!?:;\n]\s*|\b(?:and|then|to|please)\s+)copy\b(?!\s+(?:of|edits?|editing)\b)|\b(?:click|press|select|choose)\s+(?:the\s+)?["'`]?copy\b|\b(?:put|place|save)\b[^.!?\n]*\b(?:on|in|to) the clipboard\b|\u590d\u5236|\u62f7\u8d1d/i;
-const COPY_CLAIM =
-  /\b(?:copied|copy (?:is )?(?:complete|completed|done|verified)|(?:on|in|to) the clipboard)\b|\u5df2(?:\u590d\u5236|\u62f7\u8d1d)|(?:\u590d\u5236|\u62f7\u8d1d)(?:\u6210\u529f|\u5b8c\u6210)/i;
+const CLIPBOARD_DESTINATION =
+  /\b(?:copy|copied|copying|put|placed?|saved?)\b[^.!?\n]*\b(?:on|in|to|into|onto) (?:the )?(?:clipboard|pasteboard)\b|(?:\u590d\u5236|\u62f7\u8d1d)[^\n]*\u526a\u8d34\u677f/i;
+const CLIPBOARD_SELECTION = /\b(?:copy|copied|copying) (?:the )?(?:selection|selected text)\b/i;
+const CLIPBOARD_CONTROL =
+  /\b(?:click|press|select|choose) (?:the )?["'`]?copy (?:link|url|text)\b/i;
+
+function mentionsClipboardCopy(text: string) {
+  return (
+    CLIPBOARD_DESTINATION.test(text) ||
+    CLIPBOARD_SELECTION.test(text) ||
+    CLIPBOARD_CONTROL.test(text)
+  );
+}
 
 export function requireVerifiedCopy(
   { attempts, task }: ClipboardEvidence,
@@ -39,8 +48,9 @@ export function requireVerifiedCopy(
   if (step) return `No clipboard change verified for copy step ${step}.`;
   if (
     task &&
-    (COPY_REQUEST.test([task.title, task.instruction, task.doneWhen].join('\n')) ||
-      COPY_CLAIM.test(report)) &&
+    [task.title, task.instruction, task.doneWhen, report].some((text) =>
+      mentionsClipboardCopy(text ?? '')
+    ) &&
     !attempts.some(({ changed }) => changed === 1)
   ) {
     return 'No clipboard change verified for this todo.';
