@@ -260,6 +260,31 @@ try {
       assert.match(sdkWorker.detail ?? '', /tracked.*settings|settings.*tracked/i);
     }
     await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'off' } });
+    if (target === settingsFile) {
+      const gitPath = spawnSync('which', ['git'], { encoding: 'utf8' });
+      assert.equal(gitPath.status, 0, gitPath.stderr);
+      const gitShim = join(run, 'bin/git');
+      writeFileSync(gitShim, `#!/usr/bin/env bun\nimport { spawnSync } from 'node:child_process';\nconst args = process.argv.slice(2);\nif (args[0] === '--literal-pathspecs' && args[1] === 'ls-files') {\n  process.stderr.write('fatal: detected dubious ownership in synthetic checkout\\n');\n  process.exit(128);\n}\nprocess.exit(spawnSync(${JSON.stringify(gitPath.stdout.trim())}, args, { stdio: 'inherit' }).status ?? 1);\n`, { mode: 0o700 });
+      try {
+        const unverified = await rpc('work.start', { ...request, title: 'Synthetic unverified settings' }) as Result<WorkStarted>;
+        assert(unverified.ok, JSON.stringify(unverified));
+        const unverifiedWorker = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
+        const unverifiedLaunch = JSON.parse(readFileSync(join(run, 'evidence/worker-launch.json'), 'utf8'));
+        assert(unverifiedLaunch.brief.includes(workerEnv.HYPERNEO_WORKTREES));
+        assert.equal(readFileSync(join(unverifiedWorker, target), 'utf8'), originalSettings);
+        assert.equal(git(unverifiedWorker, 'status', '--porcelain'), '');
+        await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'always' } });
+        const policyRefused = await rpc('work.start', { ...request, title: 'Synthetic unverified policy' }) as Result<WorkStarted>;
+        assert(!policyRefused.ok);
+        assert.equal(policyRefused.reason, 'preparation_failed');
+        assert.match(policyRefused.detail ?? '', /could not verify.*settings/i);
+        assert.equal(readFileSync(join(run, 'evidence/worker-cwd'), 'utf8'), unverifiedWorker);
+        evidence.push({ gitStatusUnavailable: true, unverified, policyRefused });
+        await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'off' } });
+      } finally {
+        rmSync(gitShim);
+      }
+    }
   }
   const launchBeforeSettingsRefusal = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
   const clonesBefore = readdirSync(dirname(worker)).sort();
