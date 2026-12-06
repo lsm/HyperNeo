@@ -43,9 +43,10 @@ notice is read. That is fine: the next sample at or above 85% takes the pill. If
 provider rejects the request as too long first (`prompt_too_long`, which today trips the
 circuit breaker), a desktop session takes the same daemon pill instead of stopping.
 
-Two adjustments make the daemon, not the SDK, own a desktop context:
+Everything below applies to desktop sessions on the Claude Agent SDK harness (see the
+adapter table). Two adjustments make the daemon, not the SDK, own their context:
 
-- Daemon enforcement runs for desktop sessions on every provider. Today
+- Daemon enforcement runs for them on every provider. Today
   `providerSkipsEnforcement` skips providers in `NATIVE_CONTEXT_WINDOW_PROVIDER_IDS`
   because the SDK compacts those itself.
 - Desktop sessions set the SDK auto-compact percent to its maximum (100), so the SDK's own
@@ -75,15 +76,23 @@ desktop branch of [`mcp-server.ts`](../../packages/daemon/src/lib/operations/mcp
   message: the session's original start message followed by the note under a "Handoff from
   your earlier context" heading. Only then is `pendingHandoff` removed.
 
-So the note is never only in memory, and no table or column is added. A session that
-loads with `pendingHandoff` set (a daemon restart mid-way) finishes the same steps;
-clearing a context that is already fresh is harmless. If the clear itself fails, the
-resume message is still sent, into the old context, and the worker goes on rather than
-stalling; the 85% check fires again later. No compaction runs on this path.
+`pendingHandoff` is `{ id, note, fromSdkSessionId }`, so the note is never only in memory
+and no table or column is added. Each step checks recorded facts before acting, which
+makes a restart mid-way safe to finish:
 
-`blue_pill` is offered only to sessions that can clear: the Claude Agent SDK harness
-always can, an OXAP session only when its app-server has `clear` (see below). Other desktop
-sessions keep today's compaction unchanged; the two paths never run on one session.
+- Clear only while `session.sdkSessionId` still equals `fromSdkSessionId`. Once the fresh
+  context has started, the id differs and the clear is skipped.
+- The resume message uses `id` as its message id and is skipped when the session already
+  has a message with that id.
+
+If the clear fails, `pendingHandoff` stays, no resume is sent into the old context, and
+the session shows the error through the existing query-failure path. The next send or
+daemon load retries the same steps. No compaction runs on this path.
+
+The same swap covers the other place a desktop worker is compacted today: before an idle
+worker takes a new todo, `compactBeforeReuse` calls the adapter's `compact`. For a desktop
+session the HyperNeo adapter's `compact` runs `startFreshContext()` instead, with no note,
+because a new todo is a new job. The todo binding is set by dispatch as today.
 
 ## Identity stays the same
 
@@ -99,15 +108,15 @@ the same session history.
 | Adapter | Supported | Why |
 |---|---|---|
 | HyperNeo, local, Claude Agent SDK harness | Yes, first | Desktop workers run here today (`usesDesktopWorkerSettings` requires adapter `hyperneo` and a local place). The daemon sees token usage and owns `startFreshContext`. |
-| HyperNeo, local, Codex (OXAP) harness | Yes, when the app-server supports thread clear | `startFreshContext` uses `oxap.clear`; without it `blue_pill` is not offered and today's compaction stays. |
+| HyperNeo, local, Codex (OXAP) harness | Not in this design | The agent reports its own window (`agentReportsWindow` skips daemon enforcement) and compacts itself; a clear depends on the app-server's `clear`. These sessions keep today's behavior and get no `blue_pill` tool. A later change can add them. |
 | HyperNeo on another daemon | No | Desktop workers start only on the local daemon. |
 | Claude Desktop | No | No desktop workers run there; the daemon sees no live token usage and has no clear or compact verb (`compact` is absent from its adapter). |
 | Codex Desktop | No | No desktop workers run there; the adapter can compact an idle thread but has no clear verb. |
 
 ## Build plan (after sign-off)
 
-1. `context.self.handoff` operation, the `blue_pill` tool, the prompt line and the
-   turn-end fresh-context resume (~120 production lines).
+1. `context.self.handoff` operation, the `blue_pill` tool, the prompt line, the
+   turn-end fresh-context resume and the desktop `compact` swap (~140 production lines).
 2. The desktop branch of the context-budget decision: notice, hard fallback, enforcement
    for native-window providers and the SDK backstop percent (~80 production lines).
 
