@@ -39,10 +39,17 @@ separate choice, and that is where a code and an approval belong.
 `pairing-v2-approval.md` is open (no human phone has ever paired, or a lost-phone reset from
 `hyperneo devices reset-human` is open), the daemon makes a one-time setup token when it
 starts. Minting and redeeming both check that same window, so after a reset and a restart
-the daemon makes a new setup token. It writes the token to `<data-dir>/setup-token` as an owner-only file, checked the way `daemon/src/lib/pairing/local-credential.ts` checks the local credential (no group or other permission bits and the owner uid on POSIX, file ACLs through `checkWindowsCredential` on Windows),
-and prints only `Run hyperneo open to finish setup.` A human at a terminal gets the link from `hyperneo open`, which opens `<url>/setup#<token>` in the default browser, where `<url>` is the dialable address `runtime.json` already advertises (`dialableHost` in `daemon/src/lib/runtime-descriptor.ts`: the bound host, with a wildcard bind shown as `127.0.0.1`). See `browser-join-approval.md`.
-The daemon log records only that a setup link exists. Opening the link grants the browser
-the first human device, the same grant as a first-device pairing today. The token stops
+the daemon makes a new setup token. It writes the token to the owner-only
+`<data-dir>/setup-token` file and keeps it out of logs. The file uses the local credential's
+permissions checks (owner uid and no group or other permission bits on POSIX, file ACLs
+through `checkWindowsCredential` on Windows).
+Once `hyperneo open` and the web setup page ship, the daemon
+prints `Run hyperneo open to finish setup.` The command opens `<url>/setup#<token>` in the
+default browser. The URL uses the dialable address `runtime.json` already advertises
+(`dialableHost` in `daemon/src/lib/runtime-descriptor.ts`: the bound host, with a wildcard
+bind shown as `127.0.0.1`).
+Opening the link grants the browser the first human device, the same grant as a
+first-device pairing today. The token stops
 working when the window closes: the next human pairing closes it and consumes an open
 reset. It is not loopback trust: a tailnet proxy makes
 remote requests look local, so the address alone proves nothing. `runtime.json` is not
@@ -92,8 +99,11 @@ Each slice is one PR from `dev` (the repository's default and target branch), ab
 1. **Daemon: the setup token.** Make, store and redeem it inside the first-device
    window; `/setup` route.
 2. **Web: the setup steps** and the `client.tsx` routing; the pairing page's new wording.
-3. **Desktop: open the setup link** for a daemon with no paired human.
-4. **Desktop: run here or connect,** and the list of joined servers.
+3. **CLI: open first-run setup.** Add the first-device `hyperneo open` command using the
+   local credential and enable the startup hint in the same slice. This depends on the
+   web setup page in slice 2. Until this ships, terminal users can still run `hyperneo pair`.
+4. **Desktop: open the setup link** for a daemon with no paired human.
+5. **Desktop: run here or connect,** and the list of joined servers.
 
 `bun run system-map impact`: `upgrade-auth.ts` has 14 importers and sits two imports from
 the pairing tables (`paired_devices`, `pairing_codes`, `pairing_requests` and others); slice

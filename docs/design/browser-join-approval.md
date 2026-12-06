@@ -80,7 +80,7 @@ When several approvers are around, whichever acts first wins. The others' cards 
 
 **4. The same machine needs no approval.** `hyperneo open` asks the daemon over the local
 credential for a one-time link and opens the default browser on it; the link redeems at
-`/setup`, and the web app gets that page.
+`/setup`. The first-run setup plan owns the web page and the first-device command.
 
 - In the first-device window it is the setup link and grants the owner. This is the one
   way a human at a terminal gets the setup link. The daemon prints only `Run hyperneo open
@@ -147,8 +147,11 @@ Each slice is one PR from `dev`, failing tests first.
 2. **Daemon and CLI: terminal approval.** A `device.pair.join.approve` operation and
    `hyperneo devices approve`.
 3. **Web: the join page.** Match code, QR code off loopback, polling, renewal on expiry.
+   Requires the `/setup` page and first-device `hyperneo open` from slices 2 and 3 of
+   [first-run setup](first-run-setup.md) before the join page directs new owners there.
 4. **Web: approve link and cards.** `/join/approve` and the three-choice card.
-5. **CLI: `hyperneo open`,** the short-lived local link and the `/setup` page.
+5. **CLI: extend `hyperneo open` for later devices.** Add the short-lived local link and
+   redeem it on the existing `/setup` page.
 6. **Delete:** the typed-code form on the browser pairing page.
 
 Acceptance:
