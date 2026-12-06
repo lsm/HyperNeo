@@ -20,6 +20,7 @@ const fs = require('node:fs'), args = process.argv.slice(2), root = ${JSON.strin
 fs.appendFileSync(root+'/evidence/gh.log', JSON.stringify(args)+'\\n');
 const url = args.find(x => x.startsWith('https://github.com/synthetic/design/pull/'));
 if (args[0] !== 'pr' || args[1] !== 'view' || !url) process.exit(2);
+if (url.endsWith('/4')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
 const merged = !url.endsWith('/3');
 process.stdout.write(JSON.stringify({ url, state: merged ? 'MERGED' : 'OPEN', headRefOid: 'a'.repeat(40),
   mergeCommit: merged ? { oid: 'b'.repeat(40) } : null, reviews: [], statusCheckRollup: [],
@@ -81,7 +82,16 @@ try {
   const unchecked = await call('neo.todo.done', { todoId: stepped });
   assert(!unchecked.ok && unchecked.reason?.startsWith('plan_check_missing'), `steps still need the plan check: ${JSON.stringify(unchecked)}`);
   assert.match(unchecked.reason ?? '', /work\.start checkPlan/);
-  console.log('PASS: merged design closed by neo.todo.done and its build follow-up added; open design and stepped plan stay gated; exit_code=0');
+  const raced = design('raced', 4);
+  const racing = call('neo.todo.done', { todoId: raced });
+  await new Promise((done) => setTimeout(done, 500));
+  db.prepare('UPDATE neo_todos SET check_json = ? WHERE id = ?').run(
+    JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/synthetic/design/pull/3'] } }), raced
+  );
+  const stale = await racing;
+  assert(!stale.ok && stale.reason?.startsWith('todo_changed'), `a check edited while judging refuses: ${JSON.stringify(stale)}`);
+  assert.notEqual(store.getTodo(raced)?.state, 'done');
+  console.log('PASS: merged design closed by neo.todo.done and its build follow-up added; open design, stepped plan and a check edited mid-judgement stay gated; exit_code=0');
 } catch (error) {
   observed.error = String(error);
   throw error;

@@ -36,7 +36,10 @@ import type { WorkRef } from '../../lib/drivers/types.ts';
 
 type Input =
   | ({ kind: 'edit'; workerRemotes?: readonly string[] } & Parameters<typeof planNeoTodoEdit>[1])
-  | ({ kind: 'done'; judgement?: NeoTodoJudgement } & Parameters<typeof planNeoTodoDone>[1])
+  | ({
+      kind: 'done';
+      judged?: { check: NeoTodo['check']; judgement: NeoTodoJudgement };
+    } & Parameters<typeof planNeoTodoDone>[1])
   | ({ kind: 'remove' } & Parameters<typeof planNeoTodoRemove>[2]);
 type Plan = {
   todo: NeoTodo;
@@ -232,11 +235,19 @@ class NeoTodoMutationPlanner {
             input.kind === 'remove'
               ? planNeoTodoRemoval(todo, family, { ...input, replacedBy: patch.replacedBy }, now)
               : undefined;
+          const judged = input.kind === 'done' ? input.judged : undefined;
+          if (judged && !sameNeoTodoCheck({ ...todo, check: judged.check }, todo))
+            return {
+              reason: {
+                ok: false as const,
+                reason: 'todo_changed: completion check changed; retry with the current check.',
+              },
+            };
           const { reason = null, standalone } =
             patch.state === 'done' && todo.plan
               ? neoPlanCompletion(
                   neoRecordedPlanFacts(todo, family, todos.listQuestions(todo.askId)),
-                  (input.kind === 'done' && input.judgement) || { state: 'no_opinion' }
+                  judged?.judgement ?? { state: 'no_opinion' }
                 )
               : {};
           const writes = [{ todo, patch }, ...(removal?.writes ?? [])];

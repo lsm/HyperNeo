@@ -14,6 +14,8 @@ Neo operations, `neo.todo.done` must close the design whose PR merged, and a
 build todo added with `after` that design must be accepted as an unstarted todo.
 A design whose PR is still open stays refused with `plan_steps_missing`, and a
 plan that already has steps still needs its plan check: the refusal names
-`work.start checkPlan`. The baseline refuses the merged design with
+`work.start checkPlan`. A design whose check is edited to an open PR while
+its merged PR is still being read is refused with `todo_changed` and stays
+open. The baseline refuses the merged design with
 `plan_steps_missing`. Keep `observed.json`, `gh.log`, `proof.log` and the
 wrapper exit status.
