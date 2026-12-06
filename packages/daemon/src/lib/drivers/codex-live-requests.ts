@@ -268,7 +268,9 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
       } | null;
       const ids = Array.isArray(page?.data) ? page.data.filter((id) => typeof id === 'string') : [];
       for (const threadId of ids) {
-        const open = await deps.readOpenThread(threadId);
+        const open = await deps
+          .readOpenThread(threadId)
+          .catch((): CodexOpenThread => ({ threadId }));
         if (open && current === connection) mark(connection, open.threadId, open.turnId);
       }
       cursor = page?.nextCursor;

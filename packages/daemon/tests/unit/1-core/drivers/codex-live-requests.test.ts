@@ -79,7 +79,10 @@ function harness(open: CodexOpenThread[] = [], failConnects = 0, listFailures: E
       servers.push(server);
       return server;
     },
-    readOpenThread: async (threadId) => open.find((thread) => thread.threadId === threadId) ?? null,
+    readOpenThread: async (threadId) => {
+      if (threadId === 'unreadable') throw new Error('database is locked');
+      return open.find((thread) => thread.threadId === threadId) ?? null;
+    },
     schedule: (run, ms) => {
       const timer = { ms, run, cancelled: false };
       timers.push(timer);
@@ -281,6 +284,16 @@ describe('createCodexLiveRequests', () => {
     expect(await h.fire()).toBe(1_000);
     expect(h.servers).toHaveLength(2);
     expect(h.servers[1].closed).toBe(false);
+    await live.close();
+  });
+
+  test('a thread whose state cannot be read is reconciled without dropping the socket', async () => {
+    const h = harness([{ threadId: 'unreadable' }]);
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    expect(h.server().closed).toBe(false);
+    expect(h.server().take('thread/resume').threadId).toBe('unreadable');
+    expect(live.facts('unreadable').reconciling).toBe(true);
     await live.close();
   });
 
