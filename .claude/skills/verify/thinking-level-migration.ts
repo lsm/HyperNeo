@@ -78,7 +78,9 @@ if (process.argv.includes('--first-space')) {
     runMigration111(db);
     db.exec('CREATE TABLE migration_markers (key TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)');
     const mark = db.prepare('INSERT INTO migration_markers (key, applied_at) VALUES (?, 1)');
-    for (let version = 1; version <= 238; version++) mark.run(`migration_${version}`);
+    for (let version = 1; version <= 238; version++) {
+      mark.run(`migration_${String(version).padStart(3, '0')}`);
+    }
   } finally {
     db.close();
   }

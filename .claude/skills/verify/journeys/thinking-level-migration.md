@@ -10,8 +10,9 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 
 The helper creates synthetic legacy rows, then starts the upgraded daemon
 against that database. Settings, the session and the live workflow expose
-canonical values over authenticated WebSocket RPC. Missing and null levels
-inherit. Unknown levels become Off. Neo planners and targets preserve
+canonical values over authenticated WebSocket RPC, including the session's
+saved Desktop Control fallback chain. Missing and null levels inherit.
+Unknown levels become Off. Neo planners and targets preserve
 unrecognized efforts, and native targets, stage preferences and runtime
 receipts keep their stored strings.
 
@@ -26,4 +27,5 @@ Fallback chain thinking and Neo thinking follows the model.
 
 Run the same helper with `--first-space` on a fresh synthetic database with
 historical GitHub tables and no Space rows. The first Space-enabled daemon must
-start and return an empty list over `space.listWithTasks`.
+start, return an empty list over `space.listWithTasks`, and keep the original
+application timestamp for a historical migration.

@@ -160,9 +160,11 @@ function rewriteAgents(db: Database): void {
 function rewriteSessionsAndSettings(db: Database): void {
   if (tableExists(db, 'sessions')) {
     rewriteJson(db, 'sessions', 'config', rewriteLevel);
-    rewriteJson(db, 'sessions', 'metadata', (value) =>
-      rewriteLevel(asRecord(value)?.pendingModelSwitch)
-    );
+    rewriteJson(db, 'sessions', 'metadata', (value) => {
+      const metadata = asRecord(value);
+      rewriteLevel(metadata?.pendingModelSwitch);
+      rewriteLevels(metadata?.desktopControlChain);
+    });
   }
   if (tableExists(db, 'global_settings'))
     rewriteJson(db, 'global_settings', 'settings', rewriteSettings);
