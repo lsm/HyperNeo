@@ -5,8 +5,8 @@ import { getDataDir } from '../data-dir.ts';
 export const EXCLUSIVE_WORKSPACE_REFUSAL = 'This folder is reserved for its owning worker.';
 export class ExclusiveWorkspaceError extends Error {}
 
-export function exclusiveWorkerRoot(): string {
-  return join(getDataDir(), 'worktrees', 'exclusive');
+export function exclusiveWorkerRoot(data = getDataDir()): string {
+  return join(data, 'worktrees', 'exclusive');
 }
 
 function canonicalPath(path: string): string {

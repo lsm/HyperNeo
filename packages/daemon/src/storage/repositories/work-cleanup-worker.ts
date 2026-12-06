@@ -290,6 +290,19 @@ class WorkCleanupRepository {
     ).map(({ path }) => path);
   }
 
+  reclaimedProjects(): string[] {
+    return (
+      this.db
+        .prepare(`SELECT DISTINCT CASE WHEN json_valid(s.metadata) THEN
+      CASE WHEN json_extract(s.metadata, '$.exclusiveWorkspaceReleased') = 1
+        AND json_extract(s.metadata, '$.worktreeCleanup.removed') = 1
+        THEN json_extract(s.metadata, '$.archivedWorktree.mainRepoPath') END END AS project
+      FROM sessions s JOIN work_started_sessions w ON w.adapter = 'hyperneo' AND w.id = s.id
+      WHERE s.status = 'archived' AND w.exclusive_workspace IS NOT NULL AND project IS NOT NULL`)
+        .all() as { project: string }[]
+    ).map(({ project }) => project);
+  }
+
   gone(): { key: string; goneAt: number }[] {
     return this.db.prepare('SELECT key, gone_at AS goneAt FROM work_cleanup_gone').all() as {
       key: string;
@@ -325,7 +338,16 @@ export const workCleanupReads = defineRepositoryOp(
   'work.cleanup.reads',
   'read',
   WorkCleanupRepository,
-  ['owners', 'liveBindings', 'evidence', 'referenced', 'protection', 'workerFolders', 'gone']
+  [
+    'owners',
+    'liveBindings',
+    'evidence',
+    'referenced',
+    'protection',
+    'workerFolders',
+    'reclaimedProjects',
+    'gone',
+  ]
 );
 
 export const workCleanupWrites = defineRepositoryOp(

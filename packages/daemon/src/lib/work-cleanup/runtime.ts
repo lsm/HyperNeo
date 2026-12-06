@@ -1,5 +1,9 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
+import {
+  exclusiveWorkerRoot,
+  isExclusiveWorkerPath,
+} from '../drivers/exclusive-worker-workspace.ts';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -8,8 +12,13 @@ import {
   workCleanupWrites,
 } from '../../storage/repositories/work-cleanup-worker.ts';
 import { neoTodoSessionWrites } from '../../storage/repositories/neo-todo-session-repository.ts';
+import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { getDataDir } from '../data-dir.ts';
-import { folderInUse, worktreeKeptUnsaved } from '../drivers/work-placement.ts';
+import {
+  folderInUse,
+  prunePublishedWorkerHistory,
+  worktreeKeptUnsaved,
+} from '../drivers/work-placement.ts';
 import { workerWorkKey } from '../work-locations.ts';
 import { codexWorkerHome, copilotWorkerDirectory } from '../drivers/worker-directories.ts';
 import { WorkSummarySchema, type WorkRef } from '../drivers/types.ts';
@@ -219,6 +228,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       if (!row.readable) return { owner: 'unreadable', inUse: false, unsaved: false };
       const facts = { owner: row.owner, inUse: false, unsaved: false };
       if ('keep' in planWorkRelease(facts, Date.now()) || !existsSync(folder)) return facts;
+      if (row.ref.adapter === 'hyperneo' && isExclusiveWorkerPath(folder)) {
+        const claim = await db.gateway.call(
+          workStartedSessionReads,
+          'exclusiveWorkspace',
+          row.ref.id
+        );
+        if (claim?.folder === canonical(folder)) return facts;
+      }
       return { ...facts, inUse: await folderInUse(folder).catch(() => 'unreadable' as const) };
     };
     return {
@@ -238,8 +255,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         const claude = await list(join(data, 'claude-worktrees'));
         const codex = await list(shared[0]);
         const copilot = await list(join(copilotWorkerDirectory(config.dbPath), 'worktrees'));
+        const exclusive = exclusiveWorkerRoot(data);
         const roots = [
           join(data, 'worktrees'),
+          exclusive,
           ...projects.map((project) => join(project, 'worktrees')),
           ...claude,
           ...codex,
@@ -247,7 +266,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           ...shared.slice(1),
         ];
         const folders = [
-          ...(await Promise.all(roots.map(list))).flat(),
+          ...(await Promise.all(roots.map(list))).flat().filter((folder) => folder !== exclusive),
           ...owned
             .filter(
               ({ owner, path }) => owner.kind === 'finished_worker' && path && existsSync(path)
@@ -347,6 +366,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         );
       },
       tell: async (digest) => {
+        const projects = await db.gateway.call(workCleanupReads, 'reclaimedProjects');
+        for (let offset = 0; offset < projects.length; offset += 4)
+          await Promise.allSettled(
+            projects.slice(offset, offset + 4).map(prunePublishedWorkerHistory)
+          );
         const after = await statfs(data);
         const now = Date.now();
         const unsaved = Object.entries(digest.kept).flatMap(([reason, folders]) =>

@@ -392,11 +392,11 @@ export function readReusableWorkers(
 class WorkStartedSessionReads {
   constructor(private readonly db: BunDatabase) {}
 
-  hasExclusiveWorkspace(id: string): boolean {
-    return !!this.db
-      .prepare(`SELECT 1 FROM work_started_sessions
+  exclusiveWorkspace(id: string): { folder: string; identity: string } | undefined {
+    return this.db
+      .prepare(`SELECT folder, exclusive_workspace AS identity FROM work_started_sessions
       WHERE adapter = 'hyperneo' AND id = ? AND exclusive_workspace IS NOT NULL`)
-      .get(id);
+      .get(id) as { folder: string; identity: string } | undefined;
   }
 
   todoRoles(todoId: string) {
@@ -567,7 +567,7 @@ export const workStartedSessionReads = defineRepositoryOp(
     'reusableWorkers',
     'todoRoles',
     'workerPreparations',
-    'hasExclusiveWorkspace',
+    'exclusiveWorkspace',
   ]
 );
 

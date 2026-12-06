@@ -706,16 +706,27 @@ export class SessionLifecycle {
     return outcome;
   }
 
-  private async cleanupSessionWorktree(session: Session): Promise<WorktreeCleanup | undefined> {
+  private async cleanupSessionWorktree(
+    session: Session,
+    released = false
+  ): Promise<WorktreeCleanup | undefined> {
     const worktree = session.worktree ?? session.metadata?.archivedWorktree;
     const project = worktree?.mainRepoPath ?? session.metadata?.executionProjectPath;
     const directory = worktree?.worktreePath ?? session.workspacePath;
     if (!project || !directory) return undefined;
+    const exclusive = await this.exclusiveWorkspace(session.id);
+    if (exclusive && !released)
+      return {
+        directory,
+        removed: false,
+        reason: 'The exclusive workspace release is incomplete; kept.',
+      };
     const receipt = await cleanupOwnedWorktree(
       directory,
       [lookupWorktreeBaseDir(project), join(getDataDir(), 'worktrees')],
       {
         protection: protectWorktree(this.db, { adapter: 'hyperneo', id: session.id }),
+        exclusive,
       }
     );
     return (
@@ -754,13 +765,8 @@ export class SessionLifecycle {
     return this.operationMcp.close();
   }
 
-  private hasExclusiveWorkspace(session: Session): boolean | Promise<boolean> {
-    const directory = session.worktree?.worktreePath ?? session.workspacePath;
-    return (
-      !!directory &&
-      isExclusiveWorkerPath(directory) &&
-      this.db.gateway.call(workStartedSessionReads, 'hasExclusiveWorkspace', session.id)
-    );
+  private exclusiveWorkspace(sessionId: string) {
+    return this.db.gateway.call(workStartedSessionReads, 'exclusiveWorkspace', sessionId);
   }
 
   unarchive(sessionId: string): Promise<SessionUnarchive> {
@@ -770,7 +776,7 @@ export class SessionLifecycle {
       if (session.status === 'active') return { success: true, unarchived: false };
       if (session.status !== 'archived')
         return { success: false, reason: 'Only archived sessions can be reopened' };
-      if (await this.hasExclusiveWorkspace(session))
+      if (session.metadata.exclusiveWorkspaceReleased || (await this.exclusiveWorkspace(sessionId)))
         return { success: false, reason: 'Start new work to use a fresh exclusive workspace.' };
       return this.restoreArchivedSession(session);
     });
@@ -840,7 +846,12 @@ export class SessionLifecycle {
     if (session?.status !== 'archived') return undefined;
     if (!session.worktree && session.metadata.worktreeCleanup?.removed)
       return session.metadata.worktreeCleanup;
-    const cleanup = await this.cleanupSessionWorktree(session);
+    if (!session.metadata.exclusiveWorkspaceReleased && (await this.exclusiveWorkspace(sessionId)))
+      return this.archiveSessionResources(sessionId, 'work_archive');
+    const cleanup = await this.cleanupSessionWorktree(
+      session,
+      session.metadata.exclusiveWorkspaceReleased
+    );
     if (cleanup) {
       await this.update(sessionId, {
         ...(cleanup.removed ? { worktree: undefined } : {}),
@@ -872,7 +883,8 @@ export class SessionLifecycle {
 
     const completedPhases: string[] = [];
     const archivedAt = new Date().toISOString();
-    const exclusive = await this.hasExclusiveWorkspace(session);
+    const exclusive = await this.exclusiveWorkspace(sessionId);
+    let releaseComplete = !!exclusive;
     if (exclusive) await this.update(sessionId, { status: 'archived', archivedAt });
     const grantSession = await this.operationMcp.revoke(sessionId);
 
@@ -881,6 +893,7 @@ export class SessionLifecycle {
         await agentSession.cleanup();
         completedPhases.push('agent-cleanup');
       } catch (error) {
+        releaseComplete = false;
         this.logger.error(
           `[SessionLifecycle] archiveResources: AgentSession cleanup failed:`,
           error
@@ -891,6 +904,7 @@ export class SessionLifecycle {
     try {
       await (agentSession ?? grantSession)?.oxap?.detach?.();
     } catch (error) {
+      releaseComplete = false;
       this.logger.error('[SessionLifecycle] archiveResources: OXAP detach failed:', error);
     }
     if (!exclusive) await this.update(sessionId, { status: 'archived', archivedAt });
@@ -916,6 +930,7 @@ export class SessionLifecycle {
       }
       completedPhases.push('delivery-cancel');
     } catch (error) {
+      releaseComplete = false;
       this.logger.error(`[SessionLifecycle] archiveResources: delivery cancel failed:`, error);
     }
 
@@ -926,12 +941,22 @@ export class SessionLifecycle {
         : 0;
       completedPhases.push(archived ? 'sdk-session-archive' : 'sdk-session-archive-skipped');
     } catch (error) {
+      releaseComplete = false;
       this.logger.error(`[SessionLifecycle] archiveResources: SDK session archive failed:`, error);
     }
 
+    if (
+      releaseComplete &&
+      agentSession &&
+      (agentSession.isQueryActiveOrStarting() ||
+        agentSession.snapshotTrackedAgentProcesses().length ||
+        agentSession.snapshotNoPidTrackedProcesses().length)
+    )
+      releaseComplete = false;
+
     let cleanup: WorktreeCleanup | undefined;
     try {
-      cleanup = await this.cleanupSessionWorktree(session);
+      cleanup = await this.cleanupSessionWorktree(session, releaseComplete);
       if (cleanup?.removed) completedPhases.push('worktree-remove');
     } catch (error) {
       this.logger.error('[SessionLifecycle] archiveResources: worktree removal failed:', error);
@@ -953,6 +978,7 @@ export class SessionLifecycle {
       const metadataUpdate = {
         ...archivedWorktreeMetadata,
         ...(cleanup ? { worktreeCleanup: cleanup } : {}),
+        ...(releaseComplete ? { exclusiveWorkspaceReleased: true as const } : {}),
       };
 
       await this.update(sessionId, {
