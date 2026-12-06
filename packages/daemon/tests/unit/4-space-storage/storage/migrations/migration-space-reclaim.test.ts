@@ -39,7 +39,12 @@ describe('migration space reclaim', () => {
       PRAGMA auto_vacuum = NONE;
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
-      CREATE TABLE sessions (id TEXT PRIMARY KEY, status TEXT DEFAULT 'active');
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        status TEXT DEFAULT 'active',
+        config TEXT NOT NULL DEFAULT '{}',
+        metadata TEXT NOT NULL DEFAULT '{}'
+      );
       INSERT INTO sessions (id) VALUES ('session');
       CREATE TABLE sdk_messages (
         id TEXT PRIMARY KEY,
