@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { defineDbOp } from '../../storage/db-gateway/db-op.ts';
 import {
   McpAuditLogRepository,
@@ -16,9 +16,11 @@ import {
 type Reply = z.infer<typeof DesktopDispatchReply>;
 type Request = Parameters<typeof dispatchDesktopCall>[1];
 type AuditTarget = Pick<Reply, 'bundle_id' | 'class'>;
+const ClipboardSaved = z.object({ byte_length: z.number().int().positive() });
 type AuditOutcome =
   | (Pick<Reply, 'decision' | 'reason' | 'dispatched' | 'clipboard'> & {
       cleared?: z.infer<typeof ClipboardStatus>;
+      saved?: z.infer<typeof ClipboardSaved>;
     })
   | {
       decision: 'unknown';
@@ -49,6 +51,7 @@ function desktopCallAuditEntry(
       copyStep,
       clipboard: observesClipboard(tool) && 'clipboard' in outcome ? outcome.clipboard : undefined,
       cleared: 'cleared' in outcome ? outcome.cleared : undefined,
+      saved: 'saved' in outcome ? outcome.saved : undefined,
       error: 'error' in outcome ? outcome.error : undefined,
     }),
   };
@@ -109,6 +112,24 @@ export async function dispatchAuditedDesktopCall(
     bundle_id: reply.bundle_id ?? fallback.bundle_id,
     class: reply.class ?? fallback.class,
   };
+  if (request.tool === 'clipboard_save') {
+    const saved =
+      reply.decision === 'allowed' && reply.dispatched && !reply.reason
+        ? ClipboardSaved.safeParse(reply.structuredContent).data
+        : undefined;
+    const reason = saved
+      ? null
+      : ((reply.reason === 'tool_not_allowed' ? null : reply.reason) ?? 'unverifiable');
+    await record({ ...reply, reason, saved }, target);
+    return {
+      ...reply,
+      reason,
+      content: undefined,
+      clipboard: undefined,
+      clipboard_changed: undefined,
+      structuredContent: saved,
+    };
+  }
   if (request.tool === 'clipboard_status' || request.tool === 'clipboard_clear') {
     const status = ClipboardStatus.safeParse(reply.structuredContent);
     const clearing = request.tool === 'clipboard_clear';

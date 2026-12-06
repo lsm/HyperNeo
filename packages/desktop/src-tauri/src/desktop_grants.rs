@@ -323,7 +323,7 @@ enum OwnerAnswer {
     Declined,
 }
 
-pub(super) fn approve_secret_clipboard_clear() -> bool {
+pub(super) fn approve_clipboard_save_or_clear(destination: Option<&std::path::Path>) -> bool {
     #[cfg(test)]
     if FIXTURE_DIALOG.lock().unwrap().0 != "real" {
         return matches!(FIXTURE_DIALOG.lock().unwrap().0, "allow" | "mock-allow");
@@ -331,24 +331,24 @@ pub(super) fn approve_secret_clipboard_clear() -> bool {
     dispatch2::run_on_main(|mtm| {
         let alert = NSAlert::new(mtm);
         let zh = chinese();
-        alert.setMessageText(&NSString::from_str(if zh {
-            "为本次机密复制清空剪贴板？"
-        } else {
-            "Clear the clipboard for this secret copy?"
-        }));
-        alert.setInformativeText(&NSString::from_str(if zh {
-            "当前剪贴板内容将被清除。此授权仅限本次操作。"
-        } else {
-            "This will erase the current clipboard contents. Approval applies only to this clear."
-        }));
+        let (title, detail, accept) = match (destination, zh) {
+            (Some(path), false) => ("Save and clear the clipboard?",
+                format!("The agent can access this file: {}. The clipboard will be cleared after saving.", path.display()),
+                "Save and Clear"),
+            (Some(path), true) => ("保存并清空剪贴板？",
+                format!("代理可以访问此文件：{}。保存后将清空剪贴板。", path.display()),
+                "保存并清空"),
+            (None, false) => ("Clear the clipboard for this secret copy?",
+                "This will erase the current clipboard contents. Approval applies only to this clear.".into(), "Clear Clipboard"),
+            (None, true) => ("为本次机密复制清空剪贴板？",
+                "当前剪贴板内容将被清除。此授权仅限本次操作。".into(), "清空剪贴板"),
+        };
+        alert.setMessageText(&NSString::from_str(title));
+        alert.setInformativeText(&NSString::from_str(&detail));
         let decline =
             alert.addButtonWithTitle(&NSString::from_str(if zh { "取消" } else { "Cancel" }));
         decline.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-        let clear = alert.addButtonWithTitle(&NSString::from_str(if zh {
-            "清空剪贴板"
-        } else {
-            "Clear Clipboard"
-        }));
+        let clear = alert.addButtonWithTitle(&NSString::from_str(accept));
         clear.setKeyEquivalent(&NSString::from_str(""));
         #[allow(deprecated)]
         NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);

@@ -1,7 +1,10 @@
 use objc2::rc::{autoreleasepool, Retained};
-use objc2_app_kit::NSPasteboard;
+use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
 use serde_json::{json, Value};
 use std::cmp::Ordering;
+use std::io::{ErrorKind, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 
 pub(super) fn tracks(tool: &str) -> bool {
     matches!(tool, "click" | "press_key")
@@ -60,15 +63,95 @@ pub(super) fn clear(expected: Option<isize>) -> (bool, Option<Value>) {
         let (Some(board), Some(expected)) = (pasteboard(), expected) else {
             return (false, None);
         };
-        if board.changeCount() != expected {
-            return (false, None);
+        let (sent, count) = clear_board(&board, expected);
+        (
+            sent,
+            count.map(|count| json!({"change_count": count, "byte_length": null, "type": null})),
+        )
+    })
+}
+
+fn clear_board(board: &NSPasteboard, expected: isize) -> (bool, Option<isize>) {
+    if board.changeCount() != expected {
+        return (false, None);
+    }
+    let count = board.clearContents();
+    let empty = count > expected
+        && board.types().is_some_and(|types| types.is_empty())
+        && board.changeCount() == count;
+    (true, empty.then_some(count))
+}
+
+fn valid_filename(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && name.len() <= 255
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+}
+
+pub(super) fn save_destination(
+    work_dir: Option<&Path>,
+    name: Option<&str>,
+) -> Result<PathBuf, &'static str> {
+    let name = name
+        .filter(|name| valid_filename(name))
+        .ok_or("invalid_filename")?;
+    let dir = work_dir
+        .and_then(|dir| dir.canonicalize().ok())
+        .ok_or("destination_unavailable")?;
+    let path = dir.join(name);
+    match path.symlink_metadata() {
+        Ok(_) => Err("destination_exists"),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(path),
+        Err(_) => Err("destination_unavailable"),
+    }
+}
+
+pub(super) fn save(
+    path: &Path,
+    expected: Option<isize>,
+    check_dispatch: impl Fn() -> Result<(), &'static str>,
+) -> Result<usize, &'static str> {
+    autoreleasepool(|_| {
+        check_dispatch()?;
+        let board = pasteboard().ok_or("unverifiable")?;
+        let count = expected
+            .filter(|count| board.changeCount() == *count)
+            .ok_or("unverifiable")?;
+        let types = board.types().ok_or("unverifiable")?;
+        let text = unsafe { NSPasteboardTypeString };
+        let data = if types.containsObject(text) {
+            board.dataForType(text)
+        } else {
+            types
+                .firstObject()
+                .and_then(|format| board.dataForType(&format))
         }
-        let count = board.clearContents();
-        let status = (count > expected
-            && board.types().is_some_and(|types| types.is_empty())
-            && board.changeCount() == count)
-            .then(|| json!({"change_count": count, "byte_length": null, "type": null}));
-        (true, status)
+        .filter(|bytes| !bytes.is_empty() && board.changeCount() == count)
+        .ok_or("unverifiable")?;
+
+        let mut file =
+            tempfile::NamedTempFile::new_in(path.parent().ok_or("destination_unavailable")?)
+                .map_err(|_| "clipboard_save_failed")?;
+        file.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))
+            .and_then(|()| file.write_all(&data.to_vec()))
+            .and_then(|()| file.as_file().sync_all())
+            .map_err(|_| "clipboard_save_failed")?;
+        check_dispatch()?;
+        if board.changeCount() != count {
+            return Err("unverifiable");
+        }
+        file.persist_noclobber(path)
+            .map_err(|error| match error.error.kind() {
+                ErrorKind::AlreadyExists => "destination_exists",
+                _ => "clipboard_save_failed",
+            })?;
+        clear_board(&board, count)
+            .1
+            .map(|_| data.len())
+            .ok_or("clipboard_saved_not_cleared")
     })
 }
 
