@@ -1,3 +1,4 @@
+import { canonicalThinkingFields } from '../../lib/thinking-level-write.ts';
 import type {
   CreateSpaceLongHorizonAgentParams,
   CreateSpaceLongHorizonAgentReminderParams,
@@ -34,6 +35,7 @@ export class SpaceLongHorizonAgentRepository {
   constructor(private db: BunDatabase) {}
 
   create(params: CreateSpaceLongHorizonAgentParams): SpaceLongHorizonAgent {
+    params = canonicalThinkingFields(params);
     if (params.templateKey === MIGRATED_WORKER_TEMPLATE_KEY) {
       throw new Error(
         `Template key ${MIGRATED_WORKER_TEMPLATE_KEY} is reserved for migrated worker mirrors`
@@ -128,6 +130,7 @@ export class SpaceLongHorizonAgentRepository {
   }
 
   update(id: string, params: UpdateSpaceLongHorizonAgentParams): SpaceLongHorizonAgent | null {
+    params = canonicalThinkingFields(params);
     if (
       params.status === 'disabled' &&
       this.getById(id)?.templateKey === MIGRATED_WORKER_TEMPLATE_KEY

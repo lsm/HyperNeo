@@ -1,3 +1,4 @@
+import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import { join } from 'node:path';
 import { getDataDir } from '../data-dir.ts';
 import { OperationMcpHttpServer } from '../operations/operation-http-server.ts';
@@ -150,6 +151,7 @@ export class SessionLifecycle {
     }
     const validWorktreeMode = requestedWorktreeMode as 'worktree' | 'direct' | undefined;
 
+    if (params.config) params = { ...params, config: canonicalThinkingLevel(params.config) };
     const carriedConfig = admitCreateSessionConfig(params.config);
 
     let gitSupport: Awaited<ReturnType<typeof this.worktreeManager.detectGitSupport>> | undefined;
@@ -306,8 +308,11 @@ export class SessionLifecycle {
         autoScroll: params.config?.autoScroll ?? globalSettings.autoScroll,
         thinkingLevel:
           params.config?.thinkingLevel ??
-          desktop?.selected.thinkingLevel ??
-          (harness === 'oxap-codex' ? undefined : globalSettings.thinkingLevel),
+          (desktop?.selected &&
+            canonicalThinkingLevel(desktop.selected, storedThinking).thinkingLevel) ??
+          (harness === 'oxap-codex'
+            ? undefined
+            : canonicalThinkingLevel(globalSettings, storedThinking).thinkingLevel),
         coordinatorMode: params.config?.coordinatorMode ?? globalSettings.coordinatorMode,
         provider,
         sandbox,
@@ -317,7 +322,13 @@ export class SessionLifecycle {
       },
       metadata: {
         ...(params.workerTemplate ? { workerTemplate: params.workerTemplate } : {}),
-        ...(desktop ? { desktopControlChain: desktop.chain } : {}),
+        ...(desktop
+          ? {
+              desktopControlChain: desktop.chain.map((entry) =>
+                canonicalThinkingLevel(entry, storedThinking)
+              ),
+            }
+          : {}),
         ...(params.executionProjectPath
           ? { executionProjectPath: params.executionProjectPath }
           : {}),

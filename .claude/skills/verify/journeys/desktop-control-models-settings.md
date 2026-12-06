@@ -24,7 +24,7 @@ checks:
   unavailable, and excludes models already in the list.
 - Add, move down, a row thinking level and remove each write only
   `desktopControlModels`; removing the last row saves `[]`.
-- After reload at 1280px and 390px the order and level persist and the card fits.
+- The server saves the row level as `medium`. After reload at 1280px and 390px the order and level persist and the card fits.
 
 Pass prints `desktop control models settings PASS writes=6 screenshots=4 final=[]`.
 

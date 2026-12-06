@@ -234,7 +234,7 @@ describe('runtime settings commit admission', () => {
     const payload = commit('think16k');
     const result = await handler.switchModel('new-model', 'glm', true, payload);
     expect(result).toEqual({ success: true, model: 'new-model' });
-    const expected = { model: 'new-model', provider: 'glm', thinkingLevel: 'think16k' };
+    const expected = { model: 'new-model', provider: 'glm', thinkingLevel: 'medium' };
     expect(session.config).toMatchObject({ ...expected, maxTokens: 4096 });
     expect(storedConfig()).toMatchObject({ ...expected, maxTokens: 4096 });
   });
@@ -333,7 +333,7 @@ describe('runtime settings commit admission', () => {
     const { handler, session, ctx, updateSession, restart } = fixture({ publishFault: true, live });
     const result = await handler.switchModel('new-model', 'glm', true, commit('think16k'));
     expect(result.success).toBe(true);
-    const applied = { model: 'new-model', provider: 'glm', thinkingLevel: 'think16k' };
+    const applied = { model: 'new-model', provider: 'glm', thinkingLevel: 'medium' };
     expect(session.config).toMatchObject(applied);
     expect(storedConfig()).toMatchObject(applied);
     expect(Object.is(live.queryObject, NEW_QUERY)).toBe(true);

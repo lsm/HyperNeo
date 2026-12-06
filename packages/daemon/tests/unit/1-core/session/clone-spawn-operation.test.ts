@@ -100,7 +100,7 @@ describe('session.clone.spawn', () => {
       workspacePath: '/repo',
       worktreeMode: 'worktree',
       title: 'Parent · 分身',
-      config: { model: 'claude-sonnet-5', thinkingLevel: 'think8k', systemPrompt: 'be kind' },
+      config: { model: 'claude-sonnet-5', thinkingLevel: 'low', systemPrompt: 'be kind' },
     });
     expect(h.memberships).toEqual([]);
     expect(h.attached).toEqual([]);

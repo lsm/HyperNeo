@@ -251,7 +251,12 @@ describe('Settings RPC Handlers', () => {
 
       await expect(save(desktopControlModels)).resolves.toMatchObject({
         success: true,
-        settings: { desktopControlModels },
+        settings: {
+          desktopControlModels: [
+            { ...desktopControlModels[0], thinkingLevel: 'medium' },
+            desktopControlModels[1],
+          ],
+        },
       });
       await expect(
         save([desktopControlModels[0], { ...desktopControlModels[1], thinkingLevel: 'bogus' }])

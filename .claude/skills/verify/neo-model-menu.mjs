@@ -61,13 +61,13 @@ try {
     slider.dispatchEvent(new Event('input', { bubbles: true }));
     slider.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  await assertEventually(() => preference().thinkingLevel === 'think16k');
+  await assertEventually(() => preference().thinkingLevel === 'medium');
   evidence.afterThinking = preference();
   assert.deepEqual([evidence.afterThinking.model, evidence.afterThinking.autoCompactPercent], [start.id, 70]);
   await option(picked).click();
   await assertEventually(() => preference().model === picked.id);
   evidence.saved = preference();
-  assert.deepEqual([evidence.saved.model, evidence.saved.provider, evidence.saved.thinkingLevel], [picked.id, 'anthropic', 'think16k']);
+  assert.deepEqual([evidence.saved.model, evidence.saved.provider, evidence.saved.thinkingLevel], [picked.id, 'anthropic', 'medium']);
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });

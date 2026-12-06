@@ -26,7 +26,12 @@ import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import type { WorkRef, WorkStatus, WorkTurnQuestion } from '../../lib/drivers/types.ts';
-import type { DriverSent, NeoDriverTarget, readDriverOutcome } from '../../lib/neo/driver-work.ts';
+import {
+  neoTargetForStorage,
+  type DriverSent,
+  type NeoDriverTarget,
+  type readDriverOutcome,
+} from '../../lib/neo/driver-work.ts';
 import type { NeoDriverProgress } from '../../lib/neo/settle-driver-work.ts';
 import type { NeoWorkDriverReceipt } from '@hyperneo/shared/types/neo-snapshot';
 import type { Database } from '../sqlite-compat.ts';
@@ -624,7 +629,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     this.db
       .prepare(`INSERT INTO neo_todo_sessions (todo_id, target) VALUES (?, ?)
         ON CONFLICT(todo_id) DO UPDATE SET target = excluded.target`)
-      .run(todoId, JSON.stringify({ verb: 'send', ref, ...checkout, ...identity }));
+      .run(
+        todoId,
+        JSON.stringify(neoTargetForStorage({ verb: 'send', ref, ...checkout, ...identity }))
+      );
     if (todo.state === 'doing')
       store.updateTodo(todo, { state: 'todo', startedAt: null }, Date.now());
     if (todo.instruction) return 'instruction';
@@ -635,7 +643,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   create(todoId: string, target: NeoDriverTarget): void {
     this.db
       .prepare('INSERT OR IGNORE INTO neo_todo_sessions (todo_id, target) VALUES (?, ?)')
-      .run(todoId, JSON.stringify(target));
+      .run(todoId, JSON.stringify(neoTargetForStorage(target)));
   }
 
   recordIdentity(

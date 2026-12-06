@@ -263,7 +263,7 @@ describe('admitUpdateSessionConfig', () => {
       /does not publish support for this thinking level/
     );
     expect(admitUpdateSessionConfig({ thinkingLevel: 'think16k' }, undefined, sdk)).toEqual({
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
   });
 
@@ -344,7 +344,8 @@ describe('admitUpdateSessionConfig', () => {
 
   it('admits every non-rejected field in the shared policy table', () => {
     const sentinels: Record<string, unknown> = {};
-    for (const field of UPDATABLE_SESSION_CONFIG_FIELDS) sentinels[field] = `sentinel:${field}`;
+    for (const field of UPDATABLE_SESSION_CONFIG_FIELDS)
+      sentinels[field] = field === 'thinkingLevel' ? 'think16k' : `sentinel:${field}`;
 
     const admitted = admitUpdateSessionConfig(sentinels as Partial<SessionConfig>) as Record<
       string,
@@ -353,7 +354,7 @@ describe('admitUpdateSessionConfig', () => {
 
     expect(Object.keys(admitted).sort()).toEqual([...UPDATABLE_SESSION_CONFIG_FIELDS].sort());
     for (const field of UPDATABLE_SESSION_CONFIG_FIELDS) {
-      expect(admitted[field]).toBe(`sentinel:${field}`);
+      expect(admitted[field]).toBe(field === 'thinkingLevel' ? 'medium' : `sentinel:${field}`);
     }
   });
 
@@ -628,14 +629,14 @@ describe('SessionLifecycle.create', () => {
         firstAvailable: true,
         model: 'a1',
         provider: 'desk-a',
-        effort: 'think8k',
+        effort: 'low',
       },
       {
         list: 'configured',
         firstAvailable: false,
         model: 'b1',
         provider: 'desk-b',
-        effort: 'think16k',
+        effort: 'medium',
       },
       { list: 'empty', firstAvailable: false, model: 'claude-sonnet-4-6', provider: 'anthropic' },
     ])(
@@ -648,7 +649,12 @@ describe('SessionLifecycle.create', () => {
         expect(createdSessions[0]!.config).toMatchObject({ model, provider });
         if (effort) expect(createdSessions[0]!.config.thinkingLevel).toBe(effort);
         expect(createdSessions[0]!.metadata.desktopControlChain).toEqual(
-          list === 'configured' ? desktopControlModels : undefined
+          list === 'configured'
+            ? [
+                { ...desktopControlModels[0], thinkingLevel: 'low' },
+                { ...desktopControlModels[1], thinkingLevel: 'medium' },
+              ]
+            : undefined
         );
       }
     );
@@ -659,7 +665,7 @@ describe('SessionLifecycle.create', () => {
         config: { thinkingLevel: 'think32k' },
       });
 
-      expect(createdSessions[0]!.config.thinkingLevel).toBe('think32k');
+      expect(createdSessions[0]!.config.thinkingLevel).toBe('xhigh');
     });
 
     it('refuses instead of using the default model when no listed model is available', async () => {

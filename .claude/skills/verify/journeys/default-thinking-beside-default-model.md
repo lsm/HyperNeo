@@ -22,7 +22,7 @@ It checks, as a user would see it:
   capability allows, and no "unknown" note for a catalog Anthropic model.
 - Opening Advanced and Models sends no `settings.global.update` frame and leaves
   the global settings snapshot unchanged.
-- Choosing a level changes only `thinkingLevel` in global settings; Neo's own
+- Choosing a level stores `high` in `thinkingLevel` in global settings; Neo's own
   `neo.preferences.thinkingLevel` is unchanged.
 - The defaults never fill a new chat: a `session.create` with no model or
   thinking is refused `identity_required` and adds no session.

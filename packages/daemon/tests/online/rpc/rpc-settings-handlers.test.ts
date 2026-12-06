@@ -106,22 +106,22 @@ describe('Settings RPC Handlers', () => {
       expect(settings.thinkingLevel).toBeUndefined();
     });
 
-    test('can be set to think8k', async () => {
+    test('saves think8k as low', async () => {
       const result = await updateGlobalSettings({ thinkingLevel: 'think8k' });
       expect(result.success).toBe(true);
-      expect(result.settings.thinkingLevel).toBe('think8k');
+      expect(result.settings.thinkingLevel).toBe('low');
     });
 
-    test('can be set to think16k', async () => {
+    test('saves think16k as medium', async () => {
       const result = await updateGlobalSettings({ thinkingLevel: 'think16k' });
       expect(result.success).toBe(true);
-      expect(result.settings.thinkingLevel).toBe('think16k');
+      expect(result.settings.thinkingLevel).toBe('medium');
     });
 
-    test('can be set to think32k', async () => {
+    test('saves think32k as xhigh', async () => {
       const result = await updateGlobalSettings({ thinkingLevel: 'think32k' });
       expect(result.success).toBe(true);
-      expect(result.settings.thinkingLevel).toBe('think32k');
+      expect(result.settings.thinkingLevel).toBe('xhigh');
     });
 
     test('can be reset to off', async () => {
@@ -134,7 +134,7 @@ describe('Settings RPC Handlers', () => {
     test('persists after update', async () => {
       await updateGlobalSettings({ thinkingLevel: 'think32k' });
       const loaded = await getGlobalSettings();
-      expect(loaded.thinkingLevel).toBe('think32k');
+      expect(loaded.thinkingLevel).toBe('xhigh');
     });
   });
 

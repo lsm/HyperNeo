@@ -137,7 +137,7 @@ try {
   await card.getByTitle('Move down').first().click();
   await saved([entry('anthropic', second.id), entry('anthropic', first.id)]);
   await card.getByLabel('Desktop model 2 thinking', { exact: true }).selectOption('think16k');
-  const wanted = [entry('anthropic', second.id), entry('anthropic', first.id, 'think16k')];
+  const wanted = [entry('anthropic', second.id), entry('anthropic', first.id, 'medium')];
   await saved(wanted);
 
   for (const width of [1280, 390]) {
@@ -157,7 +157,7 @@ try {
   assert.deepEqual(settings().desktopControlModels, wanted);
 
   await card.getByTitle('Remove').first().click();
-  await saved([entry('anthropic', first.id, 'think16k')]);
+  await saved([entry('anthropic', first.id, 'medium')]);
   await card.getByTitle('Remove').first().click();
   await saved([]);
   await card.getByText('No desktop control models configured.').waitFor();

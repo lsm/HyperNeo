@@ -174,12 +174,7 @@ import { WorktreeManager } from '../../worktree-manager.ts';
 import { readWorkTurnPage, type WorkTurnPage } from '../../../storage/work-turn-page.ts';
 import type { SessionManager } from '../../session/session-manager.ts';
 import { ModelUnavailableError } from '../../session/session-lifecycle.ts';
-import {
-  acceptedThinkingLevel,
-  type ModelInfo,
-  type Provider,
-  type SessionConfig,
-} from '@hyperneo/shared';
+import { type ModelInfo, type Provider, type SessionConfig } from '@hyperneo/shared';
 import type { FamilyOperationContext } from './context.ts';
 import { embedQueryOrNull } from '../../../storage/vector-similarity.ts';
 import { matchModelIdOrName, usableModels } from '../../usable-models.ts';
@@ -241,7 +236,7 @@ export async function createDriverSession(
     : undefined;
   if (workerTemplate && !template) throw new Error(`Unknown worker template ${workerTemplate}.`);
   model ??= template?.model ?? undefined;
-  const thinkingLevel = acceptedThinkingLevel(effort) ?? template?.thinkingLevel;
+  const thinkingLevel = parseThinking(effort) ?? template?.thinkingLevel;
   const templateConfig: Partial<SessionConfig> | undefined = template
     ? {
         systemPrompt:

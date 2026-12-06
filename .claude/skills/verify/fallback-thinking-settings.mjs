@@ -62,6 +62,7 @@ const browser = await chromium.launch({
   ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, locale: 'en-US' });
+const openAdvanced = () => page.locator('summary').filter({ hasText: /^Advanced$/ }).click();
 const row = (index) => page.getByLabel(`Fallback ${index} thinking`, { exact: true });
 const saved = async (wanted) => {
   for (let i = 0; i < 40; i++) {
@@ -86,6 +87,7 @@ try {
   });
   assert.equal(paired.status(), 200);
   await page.goto(`${origin}/settings?tab=models`);
+  await openAdvanced();
   await row(1).waitFor();
   assert.equal(await row(1).inputValue(), 'think24k');
   assert.equal(await row(2).inputValue(), '');
@@ -93,11 +95,11 @@ try {
   assert.deepEqual(settings(), before);
 
   await row(2).selectOption('think8k');
-  await saved([entry(first, 'think24k'), entry(second, 'think8k')]);
+  await saved([entry(first, 'high'), entry(second, 'low')]);
   await page.getByTitle('Move down').first().click();
-  await saved([entry(second, 'think8k'), entry(first, 'think24k')]);
+  await saved([entry(second, 'low'), entry(first, 'high')]);
   await row(2).selectOption('');
-  await saved([entry(second, 'think8k'), entry(first)]);
+  await saved([entry(second, 'low'), entry(first)]);
   const overrideRow = (index) => page.getByLabel(`Override fallback ${index} thinking`, { exact: true });
   const openOverride = async () => {
     await page.getByTitle('Edit').first().click();
@@ -117,7 +119,7 @@ try {
   await modal.getByTitle('Move down').first().click();
   await modal.getByRole('button', { name: 'Save', exact: true }).click();
   const wantedMap = {
-    [sourceKey]: [entry(first, 'think32k'), entry(second, 'think16k')],
+    [sourceKey]: [entry(first, 'xhigh'), entry(second, 'medium')],
     [otherKey]: [entry(first)],
   };
   for (let i = 0; i < 40; i++) {
@@ -136,6 +138,7 @@ try {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.reload();
+    await openAdvanced();
     await row(1).waitFor();
     assert.equal(await row(1).inputValue(), 'think8k');
     assert.equal(await row(2).inputValue(), '');

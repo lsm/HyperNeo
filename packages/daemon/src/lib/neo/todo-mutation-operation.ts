@@ -17,7 +17,7 @@ import {
 } from '../operations/registry.ts';
 import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
 import type { AdapterIdentity } from '../drivers/types.ts';
-import { neoTargetIdentityRefusal } from './driver-work.ts';
+import { canonicalNeoTarget, neoTargetIdentityRefusal } from './driver-work.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { getDataDir } from '../data-dir.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
@@ -83,9 +83,13 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
                 workerRemotes: resolved.workerRemotes,
               }
             : request;
+        const target = canonicalNeoTarget(edited.target);
+        if ('reason' in target) return { reason: { ok: false as const, reason: target.reason } };
         const refused =
-          deps.identity && (await neoTargetIdentityRefusal(edited.target, deps.identity));
-        return refused ? { reason: { ok: false as const, reason: refused } } : { value: edited };
+          deps.identity && (await neoTargetIdentityRefusal(target.value, deps.identity));
+        return refused
+          ? { reason: { ok: false as const, reason: refused } }
+          : { value: { ...edited, target: target.value } };
       },
       'request',
       'result:outcome'

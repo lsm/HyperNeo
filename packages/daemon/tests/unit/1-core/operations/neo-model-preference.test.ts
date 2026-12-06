@@ -63,7 +63,7 @@ describe('requireNeoPreferenceModel', () => {
         { models: [flash] }
       )
     ).toEqual({
-      value: { model: 'deepseek-v4-flash', provider: 'deepseek', thinkingLevel: 'think16k' },
+      value: { model: 'deepseek-v4-flash', provider: 'deepseek', thinkingLevel: 'medium' },
     });
   });
 
@@ -597,7 +597,7 @@ describe('neo.preferences.set', () => {
     expect(db.getSession('neo:root')?.config).toMatchObject({
       model: 'claude-opus',
       provider: 'anthropic',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
     });
   });
 
@@ -636,7 +636,7 @@ describe('neo.preferences.set', () => {
     expect(root.metadata.pendingModelSwitch).toMatchObject({
       model: 'deepseek-v4-flash',
       provider: 'deepseek',
-      thinkingLevel: 'think24k',
+      thinkingLevel: 'high',
     });
     busy = false;
   });
@@ -668,7 +668,7 @@ describe('neo.preferences.set', () => {
     expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
       model: 'deepseek-v4-flash',
       provider: 'deepseek',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
       autoCompactPercent: 40,
     });
 
@@ -692,7 +692,7 @@ describe('neo.preferences.set', () => {
     expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
       model: 'claude-opus',
       provider: 'anthropic',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
   });
 
@@ -744,7 +744,7 @@ describe('neo.preferences.set', () => {
     expect(db.getSession('neo:root')?.config).toMatchObject({ model: 'deepseek-v4-flash' });
     expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
       model: 'claude-opus',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
   });
 
@@ -781,7 +781,7 @@ describe('neo.preferences.set', () => {
     expect(switched).toEqual([]);
     expect(db.getSession('neo:root')?.config).toMatchObject({
       model: 'deepseek-v4-flash',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
   });
 
@@ -813,7 +813,7 @@ describe('neo.preferences.set', () => {
       thinkingLevel: 'off',
       fallbacks,
     });
-    const expected = fallbacks;
+    const expected = fallbacks.map((fallback) => ({ ...fallback, thinkingLevel: 'medium' }));
     expect(first).toMatchObject({ value: { ok: true, preferences: { fallbacks: expected } } });
     expect(await invoke('neo.snapshot', {})).toMatchObject({
       value: { preferences: { fallbacks: expected } },
@@ -1010,7 +1010,7 @@ describe('neo.preferences.set', () => {
         config: expect.objectContaining({
           model: 'claude-opus',
           provider: 'anthropic',
-          thinkingLevel: 'think8k',
+          thinkingLevel: 'low',
         }),
       }),
     ]);
@@ -1037,7 +1037,7 @@ describe('neo.preferences.set', () => {
       expect(db.getSession('neo:root')?.config).toMatchObject(fallback);
       expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
         model: 'claude-opus',
-        thinkingLevel: 'think24k',
+        thinkingLevel: 'high',
       });
       if (failure === 'pending') {
         switchFailure = 'refused';
@@ -1056,7 +1056,7 @@ describe('neo.preferences.set', () => {
         expect(db.getSession('neo:root')?.config).toMatchObject({
           model: 'claude-opus',
           provider: 'anthropic',
-          thinkingLevel: 'think24k',
+          thinkingLevel: 'high',
         });
       }
     }

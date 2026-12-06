@@ -1,3 +1,4 @@
+import { storedThinking } from '../thinking-level-write.ts';
 import type {
   Provider,
   Session,
@@ -493,6 +494,9 @@ export class ModelSwitchHandler {
       const nextProvider = newProviderInstance.id as Provider;
 
       appliedPair = { model: resolvedModel, provider: nextProvider };
+      const nextThinking = commit?.thinkingLevel ?? thinkingLevel;
+      const thinkingPatch =
+        nextThinking === undefined ? {} : { thinkingLevel: storedThinking(nextThinking) };
       if (commit) {
         const admitted = admitRuntimeSettingsCommit(
           commit.isCurrentOwner?.() ?? true,
@@ -514,13 +518,11 @@ export class ModelSwitchHandler {
           (await this.ctx.db.casSessionRuntimeSettings(commit.snapshot, {
             model: resolvedModel,
             provider: nextProvider,
-            thinkingLevel: commit.thinkingLevel,
+            thinkingLevel: thinkingPatch.thinkingLevel,
           })) === 'won';
         if (!durableCommit)
           return { success: false, model: session.config.model, error: 'session_settings_changed' };
       }
-      const nextThinking = commit?.thinkingLevel ?? thinkingLevel;
-      const thinkingPatch = nextThinking === undefined ? {} : { thinkingLevel: nextThinking };
       if (!this.isQueryActiveOrStarting()) {
         this.ctx.stopLoginHolds?.();
         session.config.model = resolvedModel;

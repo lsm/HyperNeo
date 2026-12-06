@@ -65,7 +65,7 @@ try {
         const config = rpc('rpc:session.get', { sessionId: created[0] }).session.config;
         observations.created = { provider: config.provider, model: config.model, thinkingLevel: config.thinkingLevel };
         assert.equal(config.provider, 'anthropic');
-        assert.equal(config.thinkingLevel, 'think16k');
+        assert.equal(config.thinkingLevel, 'medium');
       }
     }
     if (theme === 'light') {

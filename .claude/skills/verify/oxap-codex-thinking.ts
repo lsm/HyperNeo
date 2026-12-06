@@ -137,7 +137,7 @@ process.exit(await child.exited);
   assert(thread);
   await assert.rejects(change('think64k'), /does not publish support/);
   await assert.rejects(change('ultra', solSessionId), /OXAP.*cannot send ultra/);
-  assert.equal((await session()).config.thinkingLevel, 'think24k');
+  assert.equal((await session()).config.thinkingLevel, 'high');
   const daemon = app;
   const wire = await daemon.oxapEngine.getHub(() => readHubOptions(daemon.oxapSettings));
   const nativeRequest = wire.request.bind(wire);
@@ -155,7 +155,7 @@ process.exit(await child.exited);
       await assert.rejects(update);
       const saved = (await session()).config;
       assert.equal(saved.model, luna);
-      assert.equal(saved.thinkingLevel, 'think24k');
+      assert.equal(saved.thinkingLevel, 'high');
       await turn('high');
       assert.equal((await session()).sdkSessionId, thread);
       assert.equal(failApply, false);
@@ -229,10 +229,10 @@ process.exit(await child.exited);
     }
     await waitFor(() => isIdle(solSessionId), 'Sol turn did not settle');
   } else {
-    assert.deepEqual(await change('think48k'), { success: true, thinkingLevel: 'think48k' });
+    assert.deepEqual(await change('think48k'), { success: true, thinkingLevel: 'max' });
   }
   await turn('max');
-  assert.equal((await session()).config.thinkingLevel, 'think48k');
+  assert.equal((await session()).config.thinkingLevel, 'max');
   await hub.request('session.resetQuery', { sessionId, restartQuery: false });
   await app.oxapEngine.restart();
   clearModelsCache();

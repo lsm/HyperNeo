@@ -1,3 +1,5 @@
+import { parseThinking } from '@hyperneo/shared/thinking';
+import { canonicalNeoTarget } from '../neo/driver-work.ts';
 import type { SessionGoal, SessionGoalPatch } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -114,6 +116,20 @@ const Create = z
     ownSession: z.boolean().default(false).describe('Start a dedicated session to own the goal.'),
   })
   .strict();
+function admitGoalThinking(input: z.infer<typeof Create>): Gate<z.infer<typeof Create>> {
+  const effort = parseThinking(input.planner.effort);
+  if (effort === undefined) return refuse('unsupported_thinking');
+  const { sink } = input;
+  const draft = { ...input, planner: { ...input.planner, effort } };
+  const target = sink.settings.target;
+  if (sink.id !== 'neo.todo' || !target || typeof target !== 'object') return { value: draft };
+  const canonical = canonicalNeoTarget(target);
+  if ('reason' in canonical) return refuse('unsupported_thinking');
+  return {
+    value: { ...draft, sink: { ...sink, settings: { ...sink.settings, target: canonical.value } } },
+  };
+}
+
 const Get = z.object({ ...Owner, goalId: z.string().min(1) }).strict();
 const List = z.object({ ...Owner, includeClosed: z.boolean().default(false) }).strict();
 const Update = z
@@ -421,7 +437,18 @@ export function createSessionGoalOperations({
       'result:outcome'
     )
     .pipe(
-      async (parent: string, input: z.infer<typeof Create>, caller: OperationCaller) => {
+      (parent: string, input: z.infer<typeof Create>) => {
+        const admitted = admitGoalThinking(input);
+        return 'reason' in admitted ? admitted : { value: { parent, draft: admitted.value } };
+      },
+      ['outcome', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      async (
+        { parent, draft: input }: { parent: string; draft: z.infer<typeof Create> },
+        caller: OperationCaller
+      ) => {
         const { ownerSessionId: _owner, ownSession, askId, ...draft } = input;
         const owned = ownSession ? await startSession(parent, `Goal: ${input.title}`) : parent;
         let goal: SessionGoal;
@@ -438,7 +465,7 @@ export function createSessionGoalOperations({
         audit(caller, 'goal.session.create', { goalId: goal.id, ownerSessionId: owned });
         return done(goal);
       },
-      ['outcome', 'input', 'caller'],
+      ['outcome', 'caller'],
       'outcome'
     )
     .endAsync('outcome');

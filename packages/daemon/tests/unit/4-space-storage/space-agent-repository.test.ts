@@ -58,7 +58,7 @@ describe('SpaceAgentRepository', () => {
       expect(agent.model).toBe('claude-opus-5');
       expect(agent.provider).toBe('anthropic');
       expect(agent.modelPool).toEqual(MODEL_POOL);
-      expect(agent.thinkingLevel).toBe('think16k');
+      expect(agent.thinkingLevel).toBe('medium');
       expect(agent.settingSources).toEqual(['user', 'project']);
       expect(agent.tools).toEqual(['Read', 'Grep', 'Glob']);
       expect(agent.createdAt).toBeGreaterThan(0);

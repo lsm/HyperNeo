@@ -762,11 +762,12 @@ async function requireHyperneoStartConfiguration(
   const thinking = parseThinking(request.effort);
   if (request.effort !== undefined && !thinking)
     return { reason: reject('unsupported_effort', `Unknown HyperNeo effort ${request.effort}.`) };
-  if (request.model === undefined) return { value: request };
+  const configured = thinking === undefined ? request : { ...request, effort: thinking };
+  if (request.model === undefined) return { value: configured };
   try {
     const model = await deps.sessions.resolveModel(request.model, request.provider);
     return model
-      ? { value: { ...request, model: model.id, provider: model.provider } }
+      ? { value: { ...configured, model: model.id, provider: model.provider } }
       : { reason: reject('unsupported_model', `No available model matches ${request.model}.`) };
   } catch (error) {
     if (error instanceof ModelUnavailableError)

@@ -8,7 +8,6 @@ import { neoToolDescription } from '@hyperneo/prompts';
 import {
   PROVIDER_THINKING_MODES,
   THINKING_EFFORTS,
-  acceptedThinkingLevel,
   type Provider,
   type Session,
 } from '@hyperneo/shared';
@@ -111,7 +110,7 @@ async function resolveChange(session: Session, input: Input) {
       'unsupported_effort',
       `The chosen model does not support ${THINKING_LABELS[thinking]} thinking.`
     );
-  return { value: { model, provider, level: acceptedThinkingLevel(input.effort) } } as const;
+  return { value: { model, provider, level: thinking } } as const;
 }
 type Change = Extract<Awaited<ReturnType<typeof resolveChange>>, { value: unknown }>['value'];
 
