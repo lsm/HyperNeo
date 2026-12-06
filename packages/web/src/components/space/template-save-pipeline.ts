@@ -3,7 +3,7 @@ import type {
   SettingSource,
   SpaceAgentAutonomyLevel,
   SpaceLongHorizonAgentTemplate,
-  ThinkingLevel,
+  Thinking,
 } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { spaceStore } from '../../lib/space-store';
@@ -26,7 +26,7 @@ export interface TemplateSaveForm {
   tools: string[];
   pendingTool: string;
   modelPool: AgentModelPoolEntry[];
-  thinkingLevel: ThinkingLevel | null;
+  thinkingLevel: Thinking | null;
   settingSources: SettingSource[] | null;
 }
 

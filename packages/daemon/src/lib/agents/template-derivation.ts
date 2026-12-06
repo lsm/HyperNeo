@@ -4,7 +4,7 @@ import type {
   CreateSpaceAgentTemplateParams,
   SettingSource,
   SpaceAgentAutonomyLevel,
-  ThinkingLevel,
+  Thinking,
 } from '@hyperneo/shared';
 import { slugifyWithinLimit } from './slug.ts';
 
@@ -44,7 +44,7 @@ export function deriveAgentTemplate(
     model: source.model,
     provider: source.provider,
     modelPool: source.modelPool,
-    thinkingLevel: source.thinkingLevel as ThinkingLevel | null,
+    thinkingLevel: source.thinkingLevel as Thinking | null,
     settingSources: source.settingSources,
     tools: source.tools,
   };

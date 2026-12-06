@@ -1,4 +1,4 @@
-import { ThinkingLevelSchema } from '../operations/thinking-level-schema.ts';
+import { THINKING } from '@hyperneo/shared/thinking';
 import {
   type NodeExecution,
   type SpaceWorkflow,
@@ -57,6 +57,8 @@ const ToolGuardSchema = z.object({
   reason: z.string(),
 });
 
+const ThinkingLevelSchema = z.enum(THINKING);
+
 const ModelPoolEntrySchema = z.object({
   model: z.string(),
   provider: z.string().optional(),
@@ -72,7 +74,7 @@ const NodeAgentSchema = z.object({
   model: z.string().optional(),
   provider: z.string().optional(),
   modelPool: z.array(ModelPoolEntrySchema).optional(),
-  thinkingLevel: ThinkingLevelSchema.optional(),
+  thinkingLevel: ThinkingLevelSchema.nullish(),
   customPrompt: z.object({ value: z.string() }).optional(),
   replaceAgentPrompt: z.boolean().optional(),
   disabledSkillIds: z.array(z.string()).optional(),

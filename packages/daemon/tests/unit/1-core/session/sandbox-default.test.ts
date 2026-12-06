@@ -345,7 +345,7 @@ describe('Sandbox Default Configuration', () => {
           model: 'opus',
           maxTokens: 4096,
           coordinatorMode: true,
-          thinkingLevel: 'think32k',
+          thinkingLevel: 'xhigh',
         },
       });
 

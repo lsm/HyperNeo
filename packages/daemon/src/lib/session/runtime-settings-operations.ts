@@ -1,5 +1,5 @@
 import { parseThinking } from '@hyperneo/shared/thinking';
-import type { Provider, Session, ThinkingLevel } from '@hyperneo/shared';
+import type { Provider, Session, Thinking } from '@hyperneo/shared';
 import { PROVIDER_THINKING_MODES } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -31,7 +31,7 @@ import {
 export async function setSessionThinkingLevel(
   sessions: Pick<SessionManager, 'getOperationRegistry' | 'updateSession'>,
   agent: AgentSession,
-  thinkingLevel: ThinkingLevel,
+  thinkingLevel: Thinking,
   requestedLevel: string = thinkingLevel
 ) {
   const { id, config } = agent.getSessionData();
@@ -98,7 +98,7 @@ const InputSchema = z.object({
 type Input = z.infer<typeof InputSchema>;
 type ResolvedInput = Omit<Input, 'provider' | 'thinkingLevel'> & {
   provider?: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
 };
 type Failure = { ok: false; reason: string; availableModels?: string[] };
 type Target = {

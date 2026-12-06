@@ -28,6 +28,6 @@ describe('Neo model menu thinking slider', () => {
     expect(screen.getByTestId('thinking-slider-label').textContent).toBe('Extra High');
     expect(onThinking).not.toHaveBeenCalled();
     fireEvent(slider, createEvent.change(slider, { target: { value: '4' } }));
-    expect(onThinking).toHaveBeenCalledExactlyOnceWith('think32k');
+    expect(onThinking).toHaveBeenCalledExactlyOnceWith('xhigh');
   });
 });

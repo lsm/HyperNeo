@@ -4848,7 +4848,7 @@ describe('AgentSession', () => {
         status: 'active' as const,
         config: {
           model: 'default',
-          thinkingLevel: 'think16k' as const,
+          thinkingLevel: 'medium' as const,
           maxTokens: 8192,
           temperature: 1,
         },

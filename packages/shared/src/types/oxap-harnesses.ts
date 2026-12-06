@@ -1,5 +1,5 @@
 import type { ModelInfo } from '../models.ts';
-import { legacyThinkingLevel, THINKING_OPTIONS, type ThinkingLevel } from '../types.ts';
+import { THINKING_OPTIONS, type ThinkingLevel } from '../types.ts';
 import { parseThinking, supportedThinking, toNative } from '../thinking.ts';
 
 export type OxapInitDetails = {
@@ -185,7 +185,7 @@ export function oxapThinkingOptions(harness: unknown, model: ModelInfo | null | 
   if (!isOxapHarness(harness)) return THINKING_OPTIONS;
   if (harness !== 'oxap-codex') return [];
   return supportedThinking({ harness, publishedEfforts: model?.codexReasoning?.levels }).map(
-    (level) => ({ value: legacyThinkingLevel(level), label: level === 'off' ? 'none' : level })
+    (level) => ({ value: level, label: level === 'off' ? 'none' : level })
   );
 }
 

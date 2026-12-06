@@ -2303,7 +2303,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
       pendingModelSwitch: {
         model: 'opus',
         provider: 'anthropic',
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
         requestedAt: 1,
       },
     } as Session['metadata'];
@@ -2313,7 +2313,7 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
 
     expect(liveSession.metadata.pendingModelSwitch).toMatchObject({
       model: 'haiku',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
   });
 

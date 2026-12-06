@@ -138,11 +138,11 @@ describe('buildSlotOverrides', () => {
 describe('buildSlotOverrides: spawn-time agent config resolution', () => {
   it('threads per-slot model and thinking level overrides into SlotOverrides', () => {
     const overrides = buildSlotOverrides(
-      makeSlot({ name: 'coder', model: 'gpt-5.4', thinkingLevel: 'think16k' })
+      makeSlot({ name: 'coder', model: 'gpt-5.4', thinkingLevel: 'medium' })
     );
 
     expect(overrides.model).toBe('gpt-5.4');
-    expect(overrides.thinkingLevel).toBe('think16k');
+    expect(overrides.thinkingLevel).toBe('medium');
   });
 
   it('leaves model and thinking level undefined when the slot carries no overrides', () => {

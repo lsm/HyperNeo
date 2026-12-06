@@ -1,4 +1,5 @@
-import { acceptedThinkingLevel, generateUUID, type Provider } from '@hyperneo/shared';
+import { parseThinking } from '@hyperneo/shared/thinking';
+import { generateUUID, type Provider } from '@hyperneo/shared';
 import { fillPrompt, GOAL_ROUND } from '@hyperneo/prompts';
 import type { GoalRoundRepository } from '../../storage/repositories/goal-round-repository.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
@@ -21,7 +22,7 @@ export async function runGoalRoundStart(job: Job, deps: GoalRoundStartDeps) {
   const facts = await deps.rounds.startFacts(roundId);
   if (!facts) return { roundId, skipped: true };
   const { provider, model, effort } = facts.planner;
-  const thinkingLevel = acceptedThinkingLevel(effort);
+  const thinkingLevel = parseThinking(effort);
   if (!deps.sessionExists(roundId))
     await deps.createSession({
       sessionId: roundId,

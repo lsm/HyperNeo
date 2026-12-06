@@ -1,6 +1,6 @@
 import { parseThinking, THINKING_LABELS, thinkingRank } from '@hyperneo/shared/thinking';
 import { readThinkingLevel } from '@hyperneo/shared';
-import type { ModelInfo, ThinkingLevel } from '@hyperneo/shared';
+import type { ModelInfo, Thinking } from '@hyperneo/shared';
 import type { ProviderAuthStatus } from '@hyperneo/shared/provider';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useModelSwitcher, filterModelsForPicker } from '../hooks/useModelSwitcher.ts';
@@ -146,7 +146,7 @@ export function NeoPreferences({
     await save({ model: next.id, provider: next.provider, thinkingLevel: level }, true);
   }
 
-  async function changeThinking(next: ThinkingLevel) {
+  async function changeThinking(next: Thinking) {
     if (busy) return;
     if (!info || !currentId) {
       onError(

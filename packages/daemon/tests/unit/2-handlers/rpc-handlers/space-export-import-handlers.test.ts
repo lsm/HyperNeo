@@ -38,7 +38,7 @@ interface SeedAgentParams {
   description?: string;
   model?: string;
   provider?: string;
-  thinkingLevel?: 'off' | 'think8k' | 'think16k' | 'think24k' | 'think32k';
+  thinkingLevel?: 'off' | 'low' | 'medium' | 'high' | 'xhigh';
   customPrompt?: string | null;
   tools?: string[] | null;
   settingSources?: Array<'user' | 'project' | 'local'> | null;
@@ -2490,7 +2490,7 @@ describe('Space Export/Import RPC Handlers', () => {
         const existing = seedAgent({
           spaceId: SPACE_ID,
           name: 'Coder',
-          thinkingLevel: 'think8k',
+          thinkingLevel: 'low',
         });
 
         const bundle = makeBundle([{ name: 'Coder', thinkingLevel: 'think16k' }], []);
@@ -2509,7 +2509,7 @@ describe('Space Export/Import RPC Handlers', () => {
         const existing = seedAgent({
           spaceId: SPACE_ID,
           name: 'Coder',
-          thinkingLevel: 'think16k',
+          thinkingLevel: 'medium',
         });
 
         const bundle = makeBundle([{ name: 'Coder', role: 'coder' }], []);
@@ -3393,7 +3393,7 @@ describe('full export→import round-trip', () => {
       description: 'Described worker',
       model: 'kimi-for-coding',
       provider: 'openrouter',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
       instructions: 'You write careful code.',
       toolPermissions: { tools: ['bash', 'read_file'] },
       settingSources: ['project'],

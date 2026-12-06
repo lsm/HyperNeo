@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { SettingSource, SpaceLongHorizonAgent, ThinkingLevel } from '@hyperneo/shared';
+import type { SettingSource, SpaceLongHorizonAgent, Thinking } from '@hyperneo/shared';
 import {
   isRunnableUnifiedAgent,
   type WorkerAgentRowSource,
@@ -52,7 +52,7 @@ function rowSource(
     status: full.status,
     description: full.description,
     model: full.model,
-    thinkingLevel: full.thinkingLevel as ThinkingLevel | null,
+    thinkingLevel: full.thinkingLevel as Thinking | null,
     provider: full.provider,
     customPrompt: full.customPrompt,
     instructions: full.instructions,

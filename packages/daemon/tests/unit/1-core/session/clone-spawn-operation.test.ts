@@ -19,7 +19,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
     lastActiveAt: now,
     status: 'active',
     type: 'worker',
-    config: { model: 'claude-sonnet-5', thinkingLevel: 'think8k', systemPrompt: 'be kind' },
+    config: { model: 'claude-sonnet-5', thinkingLevel: 'low', systemPrompt: 'be kind' },
     metadata: {
       messageCount: 0,
       totalTokens: 0,
@@ -222,14 +222,14 @@ describe('session.clone.spawn', () => {
           model: 'gpt-5.5',
           provider: 'anthropic-codex',
           harness: 'oxap-codex',
-          thinkingLevel: 'think8k',
+          thinkingLevel: 'low',
         } as Session['config'],
       })
     );
     await run(h, {});
     expect(h.created[0]?.harness).toBe('oxap-codex');
     expect(h.created[0]?.config).toEqual({ model: 'gpt-5.5', provider: 'anthropic-codex' });
-    expect(await run(h, { thinkingLevel: 'think16k' })).toEqual({
+    expect(await run(h, { thinkingLevel: 'medium' })).toEqual({
       accepted: false,
       reason: 'harness_unsupported',
       message: 'OXAP Codex model gpt-5.5 does not publish support for this thinking level.',
@@ -255,7 +255,7 @@ describe('session.clone.spawn', () => {
 
   test('the input schema accepts the Ultra thinking level and rejects unknown ones', () => {
     const schema = createSpawnSessionCloneOperation(makeHarness().deps).inputSchema;
-    expect(schema.safeParse({ thinkingLevel: 'think64k' }).success).toBe(true);
+    expect(schema.safeParse({ thinkingLevel: 'ultra' }).success).toBe(true);
     expect(schema.safeParse({ thinkingLevel: 'think128k' }).success).toBe(false);
   });
 

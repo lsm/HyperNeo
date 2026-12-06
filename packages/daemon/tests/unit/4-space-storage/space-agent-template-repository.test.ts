@@ -30,7 +30,7 @@ function fullParams(): CreateSpaceAgentTemplateParams {
     model: 'claude-opus-5',
     provider: 'anthropic',
     modelPool: MODEL_POOL,
-    thinkingLevel: 'think16k',
+    thinkingLevel: 'medium',
     settingSources: ['user', 'project'],
     tools: ['Read', 'Grep', 'Glob'],
     labels: ['quality', 'release'],

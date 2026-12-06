@@ -14,7 +14,7 @@ function makeSource(
     instructions: 'Base contract',
     model: 'claude-opus-5',
     provider: 'anthropic',
-    thinkingLevel: 'think8k',
+    thinkingLevel: 'low',
     settingSources: ['project'],
     tools: ['Read'],
     modelPool: [{ model: 'claude-sonnet-5', maxConcurrent: 1, weight: 1 }],
@@ -35,7 +35,7 @@ describe('deriveAgentTemplate', () => {
     expect(params.suggestedAutonomyLevel).toBe(4);
     expect(params.model).toBe('claude-opus-5');
     expect(params.provider).toBe('anthropic');
-    expect(params.thinkingLevel).toBe('think8k');
+    expect(params.thinkingLevel).toBe('low');
     expect(params.settingSources).toEqual(['project']);
     expect(params.tools).toEqual(['Read']);
     expect(params.modelPool).toEqual([{ model: 'claude-sonnet-5', maxConcurrent: 1, weight: 1 }]);
