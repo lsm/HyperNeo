@@ -33,7 +33,9 @@ exists and what the note should hold. The hard fallback never calls a model, so 
 fast; it is only a floor, not the normal path.
 
 The decision stays one pure function: `decideContextBudgetCompaction` gains a desktop
-branch over `{ totalUsed, window, noticed }` returning `notice`, `pill` or `none`. It is
+branch over `{ totalUsed, window, noticed }` returning `notice`, `pill` or `none`. The branch lives inside
+`enforceContextBudget`, which receives the session's tool profile, so every caller (stream
+event, turn end and the model-switch re-evaluation) gets the same desktop decision. It is
 evaluated right after `gateNoWindow`, before `gatePercentDisabled`, the cooldown and the
 compacting gates, so the 100% SDK percent below does not stop it. It does not use the
 compaction cooldown, which is time-based. `noticed` is one flag on the live
@@ -84,16 +86,18 @@ desktop branch of [`mcp-server.ts`](../../packages/daemon/src/lib/operations/mcp
   the durable path human and Neo messages already use. The resume holds the worker's current
   todo brief, the note under a "Handoff from your earlier
   context" heading, and one fixed line: "Take a screenshot first and check whether your
-  last action finished before you act again." Then `pendingHandoff` is removed and held deliveries continue.
+  last action finished before you act again." The hold lets this one message (mailbox key `id`) through. Then `pendingHandoff` is
+  removed and held deliveries continue.
 
-The current todo is the open `doing` or `blocked` todo whose worker ref is this session,
-the same lookup `report` uses (`question-operations.ts`). Its brief is rebuilt by the
+The current todo is the one `todoWorkerReportTarget(db, sessionId)` returns, the lookup the
+`report` tool already uses (`agent-session.ts`). Its id is saved in `pendingHandoff` at
+pill time, so a restart rebuilds the same brief. Its brief is rebuilt by the
 same code dispatch runs in `todo-runner.ts` (for a desktop worker, the computer-use pack's
 `workerTemplateBrief` and template context), not read back from history, because a reused
 worker's earlier messages can belong to another todo. A worker with no current todo
 resumes with its session's first message.
 
-`pendingHandoff` is `{ id, note, fromSdkSessionId }`, so the note is never only in memory
+`pendingHandoff` is `{ id, note, todoId, fromSdkSessionId }`, so the note is never only in memory
 and no table or column is added. Each step checks recorded facts first, so a restart
 mid-way finishes the remaining steps without repeating done ones:
 
