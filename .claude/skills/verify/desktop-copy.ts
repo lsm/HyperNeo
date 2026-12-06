@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
@@ -87,9 +88,18 @@ try {
   const click = () => tools.get('click')!({ pid: 123, element_token: 's00000001:2', copy_step: 'copy-value' });
   const pending = click();
   await copyArrived.promise;
+  const pendingEntry = audit.listBySession(worker).find((entry) =>
+    JSON.parse(entry.paramsSummary ?? '{}').reason === 'copy_pending'
+  );
+  assert(pendingEntry);
   refusal(await report('Still running'));
+  await delay(20);
+  const releasedAt = Date.now();
   releaseCopy.resolve(false);
   assert.equal(JSON.parse((await pending).content[0].text).clipboard_changed, false);
+  const settledEntry = audit.listBySession(worker).find((entry) => entry.id === pendingEntry.id);
+  assert(settledEntry);
+  assert(settledEntry.timestamp >= releasedAt, 'The copy audit should show when the result was recorded');
   refusal(await report('No clipboard change'));
   nextCopy = true;
   assert.equal(JSON.parse((await click()).content[0].text).clipboard_changed, true);
@@ -102,9 +112,10 @@ try {
   assert.equal(attempts.length, 2);
   assert(attempts.includes(false) && attempts.includes(true));
   assert(!JSON.stringify(audit.listBySession(worker)).includes(marker));
-  const evidence = { metadata: sample, refused: 4, accepted: 1, auditedAttempts: attempts.length };
+  const evidence = { metadata: sample, refused: 4, accepted: 1, auditedAttempts: attempts.length,
+    auditTimestampAdvanced: settledEntry.timestamp > pendingEntry.timestamp };
   writeFileSync(join(run, 'evidence/clipboard.json'), JSON.stringify(evidence, null, 2));
-  console.log('desktop copy PASS metadata_fields=3 refused_reports=4 accepted_reports=1 audited_attempts=2');
+  console.log('desktop copy PASS metadata_fields=3 refused_reports=4 accepted_reports=1 audited_attempts=2 settlement_timestamp=advanced');
 } finally {
   releaseCopy.resolve(false);
   await new Promise<void>((done) => host.close(() => done()));

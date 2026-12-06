@@ -11,7 +11,8 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
 Expect three metadata fields and zero clipboard content in the reply or audit.
 Done reports are refused while an action is pending, after it leaves the
 clipboard unchanged, when its evidence belongs to another todo, or when a
-declared step is missing. A changed clipboard permits the report. Keep
+declared step is missing. A changed clipboard permits the report. The audit
+entry keeps its ID and shows when the result was recorded. Keep
 `clipboard.json`, `proof.log` and the wrapper exit status.
 
 The desktop observation collapse journey also checks that older clipboard
