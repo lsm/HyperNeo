@@ -1934,7 +1934,23 @@ if CommandLine.arguments.count == 2 {
                                workDir=str(self.work))['result']
         self.assertIs(result.get('clipboard_changed'), True, result)
         self.assertGreater(status()['change_count'], unchanged)
-        print('chromium_copy=one_foreground_retry present=clipboard_unchanged')
+
+        result = self.dispatch('click', dict(chromium_copy, fixture_away=True, fixture_copy_mode='background'),
+                               workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), True, result)
+        unchanged = status()['change_count']
+        result = self.dispatch('click', dict(chromium_copy, fixture_away=True, fixture_copy_bundle='com.apple.Safari'),
+                               workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), False, result)
+        self.assertEqual(status()['change_count'], unchanged)
+
+        attempts = [json.loads(line[len('call click '):])['delivery_mode']
+                    for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                    if line.startswith('call click ')]
+        self.assertEqual(attempts[len(calls):],
+                         ['background', 'background', 'foreground', 'background', 'background'])
+        print('chromium_copy=one_foreground_retry present=clipboard_unchanged '
+              'background_copy=no_retry safari=no_retry')
 
     def test_a_click_beside_a_control_presses_it(self):
         pid = finder()

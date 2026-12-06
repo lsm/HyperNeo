@@ -32,6 +32,11 @@ the step and suppresses retry. A write during the window check between attempts
 only suppresses retry. A write before the foreground reply verifies the retry.
 Pass prints `clipboard_probe=metadata_only unchanged=unverified background=verified between_attempts=unverified foreground=verified`.
 
+The fixture also returns an unverifiable Chromium accessibility press with no
+driver escalation. With an unchanged pasteboard and the person away, the
+desktop host retries once in front and verifies the copy from the new count.
+Expect `chromium_copy=one_foreground_retry present=clipboard_unchanged background_copy=no_retry safari=no_retry`.
+
 On an unlocked laptop with a signed Desktop build and an approved browser,
 open a task-owned page with a Copy button for a synthetic value. Read the
 window, call `clipboard_status`, and click with a `copy_step` ID. Call
@@ -39,3 +44,8 @@ window, call `clipboard_status`, and click with a `copy_step` ID. Call
 no text from the clipboard. Report done with that ID in `copySteps`. Save the
 tool replies and report receipt. Use a no-op button in a fresh todo to check
 that a done report is refused when its copy step made no change.
+
+For the Chromium retry, start with Chrome behind another app and use a Copy
+button that writes only when the page has focus. After five seconds without
+physical input, click its element token with a copy step ID. The reply must
+show `clipboard_changed: true` and the clipboard status count must increase.
