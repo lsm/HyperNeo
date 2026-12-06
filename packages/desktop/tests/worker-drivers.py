@@ -54,6 +54,10 @@ with channel.makefile('rb') as stream:
         stack = os.path.join(os.path.dirname(home), 'windows.json')
         if name == 'list_windows' and os.path.exists(stack):
             result = {'structuredContent': {'windows': json.load(open(stack))}}
+        copy_on_list = os.path.join(os.path.dirname(home), 'copy-on-list')
+        if name == 'list_windows' and os.path.exists(copy_on_list):
+            subprocess.run(json.load(open(copy_on_list)), check=True)
+            os.remove(copy_on_list)
         if name == 'list_windows' and os.path.exists(returning):
             os.remove(open(returning).read())
         if name is not None and request.get('arguments', {}).get('fixture_locked'):
@@ -1886,7 +1890,30 @@ if CommandLine.arguments.count == 2 {
                  if line.startswith('call click ')]
         self.assertEqual([args['delivery_mode'] for args in calls], ['background', 'background'])
         self.assertTrue(all('copy_step' not in args for args in calls))
-        print('clipboard_probe=metadata_only unchanged=unverified changed=verified retry=skipped')
+
+        window = owned_window(pid)
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        (self.work / 'windows.json').write_text(json.dumps([{
+            'window_id': window, 'pid': pid, 'z_index': 9, 'is_on_screen': True,
+            'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}]))
+        copy_on_list = self.work / 'copy-on-list'
+        copy_on_list.write_text(json.dumps([str(writer), self.pasteboard]))
+        result = self.dispatch('click', {
+            'pid': pid, 'window_id': window, 'x': 400, 'y': 300, 'copy_step': 'copy-value',
+            'fixture_timeline': str(self.root / 'timeline'), 'fixture_away': True,
+            'fixture_result': {'structuredContent': {
+                'effect': 'refused', 'escalation': {'target': 'foreground'}}},
+        }, workDir=str(self.work))['result']
+        self.assertFalse(copy_on_list.exists())
+        self.assertGreater(status()['change_count'], after['change_count'])
+        self.assertEqual(result['decision'], 'allowed', result)
+        self.assertIs(result.get('clipboard_changed'), False, result)
+        calls = [json.loads(line[len('call click '):])
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual([args['delivery_mode'] for args in calls], ['background'] * 3)
+        print('clipboard_probe=metadata_only unchanged=unverified in_attempt=verified between_attempts=unverified retry=skipped')
 
     def test_a_click_beside_a_control_presses_it(self):
         pid = finder()
