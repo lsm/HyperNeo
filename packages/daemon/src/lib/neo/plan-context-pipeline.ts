@@ -28,7 +28,6 @@ export type NeoTurnContext = {
   missedReplies?(now: number): Promise<string[]>;
   read(now: number): Promise<NeoTurnEntry[]>;
   lastShownAt(): Promise<number | null>;
-  markShown(at: number): Promise<void>;
 };
 
 export function createNeoPlanContext(
@@ -72,7 +71,6 @@ export function createNeoPlanContext(
         const list = await turns.read(now);
         if (planNeoTurnList(list, shown, now, source) === 'none') return context;
         const text = renderNeoTurnList(list, now);
-        await turns.markShown(now);
         return [context, text].filter(Boolean).join('\n\n');
       },
       ['source', 'context'],

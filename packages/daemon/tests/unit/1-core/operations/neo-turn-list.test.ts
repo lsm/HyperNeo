@@ -6,6 +6,7 @@ import {
   neoTurnList,
   planNeoTurnEscalation,
   planNeoTurnList,
+  planNeoTurnTold,
   renderNeoTurnList,
 } from '../../../../src/lib/neo/attention/turn-list.ts';
 
@@ -72,6 +73,34 @@ describe('planNeoTurnList', () => {
   ])('%s', (_name, items, lastShownAt, source, expected) => {
     expect(planNeoTurnList(items, lastShownAt, NOW, source)).toBe(expected);
   });
+
+  const told = [{ id: 'a', since: NOW - HOUR, times: 1 }];
+  test.each<[string, NeoTurnEntry[], 'show' | 'none']>([
+    ['beat, every step already told', list, 'none'],
+    ['beat, a step joined since the last wake', [...list, entry('b', NOW - MINUTE)], 'show'],
+    ['beat, a told step came back with a new since', [entry('a', NOW - MINUTE)], 'show'],
+  ])('%s, told 1 minute ago', (_name, items, expected) => {
+    expect(planNeoTurnList(items, NOW - MINUTE, NOW, 'beat', told)).toBe(expected);
+  });
+});
+
+describe('planNeoTurnTold', () => {
+  test('counts wakes per step and starts over when the step re-enters', () => {
+    expect(
+      planNeoTurnTold(
+        [entry('a', NOW - HOUR), entry('b', NOW - MINUTE), entry('c', NOW)],
+        [
+          { id: 'a', since: NOW - HOUR, times: 2 },
+          { id: 'c', since: NOW - DAY, times: 5 },
+          { id: 'gone', since: NOW - DAY, times: 1 },
+        ]
+      )
+    ).toEqual([
+      { id: 'a', since: NOW - HOUR, times: 3 },
+      { id: 'b', since: NOW - MINUTE, times: 1 },
+      { id: 'c', since: NOW, times: 1 },
+    ]);
+  });
 });
 
 describe('renderNeoTurnList', () => {
@@ -111,12 +140,13 @@ describe('renderNeoTurnList', () => {
 
 describe('planNeoTurnEscalation', () => {
   const list = [
-    entry('old', NOW - DAY),
-    entry('older', NOW - 3 * DAY),
-    entry('young', NOW - DAY + MINUTE),
+    { ...entry('old', NOW - DAY), woken: 2 },
+    { ...entry('older', NOW - 3 * DAY), woken: 3 },
+    { ...entry('young', NOW - DAY + MINUTE), woken: 2 },
+    { ...entry('unwoken', NOW - 2 * DAY), woken: 1 },
   ];
   test.each<[string, string[], string[]]>([
-    ['one day or more on the list, no card yet', [], ['old', 'older']],
+    ['one day or more on the list and woken twice, no card yet', [], ['old', 'older']],
     ['a card already opened is not opened again', ['older'], ['old']],
     ['all opened', ['old', 'older'], []],
   ])('%s', (_name, opened, expected) => {

@@ -83,6 +83,7 @@ export const EXCLUDED_TABLE_NAMES: string[] = [
   'neo_card_event_subscriptions',
   'neo_session_seen',
   'neo_turn_list',
+  'neo_turn_told',
   'neo_conversation',
   'neo_publication_anchors',
   'operation_refusals',

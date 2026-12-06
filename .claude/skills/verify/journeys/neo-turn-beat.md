@@ -1,4 +1,4 @@
-# Neo gets one list of its waiting steps every 30 minutes, and the human a card after a day
+# Neo is woken when a step joins its list and every 30 minutes after, and the human gets a card after a day
 
 Use shared isolation and cleanup in `../SKILL.md`. This proof boots one fresh
 synthetic daemon on an ephemeral loopback port with the job processor stopped,
@@ -13,15 +13,22 @@ The helper seeds ten steps with no instruction or worker on a synthetic Neo
 session and runs the real sweep (`NeoService.sweepPacks`) twice at each time,
 with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
 
-- at the start, one "Steps waiting on your next move (10)" message, not ten;
-- ten minutes later nothing new; at 30 minutes one more list;
+- the prompt context (the path the `UserPromptSubmit` hook uses) shows the
+  list first, and the sweep right after still sends one "Steps waiting on
+  your next move (10)" message, not ten: showing the list in a prompt does
+  not count as telling Neo;
+- ten minutes later nothing new;
+- a step that fails at 12 minutes is woken at 14 minutes with a new list that
+  marks it new;
+- at 30 minutes nothing new, because that wake was 16 minutes earlier;
 - a removed step is gone from the next list;
-- just before one day no card; at one day each step still on the list has one
-  human card naming the step by title and its reason. The card covers no step,
+- just before one day no card; at one day each step still on the list that
+  Neo was woken for at least twice has one human card naming the step by title and its reason. The card covers no step,
   so the next list 30 minutes later still names all ten;
 - after the human answers every card, a later sweep opens a card only for the
   step that newly reached one day, never a second card for the same step;
-- a started step whose worker went idle gets its card at one day, and the real
+- a started step whose worker went idle joins the list, is woken twice, and
+  gets its card at one day, and the real
   todo runner does not park it on that card;
 - three hours after completion, an open finished ask and a finished todo
   missing its follow-up appear on the same list. Both return 30 minutes later,
@@ -30,7 +37,8 @@ with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
 - when the dependent todo finishes, the same ask gets one new card after a
   fresh day of waiting. The retired follow-up card stays in the history;
 - if the last live todo is removed from an ask whose other todo finished days
-  ago, the wait starts at removal and the first human card comes one day later.
+  ago, the wait starts at removal and the first human card comes one day later,
+  after two wakes.
 
 No per-step wake arrives beside the list. This proof does not show a model
 turn consuming the list.

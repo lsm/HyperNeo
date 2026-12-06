@@ -1,6 +1,5 @@
 import {
   neoTurnLastShown,
-  neoTurnMarkShown,
   neoUnresolvedHumanInputs,
 } from '../../storage/repositories/neo-turn-list-worker.ts';
 import { neoInputWords } from './input-ask.ts';
@@ -1919,7 +1918,6 @@ export class NeoService {
         return steps ? neoTurnListOf(steps, facts, now, messages) : messages;
       },
       lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
-      markShown: (at) => this.runDbOp(neoTurnMarkShown, at),
     });
   }
 

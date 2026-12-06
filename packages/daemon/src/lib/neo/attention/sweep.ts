@@ -11,9 +11,12 @@ import { type NeoStepFacts, nextStepOwner } from './owner.ts';
 import type { NeoTurnEffects } from './turn-beat.ts';
 import {
   type NeoTurnEntry,
+  type NeoTurnTold,
   neoTurnList,
+  neoTurnTimes,
   planNeoTurnEscalation,
   planNeoTurnList,
+  planNeoTurnTold,
   renderNeoTurnList,
 } from './turn-list.ts';
 
@@ -188,11 +191,13 @@ export function createNeoAttentionSweep(deps: {
       ['steps', 'facts', 'now'],
       'turnList'
     )
+    .pipe(async () => (await turns?.told()) ?? [], 'now', 'told')
     .pipe(
-      (list: NeoTurnEntry[], steps: NeoStepRow[], now: number) =>
+      (list: NeoTurnEntry[], steps: NeoStepRow[], told: NeoTurnTold[], now: number) =>
         planNeoTurnEscalation(
           list.map((entry) => ({
             ...entry,
+            woken: neoTurnTimes(entry, told),
             since: Math.max(
               entry.since,
               steps.find((step) => step.todo.id === entry.id)?.todo.updatedAt ?? 0
@@ -201,7 +206,7 @@ export function createNeoAttentionSweep(deps: {
           new Set(),
           now
         ),
-      ['turnList', 'steps', 'now'],
+      ['turnList', 'steps', 'told', 'now'],
       'due'
     )
     .pipe(
@@ -209,6 +214,7 @@ export function createNeoAttentionSweep(deps: {
         events: NeoAttentionEvent[],
         list: NeoTurnEntry[],
         due: NeoTurnEntry[],
+        told: NeoTurnTold[],
         now: number
       ) => {
         for (const event of events)
@@ -217,7 +223,7 @@ export function createNeoAttentionSweep(deps: {
         const opened = due.length ? turns.opened(due) : new Set<string>();
         const late = new Set(due.filter(({ id }) => !opened.has(id)).map(({ id }) => id));
         for (const entry of list) if (late.has(entry.id)) turns.escalate(entry, now);
-        if (planNeoTurnList(list, await turns.lastShownAt(), now, 'beat') === 'none') return;
+        if (planNeoTurnList(list, await turns.lastShownAt(), now, 'beat', told) === 'none') return;
         const event: NeoAttentionEvent = {
           kind: 'neo.turn_list',
           subject: { type: 'neo', id: 'turn_list' },
@@ -225,9 +231,10 @@ export function createNeoAttentionSweep(deps: {
           facts: { text: renderNeoTurnList(list, now) },
         };
         const outcome = await deps.tell(event, now).catch((error) => deps.failed(event, error));
-        if (outcome && typeof outcome === 'object' && 'told' in outcome) await turns.markShown(now);
+        if (outcome && typeof outcome === 'object' && 'told' in outcome)
+          await turns.markTold(now, planNeoTurnTold(list, told));
       },
-      ['events', 'turnList', 'due', 'now'],
+      ['events', 'turnList', 'due', 'told', 'now'],
       'beat'
     )
     .endAsync('beat') as (now: number) => Promise<void>;

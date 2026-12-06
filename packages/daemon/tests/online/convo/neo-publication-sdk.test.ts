@@ -967,6 +967,9 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       .prepare('UPDATE neo_conversation_asks SET created_at = ? WHERE request_id = ?')
       .run(new Date(Date.now() - 25 * 3_600_000).toISOString(), nextId);
     await sweep();
+    expect(await cards()).toEqual([]);
+    database.prepare('UPDATE neo_turn_list SET shown_at = 0').run();
+    await sweep();
     await sweep();
     const escalations = await cards();
     expect(escalations).toEqual([

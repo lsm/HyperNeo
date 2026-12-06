@@ -6,13 +6,15 @@ import {
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
 import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
+import { neoTurnListOf, readNeoSteps } from '../../../../src/lib/neo/attention/sweep.ts';
+import { createNeoPlanContext } from '../../../../src/lib/neo/plan-context-pipeline.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoDraft,
 } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
-import { neoTurnMarkShown } from '../../../../src/storage/repositories/neo-turn-list-worker.ts';
+import { neoTurnLastShown } from '../../../../src/storage/repositories/neo-turn-list-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -88,6 +90,60 @@ describe('the Neo turn list beat and one-day card', () => {
   });
   afterEach(() => db.close());
 
+  const prompt = async (now: number) => {
+    const run = gatewayFor(db).run.bind(gatewayFor(db));
+    const limits = { packs: () => [], limits: () => ({ running: 6, perGroup: 3 }) };
+    return createNeoPlanContext(async () => ({ asks: [], todos: [], questions: [] }), 12_000, {
+      now: () => now,
+      read: async (at) => {
+        const facts = await sessions.read('neoStepFacts', { includeFinishedAsks: true });
+        return neoTurnListOf(await readNeoSteps(facts, limits, at), facts, at);
+      },
+      lastShownAt: () => run(neoTurnLastShown, null),
+    })('prompt');
+  };
+  const woken = async (at: number) => {
+    await sweep(at);
+    await sweep(at + 30 * MINUTE);
+  };
+  const fail = (id: string, at: number) =>
+    store.updateTodo(store.getTodo(id)!, { state: 'blocked', blockedBy: 'failure' }, at);
+
+  test('a step that fails wakes Neo on the next beat while prompts keep showing the list', async () => {
+    add('todo-1');
+    fail('todo-1', T0);
+    expect(await prompt(T0 + MINUTE)).toContain('(todo-1): it failed');
+    await sweep(T0 + 2 * MINUTE);
+    expect(lists()).toHaveLength(1);
+    for (let at = T0 + 10 * MINUTE; at <= T0 + 2 * 60 * MINUTE; at += 10 * MINUTE) {
+      await prompt(at);
+      await sweep(at + MINUTE);
+    }
+    expect(lists()).toHaveLength(4);
+  });
+
+  test('a step joining the list wakes Neo even when the list was told minutes ago', async () => {
+    add('todo-1', 'First');
+    await sweep(T0);
+    add('todo-2', 'Second', T0 + 5 * MINUTE);
+    await sweep(T0 + 6 * MINUTE);
+    expect(lists()).toHaveLength(2);
+    expect(lists()[1]).toContain('(todo-2)');
+    await sweep(T0 + 7 * MINUTE);
+    expect(lists()).toHaveLength(2);
+  });
+
+  test('the one-day card waits until Neo was woken twice for the step', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    await sweep(T0 + DAY + MINUTE);
+    expect(cards()).toEqual([]);
+    await sweep(T0 + DAY + 30 * MINUTE);
+    expect(cards()).toEqual([]);
+    await sweep(T0 + DAY + 31 * MINUTE);
+    expect(cards()).toHaveLength(1);
+  });
+
   test('ten steps waiting on Neo are one list message per 30 minutes', async () => {
     for (let index = 0; index < 10; index++) add(`todo-${index}`, `Step ${index}`);
     await sweep(T0);
@@ -99,15 +155,6 @@ describe('the Neo turn list beat and one-day card', () => {
     expect(lists()).toHaveLength(2);
   });
 
-  test('the beat stays quiet while the list was shown less than 30 minutes ago', async () => {
-    add('todo-1');
-    await gatewayFor(db).run(neoTurnMarkShown, T0 - 5 * MINUTE);
-    await sweep(T0);
-    expect(lists()).toEqual([]);
-    await sweep(T0 + 25 * MINUTE);
-    expect(lists()).toHaveLength(1);
-  });
-
   test('an empty list sends nothing', async () => {
     await sweep(T0 + DAY);
     expect(lists()).toEqual([]);
@@ -115,6 +162,7 @@ describe('the Neo turn list beat and one-day card', () => {
 
   test('a step on the list for one day opens one human card, and no second card', async () => {
     add('todo-1');
+    await woken(T0);
     await sweep(T0 + DAY - MINUTE);
     expect(cards()).toEqual([]);
     await sweep(T0 + DAY);
@@ -132,6 +180,7 @@ describe('the Neo turn list beat and one-day card', () => {
 
   test("the card does not park the step: it stays on Neo's list and Neo can move it", async () => {
     add('todo-1');
+    await woken(T0);
     await sweep(T0 + DAY);
     await sweep(T0 + DAY + 30 * MINUTE);
     expect(lists().at(-1)).toContain('(todo-1)');
@@ -145,6 +194,7 @@ describe('the Neo turn list beat and one-day card', () => {
     ['done', { state: 'done', finishedAt: T0 + DAY + MINUTE }],
   ] as const)('a carded step that is %s closes its card', async (_name, change) => {
     add('todo-1');
+    await woken(T0);
     await sweep(T0 + DAY);
     store.updateTodo(store.getTodo('todo-1')!, change, T0 + DAY + MINUTE);
     expect(cards().map((card) => card.state)).toEqual(['retired']);
@@ -152,6 +202,7 @@ describe('the Neo turn list beat and one-day card', () => {
 
   test('a card Neo retires is never reopened for the same step', async () => {
     add('todo-1');
+    await woken(T0);
     await sweep(T0 + DAY);
     store.retireQuestion(store.listQuestions('ask-1')[0], 'Neo took it', null, T0 + DAY + MINUTE);
     await sweep(T0 + 3 * DAY);
@@ -175,7 +226,7 @@ describe('the Neo turn list beat and one-day card', () => {
       T0 + MINUTE
     );
     store.answerQuestion(store.getQuestion('neo-card')!, 'Redis', 'chat', T0 + 2 * DAY);
-    await sweep(T0 + 2 * DAY + 5 * MINUTE);
+    await woken(T0 + 2 * DAY + 5 * MINUTE);
     expect(cards()).toHaveLength(1);
     await sweep(T0 + 3 * DAY);
     expect(cards()).toHaveLength(2);
@@ -189,7 +240,7 @@ describe('the Neo turn list beat and one-day card', () => {
       T0 + MINUTE
     );
     store.updateTodo(held, { state: 'todo', blockedBy: null }, T0 + 2 * DAY);
-    await sweep(T0 + 2 * DAY + 5 * MINUTE);
+    await woken(T0 + 2 * DAY + 5 * MINUTE);
     expect(cards()).toEqual([]);
     await sweep(T0 + 3 * DAY);
     expect(cards()).toHaveLength(1);
