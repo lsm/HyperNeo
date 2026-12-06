@@ -1919,8 +1919,19 @@ if CommandLine.arguments.count == 2 {
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                  if line.startswith('call click ')]
         self.assertEqual([args['delivery_mode'] for args in calls], ['background'] * 4 + ['foreground'])
+        self.call('fixture-admit', tool='press_key', arguments={'pid': pid})
+        for tool, args in [('click', {'element_token': 's00000001:2'}),
+                           ('press_key', {'key': 'super+c'})]:
+            action = {'pid': pid, **args, 'fixture_timeline': str(self.root / 'timeline')}
+            unchanged = self.dispatch(tool, action, workDir=str(self.work))['result']
+            self.assertEqual(unchanged.get('clipboard'), {
+                'changed': False, 'type': 'text', 'byte_length': 10}, unchanged)
+            changed = self.dispatch(tool, dict(action, fixture_copy=[str(writer), self.pasteboard]),
+                                    workDir=str(self.work))['result']
+            self.assertEqual(changed.get('clipboard'), {
+                'changed': True, 'type': 'text', 'byte_length': 10}, changed)
         print('clipboard_probe=metadata_only unchanged=unverified background=verified '
-              'between_attempts=unverified foreground=verified')
+              'between_attempts=unverified foreground=verified unlabeled_tools=2')
 
     def test_a_click_beside_a_control_presses_it(self):
         pid = finder()

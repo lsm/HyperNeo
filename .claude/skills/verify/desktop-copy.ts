@@ -42,7 +42,10 @@ const host = createServer((socket) => {
       call_id: request.callId, bundle_id: bundle, class: status ? 'observe' : 'pointer',
       decision: 'allowed', reason: null, dispatched: !status,
       ...(status ? { structuredContent: { ...sample, contents: marker }, content: [{ type: 'text', text: marker }] }
-        : { clipboard_changed: await nextCopy }),
+        : await Promise.resolve(nextCopy).then((changed) => ({
+          clipboard_changed: changed,
+          clipboard: { changed, byte_length: sample.byte_length, type: sample.type, contents: marker },
+        }))),
     } }) + '\n');
   });
 });
@@ -84,6 +87,7 @@ try {
   };
   const audit = new McpAuditLogRepository(db);
   audit.createEntry({ sessionId: worker, toolName: 'desktop.call', paramsSummary: JSON.stringify({ todo: 'earlier-todo', copyStep: 'copy-value', clipboardChanged: true }) });
+  refusal(await report('Task finished'));
   refusal(await report('No matching attempt yet', ['copy-value']));
   const click = () => tools.get('click')!({ pid: 123, element_token: 's00000001:2', copy_step: 'copy-value' });
   const pending = click();
@@ -105,6 +109,16 @@ try {
   assert.equal(JSON.parse((await click()).content[0].text).clipboard_changed, true);
   refusal(await report('Another copy is missing', ['copy-value', 'other-step']));
   assert.equal((await report('Copy verified', ['copy-value'])).content[0].text, 'Report received.');
+  const clickUnlabeled = () => tools.get('click')!({ pid: 123, element_token: 's00000001:2' });
+  const unlabeled = await clickUnlabeled();
+  assert.deepEqual(JSON.parse(unlabeled.content[0].text).clipboard, {
+    changed: true, byte_length: 10, type: 'text',
+  });
+  assert(!JSON.stringify(unlabeled).includes(marker));
+  assert(audit.listBySession(worker).some((entry) => {
+    const summary = JSON.parse(entry.paramsSummary ?? '{}');
+    return summary.todo === todo && !summary.copyStep && summary.clipboard?.changed === true;
+  }));
   const attempts = audit.listBySession(worker).flatMap((entry) => {
     const summary = JSON.parse(entry.paramsSummary ?? '{}');
     return summary.todo === todo && summary.copyStep ? [summary.clipboardChanged] : [];
@@ -112,10 +126,10 @@ try {
   assert.equal(attempts.length, 2);
   assert(attempts.includes(false) && attempts.includes(true));
   assert(!JSON.stringify(audit.listBySession(worker)).includes(marker));
-  const evidence = { metadata: sample, refused: 4, accepted: 1, auditedAttempts: attempts.length,
+  const evidence = { metadata: sample, refused: 5, accepted: 1, auditedAttempts: attempts.length,
     auditTimestampAdvanced: settledEntry.timestamp > pendingEntry.timestamp };
   writeFileSync(join(run, 'evidence/clipboard.json'), JSON.stringify(evidence, null, 2));
-  console.log('desktop copy PASS metadata_fields=3 refused_reports=4 accepted_reports=1 audited_attempts=2 settlement_timestamp=advanced');
+  console.log('desktop copy PASS metadata_fields=3 refused_reports=5 accepted_reports=1 audited_attempts=2 unlabeled_changes=1 settlement_timestamp=advanced');
 } finally {
   releaseCopy.resolve(false);
   await new Promise<void>((done) => host.close(() => done()));
