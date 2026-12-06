@@ -15,7 +15,7 @@ Cleanup also deletes before it decides. The archive paths (`archiveCodexThread`,
 
 ## Rule
 
-No path deletes unpushed work, user content or a database. Nothing is deleted unless HyperNeo holds exclusive write ownership of the folder from the last check through deletion. The only files removed without Git proving them saved are routine tool output: Finder's `.DS_Store` and Claude's `.claude/settings.local.json` when its content is exactly what the daemon wrote. Any other file, including anything else under `.claude`, is kept. Anything unproven is kept.
+A disposable workspace belongs to exactly one worker session. Nothing in it is deleted until that session is released: stopped with its writers, and barred from reopening. Then, with results and unpushed work saved and databases kept outside it, the whole workspace is removed, generated files included. A workspace whose ownership or safe release cannot be proven is kept. An in-memory lease or a rename proves nothing: a probe wrote into a renamed checkout after its final clean scan, and Git still read it as clean.
 
 ## Design
 
@@ -23,21 +23,22 @@ No path deletes unpushed work, user content or a database. Nothing is deleted un
 2. **Delete nothing unchecked.** In `cleanupOwnedWorktree` and its callers:
    - Archive paths stop calling `releaseWorkerSandbox` before cleanup. `releaseWorkerSandbox` and `releaseRemovedWorkerFolders` remove only empty folders, with `rmdir`, so every caller, including session deletion, leaves content in place. Work folders are not part of the checkout decision.
    - Managed clones are kept. Their local-only history cannot be ruled out cheaply, so cleanup no longer removes them.
-   - Content: any untracked or ignored path other than step 3's keeps a linked worktree, and the `tsbuildinfo` allowance is removed. Any index entry marked assume-unchanged or skip-worktree (`git ls-files -v`) also keeps it. The existing index, admin-folder and filesystem checks (`canRemoveExpandedWorktree`, `readGeneratedPaths`, `folderInUse`, the fresh re-check) stay on every path.
+   - Saved: tracked or staged edits, untracked files Git does not ignore, and index entries marked assume-unchanged or skip-worktree (`git ls-files -v`) are unsaved work and keep the workspace. Ignored content is generated and goes with the workspace, so the ignored-path check and its `.DS_Store` and `tsbuildinfo` allowances are removed. Databases belong outside the workspace, in the worker's `builds` folder, and the Runtime Location brief (`workerWorkLocationsBrief`) gains a line saying so. An untracked or ignored file with the SQLite header keeps the workspace. The existing index and admin-folder checks (`canRemoveExpandedWorktree`) stay on every path.
    - History: removing a linked worktree deletes its own `HEAD`, `ORIG_HEAD`, reflog and per-worktree refs. Before removal, every commit those name, including both sides of each reflog entry, that is not reachable from a remote-tracking ref gets a ref `refs/hyperneo/kept/<worktree>/<commit>` in the main repository. A session branch that cleanup drops (`dropPublishedSessionBranch`) is handled the same way. History is then never lost, only moved; the objects already live in the shared store, so this costs no space.
-   - Exclusive ownership through deletion: renaming the checkout and re-reading does not stop a writer that already found the folder; a probe wrote into a renamed checkout after its final clean scan, and Git removal still read it as clean. So cleanup removes a checkout only when its owning session is archived, so HyperNeo starts and resumes nothing there, and `folderInUse(path, true)` finds no live process with a working directory or open file inside it. It then reads status, the index flags and step 3's files again, unlinks the files step 3 accepts and runs `git worktree remove` without `--force`. An owner that is not archived, an unreadable process list or any change keeps the checkout.
    - Keep markers are preserved as they are.
-3. **Accept routine tool files.** After step 2, two untracked or ignored paths are allowed:
-   - `.DS_Store` at any depth, which Finder writes.
-   - `.claude/settings.local.json`, when the daemon owns it and its parsed content equals what the daemon writes: `{ env: workerWorkEnvironment(directory) }` for an environment-only start, or, when the worktree's native-writes marker is present, the policy the daemon computes from that marker's roots. Any other key or value, such as a permission or setting the human added, keeps the worktree. Other files under `.claude` are not exempt.
-4. **Archive a finished worker whose folder is unknown.** `releaseNeoTodoWorkers` (`packages/daemon/src/lib/neo/todo-release.ts`) records `worker_folder_unknown` as final and never archives. That is the most common reason a finished worker stays open, mostly for Codex workers. `requireNeoWorkerFolder` stops ending the release: the release still calls `neo.session.archive` and skips only the probe-session step that needs the folder. That archive reaches the checkout only through step 2. `kept_for_reuse` stays: it already releases when the matter's ask closes.
+3. **One owner, released before removal.**
+   - Admission: a workspace records its owning session when it is created. Starting, resuming or attaching any other session to that folder is refused at admission, on every start path.
+   - Release follows the end of the owning session (archived by HyperNeo or in the app) or of the workspace, never the end of a todo: one native thread can span todos.
+   - Release stops the session and every process with a working directory or open file inside the workspace (`folderInUse(path, true)`), then records the released state so admission refuses reopening that session or attaching any session to the folder. Only then does cleanup save history, check for unsaved work and run `git worktree remove` without `--force`.
+   - A session that cannot be stopped, a process that stays, an adapter that cannot refuse a reopen, or a workspace with no recorded single owner keeps the workspace.
+4. **Archive a finished worker whose folder is unknown.** `releaseNeoTodoWorkers` (`packages/daemon/src/lib/neo/todo-release.ts`) records `worker_folder_unknown` as final and never archives. That is the most common reason a finished worker stays open, mostly for Codex workers. `requireNeoWorkerFolder` stops ending the release: the release still calls `neo.session.archive` and skips only the probe-session step that needs the folder. That archive ends the session, and only that end reaches the checkout, through steps 2 and 3. `kept_for_reuse` stays: it already releases when the matter's ask closes.
 5. **Run the existing sweep hourly.** `work.cleanup.sweep` reschedules itself an hour later instead of a day. No new job or listing: it already finds sessions archived in the app through `work.status`.
 
 ## Limits
 
-- Cleanup keeps more than today: any checkout with untracked or ignored content beyond step 3's files (`node_modules`, a Rust `target/`, `.env`, any database) and any managed clone. Removing those needs a human or a later design with ownership evidence.
-- A checkout whose owner is not archived, or that a live process is using, is kept until a later sweep finds it idle.
-- Worktrees already marked as kept stay kept. So do worktrees with a daemon-edited tracked settings file or a settings file written before a later change to `workerWorkEnvironment`.
+- Cleanup keeps any workspace with unsaved work or a database, any managed clone, and any workspace created before admission recorded its single owner. Removing those needs a human.
+- A workspace whose session cannot be stopped or barred from reopening is kept until it can.
+- Worktrees already marked as kept stay kept. So do worktrees with a daemon-edited tracked settings file.
 - Non-empty `builds`, `scratch` and `gh-config` folders stay, including the cache folder sandbox setup creates. Freeing them needs its own ownership rule.
 - Evidence folders, which the sweep already removes on its own rules, and the `--force` release of a worktree whose start failed are unchanged.
 - Migration backups and proof simulators hold databases, so this design deletes neither.
@@ -48,7 +49,7 @@ No path deletes unpushed work, user content or a database. Nothing is deleted un
 
 ## Test
 
-A pushed worker worktree that holds only `.DS_Store` files and the daemon-written `.claude/settings.local.json` is removed when its session is archived and the sweep runs. The same worktree with a human-added permission in that file, an extra file under `.claude`, an unpushed edit, a database file, or a live process inside it is kept.
+A pushed worker workspace that holds only ignored generated files (`.DS_Store`, the daemon's `.claude/settings.local.json`, `node_modules`) is removed through archive and sweep. While it is owned, a second session is refused; after release, the owning session cannot be reopened. The same workspace with an unsaved edit, a database file, a live process inside, or no recorded owner is kept.
 
 ## Slices
 
