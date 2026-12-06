@@ -287,6 +287,8 @@ mod tests {
         assert!(foreground(&contract("refused", "delivery_failed")));
         assert!(!foreground(&contract("unverifiable", "delivery_failed")));
         let mut noop = contract("suspected_noop", "suspected_noop");
+        let press = json!({"element_token": "s00000001:2"});
+        assert!(wants_foreground("click", &press, &noop));
         reword("click", &mut noop);
         assert_eq!(
             noop["structuredContent"],
@@ -297,6 +299,7 @@ mod tests {
         assert!(!foreground(&other));
         let mut pixel = contract("suspected_noop", "suspected_noop");
         pixel["structuredContent"]["escalation"]["target"] = json!("pixel");
+        assert!(!wants_foreground("click", &press, &pixel));
         let unchanged = pixel.clone();
         reword("click", &mut pixel);
         assert_eq!(pixel, unchanged);
