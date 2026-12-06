@@ -33,11 +33,15 @@ earlier; the desktop worker prompt gets one line saying the tool exists and what
 holds. Both lines sit below the SDK's own auto-compact point, which stays as the backstop
 for a single turn that runs past the window.
 
-The decision is one pure function over `{ totalUsed, window, noticed, pillRequested }`,
-evaluated inside `enforceContextBudget` before its percent, cooldown and compacting gates,
-so every caller gets it. `noticed` is a flag on the live session, reset by the fresh
-context. Today `providerSkipsEnforcement` skips providers in
-`NATIVE_CONTEXT_WINDOW_PROVIDER_IDS`; desktop sessions are no longer skipped.
+The decision is one desktop gate in `decideContextBudgetCompaction`'s pipeline
+(`context-budget-decision.ts`), placed right after `gateNoWindow` and before
+`gatePercentDisabled`, the cooldown and the compacting gates. `ContextBudgetInput` gains
+`desktop`, `noticed` and `pillRequested`; for a desktop session the gate always concludes
+(`notice`, `pill` or `none`), so `/compact` is never chosen for it. `enforceContextBudget`
+passes those fields in, so every caller gets the same decision, and its
+`providerSkipsEnforcement` no longer skips desktop sessions on providers in
+`NATIVE_CONTEXT_WINDOW_PROVIDER_IDS`. `noticed` is a flag on the live session, reset by
+the fresh context.
 
 The two percentages are product decisions for the human.
 
