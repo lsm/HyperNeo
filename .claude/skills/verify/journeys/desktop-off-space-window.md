@@ -15,6 +15,8 @@ Space; at least one ordinary window must be on a Space other than the active one
 Set `SIGNING_IDENTITY` to the identity name or SHA-1 and `WINDOW_ID` to a window
 on another ordinary desktop. `VERIFY_CURRENT_SPACE_SIBLING=1` requires a visible
 window from the same app on the active desktop of the target display before the read.
+The helper fails this precondition if the driver omits the target display's active
+Space ID.
 
 The helper signs a copy of the fixture host and the pinned driver as in the
 desktop-driver-private-channel journey, lists the app's windows through the
