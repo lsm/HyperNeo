@@ -132,7 +132,8 @@ export function neoPlanRefusal(
       ? null
       : 'plan_steps_missing: Add the plan steps as dependent todos.';
   if (through === 'steps' || todo.state === 'done') return null;
-  if (!currentPlanCheck(todo, steps)) return 'plan_check_missing: Check the current plan steps.';
+  if (!currentPlanCheck(todo, steps))
+    return 'plan_check_missing: Check the current plan steps with work.start checkPlan:true, then ask for sign-off with neo.question.ask signoff:true.';
   if (through === 'check') return null;
   const signed = cards.some((card) => {
     const picked = [card.answer].flat();

@@ -1,0 +1,103 @@
+process.env.HYPERNEO_SPACE ??= 'on';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+
+const run = resolve(process.argv.at(-1)!);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert(!existsSync(join(run, 'data/daemon.db')));
+for (const name of ['evidence', 'bin']) mkdirSync(join(run, name), { recursive: true });
+writeFileSync(join(run, 'bin/gh'), `#!${process.execPath}
+const fs = require('node:fs'), args = process.argv.slice(2), root = ${JSON.stringify(run)};
+fs.appendFileSync(root+'/evidence/gh.log', JSON.stringify(args)+'\\n');
+const url = args.find(x => x.startsWith('https://github.com/synthetic/design/pull/'));
+if (args[0] !== 'pr' || args[1] !== 'view' || !url) process.exit(2);
+if (url.endsWith('/4')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+const merged = !url.endsWith('/3');
+process.stdout.write(JSON.stringify({ url, state: merged ? 'MERGED' : 'OPEN', headRefOid: 'a'.repeat(40),
+  mergeCommit: merged ? { oid: 'b'.repeat(40) } : null, reviews: [], statusCheckRollup: [],
+  createdAt: '2026-12-05T00:00:00Z', closedAt: merged ? '2026-12-05T01:00:00Z' : null, mergedAt: merged ? '2026-12-05T01:00:00Z' : null }));
+`, { mode: 0o700 });
+const network = globalThis.fetch;
+globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
+const observed: Record<string, unknown> = {};
+let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
+try {
+  app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
+  assert(app.server.port > 0 && app.server.port !== 8399);
+  await app.jobProcessor.stop();
+  await app.spaceRuntimeService.ready();
+  const db = app.db.getDatabase();
+  const store = new NeoAskTodoRepository(db);
+  const registry = app.sessionManager.getOperationRegistry();
+  const owner = 'neo:00000000-0000-4000-8000-000000012513';
+  const caller = { source: 'internal' as const, role: 'neo' as const, sessionId: owner };
+  db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata)
+    VALUES (?, 'Synthetic Neo', ?, '2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z', 'active', '{"queryMode":"manual"}', '{}')`).run(owner, run);
+  new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
+  const human = { source: 'rpc' as const, principal: 'local', sessionId: owner };
+  const call = async (name: string, input: object, actor: typeof caller | typeof human = caller) => {
+    const outcome = await invokeOperation(registry, name, input, actor);
+    assert(outcome.kind === 'completed', JSON.stringify(outcome));
+    observed[`${Object.keys(observed).length} ${name}`] = { input, reply: outcome.value };
+    return outcome.value as { ok: boolean; reason?: string; todo?: NeoTodo };
+  };
+  const design = (id: string, pr: number) => {
+    store.openAsk({ id, projectId: null, sessionId: owner, originMessageId: null, title: id, sourcePlan: null, request: 'Design then build', createdAt: 1 });
+    const todo = store.addTodo(id, id, {
+      title: `Design ${id}`, doneWhen: 'Design PR merged', instruction: 'Write the design', named: null, plan: true,
+      check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/synthetic/design/pull/${pr}`] } },
+    }, 1);
+    db.prepare(`UPDATE neo_todos SET state='blocked', blocked_by='stalled', blocked_reason='its worker has been idle', started_at=1,
+      remaining_json=? WHERE id=?`).run(JSON.stringify({ asked: { key: 'k', doer: 'claude-desktop:idle', at: 2, input: null } }), todo.id);
+    return todo.id;
+  };
+  const build = (askId: string, after: string[]) => call('neo.todo.add', {
+    askId, title: 'Build the design', instruction: 'Implement the merged design', plan: false, after,
+    check: { pack: 'coding', kind: 'pr_merged', params: { repo: 'synthetic/design' } },
+  });
+
+  const merged = design('merged', 1);
+  const done = await call('neo.todo.done', { todoId: merged, reason: 'Design PR merged' });
+  assert(done.ok && done.todo?.state === 'done', `merged design closes: ${JSON.stringify(done)}`);
+  const follow = await build('merged', [merged]);
+  assert(follow.ok && follow.todo?.state === 'todo', `build follows the closed design: ${JSON.stringify(follow)}`);
+  const read = await call('neo.ask.read', { askId: 'merged' }, human) as unknown as { entry: { todos: { id: string; state: string }[] } };
+  assert.deepEqual(Object.fromEntries(read.entry.todos.map((todo) => [todo.id, todo.state])), { [merged]: 'done', [follow.todo.id]: 'todo' });
+
+  const open = design('open', 3);
+  const early = await call('neo.todo.done', { todoId: open });
+  assert(!early.ok && early.reason?.startsWith('plan_steps_missing'), `open design stays gated: ${JSON.stringify(early)}`);
+
+  const stepped = design('stepped', 2);
+  assert((await build('stepped', [stepped])).ok);
+  const unchecked = await call('neo.todo.done', { todoId: stepped });
+  assert(!unchecked.ok && unchecked.reason?.startsWith('plan_check_missing'), `steps still need the plan check: ${JSON.stringify(unchecked)}`);
+  assert.match(unchecked.reason ?? '', /work\.start checkPlan/);
+  assert(!readFileSync(join(run, 'evidence/gh.log'), 'utf8').includes('/pull/2'), 'a plan with steps reads no PR facts');
+  const raced = design('raced', 4);
+  const racing = call('neo.todo.done', { todoId: raced });
+  await new Promise((done) => setTimeout(done, 500));
+  db.prepare('UPDATE neo_todos SET check_json = ? WHERE id = ?').run(
+    JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/synthetic/design/pull/3'] } }), raced
+  );
+  const stale = await racing;
+  assert(!stale.ok && stale.reason?.startsWith('todo_changed'), `a check edited while judging refuses: ${JSON.stringify(stale)}`);
+  assert.notEqual(store.getTodo(raced)?.state, 'done');
+  console.log('PASS: merged design closed by neo.todo.done and its build follow-up added; open design, stepped plan and a check edited mid-judgement stay gated; exit_code=0');
+} catch (error) {
+  observed.error = String(error);
+  throw error;
+} finally {
+  await app?.cleanup();
+  globalThis.fetch = network;
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(observed, null, 2));
+}
