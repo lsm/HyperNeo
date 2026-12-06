@@ -128,11 +128,11 @@ const rpc = async (name: string, input: unknown) => {
   return JSON.parse(body).reply;
 };
 
-const start = (folder: string, exclusiveWorkspace = false) =>
+const start = (folder: string, exclusiveWorkspace = false, title = 'Exclusive workspace owner') =>
   rpc('work.start', {
     adapter: 'hyperneo',
     place: { machine: hostname(), folder, name: 'Synthetic source' },
-    title: 'Exclusive workspace owner',
+    title,
     message: prompt,
     provider,
     model,
@@ -156,6 +156,26 @@ try {
   for (const { id } of registry.servers)
     await rpc('rpc:mcp.registry.setEnabled', { id, enabled: false });
   await rpc('rpc:models.list', { forceRefresh: true });
+
+  const db = app.db.getDatabase();
+  const beforeFailure = git(source, 'worktree', 'list', '--porcelain');
+  db.exec(`CREATE TRIGGER reject_exclusive_owner BEFORE INSERT ON sessions
+    WHEN NEW.title = 'Rejected exclusive owner'
+    BEGIN SELECT RAISE(ABORT, 'synthetic session insert failure'); END`);
+  try {
+    const refused = await start(source, true, 'Rejected exclusive owner');
+    assert.match(JSON.stringify(refused), /synthetic session insert failure/);
+    const claimCount = db
+      .prepare(`SELECT COUNT(*) AS count FROM work_started_sessions
+      WHERE exclusive_workspace IS NOT NULL`)
+      .get() as { count: number };
+    const checkoutRemains = git(source, 'worktree', 'list', '--porcelain') !== beforeFailure;
+    evidence.rejectedStart = { claimsLeft: claimCount.count, checkoutRemains };
+    assert.deepEqual(evidence.rejectedStart, { claimsLeft: 0, checkoutRemains: false });
+  } finally {
+    db.exec('DROP TRIGGER reject_exclusive_owner');
+  }
+
   const owner = await start(source, true);
   assert(owner.ok, JSON.stringify(owner));
   const { ref } = owner.value;
