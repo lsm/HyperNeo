@@ -68,7 +68,8 @@ The kind's decision now returns a level instead of `wake` or `digest`. `drop` st
 
 1. **Read**: held events from `neo_notes`; scanned state; open cards covering each
    subject; and per subject the told record (`neo_turn_told`, widened from steps to any
-   subject: id, since, times, told at).
+   subject and keyed by subject type and id: type, id, since, times, told at; ids are not
+   unique across types).
 2. **Plan**, pure, `planNeoRound(items, told, neoBusy, now)`:
    - one item per subject, at the highest level any of its inputs gives it (a held P1
      failure report and a scanned P3 step for the same todo send as P1); a covered
@@ -76,14 +77,21 @@ The kind's decision now returns a level instead of `wake` or `digest`. `drop` st
    - P1 present: send now;
    - else P2 or a due P3 present and Neo idle: send now;
    - else Neo busy: wait; the next round after Neo's turn ends sends;
-   - a P3 item is due when it is new, or when 30 minutes have passed since it was last
-     told and its `since` has not changed;
+   - a P3 item is due when it is new, or when its kind's repeat interval has passed since
+     it was last told and its `since` has not changed. Each kind keeps its current
+     interval: Neo-owned steps (the turn list) 30 minutes; `todo.blocked`, `todo.stalled`
+     and `coding.idle_with_open_pr` 4 hours; `ask.idle`, `driver.health` and
+     `coding.github_health` 24 hours. One round carries whichever are due, so the message
+     count does not rise with the number of kinds;
    - P4 never starts a message.
 3. **Render**, pure: one message, sections in level order, one line per subject, with
    absolute times and, for P3, how many times Neo has been told and since when.
-4. **Deliver**: one mailbox entry through `submitSessionEvent`; then mark the held events
-   delivered and bump the told record for every subject in the message, in one
-   transaction.
+4. **Deliver**: one mailbox entry through `submitSessionEvent`, in the same write
+   transaction that marks the held events delivered and bumps the told record for every
+   subject in the message. The entry's uuid is a hash of the sorted (subject, `since`,
+   times told before this round) of its items, not of the text, so a retry of the same
+   round after a crash is refused as seen, while the next real round has new counts and
+   a new uuid.
 5. **Escalate**, pure, from the same told record: a P3 subject told twice and unchanged
    for a day opens the one human card (`turn-beat.ts`). The card says when Neo was told.
 
@@ -122,7 +130,7 @@ Acceptance:
 | A worker reports a failure | a round starts at once; its todo is one P1 line, not also a P3 line |
 | Five events and two stuck steps within one round | one message to Neo, ordered by level |
 | A worker asks a question | a round starts at once with the question first |
-| A stuck step stays unchanged | told again every 30 minutes; the human card opens only after two tells and a day |
+| A stuck step stays unchanged | told again every 30 minutes (other stuck kinds at their own interval); the human card opens only after two tells and a day |
 | Neo acts on the step | no further repeats; no card |
 | The prompt hook runs many times | no repeat is delayed |
 | The human sends a message or answers a card | delivered directly, never batched |
