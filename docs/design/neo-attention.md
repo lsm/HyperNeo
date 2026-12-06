@@ -75,12 +75,25 @@ Three triggers, all coalesced into one pending run:
   turns cannot skip them. A round started this way sends even if Neo has already begun
   another turn; the entry queues behind it and becomes Neo's next turn.
 - **Sweep**: the 5-minute sweep, which finds new P3 state and is the fallback if a
-  settle signal is lost. A P2 row held for more than 30 minutes sends on the sweep whatever
-  Neo's state.
+  settle signal is lost.
 
-Only one round runs at a time. A trigger that arrives while a round runs (a P1 included)
-marks one rerun; the rerun starts when the current round commits or aborts and reads
-everything held by then. A round that has nothing to send sends nothing.
+Only one round runs at a time. The pending run is a set of flags, `p1` and `settled`, plus
+the sweep. A trigger that arrives while a round runs (a P1 included) adds its flag to the
+pending run; flags only accumulate, so a sweep arriving after a turn settled keeps
+`settled`. The rerun starts when the current round commits or aborts, reads everything
+held by then, and is judged on all its flags. A round that has nothing to send sends
+nothing.
+
+What may send, by trigger and Neo's state when the round reads it:
+
+| Round has | Sends |
+|---|---|
+| `p1`, any state | every eligible line |
+| `settled`, any state | every eligible line, if a P1, a P2 or a due P3 is present |
+| sweep only, Neo idle | every eligible line, if a P1, a P2 or a due P3 is present |
+| sweep only, Neo busy | every eligible line, only if a P2 row has been held, or a P3 item has been due, for more than 30 minutes |
+
+Anything else stays pending for the next round.
 
 ### One round
 
@@ -89,10 +102,14 @@ everything held by then. A round that has nothing to send sends nothing.
 1. **Read**: pending held rows from `neo_notes` with their versions (job id and payload
    hash); scanned state; open cards covering each subject; and the told record.
 2. **Plan**, pure, `planNeoRound(rows, scanned, told, trigger, now)`:
-   - every held row is its own line; lines for one subject sit together under it; a
-     covered subject is dropped, as today;
-   - send when a P1 row is present, or the trigger is turn settled or the sweep and a P2
-     row or a due P3 item is present; otherwise send nothing and leave rows pending;
+   - every held row is its own line; lines for one subject sit together under it;
+   - coverage is per line, with the rule `decideNeoAttention` applies today
+     (`decide.ts`): a line whose subject an open card covers is dropped, except a
+     `turn.report` with `cardWaitProgress`, which still sends. The predicate moves out of
+     `decide.ts` so `tell` and the plan share it. A dropped held row is consumed, not sent;
+   - a P3 item whose subject also has a P1 line in the same message is left out; it is
+     not counted as told, so its episode keeps its count and stays due;
+   - whether to send follows the trigger table above;
    - a P3 item is due when its condition is new, or when it passes the next rung of its
      kind's ladder (`ladder` in `decide.ts`, counted from its `since`). Ladders stay as
      built: `todo.blocked` 4 h and 24 h; `todo.stalled` and `coding.idle_with_open_pr`
@@ -117,6 +134,13 @@ everything held by then. A round that has nothing to send sends nothing.
    The uuid is a hash of the sorted held row ids and versions plus the sorted P3 (kind,
    subject, `since`, times told before this round). A retry of the same plan gets the same
    uuid; the next real round has new rows or counts and a new uuid.
+
+   Each held row also carries the dedupe key its producer uses today, unchanged (for
+   external events, `session-event-delivery.ts` hashes origin, target session and the
+   original message uuid). `tell` refuses a row whose key already has a receipt, and
+   `commitRound` writes that receipt for every row it consumes. Old deliveries and new
+   rounds share one lookup, so a retry from before or after the upgrade is refused the
+   same way, and nothing needs migrating.
 5. **Escalate**, pure, from the told record: a P3 condition told twice and unchanged for a
    day opens the one human card (`turn-beat.ts`). The card says when Neo was told.
 
@@ -157,19 +181,22 @@ round owns their path.
 5. **Wire:** the round scans `todo.stalled`; the stall reminder writer stops sending.
 6. **Wire, one PR each:** move onto `tell` the runner's `tell`, worker reports and
    questions, session question notices, external events for Neo's session, and scheduled
-   wakes. Each passes the id it delivers under today as the event id, and keeps reading its
-   old receipt as already told, so nothing sent before the upgrade is sent again. It stops
-   writing that receipt.
+   wakes. Each passes the id it delivers under today as the event id and its receipt key
+   as the row's dedupe key, so its own delivery goes but its receipts stay the record.
 7. **Delete:** the round adopts any level-less rows still pending as P2 (same ids,
-   receipts updated as `attach` does); then remove the 15-minute flush, the turn list beat,
-   the stall reminder writer and the producers' old receipt reads.
+   receipts updated as `attach` does); then remove the 15-minute flush, the turn list beat
+   and the stall reminder writer. Receipt lookups stay: they are the dedupe path.
 
 Acceptance:
 
 | Case | Expected |
 |---|---|
 | A prerequisite or wait fails while Neo is busy, seen only by the scan | Neo's next message after its turn names it, at P3 |
-| A worker reports a failure | a round starts at once; its todo is one P1 line, not also a P3 line |
+| A worker reports a failure | a round starts at once; its todo is one P1 line, not also a P3 line; that P3 episode's count does not move |
+| A card covers a todo; its worker sends a `cardWaitProgress` report and another todo fails | both lines send; other held rows for the covered todo are dropped |
+| A turn settles while a round runs, then a sweep arrives | the rerun keeps `settled` and sends P2 and due P3 |
+| Neo is busy; a P2 row has been held 10 minutes and a sweep runs | nothing sends; at 30 minutes the sweep sends it |
+| An external event was delivered before the upgrade and is retried after step 7 | refused by its existing receipt; not sent again |
 | Two worker questions on one todo before the round | both questions in one message, under that todo |
 | Five events and two stuck steps within one round | one message to Neo, ordered by level |
 | Neo runs turns back to back for an hour | P2 and due P3 items arrive at the first turn end, not after the hour |
