@@ -3,7 +3,7 @@ import { COMPACT_SUMMARY_COMMAND } from '../agent/message-queue.ts';
 import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 import type { AgentSession } from '../agent/agent-session.ts';
 import { withWorkerProvenance } from './worker-provenance.ts';
-import { installClaudeNativeWrites } from './claude-native-writes.ts';
+import { ClaudeSettingsPolicyError, installClaudeNativeWrites } from './claude-native-writes.ts';
 import { releaseWorkerSandbox, workerSandboxOn } from './worker-sandbox.ts';
 import { WorktreeManager } from '../worktree-manager.ts';
 import { gitWorktreeProject } from './worktree-project.ts';
@@ -735,6 +735,8 @@ export async function createHyperneoSession(
       request.permissionMode as HyperneoPermissionMode | undefined
     );
   } catch (error) {
+    if (error instanceof ClaudeSettingsPolicyError)
+      return { reason: reject('preparation_failed', error.message) };
     if (
       ((request.model !== undefined || request.provider !== undefined) &&
         error instanceof ModelUnavailableError) ||

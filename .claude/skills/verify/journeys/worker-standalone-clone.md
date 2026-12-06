@@ -43,6 +43,21 @@ and idempotent explicit resource release. Only selected local user/commit/signin
 configuration is copied; credential helpers, HTTP headers and key material are not.
 Signing-key access or a real signed commit is not tested.
 
+The tracked local settings cases use a regular file and a symlink to a tracked
+file. With sandboxing off, work.start leaves the tracked bytes and Git status
+unchanged and includes the Runtime Location brief in the launch. When the daemon
+skips the settings write, the prepared conversation's brief is the source of
+daemon-provided work paths in Desktop. With sandboxing on, work.start reports why
+it cannot install the policy and never launches the Desktop worker. A sandboxed
+SDK start reports the same refusal for the regular file. A synthetic Git ownership
+refusal also leaves settings unchanged, allows the unsandboxed start with its
+brief, and blocks sandboxed starts before launch. Stop each synthetic Desktop
+worker and send it another message through work.send. Its headless launch receives
+the same work locations without changing the tracked file. With a legacy sandbox
+marker present, sending returns a
+preparation failure with recovery guidance and starts no child. Inspect
+`evidence/observed.json` for the replies and settings observations.
+
 This slice proves checkout preparation through the actual daemon and Git, with a
 synthetic CLI peer. It does not prove OS sandbox enforcement, native path denials,
 real worker model behavior or Desktop rendering. Those belong to later slices of
