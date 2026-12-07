@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
 
-export const runMigration569 = (
+export const runMigration570 = (
   superpipe({})('database.migrate.neo-todo-delivery-scope') as PipelineAPI
 )
   .input(['db'])
