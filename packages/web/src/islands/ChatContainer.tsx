@@ -1291,6 +1291,8 @@ export default function ChatContainer({
                               : undefined
                           }
                           sessionId={sessionId}
+                          editableOxap={!readonly && 'oxap' in msg}
+                          toolSelection={'oxap' in msg ? session?.config.toolSelection : undefined}
                           resolvedQuestions={allResolvedQuestions}
                           pendingQuestion={isRecovering ? null : pendingQuestion}
                           onRewind={isRecovering ? undefined : handleRewindClick}

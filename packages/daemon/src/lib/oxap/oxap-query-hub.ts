@@ -78,7 +78,8 @@ function submitParameters(
   sessionId: string,
   id: string,
   content: ReturnType<typeof messageContent>,
-  modelId: string | undefined
+  modelId: string | undefined,
+  choices: Record<string, unknown>
 ) {
   return {
     session_id: sessionId,
@@ -87,20 +88,22 @@ function submitParameters(
       delivery: 'auto',
       messages: [{ role: 'user', content }],
       ...(modelId ? { model_id: modelId } : {}),
+      ...choices,
     }),
   };
 }
 
 const prepareSubmit = (superpipe({})('oap.query.submit') as PipelineAPI)
-  .input(['sessionId', 'id', 'message', 'modelId', 'images'])
+  .input(['sessionId', 'id', 'message', 'modelId', 'images', 'choices'])
   .pipe(messageContent, ['message', 'images'], 'content')
-  .pipe(submitParameters, ['sessionId', 'id', 'content', 'modelId'], 'request')
+  .pipe(submitParameters, ['sessionId', 'id', 'content', 'modelId', 'choices'], 'request')
   .end('request') as (
   sessionId: string,
   id: string,
   message: SDKUserMessage,
   modelId: string | undefined,
-  images: boolean
+  images: boolean,
+  choices: Record<string, unknown>
 ) => ReturnType<typeof submitParameters>;
 
 export async function updateOxapReasoning(client: OxapHubClient, sessionId: string, level: string) {
@@ -231,6 +234,7 @@ export function createOxapQueryHub(
     harness?: OxapHarnessId;
     id: () => string | undefined;
     onFirstEvent?: (event: Event) => Promise<void>;
+    choices?: () => Record<string, unknown>;
   }
 ): OxapQueryHub {
   const uncertainSessions = new Set<string>();
@@ -278,7 +282,8 @@ export function createOxapQueryHub(
           generateUUID(),
           message,
           selects ? selectedModel : undefined,
-          harness !== undefined && oxapSupportsImages(harness, boundModel)
+          harness !== undefined && oxapSupportsImages(harness, boundModel),
+          model?.choices?.() ?? {}
         );
         const emitter = new EventEmitter();
         const events = on(emitter, 'event') as AsyncIterableIterator<[Event | Error]>;

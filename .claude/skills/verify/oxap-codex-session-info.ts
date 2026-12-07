@@ -149,6 +149,13 @@ async function screenshot(sessionId: string, name: string, showDetails = false) 
       const skillHeading = page.getByText('Skills (2):', { exact: true });
       if (await skillHeading.isVisible()) skillsPanel = (await skillHeading.locator('..').innerText()).trim();
       await page.screenshot({ path: join(evidence, 'session-mcp.png'), animations: 'disabled' });
+      assert.equal(await page.getByRole('button', { name: 'Stop using here: summarize' }).count(), 0);
+      for (const label of ['hyperneo-operations', 'draft']) {
+        await page.getByRole('button', { name: `Stop using here: ${label}`, exact: true }).click();
+        await page.getByRole('button', { name: `Use here: ${label}`, exact: true }).waitFor();
+      }
+      assert.equal(await page.getByText('Saved · applies to the next query', { exact: true }).count(), 2);
+      await page.screenshot({ path: join(evidence, 'session-choices.png'), animations: 'disabled' });
     }
     return { ringTitle, ringText, mcpPanel, toolsPanel, skillsPanel };
   } finally {
@@ -193,22 +200,23 @@ async function verify() {
     await Bun.sleep(100);
   }
   await Bun.sleep(1000);
-  assert.deepEqual(
-    JSON.parse(readFileSync(turns, 'utf8').trim()).skills?.config ?? [],
-    [],
-    'the first turn receives the full skill catalog'
-  );
-  for (const key of ['mcp:hyperneo-operations', 'skill:draft']) {
-    const receipt = await hub.request('operation.invoke', {
-      name: 'session.tools.setChoice',
-      input: { sessionId, key, selected: false },
-    });
-    assert.deepEqual(receipt, { ok: true, changed: true, application: 'next_query' }, key);
-  }
+  const first = JSON.parse(readFileSync(turns, 'utf8').trim());
+  assert.deepEqual(first.skills?.config ?? [], [], 'the first turn receives the full skill catalog');
+  assert.deepEqual(first.mcp_servers?.['hyperneo-operations']?.disabled_tools ?? [], [], 'the first turn receives the full MCP catalog');
   if (rpcOnly) {
+    for (const key of ['mcp:hyperneo-operations', 'skill:draft']) {
+      const receipt = await hub.request('operation.invoke', {
+        name: 'session.tools.setChoice',
+        input: { sessionId, key, selected: false },
+      });
+      assert.deepEqual(receipt, { ok: true, changed: true, application: 'next_query' }, key);
+    }
+  }
+  async function runRestrictedTurn() {
     assert(await hub.request('message.send', { sessionId, content: 'Compact now.' }));
+    const compacted = Date.now() + 60_000;
     while (rows().filter((row) => row.type === 'result').length < 2) {
-      assert(Date.now() < deadline, 'restricted turn did not settle');
+      assert(Date.now() < compacted, 'restricted turn did not settle');
       await Bun.sleep(100);
     }
     const configs = readFileSync(turns, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -216,8 +224,8 @@ async function verify() {
     assert.deepEqual(configs[1].mcp_servers['hyperneo-operations'].disabled_tools, ['verify_lookup']);
     assert.deepEqual(configs[1].skills.config, [{ name: 'draft', enabled: false }]);
     console.log('PASS: first turn unrestricted; second turn excludes one MCP tool and one skill.');
-    return;
   }
+  if (rpcOnly) return runRestrictedTurn();
   const init = rows().find((row) => row.type === 'system' && row.subtype === 'init') as Record<string, unknown> | undefined;
   const result = rows().find((row) => row.type === 'result') as Record<string, unknown> | undefined;
   const toolUses = rows().flatMap((row) =>
@@ -249,7 +257,7 @@ async function verify() {
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
   writeFileSync(join(evidence, 'hub-frames.json'), JSON.stringify(frames, null, 2));
   console.log(JSON.stringify(observed, null, 2));
-  assert.equal(observed.afterTurnUi.mcpPanel, 'MCP Servers: hyperneo-operations');
+  assert.match(observed.afterTurnUi.mcpPanel ?? '', /MCP Servers: hyperneo-operations/);
   console.log('The session details show 1 MCP server: hyperneo-operations.');
   assert.match(observed.afterTurnUi.toolsPanel ?? '', /mcp\.hyperneo-operations\.verify_lookup/);
   assert.match(observed.afterTurnUi.toolsPanel ?? '', /Partial list: MCP tools only/);
@@ -263,12 +271,7 @@ async function verify() {
   assert.equal(observed.afterTurnUi.ringTitle, 'Click for context details');
   assert.equal(observed.afterTurnUi.ringText, '42');
   console.log('Context ring shows 42% (54,000 of 128,000 tokens) after one Codex turn.');
-  assert(await hub.request('message.send', { sessionId, content: 'Compact now.' }));
-  const compacted = Date.now() + 60_000;
-  while (rows().filter((row) => row.type === 'result').length < 2) {
-    assert(Date.now() < compacted, 'Codex compaction turn did not settle');
-    await Bun.sleep(100);
-  }
+  await runRestrictedTurn();
   await Bun.sleep(1000);
   const cleared = contextUpdates.at(-1) as { totalCapacity?: number } | undefined;
   assert.equal(cleared?.totalCapacity, 0, 'a compaction without a new sample clears the context reading');
