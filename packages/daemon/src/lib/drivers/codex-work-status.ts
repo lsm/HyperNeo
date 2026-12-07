@@ -16,11 +16,16 @@ function liveCodexStatus(
   facts: CodexThreadFacts
 ): WorkStatus | 'busy' | undefined {
   if (rollout.state === 'closed') return undefined;
-  if (rollout.state === 'unknown') return 'busy';
-  if (facts.terminal.has(rollout.turnId)) return 'done';
   const live = facts.live;
-  if (!live?.settled || facts.reconciling || live.turnId !== rollout.turnId) return 'busy';
-  return live.waiting ? 'needs_you' : 'running';
+  const settled = live?.settled && !facts.reconciling ? live : undefined;
+  if (rollout.state === 'unknown') {
+    if (!settled) return 'busy';
+    if (!settled.active) return 'done';
+    return settled.waiting ? 'needs_you' : 'running';
+  }
+  if (facts.terminal.has(rollout.turnId)) return 'done';
+  if (settled?.turnId !== rollout.turnId) return 'busy';
+  return settled.waiting ? 'needs_you' : 'running';
 }
 
 export function decideCodexStatus(

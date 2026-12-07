@@ -38,7 +38,31 @@ const described = (status: WorkStatus = 'running') => ({
 
 describe('decideCodexStatus', () => {
   test.each([
-    ['rule 1: unknown rollout', { state: 'unknown' } as const, facts(settled(false)), 'busy'],
+    ['rule 1: unknown rollout, no live fact', { state: 'unknown' } as const, facts(), 'busy'],
+    [
+      'rule 1: unknown rollout, reconciliation pending',
+      { state: 'unknown' } as const,
+      facts({ ...settled(true), reconciling: true }),
+      'busy',
+    ],
+    [
+      'rule 1: unknown rollout, settled wait',
+      { state: 'unknown' } as const,
+      facts(settled(true)),
+      'needs_you',
+    ],
+    [
+      'rule 1: unknown rollout, settled run',
+      { state: 'unknown' } as const,
+      facts(settled(false)),
+      'running',
+    ],
+    [
+      'rule 1: unknown rollout, settled idle',
+      { state: 'unknown' } as const,
+      facts({ live: { active: false, waiting: false, settled: true } }),
+      'done',
+    ],
     [
       'rule 2: terminal turn',
       open('T'),

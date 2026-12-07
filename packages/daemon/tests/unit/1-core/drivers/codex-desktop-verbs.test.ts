@@ -708,6 +708,21 @@ describe('codex-desktop adapter status and send', () => {
     expect(observer.reconciled).toHaveLength(1);
   });
 
+  test('a missing rollout reads busy until the observer settles the thread', async () => {
+    rmSync(join(dir, 'running.jsonl'));
+    const observer = live({});
+    const driver = adapter(0, '', undefined, '/codex/worktrees', '', {
+      liveRequests: observer.requests,
+    });
+    expect(await driver.status!(ref('busy'))).toMatchObject({ ok: false, reason: 'busy' });
+    expect(observer.reconciled).toEqual([['busy', undefined]]);
+    observer.facts.busy = settledWait;
+    expect(await driver.status!(ref('busy'))).toMatchObject({
+      ok: true,
+      value: { status: 'needs_you' },
+    });
+  });
+
   test('sessions and find report reconciliation and settled waits with a newer activity time', async () => {
     const observer = live({});
     const driver = adapter(0, '', undefined, '/codex/worktrees', '', {
