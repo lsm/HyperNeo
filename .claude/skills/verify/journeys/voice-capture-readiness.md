@@ -8,17 +8,23 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   .claude/skills/verify/voice-submit-matrix.ts capture-readiness
 ```
 
-The helper pairs the real Neo web composer and runs both desktop click and
-phone viewport touch cases in Chromium. It holds the real microphone source
-disconnected from the audio graph after permission is granted. The waveform
-and stop control must stay hidden and the mic position must show a cancellable
-spinner. Cancel must preserve the draft and send no audio for transcription.
+The helper pairs the Neo and session web composers and runs desktop click
+and phone viewport touch cases in Chromium. It feeds a synthetic tone through
+the browser audio graph and holds the source disconnected. The waveform and
+stop control must stay hidden, and the mic must show a cancellable spinner.
 
-After a second start the helper connects the source to the graph, checks the
-waveform delay, then stops into the draft. The synthetic ASR must receive the
-startup audio, and the transcript must land in the existing draft with no
-message sent. Check `capture-readiness.json`, the startup screenshots and an
-exit code of 0. The unfixed composer fails by displaying the waveform before
-the source is connected. If the harness terminates the browser helper,
-`capture-readiness.json` contains any results collected before termination and
-the wrapper exits nonzero.
+The second start connects the source, checks the waveform readiness delay,
+then stops into the draft under CPU and network throttling. The synthetic ASR
+holds the final reply. During that wait the waveform must disappear and the
+mic must start another capture. Releasing the previous reply must leave the
+new recording running. The waveform must fill 25 bars, or the full row if narrower, in 650 ms even
+when animation callbacks are spaced 50 ms apart.
+
+Check the screenshots, `capture-readiness.json` and an exit code of 0. The
+Stop cases verify local capture with no voice requests until stop and check
+that the uploaded transcript lands in the draft. A Neo Send case checks one
+durable send. Two cases disconnect the app gateway during capture, verify that
+stop saves the recording, then reconnect and wait for transcription recovery.
+
+The Neo Stop then Send case delays the saved clip's cleanup after the
+transcript appears and verifies that Send still submits the draft once.

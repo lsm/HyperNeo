@@ -16,6 +16,7 @@ export interface InputTextareaProps {
   onKeyDown: (e: KeyboardEvent) => void;
   onSubmit: () => void;
   disabled?: boolean;
+  submitDisabled?: boolean;
   maxChars?: number;
   placeholder?: string;
   showCommandAutocomplete?: boolean;
@@ -42,7 +43,6 @@ export interface InputTextareaProps {
   voiceControl?: ComponentChildren;
   recordingBody?: ComponentChildren;
   recordingCursor?: { start: number; end: number };
-  transcribing?: boolean;
   leadingElement?: ComponentChildren;
   leadingPaddingClass?: string;
   textareaRef?: MutableRef<HTMLTextAreaElement | null>;
@@ -56,6 +56,7 @@ export function InputTextarea({
   onKeyDown,
   onSubmit,
   disabled,
+  submitDisabled,
   maxChars = 100000,
   placeholder = 'Ask or make anything...',
   showAgentMentionAutocomplete = false,
@@ -81,7 +82,6 @@ export function InputTextarea({
   voiceControl,
   recordingBody,
   recordingCursor,
-  transcribing = false,
   leadingElement,
   leadingPaddingClass,
   textareaRef: externalTextareaRef,
@@ -154,6 +154,7 @@ export function InputTextarea({
   const charCount = content.length;
   const showCharCount = charCount > maxChars * 0.8;
   const hasContent = content.trim().length > 0;
+  const canSubmit = hasContent && !disabled && !submitDisabled;
   const showStop = isAgentWorking && !hasContent && !!onStop;
   const showQueue = isAgentWorking && hasContent && !!onQueue;
   const textareaLeftPadding = leadingElement ? (leadingPaddingClass ?? 'pl-28') : 'pl-5';
@@ -240,7 +241,7 @@ export function InputTextarea({
                 text={content}
                 start={recordingCursor?.start ?? content.length}
                 end={recordingCursor?.end ?? recordingCursor?.start ?? content.length}
-                transcribing={transcribing}
+                transcribing={false}
                 heightPx={idleHeight.current}
                 class={`${textareaLeftPadding} ${textareaRightPadding} py-2.5 text-base leading-normal text-fg-muted`}
               />
@@ -323,13 +324,13 @@ export function InputTextarea({
                   <button
                     type="button"
                     onClick={onQueue}
-                    disabled={disabled || !hasContent}
+                    disabled={!canSubmit}
                     title="Queue for next turn (Tab)"
                     aria-label="Queue for next turn"
                     data-testid="queue-button"
                     class={cn(
                       'w-9 h-9 rounded-full border flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
-                      hasContent && !disabled
+                      canSubmit
                         ? 'border-blue-400/30 bg-accent/10 text-accent-soft hover:bg-accent/20 hover:text-accent-soft active:scale-95'
                         : 'border-line/40 bg-fill-strong/50 text-fg-faint cursor-not-allowed'
                     )}
@@ -352,7 +353,7 @@ export function InputTextarea({
                 <button
                   type="button"
                   onClick={onSubmit}
-                  disabled={disabled || !hasContent}
+                  disabled={!canSubmit}
                   title={
                     isAgentWorking
                       ? 'Steer current turn (Enter or Cmd+Enter)'
@@ -362,7 +363,7 @@ export function InputTextarea({
                   data-testid="send-button"
                   class={cn(
                     'w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2',
-                    hasContent && !disabled
+                    canSubmit
                       ? isAgentWorking
                         ? 'bg-warning text-on-warning hover:bg-warning active:scale-95 focus-visible:ring-warning/70'
                         : 'bg-accent text-accent-fg hover:bg-accent-hover active:scale-95 focus-visible:ring-accent/70'

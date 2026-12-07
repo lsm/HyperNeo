@@ -118,9 +118,8 @@ export function NeoComposer({
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const coarsePointer = useCoarsePointer();
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle');
-  const [interim, setInterim] = useState('');
   const voiceBusy = voicePhase !== 'idle';
-  const showVoiceRecording = voiceBusy && voicePhase !== 'starting';
+  const showVoiceRecording = voicePhase === 'recording' || voicePhase === 'working';
   const recordingVoice = voicePhase === 'recording';
   const listening = recordingVoice || voicePhase === 'working';
   const attachments = useNeoAttachments(sessionId);
@@ -183,7 +182,7 @@ export function NeoComposer({
     setFocused(true);
   };
   const showStop =
-    !!onStop && store.isWorking.value && !showVoiceRecording && !draft.trim() && !hasAttachments;
+    !!onStop && store.isWorking.value && !voiceBusy && !draft.trim() && !hasAttachments;
   const quoteAuthor = quote?.author === 'You' ? t('chat.you') : 'Neo';
   const thought = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -208,12 +207,14 @@ export function NeoComposer({
     }
     wasVoiceBusy.current = showVoiceRecording;
   }, [showVoiceRecording, coarsePointer, draft, collapsed]);
-  const finishVoice = useRef<((intent: 'draft' | 'send') => void) | null>(null);
-  const registerFinishVoice = useCallback((finish: ((intent: 'draft' | 'send') => void) | null) => {
-    finishVoice.current = finish;
-  }, []);
+  const finishVoice = useRef<((intent: 'draft' | 'send') => boolean) | null>(null);
+  const registerFinishVoice = useCallback(
+    (finish: ((intent: 'draft' | 'send') => boolean) | null) => {
+      finishVoice.current = finish;
+    },
+    []
+  );
   const fileInput = useRef<HTMLInputElement>(null);
-  const inFlight = useRef(false);
   const sendingText = useRef<string | null>(null);
   const sendingQuote = useRef<NeoQuote | undefined>(undefined);
   const alive = useRef(true);
@@ -236,13 +237,12 @@ export function NeoComposer({
         onError(t('composer.stillReading'));
         return;
       }
-      finishVoice.current?.('send');
-      return;
+      if (finishVoice.current?.('send')) return;
     }
     const submitted = draft;
     const files = attachments.files;
     if (!submitted.trim() && !files.length) return;
-    if (voiceBusy || noNetwork) return;
+    if ((voiceBusy && voicePhase !== 'drafting') || noNetwork) return;
     if (!connected) {
       onError(t('composer.reconnecting'));
       return;
@@ -254,7 +254,6 @@ export function NeoComposer({
     if (sendingText.current === submitted) return;
     sendingText.current = submitted;
     sendingQuote.current = quote;
-    inFlight.current = true;
     setSending(true);
     onError('');
     const current = () => alive.current && currentSession.current === sessionId;
@@ -299,7 +298,6 @@ export function NeoComposer({
       if (sendingText.current === submitted) {
         sendingText.current = null;
         sendingQuote.current = undefined;
-        inFlight.current = false;
         if (current()) setSending(false);
       }
     }
@@ -317,17 +315,10 @@ export function NeoComposer({
     const composed =
       record.sendText ??
       combineVoiceSubmission(record.sendDraft ?? draft, transcript, record.sendContext?.suffix);
-    if (!composed.trim() || inFlight.current || sending || !connected || noNetwork)
-      return { kind: 'unconfirmed' };
-    inFlight.current = true;
-    setSending(true);
+    if (!composed.trim() || !connected || noNetwork) return { kind: 'unconfirmed' };
     onError('');
     const hub = connectionManager.getHubIfConnected();
-    if (!hub) {
-      inFlight.current = false;
-      setSending(false);
-      return { kind: 'unconfirmed' };
-    }
+    if (!hub) return { kind: 'unconfirmed' };
     try {
       const outcome = await submitVoiceSendIntent(hub, record, composed);
       if (
@@ -361,9 +352,6 @@ export function NeoComposer({
       return outcome;
     } catch {
       return { kind: 'unconfirmed' };
-    } finally {
-      inFlight.current = false;
-      if (alive.current) setSending(false);
     }
   }
   const showQuote = quote && (!sending || quote !== sendingQuote.current);
@@ -475,8 +463,7 @@ export function NeoComposer({
           text={draft}
           start={draft.length}
           end={draft.length}
-          transcribing={voicePhase === 'sending' || voicePhase === 'drafting'}
-          interim={interim}
+          transcribing={false}
           newLine
           hint={listening ? t('composer.listening') : undefined}
           minHeightPx={idleHeight.current || undefined}
@@ -583,7 +570,6 @@ export function NeoComposer({
               connected={connected}
               draftText={draft}
               onTranscript={onTranscript}
-              onInterim={setInterim}
               onPrepareSend={() => snapshotVoiceSend(draft, attachments.files, quote, boundPreview)}
               onSendVoice={async (text, recordId) => {
                 const record = await getVoiceRecord(recordId);
@@ -613,7 +599,7 @@ export function NeoComposer({
               type="submit"
               disabled={
                 voicePhase === 'starting' ||
-                noNetwork ||
+                (noNetwork && !recordingVoice && voicePhase !== 'drafting') ||
                 (!voiceBusy && !draft.trim() && !hasAttachments)
               }
               class="neo-composer-turn-control group grid h-11 w-11 shrink-0 place-items-center focus-visible:outline-none disabled:cursor-not-allowed"

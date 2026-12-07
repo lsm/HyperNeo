@@ -27,7 +27,7 @@ export function encodeWav({ sampleRate, samples }: WavEncodingOptions): Uint8Arr
   return bytes;
 }
 
-export function encodePcm16(samples: Float32Array): Uint8Array {
+function encodePcm16(samples: Float32Array): Uint8Array {
   const view = new DataView(new ArrayBuffer(samples.length * 2));
   let offset = 0;
   for (const sample of samples) {
