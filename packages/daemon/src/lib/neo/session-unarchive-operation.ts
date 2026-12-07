@@ -11,6 +11,7 @@ import {
 } from '../drivers/types.ts';
 import {
   forwardWork,
+  remoteSessionLifecycleTimeout,
   pickRoute,
   syncLocalSessions,
   reject,
@@ -44,7 +45,8 @@ async function unarchiveSession(
       'neo.session.unarchive',
       { ref: { adapter: ref.adapter, id: ref.id } },
       UnarchiveResultSchema,
-      deps.remote
+      deps.remote,
+      remoteSessionLifecycleTimeout(ref.adapter)
     );
   try {
     return await route.local(ref);

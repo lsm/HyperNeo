@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { createDesktopAppConnection } from './desktop-app-connection.ts';
 import type { Result } from './types.ts';
 import { reject } from './work-operations.ts';
 
 export const ANTIGRAVITY_DESKTOP_UNAVAILABLE =
-  'Open Antigravity Desktop on this machine to control its conversations.';
+  "Antigravity Desktop's control interface is unavailable on this machine.";
 const SERVICE = 'exa.language_server_pb.LanguageServerService';
 const Advertisement = z.object({
   pid: z.number().int().gt(1),
@@ -68,6 +69,14 @@ export function readAntigravityDesktopEndpoint(home: string): AntigravityDesktop
 
 export function antigravityDesktopControlAvailable(home: string) {
   return readAntigravityDesktopEndpoint(home) !== null;
+}
+
+export function createAntigravityDesktopConnection(home: string, launcher?: string) {
+  return createDesktopAppConnection(
+    () => readAntigravityDesktopEndpoint(home),
+    'com.google.antigravity',
+    launcher
+  );
 }
 
 export async function callAntigravityDesktop<Value>(
