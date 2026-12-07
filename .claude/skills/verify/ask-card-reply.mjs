@@ -17,7 +17,7 @@ try {
     await input.fill('Keep my draft');
     if (width < 800) await page.getByRole('button', { name: /^Your work/ }).click();
     const card = await revealAsk(page, 'a-api');
-    await card.getByRole('button', { name: 'Ask actions' }).click();
+    await card.getByRole('button', { name: 'Matter actions' }).click();
     await page.getByRole('menuitem', { name: 'Reply', exact: true }).waitFor();
     await page.waitForFunction(() => {
       const rect = document.querySelector('[role=menu]')?.getBoundingClientRect();

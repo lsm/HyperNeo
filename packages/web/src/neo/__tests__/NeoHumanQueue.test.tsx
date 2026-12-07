@@ -93,7 +93,7 @@ function show(onHold = vi.fn(), onAnswer = vi.fn()) {
     <NeoHumanQueue queue={queue} entries={entries} onHold={onHold} onAnswer={onAnswer} />
   );
   const states = within(view.getByRole('group', { name: 'State' }));
-  const asks = within(view.getByRole('group', { name: 'Ask' }));
+  const asks = within(view.getByRole('group', { name: 'Matter' }));
   return { view, states, asks, onHold, onAnswer };
 }
 
@@ -124,7 +124,7 @@ describe('NeoHumanQueue', () => {
     );
     const answerButton = { name: 'Keep preference', exact: true };
     expect(view.getByRole('button', answerButton)).toBeTruthy();
-    const asks = within(view.getByRole('group', { name: 'Ask' }));
+    const asks = within(view.getByRole('group', { name: 'Matter' }));
     fireEvent.click(asks.getByRole('button', { name: 'Plan the trip 1' }));
     expect(view.queryByRole('button', answerButton)).toBeNull();
     const states = within(view.getByRole('group', { name: 'State' }));
@@ -160,12 +160,12 @@ describe('NeoHumanQueue', () => {
     expect(onHold).toHaveBeenCalledWith('q1', true);
   });
 
-  it('lists held cards with a take-back button and says when a card is about the whole ask', async () => {
+  it('lists held cards with a take-back button and says when a card is about the whole matter', async () => {
     const { view, states, onHold } = show();
     fireEvent.click(states.getByRole('button', { name: 'On hold 1' }));
     const trip = within(view.getByRole('region', { name: 'Plan the trip' }));
     expect(await trip.findByText('Question q2')).toBeTruthy();
-    expect(trip.getByText('The whole ask')).toBeTruthy();
+    expect(trip.getByText('The whole matter')).toBeTruthy();
     expect(trip.getByText('On hold')).toBeTruthy();
     expect(trip.queryByText('Awaiting your answer')).toBeNull();
     fireEvent.click(trip.getByRole('button', { name: 'Take back' }));
@@ -410,7 +410,7 @@ describe('NeoHumanQueue', () => {
     const props = { entries, onHold: vi.fn(), onAnswer: vi.fn() };
     const view = render(<NeoHumanQueue {...props} queue={queue} />);
     const states = within(view.getByRole('group', { name: 'State' }));
-    const asks = within(view.getByRole('group', { name: 'Ask' }));
+    const asks = within(view.getByRole('group', { name: 'Matter' }));
     fireEvent.click(states.getByRole('button', { name: 'Working 2' }));
     fireEvent.click(asks.getByRole('button', { name: 'Service the car 1' }));
     const { car: _car, ...counts } = queue.counts;
@@ -1123,7 +1123,7 @@ describe('NeoHumanQueue', () => {
         onAnswer={vi.fn()}
       />
     );
-    const asks = within(view.getByRole('group', { name: 'Ask' }));
+    const asks = within(view.getByRole('group', { name: 'Matter' }));
     expect(asks.getAllByRole('button')).toHaveLength(4);
     const more = asks.getByRole('combobox', { name: 'More' });
     fireEvent.change(more, { target: { value: 'a5' } });

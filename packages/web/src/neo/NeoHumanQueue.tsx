@@ -21,12 +21,13 @@ import type { NeoWorkFocus } from './neo-work-reference.ts';
 import { neoTopicLabel } from './topic-label.ts';
 
 export type NeoInboxTab = NeoHumanQueueState | 'all';
+type QueueFocus = NeoWorkFocus | { questionId: string; askId?: never; todoId?: never };
 
 const STATES: NeoHumanQueueState[] = ['you', 'working', 'waiting', 'held'];
 const TABS: NeoInboxTab[] = [...STATES, 'all'];
 const SHOWN_TOPICS = 3;
 const chip = 'rounded-full border px-3 py-1 text-sm';
-const holds = (item: NeoHumanQueueItem, focus: NeoWorkFocus) =>
+const holds = (item: NeoHumanQueueItem, focus: QueueFocus) =>
   focus.questionId
     ? 'questionId' in item && item.questionId === focus.questionId
     : focus.todoId
@@ -35,7 +36,7 @@ const holds = (item: NeoHumanQueueItem, focus: NeoWorkFocus) =>
         : item.askId === focus.askId && item.todos.some((todo) => todo.id === focus.todoId)
       : item.askId === focus.askId;
 
-export const neoHumanQueueHolds = (queue: Queue, focus: NeoWorkFocus) =>
+export const neoHumanQueueHolds = (queue: Queue, focus: QueueFocus) =>
   queue.items.some((item) => holds(item, focus));
 
 const tone = (on: boolean) =>
@@ -70,7 +71,7 @@ export function NeoHumanQueue({
   onLoadDetails?: (askId: string) => Promise<NeoAskEntry>;
   onReply?: (question: NeoQuestionEntry) => void;
   onOpen?: (link: string, title: string) => void;
-  focus?: NeoWorkFocus | null;
+  focus?: QueueFocus | null;
   reveal?: number;
   onStale?: () => Promise<unknown>;
   onDesktopControl?: (todoId: string, on: boolean) => void;
@@ -141,7 +142,7 @@ export function NeoHumanQueue({
   const revealed = useRef<{ reveal: number; done: boolean } | null>(null);
   useEffect(() => {
     if (!focus || revealed.current?.reveal === reveal) return;
-    if (!queue.topics || topic !== topicKey(focus.askId)) setTopic(null);
+    if (!queue.topics || !focused || topic !== topicKey(queueKey(focused))) setTopic(null);
     if (!focused) return;
     revealed.current = { reveal, done: false };
     setState(focused.step ?? 'all');
@@ -159,7 +160,7 @@ export function NeoHumanQueue({
       const target = [
         focus.questionId && `neo-ref-question-${focus.questionId}`,
         focus.todoId && `neo-ref-todo-${focus.todoId}`,
-        `neo-ref-ask-${focus.askId}`,
+        focus.askId && `neo-ref-ask-${focus.askId}`,
       ]
         .map((id) => id && document.getElementById(id))
         .find((node): node is HTMLElement => !!node);
