@@ -208,6 +208,11 @@ try {
   } else if (mode === 'reset') {
     const result = await hub.request<{ success: boolean }>('session.resetQuery', { sessionId: worker.id });
     assert(result.success, JSON.stringify(result));
+    evidence.afterReset = {
+      processing: session()?.getProcessingState().status,
+      pendingInMemory: !!session()?.getSessionData().metadata.pendingHandoff,
+      pendingInDb: !!app.db.getSession(worker.id)?.metadata.pendingHandoff,
+    };
   } else if (mode === 'restart-before') {
     await restart();
     finishOldTurn.resolve();

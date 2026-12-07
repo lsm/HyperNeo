@@ -945,7 +945,6 @@ export class AgentSession
 
     if (this.runtimeOptions.autoReplayPendingMessages ?? true) {
       if (session.metadata?.pendingHandoff) {
-        this.messageQueue.setHandoffResumeId(session.metadata.pendingHandoff.resumeId);
         this.finishDesktopHandoff();
       } else {
         this.scheduleInitialPendingMessageReplay();
@@ -1324,7 +1323,7 @@ export class AgentSession
     options: { waitForPostSettlementFlush?: boolean } = {}
   ): Promise<boolean> {
     this.reconcilerProvisioned = true;
-    if (this.session.metadata?.pendingHandoff) return true;
+    if (this.recoverDesktopHandoff()) return true;
     return this.queryModeHandler.replayPendingMessagesForAutomaticTurnEnd(options);
   }
 
@@ -1433,6 +1432,7 @@ export class AgentSession
     } finally {
       this.interruptRequests -= 1;
     }
+    if (!opts?.skipDeferredReplay) this.recoverDesktopHandoff();
   }
 
   onInterruptRequested(): void {
@@ -1633,11 +1633,25 @@ export class AgentSession
     });
   }
 
+  private recoverDesktopHandoff(): boolean {
+    if (!this.session.metadata?.pendingHandoff) return false;
+    if (this.desktopHandoffPhase === 'running' || this.isCleaningUp()) return true;
+    const status = this.stateManager.getState().status;
+    const betweenTurns =
+      status === 'idle' ||
+      status === 'interrupted' ||
+      (status === 'queued' && !this.isQueryActiveOrStarting());
+    if (!this.isInterruptInProgress() && (this.desktopHandoffPhase === 'ready' || betweenTurns))
+      this.finishDesktopHandoff();
+    return true;
+  }
+
   finishDesktopHandoff(): boolean {
     const handoff = this.session.metadata?.pendingHandoff;
     if (!handoff) return false;
     if (this.desktopHandoffPhase === 'running') return !this.isDeliveryConsumed(handoff.resumeId);
     this.desktopHandoffPhase = 'running';
+    this.messageQueue.setHandoffResumeId(handoff.resumeId);
     setImmediate(() => {
       void this.resumeDesktopHandoff().catch((error) => {
         this.desktopHandoffPhase = 'ready';
@@ -3591,7 +3605,7 @@ export class AgentSession
               throw failure;
             }
           }
-          if (this.session.metadata?.pendingHandoff)
+          if (this.recoverDesktopHandoff())
             return {
               outcome: 'blocked',
               retryAt: Date.now() + MESSAGE_DELIVERY_PARK_MS,
@@ -3933,10 +3947,7 @@ export class AgentSession
   }
 
   private async runReconcileStrandedDeliveries(owner?: IdleOwnerScope): Promise<number> {
-    if (this.session.metadata?.pendingHandoff) {
-      if (this.desktopHandoffPhase === 'ready') this.finishDesktopHandoff();
-      return 0;
-    }
+    if (this.recoverDesktopHandoff()) return 0;
     const jobQueue = this.db.getJobQueueRepo?.();
     if (!jobQueue) return 0;
     const status = this.stateManager.getState().status;
