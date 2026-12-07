@@ -1258,17 +1258,18 @@ export class NeoAskTodoRepository {
     );
   }
 
-  listCheckable(stalledBefore?: number, queuedBefore?: number): NeoTodo[] {
+  listCheckable(stalledBefore?: number, queuedBefore?: number, breakdownOnly = false): NeoTodo[] {
     return (
       this.db
         .prepare(
           `${TODO_SELECT} WHERE state IN ('todo', 'doing', 'blocked')
+             AND ((?3 AND breakdown_json IS NOT NULL) OR (NOT ?3
              AND ask_id IN (SELECT id FROM neo_matters WHERE status = 'open')
              AND (?1 IS NULL OR (((state = 'blocked' AND blocked_by IN ('stalled', 'environment') AND updated_at <= ?1)
                OR (state = 'todo' AND created_at <= ?2 AND check_json IS NOT NULL AND COALESCE(TRIM(instruction), '') = ''))
-               AND ask_id IN (SELECT a.id FROM neo_matters a JOIN sessions s ON s.id = a.session_id WHERE s.status = 'active')))`
+               AND ask_id IN (SELECT a.id FROM neo_matters a JOIN sessions s ON s.id = a.session_id WHERE s.status = 'active')))))`
         )
-        .all(stalledBefore ?? null, queuedBefore ?? null) as TodoRow[]
+        .all(stalledBefore ?? null, queuedBefore ?? null, Number(breakdownOnly)) as TodoRow[]
     ).map((row) => toTodo(row));
   }
 
@@ -1283,11 +1284,7 @@ export class NeoAskTodoRepository {
   }
 
   listLiveBreakdowns(): NeoTodo[] {
-    const rows = this.db
-      .prepare(`${TODO_SELECT} WHERE breakdown_json IS NOT NULL
-        AND state IN ('todo', 'doing', 'blocked')`)
-      .all() as TodoRow[];
-    return rows.map(toTodo);
+    return this.listCheckable(undefined, undefined, true);
   }
 
   planFacts(
