@@ -8,9 +8,18 @@ import {
   decideContextBudgetCompaction,
 } from './context-budget-decision.ts';
 import type { ContextTracker } from './context-tracker.ts';
-import { COMPACT_SUMMARY_COMMAND, type MessageQueue } from './message-queue.ts';
+import {
+  COMPACT_SUMMARY_COMMAND,
+  DESKTOP_CONTEXT_NOTICE,
+  type MessageQueue,
+} from './message-queue.ts';
 import type { ProcessingStateManager } from './processing-state-manager.ts';
 import { NATIVE_CONTEXT_WINDOW_PROVIDER_IDS } from './query-options-builder.js';
+
+export interface DesktopContextBudget {
+  noticed: boolean;
+  gated: boolean;
+}
 
 export interface ContextBudgetEnforcementCtx {
   sessionId: string;
@@ -18,6 +27,8 @@ export interface ContextBudgetEnforcementCtx {
   reason: 'event-tick' | 'turn-end' | 'compact-boundary' | 'model-switch';
   contextInfo: ContextInfo;
   fallbackContextWindow: number | undefined;
+  desktopContextBudget?: DesktopContextBudget;
+  handoffPending?: boolean;
   clearedDeadCompaction: boolean;
   limitRecoveryPending: boolean;
   contextTracker: ContextTracker;
@@ -59,6 +70,10 @@ export function runContextBudgetDecision(
       autoCompactPercent: ctx.contextInfo.autoCompactPercent,
       sdkAutoCompactEnabled: ctx.contextInfo.isAutoCompactEnabled,
       sdkAutoCompactThreshold: ctx.contextInfo.sdkAutoCompactThreshold,
+      autoCompactThreshold: ctx.contextInfo.autoCompactThreshold,
+      desktop: !!ctx.desktopContextBudget,
+      noticed: ctx.desktopContextBudget?.noticed,
+      gated: ctx.desktopContextBudget?.gated || ctx.handoffPending,
       cooldownActive: ctx.contextTracker.isCoolingDown(ctx.budgetKey),
       compactingActive: ctx.stateManager.getIsCompacting(),
     }),
@@ -87,11 +102,24 @@ export function enqueueBudgetCompaction(
   return { ...ctx, compactionEnqueued: true };
 }
 
+function applyDesktopBudgetDecision(ctx: ContextBudgetEnforcementCtx): ContextBudgetEnforcementCtx {
+  const state = ctx.desktopContextBudget;
+  if (state && ctx.decision?.action === 'gate') state.gated = true;
+  if (state && ctx.decision?.action === 'notice') {
+    state.noticed = true;
+    void ctx.messageQueue.enqueue(DESKTOP_CONTEXT_NOTICE, true).catch((error) => {
+      ctx.logger.warn(`desktop context notice enqueue failed for session ${ctx.sessionId}:`, error);
+    });
+  }
+  return ctx;
+}
+
 const runEnforceContextBudget = (
   superpipe({
     providerSkipsEnforcement: (ctx: ContextBudgetEnforcementCtx) =>
       !ctx.providerId ||
-      (NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(ctx.providerId) &&
+      (!ctx.desktopContextBudget &&
+        NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(ctx.providerId) &&
         ctx.contextInfo.autoCompactPercentOverride === undefined),
     limitRecoveryOwnsTurn: (ctx: ContextBudgetEnforcementCtx) =>
       ctx.stateManager.getState().status === 'rate_limit_cooldown' || ctx.limitRecoveryPending,
@@ -115,6 +143,7 @@ const runEnforceContextBudget = (
   .pipe(resolveBudgetThresholds, 'ctx', 'ctx')
   .pipe('!compactionOutstanding', 'ctx')
   .pipe(runContextBudgetDecision, 'ctx', 'ctx')
+  .pipe(applyDesktopBudgetDecision, 'ctx', 'ctx')
   .pipe('!budgetRequiresNoCompaction', 'ctx')
   .pipe(enqueueBudgetCompaction, 'ctx', 'ctx')
   .end('ctx') as (ctx: ContextBudgetEnforcementCtx) => ContextBudgetEnforcementCtx;
@@ -133,6 +162,7 @@ export function enforceContextBudget(
 export interface ContextBudgetReevaluationCtx {
   session: Session;
   trackerInfo: ContextInfo;
+  desktopContextBudget?: DesktopContextBudget;
   resolveModelInfo: () => Promise<SessionContextModelInfo | null>;
   limitRecoveryPending: boolean;
   contextTracker: ContextTracker;
@@ -189,6 +219,8 @@ export function runReevaluationEnforcement(
     sessionId: ctx.session.id,
     providerId: ctx.session.config.provider,
     reason: 'model-switch',
+    desktopContextBudget: ctx.desktopContextBudget,
+    handoffPending: !!ctx.session.metadata?.pendingHandoff,
     contextInfo,
     fallbackContextWindow: modelInfo?.contextWindow,
     clearedDeadCompaction: false,

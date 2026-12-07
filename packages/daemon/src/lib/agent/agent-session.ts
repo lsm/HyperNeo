@@ -235,7 +235,10 @@ import {
   AskUserQuestionHandler,
   type AskUserQuestionHandlerContext,
 } from './ask-user-question-handler.ts';
-import { runContextBudgetReevaluation } from './context-budget-enforcement.ts';
+import {
+  runContextBudgetReevaluation,
+  type DesktopContextBudget,
+} from './context-budget-enforcement.ts';
 import { ContextTracker } from './context-tracker.ts';
 import {
   EventSubscriptionSetup,
@@ -575,6 +578,7 @@ export class AgentSession
   private _isCleaningUp = false;
   private pendingResumeSessionAt: string | undefined;
 
+  private readonly desktopBudget: DesktopContextBudget = { noticed: false, gated: false };
   private contextBudgetReevaluationQueue: Promise<void> = Promise.resolve();
   private reconcileTimer: ReturnType<typeof setInterval> | null = null;
   private reconcilerProvisioned = false;
@@ -1569,6 +1573,13 @@ export class AgentSession
     }
   }
 
+  get desktopContextBudget(): DesktopContextBudget | undefined {
+    return this.session.config.toolProfile === 'desktop' &&
+      !isOxapHarness(this.session.config.harness)
+      ? this.desktopBudget
+      : undefined;
+  }
+
   async startFreshContext(): Promise<void> {
     if (isOxapHarness(this.session.config.harness)) {
       const owner = await acquireContextClearBoundary(this.session.id);
@@ -1582,10 +1593,19 @@ export class AgentSession
     const reset = await this.resetQuery({ restartQuery: false });
     if (!reset.success) await this.lifecycleManager.stop({ catchQueryErrors: true });
     await this.retirePastSdkContext();
+    const desktop = this.desktopContextBudget;
+    const metadata = desktop ? { ...this.session.metadata, lastContextInfo: undefined } : undefined;
     await this.db.updateSession(this.session.id, {
       sdkSessionId: undefined,
       sdkOriginPath: undefined,
+      ...(metadata && { metadata }),
     });
+    if (desktop && metadata) {
+      this.session.metadata = metadata;
+      this.contextTracker.clearUsage();
+      desktop.noticed = false;
+      desktop.gated = false;
+    }
     this.session.sdkSessionId = undefined;
     this.session.sdkOriginPath = undefined;
   }
@@ -2535,6 +2555,7 @@ export class AgentSession
       const run = runContextBudgetReevaluation({
         session: this.session,
         trackerInfo,
+        desktopContextBudget: this.desktopContextBudget,
         resolveModelInfo: () =>
           this.resolveSessionModelInfoWithRetry(queueClearEpochAtStart, userInterruptEpochAtStart),
         limitRecoveryPending: this.isLimitRecoveryPending(),

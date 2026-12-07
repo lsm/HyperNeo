@@ -48,7 +48,7 @@ import { sessionSdkPath } from '../session/sdk-path.ts';
 import { isTurnEndAckEligible, selectPersistedAckRow } from './ack-selection.ts';
 import { ApiErrorCircuitBreaker } from './api-error-circuit-breaker.ts';
 import { contextBudgetThreshold } from './context-budget-decision.ts';
-import { enforceContextBudget } from './context-budget-enforcement.ts';
+import { enforceContextBudget, type DesktopContextBudget } from './context-budget-enforcement.ts';
 import { ContextFetcher } from './context-fetcher.ts';
 import type { ContextTracker } from './context-tracker.ts';
 import { decideFallbackModelCuration } from './fallback-model-curation.ts';
@@ -119,6 +119,7 @@ export interface SDKMessageHandlerContext {
   readonly internalEventBus: InternalEventBus<DaemonInternalEventMap>;
   readonly stateManager: ProcessingStateManager;
   readonly contextTracker: ContextTracker;
+  readonly desktopContextBudget?: DesktopContextBudget;
   readonly messageQueue: MessageQueue;
 
   readonly errorManager: ErrorManager;
@@ -2112,6 +2113,8 @@ export class SDKMessageHandler {
             sessionId: session.id,
             providerId: session.config.provider,
             reason,
+            desktopContextBudget: this.ctx.desktopContextBudget,
+            handoffPending: !!session.metadata?.pendingHandoff,
             contextInfo,
             fallbackContextWindow: modelInfo?.contextWindow,
             clearedDeadCompaction,
@@ -2156,8 +2159,9 @@ export class SDKMessageHandler {
     })();
     this.pendingContextRefresh = promise;
     const enforcesBudget =
-      !!session.config.provider &&
-      !NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(session.config.provider);
+      this.ctx.desktopContextBudget ||
+      (!!session.config.provider &&
+        !NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(session.config.provider));
     if (reason !== 'event-tick' || enforcesBudget) {
       this.ctx.messageQueue.setDeliveryGate(
         boundedDeliveryGate(
