@@ -10,7 +10,7 @@ vi.mock('../../lib/connection-manager.ts', () => ({
 const now = Date.now();
 const card = (id: string, text: string, extra: Record<string, unknown> = {}) => ({
   id,
-  askId: 'ask-offsite',
+  matterId: 'ask-offsite',
   text,
   kind: 'reply',
   options: null,

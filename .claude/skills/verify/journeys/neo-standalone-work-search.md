@@ -15,6 +15,7 @@ the orchard preference opens an actionable card in the inbox. Searching for
 card with that answer. The runner finds a third question, retires it in the
 synthetic fixture without refreshing the search, and selects the existing
 hit. The read-only card must show the retirement reason and no answer button.
+An attached result still opens the matter and shows its Matter actions.
 
 Require wrapper exit zero, review the screenshots and `browser.json`, and
 confirm that the daemon and preview stopped and their synthetic data was

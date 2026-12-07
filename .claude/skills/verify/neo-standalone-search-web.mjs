@@ -51,7 +51,7 @@ try {
       await answered.getByText('Previously answered preference', { exact: true }).waitFor();
       await answered.getByText('Amber answer cipher', { exact: true }).waitFor();
       assert.equal(await answered.getByRole('button', { name: 'Confirm' }).count(), 0);
-      await page.screenshot({ path: join(evidence, `${layout}-answered.png`) });
+      await page.screenshot({ path: join(evidence, `${layout}-answered.png`), animations: 'disabled' });
       await page.keyboard.press('Escape');
       await answered.waitFor({ state: 'hidden' });
 
@@ -66,8 +66,21 @@ try {
       await dialog.getByText(`Review the ${name} preference`, { exact: true }).waitFor();
       await dialog.getByText('Preference superseded', { exact: true }).waitFor();
       assert.equal(await dialog.getByRole('button', { name: 'Confirm' }).count(), 0);
-      await page.screenshot({ path: join(evidence, `${layout}-retired.png`) });
-      observations.push({ layout, openInInbox: true, answeredByText: true, retiredAfterSearch: true });
+      await page.screenshot({ path: join(evidence, `${layout}-retired.png`), animations: 'disabled' });
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+
+      await search('Needle ask');
+      const matter = page.locator('[data-ask="ask-match"]');
+      await matter.getByRole('heading', { name: 'Needle ask' }).waitFor();
+      await matter.getByRole('button', { name: 'Matter actions' }).waitFor();
+      observations.push({
+        layout,
+        openInInbox: true,
+        answeredByText: true,
+        retiredAfterSearch: true,
+        attachedMatter: true,
+      });
     } catch (error) {
       await page.screenshot({ path: join(evidence, `${layout}-failure.png`) });
       writeFileSync(join(evidence, `${layout}-failure.txt`), await page.locator('body').innerText());
