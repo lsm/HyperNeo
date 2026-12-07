@@ -39,7 +39,10 @@ waits. What differs is who approves.
 join button; pressing it creates a join request under new `/join` routes. A join request is a `pairing_requests` row marked as a
 browser join, bound at birth to a key the browser makes (Ed25519 through `@noble/curves`,
 since WebCrypto needs a secure context). The browser keeps the private key in memory, polls
-for its state, and completes with the existing signed proof once approved; completion sets
+for its state, and completes once approved with a signed join proof over
+`join-complete:<requestId>:<bindNonce>:<secretHash>`, where `secretHash` is the SHA-256 of
+the device secret the browser made (see Safety); the phone proof (`proofMessage` in
+`pair-request-v2.ts`) covers only the request id and nonce, so it is not reused. Completion sets
 the device cookie, as `answerPaired` does for `/pair`. Only the browser holding the key can
 finish, so seeing the QR code or the request id is not enough. When the request expires,
 the page says so and offers Request again; it never makes a new request by itself.
@@ -50,7 +53,7 @@ says to run `hyperneo open` on the daemon's machine. Otherwise an unauthenticate
 could complete its own request as owner (`decidePairingComplete` in
 `daemon/src/lib/pairing/pair-request-v2.ts` grants first-device rows with no approval).
 
-The `/join` routes reuse the v2 table and proof but are not behind `HYPERNEO_PAIRING_V2`,
+The `/join` routes reuse the v2 table and signature check, with their own join proof, but are not behind `HYPERNEO_PAIRING_V2`,
 which today gates all of `/pair2` (`daemon/src/app.ts`).
 
 **2. The page shows a match code, and a QR code when it can.** The match code is four
@@ -163,10 +166,19 @@ path is closed too, and the remedy stays `hyperneo devices reset-human`.
   keeps it in memory beside the key, and sends it in every signed completion; the grant
   stores only its hash. Every completion, first or repeated, delayed or overlapping, sets
   the same cookie and touches the same device row, so whichever response arrives last
-  leaves a working cookie. Each completion runs in one transaction that checks the join
-  row is granted and unexpired, its generation is still current, and its device is not
-  revoked; otherwise it sets no cookie. A revoke or a reset during the window therefore
-  wins over any later retry. Once the row expires, a browser that still has no cookie presses Request again. A device that never
+  leaves a working cookie. Completion has two paths, each one transaction, and both
+  first check the signature and that the sent secret hashes to the signed `secretHash`:
+
+  - *First completion.* The join row is approved, ungranted and unexpired, and its
+    generation is current. The transaction creates the device row with that hash, marks
+    the row granted with the device id, and sets the cookie. It runs once: a second
+    attempt finds the row granted and takes the retry path.
+  - *Retry.* The join row is granted and unexpired, its generation is current, its device
+    is not revoked, and the sent hash equals that device's stored `secret_hash`. It
+    changes nothing and sets the same cookie.
+
+  Anything else sets no cookie and changes nothing. A revoke or a reset during the window
+  therefore wins over any later retry. Once the row expires, a browser that still has no cookie presses Request again. A device that never
   connected shows no `last_seen_at` in `hyperneo devices` and is removed with `hyperneo
   devices revoke`. The device row keeps the fact after the join row is gone. Nothing deletes `pairing_requests` rows today
   (`daemon/src/storage/repositories/pairing-request-repository.ts`); phone rows are
@@ -259,6 +271,8 @@ Acceptance:
 | A grant commits but the completion response never reaches the browser | a retry with the same key within 90 s signs in with one device row; after expiry `hyperneo devices` shows an unused device with no last seen time and `hyperneo devices revoke` removes it |
 | `hyperneo devices revoke`, or `hyperneo devices reset-human`, during the retry window, then a retry | no cookie is set, the device stays revoked, and its secret does not authenticate |
 | Two overlapping completions from the same browser, the first response delayed until after the second | the browser ends with a working cookie and there is one device row |
+| A retry, signed with the bound key, that carries a different device secret | no cookie is set; the device row and its stored hash are unchanged |
+| A completion whose secret does not hash to the signed `secretHash` | refused; nothing changes |
 | One browser polls its request many times a second | the poll bound refuses the excess; creation and completion are unaffected |
 | Join requests made and completed for an hour | ungranted join rows never exceed the cap; completed joins leave no row once their 90 seconds pass |
 
