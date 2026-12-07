@@ -219,12 +219,21 @@ try{
    assert.deepEqual((await read()).map(({ id }) => id), before.map(({ id }) => id));
    const draft = { title: 'Build expiry', instruction: 'Preserve cache keys', doneWhen: 'Expiry is implemented',
      check: { pack: 'coding', kind: 'pr_merged', params: {} }, after: [] };
-   const send = async (sessionId: string, steps = [draft], text = 'Drafted implementation steps') => {
-     const receipt = await invokeOperation(app!.sessionManager.getOperationRegistry(), 'message.send',
+   const invokeDraft = (sessionId: string, steps: (typeof draft)[], text: string) =>
+     invokeOperation(app!.sessionManager.getOperationRegistry(), 'message.send',
        { to: root, text, kind: 'done', steps }, { source: 'internal', role: 'direct_task_worker', sessionId });
+   const send = async (sessionId: string, steps = [draft], text = 'Drafted implementation steps') => {
+     const receipt = await invokeDraft(sessionId, steps, text);
      assert.equal(receipt.kind, 'completed', JSON.stringify(receipt));
      return receipt.value;
    };
+   const tooManySteps = await invokeDraft('worker-1', Array(21).fill(draft), 'Too many steps');
+   assert.equal(tooManySteps.kind, 'failed', 'reject an oversized draft at admission');
+   assert.equal(tooManySteps.code, 'invalid_input');
+   const tooManyEdges = await invokeDraft('worker-1', [{ ...draft, after: Array(21).fill(0) }], 'Too many dependencies');
+   assert.equal(tooManyEdges.kind, 'failed', 'reject oversized dependencies at admission');
+   assert.equal(tooManyEdges.code, 'invalid_input');
+   assert.deepEqual((await read()).map(({ id, state }) => [id, state]), before.map(({ id, state }) => [id, state]));
    const invalid = await send('worker-1', [{ ...draft, after: [1] }, { ...draft, after: [0] }], 'Cycle');
    assert.deepEqual(invalid, { kind: 'rejected', reason: 'dependency_cycle' });
    const outside = await send('worker-1', [{ ...draft, after: [2] }], 'Dependency outside the draft');
