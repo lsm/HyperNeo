@@ -28,7 +28,7 @@ const showChoice = (pending) => {
   };
   spinner.style.display = 'none';
   status.textContent = pending.unreachable
-    ? `Could not reach the HyperNeo at ${pending.unreachable}. Reopen HyperNeo to try again, connect with a new pairing code, or run HyperNeo on this computer instead.`
+    ? `Could not reach the HyperNeo at ${pending.unreachable}. Reopen HyperNeo to try again, connect with a new pairing code or link, or run HyperNeo on this computer instead.`
     : 'How do you want to use HyperNeo?';
   choice.style.display = 'block';
   document.getElementById('run-here').onclick = () => {
@@ -46,11 +46,12 @@ const showChoice = (pending) => {
     refusal.textContent = '';
     submit.disabled = true;
     showChoices(false);
-    submit.textContent = 'Connecting...';
-    invoke('connect_server', {
-      address: document.getElementById('connect-address').value,
-      code: document.getElementById('connect-code').value,
-    }).catch((message) => {
+    var address = document.getElementById('connect-address').value;
+    var code = document.getElementById('connect-code').value;
+    submit.textContent = /hyperneo:\/\//.test(address + code)
+      ? 'Waiting for Allow on the paired device...'
+      : 'Connecting...';
+    invoke('connect_server', { address, code }).catch((message) => {
       refusal.textContent = String(message);
       submit.disabled = false;
       showChoices(true);

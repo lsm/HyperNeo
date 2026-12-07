@@ -589,6 +589,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'dual.saveError': '无法保存快速回复设置。',
   'pair.intro': '开始配对，把手机上的 Neo app 连到这个 daemon。',
   'pair.scanPrompt': '添加手机。用 Neo 扫这个二维码。',
+  'pair.copyLink': '复制链接',
+  'pair.linkCopied': '已复制',
   'pair.qrLabel': '配对二维码',
   'pair.expiresIn': '{seconds} 秒后过期',
   'pair.scanned': '手机已扫码，等待确认。',

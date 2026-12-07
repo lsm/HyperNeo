@@ -1,6 +1,7 @@
 #!/bin/bash
-# Proves Desktop's first-launch choice and code join against an isolated
-# "other computer" daemon. Codes and credentials are never echoed.
+# Proves Desktop's first-launch choice, code join, ticket-link join and
+# switching between joined servers against an isolated "other computer"
+# daemon. Codes, links and credentials are never echoed.
 # Usage: desktop-join.sh <absolute debug Desktop executable> [--interactive]
 set -euo pipefail
 
@@ -54,7 +55,7 @@ SERVER="http://127.0.0.1:$SERVER_PORT"
 mkdir -p "$RUN/server/home" "$RUN/server/data"
 BIN_PATH="$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin"
 SERVER_ENV=(env -i HOME="$RUN/server/home" PATH="$BIN_PATH" TMPDIR="$RUN" NODE_ENV=test
-  HYPERNEO_DATA_DIR="$RUN/server/data" HYPERNEO_BUILD_COMMIT="$BUILD_COMMIT")
+  HYPERNEO_PAIRING_V2=on HYPERNEO_DATA_DIR="$RUN/server/data" HYPERNEO_BUILD_COMMIT="$BUILD_COMMIT")
 "${SERVER_ENV[@]}" bun packages/cli/main.ts --host 127.0.0.1 --port "$SERVER_PORT" \
   --db-path "$RUN/server/data/daemon.db" < /dev/null > "$RUN/server/daemon.log" 2>&1 &
 PIDS+=($!)
@@ -63,6 +64,7 @@ await server_ready
 cli() { "${SERVER_ENV[@]}" HYPERNEO_SESSION_DOOR="$RUN/server/data/session-door.sock" bun packages/cli/main.ts "$@"; }
 rpc() { HYPERNEO_DATA_DIR="$RUN/server/data" VERIFY_PORT=$SERVER_PORT bun .claude/skills/verify/rpc.ts "$@"; }
 desktops() { sqlite3 -readonly "$RUN/server/data/daemon.db" "SELECT $1 FROM paired_devices WHERE kind='human' AND name='HyperNeo Desktop' AND revoked_at IS NULL"; }
+seen() { sqlite3 -readonly "$RUN/server/data/daemon.db" "SELECT coalesce(last_seen_at, 0) FROM paired_devices WHERE id='$1'"; }
 
 FIRST=$(cli pair --name Laptop)
 OWNER=$(curl -fsS -X POST "$SERVER/pair" -H 'content-type: application/json' \
@@ -72,6 +74,23 @@ made_code() {
   made=$(VERIFY_CREDENTIAL=$OWNER rpc device.pair.create '{"kind":"human"}')
   echo "Code made on the paired laptop: approval $(echo "$made" | field "['reply']['approval']")" >&2
   echo "$made" | field "['reply']['code']"
+}
+
+LINK_SERVER="http://localhost:$SERVER_PORT"
+made_link() {
+  local made
+  made=$(curl -fsS -X POST "$SERVER/pair2/request" -H "authorization: Bearer $OWNER" \
+    -H "origin: $SERVER" -H 'content-type: application/json' -d '{}')
+  TICKET_REQUEST=$(echo "$made" | field "['requestId']")
+  LINK="hyperneo://pair2?v=2&t=$(echo "$made" | field "['ticket']")&a=http%3A%2F%2Flocalhost%3A$SERVER_PORT"
+}
+waiting_for_allow() {
+  curl -fsS "$SERVER/pair2/pending" -H "authorization: Bearer $OWNER" -H "origin: $SERVER" |
+    grep -q "$TICKET_REQUEST"
+}
+allow() {
+  curl -fsS -o /dev/null -X POST "$SERVER/pair2/approve" -H "authorization: Bearer $OWNER" \
+    -H "origin: $SERVER" -H 'content-type: application/json' -d "{\"requestId\":\"$TICKET_REQUEST\"}"
 }
 
 desktop_env() {
@@ -92,8 +111,10 @@ stop_desktop() {
   kill "$DESKTOP_PID" 2>/dev/null || true
   wait "$DESKTOP_PID" 2>/dev/null || true
 }
-joined() { [ "$(desktops 'count(*)')" = 1 ] && [ -s "$STORE" ]; }
-seen_after() { [ "$(desktops 'coalesce(last_seen_at, 0)')" -gt "$1" ]; }
+joined() { [ "$(desktops 'count(*)')" = "$1" ] && [ -s "$STORE" ]; }
+device_for() { python3 -c "import json,sys;print([s['deviceId'] for s in json.load(open(sys.argv[1])) if s['url']==sys.argv[2]+'/'][0])" "$STORE" "$1"; }
+last_url() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[-1]['url'])" "$STORE"; }
+seen_after() { [ "$(seen "$(device_for "$1")")" -gt "$2" ]; }
 check_store() {
   echo "Remembered: $(python3 -c "import json,sys;print([s['url'] for s in json.load(open(sys.argv[1]))])" "$STORE") mode $(stat -f '%Lp' "$STORE")"
   [ "$(stat -f '%Lp' "$STORE")" = 600 ]
@@ -113,8 +134,8 @@ if [ "$MODE" = --interactive ]; then
   echo "Address: $SERVER"
   echo "Pairing code: $(made_code)"
   observe 'Choose Connect, enter only the address and press Connect: an error asks for a pairing code. Then enter the code and Connect: Neo opens.'
-  await joined
-  await seen_after 0
+  await joined 1
+  await seen_after "$SERVER" 0
 else
   stop_desktop
   CODE=$(made_code)
@@ -124,21 +145,60 @@ else
     desktop_join::tests::joins_a_live_daemon_with_a_pairing_code -- --exact --ignored --quiet > "$RUN/join-test.log" 2>&1 ||
     { cat "$RUN/join-test.log" >&2; exit 1; }
   echo "Joined with the code; the address alone and the reused code were refused"
-  await joined
+  await joined 1
 fi
+stop_desktop
+
+made_link
+env -i HOME="$DESKTOP_HOME" PATH="$HOME/.cargo/bin:$BIN_PATH" VERIFY_JOIN_LINK="$LINK" \
+  CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/packages/desktop/src-tauri/target}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" \
+  cargo test --locked --manifest-path packages/desktop/src-tauri/Cargo.toml --lib \
+  desktop_join::tests::joins_a_live_daemon_with_a_ticket_link -- --exact --ignored --quiet > "$RUN/ticket-test.log" 2>&1 &
+TICKET_PID=$!
+PIDS+=("$TICKET_PID")
+await waiting_for_allow
+sleep 3
+[ "$(desktops 'count(*)')" = 1 ] || { echo "FAIL: the link joined before the owner allowed it" >&2; exit 1; }
+echo "Desktop bound the link and is waiting for the owner's Allow"
+allow
+wait "$TICKET_PID" || { cat "$RUN/ticket-test.log" >&2; exit 1; }
+echo "Joined with the link after Allow; the reused link was refused"
+await joined 2
 echo "Desktop devices on the server: $(desktops 'count(*)')"
 check_store
-stop_desktop
+[ "$(last_url)" = "$LINK_SERVER/" ]
 [ ! -e "$RUN/join/data/data/daemon.db" ] && ! listening "$DESKTOP_PORT"
 echo "No local daemon or database after joining"
 
-LAST_SEEN=$(desktops 'coalesce(last_seen_at, 0)')
+LINK_SEEN=$(seen "$(device_for "$LINK_SERVER")")
+CODE_SEEN=$(seen "$(device_for "$SERVER")")
 sleep 1
 launch returning
-returned() { seen_after "$LAST_SEEN"; }
-await returned
-echo "Relaunched Desktop reopened the joined server as the same device"
+await seen_after "$LINK_SERVER" "$LINK_SEEN"
+echo "Relaunched Desktop reopened the last joined server as the same device"
 [ "$MODE" = --interactive ] && observe 'Look for Neo from the other computer, with no choice screen.'
+switch_from_menu() {
+  osascript -e "tell application \"System Events\" to tell (first process whose unix id is $DESKTOP_PID)" \
+    -e 'click menu bar item 1 of menu bar 2' \
+    -e 'click menu item "Switch server" of menu 1 of menu bar item 1 of menu bar 2' \
+    -e "click menu item \"$SERVER\" of menu 1 of menu item \"Switch server\" of menu 1 of menu bar item 1 of menu bar 2" \
+    -e 'end tell' > /dev/null
+}
+if [ "$MODE" = --interactive ]; then
+  observe "Open the tray menu, choose Switch server, then $SERVER."
+else
+  switch_from_menu ||
+    { echo "FAIL: clicking the tray menu needs Accessibility for osascript; rerun with --interactive" >&2; exit 1; }
+fi
+await seen_after "$SERVER" "$CODE_SEEN"
+[ "$(last_url)" = "$SERVER/" ]
+echo "Switch server opened $SERVER as its own device and made it the next launch"
+stop_desktop
+CODE_SEEN=$(seen "$(device_for "$SERVER")")
+sleep 1
+launch switched
+await seen_after "$SERVER" "$CODE_SEEN"
+echo "Relaunched Desktop reopened the switched server"
 stop_desktop
 
 if [ "$MODE" = --interactive ]; then
@@ -158,4 +218,4 @@ for port in "$SERVER_PORT" "$DESKTOP_PORT"; do
     exit 1
   fi
 done
-echo "PASS${MODE:+ ($MODE)}: Desktop asked first, joined by code, remembered the server and reopened it; ports free."
+echo "PASS${MODE:+ ($MODE)}: Desktop asked first, joined by code and by link after Allow, switched servers from the menu and reopened the chosen one; ports free."
