@@ -136,6 +136,12 @@ other result is the reason. This is one pipeline with one flag input, not a seco
 of the gates, so the two can never drift. The conditions are the repository's own
 preferences (`packs/coding/pack.ts`), so another user's repository brings its own.
 
+Once the PR has merged, `plan.ready` answers `ready` with `revision` the head it merged
+at, which the pack already records (`pack_coding_daemon_merges.head` for a daemon merge,
+the PR ledger's head for a human merge). The design cannot change after that, so this
+revision stays ready for good; it is what a step amendment is checked and signed against
+(phase 5).
+
 Steps may be written before the design is ready; readiness gates only the check and the
 card.
 
@@ -283,10 +289,18 @@ Three fences keep the signed plan the one that runs:
 - **Each step, at dispatch.** The start gate checks every step on its own before it
   starts, for as long as the plan runs, not only the first one: the step's current hash
   must equal its hash in the latest button-answered card's `steps`. A step that was edited
-  or added after the signature is held with `plan_step_unsigned`, and the check and card
-  run again for the current steps; the steps already running are not touched. So step B
-  edited after step A started does not start with the edited instruction, check or
-  dependencies until the human signs again.
+  or added after the signature is held with `plan_step_unsigned`; the steps already
+  running are not touched.
+
+**Amending a signed plan after the merge.** While a step is held this way, the plan todo
+counts as unsigned again even though it is done. Phases 3 and 4 run as usual against the
+merged revision from phase 1: the check covers the current steps, and the card's subject
+names the merged revision and the new fingerprint. The card's text says that only the
+changed steps need the signature and that nothing merges. Its button answer is the new
+latest signature, so the start gate admits the held steps; the merge gate is not involved
+because the PR is already merged. So step B edited after step A started does not start
+with the edited instruction, check or dependencies until the human signs the amendment,
+and then it does.
 
 So a step edit after consent, even one that lands between the consent read and the
 merge, never starts unsigned work. If it lands before the plan todo is done, the plan
@@ -307,8 +321,10 @@ human.
 - Design-only: a design-scoped plan gets a card at readiness, consent with no steps and
   no check, and the PR merges with no implementation step; changing the scope retires the
   card.
-- Each step at dispatch: with steps A and B signed, A starts, B is edited, and B is held
-  with `plan_step_unsigned` until a new signature.
+- Each step at dispatch: with steps A and B signed and the PR merged, A starts, B is
+  edited, and B is held with `plan_step_unsigned`. The check runs against the merged
+  revision, one card is posted, a button answer is recorded, and B then starts with its
+  edited definition; A keeps running throughout.
 
 ## Limits
 
