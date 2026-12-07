@@ -105,6 +105,7 @@ import {
   workSessionRows,
 } from '../../drivers/work-session-sync.ts';
 import {
+  readArchivedWorkSessionIds,
   readWorkSession,
   workSessionWrites,
 } from '../../../storage/repositories/work-session-repository.ts';
@@ -862,7 +863,17 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         machine,
         (adapter) => gatewayFor(db()).call(workStartedSessionReads, 'startedFolders', adapter),
         (read) => context.deps.db.readCursorStoreAsync(read),
-        ownedSessionWriter(context.deps.db.gateway, 'cursor-cli')
+        ownedSessionWriter(context.deps.db.gateway, 'cursor-cli'),
+        {
+          read: () => readArchivedWorkSessionIds(db(), 'cursor-cli'),
+          save: (session) =>
+            context.deps.db.gateway.call(
+              workSessionWrites,
+              'setArchiveState',
+              { adapter: 'cursor-cli', ...session },
+              Date.now()
+            ),
+        }
       )
     : null;
   if (cursor) context.driverCleanup?.push(cursor.close);
