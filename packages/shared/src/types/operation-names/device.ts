@@ -7,6 +7,7 @@ export const DEVICE_OPERATION_NAMES = [
   'device.pair.reset_lockout',
   'device.pair.terminal_approval.get',
   'device.pair.terminal_approval.set',
+  'device.rename',
   'device.reset_human',
   'device.revoke',
   'device.unpaired.list',

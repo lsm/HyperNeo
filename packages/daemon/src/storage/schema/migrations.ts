@@ -1,3 +1,4 @@
+import { runMigration569 } from './m569-browser-join-requests.ts';
 import { runMigration568 } from './m568-neo-turn-told.ts';
 import { runMigration569 } from './m569-neo-todo-delivery-scope.ts';
 import { runMigration567 } from './m567-exclusive-worker-workspace.ts';
