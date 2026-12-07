@@ -27,6 +27,13 @@ export function readWorkSession(
   return row ? { ...row, archived: row.archived === 1 } : null;
 }
 
+export function readArchivedWorkSessionIds(db: BunDatabase, adapter: string): ReadonlySet<string> {
+  const rows = db
+    .prepare<{ id: string }>('SELECT id FROM work_sessions WHERE adapter = ? AND archived = 1')
+    .all(adapter);
+  return new Set(rows.map(({ id }) => id));
+}
+
 class WorkSessionRepository {
   constructor(
     private readonly db: BunDatabase,

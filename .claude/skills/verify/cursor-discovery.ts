@@ -51,20 +51,25 @@ for await (const line of createInterface({ input: process.stdin })) {
   );
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 process.chdir(run);
-const app = await createDaemonApp({
+const start = () => createDaemonApp({
   config: getConfig({ port, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
   verbose: false,
 });
+let app = await start();
 let socket: WebSocket | undefined;
 let calls = 0;
-try {
+async function connect() {
   const ws = createLocalSocket(`ws://127.0.0.1:${port}/ws`);
   socket = ws;
   await new Promise<void>((resolve, reject) => {
     ws.onopen = () => resolve();
     ws.onerror = () => reject(new Error('Isolated RPC connection failed'));
   });
+}
+try {
+  await connect();
   async function rpc<T>(name: string, input: object): Promise<T> {
+    const ws = socket!;
     calls++;
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
@@ -120,8 +125,15 @@ try {
     assert.deepEqual(await archive(), { ok: true, value: { archived: true } });
     assert.deepEqual(await archive(), { ok: true, value: { archived: false } });
     assert.deepEqual((await find({ limit: 1 })).sessions.map(({ ref }) => ref.id), ['cursor-beta']);
-    assert.equal((await find({ id: ref.id })).sessions.length, 0);
-    assert.equal((await find({ id: ref.id, includeClosed: true })).sessions[0]?.archived, true);
+    assert.equal((await find({ text: 'alpha session' })).sessions.length, 0);
+    assert.equal((await find({ id: ref.id })).sessions[0]?.archived, true);
+    assert.equal((await find({ text: 'alpha session', includeClosed: true })).sessions[0]?.archived, true);
+    socket?.close();
+    await app.cleanup();
+    app = await start();
+    await connect();
+    assert.equal((await find({ text: 'alpha session' })).sessions.length, 0);
+    assert.equal((await find({ id: ref.id })).sessions[0]?.archived, true);
     assert.deepEqual(await rpc('neo.session.unarchive', { ref }), { ok: true, value: { unarchived: true } });
     assert.deepEqual(await rpc('neo.session.unarchive', { ref }), { ok: true, value: { unarchived: false } });
     assert.equal((await find({ id: ref.id })).sessions[0]?.archived, undefined);
