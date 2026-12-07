@@ -21,6 +21,7 @@ const commands = {
   usage: `  hyperneo usage [--days <n> | --from <time> --to <time>] [--bucket hour|day|week|month] [--by source|model|attribution]
                                       Summarize model calls from every runtime's own store (default: last 7 days by day and source)`,
   devices: `  hyperneo devices                    List paired devices (never their credentials)
+  hyperneo devices approve           Approve a browser join by typing the four letters shown on that browser
   hyperneo devices revoke <id>        Revoke a paired device and close its connections
   hyperneo devices reset-human        Lost-phone recovery: clear human devices, reopen one human pairing, and notify Neo`,
 };

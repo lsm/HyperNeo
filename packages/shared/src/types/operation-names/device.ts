@@ -3,6 +3,8 @@ export const DEVICE_OPERATION_NAMES = [
   'device.pair.approve',
   'device.pair.create',
   'device.pair.deny',
+  'device.pair.join.approve',
+  'device.pair.join.pending',
   'device.pair.pending',
   'device.pair.reset_lockout',
   'device.pair.terminal_approval.get',
