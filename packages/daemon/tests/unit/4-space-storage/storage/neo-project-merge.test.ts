@@ -136,7 +136,10 @@ beforeEach(() => {
   createNeoTables(db);
   runMigration361(db);
   runMigration387(db);
-  db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
+  db.exec(`
+    ALTER TABLE neo_asks RENAME TO neo_matters;
+    ALTER TABLE neo_todos RENAME COLUMN ask_id TO matter_id;
+  `);
   repo = new NeoRepository(db);
   for (const id of ['source', 'target', 'child', 'next'])
     repo.saveProject({ id, title: id, summary: id, context: id }, 0);
