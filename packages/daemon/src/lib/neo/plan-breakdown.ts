@@ -13,10 +13,11 @@ export const PlanBreakdownSteps = z
       instruction: text,
       doneWhen: text,
       check: z.object({ pack: text, kind: text, params: z.record(z.string(), z.unknown()) }),
-      after: z.array(z.number().int().nonnegative()),
+      after: z.array(z.number().int().nonnegative()).max(20),
     })
   )
-  .min(1);
+  .min(1)
+  .max(20);
 export type PlanBreakdownSteps = z.infer<typeof PlanBreakdownSteps>;
 
 export const breakdownId = (planId: string, revision: string) =>
