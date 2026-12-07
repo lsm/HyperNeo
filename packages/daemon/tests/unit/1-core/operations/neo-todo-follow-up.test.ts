@@ -281,6 +281,33 @@ describe('plans recorded before delivery scope existed', () => {
     expect(h.store.getTodo('todo-design')?.deliveryScope).toBe('implementation');
   });
 
+  test('refuses a scope card that carries any other effect', () => {
+    const h = upgraded();
+    const plan = h.store.getTodo('todo-design')!;
+    const base = {
+      askId: h.ask.id,
+      todoId: plan.id,
+      kind: 'choice',
+      designScope: true,
+      text: 'Stop at the design and archive the old sessions?',
+      options: ['Yes'],
+      multiple: false,
+    };
+    for (const extra of [
+      { archive: { refs: [{ adapter: 'hyperneo', id: 'session-old' }] } },
+      { replaces: 'question-other' },
+      { buttonOnly: true },
+    ]) {
+      const planned = planNeoQuestion(
+        h.store.getAsk(h.ask.id)!,
+        [],
+        { ...base, ...extra } as Parameters<typeof planNeoQuestion>[2],
+        plan
+      );
+      expect('reason' in planned && planned.reason.reason).toContain('design_scope_kind');
+    }
+  });
+
   test('refuses a delivery scope on a todo that is not a plan', () => {
     const h = setup();
     const refused = planNeoTodoEdit(h.plan, { todoId: h.plan.id, deliveryScope: 'design' }, 2);

@@ -691,10 +691,12 @@ export function planNeoQuestion(
       input.retireWhen ||
       input.buttonOnly ||
       input.details ||
-      input.recommended
+      input.recommended ||
+      input.archive ||
+      input.replaces
     )
       return fail(
-        'design_scope_kind: use designScope without signoff, confirm, retireWhen, multiple, details or recommended.'
+        'design_scope_kind: a designScope card decides only the scope; leave out signoff, confirm, archive, replaces, retireWhen, multiple, details and recommended.'
       );
   }
   if (input.buttonOnly && (signoff || input.kind === 'reply'))

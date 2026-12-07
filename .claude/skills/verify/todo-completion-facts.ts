@@ -163,6 +163,8 @@ try {
           const neoOnly = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'design' });
           assert.match(String(neoOnly.reason), /^design_scope_human/, JSON.stringify(neoOnly));
           assert.equal(scope(), 'implementation');
+          const mixed = await rpc('neo.question.ask', { askId: item.id, todoId: item.id, kind: 'choice', designScope: true, options: ['Yes'], text: 'Approve?', replaces: 'question-other' });
+          assert.match(String(mixed.reason), /^design_scope_kind/, JSON.stringify(mixed));
           const card = await ask();
           assert.equal(card.cause, 'plan-design-scope');
           assert.match(card.text, /^Stop plan "legacy-design" at its design\? Its implementation will no longer be required/);
