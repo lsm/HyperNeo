@@ -177,6 +177,9 @@ pub(crate) async fn connect_server(
 	}
 	let (server, code) = join_target(&address, &code)?;
 	let joined = redeem(&server, &code).await?;
+	if !gate.0.lock().map(|pending| pending.is_some()).unwrap_or(false) {
+		return Err("HyperNeo is already starting on this computer.".into());
+	}
 	let path = store_path().ok_or("Could not find the settings folder")?;
 	remember(&path, &joined).map_err(|error| format!("Could not save the joined server: {error}"))?;
 	open(&window, &joined)?;

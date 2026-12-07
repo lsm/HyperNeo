@@ -718,14 +718,23 @@ pub fn run() {
 					let client = health_client();
 
 					let joined = desktop_join::store_path().and_then(|path| desktop_join::last_joined(&path));
-					match desktop_join::decide_startup(settings.has_local_data(), joined) {
-						desktop_join::Startup::Local => {}
-						desktop_join::Startup::Joined(server) => {
-							if let Err(error) = desktop_join::open(&window, &server) {
-								log::error!("Could not open the joined HyperNeo: {error}");
+					let mut choice = desktop_join::decide_startup(settings.has_local_data(), joined);
+					if let desktop_join::Startup::Joined(server) = &choice {
+						let reopened = if probe_daemon(&client, &server.url, 2, Duration::from_millis(500)).await {
+							desktop_join::open(&window, server)
+						} else {
+							Err(format!("{} did not answer", server.url))
+						};
+						match reopened {
+							Ok(()) => return,
+							Err(error) => {
+								log::warn!("Could not reopen the joined HyperNeo, asking again: {error}");
+								choice = desktop_join::Startup::Ask;
 							}
-							return;
 						}
+					}
+					match choice {
+						desktop_join::Startup::Local | desktop_join::Startup::Joined(_) => {}
 						desktop_join::Startup::Ask => {
 							let (choice, chosen) = tokio::sync::oneshot::channel();
 							if let Ok(mut pending) = app_handle.state::<desktop_join::ChoiceGate>().0.lock() {

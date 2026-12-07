@@ -121,53 +121,6 @@
             <div class="error-hint">Quit HyperNeo from the tray menu and try again.</div>
         </div>
     </div>
-    <script>
-        window.__hyperneoShowStartupError = function (message) {
-            var status = document.getElementById('status');
-            var spinner = document.getElementById('spinner');
-            var box = document.getElementById('error');
-            var detail = document.getElementById('error-detail');
-            if (detail) detail.textContent = message;
-            if (spinner) spinner.style.display = 'none';
-            if (status) status.style.display = 'none';
-            if (box) box.style.display = 'block';
-        };
-        window.__hyperneoChoose = function () {
-            var invoke = window.__TAURI_INTERNALS__.invoke;
-            var status = document.getElementById('status');
-            var spinner = document.getElementById('spinner');
-            var choice = document.getElementById('choice');
-            var form = document.getElementById('connect-form');
-            var refusal = document.getElementById('connect-refusal');
-            var submit = document.getElementById('connect-submit');
-            spinner.style.display = 'none';
-            status.textContent = 'How do you want to use HyperNeo?';
-            choice.style.display = 'block';
-            document.getElementById('run-here').onclick = function () {
-                choice.style.display = 'none';
-                spinner.style.display = 'block';
-                status.textContent = 'Starting AI assistant...';
-                invoke('run_here');
-            };
-            document.getElementById('connect').onclick = function () {
-                form.style.display = 'block';
-                document.getElementById('connect-address').focus();
-            };
-            form.onsubmit = function (event) {
-                event.preventDefault();
-                refusal.textContent = '';
-                submit.disabled = true;
-                submit.textContent = 'Connecting...';
-                invoke('connect_server', {
-                    address: document.getElementById('connect-address').value,
-                    code: document.getElementById('connect-code').value
-                }).catch(function (message) {
-                    refusal.textContent = String(message);
-                    submit.disabled = false;
-                    submit.textContent = 'Connect';
-                });
-            };
-        };
-    </script>
+    <script src="splash.js"></script>
 </body>
 </html>
