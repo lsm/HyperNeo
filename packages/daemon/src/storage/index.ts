@@ -577,9 +577,16 @@ export class Database {
     statePath: string,
     includeClosed: boolean,
     idPrefix?: string,
-    fullTitles?: boolean
+    fullTitles?: boolean,
+    reconcileIndexed?: boolean
   ) {
-    return this.getSDKReader().readCodexSnapshot(statePath, includeClosed, idPrefix, fullTitles);
+    return this.getSDKReader().readCodexSnapshot(
+      statePath,
+      includeClosed,
+      idPrefix,
+      fullTitles,
+      reconcileIndexed
+    );
   }
 
   get gateway(): DbGateway {

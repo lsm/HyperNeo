@@ -38,6 +38,26 @@ let db: Database | null = null;
 let repository: SDKMessageRepository | null = null;
 let workerOperation = 'sdk-status';
 
+function sdkReadDatabase(request: SDKStatusRequest): Database {
+  if (!db) {
+    db = new Database(request.dbPath, {
+      readonly: true,
+      queryObservability: request.queryObservability,
+    });
+    db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=5000');
+  }
+  return db;
+}
+
+function readIndexedOpenCodexIds(db: Database): string[] {
+  return db
+    .prepare<{ id: string }>(
+      "SELECT id FROM work_sessions WHERE adapter = 'codex-desktop' AND archived = 0"
+    )
+    .all()
+    .map(({ id }) => id);
+}
+
 function readCodexApprovalReviews(statePath: string): CodexApprovalReview[] {
   return withCodexState(statePath, (db) => {
     const supportsReviewSource = db
@@ -180,22 +200,14 @@ worker.onmessage = ({ data }) => {
     } else if ('codexApprovalReviews' in args) {
       result = readCodexApprovalReviews(args.codexApprovalReviews);
     } else if ('codexSnapshot' in args) {
-      result = readCodexSnapshot(
-        args.codexSnapshot.statePath,
-        args.codexSnapshot.includeClosed,
-        args.codexSnapshot.idPrefix,
-        args.codexSnapshot.fullTitles
-      );
+      const { statePath, includeClosed, idPrefix, fullTitles, reconcileIndexed } =
+        args.codexSnapshot;
+      const indexedOpenIds = reconcileIndexed ? readIndexedOpenCodexIds(sdkReadDatabase(data)) : [];
+      result = readCodexSnapshot(statePath, includeClosed, idPrefix, fullTitles, indexedOpenIds);
     } else {
-      if (!db) {
-        db = new Database(data.dbPath, {
-          readonly: true,
-          queryObservability: data.queryObservability,
-        });
-        db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=5000');
-        repository = new SDKMessageRepository(db);
-      }
-      result = db.transaction(() => {
+      const database = sdkReadDatabase(data);
+      repository ??= new SDKMessageRepository(database);
+      result = database.transaction(() => {
         if ('cardQuery' in args) {
           return searchNeoCards(
             (sql, bindings) => db!.prepare(sql).all(...bindings),

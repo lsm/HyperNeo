@@ -77,6 +77,7 @@ type SDKReadArgs =
         includeClosed: boolean;
         idPrefix?: string;
         fullTitles?: boolean;
+        reconcileIndexed?: boolean;
       };
     }
   | { turnVectors: { model: string; dimensions: number; limit: number | null } }
@@ -310,7 +311,8 @@ export class SDKStatusReader {
     statePath: string,
     includeClosed: boolean,
     idPrefix?: string,
-    fullTitles?: boolean
+    fullTitles?: boolean,
+    reconcileIndexed?: boolean
   ): Promise<CodexSnapshot> {
     return this.enqueue({
       codexSnapshot: {
@@ -318,6 +320,7 @@ export class SDKStatusReader {
         includeClosed,
         ...(idPrefix ? { idPrefix } : {}),
         ...(fullTitles ? { fullTitles } : {}),
+        ...(reconcileIndexed ? { reconcileIndexed } : {}),
       },
     }) as Promise<CodexSnapshot>;
   }
