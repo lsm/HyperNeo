@@ -57,9 +57,11 @@ still match:
 
 - **Design revision.** An opaque string owned by the pack. For the coding pack it is the
   design PR's head SHA. Core compares it for equality and never reads it.
-- **Steps fingerprint.** A hash computed in core by the pure `neoPlanFingerprint(steps)`.
-  It covers each live step's id, title, instruction, done-when, check and dependencies,
-  in id order. Any edit to a step changes it; so do an added or removed step.
+- **Steps fingerprint.** Computed in core by the pure `neoPlanFingerprint(steps)`. Each
+  live step gets its own hash over its id, title, instruction, done-when, check and
+  dependencies; the fingerprint hashes the per-step hashes in id order, together with the
+  plan's delivery scope. Any edit to a step changes it; so do an added or removed step
+  and a scope change.
 
 Today `currentPlanCheck` and `samePlanSteps` compare only step ids. They gain the
 fingerprint and revision comparison; matching step ids alone no longer count.
@@ -77,10 +79,16 @@ Core exposes the reverse read as one pure decision, `neoPlanConsent(facts, revis
 It answers `consented` only when all of these hold at the time of the read:
 
 - the plan todo is active;
-- its live steps hash to the fingerprint the card names;
-- the recorded check is `pass` for that revision and fingerprint;
+- its scope and live steps hash to the fingerprint the card names;
 - the card was answered with a human button press (below), for that revision and
-  fingerprint, and was still open when answered.
+  fingerprint, and was still open when answered;
+- by scope:
+  - `implementation`: there is at least one live step, and the recorded check is `pass`
+    for that revision and fingerprint;
+  - `design`: there are no live steps and the card's subject says scope `design`. No check
+    is needed, because there is nothing to check.
+
+A scope change changes the fingerprint, so it invalidates the card and any check.
 
 The pack never reads core tables or card fields; it asks this decision with its own
 revision. PR URLs and heads never enter core.
@@ -134,17 +142,29 @@ card.
 ### 2. Steps: one durable breakdown job
 
 When the design is ready at `R`, the scope is `implementation` and the plan has no live
-steps, the runner adds exactly one breakdown todo after the plan todo. Its id is derived
-from the plan todo id and `R` (`neoDerivedId`), so a replay or restart finds the same todo
-instead of adding a second. If steps already exist, no job is added and they are reused.
+steps, the runner adds exactly one breakdown todo. Its id is derived from the plan todo
+id and `R` (`neoDerivedId`), so a replay or restart finds the same todo instead of adding
+a second. If steps already exist, no job is added and they are reused.
 
-The breakdown todo is an ordinary todo with a doer, started by the existing scheduler.
+The breakdown todo must run while the plan is still open, so it is **not** `after` the
+plan todo; that would wait for the plan to finish, which waits for the merge, which waits
+for the sign-off, which waits for the steps. Instead it records its purpose in a new
+`neo_todos.breakdown_json` column, `{ planId, revision }`, and nothing else links it:
+
+- It is not a plan step. `livePlanSteps` counts only todos whose `after` names the plan,
+  so the breakdown todo is outside the fingerprint, the check, the card and the
+  successor test of lsm/HyperNeo#12598.
+- Its start gate is readiness: it starts, through the existing scheduler, only while
+  `plan.ready` returns `R`. A new revision leaves it unstarted, or stops counting its
+  report, and a new breakdown todo for the new revision is added.
+
 Its worker reads the design at `R` and reports the steps through `message.send` with
 `steps: [{ title, instruction, doneWhen, check, after }]`, the same way a checker reports
 `check`. The daemon validates the list (non-empty, dependencies inside the list, no
-cycle) and adds each step after the plan todo through the same storage path as
-`neo.todo.add`, in one transaction with the breakdown todo's done. A refused list returns
-the reason to the worker. Neo is not involved.
+cycle) and refuses a report whose `revision` is no longer the plan's ready revision. It
+adds each step after the plan todo through the same storage path as `neo.todo.add`, in
+one transaction with the breakdown todo's done. Only these output steps depend on the
+plan. A refused list returns the reason to the worker. Neo is not involved.
 
 A plan whose scope is `design` has nothing to build. It skips phases 2 and 3: the card is
 posted at readiness with an empty step list, says that nothing is built after the merge,
@@ -228,7 +248,8 @@ in `retireWhen`; core adds the plan fields:
 - one option, as today's sign-off card has.
 
 The card stores its binding in a new `neo_questions.subject_json` column,
-`{ revision, fingerprint }`. The migration adds the column only.
+`{ revision, scope, fingerprint, steps }`, where `steps` maps each signed step id to its
+own hash. The migration adds the column only.
 
 A card with a subject is button-only. `buttonOnlyCard` covers `plan-signoff` cards that
 have a subject, so `neo.question.recordReply` refuses them; `neo.question.retire` already
@@ -250,7 +271,7 @@ The consent gate calls `neoPlanConsent` in every merge attempt, with the head th
 read. So an answered card stops counting the moment the todo is removed, a step changes,
 the check goes stale or the head moves; pruning is not needed to revoke it.
 
-Two fences keep the signed plan the one that runs:
+Three fences keep the signed plan the one that runs:
 
 - **The design.** The merge uses `--match-head-commit` with the revision consent named
   (`daemon-merge-attempt.ts`), so only the signed design can merge.
@@ -258,8 +279,14 @@ Two fences keep the signed plan the one that runs:
   finishes the plan todo only when the live steps hash to the fingerprint on the
   button-answered card. `recompute` (`storage/repositories/neo-todo-runner-state.ts`)
   reads the steps and commits done in one synchronous pipeline with no await between
-  them, so no step edit can land in between. The start gate checks the same
-  fingerprint again before each step starts, until the first step has started.
+  them, so no step edit can land in between.
+- **Each step, at dispatch.** The start gate checks every step on its own before it
+  starts, for as long as the plan runs, not only the first one: the step's current hash
+  must equal its hash in the latest button-answered card's `steps`. A step that was edited
+  or added after the signature is held with `plan_step_unsigned`, and the check and card
+  run again for the current steps; the steps already running are not touched. So step B
+  edited after step A started does not start with the edited instruction, check or
+  dependencies until the human signs again.
 
 So a step edit after consent, even one that lands between the consent read and the
 merge, never starts unsigned work. If it lands before the plan todo is done, the plan
@@ -271,6 +298,17 @@ Without such an edit, after the merge the `pr_merged` check passes, `neoPlanRefu
 the steps, the current check and the button signature, the plan todo is done, and the
 steps start through the existing start gate. Nothing after the signature needs Neo or the
 human.
+
+## Tests to add with the slices
+
+- Readiness to drafted steps: a ready implementation plan gets one breakdown todo, which
+  starts and records steps with no merge and no consent; a replay adds none; a report for
+  an old revision is refused.
+- Design-only: a design-scoped plan gets a card at readiness, consent with no steps and
+  no check, and the PR merges with no implementation step; changing the scope retires the
+  card.
+- Each step at dispatch: with steps A and B signed, A starts, B is edited, and B is held
+  with `plan_step_unsigned` until a new signature.
 
 ## Limits
 
@@ -291,12 +329,13 @@ unwired code, and no rollout flag is needed.
 2. Bindings: the steps fingerprint and the pack revision on checks and cards; `fail`
    verdicts recorded; sign-off cards with a subject button-only. It tightens today's gate
    and keeps today's order.
-3. Breakdown (lsm/HyperNeo#12599): the derived breakdown todo and the `steps` report. On
-   its own it adds the steps after a design is approved, in today's order.
+3. Breakdown (lsm/HyperNeo#12599): the `plan.ready` pack hook, the `breakdown_json`
+   column, the breakdown todo started at readiness, and the `steps` report. It only
+   drafts steps; merge and sign-off still follow today's order until slice 5.
 4. Checker: `neo.plan.check` with the durable attempt, nudge, and `fail`/`silent` wake.
    The daemon starts the checker instead of Neo, still in today's order.
-5. Order: the plan merge hold, readiness, the daemon-posted card through `cardPolicy` and
-   the consent gate, together, because a hold without a card would stall every plan PR.
-   The same PR moves the breakdown trigger to readiness, makes the plan card the sole
-   consent path, updates the `plan_check_missing` text and Neo's tool descriptions, and
-   removes `checkPlan` from Neo's `work.start`.
+5. Order: the plan merge hold, the daemon-posted card through `cardPolicy`, the consent
+   gate with its design-only branch, and the per-step dispatch check, together, because a
+   hold without a card would stall every plan PR. The same PR makes the plan card the
+   sole consent path, updates the `plan_check_missing` text and Neo's tool descriptions,
+   and removes `checkPlan` from Neo's `work.start`.
