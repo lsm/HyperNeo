@@ -34,15 +34,28 @@ const said = (second: number, id: string, text: string) =>
   });
 const ran = (second: number, output: string) =>
   line(second, 'response_item', { type: 'function_call_output', call_id: 'c', output });
+const context = (second: number, turn: string) =>
+  line(second, 'turn_context', { turn_id: turn, model: 'fixture-model' });
+const usage = (second: number, turn: string, response: string, input: number, output: number) =>
+  line(second, 'token_usage_record', {
+    turn_id: turn,
+    root_turn_id: turn,
+    response_id: response,
+    usage: { input_tokens: input, cached_input_tokens: 20, cache_write_input_tokens: 10, output_tokens: output },
+  });
 
 const rollout = join(run, 'data/rollout.jsonl');
 writeFileSync(
   rollout,
   [
     started(1, 'big-turn'),
+    context(1, 'big-turn'),
     said(2, 'input-big', 'Open a PR'),
+    usage(2, 'big-turn', 'response-a', 100, 5),
     ran(3, 'https://github.com/o/r/pull/1'),
     ran(4, 'x'.repeat(6 * 1024 * 1024)),
+    usage(4, 'big-turn', 'response-a', 100, 5),
+    usage(4, 'big-turn', 'response-b', 130, 7),
     completed(5, 'big-turn', 'Opened https://github.com/o/r/pull/1'),
     started(6, 'mention-turn'),
     said(7, 'input-mention', 'Look at https://github.com/o/r/pull/9'),
@@ -143,16 +156,30 @@ try {
       ['running-turn', 'completed', [], ['https://example.com/not-finished'], true],
     ]
   );
+  assert.deepEqual(Reflect.get(recorded[0], 'usage'), {
+    models: [{ model: 'fixture-model', rounds: 2, input: 170, cacheRead: 40, cacheWrite: 20, output: 12 }],
+    context: { first: 100, peak: 130 },
+    usageComplete: true,
+  });
+  assert.equal(Reflect.get(recorded[1], 'usage'), undefined);
 
   appendFileSync(
     rollout,
-    started(25, 'next-turn') + completed(26, 'next-turn', 'https://github.com/o/r/pull/3')
+    started(25, 'next-turn') +
+      context(25, 'next-turn') +
+      usage(25, 'next-turn', 'response-c', 40, 2) +
+      completed(26, 'next-turn', 'https://github.com/o/r/pull/3')
   );
   touch();
   await refresh();
   const next = turns.list(ref);
   assert.equal(next.length, 8, 'the next read continues from where the last one stopped');
   assert.deepEqual(next[7].urls, ['https://github.com/o/r/pull/3']);
+  assert.deepEqual(Reflect.get(next[7], 'usage'), {
+    models: [{ model: 'fixture-model', rounds: 1, input: 10, cacheRead: 20, cacheWrite: 10, output: 2 }],
+    context: { first: 40, peak: 40 },
+    usageComplete: true,
+  });
   evidence.afterAppend = next[7];
   evidence.verified = true;
   console.log('VERIFIED: Codex turns are recorded by turn ID; a read continues from its cursor');
