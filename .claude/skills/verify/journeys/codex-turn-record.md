@@ -5,6 +5,12 @@ PR, an aborted turn, a turn with no input, a steered turn, an unreadable line an
 running turn. The session watcher records nothing while the worker runs, then records
 each turn under its native turn ID. New turns appended later continue from the cursor.
 
+The big turn has two distinct Codex usage records, a duplicate record, and a
+record for another turn. Storage and `work.turns` report two calls with cache
+tokens counted once. A turn with no usage leaves the field absent. An unreadable
+turn or a mismatch with Codex's cumulative turn totals keeps the known cost and
+marks it incomplete. The appended turn gets its own total.
+
 Read SKILL.md's shared isolation setup. The helper owns a real test daemon, a fresh
 home and a synthetic Codex state database and log. No provider, model, GUI or port
 8399.

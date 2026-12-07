@@ -13,8 +13,8 @@ export const recordWorkTurns = defineDbOp({
   mode: 'write',
   run: (db: Database, { ref, turns }: { ref: WorkRef; turns: readonly WorkTurnFact[] }): void => {
     const write = db.prepare(`INSERT OR REPLACE INTO work_turns
-      (ref, id, started_at, ended_at, ended, inputs, urls, final_urls, complete, cursor)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      (ref, id, started_at, ended_at, ended, inputs, urls, final_urls, complete, cursor, usage)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const index = db.prepare(
       'INSERT OR IGNORE INTO work_turn_urls (url, ref, turn_id) VALUES (?, ?, ?)'
     );
@@ -30,17 +30,19 @@ export const recordWorkTurns = defineDbOp({
         JSON.stringify(turn.urls),
         JSON.stringify(turn.finalUrls),
         Number(turn.complete),
-        turn.cursor
+        turn.cursor,
+        turn.usage ? JSON.stringify(turn.usage) : null
       );
     }
   },
 });
 
-type TurnRow = Omit<WorkTurnFact, 'inputs' | 'urls' | 'finalUrls' | 'complete'> & {
+type TurnRow = Omit<WorkTurnFact, 'inputs' | 'urls' | 'finalUrls' | 'complete' | 'usage'> & {
   inputs: string;
   urls: string;
   finalUrls: string;
   complete: number;
+  usage: string | null;
 };
 
 export type WorkTurnMention = WorkTurnFact & {
@@ -49,14 +51,15 @@ export type WorkTurnMention = WorkTurnFact & {
 };
 
 const TURN_COLUMNS = `id, started_at AS startedAt, ended_at AS endedAt, ended, inputs, urls,
-  final_urls AS finalUrls, complete, cursor`;
+  final_urls AS finalUrls, complete, cursor, usage`;
 
-const readTurnRow = (row: TurnRow): WorkTurnFact => ({
+const readTurnRow = ({ usage, ...row }: TurnRow): WorkTurnFact => ({
   ...row,
   inputs: JSON.parse(row.inputs),
   urls: JSON.parse(row.urls),
   finalUrls: JSON.parse(row.finalUrls),
   complete: !!row.complete,
+  ...(usage ? { usage: JSON.parse(usage) } : {}),
 });
 
 export class WorkTurnRepository {

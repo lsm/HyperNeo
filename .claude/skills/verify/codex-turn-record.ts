@@ -3,10 +3,13 @@ import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import type { WorkTurnFact } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { neoFolder } from '../../../packages/daemon/src/lib/neo/folder.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { WorkTurnRepository } from '../../../packages/daemon/src/storage/repositories/work-turn-repository.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -36,12 +39,20 @@ const ran = (second: number, output: string) =>
   line(second, 'response_item', { type: 'function_call_output', call_id: 'c', output });
 const context = (second: number, turn: string) =>
   line(second, 'turn_context', { turn_id: turn, model: 'fixture-model' });
-const usage = (second: number, turn: string, response: string, input: number, output: number) =>
+const usage = (
+  second: number,
+  turn: string,
+  response: string,
+  input: number,
+  output: number,
+  turnTotals?: { input_tokens: number; cached_input_tokens: number; cache_write_input_tokens: number; output_tokens: number }
+) =>
   line(second, 'token_usage_record', {
     turn_id: turn,
     root_turn_id: turn,
     response_id: response,
     usage: { input_tokens: input, cached_input_tokens: 20, cache_write_input_tokens: 10, output_tokens: output },
+    turn_token_usage: turnTotals,
   });
 
 const rollout = join(run, 'data/rollout.jsonl');
@@ -55,7 +66,10 @@ writeFileSync(
     ran(3, 'https://github.com/o/r/pull/1'),
     ran(4, 'x'.repeat(6 * 1024 * 1024)),
     usage(4, 'big-turn', 'response-a', 100, 5),
-    usage(4, 'big-turn', 'response-b', 130, 7),
+    usage(4, 'big-turn', 'response-b', 130, 7, {
+      input_tokens: 230, cached_input_tokens: 40, cache_write_input_tokens: 20, output_tokens: 12,
+    }),
+    usage(4, 'unrelated-turn', 'response-other', 400, 50),
     completed(5, 'big-turn', 'Opened https://github.com/o/r/pull/1'),
     started(6, 'mention-turn'),
     said(7, 'input-mention', 'Look at https://github.com/o/r/pull/9'),
@@ -65,13 +79,19 @@ writeFileSync(
     ran(11, 'https://github.com/o/r/pull/2'),
     line(12, 'event_msg', { type: 'turn_aborted', turn_id: 'aborted-turn', reason: 'interrupted' }),
     started(13, 'no-input-turn'),
+    context(13, 'no-input-turn'),
     said(14, 'env', '<environment_context>x</environment_context>'),
+    usage(14, 'no-input-turn', 'response-gap', 80, 7, {
+      input_tokens: 120, cached_input_tokens: 30, cache_write_input_tokens: 15, output_tokens: 9,
+    }),
     completed(15, 'no-input-turn', 'Continued.'),
     started(16, 'shared-turn'),
     said(17, 'input-a', 'First'),
     said(18, 'input-b', 'Steered in'),
     completed(19, 'shared-turn', 'Both done.'),
     started(20, 'unreadable-turn'),
+    context(20, 'unreadable-turn'),
+    usage(20, 'unreadable-turn', 'response-partial', 60, 1),
     '{broken\n',
     completed(21, 'unreadable-turn', 'Done.'),
     started(22, 'running-turn'),
@@ -95,6 +115,13 @@ const app = await createDaemonApp({
   verbose: false,
 });
 assert.notEqual(app.server.port, 8399);
+const hub = new MessageHub({ defaultSessionId: 'global' });
+const socket = new WebSocketClientTransport({
+  url: `ws://127.0.0.1:${app.server.port}/ws`,
+  autoReconnect: false,
+  createSocket: createLocalSocket,
+});
+hub.registerTransport(socket);
 const evidence: Record<string, unknown> = { daemonPort: app.server.port };
 const refresh = async () => {
   const job = app.jobQueue.enqueue({
@@ -156,12 +183,22 @@ try {
       ['running-turn', 'completed', [], ['https://example.com/not-finished'], true],
     ]
   );
-  assert.deepEqual(Reflect.get(recorded[0], 'usage'), {
+  const bigUsage = {
     models: [{ model: 'fixture-model', rounds: 2, input: 170, cacheRead: 40, cacheWrite: 20, output: 12 }],
     context: { first: 100, peak: 130 },
     usageComplete: true,
+  };
+  assert.deepEqual(recorded[0].usage, bigUsage);
+  assert.equal(recorded[1].usage, undefined);
+  assert.equal(recorded[3].usage?.usageComplete, false);
+  assert.equal(recorded[5].usage?.usageComplete, false);
+  await socket.connect();
+  const page = await hub.request<{ ok: true; value: { turns: WorkTurnFact[] } }>('operation.invoke', {
+    name: 'work.turns',
+    input: { ref, limit: 1 },
   });
-  assert.equal(Reflect.get(recorded[1], 'usage'), undefined);
+  assert.equal(page.ok, true);
+  assert.deepEqual(page.value.turns[0].usage, bigUsage);
 
   appendFileSync(
     rollout,
@@ -175,15 +212,17 @@ try {
   const next = turns.list(ref);
   assert.equal(next.length, 8, 'the next read continues from where the last one stopped');
   assert.deepEqual(next[7].urls, ['https://github.com/o/r/pull/3']);
-  assert.deepEqual(Reflect.get(next[7], 'usage'), {
+  assert.deepEqual(next[7].usage, {
     models: [{ model: 'fixture-model', rounds: 1, input: 10, cacheRead: 20, cacheWrite: 10, output: 2 }],
     context: { first: 40, peak: 40 },
     usageComplete: true,
   });
   evidence.afterAppend = next[7];
   evidence.verified = true;
-  console.log('VERIFIED: Codex turns are recorded by turn ID; a read continues from its cursor');
+  console.log('PASS: 8 stored turns, 2 distinct calls in the first turn, 1 after resume, and usage returned by work.turns');
 } finally {
+  await socket.close();
+  hub.cleanup();
   codex.close();
   await app.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));

@@ -127,6 +127,22 @@ export const WorkTurnFactSchema = z.object({
   finalUrls: z.array(z.string()),
   complete: z.boolean(),
   cursor: z.string().min(1),
+  usage: z
+    .object({
+      models: z.array(
+        z.object({
+          model: z.string(),
+          rounds: z.number(),
+          input: z.number(),
+          cacheRead: z.number(),
+          cacheWrite: z.number(),
+          output: z.number(),
+        })
+      ),
+      context: z.object({ first: z.number(), peak: z.number() }),
+      usageComplete: z.boolean(),
+    })
+    .optional(),
 });
 
 export const AdapterIdentitySchema = z.object({
