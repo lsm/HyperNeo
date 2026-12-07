@@ -150,6 +150,10 @@ fi
 stop_desktop
 
 made_link
+env -i HOME="$DESKTOP_HOME" PATH="$HOME/.cargo/bin:$BIN_PATH" \
+  CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/packages/desktop/src-tauri/target}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" \
+  cargo test --locked --manifest-path packages/desktop/src-tauri/Cargo.toml --lib --no-run > "$RUN/ticket-build.log" 2>&1 ||
+  { cat "$RUN/ticket-build.log" >&2; exit 1; }
 env -i HOME="$DESKTOP_HOME" PATH="$HOME/.cargo/bin:$BIN_PATH" VERIFY_JOIN_LINK="$LINK" \
   CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/packages/desktop/src-tauri/target}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" \
   cargo test --locked --manifest-path packages/desktop/src-tauri/Cargo.toml --lib \

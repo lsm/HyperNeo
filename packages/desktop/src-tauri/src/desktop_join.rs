@@ -144,7 +144,7 @@ pub(crate) fn remember(path: &Path, server: &JoinedServer) -> std::io::Result<()
 	Ok(())
 }
 
-fn refusal(status: reqwest::StatusCode, error: Option<&str>, retry_after_ms: Option<u64>) -> String {
+fn refusal(link: bool, status: reqwest::StatusCode, error: Option<&str>, retry_after_ms: Option<u64>) -> String {
 	match (status.as_u16(), error) {
 		(429, _) => {
 			let minutes = retry_after_ms.unwrap_or(60_000).div_ceil(60_000).max(1);
@@ -157,7 +157,7 @@ fn refusal(status: reqwest::StatusCode, error: Option<&str>, retry_after_ms: Opt
 		(_, Some("non_human_code_in_browser")) => {
 			"That code is not for a person's device. Make a pairing code for this computer.".into()
 		}
-		(404, _) => "That HyperNeo does not take pairing links. Use a pairing code instead.".into(),
+		(404, _) if link => "That HyperNeo does not take pairing links. Use a pairing code instead.".into(),
 		(_, Some("ticket_unusable" | "used")) => {
 			"That pairing link was already used or has expired. Make a new one on the paired device.".into()
 		}
@@ -165,6 +165,7 @@ fn refusal(status: reqwest::StatusCode, error: Option<&str>, retry_after_ms: Opt
 		(_, Some("expired" | "cancelled")) => {
 			"That pairing link expired or was cancelled before it was allowed. Make a new one on the paired device.".into()
 		}
+		_ if link => "That pairing link was not accepted. Make a new one on the paired device.".into(),
 		_ => "That pairing code was not accepted. Make a new one on the paired device.".into(),
 	}
 }
@@ -190,8 +191,8 @@ async fn answer(response: reqwest::Response) -> (reqwest::StatusCode, serde_json
 	(response.status(), response.json().await.unwrap_or_default())
 }
 
-fn refused(status: reqwest::StatusCode, body: &serde_json::Value) -> String {
-	refusal(status, body["error"].as_str(), body["retryAfterMs"].as_u64())
+fn refused(link: bool, status: reqwest::StatusCode, body: &serde_json::Value) -> String {
+	refusal(link, status, body["error"].as_str(), body["retryAfterMs"].as_u64())
 }
 
 async fn join(server: &tauri::Url, join: &Join) -> Result<JoinedServer, String> {
@@ -222,7 +223,7 @@ async fn redeem(client: &reqwest::Client, server: &tauri::Url, code: &str) -> Re
 			device_id: device_id.into(),
 			credential,
 		}),
-		_ => Err(refused(status, &body)),
+		_ => Err(refused(false, status, &body)),
 	}
 }
 
@@ -238,7 +239,7 @@ async fn bind_ticket(client: &reqwest::Client, server: &tauri::Url, ticket: &str
 	let body = serde_json::json!({ "ticket": ticket, "phoneKey": phone_key, "name": "HyperNeo Desktop" });
 	let (status, bound) = answer(post(client, server, "/pair2/bind", body).await?).await;
 	let (Some(request_id), Some(nonce)) = (bound["requestId"].as_str(), bound["bindNonce"].as_str()) else {
-		return Err(refused(status, &bound));
+		return Err(refused(true, status, &bound));
 	};
 	let signature = encode(key.sign(format!("{request_id}:{nonce}").as_bytes()).as_ref());
 	let body = serde_json::json!({ "requestId": request_id, "phoneKey": phone_key, "signature": signature });
@@ -253,7 +254,7 @@ async fn bind_ticket(client: &reqwest::Client, server: &tauri::Url, ticket: &str
 				})
 			}
 			(_, _, Some("not_approved")) => tokio::time::sleep(Duration::from_secs(2)).await,
-			_ => return Err(refused(status, &done)),
+			_ => return Err(refused(true, status, &done)),
 		}
 	}
 }
@@ -438,17 +439,19 @@ mod tests {
 	#[test]
 	fn a_ticket_refusal_says_what_the_owner_did() {
 		let forbidden = reqwest::StatusCode::FORBIDDEN;
-		assert!(refusal(forbidden, Some("ticket_unusable"), None).contains("link"));
-		assert!(refusal(forbidden, Some("denied"), None).contains("declined"));
-		assert!(refusal(forbidden, Some("expired"), None).contains("expired"));
-		assert!(refusal(reqwest::StatusCode::NOT_FOUND, Some("not_found"), None).contains("pairing code instead"));
+		assert!(refusal(true, forbidden, Some("ticket_unusable"), None).contains("link"));
+		assert!(refusal(true, forbidden, Some("denied"), None).contains("declined"));
+		assert!(refusal(true, forbidden, Some("expired"), None).contains("expired"));
+		assert!(refusal(true, reqwest::StatusCode::NOT_FOUND, Some("not_found"), None).contains("pairing code instead"));
+		assert!(refusal(true, forbidden, Some("bad_proof"), None).contains("pairing link was not accepted"));
+		assert!(refusal(false, reqwest::StatusCode::NOT_FOUND, None, None).contains("pairing code was not accepted"));
 	}
 
 	#[test]
 	fn a_rate_limit_names_the_wait_the_server_gave() {
 		let limited = reqwest::StatusCode::TOO_MANY_REQUESTS;
-		assert_eq!(refusal(limited, Some("pairing_locked"), Some(14 * 60_000 + 1)), "Too many tries. Try again in 15 minutes.");
-		assert_eq!(refusal(limited, Some("pairing_rate_limited"), Some(20_000)), "Too many tries. Try again in 1 minute.");
+		assert_eq!(refusal(false, limited, Some("pairing_locked"), Some(14 * 60_000 + 1)), "Too many tries. Try again in 15 minutes.");
+		assert_eq!(refusal(false, limited, Some("pairing_rate_limited"), Some(20_000)), "Too many tries. Try again in 1 minute.");
 	}
 
 	#[test]
