@@ -40,6 +40,21 @@ two prompt boundaries between reads, refresh once. Observe just the latest
 boundary being considered and dropped as covered, with the original card and
 mailbox count unchanged.
 
+Answer the card with `neo.question.answer` while Codex still waits. With the
+same synced worker row, the next refresh sends the held event unchanged.
+Make Neo unavailable on a later wait while the synced row shows new activity
+and the direct status still shows `needs_you`. The ladder starts a fresh
+incident. Restore Neo and interrupt once after mailbox handoff. The original
+event is sent again with the same identity and adds only one mailbox entry.
+
+Finally let the synced row look idle long enough for redispatch. The synthetic
+Codex peer acknowledges the stop request and still reports `needs_you`. Neo
+observes a stalled todo with its original worker. When Neo becomes available,
+refresh replays the staged wake through the unchanged worker row and relay
+still opens its linked card.
+
 `codex-work-status.json` records the RPC reads, app-server traffic, attention
 outcomes and relay result. Without the due gate, Neo misses the pre-anchor wait.
 Without staging before delivery, the relay at handoff finds no staged question.
+Without stored replay, acknowledging the first card leaves the mailbox at one
+wake.
