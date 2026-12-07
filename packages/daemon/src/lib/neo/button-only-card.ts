@@ -11,9 +11,11 @@ import { isHumanWorkDecision } from './proposal.ts';
 
 export const NEO_GOAL_CONFIRM = 'goal-confirm';
 export const NEO_BUTTON_ONLY = 'button-only';
+export const NEO_CARD_BUTTON_ONLY = 'card-button-only';
 
 const hasButtonOnlyBinding = (question: NeoQuestion, homeRoot: string) =>
   question.cause === NEO_BUTTON_ONLY ||
+  question.cause === NEO_CARD_BUTTON_ONLY ||
   question.cause === NEO_GOAL_CONFIRM ||
   question.cause === NEO_PLAN_DESIGN_SCOPE ||
   isHumanWorkDecision(question) ||

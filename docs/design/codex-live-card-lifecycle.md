@@ -47,9 +47,19 @@ advance across a restart cannot hide a boundary.
 1. a settled not-waiting reading followed by a settled waiting reading
    ("settled" as in the merged rules: by a resume with no reconciliation
    pending); or
-2. within one attach generation, a new request id recorded after a nonempty set
-   of ids recorded in that same generation was all resolved. Ids replayed on
-   attach set the current set; they never advance `wait`.
+2. within one attach generation, a request id not recorded before in this turn,
+   recorded after a nonempty set of ids recorded in that same generation was all
+   resolved.
+
+On resume, Codex replays pending requests as ordinary requests with their
+original ids, one at a time and interleaved with live traffic, and sends no
+replay-end marker. The observer cannot tell a replay from a fresh request, so it
+does not try. It keeps the request ids it recorded in the turn across socket
+drops, like `wait`. A replayed prompt it saw before has a recorded id and keeps
+the same card. Only a prompt first seen after the previous ones resolved is a
+new wait. A daemon restart forgets the ids, so a replay seen after another
+prompt resolved can advance `wait` once; the prompt is still pending, so the new
+card is for a live wait.
 
 It becomes `max(now, wait + 1)`, so it grows strictly, even in the same
 millisecond. A new turn id resets it to 0. Rule 2 catches prompt A ending and B
@@ -259,4 +269,6 @@ so the reuse rule above applies to the tracked todo.
   the card write: no card opens. The reverse order: `follow` starts its status
   read, the card commits, then the read returns a settled `running`: the runner
   retires the card.
-- Rule 2: ids replayed on attach, then resolved: `wait` does not advance.
+- Rule 2 across a reconnect: A recorded, the socket drops, and on the new
+  socket a fresh B is recorded and resolved before Codex replays A: `wait` does
+  not advance, and A keeps its card.

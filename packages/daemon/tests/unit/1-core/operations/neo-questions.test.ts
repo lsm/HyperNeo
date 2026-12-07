@@ -944,7 +944,7 @@ describe('neo.question.retire and replaces', () => {
     try {
       const input = { kind: 'choice', text: 'Apply?', options: ['Apply'], buttonOnly: true };
       const card = await asked(input);
-      expect(card.cause).toBe('button-only');
+      expect(card.cause).toBe('card-button-only');
       const refused = { ok: false, reason: expect.stringContaining('human_decision_required:') };
       expect(
         await call('neo.question.ask', { ...input, askId: 'ask', replaces: card.id })

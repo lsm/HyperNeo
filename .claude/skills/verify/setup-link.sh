@@ -5,8 +5,14 @@
 # Usage: setup-link.sh <port>   (never 8399). Tokens and credentials are never echoed.
 set -euo pipefail
 PORT=${1:?usage: setup-link.sh <port>}
-[ "$PORT" = 8399 ] && { echo "refusing 8399"; exit 1; }
-lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 && { echo "port $PORT is busy"; exit 1; }
+WEB=${2:-}
+TLS_PORT=$((PORT + 1))
+PORTS=("$PORT")
+[ "$WEB" = --web ] && PORTS+=("$TLS_PORT")
+for p in "${PORTS[@]}"; do
+  [ "$p" = 8399 ] && { echo "refusing 8399"; exit 1; }
+  lsof -nP -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1 && { echo "port $p is busy"; exit 1; }
+done
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 RUN=$(mktemp -d "${TMPDIR:-/tmp}/setup-link.XXXXXX")
 mkdir -p "$RUN/home" "$RUN/data"
@@ -14,9 +20,15 @@ ENV=(env -i HOME="$RUN/home" PATH="$(dirname "$(command -v bun)"):/usr/bin:/bin:
   TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data")
 BASE="http://127.0.0.1:$PORT"
 PID=
+FRONT=
 FAILED=0
 cd "$ROOT"
-cleanup() { [ -n "$PID" ] && kill "$PID" 2>/dev/null; wait 2>/dev/null; rm -rf "$RUN"; }
+cleanup() {
+  [ -z "$PID" ] || kill "$PID" 2>/dev/null || true
+  [ -z "$FRONT" ] || kill "$FRONT" 2>/dev/null || true
+  wait 2>/dev/null
+  rm -rf "$RUN"
+}
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -51,6 +63,26 @@ reset_human() {
   "${ENV[@]}" HYPERNEO_SESSION_DOOR="$RUN/data/session-door.sock" bun run packages/cli/main.ts \
     devices reset-human | python3 -c "import json,sys;print(json.load(sys.stdin)['ok'])"
 }
+
+if [ "$WEB" = --web ]; then
+  ENV+=(HYPERNEO_PAIRING_V2=on)
+  start web
+  "${ENV[@]}" bun .claude/skills/verify/tls-front.ts "$TLS_PORT" "$PORT" "$RUN/tls" \
+    > "$RUN/tls.log" 2>&1 &
+  FRONT=$!
+  for _ in $(seq 1 20); do
+    curl -kfs -o /dev/null "https://127.0.0.1:$TLS_PORT/setup" && break
+    sleep 1
+  done
+  env -i HOME="$RUN/home" TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=test \
+    PATH="$(dirname "$(command -v node)"):/usr/bin:/bin:/usr/sbin" \
+    NODE_PATH="${NODE_PATH:-/opt/homebrew/lib/node_modules/@playwright/cli/node_modules}" \
+    VERIFY_BROWSER="${VERIFY_BROWSER:-}" \
+    node .claude/skills/verify/first-run-setup-web.mjs "$TLS_PORT" "$RUN"
+  check "name saved by the setup page" "Setup browser" "$(sqlite3 -readonly "$RUN/data/daemon.db" \
+    "SELECT name FROM paired_devices WHERE kind='human' AND owner=1 AND revoked_at IS NULL")"
+  exit "$FAILED"
+fi
 
 start 1
 TOKEN=$(link_token)

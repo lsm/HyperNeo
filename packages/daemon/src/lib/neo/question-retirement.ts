@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { neoCardPolicy } from './card-policy.ts';
 import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
@@ -61,6 +62,24 @@ export function createQuestionRetirement(
           ? { reason: null }
           : { value: question },
       'question',
+      'result:retired'
+    )
+    .pipe(
+      (question: NeoQuestion, now: number) =>
+        store.inTransaction(() => {
+          const decision = neoCardPolicy(packs(), { kind: 'sweep', question });
+          return decision?.kind === 'reject' && decision.retire
+            ? {
+                reason: store.retireCheckedQuestion(
+                  question,
+                  question.retireWhen ?? null,
+                  decision.reason,
+                  now
+                ),
+              }
+            : { value: question };
+        }),
+      ['question', 'now'],
       'result:retired'
     )
     .pipe(questionCheckTodo, ['question', 'todo'], 'checked')
