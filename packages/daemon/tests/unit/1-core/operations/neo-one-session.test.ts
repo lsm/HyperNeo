@@ -111,7 +111,7 @@ describe('Neo as one session', () => {
     });
   });
 
-  test('root works a moved ask and its failed todo reaches root on Neo’s list', async () => {
+  test('root works a moved ask and its failed todo reaches root in an attention round', async () => {
     openMatter('open', holder);
     migrateHolderOwnership();
     const invoke = (name: string, input: unknown, as: OperationCaller) =>
@@ -135,13 +135,13 @@ describe('Neo as one session', () => {
     });
     expect(service.todos.getTodo(id)).toMatchObject({ state: 'blocked', blockedBy: 'failure' });
     expect(told).toEqual([]);
-    await service['sweepAttention'](Date.now());
+    await service.sweepPacks();
     expect(
       db
         .getJobQueueRepo()
         .listActiveByPayload('mailbox', { 'to.sessionId': root })
         .map((job) => JSON.stringify(job.payload.message))
-        .filter((text) => text.includes('Steps waiting on your next move'))
+        .filter((text) => text.includes('# Neo attention round'))
     ).toEqual([expect.stringContaining(`(${id}): it failed`)]);
   });
 
