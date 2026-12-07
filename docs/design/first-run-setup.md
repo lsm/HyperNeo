@@ -45,7 +45,8 @@ permissions checks (owner uid and no group or other permission bits on POSIX, fi
 through `checkWindowsCredential` on Windows).
 Once `hyperneo open` and the web setup page ship, the daemon
 prints `Run hyperneo open to finish setup.` The command opens `<url>/setup#<token>` in the
-default browser. The URL uses the dialable address `runtime.json` already advertises
+default browser, or prints that link when it cannot open one (a headless machine, an SSH
+session). The URL uses the dialable address `runtime.json` already advertises
 (`dialableHost` in `daemon/src/lib/runtime-descriptor.ts`: the bound host, with a wildcard
 bind shown as `127.0.0.1`).
 Opening the link grants the browser the first human device, the same grant as a

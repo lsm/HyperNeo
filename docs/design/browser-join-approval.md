@@ -113,7 +113,9 @@ When several approvers are around, whichever acts first wins. The others' cards 
 
 **4. The same machine needs no approval.** `hyperneo open` asks the daemon over the local
 credential for a one-time link and opens the default browser on it; the link redeems at
-`/setup`. The first-run setup plan owns the web page and the first-device command.
+`/setup`. When it cannot open a browser (a headless machine, an SSH session), it prints
+the link instead; the human ran the command, so the link reaches their terminal, not the
+daemon's logs. Over SSH they open it through an SSH port forward or the daemon's HTTPS address. The first-run setup plan owns the web page and the first-device command.
 
 - In the first-device window it is the setup link and grants the owner. This is the one
   way a human at a terminal gets the setup link. The daemon prints only `Run hyperneo open
