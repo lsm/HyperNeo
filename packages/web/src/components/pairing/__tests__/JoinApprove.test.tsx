@@ -55,7 +55,7 @@ describe('JoinApprovePage', () => {
     openApproveLink('req-linked');
     const fetchMock = serve({
       status: 200,
-      body: { requests: [waiting('req-other'), waiting('req-linked')] },
+      body: { now: NOW, requests: [waiting('req-other'), waiting('req-linked')] },
     });
     const page = render(<JoinApprovePage />);
 
@@ -88,7 +88,7 @@ describe('JoinApprovePage', () => {
   it('says a wrong code denied the request', async () => {
     openApproveLink('req-linked');
     serve(
-      { status: 200, body: { requests: [waiting('req-linked')] } },
+      { status: 200, body: { now: NOW, requests: [waiting('req-linked')] } },
       { status: 403, body: { error: 'denied' } }
     );
     const page = render(<JoinApprovePage />);
@@ -114,16 +114,32 @@ describe('JoinApprovePage', () => {
 
   it('says when the linked request is no longer waiting', async () => {
     openApproveLink('req-gone');
-    serve({ status: 200, body: { requests: [waiting('req-other')] } });
+    serve({ status: 200, body: { now: NOW, requests: [waiting('req-other')] } });
     const page = render(<JoinApprovePage />);
     await wait();
     page.getByText('This request is no longer waiting. Ask the new browser to request again.');
   });
 
+  it('counts time left on the daemon clock when the browser clock is off', async () => {
+    openApproveLink('req-linked');
+    const daemonNow = NOW - 10 * 60_000;
+    serve({
+      status: 200,
+      body: {
+        now: daemonNow,
+        requests: [{ ...waiting('req-linked'), expiresAt: daemonNow + 75_000 }],
+      },
+    });
+    const page = render(<JoinApprovePage />);
+    await wait();
+    page.getByText('1:15 left');
+    expect(page.getByRole('button', { name: 'Approve' })).toBeTruthy();
+  });
+
   it('keeps the code entry after a failed approval so it can be tried again', async () => {
     openApproveLink('req-linked');
     const fetchMock = serve(
-      { status: 200, body: { requests: [waiting('req-linked')] } },
+      { status: 200, body: { now: NOW, requests: [waiting('req-linked')] } },
       { status: 503, body: {} }
     );
     const page = render(<JoinApprovePage />);
@@ -159,9 +175,9 @@ describe('JoinRequestsCard', () => {
     const fetchMock = serve([
       {
         status: 200,
-        body: { requests: [waiting('req-a'), waiting('req-b', 30)] },
+        body: { now: NOW, requests: [waiting('req-a'), waiting('req-b', 30)] },
       },
-      { status: 200, body: { requests: [] } },
+      { status: 200, body: { now: NOW, requests: [] } },
     ]);
     const card = render(<JoinRequestsCard />);
 
@@ -184,7 +200,7 @@ describe('JoinRequestsCard', () => {
   });
 
   it('shows nothing when no request is waiting', async () => {
-    const fetchMock = serve({ status: 200, body: { requests: [] } });
+    const fetchMock = serve({ status: 200, body: { now: NOW, requests: [] } });
     const card = render(<JoinRequestsCard />);
     await wait();
     expect(fetchMock).toHaveBeenCalledWith('/join/pending', expect.anything());

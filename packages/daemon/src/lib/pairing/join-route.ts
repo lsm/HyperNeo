@@ -137,7 +137,11 @@ export function createJoinRoute({ db, now, port, httpsHosts, authenticate }: Joi
       const identity = await authenticate(req, remoteAddress);
       const synthetic = /^(local-rpc|agent-read):/.test(identity?.deviceId ?? '');
       if (identity?.kind !== 'human' || synthetic) return answer(403, { error: 'not_allowed' });
-      return answer(200, { requests: await db.call(pairingRequestReads, 'pendingJoins', now()) });
+      const at = now();
+      return answer(200, {
+        now: at,
+        requests: await db.call(pairingRequestReads, 'pendingJoins', at),
+      });
     }
 
     if (path === '/join/approve') {

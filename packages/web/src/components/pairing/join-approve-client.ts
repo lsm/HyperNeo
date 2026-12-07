@@ -14,7 +14,7 @@ export type JoinApproveOutcome = 'approved' | 'denied' | 'gone' | 'not_paired' |
 
 type Reply = {
   status: number;
-  body: { requests?: JoinRequest[]; error?: string };
+  body: { now?: number; requests?: JoinRequest[]; error?: string };
 };
 
 const postJoin = async (path: string, body: object): Promise<Reply> => {
@@ -34,10 +34,13 @@ const postJoin = async (path: string, body: object): Promise<Reply> => {
 export function toJoinListing(reply: Reply, now: number): JoinListing | null {
   if (reply.status === 403)
     return { kind: reply.body.error === 'transport_refused' ? 'refused' : 'not_paired' };
-  if (reply.status !== 200 || !Array.isArray(reply.body.requests)) return null;
+  const { requests, now: daemonNow } = reply.body;
+  if (reply.status !== 200 || !Array.isArray(requests) || typeof daemonNow !== 'number')
+    return null;
+  const offset = now - daemonNow;
   return {
     kind: 'list',
-    requests: reply.body.requests.filter((r) => r.expiresAt > now),
+    requests: requests.map((r) => ({ ...r, expiresAt: r.expiresAt + offset })),
   };
 }
 

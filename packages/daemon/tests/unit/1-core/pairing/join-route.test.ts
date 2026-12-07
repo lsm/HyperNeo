@@ -184,6 +184,7 @@ describe('/join routes', () => {
     const listed = await pending();
     expect(listed.status).toBe(200);
     expect(await listed.json()).toEqual({
+      now,
       requests: [
         {
           requestId: waiting.made.requestId,
@@ -197,7 +198,7 @@ describe('/join routes', () => {
     expect((await pending('local-rpc:web')).status).toBe(403);
 
     now = waiting.made.expiresAt;
-    expect(await (await pending()).json()).toEqual({ requests: [] });
+    expect(await (await pending()).json()).toEqual({ now, requests: [] });
   });
 
   test('another browser that knows only the request id cannot complete', async () => {
