@@ -18,8 +18,8 @@ try {
       viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 },
       hasTouch: touch,
     });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
       page.setDefaultTimeout(10000);
       await page.goto(url);
       if (touch) await page.getByRole('button', { name: /^Your work/ }).click();
@@ -45,26 +45,33 @@ try {
       assert.equal(await page.getByRole('searchbox').count(), 0);
       await page.screenshot({ path: join(evidence, `${layout}-open.png`) });
 
-      await search('Amber answer cipher');
+      await search('Amber cipher');
       await page.getByRole('button', { name: /Amber answer cipher/i }).click();
-      const answered = page.getByRole('dialog', { name: 'Previously answered preference' });
+      const answered = page.getByRole('dialog', { name: 'Answered' });
+      await answered.getByText('Previously answered preference', { exact: true }).waitFor();
       await answered.getByText('Amber answer cipher', { exact: true }).waitFor();
       assert.equal(await answered.getByRole('button', { name: 'Confirm' }).count(), 0);
       await page.screenshot({ path: join(evidence, `${layout}-answered.png`) });
       await page.keyboard.press('Escape');
       await answered.waitFor({ state: 'hidden' });
 
-      await search('sunset');
-      const result = page.getByRole('button', { name: /sunset preference/ });
+      const name = touch ? 'sunrise' : 'sunset';
+      await search(name);
+      const result = page.getByRole('button', { name: new RegExp(`${name} preference`) });
       await result.waitFor();
-      const retired = await context.request.post(new URL('/__verify-retire-search-card', url).href);
+      const retired = await context.request.post(new URL(`/__verify-retire-search-card?case=${name}`, url).href);
       assert.equal(retired.status(), 204);
       await result.click();
-      const dialog = page.getByRole('dialog', { name: 'Review the sunset preference' });
+      const dialog = page.getByRole('dialog', { name: 'No longer needed' });
+      await dialog.getByText(`Review the ${name} preference`, { exact: true }).waitFor();
       await dialog.getByText('Preference superseded', { exact: true }).waitFor();
       assert.equal(await dialog.getByRole('button', { name: 'Confirm' }).count(), 0);
       await page.screenshot({ path: join(evidence, `${layout}-retired.png`) });
       observations.push({ layout, openInInbox: true, answeredByText: true, retiredAfterSearch: true });
+    } catch (error) {
+      await page.screenshot({ path: join(evidence, `${layout}-failure.png`) });
+      writeFileSync(join(evidence, `${layout}-failure.txt`), await page.locator('body').innerText());
+      throw error;
     } finally {
       await context.close();
     }

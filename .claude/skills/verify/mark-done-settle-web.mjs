@@ -35,7 +35,7 @@ try {
     if (width < 800) await page.getByRole('button', { name: /^Your work/ }).click();
     const card = (id) => revealAsk(page, id);
     const chinese = locale === 'zh-Hans';
-    const actions = chinese ? '更多操作' : 'Ask actions';
+    const actions = chinese ? '更多操作' : 'Matter actions';
     const markDone = chinese ? '标记做完' : 'Mark done';
     if (mode === 'verify') {
       const unfinished = await card('unfinished');
@@ -71,7 +71,7 @@ try {
       }
     }
     if (width === 1280) {
-      await (await card('finish')).getByRole('button', { name: 'Ask actions' }).click();
+      await (await card('finish')).getByRole('button', { name: 'Matter actions' }).click();
       await page.getByRole('menuitem', { name: 'Mark done' }).click();
       if (mode === 'before') {
         await page.getByRole('alert').filter({ hasText: 'todos_unfinished' }).waitFor();
@@ -81,7 +81,7 @@ try {
         break;
       }
       await page.locator('[data-ask="finish"][data-ask-state="done"]:visible').waitFor();
-      await (await card('finish')).getByRole('button', { name: 'Ask actions' }).click();
+      await (await card('finish')).getByRole('button', { name: 'Matter actions' }).click();
       await page.getByRole('menuitem', { name: 'Mark done' }).waitFor({ state: 'hidden' });
       evidence.settledActions = await page.getByRole('menuitem').allTextContents();
       assert.deepEqual(evidence.settledActions, ['Copy link', 'Reply']);
@@ -89,7 +89,7 @@ try {
       await page.getByRole('menu').waitFor({ state: 'hidden' });
       await (await card('finish')).screenshot({ path: `${run}/evidence/marked-done.png` });
     }
-    await (await card('stop-failure')).getByRole('button', { name: 'Ask actions' }).click();
+    await (await card('stop-failure')).getByRole('button', { name: 'Matter actions' }).click();
     await page.getByRole('menuitem', { name: 'Mark done' }).click();
     const alert = (await card('stop-failure')).getByRole('alert');
     await alert.waitFor();
@@ -98,7 +98,7 @@ try {
     assert.equal(await (await card('finish')).getByRole('alert').count(), 0);
     await (await card('stop-failure')).screenshot({ path: `${run}/evidence/card-error-${width}.png` });
     await page.getByRole('menu').waitFor({ state: 'hidden' });
-    await (await card('stop-failure')).getByRole('button', { name: 'Ask actions' }).click();
+    await (await card('stop-failure')).getByRole('button', { name: 'Matter actions' }).click();
     await page.getByRole('menuitem', { name: 'Mark done' }).click();
     await alert.waitFor();
     evidence.widths.push({ width, cardError: await alert.innerText(), retry: true });

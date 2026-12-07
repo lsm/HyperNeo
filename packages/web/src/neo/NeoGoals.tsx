@@ -1,8 +1,4 @@
-import type {
-  NeoAskEntry,
-  NeoQuestionAnswer,
-  NeoQuestionEntry,
-} from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestionAnswer, NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { useEffect, useState } from 'preact/hooks';
@@ -68,11 +64,9 @@ async function read<T>(name: OperationName, input: unknown): Promise<T> {
 
 async function readCard(question: GoalQuestion): Promise<NeoQuestionEntry | null> {
   const id = question.cardId ?? question.id;
-  const result = await invokeOperation<{ ok: true; entry: NeoAskEntry } | { ok: false }>(
-    await connectionManager.getHub(),
-    'neo.ask.read',
-    { questionId: id }
-  );
+  const result = await invokeOperation<
+    { ok: true; entry: { questions: NeoQuestionEntry[] } } | { ok: false }
+  >(await connectionManager.getHub(), 'neo.matter.read', { questionId: id });
   if (!result.ok) return null;
   return result.entry.questions.find((card) => card.id === id && card.state === 'open') ?? null;
 }

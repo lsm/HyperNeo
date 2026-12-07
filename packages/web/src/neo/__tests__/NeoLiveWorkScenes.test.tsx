@@ -17,7 +17,7 @@ import {
   openArtifactPreview,
 } from '../../lib/artifact-preview-store.ts';
 import { NeoLive } from '../NeoLive.tsx';
-import { testAskEntry, testTodo } from './neo-test-views.ts';
+import { testAskEntry, testMatterEntry, testMatterOwner, testTodo } from './neo-test-views.ts';
 
 const useNeoMock = vi.hoisted(() => vi.fn());
 vi.mock('../useNeo.ts', () => ({ useNeo: useNeoMock }));
@@ -55,7 +55,7 @@ vi.mock('../../islands/ToastContainer.tsx', () => ({ default: () => null }));
 beforeEach(() => {
   vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
     request: vi.fn(async (_method: string, params: { name: string }) => {
-      if (params.name === 'neo.ask.search') return { ok: true, results: [] };
+      if (params.name === 'neo.matter.search') return { ok: true, results: [] };
       throw new Error('Synthetic unavailable');
     }),
   } as never);
@@ -137,7 +137,10 @@ describe('Work search input and retry', () => {
         expect(screen.queryByRole('searchbox')).toBeNull();
       } else {
         const answer = state === 'answered' ? 'Saved preference' : 'Preference was superseded';
-        const dialog = await screen.findByRole('dialog', { name: 'Standalone preference' });
+        const dialog = await screen.findByRole('dialog', {
+          name: state === 'answered' ? 'Answered' : 'No longer needed',
+        });
+        expect(within(dialog).getByText(question.text)).toBeTruthy();
         expect(within(dialog).getByText(answer)).toBeTruthy();
         expect(within(dialog).queryByRole('button', { name: 'Keep preference' })).toBeNull();
       }
@@ -149,7 +152,7 @@ describe('Work search input and retry', () => {
     async (query) => {
       locale.value = 'en';
       const request = vi.fn(async (_method: string, params: { name: string }) => {
-        if (params.name === 'neo.ask.search')
+        if (params.name === 'neo.matter.search')
           throw Object.assign(new Error('query_too_short'), { code: 'INVALID_PARAMS' });
         return { schedules: [] };
       });
@@ -173,7 +176,7 @@ describe('Work search input and retry', () => {
   it('clears the search and filters when a card topic is tapped in the results', async () => {
     locale.value = 'en';
     const request = vi.fn(async (_method: string, params: { name: string }) => {
-      if (params.name === 'neo.ask.search')
+      if (params.name === 'neo.matter.search')
         throw Object.assign(new Error('query_too_short'), { code: 'INVALID_PARAMS' });
       return { schedules: [] };
     });
@@ -233,9 +236,9 @@ describe('Work search input and retry', () => {
     remote.ask.topic = 'OAP';
     remote.ask.topicKey = 'pick:oap';
     const request = vi.fn(async (_method: string, params: { name: string }) => {
-      if (params.name === 'neo.ask.search')
-        return { ok: true, results: [{ askId: remote.ask.id }], nextCursor: null };
-      if (params.name === 'neo.ask.read') return { ok: true, entry: remote };
+      if (params.name === 'neo.matter.search')
+        return { ok: true, results: [{ matterId: remote.ask.id }], nextCursor: null };
+      if (params.name === 'neo.matter.read') return { ok: true, entry: testMatterEntry(remote) };
       return { schedules: [] };
     });
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
@@ -256,19 +259,19 @@ describe('Work search input and retry', () => {
     const old = testAskEntry('old-page-two', '网页修两处', { state: 'done' });
     const request = vi.fn(
       async (_method: string, params: { name: string; input: { cursor?: string } }) => {
-        if (params.name === 'neo.ask.search')
+        if (params.name === 'neo.matter.search')
           return params.input.cursor
             ? {
                 ok: true,
-                results: [{ askId: old.ask.id }, { askId: old.ask.id }],
+                results: [{ matterId: old.ask.id }, { matterId: old.ask.id }],
                 nextCursor: null,
               }
             : {
                 ok: true,
-                results: Array.from({ length: 50 }, () => ({ askId: 'waiting' })),
+                results: Array.from({ length: 50 }, () => ({ matterId: 'waiting' })),
                 nextCursor: '50',
               };
-        if (params.name === 'neo.ask.read') return { ok: true, entry: old };
+        if (params.name === 'neo.matter.read') return { ok: true, entry: testMatterEntry(old) };
         return { schedules: [] };
       }
     );
@@ -310,7 +313,7 @@ describe('Work search input and retry', () => {
       .mockRejectedValueOnce(new Error('Synthetic unavailable'))
       .mockReturnValue(pending);
     const request = vi.fn((_method: string, input: { name: string }) =>
-      input.name === 'neo.ask.read'
+      input.name === 'neo.matter.read'
         ? read()
         : Promise.resolve({ ok: true, results: [], schedules: [] })
     );
@@ -339,10 +342,10 @@ describe('Work search input and retry', () => {
       expect(
         screen.queryByText('Could not search work. Close and reopen search to retry.')
       ).toBeNull();
-      release({ ok: true, entry: full });
+      release({ ok: true, entry: testMatterEntry(full) });
       await screen.findByRole('heading', { name: 'Fictional retry work' });
     } finally {
-      release({ ok: true, entry: full });
+      release({ ok: true, entry: testMatterEntry(full) });
       hub.mockRestore();
     }
   });
@@ -483,9 +486,9 @@ describe('Neo public work scenes', () => {
     const history = vi
       .fn()
       .mockRejectedValueOnce(new Error('History unavailable'))
-      .mockResolvedValue({ ok: true, entries: [old], nextCursor: null });
+      .mockResolvedValue({ ok: true, entries: [testMatterEntry(old)], nextCursor: null });
     const request = vi.fn((_method: string, input: { name: string }) =>
-      input.name === 'neo.ask.history'
+      input.name === 'neo.matter.history'
         ? history()
         : Promise.resolve({ ok: true, results: [], schedules: [] })
     );
@@ -513,7 +516,7 @@ describe('Neo public work scenes', () => {
       expect(request).toHaveBeenCalledWith(
         'operation.invoke',
         expect.objectContaining({
-          name: 'neo.ask.history',
+          name: 'neo.matter.history',
           input: { before: { updatedAt: 100, id: 'last-recent' } },
         })
       );
@@ -526,8 +529,8 @@ describe('Neo public work scenes', () => {
     old.ask.status = 'done';
     const request = vi.fn((_method: string, input: { name: string }) =>
       Promise.resolve(
-        input.name === 'neo.ask.history'
-          ? { ok: true, entries: [old], nextCursor: null }
+        input.name === 'neo.matter.history'
+          ? { ok: true, entries: [testMatterEntry(old)], nextCursor: null }
           : { ok: true, results: [], schedules: [] }
       )
     );
@@ -698,9 +701,9 @@ describe('Neo public work scenes', () => {
       state: 'waiting',
       questions: [{ ...card('doc', 'ask-doc', 50), document: `${'x'.repeat(2000)}TAIL-OF-REPORT` }],
     });
-    const hub = vi
-      .spyOn(connectionManager, 'getHub')
-      .mockResolvedValue({ request: vi.fn(async () => ({ ok: true, entry: full })) } as never);
+    const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request: vi.fn(async () => ({ ok: true, entry: testMatterEntry(full) })),
+    } as never);
     try {
       act(() => {
         model.value = {
@@ -898,7 +901,7 @@ describe('Neo public work scenes', () => {
       questions: [{ ...card('doc', 'ask-doc', 50), document: `${'x'.repeat(2000)}TAIL-OF-REPORT` }],
     });
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
-      request: vi.fn(async () => ({ ok: true, entry: full })),
+      request: vi.fn(async () => ({ ok: true, entry: testMatterEntry(full) })),
     } as never);
     act(() => {
       model.value = {
@@ -938,7 +941,7 @@ describe('Neo public work scenes', () => {
       state: 'waiting',
       questions: [card('q-all', 'ask-q', 50)],
     });
-    const request = vi.fn(async () => ({ ok: true, entry: full }));
+    const request = vi.fn(async () => ({ ok: true, entry: testMatterEntry(full) }));
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
     act(() => {
       model.value = {
@@ -1137,12 +1140,12 @@ describe('card reply notice navigation', () => {
     });
     const request = vi.fn(
       async (_method: string, params: { name: string; input: { offset?: number } }) => {
-        if (params.name === 'neo.ask.read') return { ok: true, entry: full };
-        if (params.name === 'neo.ask.doneTodos') {
+        if (params.name === 'neo.matter.read') return { ok: true, entry: testMatterEntry(full) };
+        if (params.name === 'neo.matter.doneTodos') {
           const offset = params.input.offset ?? 0;
           return {
             ok: true,
-            todos: todos.slice(offset, offset + 20),
+            todos: todos.slice(offset, offset + 20).map(testMatterOwner),
             doneCount: 25,
             nextOffset: offset === 0 ? 20 : null,
           };
@@ -1193,7 +1196,7 @@ describe('card reply notice navigation', () => {
       expect(dialog.contains(document.activeElement)).toBe(true);
       expect(
         request.mock.calls
-          .filter(([, params]) => params.name === 'neo.ask.doneTodos')
+          .filter(([, params]) => params.name === 'neo.matter.doneTodos')
           .map(([, params]) => params.input.offset)
       ).toEqual([0, 20]);
     } finally {
@@ -1209,10 +1212,13 @@ describe('card reply notice navigation', () => {
     const oil = testTodo('oil', { title: 'Fictional oil', state: 'done' });
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
       request: vi.fn(async (_method: string, params: { name: string }) =>
-        params.name === 'neo.ask.doneTodos'
-          ? { ok: true, todos: [oil], doneCount: 1, nextOffset: null }
-          : params.name === 'neo.ask.read'
-            ? { ok: true, entry: testAskEntry('tax', 'Fictional tax', { state: 'waiting' }) }
+        params.name === 'neo.matter.doneTodos'
+          ? { ok: true, todos: [testMatterOwner(oil)], doneCount: 1, nextOffset: null }
+          : params.name === 'neo.matter.read'
+            ? {
+                ok: true,
+                entry: testMatterEntry(testAskEntry('tax', 'Fictional tax', { state: 'waiting' })),
+              }
             : { ok: true, results: [], schedules: [] }
       ),
     } as never);
@@ -1289,8 +1295,8 @@ describe('card reply notice navigation', () => {
     const oil = testTodo('oil', { title: 'Fictional oil', state: 'done' });
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
       request: vi.fn(async (_method: string, params: { name: string }) =>
-        params.name === 'neo.ask.doneTodos'
-          ? { ok: true, todos: [oil], doneCount: 1, nextOffset: null }
+        params.name === 'neo.matter.doneTodos'
+          ? { ok: true, todos: [testMatterOwner(oil)], doneCount: 1, nextOffset: null }
           : { ok: true, results: [], schedules: [] }
       ),
     } as never);
@@ -1597,13 +1603,15 @@ describe('card reply notice navigation', () => {
     });
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
       request: vi.fn(async (_method: string, params: { name: string }) =>
-        params.name === 'neo.ask.read'
+        params.name === 'neo.matter.read'
           ? {
               ok: true,
-              entry: testAskEntry('trip', 'Fictional trip', {
-                state: 'waiting',
-                questions: [card('answered') as never],
-              }),
+              entry: testMatterEntry(
+                testAskEntry('trip', 'Fictional trip', {
+                  state: 'waiting',
+                  questions: [card('answered') as never],
+                })
+              ),
             }
           : { ok: true, results: [], schedules: [] }
       ),
@@ -1672,7 +1680,7 @@ describe('card reply notice navigation', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Working 1' }));
     const queue = screen.getByRole('region', { name: 'Fictional trip' });
-    expect(within(queue).getByRole('button', { name: 'Ask actions' })).toBeTruthy();
+    expect(within(queue).getByRole('button', { name: 'Matter actions' })).toBeTruthy();
     expect(
       within(queue).getByRole('button', { name: 'Step actions: Fictional hotel' })
     ).toBeTruthy();
@@ -1748,7 +1756,7 @@ describe('card reply notice navigation', () => {
     });
     expect(container.querySelector('[data-topic-chips]')).toBeNull();
     const states = within(screen.getByRole('group', { name: 'State' }));
-    const asks = within(screen.getByRole('group', { name: 'Ask' }));
+    const asks = within(screen.getByRole('group', { name: 'Matter' }));
     fireEvent.click(states.getByRole('button', { name: 'Working 2' }));
     const badge = screen.getByRole('button', { name: 'Travel', exact: true }) as HTMLButtonElement;
     expect(badge.disabled).toBe(true);
@@ -1769,7 +1777,7 @@ describe('card reply notice navigation', () => {
       });
       const read = vi.fn(() => pending);
       const request = vi.fn((_method: string, params: { name: string }) =>
-        params.name === 'neo.ask.read'
+        params.name === 'neo.matter.read'
           ? read()
           : Promise.resolve({ ok: true, results: [], schedules: [] })
       );
@@ -1806,7 +1814,7 @@ describe('card reply notice navigation', () => {
         });
         expect(read).toHaveBeenCalledTimes(1);
         if (state === 'pending') {
-          await act(async () => resolve({ ok: true, entry: full }));
+          await act(async () => resolve({ ok: true, entry: testMatterEntry(full) }));
           expect(await screen.findByRole('button', { name: /Approve/ })).toBeTruthy();
         } else expect(screen.getByText('Full card unavailable')).toBeTruthy();
       } finally {
@@ -1862,9 +1870,9 @@ describe('card reply notice navigation', () => {
   it('opens full question details from a wake link into a summarized card', async () => {
     const { model } = mountCard('open');
     const full = model.value.snapshot.todoAsks[0];
-    const hub = vi
-      .spyOn(connectionManager, 'getHub')
-      .mockResolvedValue({ request: vi.fn(async () => ({ ok: true, entry: full })) } as never);
+    const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request: vi.fn(async () => ({ ok: true, entry: testMatterEntry(full) })),
+    } as never);
     try {
       act(() => {
         model.value = {
@@ -2012,8 +2020,8 @@ describe('card reply notice navigation', () => {
       })),
     };
     const request = vi.fn(async (_method: string, params: { name: string }) =>
-      params.name === 'neo.ask.read'
-        ? { ok: true, entry: answered }
+      params.name === 'neo.matter.read'
+        ? { ok: true, entry: testMatterEntry(answered) }
         : { ok: true, results: [], schedules: [] }
     );
     const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
@@ -2041,7 +2049,7 @@ describe('card reply notice navigation', () => {
         ).toEqual(['Asked: Choose a sign-off', 'You chose: Approve'])
       );
       expect(
-        request.mock.calls.filter(([, params]) => params.name === 'neo.ask.read')
+        request.mock.calls.filter(([, params]) => params.name === 'neo.matter.read')
       ).toHaveLength(1);
     } finally {
       hub.mockRestore();

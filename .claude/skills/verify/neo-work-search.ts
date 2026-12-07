@@ -47,23 +47,34 @@ try{
    for (const [id, text] of [
      ['search-open', 'Review the orchard preference'],
      ['search-answered', 'Previously answered preference'],
-     ['search-retire', 'Review the sunset preference'],
+     ['search-retire-sunset', 'Review the sunset preference'],
+     ['search-retire-sunrise', 'Review the sunrise preference'],
    ]) {
      db.prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
-       VALUES (?, ?, ?, 'yesno', ?)`).run(id, root, text, now);
+       VALUES (?, ?, ?, ?, ?)`).run(id, root, text, id === 'search-answered' ? 'reply' : 'yesno', now);
    }
-   store.answerQuestion(store.getQuestion('search-answered')!, 'Amber answer cipher', 'chat', now);
+   const answered = store.answerQuestion(store.getQuestion('search-answered')!, 'Amber answer cipher', 'chat', now);
+   assert.equal(answered?.answer, 'Amber answer cipher');
+   assert.deepEqual(
+     db.prepare("SELECT body FROM neo_card_search_content WHERE entity_id = 'search-answered'").get(),
+     { body: 'Amber answer cipher' },
+   );
  }
  const dist=resolve('packages/web/dist');assert(existsSync(join(dist,'neo/index.html')));
  let refreshSerial=0,rejectSearch=false;
  const stats={search:[] as unknown[],reads:{} as Record<string,number>,active:0,max:0},pending=new Set<string>();
+ const searchOperation = phase.endsWith('before') ? 'neo.ask.search' : 'neo.matter.search';
+ const readOperation = phase.endsWith('before') ? 'neo.ask.read' : 'neo.matter.read';
+ const readId = phase.endsWith('before') ? 'askId' : 'matterId';
  const sockets=createWebSocketHandlers(app.transport,app.sessionManager);
  front=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request,server){
   const refusal = await app.guardRequest(request);
   if (refusal) return refusal;
   const target=new URL(request.url),path=target.pathname;
   if (path === '/__verify-retire-search-card' && phase === 'standalone-after' && request.method === 'POST') {
-    store.retireQuestion(store.getQuestion('search-retire')!, 'Preference superseded', null, Date.now());
+    const question = store.getQuestion(`search-retire-${target.searchParams.get('case')}`);
+    assert(question);
+    store.retireQuestion(question, 'Preference superseded', null, Date.now());
     return new Response(null, { status: 204 });
   }
   if(path==='/__verify-search-stats')return Response.json(stats);
@@ -71,7 +82,7 @@ try{
   if(path==='/__verify-refresh'){if(target.searchParams.get('changed')==='1')store.updateTodo(store.getTodo('report-match-todo')!,{report:`Needle microcipher731 refreshedsigil737 ${++refreshSerial}`},Date.now());await app.messageHub.event('neo.changed',{});return Response.json({syntheticOnly:true});}
   if(path==='/ws'){if(server.upgrade(request,{data:{connectionSessionId:'global',device:await app.authenticateUpgrade(request,'127.0.0.1')}}))return;return new Response('Upgrade failed',{status:500});}
   const file=Bun.file(join(dist,path==='/neo'?'neo/index.html':path));if(!await file.exists())return new Response('Not found',{status:404});return path==='/neo'?new Response(file,{headers:{'Set-Cookie':`hyperneo_device=${readLocalCredential()}; Path=/; HttpOnly; SameSite=Strict`}}):new Response(file);
- },websocket:{...sockets,open(ws){const send=ws.send.bind(ws);ws.send=(raw,...args)=>{const reply=JSON.parse(String(raw));if(pending.delete(reply.requestId))stats.active--;return send(raw,...args);};sockets.open(ws);},message(ws,raw){const call=JSON.parse(String(raw));if(call.type==='REQ'&&call.data?.name==='neo.ask.search')stats.search.push(call.data.input);if(call.type==='REQ'&&call.data?.name==='neo.ask.read'&&(call.data.input?.askId==='old-unloaded'||(/^recent-/.test(call.data.input?.askId)&&Number(call.data.input.askId.slice(7))<=50))){const id=call.data.input.askId;stats.reads[id]=(stats.reads[id]??0)+1;pending.add(call.id);stats.active++;stats.max=Math.max(stats.max,stats.active);}if(rejectSearch&&call.type==='REQ'&&call.data?.name==='neo.ask.search'){ws.send(JSON.stringify({...call,id:crypto.randomUUID(),requestId:call.id,type:'RSP',data:undefined,error:{code:'SYNTHETIC_UNAVAILABLE',message:'Synthetic search unavailable'}}));return;}return sockets.message(ws,raw);}}});assert.notEqual(front.port,8399);
+ },websocket:{...sockets,open(ws){const send=ws.send.bind(ws);ws.send=(raw,...args)=>{const reply=JSON.parse(String(raw));if(pending.delete(reply.requestId))stats.active--;return send(raw,...args);};sockets.open(ws);},message(ws,raw){const call=JSON.parse(String(raw));if(call.type==='REQ'&&call.data?.name===searchOperation)stats.search.push(call.data.input);if(call.type==='REQ'&&call.data?.name===readOperation&&(call.data.input?.[readId]==='old-unloaded'||(/^recent-/.test(call.data.input?.[readId])&&Number(call.data.input[readId].slice(7))<=50))){const id=call.data.input[readId];stats.reads[id]=(stats.reads[id]??0)+1;pending.add(call.id);stats.active++;stats.max=Math.max(stats.max,stats.active);}if(rejectSearch&&call.type==='REQ'&&call.data?.name===searchOperation){ws.send(JSON.stringify({...call,id:crypto.randomUUID(),requestId:call.id,type:'RSP',data:undefined,error:{code:'SYNTHETIC_UNAVAILABLE',message:'Synthetic search unavailable'}}));return;}return sockets.message(ws,raw);}}});assert.notEqual(front.port,8399);
  writeFileSync(readyPath,JSON.stringify({phase,port:front.port,url:`http://127.0.0.1:${front.port}/neo`,run,pid:process.pid,cases},null,2));
  console.log(`Ready for attended browser: http://127.0.0.1:${front.port}/neo`);
  if (phase.startsWith('standalone-')) {

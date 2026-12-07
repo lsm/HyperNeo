@@ -2,6 +2,9 @@ import type { NeoAskEntry } from '@hyperneo/shared/types/neo-ask';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { createNeoWorkSearch } from './neo-work-search.ts';
 
+export type StandaloneSearchHit = { questionId: string; snippet: string };
+export type MatterSearchHit = { matterId: string } | StandaloneSearchHit;
+
 export function useNeoWorkSearch(
   entries: readonly NeoAskEntry[],
   query: string,
@@ -9,7 +12,7 @@ export function useNeoWorkSearch(
   find: (
     query: string,
     cursor?: string
-  ) => Promise<{ results: readonly { askId: string }[]; nextCursor: string | null }>
+  ) => Promise<{ results: readonly MatterSearchHit[]; nextCursor: string | null }>
 ) {
   const active = !!query.trim();
   const revision = JSON.stringify(entries.map(({ ask }) => [ask.id, ask.updatedAt]));
@@ -33,6 +36,7 @@ export function useNeoWorkSearch(
   const [remote, setRemote] = useState<{
     query: string;
     entries: NeoAskEntry[];
+    questions: StandaloneSearchHit[];
     nextCursor: string | null;
     pending: boolean;
     failed: boolean;
@@ -48,6 +52,7 @@ export function useNeoWorkSearch(
     setRemote((previous) => ({
       query,
       entries: previous?.query === query ? previous.entries : [],
+      questions: previous?.query === query ? previous.questions : [],
       nextCursor: null,
       pending: true,
       failed: false,
@@ -56,7 +61,7 @@ export function useNeoWorkSearch(
       void find(query.trim(), cursor)
         .then(async (page) => {
           const entries = await Promise.all(
-            [...new Set(page.results.map((hit) => hit.askId))]
+            [...new Set(page.results.flatMap((hit) => ('matterId' in hit ? [hit.matterId] : [])))]
               .filter((id) => !visibleIds.current.has(id))
               .map((id) => {
                 const slot = slotIndex.current++ % slots.length;
@@ -84,6 +89,16 @@ export function useNeoWorkSearch(
                   ].map((entry) => [entry.ask.id, entry])
                 ).values(),
               ],
+              questions: [
+                ...new Map(
+                  [
+                    ...(previous?.query === query ? previous.questions : []),
+                    ...page.results.filter(
+                      (hit): hit is StandaloneSearchHit => !('matterId' in hit)
+                    ),
+                  ].map((hit) => [hit.questionId, hit])
+                ).values(),
+              ],
               nextCursor: page.nextCursor,
               pending: false,
               failed: false,
@@ -94,6 +109,7 @@ export function useNeoWorkSearch(
             setRemote((previous) => ({
               query,
               entries: previous?.query === query ? previous.entries : [],
+              questions: previous?.query === query ? previous.questions : [],
               nextCursor: null,
               pending: false,
               failed: true,
@@ -150,6 +166,7 @@ export function useNeoWorkSearch(
           ]
         : [],
     pending: active && !failed && (!ready || !remoteReady || remote.pending),
+    questions: active && remoteReady ? remote.questions : [],
     nextCursor: remoteReady ? remote.nextCursor : null,
     loadMore: () => {
       if (remoteReady && remote.nextCursor && !remote.pending)

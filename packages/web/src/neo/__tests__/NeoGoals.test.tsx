@@ -192,10 +192,10 @@ beforeEach(() => {
     if (name === 'goal.session.list') return { accepted: true, goals };
     if (name === 'goal.state.get') return { accepted: true, ...states[input.goalId] };
     if (name === 'goal.session.update') return { accepted: true };
-    if (name === 'neo.ask.read') {
+    if (name === 'neo.matter.read') {
       const found = cards[input.questionId];
       return found
-        ? { ok: true, entry: { ask: { id: 'ask-offsite' }, questions: [found], todos: [] } }
+        ? { ok: true, entry: { questions: [found] } }
         : { ok: false, reason: 'not_found' };
     }
     throw new Error(`Unexpected operation ${name}`);
@@ -215,9 +215,9 @@ describe('NeoGoals list', () => {
       input: { ownerSessionId: 'root', includeClosed: true },
     });
     const names = new Set(request.mock.calls.map(([, data]) => data.name));
-    expect([...names].sort()).toEqual(['goal.session.list', 'goal.state.get', 'neo.ask.read']);
+    expect([...names].sort()).toEqual(['goal.session.list', 'goal.state.get', 'neo.matter.read']);
     expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.ask.read',
+      name: 'neo.matter.read',
       input: { questionId: 'card-venue-reopened' },
     });
     expect(within(group(/^Needs you/)).getByText('Book the June offsite')).toBeTruthy();

@@ -298,9 +298,9 @@ describe('NeoAskTodos', () => {
   });
 
   it.each([
-    ['en', 'Ask actions', 'Copy link', 'open', 'https://cards.example.test'],
+    ['en', 'Matter actions', 'Copy link', 'open', 'https://cards.example.test'],
     ['zh-Hans', '更多操作', '复制链接', 'done', 'http://127.0.0.1:43210'],
-    ['en', 'Ask actions', 'Copy link', 'dropped', 'https://other.example.test:9443'],
+    ['en', 'Matter actions', 'Copy link', 'dropped', 'https://other.example.test:9443'],
   ] as const)(
     'copies the card link (%s, %s, %s, %s, %s)',
     async (language, menu, label, status, origin) => {
@@ -380,7 +380,7 @@ describe('NeoAskTodos', () => {
     const app = render(
       <NeoAskTodos entry={data} onAnswer={vi.fn()} onReplyAsk={reply} onSettle={settle} />
     );
-    fireEvent.click(app.getByRole('button', { name: 'Ask actions' }));
+    fireEvent.click(app.getByRole('button', { name: 'Matter actions' }));
     expect(app.queryByRole('menuitem', { name: 'Mark done' }) !== null).toBe(status === 'open');
     fireEvent.click(app.getByRole('menuitem', { name: 'Reply', exact: true }));
     expect(reply).toHaveBeenCalledOnce();
@@ -428,7 +428,7 @@ describe('NeoAskTodos', () => {
     const app = render(
       <NeoAskTodos entry={entry({})} disabled onAnswer={vi.fn()} onReplyAsk={reply} />
     );
-    fireEvent.click(app.getByRole('button', { name: 'Ask actions' }));
+    fireEvent.click(app.getByRole('button', { name: 'Matter actions' }));
     expect((app.getByRole('menuitem', { name: 'Reply' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(app.getByRole('menuitem', { name: 'Reply' }));
     expect(reply).not.toHaveBeenCalled();
@@ -1327,7 +1327,7 @@ describe('NeoAskTodos', () => {
   );
 
   it('marks an open ask done or drops it from its menu', () => {
-    const dropLabel = '放弃这件事';
+    const dropLabel = '放弃此事项';
     const onSettle = vi.fn();
     const app = render(<NeoAskTodos entry={entry({})} onAnswer={() => {}} onSettle={onSettle} />);
     fireEvent.click(app.getByRole('button', { name: '更多操作' }));
@@ -1812,7 +1812,7 @@ describe('done todos on a card', () => {
     expect(rows(app)).toEqual(['a']);
   });
 
-  it('pages done todos the snapshot left out through neo.ask.doneTodos', async () => {
+  it('pages done todos the snapshot left out through neo.matter.doneTodos', async () => {
     const onLoadDone = vi
       .fn()
       .mockResolvedValueOnce({
@@ -1859,7 +1859,7 @@ describe('NeoAskTodos in English', () => {
     );
     expect(app.getByText('Waiting on you')).toBeTruthy();
     expect(app.getByRole('button', { name: 'Open Todo a' }).textContent).toContain('Open');
-    expect(app.getByRole('button', { name: 'Ask actions' })).toBeTruthy();
+    expect(app.getByRole('button', { name: 'Matter actions' })).toBeTruthy();
     expect(app.container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
   });
 });
