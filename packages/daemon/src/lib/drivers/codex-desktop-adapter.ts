@@ -1330,7 +1330,7 @@ export async function withdrawCodexMessage(
   });
 }
 
-const NO_CODEX_FACTS: CodexThreadFacts = { terminal: new Set(), reconciling: false };
+const NO_CODEX_FACTS: CodexThreadFacts = { terminal: new Set(), prompts: [], reconciling: false };
 
 function reconcileBusyCodexThread(
   decision: CodexStatusDecision,

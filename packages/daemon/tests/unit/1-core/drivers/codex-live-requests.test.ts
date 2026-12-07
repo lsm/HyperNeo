@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import type { JsonRpcNotification } from '@hyperneo/shared';
+import type { JsonRpcNotification, JsonRpcRequest } from '@hyperneo/shared';
 import {
   CodexRequestError,
   type CodexAppServer,
 } from '../../../../src/lib/drivers/codex-app-server';
 import {
+  codexPromptText,
   createCodexLiveRequests,
   type CodexLiveRequestsDeps,
   type CodexOpenThread,
@@ -21,6 +22,7 @@ class FakeServer implements CodexAppServer {
   calls: Call[] = [];
   closed = false;
   listener?: (message: JsonRpcNotification) => void;
+  requestListener?: (message: JsonRpcRequest) => void;
   listFailure?: Error;
   constructor(
     private readonly onClose: () => void,
@@ -47,6 +49,13 @@ class FakeServer implements CodexAppServer {
   onNotification(listener: (message: JsonRpcNotification) => void) {
     this.listener = listener;
     return () => {};
+  }
+  onRequest(listener: (message: JsonRpcRequest) => void) {
+    this.requestListener = listener;
+    return () => {};
+  }
+  ask(id: number, method: string, params: Record<string, unknown>) {
+    this.requestListener?.({ jsonrpc: '2.0', id, method, params });
   }
   send(method: string, params: Record<string, unknown>) {
     this.listener?.({ jsonrpc: '2.0', method, params });
@@ -322,5 +331,88 @@ describe('createCodexLiveRequests', () => {
     server.send('turn/started', { threadId: 't', turn: { id: 'T2', status: 'inProgress' } });
     expect(live.facts('t')).toMatchObject({ live: { turnId: 'T2' } });
     expect([...live.facts('t').terminal]).toEqual(['T1']);
+  });
+
+  test('a prompt replayed beside the resume response counts, newest first, until resolved', async () => {
+    const h = harness();
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    const server = h.server();
+    const question = (text: string) => ({
+      threadId: 't',
+      turnId: 'T1',
+      questions: [{ header: 'Q', question: text, isSecret: false }],
+    });
+    server.send('thread/status/changed', { threadId: 't', status: waiting });
+    server.take('thread/resume').resolve(thread(waiting, [{ id: 'T1', status: 'inProgress' }]));
+    server.ask(2, 'item/tool/requestUserInput', question('older'));
+    await tick();
+    expect(live.facts('t').prompts).toEqual([{ turnId: 'T1', text: 'older' }]);
+
+    server.ask(3, 'item/tool/requestUserInput', question('newer'));
+    server.ask(4, 'mcpServer/elicitation/request', { threadId: 't', turnId: null, message: 'x' });
+    expect(live.facts('t').prompts).toEqual([
+      { turnId: 'T1', text: 'older' },
+      { turnId: 'T1', text: 'newer' },
+    ]);
+    server.send('serverRequest/resolved', { threadId: 't', requestId: 3 });
+    expect(live.facts('t').prompts).toEqual([{ turnId: 'T1', text: 'older' }]);
+  });
+
+  test('a detach or a new attach clears prompts, and a prompt during a pending detach is dropped', async () => {
+    const h = harness();
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    const server = h.server();
+    const ask = (id: number) =>
+      server.ask(id, 'item/fileChange/requestApproval', { threadId: 't', turnId: 'T1' });
+    server.send('thread/status/changed', { threadId: 't', status: waiting });
+    server.take('thread/resume').resolve(thread(waiting, [{ id: 'T1', status: 'inProgress' }]));
+    await tick();
+    ask(1);
+    expect(live.facts('t').prompts).toHaveLength(1);
+
+    server.send('thread/status/changed', { threadId: 't', status: waiting });
+    expect(live.facts('t').prompts).toEqual([]);
+    server.take('thread/resume').resolve(thread(waiting, [{ id: 'T1', status: 'inProgress' }]));
+    await tick();
+    ask(2);
+
+    server.send('thread/status/changed', { threadId: 't', status: running });
+    server.take('thread/resume').resolve(thread(running, [{ id: 'T1', status: 'inProgress' }]));
+    await tick();
+    const unsubscribe = server.take('thread/unsubscribe');
+    expect(live.facts('t').prompts).toEqual([]);
+    ask(3);
+    unsubscribe.resolve({ status: 'unsubscribed' });
+    await tick();
+    expect(live.facts('t').prompts).toEqual([]);
+  });
+});
+
+describe('codexPromptText', () => {
+  test.each([
+    [
+      'item/tool/requestUserInput',
+      {
+        questions: [
+          { header: 'Branch', question: 'Which branch?', isSecret: false },
+          { header: 'Token', question: 'Paste the token', isSecret: true },
+        ],
+      },
+      'Which branch? Token',
+    ],
+    [
+      'item/commandExecution/requestApproval',
+      { command: 'rm -rf build', reason: 'clean' },
+      'Approve command: rm -rf build — clean',
+    ],
+    ['item/fileChange/requestApproval', { reason: null }, 'Approve file changes'],
+    ['item/permissions/requestApproval', { reason: 'network' }, 'Approve permissions — network'],
+    ['mcpServer/elicitation/request', { serverName: 'gh', message: 'Pick a repo' }, 'Pick a repo'],
+    ['mcpServer/elicitation/request', { serverName: 'gh', message: '' }, 'gh needs input'],
+    ['item/unknown', {}, undefined],
+  ])('%s', (method, params, expected) => {
+    expect(codexPromptText(method, params)).toBe(expected);
   });
 });

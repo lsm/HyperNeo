@@ -678,6 +678,7 @@ describe('codex-desktop adapter status and send', () => {
       requests: {
         facts: (threadId: string): CodexThreadFacts => ({
           terminal: new Set(),
+          prompts: [],
           reconciling: false,
           ...facts[threadId],
         }),
@@ -695,10 +696,13 @@ describe('codex-desktop adapter status and send', () => {
     });
     expect(await driver.status!(ref('busy'))).toMatchObject({ ok: false, reason: 'busy' });
     expect(observer.reconciled).toEqual([['busy', 'turn-1']]);
-    observer.facts.busy = settledWait;
+    observer.facts.busy = {
+      ...settledWait,
+      prompts: [{ turnId: 'turn-1', text: 'Approve command: bun test' }],
+    };
     expect(await driver.status!(ref('busy'))).toMatchObject({
       ok: true,
-      value: { status: 'needs_you' },
+      value: { status: 'needs_you', waitingFor: 'Approve command: bun test' },
     });
     observer.facts.busy = { terminal: new Set(['turn-1']) };
     expect(await driver.status!(ref('busy'))).toMatchObject({
