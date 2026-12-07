@@ -113,7 +113,7 @@ const askTodos = (db: Database, askId: string) =>
   db
     .prepare(
       `SELECT id, title, state, reason, json_extract(named, '$.requestFrom') AS requestFrom
-         FROM neo_todos WHERE ask_id = ? ORDER BY position, created_at`
+         FROM neo_todos WHERE matter_id = ? ORDER BY position, created_at`
     )
     .all(askId) as {
     id: string;

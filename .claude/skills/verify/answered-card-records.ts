@@ -75,7 +75,7 @@ try {
   ask.run('other', other, null, 'Other Neo ask', 'open', 4, 4);
   ask.run('other-child', root, 'other', 'Other Neo child ask', 'open', 4, 4);
   for (let i = 0; i < 25; i++) ask.run(`closed-${i}`, root, null, 'Old ask', 'done', i + 5, i + 5);
-  const question = raw.prepare(`INSERT INTO neo_questions (id, ask_id, text, kind, created_at)
+  const question = raw.prepare(`INSERT INTO neo_questions (id, matter_id, text, kind, created_at)
       VALUES (?, ?, ?, ?, 1)`);
   question.run('A', 'root', chinese ? '可以继续吗？' : 'Proceed?', 'yesno');
   question.run('B', 'child', chinese ? '继续子任务吗？' : 'Proceed with the child?', 'yesno');
@@ -196,9 +196,9 @@ try {
   assert(!('answeredCards' in await readMcp()));
   await web('answers');
 
-  raw.prepare(`INSERT INTO neo_todos (id, ask_id, position, title, done_when, created_at, updated_at)
+  raw.prepare(`INSERT INTO neo_todos (id, matter_id, position, title, done_when, created_at, updated_at)
     VALUES ('old-todo', 'parent', 0, 'Build sample', 'Observed', 1, 1)`).run();
-  raw.exec(`INSERT INTO neo_questions (id, ask_id, text, kind, todos, state, answer, answered_at, answered_by, created_at)
+  raw.exec(`INSERT INTO neo_questions (id, matter_id, text, kind, todos, state, answer, answered_at, answered_by, created_at)
     VALUES ('legacy-start', 'parent', 'Which steps?', 'start', '["old-todo"]', 'answered', '["old-todo"]', 1, 'button', 1)`);
   const start = (await read()).answeredCards?.find(({ questionId }) => questionId === 'legacy-start');
   assert.equal(start?.kind, 'start');
@@ -222,7 +222,7 @@ try {
   assert(!fitted.picked.some(({ code }) => code));
 
   const seed = raw.prepare(`INSERT INTO neo_questions
-    (id, ask_id, text, kind, options, state, answer, answered_at, answered_by, created_at)
+    (id, matter_id, text, kind, options, state, answer, answered_at, answered_by, created_at)
     VALUES (?, 'parent', ?, 'choice', ?, 'answered', ?, ?, 'button', 1)`);
   const conversationId = root.slice(4);
   raw.transaction(() => {

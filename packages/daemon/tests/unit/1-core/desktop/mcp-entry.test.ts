@@ -24,16 +24,12 @@ beforeEach(async () => {
   vi.stubEnv('DB_PATH', join(root, 'daemon.db'));
   db = new Database(join(root, 'daemon.db'));
   db.exec(`CREATE TABLE neo_matters(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
-    CREATE TABLE neo_todos(id TEXT, ask_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
+    CREATE TABLE neo_todos(id TEXT, matter_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
     CREATE TABLE neo_todo_sessions(todo_id TEXT, ref TEXT);
     INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask', 'open', '[{"bundleId":"org.example.app","name":"app","seen":"all"}]');`);
-  db.prepare('INSERT INTO neo_todos (id, ask_id, state, approved_at, named) VALUES(?,?,?,?,?)').run(
-    'todo',
-    'ask',
-    'doing',
-    1,
-    JSON.stringify({ desktopControl: true })
-  );
+  db.prepare(
+    'INSERT INTO neo_todos (id, matter_id, state, approved_at, named) VALUES(?,?,?,?,?)'
+  ).run('todo', 'ask', 'doing', 1, JSON.stringify({ desktopControl: true }));
   db.prepare('INSERT INTO neo_todo_sessions VALUES(?,?)').run(
     'todo',
     JSON.stringify({ adapter: 'hyperneo', id: worker })

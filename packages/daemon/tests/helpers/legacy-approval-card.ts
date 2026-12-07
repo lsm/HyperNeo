@@ -18,7 +18,7 @@ export function attachLegacyApproval(
     request: 'Approve a synthetic change.',
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_questions SET ask_id = ?, session_id = NULL WHERE id = ?').run(
+  db.prepare('UPDATE neo_questions SET matter_id = ?, session_id = NULL WHERE id = ?').run(
     askId,
     questionId
   );

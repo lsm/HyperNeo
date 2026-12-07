@@ -234,7 +234,7 @@ describe('publication speech follows the committed version', () => {
   test('a card reply with text alone stores a summary instead of verbatim', async () => {
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id,ask_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+        "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
       )
       .run();
     const cardReply = {
@@ -268,7 +268,7 @@ describe('publication speech follows the committed version', () => {
   test('new card versions speak once; retries of older versions never speak the latest content', async () => {
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id,ask_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+        "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
       )
       .run();
     const cardReply = {
@@ -310,7 +310,7 @@ describe('publication speech follows the committed version', () => {
       const reference = publicHandoffReference(snapshot.reference);
       mailbox.db
         .prepare(
-          "INSERT INTO neo_questions(id,ask_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+          "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
         )
         .run();
       const cardReply = {

@@ -149,7 +149,7 @@ try {
     ]) {
       seed
         .prepare(
-          "INSERT INTO neo_todos (id, ask_id, position, title, done_when, instruction, state, approved_at, created_at, updated_at) VALUES (?, 'verify-ask', ?, 'Verify peer', 'Peer receives instruction', ?, 'todo', ?, ?, ?)"
+          "INSERT INTO neo_todos (id, matter_id, position, title, done_when, instruction, state, approved_at, created_at, updated_at) VALUES (?, 'verify-ask', ?, 'Verify peer', 'Peer receives instruction', ?, 'todo', ?, ?, ?)"
         )
         .run(id, id === 'first' ? 0 : 1, instruction, now, now, now);
       seed
@@ -157,7 +157,7 @@ try {
         .run(id, JSON.stringify({ verb: 'send', ref }));
       seed
         .prepare(
-          "INSERT INTO neo_questions (id, ask_id, text, kind, options, todos, state, created_at) VALUES (?, 'verify-ask', 'Start peer?', 'choice', '[\"Start\"]', ?, 'open', ?)"
+          "INSERT INTO neo_questions (id, matter_id, text, kind, options, todos, state, created_at) VALUES (?, 'verify-ask', 'Start peer?', 'choice', '[\"Start\"]', ?, 'open', ?)"
         )
         .run(`start-${id}`, JSON.stringify([id]), now);
     }

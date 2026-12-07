@@ -124,9 +124,9 @@ describe('neo ask binding from human input', () => {
       expect(f.store.listOpenAsks()).toHaveLength(1);
       expect(
         f.db
-          .prepare('SELECT ask_id FROM neo_ask_inputs WHERE session_id = ? AND message_id = ?')
+          .prepare('SELECT matter_id FROM neo_ask_inputs WHERE session_id = ? AND message_id = ?')
           .get(session, input)
-      ).toEqual({ ask_id: f.slow.id });
+      ).toEqual({ matter_id: f.slow.id });
     } finally {
       f.db.close();
     }
@@ -208,8 +208,8 @@ describe('neo ask binding from human input', () => {
         reason: expect.stringContaining(`ask_mismatch: input ${input} belongs to ask ${f.slow.id}`),
       });
       expect(f.store.listTodos(other.id)).toEqual([]);
-      expect(f.db.prepare('SELECT ask_id FROM neo_ask_inputs').all()).toEqual([
-        { ask_id: f.slow.id },
+      expect(f.db.prepare('SELECT matter_id FROM neo_ask_inputs').all()).toEqual([
+        { matter_id: f.slow.id },
       ]);
     } finally {
       f.db.close();
@@ -247,8 +247,8 @@ describe('neo ask binding from human input', () => {
           ),
         },
       });
-      expect(f.db.prepare('SELECT ask_id FROM neo_ask_inputs').all()).toEqual([
-        { ask_id: other.id },
+      expect(f.db.prepare('SELECT matter_id FROM neo_ask_inputs').all()).toEqual([
+        { matter_id: other.id },
       ]);
     } finally {
       f.db.close();

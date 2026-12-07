@@ -9,7 +9,7 @@ describe('runMigrations', () => {
       runMigrations(db, () => {});
       db.exec('PRAGMA foreign_keys = OFF');
       const insert = db.prepare(
-        `INSERT INTO neo_questions (id, ask_id, text, kind, state, answer, desktop_app, created_at)
+        `INSERT INTO neo_questions (id, matter_id, text, kind, state, answer, desktop_app, created_at)
          VALUES (?, 'ask', 'Allow desktop control?', 'choice', ?, ?, ?, 1)`
       );
       insert.run('open-card', 'open', null, 'Calendar');

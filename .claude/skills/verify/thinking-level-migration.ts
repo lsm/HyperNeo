@@ -151,7 +151,7 @@ try {
     for (const [i, config] of [target, nativeTarget, { ...target, effort: 'auto' },
       { ...target, effort: 'unknown' }, { ...target, effort: null }, { ...model, adapter: 'hyperneo' }].entries()) {
       const id = `fixture-todo-${i}`;
-      db.prepare(`INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
+      db.prepare(`INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
         VALUES (?,'fixture-ask',?,'Fixture todo','Keep the fixture closed','done',1,1)`).run(id, i);
       db.prepare('INSERT INTO neo_todo_sessions (todo_id, target, actual_effort) VALUES (?,?,?)')
         .run(id, JSON.stringify(config), 'think32k');

@@ -619,7 +619,7 @@ test('a todo detail carries the pack rows pinned to it as packFacts', async () =
     .run();
   sql
     .prepare(
-      `INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,created_at,updated_at)
+      `INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,created_at,updated_at)
        VALUES ('todo-1','ask-1',0,'Todo one','Done','doing',0,10),
               ('todo-2','ask-1',1,'Todo two','Done','doing',0,10)`
     )
@@ -665,7 +665,7 @@ test('a front read pages past newer closed items to an older open one', async ()
     )
     .run();
   const insert = sql.prepare(
-    `INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,created_at,updated_at)
+    `INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,created_at,updated_at)
      VALUES (?,'ask-1',?,?,'Done',?,?,10)`
   );
   insert.run('open-old', 0, 'Open todo', 'doing', 0);

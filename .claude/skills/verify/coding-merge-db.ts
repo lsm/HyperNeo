@@ -83,7 +83,7 @@ const count=(phase:string)=>requests().filter(r=>r.phase===phase&&r.family==='me
 function seed(){
  const db=app!.db.getDatabase(),at=Date.now();
  db.prepare('INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,?,?)').run('synthetic-ask','synthetic-session','Synthetic merge','Synthetic',at,at);
- db.prepare('INSERT INTO neo_todos(id,ask_id,position,title,done_when,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('synthetic-todo','synthetic-ask',0,'Synthetic merge','Synthetic containment',at,at);
+ db.prepare('INSERT INTO neo_todos(id,matter_id,position,title,done_when,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('synthetic-todo','synthetic-ask',0,'Synthetic merge','Synthetic containment',at,at);
  db.prepare('INSERT INTO pack_coding_ancestry_facts VALUES(?,?,?,?,?,?,?,?,?)').run(repo,merge,build,'ahead',1,1,at,at,null);
  const delivery=new CodingDeliveryFactsRepository(db);
  for(const number of [7,8,13,14]){

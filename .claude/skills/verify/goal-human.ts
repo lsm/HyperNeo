@@ -35,7 +35,7 @@ async function until<T>(read: () => T | null | undefined | false, message: strin
 }
 type Question = { id: string; text: string; answeredAt: number | null; answer: string | null };
 const questions = (goalId: string) => db.query('SELECT id, text, answered_at AS answeredAt, answer FROM goal_questions WHERE goal_id = ? ORDER BY asked_at').all(goalId) as Question[];
-const card = (id: string) => db.query('SELECT id, ask_id AS askId, text, kind, state FROM neo_questions WHERE id = ?').get(id) as { id: string; askId: string; text: string; kind: string; state: string } | null;
+const card = (id: string) => db.query('SELECT id, matter_id AS askId, text, kind, state FROM neo_questions WHERE id = ?').get(id) as { id: string; askId: string; text: string; kind: string; state: string } | null;
 const rounds = (goalId: string) => db.query('SELECT id, number, ended_at AS endedAt, outcome FROM goal_rounds WHERE goal_id = ? ORDER BY number').all(goalId) as { id: string; number: number; endedAt: number | null; outcome: string | null }[];
 const answers = (goalId: string) => (db.query("SELECT by, detail FROM goal_events WHERE goal_id = ? AND kind = 'answer' ORDER BY seq").all(goalId) as { by: string; detail: string }[]).map((row) => ({ by: row.by, ...JSON.parse(row.detail) }));
 const transcript = (sessionId: string) => (db.query('SELECT sdk_message AS content FROM sdk_messages WHERE session_id = ? ORDER BY rowid').all(sessionId) as { content: string }[]).map((row) => row.content).join('\n');

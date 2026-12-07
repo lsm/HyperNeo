@@ -17,7 +17,7 @@ export function readCodingMergeLocal(db: Database, input: CodingMergeLocalReques
     policy: ledger.policy(`${pr.owner}/${pr.repo}`),
     live: !!db
       .prepare(
-        "SELECT 1 FROM neo_todos t JOIN neo_matters a ON a.id=t.ask_id WHERE t.id=? AND t.state IN ('doing','blocked') AND a.status='open'"
+        "SELECT 1 FROM neo_todos t JOIN neo_matters a ON a.id=t.matter_id WHERE t.id=? AND t.state IN ('doing','blocked') AND a.status='open'"
       )
       .get(input.todoId),
     linked: new CodingTodoPrRepository(db).linked(input.todoId, input.url),

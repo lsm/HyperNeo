@@ -1049,7 +1049,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
         .prepare(
           `SELECT s.todo_id AS todoId, s.ref FROM neo_todo_sessions s
              JOIN neo_todos t ON t.id = s.todo_id
-             JOIN neo_matters a ON a.id = t.ask_id
+             JOIN neo_matters a ON a.id = t.matter_id
             WHERE s.ref IS NOT NULL AND a.status = 'open'`
         )
         .all() as { todoId: string; ref: string }[]

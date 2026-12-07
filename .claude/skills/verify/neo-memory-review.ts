@@ -90,7 +90,7 @@ try {
   db.prepare(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
     VALUES ('fixture', ?, 'Synthetic work', '', 'open', ?, ?)`).run(root, now, now);
   const todo = db.prepare(`INSERT INTO neo_todos
-    (id, ask_id, position, title, state, done_when, instruction, created_at, updated_at, finished_at)
+    (id, matter_id, position, title, state, done_when, instruction, created_at, updated_at, finished_at)
     VALUES (?, 'fixture', ?, ?, 'done', '', '', ?, ?, ?)`);
   const addTodo = (i: number) => todo.run(`todo-${i}`, i, `Finished fixture ${i}`, now, now, now);
   addTodo(1);

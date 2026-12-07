@@ -68,7 +68,7 @@ try{
  const deniedMcp=JSON.parse(deniedMcpReply.content[0].text);assert(!deniedMcp.ok && deniedMcp.reason.startsWith('todos_unfinished:'));
  assert.deepEqual(await stable('unfinished'),unfinishedBefore);assert.equal(calls.length,stopsBefore);result.unfinishedDoneRejectedBeforeStops=true;
  ask('atomic');seed('atomic-worker','atomic');card('atomic-card','atomic','atomic-worker');
- const before=await stable('atomic');db.exec("CREATE TRIGGER fail_atomic_card BEFORE UPDATE ON neo_questions WHEN OLD.ask_id='atomic' BEGIN SELECT RAISE(ABORT, 'synthetic late settlement rollback'); END");
+ const before=await stable('atomic');db.exec("CREATE TRIGGER fail_atomic_card BEFORE UPDATE ON neo_questions WHEN OLD.matter_id='atomic' BEGIN SELECT RAISE(ABORT, 'synthetic late settlement rollback'); END");
  watch=true;await assert.rejects(settle('atomic'),/synthetic late settlement rollback/);watch=false;
  assert.deepEqual(await stable('atomic'),before);assert.equal(notices,0);assert.equal(tableEvents,0);db.exec('DROP TRIGGER fail_atomic_card');result.atomicRollback=true;
  const atWrite=new Promise<void>(resolve=>{reached=resolve;});lockNext=true;watch=true;

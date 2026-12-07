@@ -62,7 +62,7 @@ echo "the upgrade dropped start_todos after copying it into todos"
 read=$(bun "$HERE/rpc.ts" neo.question.get '{"questionId":"q-ask"}' 2>&1 || true)
 echo "$read" | tr -d '\n ' | grep -q '"ok":true,"question":{"id":"q-ask".*"state":"open"'
 echo "the upgraded card reads through neo.question.get"
-old=$(sqlite3 -readonly "$DB" "SELECT id || '=' || state || '/' || COALESCE(blocked_by, '-') || '/' || COALESCE(blocked_reason, '-') FROM neo_todos WHERE ask_id = 'ask-old' ORDER BY id" | tr '\n' ' ')
+old=$(sqlite3 -readonly "$DB" "SELECT id || '=' || state || '/' || COALESCE(blocked_by, '-') || '/' || COALESCE(blocked_reason, '-') FROM neo_todos WHERE matter_id = 'ask-old' ORDER BY id" | tr '\n' ' ')
 echo "old closed unverified and failed rows after upgrade: $old"
 [ "$old" = 'old-failed=blocked/failure/Worker died old-started=done/-/- old-unstarted=removed/-/- ' ]
 settled=$(sqlite3 -readonly "$DB" "SELECT state || '/' || reason FROM neo_todos WHERE id = 'settled-failed'")

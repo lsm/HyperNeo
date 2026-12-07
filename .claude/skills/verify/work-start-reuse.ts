@@ -120,7 +120,7 @@ try {
   todos.bind('todo-card-refused', afterCardRefused.value.ref, Date.now());
   store.updateTodo(store.getTodo('todo-card-refused')!, { state: 'doing' }, 2);
   const first = await start('first', neo);
-  const record = db.prepare(`SELECT kind, started_by AS startedBy, ask_id AS askId, todo_id AS todoId,
+  const record = db.prepare(`SELECT kind, started_by AS startedBy, matter_id AS askId, todo_id AS todoId,
     machine, folder, harness FROM work_started_sessions WHERE adapter = 'hyperneo' AND id = ?`).get(first.id) as {
       kind: string; startedBy: string; askId: string; todoId: string; machine: string; folder: string; harness: string;
     };

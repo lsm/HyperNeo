@@ -55,7 +55,7 @@ try {
   ask.run('child', other, 'parent');
   ask.run('foreign-parent', other, null);
   ask.run('foreign-child', root, 'foreign-parent');
-  const question = db.prepare(`INSERT INTO neo_questions (id, ask_id, session_id, text, kind, state, held_at, created_at)
+  const question = db.prepare(`INSERT INTO neo_questions (id, matter_id, session_id, text, kind, state, held_at, created_at)
     VALUES (?, ?, ?, 'Proceed?', 'yesno', ?, ?, 1)`);
   question.run('open', 'child', null, 'open', null);
   question.run('second', 'parent', null, 'open', null);

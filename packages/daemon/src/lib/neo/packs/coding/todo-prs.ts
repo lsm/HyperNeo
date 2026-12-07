@@ -52,7 +52,7 @@ export class CodingTodoPrRepository {
       .prepare(`SELECT COALESCE(p.repo,
         (SELECT repo FROM neo_matters WHERE id = ?)) AS repo
       FROM neo_todos t LEFT JOIN pack_coding_todos p ON p.todo_id = t.id
-      WHERE t.ask_id = ? ${todoId ? 'AND t.id = ?' : ''}
+      WHERE t.matter_id = ? ${todoId ? 'AND t.id = ?' : ''}
       ORDER BY t.position, t.created_at`)
       .all(askId, askId, ...(todoId ? [todoId] : [])) as { repo: string | null }[];
   }
@@ -65,7 +65,7 @@ export class CodingTodoPrRepository {
       ? (
           this.db
             .prepare(`SELECT DISTINCT p.repo FROM pack_coding_todos p
-              JOIN neo_todos t ON t.id = p.todo_id WHERE t.ask_id = ? AND p.repo <> ''`)
+              JOIN neo_todos t ON t.id = p.todo_id WHERE t.matter_id = ? AND p.repo <> ''`)
             .all(scope.ask.id) as { repo: string }[]
         ).map((peer) => peer.repo)
       : [];
@@ -136,7 +136,7 @@ export class CodingTodoPrRepository {
   private trackingReceipts(filter: string, args: (string | null)[]) {
     return this.db
       .prepare(
-        `SELECT t.ask_id AS askId, t.id AS todoId, p.prs_json AS prs
+        `SELECT t.matter_id AS askId, t.id AS todoId, p.prs_json AS prs
            FROM pack_coding_todo_prs p
            JOIN neo_todos t ON t.id = p.todo_id AND t.state IN ('todo', 'doing', 'blocked')
            ${filter}`
@@ -146,7 +146,7 @@ export class CodingTodoPrRepository {
 
   mergeCardReceipts(url: string, head: string) {
     return this.trackingReceipts(
-      `JOIN neo_matters a ON a.id = t.ask_id AND a.status = 'open'
+      `JOIN neo_matters a ON a.id = t.matter_id AND a.status = 'open'
        JOIN pack_coding_stage_heads h ON h.url = ?1 AND h.head = ?2
        WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
          WHERE lower(json_extract(pr.value, '$.url')) = ?1

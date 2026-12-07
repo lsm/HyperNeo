@@ -203,7 +203,7 @@ function read(outcome: Awaited<ReturnType<typeof snapshot>>): NeoSnapshot {
 const childTables = () =>
   observer.queries
     .filter((query) => query.child)
-    .map((query) => query.sql.match(/from (neo_\w+) where (?:ask_id|todo_id)/)?.[1])
+    .map((query) => query.sql.match(/from (neo_\w+) where (?:matter_id|todo_id)/)?.[1])
     .sort();
 
 const childTablesPerBuild = [

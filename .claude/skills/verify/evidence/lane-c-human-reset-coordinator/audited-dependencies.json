@@ -71,7 +71,7 @@
   },
   "coreAppend": {
     "lines": 532,
-    "sha256": "43e4c2706b2dcbcf163ea44fe954d999e65a06bc8f987337bd533611dcb7da11",
+    "sha256": "c774567a2dc87ab4c9d4160ea85d0e2609abc620556cf95289cb16a5f9b87b42",
     "units": [
       {
         "file": "packages/daemon/src/storage/repositories/neo-publication-repository.ts",
@@ -111,7 +111,7 @@
         "start": 109,
         "end": 282,
         "lines": 174,
-        "sha256": "81270cf75eef0968521dcf27d5bed692e270ca8650332341340d9cc3d74a138b"
+        "sha256": "502b911f8320c39b06680202ce73dc0397539ba5136df867fd0e2ae18978a0c9"
       },
       {
         "file": "packages/daemon/src/storage/repositories/neo-publication-repository.ts",
@@ -303,7 +303,7 @@
         "start": 45,
         "end": 65,
         "lines": 21,
-        "sha256": "1942292aedbc87a822cc645076174cff09e73017e60e076d03c041ca0a4cbad3"
+        "sha256": "8983581cd1381ecd73d77b265408d26de8e308ba11e94157944ca3b63acf594d"
       },
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
