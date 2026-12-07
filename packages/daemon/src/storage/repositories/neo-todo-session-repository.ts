@@ -879,6 +879,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     target: NeoDriverTarget;
     ref: WorkRef;
     lastUse: number;
+    releaseScope: string | null;
     shared: boolean;
     humanNamed: boolean;
     owned: boolean;
@@ -895,9 +896,33 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const rows = (
       this.db
         .prepare(
-          `SELECT s.todo_id AS todoId, s.target, s.ref,
+          `WITH bound_workers AS MATERIALIZED (
+              SELECT json_extract(ref, '$.adapter') AS adapter, json_extract(ref, '$.id') AS id
+              FROM neo_todo_sessions
+              WHERE ref IS NOT NULL AND json_extract(ref, '$.daemon') IS NULL
+            ), candidates AS (
+              SELECT s.todo_id, s.target, s.ref, NULL AS releaseScope
+              FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
+              WHERE t.state IN ('done', 'removed') AND s.ref IS NOT NULL
+                AND (CASE t.state WHEN 'removed' THEN t.updated_at ELSE t.finished_at END > ?
+                  OR EXISTS (SELECT 1 FROM pack_facts f
+                    WHERE f.todo_id = s.todo_id AND f.pack = 'core' AND f.key IN ('release_kept', 'release_pending')))
+              UNION ALL
+              SELECT w.todo_id, s.target, json_object('adapter', w.adapter, 'id', w.id),
+                ':' || json_array(w.adapter, w.id)
+              FROM work_started_sessions w
+              JOIN neo_todos t ON t.id = w.todo_id
+              JOIN neo_todo_sessions s ON s.todo_id = w.todo_id
+              WHERE t.state IN ('done', 'removed') AND w.kind = 'worker' AND s.ref IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM bound_workers bound
+                  WHERE bound.adapter = w.adapter AND bound.id = w.id)
+                AND (w.archived_at IS NULL OR EXISTS (SELECT 1 FROM pack_facts f
+                  WHERE f.todo_id = w.todo_id AND f.pack = 'core'
+                    AND f.key = 'release_pending:' || json_array(w.adapter, w.id)))
+            )
+            SELECT s.todo_id AS todoId, s.target, s.ref, s.releaseScope,
               COALESCE(t.finished_at, t.started_at, t.created_at) AS lastUse,
-              (SELECT value_json FROM pack_facts WHERE todo_id = s.todo_id AND pack = 'core' AND key = 'release_pending') AS pending,
+              pending.value_json AS pending,
               EXISTS (SELECT 1 FROM neo_todo_sessions o JOIN neo_todos ot ON ot.id = o.todo_id
                 WHERE json_extract(ot.named, '$.session') IS NOT NULL
                   AND ${match('=', 'adapter')} AND ${match('=', 'id')} AND ${match('IS', 'daemon')}
@@ -906,14 +931,12 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                 WHERE o.todo_id <> s.todo_id AND ot.state IN ('todo', 'doing', 'blocked')
                   AND ${match('=', 'adapter')} AND ${match('=', 'id')} AND ${match('IS', 'daemon')}
               ) AS shared
-             FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
-            WHERE t.state IN ('done', 'removed')
-              AND (CASE t.state WHEN 'removed' THEN t.updated_at ELSE t.finished_at END > ?
-                OR EXISTS (SELECT 1 FROM pack_facts f
-                  WHERE f.todo_id = s.todo_id AND f.pack = 'core' AND f.key IN ('release_kept', 'release_pending')))
-              AND s.ref IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM pack_facts f
-                WHERE f.todo_id = s.todo_id AND f.pack = 'core' AND f.key = 'released')`
+             FROM candidates s JOIN neo_todos t ON t.id = s.todo_id
+             LEFT JOIN pack_facts pending ON pending.todo_id = s.todo_id AND pending.pack = 'core'
+               AND pending.key = 'release_pending' || COALESCE(s.releaseScope, '')
+            WHERE NOT EXISTS (SELECT 1 FROM pack_facts f
+              WHERE f.todo_id = s.todo_id AND f.pack = 'core'
+                AND f.key = 'released' || COALESCE(s.releaseScope, ''))`
         )
         .all(since) as {
         todoId: string;
@@ -922,6 +945,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
         shared: number;
         humanNamed: number;
         lastUse: number;
+        releaseScope: string | null;
         pending: string | null;
       }[]
     ).map((row) => ({ ...row, ref: JSON.parse(row.ref) as WorkRef }));
@@ -933,6 +957,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       todoId: row.todoId,
       target: JSON.parse(row.target) as NeoDriverTarget,
       ref: row.ref,
+      releaseScope: row.releaseScope,
       shared: row.shared === 1,
       humanNamed: row.humanNamed === 1,
       owned: owned.has(JSON.stringify([row.ref.adapter, row.ref.id])),
@@ -988,8 +1013,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return !!todo && LIVE_TODO_STATES.includes(todo.state);
   }
 
-  recordReleased(todoId: string, released: unknown): void {
-    this.writeCoreFact(todoId, 'released', released);
+  recordReleased(todoId: string, released: unknown, scope: string | null = null): void {
+    this.writeCoreFact(todoId, `released${scope ?? ''}`, released);
   }
 
   recordProbe(ref: WorkRef, todoId: string): void {
@@ -1042,9 +1067,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   recordReleasePending(
     todoId: string,
-    pending: { code: string; reason: string; since: number; at: number; notified: boolean }
+    pending: { code: string; reason: string; since: number; at: number; notified: boolean },
+    scope: string | null = null
   ): void {
-    this.writeCoreFact(todoId, 'release_pending', pending);
+    this.writeCoreFact(todoId, `release_pending${scope ?? ''}`, pending);
   }
 
   awaitingReports(): { todoId: string; ref: WorkRef }[] {

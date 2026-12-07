@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { CODEX_WORKER_INSTRUCTIONS } from '@hyperneo/prompts';
 import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   OWN_THREADS,
   readCodexSnapshot,
+  readOpenCodexApprovalReviews,
   THREAD_COLUMNS,
   withCodexState,
 } from '../../storage/codex-desktop-read.ts';
@@ -579,17 +580,20 @@ export function codexExchange(
   return boundExchange(entries, truncated && (earliest === undefined || earliest > since));
 }
 
-export function activeCodexTurn(lines: readonly string[]): string | null | undefined {
+function latestCodexTurnMarker(lines: readonly string[]): Record<string, unknown> | undefined {
   for (const line of [...lines].reverse()) {
     const entry = parseLine(line);
     const payload = entry?.payload ?? {};
-    if (entry?.type === 'event_msg' && TURN_MARKERS.has(String(payload.type))) {
-      return payload.type === 'task_started' && typeof payload.turn_id === 'string'
-        ? payload.turn_id
-        : null;
-    }
+    if (entry?.type === 'event_msg' && TURN_MARKERS.has(String(payload.type))) return payload;
   }
-  return undefined;
+}
+
+export function activeCodexTurn(lines: readonly string[]): string | null | undefined {
+  const marker = latestCodexTurnMarker(lines);
+  if (!marker) return undefined;
+  return marker.type === 'task_started' && typeof marker.turn_id === 'string'
+    ? marker.turn_id
+    : null;
 }
 
 export async function readOpenCodexTurn(rolloutPath: string): Promise<string | null> {
@@ -1939,31 +1943,78 @@ function admitCodexArchive(
   return refused ? { reason: refused } : { value: detail };
 }
 
+function codexApprovalReviewParent(line: string): unknown {
+  const entry = parseLine(line);
+  return entry?.type === 'session_meta' && entry.payload?.thread_source === 'guardian_review'
+    ? entry.payload.parent_thread_id
+    : undefined;
+}
+
+async function readCodexApprovalReviewParent(path: string): Promise<unknown> {
+  const file = await open(path, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (!file) return undefined;
+  const lines = file.readLines();
+  try {
+    for await (const line of lines) return codexApprovalReviewParent(line);
+  } finally {
+    lines.close();
+    await file.close();
+  }
+}
+
+type AdmitRelatedArchive = NonNullable<Parameters<NonNullable<WorkAdapter['archive']>>[3]>;
+
+async function archiveCodexApprovalReviews(
+  server: CodexAppServer,
+  statePath: string,
+  worker: string,
+  admit: AdmitRelatedArchive
+): Promise<void> {
+  const reviews = readOpenCodexApprovalReviews(statePath);
+  for (const { id, rolloutPath } of reviews) {
+    if ((await readCodexApprovalReviewParent(rolloutPath)) !== worker) continue;
+    const marker = latestCodexTurnMarker(await readRolloutTail(rolloutPath))?.type;
+    if (
+      (marker === 'task_complete' || marker === 'turn_aborted') &&
+      admit({ adapter: 'codex-desktop', id })
+    ) {
+      await server.call('thread/archive', { threadId: id });
+    }
+  }
+}
+
 async function archiveCodexThread(
   detail: CodexThreadDetail,
   deps: CodexDesktopAdapterDeps,
-  protection?: WorktreeProtection
+  protection?: WorktreeProtection,
+  admitRelated?: AdmitRelatedArchive
 ): Promise<Result<WorkArchived>> {
   const { id, folder, archived } = detail.thread;
-  if (archived) {
-    const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
-    return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
+  if (!archived || admitRelated) {
+    const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
+    const nativeArchive = await withCodexAppServer({ appServer }, async (server) => {
+      if (!archived) {
+        try {
+          await server.call('thread/archive', { threadId: id });
+        } catch (error) {
+          if (codexAppHoldsThread(error, id)) return reject('busy', CODEX_APP_HOLDS_THREAD);
+          throw error;
+        }
+      }
+      if (admitRelated) await archiveCodexApprovalReviews(server, deps.statePath, id, admitRelated);
+      return { ok: true, value: undefined };
+    });
+    if (!nativeArchive.ok) return nativeArchive;
   }
-  const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
-  return withCodexAppServer({ appServer }, async (server) => {
-    try {
-      await server.call('thread/archive', { threadId: id });
-    } catch (error) {
-      if (codexAppHoldsThread(error, id)) return reject('busy', CODEX_APP_HOLDS_THREAD);
-      throw error;
-    }
-    const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
-    return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
-  });
+  const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
+  return { ok: true, value: { archived: !archived, ...(worktree ? { worktree } : {}) } };
 }
 
 const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
-  .input(['ref', 'admit', 'deps', 'protection'])
+  .input(['ref', 'admit', 'deps', 'protection', 'admitRelated'])
   .pipe(requireCodexThread, ['ref', 'deps'], 'result:archive')
   .pipe(requireCodexArchiveIdle, 'archive', 'result:archive')
   .pipe(admitCodexArchive, ['archive', 'admit'], 'result:archive')
@@ -1971,18 +2022,20 @@ const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
     async (
       detail: CodexThreadDetail,
       deps: CodexDesktopAdapterDeps,
-      protection?: WorktreeProtection
+      protection: WorktreeProtection | undefined,
+      admitRelated: AdmitRelatedArchive | undefined
     ) => ({
-      value: await archiveCodexThread(detail, deps, protection),
+      value: await archiveCodexThread(detail, deps, protection, admitRelated),
     }),
-    ['archive', 'deps', 'protection'],
+    ['archive', 'deps', 'protection', 'admitRelated'],
     'result:archive'
   )
   .endAsync('archive') as (
   ref: WorkRef,
   admit: ArchiveAdmission,
   deps: CodexDesktopAdapterDeps,
-  protection?: WorktreeProtection
+  protection?: WorktreeProtection,
+  admitRelated?: AdmitRelatedArchive
 ) => Promise<Result<WorkArchived>>;
 
 async function restoreCodexThread(
@@ -2098,7 +2151,8 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       const at = 'reason' in found ? 0 : found.value.thread.updatedAt;
       return at ? at + CODEX_CACHE_MS : null;
     },
-    archive: (ref, admit, protection) => runCodexArchive(ref, admit, deps, protection),
+    archive: (ref, admit, protection, admitRelated) =>
+      runCodexArchive(ref, admit, deps, protection, admitRelated),
     unarchive: (ref) => runCodexUnarchive(ref, deps),
   };
 }

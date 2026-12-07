@@ -214,7 +214,8 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
       sessions: NeoTodoSessionRepository,
       lookup: WorkerCompact | undefined
     ): Promise<KeptWorker> => {
-      const reuse = await sessions.read('reuseFacts', row.todoId);
+      const reuse =
+        row.releaseScope === null ? await sessions.read('reuseFacts', row.todoId) : null;
       const decision = followSessionReuse(reuse, ref);
       const adapter = 'reason' in decision ? lookup?.(ref.adapter) : undefined;
       const canCompact = !!adapter?.compact;
@@ -265,7 +266,7 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   )
   .pipe(
     async (released: Released, row: FinishedWorker, sessions: NeoTodoSessionRepository) => {
-      await sessions.write('recordReleased', row.todoId, released.released);
+      await sessions.write('recordReleased', row.todoId, released.released, row.releaseScope);
       return { value: released };
     },
     ['release', 'row', 'sessions'],
@@ -303,7 +304,7 @@ export async function releaseNeoTodoWorkers(
       if ('kept' in outcome && outcome.kept === 'kept_for_reuse') {
         await sessions.write('recordReleaseKept', row.todoId, outcome);
       } else if ('kept' in outcome && outcome.kept !== 'bound_to_live_todo') {
-        await sessions.write('recordReleased', row.todoId, outcome);
+        await sessions.write('recordReleased', row.todoId, outcome, row.releaseScope);
       } else if ('pending' in outcome) {
         const pending = {
           code: outcome.code,
@@ -314,7 +315,7 @@ export async function releaseNeoTodoWorkers(
         };
         if (row.pending?.code !== pending.code)
           warn(`Finished todo ${row.todoId} worker archive pending`, pending.reason);
-        await sessions.write('recordReleasePending', row.todoId, pending);
+        await sessions.write('recordReleasePending', row.todoId, pending, row.releaseScope);
         if (
           wake &&
           !notified.has(neoWorkerKey(row.ref)) &&
@@ -323,10 +324,12 @@ export async function releaseNeoTodoWorkers(
           try {
             await wake(row, `has been pending release for 24 hours: ${pending.reason}`);
             notified.add(neoWorkerKey(row.ref));
-            await sessions.write('recordReleasePending', row.todoId, {
-              ...pending,
-              notified: true,
-            });
+            await sessions.write(
+              'recordReleasePending',
+              row.todoId,
+              { ...pending, notified: true },
+              row.releaseScope
+            );
           } catch (error) {
             warn(`Finished todo ${row.todoId} worker notification pending`, error);
           }

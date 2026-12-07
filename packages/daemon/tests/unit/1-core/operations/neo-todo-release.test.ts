@@ -256,6 +256,57 @@ describe('neo todo runner refresh releases finished workers', () => {
     }
   });
 
+  test('retries and archives a superseded worker after its replacement was released', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      const previous = { ...worker, id: 'old-worker' };
+      recordWorkerStarted(h.db, previous, {
+        startedBy: 'neo',
+        todoId: todo.id,
+        machine: 'laptop',
+        harness: 'hyperneo',
+      });
+      h.sessions.recordReleased(todo.id, { ok: true, value: { archived: true } });
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
+
+      await h.refresh();
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      await h.refresh();
+      await h.refresh();
+
+      expect(h.archived).toEqual([previous, previous]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('keeps a superseded worker bound to live work', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      const previous = { ...worker, id: 'old-worker' };
+      recordWorkerStarted(h.db, previous, {
+        startedBy: 'neo',
+        todoId: todo.id,
+        machine: 'laptop',
+        harness: 'hyperneo',
+      });
+      h.sessions.recordReleased(todo.id, { ok: true, value: { archived: true } });
+      const live = h.add({ verb: 'send', ref: previous });
+      h.sessions.recordRef(live.id, previous);
+      h.store.updateTodo(live, { state: 'doing' }, Date.now());
+
+      await h.refresh();
+
+      expect(h.archived).toEqual([]);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('archives the probe sessions a finished worker opened in its scratch folder', async () => {
     const h = setup();
     try {

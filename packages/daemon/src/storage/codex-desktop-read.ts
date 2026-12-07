@@ -66,6 +66,23 @@ export function withCodexState<T>(
   }
 }
 
+export function readOpenCodexApprovalReviews(
+  statePath: string
+): { id: string; rolloutPath: string }[] {
+  return withCodexState(statePath, (db) => {
+    const supportsReviewSource = db
+      .prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'thread_source'")
+      .get();
+    if (!supportsReviewSource) return [];
+    return db
+      .prepare(
+        `SELECT id, rollout_path AS rolloutPath FROM threads
+         WHERE thread_source = 'guardian_review' AND archived = 0`
+      )
+      .all() as { id: string; rolloutPath: string }[];
+  });
+}
+
 export function readCodexSnapshot(
   statePath: string,
   includeClosed: boolean,

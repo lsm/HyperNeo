@@ -486,7 +486,8 @@ export interface WorkAdapter {
   readonly archive?: (
     ref: WorkRef,
     admit: ArchiveAdmission,
-    protection?: WorktreeProtection
+    protection?: WorktreeProtection,
+    admitRelated?: (ref: WorkRef) => boolean
   ) => Promise<Result<WorkArchived>>;
   readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }

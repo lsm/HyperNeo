@@ -103,7 +103,7 @@ try {
       }
     }
     const result = await adapter.archive?.({ adapter: adapter.id, id: threadId }, () => null, undefined,
-      guardian ? () => null : undefined);
+      guardian ? () => true : undefined);
     const archived = readCodexThread(statePath, threadId)?.thread.archived;
     console.log(JSON.stringify({ result, archived }));
     assert.deepEqual(result, { ok: true, value: { archived: true } });

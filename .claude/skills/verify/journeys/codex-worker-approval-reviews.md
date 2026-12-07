@@ -12,3 +12,10 @@ env -i PATH="$PATH" NODE_ENV=test CODEX_CLI_PATH=/absolute/codex-executable \
 The worker and its finished review are archived. Its active review and a
 finished review belonging to a different parent stay open. The archive flags
 are read from Codex's database. No account, approval action, or model is used.
+
+Codex indexes approval reviews as `threads.thread_source = 'guardian_review'`.
+The rollout's `session_meta.payload.parent_thread_id` links a review to its
+worker. Codex passes the worker's thread ID as the review's internal parent
+and serializes it in the session metadata.
+([Review setup](https://github.com/openai/codex/blob/7d6f0470dd7213444ea1ce5340c6c2ed62827793/codex-rs/core/src/guardian/review_session_setup.rs#L137-L157),
+[session metadata](https://github.com/openai/codex/blob/7d6f0470dd7213444ea1ce5340c6c2ed62827793/codex-rs/protocol/src/protocol.rs#L3600-L3638))
