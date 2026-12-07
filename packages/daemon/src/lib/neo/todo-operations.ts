@@ -134,6 +134,12 @@ const TodoDraft = z.object({
     .describe(
       'Required. True when this todo writes a design or a work plan; its steps list it in after, and it completes after a plan check and the human sign-off. An ask that carries out a plan written elsewhere starts with a plan todo whose evidence is that plan.'
     ),
+  deliveryScope: z
+    .enum(['design', 'implementation'])
+    .optional()
+    .describe(
+      'For a plan: the delivery scope agreed with the human. implementation (default) means the ask cannot settle done until a step lists this plan in after. design means the plan itself is the whole outcome. Ignored when plan is false.'
+    ),
   after: z
     .array(z.union([Text, z.number().int().min(0)]))
     .max(20)
@@ -497,6 +503,7 @@ export const NeoTodoSchema = z.object({
   approvalQuestionId: z.string().nullable(),
   producesFollowUp: z.literal(true).optional(),
   plan: z.literal(true).optional(),
+  deliveryScope: z.enum(['design', 'implementation']).optional(),
   report: z.string().nullable(),
   evidence: z.string().nullable(),
   artifacts: z.array(ArtifactRefSchema).readonly().optional(),

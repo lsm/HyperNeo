@@ -75,6 +75,7 @@ export type NeoTodoDraft = Pick<NeoTodo, 'title' | 'doneWhen' | 'check' | 'instr
   Partial<Pick<NeoTodo, 'priority' | 'dependsOn' | 'approvedAt'>> & {
     producesFollowUp?: boolean;
     plan?: boolean;
+    deliveryScope?: NeoTodo['deliveryScope'];
     desktopScope?: NeoDesktopApp[];
   };
 
@@ -181,7 +182,7 @@ const TODO_SELECT = `SELECT id, ask_id AS askId, position, title, done_when AS d
   updated_at AS updatedAt, started_at AS startedAt, finished_at AS finishedAt,
   approved_at AS approvedAt, approval_question_id AS approvalQuestionId, hold_json AS holdJson, wait_json AS waitJson,
   produces_follow_up AS producesFollowUp, desktop_apps AS desktopAppsJson,
-  plan, plan_check_json AS planCheckJson FROM neo_todos`;
+  plan, delivery_scope AS deliveryScope, plan_check_json AS planCheckJson FROM neo_todos`;
 
 export type NeoQuestionDraft = Pick<
   NeoQuestion,
@@ -318,6 +319,7 @@ type TodoRow = Omit<
   | 'dependsOn'
   | 'producesFollowUp'
   | 'plan'
+  | 'deliveryScope'
   | 'desktopApps'
   | 'hold'
   | 'wait'
@@ -328,6 +330,7 @@ type TodoRow = Omit<
   checkJson: string | null;
   producesFollowUp: number;
   plan: number;
+  deliveryScope: NeoTodo['deliveryScope'] | null;
   planCheckJson: string | null;
   dependsOnJson: string | null;
   artifactsJson: string | null;
@@ -343,6 +346,7 @@ const toTodo = ({
   addedAfterStart,
   producesFollowUp,
   plan,
+  deliveryScope,
   planCheckJson,
   desktopAppsJson,
   holdJson,
@@ -353,7 +357,7 @@ const toTodo = ({
   ...(holdJson ? { hold: { heldAt: (JSON.parse(holdJson) as NeoTodoHold).heldAt } } : {}),
   ...(waitJson ? { wait: JSON.parse(waitJson) as NeoTodoWait } : {}),
   ...(desktopAppsJson ? { desktopApps: JSON.parse(desktopAppsJson) as NeoDesktopApp[] } : {}),
-  ...(plan === 1 ? { plan: true as const } : {}),
+  ...(plan === 1 ? { plan: true as const, deliveryScope: deliveryScope ?? 'implementation' } : {}),
   ...(planCheckJson ? { planCheck: JSON.parse(planCheckJson) as NeoTodo['planCheck'] } : {}),
   ...(producesFollowUp === 1 ? { producesFollowUp: true as const } : {}),
   dependsOn: parsed<string[]>(dependsOnJson),
@@ -929,10 +933,10 @@ export class NeoAskTodoRepository {
     this.db
       .prepare(
         `INSERT INTO neo_todos (id, ask_id, position, title, done_when, check_json, instruction, named,
-           added_after_start, priority, depends_on, approved_at, produces_follow_up, plan, desktop_apps, created_at, updated_at)
+           added_after_start, priority, depends_on, approved_at, produces_follow_up, plan, delivery_scope, desktop_apps, created_at, updated_at)
          VALUES (?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM neo_todos WHERE ask_id = ?), ?, ?, ?, ?, ?,
            EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = ? AND started_at IS NOT NULL), ?,
-           ?, ?, ?, ?, ?, ?, ?)`
+           ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -949,6 +953,7 @@ export class NeoAskTodoRepository {
         draft.approvedAt ?? null,
         draft.producesFollowUp || draft.plan ? 1 : 0,
         draft.plan ? 1 : 0,
+        draft.plan ? (draft.deliveryScope ?? 'implementation') : null,
         draft.desktopScope?.length ? JSON.stringify(draft.desktopScope) : null,
         now,
         now

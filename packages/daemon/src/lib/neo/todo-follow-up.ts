@@ -127,10 +127,12 @@ export function neoPlanRefusal(
     if (steps.length || !todo.producesFollowUp || todo.state !== 'done') return null;
     return `follow_up_missing: todo "${todo.title}" (${todo.id}) produces follow-up work and no todo follows it. Add each follow-up with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done, or settle dropped.`;
   }
-  if (!steps.length)
-    return todo.state === 'done' && !todo.producesFollowUp
+  if (!steps.length) {
+    if (todo.state !== 'done') return 'plan_steps_missing: Add the plan steps as dependent todos.';
+    return todo.deliveryScope === 'design'
       ? null
-      : 'plan_steps_missing: Add the plan steps as dependent todos.';
+      : `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. Add the next step with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done, or settle dropped.`;
+  }
   if (through === 'steps' || todo.state === 'done') return null;
   if (!currentPlanCheck(todo, steps))
     return 'plan_check_missing: Check the current plan steps with work.start checkPlan:true, then ask for sign-off with neo.question.ask signoff:true.';
@@ -157,7 +159,7 @@ export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJud
     judgement.state === 'done' &&
     judgement.completesStandalonePlan
   )
-    return { standalone: true as const };
+    return {};
   return facts ? { reason: neoPlanRefusal(facts) } : {};
 }
 

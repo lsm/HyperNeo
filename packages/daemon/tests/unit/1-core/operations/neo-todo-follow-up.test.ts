@@ -4,9 +4,11 @@ import {
   neoAskPlanGap,
   neoPackPlanFacts,
   neoPlanCheckBrief,
+  neoPlanCompletion,
   neoRecordedPlanFacts,
   neoPlanRefusal,
 } from '../../../../src/lib/neo/todo-follow-up.ts';
+import type { NeoTodoJudgement } from '../../../../src/lib/neo/pack-contract.ts';
 import {
   CodingTodoPrRepository,
   createCodingTodoPack,
@@ -96,6 +98,55 @@ describe('neoAskPlanGap', () => {
       { ...draft, title: 'Build it', dependsOn: [next.id] },
       5
     );
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+  });
+});
+
+describe('delivery scope of a merged plan with no steps', () => {
+  const merged: NeoTodoJudgement = {
+    state: 'done',
+    evidence: '#1 merged',
+    completesStandalonePlan: true,
+  };
+
+  for (const producesFollowUp of [undefined, false]) {
+    test(`finishes the design but refuses to settle without a successor (producesFollowUp ${producesFollowUp})`, () => {
+      const h = setup();
+      const plan = h.store.addTodo(
+        'todo-design',
+        h.ask.id,
+        { ...draft, title: 'Design', plan: true, producesFollowUp },
+        2
+      );
+      expect(plan.deliveryScope).toBe('implementation');
+      const facts = neoRecordedPlanFacts(plan, h.store.listTodos(h.ask.id), []);
+      expect(neoPlanCompletion(facts, merged)).toEqual({});
+      h.store.updateTodo(plan, { state: 'done' }, 3);
+      expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain(
+        'successor_missing'
+      );
+      h.store.addTodo(
+        'todo-slice',
+        h.ask.id,
+        { ...draft, title: 'Build slice 2', dependsOn: [plan.id] },
+        4
+      );
+      expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+    });
+  }
+
+  test('settles an explicit design-only plan without steps', () => {
+    const h = setup();
+    const plan = h.store.addTodo(
+      'todo-design',
+      h.ask.id,
+      { ...draft, title: 'Design', plan: true, deliveryScope: 'design' },
+      2
+    );
+    expect(h.store.getTodo(plan.id)?.deliveryScope).toBe('design');
+    const facts = neoRecordedPlanFacts(plan, h.store.listTodos(h.ask.id), []);
+    expect(neoPlanCompletion(facts, merged)).toEqual({});
+    h.store.updateTodo(plan, { state: 'done' }, 3);
     expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
   });
 });

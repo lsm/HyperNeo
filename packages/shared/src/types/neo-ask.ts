@@ -150,8 +150,11 @@ export interface NeoTodo extends ArtifactProjection {
   approvalQuestionId: string | null;
   producesFollowUp?: true;
   plan?: true;
+  deliveryScope?: NeoDeliveryScope;
   planCheck?: NeoPlanCheck;
 }
+
+export type NeoDeliveryScope = 'design' | 'implementation';
 
 export type NeoQuestionKind = 'yesno' | 'choice' | 'reply';
 
