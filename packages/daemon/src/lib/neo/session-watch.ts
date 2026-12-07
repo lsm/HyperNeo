@@ -74,6 +74,7 @@ export interface NeoSessionSeen {
   listed: string;
   status: WorkStatus;
   question?: string;
+  wait?: number;
 }
 
 export const neoSessionKey = (ref: WorkRef) => `${ref.adapter}:${ref.daemon ?? ''}:${ref.id}`;
@@ -131,6 +132,14 @@ export function planNeoSessionWatch(
 export const neoHumanInSession = (lastInputAt: number | null, now: number) =>
   lastInputAt != null && now - lastInputAt < NEO_SESSION_HUMAN_MS;
 
+const sessionQuestionAsked = (question: WorkTurnQuestion | undefined, prior: NeoSessionSeen) =>
+  !!question &&
+  (question.id !== prior.question ||
+    (question.wait !== undefined &&
+      question.wait !== 0 &&
+      prior.wait !== undefined &&
+      question.wait !== prior.wait));
+
 export function planNeoSessionNotice(
   session: NeoListedSession,
   prior: NeoSessionSeen,
@@ -143,9 +152,10 @@ export function planNeoSessionNotice(
     listed: fingerprint(session),
     status,
     ...(detail.question ? { question: detail.question.id } : {}),
+    ...(detail.question?.wait === undefined ? {} : { wait: detail.question.wait }),
   };
   const human = neoHumanInSession(detail.lastInputAt, now);
-  const asked = !!detail.question && detail.question.id !== prior.question;
+  const asked = sessionQuestionAsked(detail.question, prior);
   const kind: NeoSessionNoticeKind | null =
     status === 'needs_you' && (prior.status !== 'needs_you' || asked)
       ? 'needs_you'
@@ -192,7 +202,7 @@ export function planNeoSessionRevisit(
   detail: Parameters<typeof planNeoSessionNotice>[2],
   now: number
 ): ReturnType<typeof planNeoSessionNotice> | null {
-  return detail?.question && detail.question.id !== prior.question
+  return sessionQuestionAsked(detail?.question, prior)
     ? planNeoSessionNotice(session, prior, detail, now)
     : null;
 }

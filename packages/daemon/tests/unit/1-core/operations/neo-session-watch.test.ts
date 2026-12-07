@@ -267,7 +267,7 @@ describe.each([
       question: 'codex-wait:t',
       ...(priorWait === undefined ? {} : { wait: priorWait }),
     };
-    const question = {
+    const question: WorkTurnQuestion = {
       id: 'codex-wait:t',
       at: now,
       text: 'Codex is waiting for you in the app.',
