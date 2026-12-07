@@ -183,7 +183,7 @@ export function createNeoService(...args: NeoServiceArgs) {
         lifeAdmin,
         delegation,
         createVoicePack(),
-        createComputerUsePack(),
+        createComputerUsePack(() => db.getGlobalSettings().desktopControlModels ?? []),
         createModelRoutingPack({
           database: () => db.getDatabase(),
           provider: (id) => getProviderRegistry().get(id),

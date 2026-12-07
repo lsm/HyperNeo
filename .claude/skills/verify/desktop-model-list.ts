@@ -149,6 +149,16 @@ async function verifyDesktopStart() {
   const neo = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: root, role: 'neo' }));
   const fromNeo = async (name: string, input: Record<string, unknown>) =>
     JSON.parse((await neo({ name, input })).content[0].text);
+  const readPack = async () => {
+    const pack = await fromNeo('neo.pack.read', { id: 'computer-use' });
+    assert(pack.ok, JSON.stringify(pack));
+    assert.match(pack.instructions, /target\.model/);
+    const data = pack.instructions.split('\n\nDesktop Control Models (data):\n')[1];
+    assert(data, 'Computer-use guidance did not include the saved desktop model list');
+    return JSON.parse(data);
+  };
+  const packModels = await readPack();
+  assert.deepEqual(packModels, list.map(({ provider, model }) => ({ provider, model })));
   app.jobProcessor.start();
   const ask = new NeoAskTodoRepository(sql);
   const desktopTodo = async (title: string, identity: Record<string, string> | null = {}) => {
@@ -260,6 +270,10 @@ async function verifyDesktopStart() {
   await hub.request('settings.global.update', {
     updates: { desktopControlModels: [], model: 'desk-first', modelProvider: 'custom:desk-first' },
   });
+  const clearedPackModels = await readPack();
+  assert.deepEqual(clearedPackModels, []);
+  writeFileSync(join(run, 'evidence/desktop-model-list-guidance.json'), JSON.stringify({ packModels, clearedPackModels }, null, 2));
+  console.log('desktop model guidance PASS listed=3 cleared=0');
   const beforeDefault = seen.length;
   const defaultTodo = await desktopTodo('Read Calculator with the session default', null);
   assert(defaultTodo.ok && defaultTodo.todo, JSON.stringify(defaultTodo));

@@ -28,9 +28,13 @@ Before you add a todo that needs an app:
 2. Call desktop.access.request {app}, with the bundle id or the English app name.
 3. ok: propose the work with the returned bundleId in desktopApps. After the
    human approves the card, add each todo with its apps. A local HyperNeo desktop
-   worker starts using Settings > Models > Desktop Control Models in order. An
-   empty list uses the session default. Leave provider, model, effort and
-   desktopControl out.
+   worker uses Settings > Models > Desktop Control Models. Leave provider and
+   model out to use the list in order. An empty list uses the session default.
+   To pick another entry, read the current list with neo.pack.read
+   {id: "computer-use"} and set target.model to a model ID from that list. If
+   multiple providers list that ID, also set target.provider. To move an active
+   todo to another listed model, edit its target and then call neo.todo.retarget.
+   Always leave effort and desktopControl out.
    desktop_consent_outdated: propose a fresh card with desktopApps and wait for yes.
    owner_declined: take another route or hand the step to the human.
    waiting_for_owner: tell the human the dialog may be behind other windows,
