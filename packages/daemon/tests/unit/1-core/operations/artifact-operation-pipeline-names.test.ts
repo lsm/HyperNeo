@@ -136,7 +136,7 @@ describe('artifact.reference.resolve for the local human', () => {
       .run(now, now);
     main
       .prepare(
-        `INSERT INTO neo_todos (id, ask_id, position, title, done_when, check_json, state, report, created_at, updated_at)
+        `INSERT INTO neo_todos (id, matter_id, position, title, done_when, check_json, state, report, created_at, updated_at)
          VALUES ('todo-1', 'ask-1', 1, 'Report', 'PR merged', ?, 'doing', ?, ?, ?)`
       )
       .run(

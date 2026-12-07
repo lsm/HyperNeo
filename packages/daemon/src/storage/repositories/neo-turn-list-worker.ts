@@ -39,12 +39,12 @@ export const neoUnresolvedHumanInputs = defineDbOp({
       AND NOT EXISTS (SELECT 1 FROM neo_matters a JOIN neo_matters family ON
           COALESCE(family.parent_id, family.id) = COALESCE(a.parent_id, a.id)
         WHERE a.session_id = ?2 AND (a.origin_message_id = recent.id OR a.id = (
-          SELECT ask_id FROM neo_ask_inputs WHERE session_id = ?2 AND message_id = recent.id))
-          AND (EXISTS (SELECT 1 FROM neo_todos t WHERE t.ask_id = family.id
+          SELECT matter_id FROM neo_ask_inputs WHERE session_id = ?2 AND message_id = recent.id))
+          AND (EXISTS (SELECT 1 FROM neo_todos t WHERE t.matter_id = family.id
             AND t.state IN ('todo', 'doing', 'blocked'))
-            OR EXISTS (SELECT 1 FROM neo_questions q WHERE q.ask_id = family.id AND q.state = 'open')))
+            OR EXISTS (SELECT 1 FROM neo_questions q WHERE q.matter_id = family.id AND q.state = 'open')))
       AND NOT EXISTS (SELECT 1 FROM neo_questions q WHERE q.state = 'open'
-        AND COALESCE(q.session_id, (SELECT session_id FROM neo_matters WHERE id = q.ask_id)) = ?2
+        AND COALESCE(q.session_id, (SELECT session_id FROM neo_matters WHERE id = q.matter_id)) = ?2
         AND recent.id IN (SELECT value FROM json_each(q.reply_to_json)))
       ELSE replies.answered IS NULL END
     ORDER BY recent.createdAt, recent.id`)

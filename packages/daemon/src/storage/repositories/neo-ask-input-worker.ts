@@ -29,7 +29,7 @@ export type NeoAskInputClaim = {
 function sessionReuseFacts(db: Database, adapter: string, todoId: string, sessionId: string) {
   const row = db
     .prepare(`SELECT a.id AS askId, a.project_id AS projectId
-    FROM neo_todos t JOIN neo_matters a ON a.id = t.ask_id
+    FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id
     WHERE t.id = ? AND a.session_id = ? AND a.status = 'open'`)
     .get(todoId, sessionId) as { askId: string; projectId: string | null } | null;
   if (!row) return null;
@@ -98,9 +98,9 @@ class NeoAskInputs {
 
   owner(sessionId: string, messageId: string): string | null {
     const row = this.db
-      .prepare(`SELECT ask_id AS askId FROM neo_ask_inputs
+      .prepare(`SELECT matter_id AS askId FROM neo_ask_inputs
         WHERE session_id = ? AND message_id = ?
-        AND ask_id IN (SELECT id FROM neo_matters WHERE status = 'open')`)
+        AND matter_id IN (SELECT id FROM neo_matters WHERE status = 'open')`)
       .get(sessionId, messageId) as { askId: string } | null;
     return row?.askId ?? null;
   }
@@ -131,9 +131,9 @@ class NeoAskInputs {
         createdAt: now,
       }).id;
     this.db
-      .prepare(`INSERT INTO neo_ask_inputs (session_id, message_id, ask_id, bound_at)
+      .prepare(`INSERT INTO neo_ask_inputs (session_id, message_id, matter_id, bound_at)
         VALUES (?, ?, ?, ?) ON CONFLICT(session_id, message_id) DO UPDATE
-        SET ask_id = excluded.ask_id, bound_at = excluded.bound_at`)
+        SET matter_id = excluded.matter_id, bound_at = excluded.bound_at`)
       .run(input.sessionId, input.messageId, askId, now);
     return askId;
   }

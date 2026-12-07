@@ -1,3 +1,4 @@
+mod desktop_join;
 mod desktop_permissions;
 #[cfg(all(target_os = "macos", not(debug_assertions)))]
 mod permissions_page;
@@ -211,6 +212,15 @@ impl DesktopSettings {
 		self.data_dir.join("runtime.json")
 	}
 
+	fn has_local_data(&self) -> bool {
+		let database = self
+			.daemon_env
+			.get("DB_PATH")
+			.map(PathBuf::from)
+			.unwrap_or_else(|| self.data_dir.join("data/daemon.db"));
+		self.runtime_descriptor_path().exists() || database.exists()
+	}
+
 	fn sidecar_args(&self) -> [String; 4] {
 		[
 			"--port".into(),
@@ -292,6 +302,14 @@ fn daemon_url(port: u16) -> String {
 // black-holed address would otherwise stall on the OS TCP timeout.
 fn health_client() -> reqwest::Client {
 	daemon_client().build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
+fn joined_client() -> reqwest::Client {
+	daemon_client()
+		.connect_timeout(Duration::from_secs(5))
+		.timeout(Duration::from_secs(5))
+		.build()
+		.unwrap_or_else(|_| reqwest::Client::new())
 }
 
 fn daemon_client() -> reqwest::ClientBuilder {
@@ -498,14 +516,20 @@ pub fn run() {
 	#[cfg(not(all(target_os = "macos", not(debug_assertions))))]
 	let builder = builder.invoke_handler(tauri::generate_handler![
 		desktop_permissions::desktop_permission_status,
-		desktop_permissions::open_desktop_permission_settings
+		desktop_permissions::open_desktop_permission_settings,
+		desktop_join::pending_choice,
+		desktop_join::run_here,
+		desktop_join::connect_server
 	]);
 	#[cfg(all(target_os = "macos", not(debug_assertions)))]
 	let builder = builder.invoke_handler(tauri::generate_handler![
 		desktop_permissions::open_desktop_permission_settings,
 		permissions_page::desktop_setup_status,
 		permissions_page::setup_locked_use,
-		permissions_page::finish_desktop_setup
+		permissions_page::finish_desktop_setup,
+		desktop_join::pending_choice,
+		desktop_join::run_here,
+		desktop_join::connect_server
 	]);
 	let app = builder
 		.plugin(tauri_plugin_shell::init())
@@ -516,6 +540,7 @@ pub fn run() {
 			child: Default::default(),
 		})
 		.manage(StartupState::default())
+		.manage(desktop_join::ChoiceGate::default())
 		.setup(|app| {
 			// Setup logging.
 			app.handle().plugin(
@@ -701,6 +726,35 @@ pub fn run() {
 				tauri::async_runtime::spawn(async move {
 					let startup = app_handle.state::<StartupState>();
 					let client = health_client();
+
+					let joined = desktop_join::store_path().and_then(|path| desktop_join::last_joined(&path));
+					let mut choice = desktop_join::decide_startup(settings.has_local_data(), joined);
+					let mut unreachable = None;
+					if let desktop_join::Startup::Joined(server) = &choice {
+						let reopened = if probe_daemon(&joined_client(), &server.url, 3, Duration::from_millis(500)).await {
+							desktop_join::open(&window, server)
+						} else {
+							Err(format!("{} did not answer", server.url))
+						};
+						match reopened {
+							Ok(()) => return,
+							Err(error) => {
+								log::warn!("Could not reopen the joined HyperNeo, asking again: {error}");
+								unreachable = Some(server.url.clone());
+								choice = desktop_join::Startup::Ask;
+							}
+						}
+					}
+					match choice {
+						desktop_join::Startup::Local | desktop_join::Startup::Joined(_) => {}
+						desktop_join::Startup::Ask => {
+							let chosen = app_handle.state::<desktop_join::ChoiceGate>().open(unreachable);
+							desktop_join::ask(&window);
+							if chosen.await.is_err() {
+								return;
+							}
+						}
+					}
 
 					// 1. Prefer a daemon that is already running, so the desktop app
 					// shares one dataset with a CLI or launchd daemon.

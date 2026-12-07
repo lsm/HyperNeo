@@ -24,11 +24,11 @@ CHECK="{\"pack\":\"core\",\"kind\":\"evidence\",\"params\":{\"path\":\"$RUN/neve
 sqlite3 "$DB" "
 INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES
   ('ask-done', '$ROOT', 'Done', 'Done', 'open', $NOW, $NOW);
-INSERT INTO neo_todos (id, ask_id, position, title, done_when, check_json, instruction, state, approved_at, depends_on, created_at, updated_at) VALUES
+INSERT INTO neo_todos (id, matter_id, position, title, done_when, check_json, instruction, state, approved_at, depends_on, created_at, updated_at) VALUES
   ('gated', 'ask-done', 1, 'Gated step', 'File written', '$CHECK', NULL, 'todo', $NOW, NULL, $NOW, $NOW),
   ('next', 'ask-done', 2, 'Next step', 'Seen', NULL, 'Do it', 'todo', $NOW, '[\"gated\"]', $NOW, $NOW);
 INSERT INTO neo_todo_sessions (todo_id, target) VALUES ('next', '$TARGET');
-INSERT INTO neo_questions (id, ask_id, text, kind, todo_id, todos, created_at) VALUES
+INSERT INTO neo_questions (id, matter_id, text, kind, todo_id, todos, created_at) VALUES
   ('q-gated', 'ask-done', 'Is this step still needed?', 'reply', 'gated', '[\"gated\"]', $NOW);"
 echo "seeded: a never-started todo with an unmet check, a card asked about it, and a todo that waits for it"
 

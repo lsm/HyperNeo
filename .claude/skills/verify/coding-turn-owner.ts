@@ -65,7 +65,7 @@ const expected: Record<string, { state: 'done' | 'doing'; report?: number; why: 
 };
 db.prepare(`INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES ('turn-ask',?,'Turn owners','Place PRs by turn','open',?,?)`).run(opened.sessionId, now, now);
 Object.entries(expected).forEach(([id, { report }], position) => {
-  db.prepare(`INSERT INTO neo_todos (id,ask_id,position,title,done_when,check_json,instruction,report,state,created_at,updated_at,started_at) VALUES (?,'turn-ask',?,?,'PR merged',?,'Land it',?,'doing',?,?,?)`)
+  db.prepare(`INSERT INTO neo_todos (id,matter_id,position,title,done_when,check_json,instruction,report,state,created_at,updated_at,started_at) VALUES (?,'turn-ask',?,?,'PR merged',?,'Land it',?,'doing',?,?,?)`)
     .run(id, position, id, JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: {} }), report ? `Merged ${pull(report)}` : null, now, now, now);
 });
 
@@ -108,7 +108,7 @@ for (const { worker, sends, turns } of workers) {
   recordWorkTurns.run(db, { ref, turns }, undefined as never);
 }
 
-const states = () => db.prepare(`SELECT id,state,evidence FROM neo_todos WHERE ask_id = 'turn-ask' ORDER BY position`).all() as { id: string; state: string; evidence: string | null }[];
+const states = () => db.prepare(`SELECT id,state,evidence FROM neo_todos WHERE matter_id = 'turn-ask' ORDER BY position`).all() as { id: string; state: string; evidence: string | null }[];
 const ghLog = () => readFile(`${run}/evidence/gh.log`, 'utf8').catch(() => '');
 const swept = async () => {
   const text = await ghLog();

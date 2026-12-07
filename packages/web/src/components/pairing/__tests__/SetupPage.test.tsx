@@ -1,3 +1,4 @@
+import { webcrypto } from 'node:crypto';
 import { cleanup, fireEvent, render } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -105,14 +106,17 @@ describe('SetupPage', () => {
   });
 
   it('uses confirmed owner wording only when setup reports an owner', async () => {
+    vi.stubGlobal('crypto', webcrypto);
     const used = openSetup(409);
     await used.findByText('This HyperNeo already has an owner. Ask them to allow this browser.');
-    expect(used.getByLabelText('Pairing code')).toBeTruthy();
+    expect(await used.findByRole('button', { name: 'Request to join' })).toBeTruthy();
+    expect(used.queryByLabelText('Pairing code')).toBeNull();
     expect(used.rewrite).toHaveBeenCalledWith(null, '', '/pair');
     cleanup();
 
     const invalid = openSetup(401);
     await invalid.findByText('This setup link is invalid or expired. Open a fresh setup link.');
     expect(invalid.queryByText(/already has an owner/)).toBeNull();
+    expect(invalid.getByLabelText('Pairing code')).toBeTruthy();
   });
 });

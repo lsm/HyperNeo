@@ -46,7 +46,7 @@ try {
         ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name: 'neo.coding.result', input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
       });
       if (phase === 'initial') {
-        db.exec("INSERT INTO neo_matters (id,session_id,title,request,created_at,updated_at) VALUES ('ask','synthetic','Assignments','Assignments',1,1); INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES ('todo','ask',1,'Assignments','Merged','doing',1,1)");
+        db.exec("INSERT INTO neo_matters (id,session_id,title,request,created_at,updated_at) VALUES ('ask','synthetic','Assignments','Assignments',1,1); INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,created_at,updated_at) VALUES ('todo','ask',1,'Assignments','Merged','doing',1,1)");
         db.exec("INSERT INTO neo_session_bindings (session_id,concern_id,kind) VALUES ('synthetic-neo',NULL,'neo')");
         ledger.stageFacts.observeHead(url, 'head-a', 1);
         assert(await assignments.recordLater('todo', 'review', assignment));

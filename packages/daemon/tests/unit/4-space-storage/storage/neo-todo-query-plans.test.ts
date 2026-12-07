@@ -64,11 +64,15 @@ describe('Neo todo query plans at observed row counts', () => {
     const db = syntheticTodoDb();
     try {
       const before = db.prepare('SELECT * FROM neo_todo_sessions ORDER BY todo_id').all();
-      db.exec(
-        'DROP INDEX idx_neo_todo_sessions_ref; DROP INDEX idx_neo_todos_state_ask; DROP INDEX idx_neo_todos_ask_order'
-      );
+      db.exec(`
+        DROP INDEX idx_neo_todo_sessions_ref;
+        DROP INDEX idx_neo_todos_state_ask;
+        DROP INDEX idx_neo_todos_ask_order;
+        ALTER TABLE neo_todos RENAME COLUMN matter_id TO ask_id;
+      `);
       runMigration456(db);
       runMigration456(db);
+      db.exec('ALTER TABLE neo_todos RENAME COLUMN ask_id TO matter_id');
       expect(db.prepare('SELECT * FROM neo_todo_sessions ORDER BY todo_id').all()).toEqual(before);
       expect(
         todoPlan(db, todoQueries.recovery, []).some((detail) => /^SCAN t\b/.test(detail))

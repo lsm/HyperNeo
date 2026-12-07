@@ -173,9 +173,9 @@ const ASK_SELECT = `SELECT id, goal_id AS goalId, project_id AS projectId, paren
   desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt FROM neo_matters`;
 
 const ASK_ATTENTION = `(status = 'open'
-  OR EXISTS (SELECT 1 FROM neo_todos t WHERE t.ask_id = neo_matters.id
+  OR EXISTS (SELECT 1 FROM neo_todos t WHERE t.matter_id = neo_matters.id
     AND t.state NOT IN ('done', 'removed'))
-  OR EXISTS (SELECT 1 FROM neo_questions q WHERE q.ask_id = neo_matters.id AND q.state = 'open'))`;
+  OR EXISTS (SELECT 1 FROM neo_questions q WHERE q.matter_id = neo_matters.id AND q.state = 'open'))`;
 
 type AskRow = Omit<NeoAsk, 'focusedSession' | 'desktopApps'> & {
   focusedSessionJson: string | null;
@@ -190,7 +190,7 @@ const toAsk = ({ focusedSessionJson, desktopAppsJson, ...row }: AskRow): NeoAsk 
 });
 const foundAsk = (row: AskRow | null): NeoAsk | null => (row ? toAsk(row) : null);
 
-const TODO_SELECT = `SELECT id, ask_id AS askId, position, title, done_when AS doneWhen,
+const TODO_SELECT = `SELECT id, matter_id AS askId, position, title, done_when AS doneWhen,
   check_json AS checkJson, instruction, named, state, reason, blocked_reason AS blockedReason,
   next_action AS nextAction, blocked_by AS blockedBy, replaced_by AS replacedBy,
   added_after_start AS addedAfterStart, report, evidence, artifacts_json AS artifactsJson, priority, depends_on AS dependsOnJson, created_at AS createdAt,
@@ -223,7 +223,7 @@ export type NeoQuestionDraft = Pick<
 > &
   Pick<NeoQuestion, 'cause'> & { todos?: readonly string[] };
 
-const QUESTION_SELECT = `SELECT id, ask_id AS askId, session_id AS sessionId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
+const QUESTION_SELECT = `SELECT id, matter_id AS askId, session_id AS sessionId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
   answer_provenance_json AS answerProvenanceJson, answered_at AS answeredAt, retired_reason AS retiredReason, replaced_by AS replacedBy,
   subject_json AS subjectJson, retire_when_json AS retireWhenJson, confirm_json AS confirmJson, archive_json AS archiveJson, action_json AS actionJson, reply_to_json AS replyToJson, artifacts_json AS artifactsJson, source_session_json AS sourceSessionJson, document, cause, actions_applied_at AS actionsAppliedAt, held_at AS heldAt, hold_requests AS holdRequests, created_at AS createdAt FROM neo_questions`;
@@ -559,16 +559,16 @@ export class NeoAskTodoRepository {
   openWorkFacts() {
     const todos = this.db
       .prepare(
-        `SELECT t.id, t.ask_id AS askId, t.state, t.blocked_by AS blockedBy, t.started_at AS startedAt
-         FROM neo_todos t JOIN neo_matters a ON a.id = t.ask_id
+        `SELECT t.id, t.matter_id AS askId, t.state, t.blocked_by AS blockedBy, t.started_at AS startedAt
+         FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id
          WHERE t.state IN ('todo', 'doing', 'blocked') AND a.status = 'open'`
       )
       .all() as Pick<NeoTodo, 'id' | 'askId' | 'state' | 'blockedBy' | 'startedAt'>[];
     const questions = (
       this.db
         .prepare(
-          `SELECT q.ask_id AS askId, q.state, q.todos, q.held_at AS heldAt
-           FROM neo_questions q JOIN neo_matters a ON a.id = q.ask_id
+          `SELECT q.matter_id AS askId, q.state, q.todos, q.held_at AS heldAt
+           FROM neo_questions q JOIN neo_matters a ON a.id = q.matter_id
            WHERE q.state = 'open' AND a.status = 'open'`
         )
         .all() as (Pick<NeoQuestion, 'askId' | 'state' | 'heldAt'> & { todos: string })[]
@@ -930,7 +930,7 @@ export class NeoAskTodoRepository {
   listTodos(askId: string): NeoTodo[] {
     return (
       this.db
-        .prepare(`${TODO_SELECT} WHERE ask_id = ? ORDER BY position, created_at`)
+        .prepare(`${TODO_SELECT} WHERE matter_id = ? ORDER BY position, created_at`)
         .all(askId) as TodoRow[]
     ).map((row) => toTodo(row));
   }
@@ -943,8 +943,8 @@ export class NeoAskTodoRepository {
   listTodosForAsks(askIds: readonly string[]): NeoTodo[] {
     return (
       this.db
-        .prepare(`${TODO_SELECT} WHERE ask_id IN (SELECT value FROM json_each(?))
-          ORDER BY ask_id, position, created_at`)
+        .prepare(`${TODO_SELECT} WHERE matter_id IN (SELECT value FROM json_each(?))
+          ORDER BY matter_id, position, created_at`)
         .all(JSON.stringify(askIds)) as TodoRow[]
     ).map((row) => toTodo(row));
   }
@@ -1069,10 +1069,10 @@ export class NeoAskTodoRepository {
   ): NeoTodo {
     this.db
       .prepare(
-        `INSERT INTO neo_todos (id, ask_id, position, title, done_when, check_json, instruction, named,
+        `INSERT INTO neo_todos (id, matter_id, position, title, done_when, check_json, instruction, named,
            added_after_start, priority, depends_on, approved_at, produces_follow_up, plan, delivery_scope, desktop_apps, created_at, updated_at, breakdown_json)
-         VALUES (?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM neo_todos WHERE ask_id = ?), ?, ?, ?, ?, ?,
-           EXISTS (SELECT 1 FROM neo_todos WHERE ask_id = ? AND started_at IS NOT NULL), ?,
+         VALUES (?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM neo_todos WHERE matter_id = ?), ?, ?, ?, ?, ?,
+           EXISTS (SELECT 1 FROM neo_todos WHERE matter_id = ? AND started_at IS NOT NULL), ?,
            ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
@@ -1123,7 +1123,7 @@ export class NeoAskTodoRepository {
       order: this.db
         .prepare(
           `SELECT id, state, started_at AS startedAt FROM neo_todos
-             WHERE ask_id = ? ORDER BY position, created_at`
+             WHERE matter_id = ? ORDER BY position, created_at`
         )
         .all(todo.askId) as Pick<NeoTodo, 'id' | 'state' | 'startedAt'>[],
       cardOpen: neoTodoCovered(todo, this.todoCards(todo)),
@@ -1275,10 +1275,10 @@ export class NeoAskTodoRepository {
         .prepare(
           `${TODO_SELECT} WHERE state IN ('todo', 'doing', 'blocked')
              AND ((?3 AND breakdown_json IS NOT NULL) OR (NOT ?3
-             AND ask_id IN (SELECT id FROM neo_matters WHERE status = 'open')
+             AND matter_id IN (SELECT id FROM neo_matters WHERE status = 'open')
              AND (?1 IS NULL OR (((state = 'blocked' AND blocked_by IN ('stalled', 'environment') AND updated_at <= ?1)
                OR (state = 'todo' AND created_at <= ?2 AND check_json IS NOT NULL AND COALESCE(TRIM(instruction), '') = ''))
-               AND ask_id IN (SELECT a.id FROM neo_matters a JOIN sessions s ON s.id = a.session_id WHERE s.status = 'active')))))`
+               AND matter_id IN (SELECT a.id FROM neo_matters a JOIN sessions s ON s.id = a.session_id WHERE s.status = 'active')))))`
         )
         .all(stalledBefore ?? null, queuedBefore ?? null, Number(breakdownOnly)) as TodoRow[]
     ).map((row) => toTodo(row));
@@ -1288,7 +1288,7 @@ export class NeoAskTodoRepository {
     const row = this.db
       .prepare(
         `${TODO_SELECT} WHERE id = ? AND state IN ('todo', 'doing', 'blocked')
-           AND ask_id IN (SELECT id FROM neo_matters WHERE status = 'open')`
+           AND matter_id IN (SELECT id FROM neo_matters WHERE status = 'open')`
       )
       .get(id) as TodoRow | null;
     return row ? toTodo(row) : null;
@@ -1453,15 +1453,15 @@ export class NeoAskTodoRepository {
 
   private readAskQuestions(askId: string | null, condition: string): QuestionRow[] {
     return this.db
-      .prepare(`${QUESTION_SELECT} WHERE ask_id IS ? ${condition} ORDER BY created_at, rowid`)
+      .prepare(`${QUESTION_SELECT} WHERE matter_id IS ? ${condition} ORDER BY created_at, rowid`)
       .all(askId) as QuestionRow[];
   }
 
   listQuestionsForAsks(askIds: readonly string[]): AttachedQuestion[] {
     return (
       this.db
-        .prepare(`${QUESTION_SELECT} WHERE ask_id IN (SELECT value FROM json_each(?))
-          ORDER BY ask_id, created_at, rowid`)
+        .prepare(`${QUESTION_SELECT} WHERE matter_id IN (SELECT value FROM json_each(?))
+          ORDER BY matter_id, created_at, rowid`)
         .all(JSON.stringify(askIds)) as QuestionRow[]
     ).map((row) => requireAttachedQuestion(toQuestion(row)));
   }
@@ -1518,7 +1518,7 @@ export class NeoAskTodoRepository {
           ));
     this.db
       .prepare(
-        `INSERT INTO neo_questions (id, ask_id, session_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
+        `INSERT INTO neo_questions (id, matter_id, session_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
            todos, confirm_json, archive_json, action_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, subject_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
@@ -1740,7 +1740,9 @@ export class NeoAskTodoRepository {
     return this.inTransaction(() => {
       const open = this.listQuestions(askId).filter((question) => question.state === 'open');
       this.db
-        .prepare("UPDATE neo_questions SET state = 'retired' WHERE ask_id = ? AND state = 'open'")
+        .prepare(
+          "UPDATE neo_questions SET state = 'retired' WHERE matter_id = ? AND state = 'open'"
+        )
         .run(askId);
       this.recomputeCardSteps([...new Set(open.flatMap((card) => card.todos))], now);
       this.touchAsk(askId, now);
@@ -1847,9 +1849,9 @@ export class NeoAskTodoRepository {
   listAwaitingNeoDecision(): NeoTodo[] {
     const candidates = this.db
       .prepare(`SELECT a.id FROM neo_matters a WHERE a.status = 'open'
-        AND EXISTS (SELECT 1 FROM neo_todos waiting WHERE waiting.ask_id = a.id
+        AND EXISTS (SELECT 1 FROM neo_todos waiting WHERE waiting.matter_id = a.id
           AND waiting.started_at IS NULL AND waiting.state IN ('todo', 'blocked'))
-        AND EXISTS (SELECT 1 FROM neo_todos gone JOIN neo_matters home ON home.id = gone.ask_id
+        AND EXISTS (SELECT 1 FROM neo_todos gone JOIN neo_matters home ON home.id = gone.matter_id
           WHERE COALESCE(home.parent_id, home.id) = COALESCE(a.parent_id, a.id)
           AND gone.state = 'removed')`)
       .all() as { id: string }[];

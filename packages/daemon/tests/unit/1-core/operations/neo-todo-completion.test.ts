@@ -167,7 +167,7 @@ describe('one completion rule for Neo todos', () => {
     async (judged) => {
       const { db, store, states, runner, call } = setup(undefined, judged);
       db.prepare(
-        `INSERT INTO neo_todos (id, ask_id, position, title, done_when, check_json, state, started_at, created_at, updated_at)
+        `INSERT INTO neo_todos (id, matter_id, position, title, done_when, check_json, state, started_at, created_at, updated_at)
        VALUES ('t', 'ask', 0, 'Land both', 'Both merged', ?, 'doing', 1, 1, 1)`
       ).run(
         JSON.stringify({ pack: 'coding', kind: 'pr_opened', params: { urls: [url(1), url(2)] } })

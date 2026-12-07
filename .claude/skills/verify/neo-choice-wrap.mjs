@@ -30,7 +30,7 @@ const questionText = { single: 'Which layout?', multiple: 'Which layouts should 
 const now = Date.now();
 let sql = `INSERT INTO neo_matters(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},'Synthetic choice layout','Synthetic verification only','open',${now},${now});`;
 for (const [kind, id] of Object.entries(ids))
-  sql += `INSERT INTO neo_questions(id,ask_id,text,kind,options,multiple,state,created_at) VALUES(${quote(id)},${quote(ask)},${quote(questionText[kind])},'choice',${quote(JSON.stringify(optionsOf(kind)))},${kind === 'multiple' ? 1 : 0},'open',${now});`;
+  sql += `INSERT INTO neo_questions(id,matter_id,text,kind,options,multiple,state,created_at) VALUES(${quote(id)},${quote(ask)},${quote(questionText[kind])},'choice',${quote(JSON.stringify(optionsOf(kind)))},${kind === 'multiple' ? 1 : 0},'open',${now});`;
 execFileSync('sqlite3', [`${run}/data/daemon.db`, sql]);
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });

@@ -171,7 +171,7 @@ try {
   restorePrepare();
   evidence.mainThreadBindingQueries = mainThreadBindingQueries;
   assert.equal(mainThreadBindingQueries, 0, 'Input bindings must use the DB gateway worker');
-  evidence.links = app.db.getDatabase().prepare('SELECT session_id, message_id, ask_id FROM neo_ask_inputs').all();
+  evidence.links = app.db.getDatabase().prepare('SELECT session_id, message_id, matter_id FROM neo_ask_inputs').all();
   assert.equal((evidence.links as unknown[]).length, 7);
   console.log(`PASS ask count=${count}; bound todo askId=${bound.todo.askId}; reused todo askId=${reused.todo.askId}`);
 } finally {

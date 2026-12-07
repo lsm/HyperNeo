@@ -68,7 +68,7 @@ for (const previous of [
       }
       db.exec(`INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at)
         VALUES ('ask', 'session', 'Ask', 'Request', 1, 1);
-        INSERT INTO neo_todos (id, ask_id, position, title, done_when, created_at, updated_at)
+        INSERT INTO neo_todos (id, matter_id, position, title, done_when, created_at, updated_at)
         VALUES ('todo', 'ask', 0, 'Todo', 'Complete', 1, 1);
         INSERT INTO app_mcp_servers (id, name, source_type) VALUES ('mcp', 'Registry', 'http');`);
       const hadOAuth = previous.startsWith('OAuth only');

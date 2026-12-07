@@ -78,7 +78,7 @@ const repoName = (input: Input) => {
 function admit(input: Input, deps: Deps): Gate<Assignment> {
   const todo = deps.db
     .prepare(
-      `SELECT t.state FROM neo_todos t JOIN neo_matters a ON a.id=t.ask_id WHERE t.id=? AND a.status='open'`
+      `SELECT t.state FROM neo_todos t JOIN neo_matters a ON a.id=t.matter_id WHERE t.id=? AND a.status='open'`
     )
     .get(input.todoId) as { state: string } | undefined;
   const write = new NeoTodoSessionRepository(deps.db).readCard(input.todoId)?.ref;

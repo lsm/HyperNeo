@@ -126,13 +126,13 @@ export class WorkDeliveryInputRepository {
     const rows = this.db
       .prepare(`WITH workers(ref) AS (
           SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref'))
-            FROM neo_matters a JOIN neo_todos t ON t.ask_id = a.id
+            FROM neo_matters a JOIN neo_todos t ON t.matter_id = a.id
             JOIN work_delivery_inputs d ON d.todo_id = t.id
             WHERE a.status = 'open'
               AND t.state NOT IN ('done', 'removed')
           UNION
           SELECT s.ref
-            FROM neo_matters a JOIN neo_todos t ON t.ask_id = a.id
+            FROM neo_matters a JOIN neo_todos t ON t.matter_id = a.id
             JOIN neo_todo_sessions s ON s.todo_id = t.id
             WHERE a.status = 'open'
               AND t.state NOT IN ('done', 'removed')

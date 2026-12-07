@@ -53,7 +53,7 @@ describe('coding stage facts', () => {
     const { db, ledger, todos } = setup();
     try {
       db.prepare(
-        "INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at) VALUES ('todo-7', 'ask-7', 1, 'Stages', 'Merged', 'doing', 1, 1)"
+        "INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at) VALUES ('todo-7', 'ask-7', 1, 'Stages', 'Merged', 'doing', 1, 1)"
       ).run();
       db.prepare('UPDATE neo_todos SET check_json = ? WHERE id = ?').run(
         JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [url] } }),
@@ -84,7 +84,7 @@ describe('coding stage facts', () => {
     const { db, ledger, todos } = setup();
     try {
       db.prepare(
-        "INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at) VALUES ('todo-7', 'ask-7', 1, 'Stages', 'Merged', 'doing', 1, 1)"
+        "INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at) VALUES ('todo-7', 'ask-7', 1, 'Stages', 'Merged', 'doing', 1, 1)"
       ).run();
       ledger.replace('synthetic/stages', [row('head-a')], 1);
       ledger.recordStage(fact);

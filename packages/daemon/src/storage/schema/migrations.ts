@@ -4,7 +4,8 @@ import { runMigration571 } from './m571-neo-question-subject.ts';
 import { runMigration570 } from './m570-neo-todo-delivery-scope.ts';
 import { runMigration572 } from './m572-neo-matters.ts';
 import { runMigration573 } from './m573-neo-session-seen-wait.ts';
-import { runMigration574 } from './m574-neo-todo-breakdown.ts';
+import { runMigration574 } from './m574-matter-columns.ts';
+import { runMigration575 } from './m575-neo-todo-breakdown.ts';
 import { runMigration567 } from './m567-exclusive-worker-workspace.ts';
 import { runMigration566 } from './m566-thinking-levels.ts';
 import { runMigration565 } from './m565-neo-question-action.ts';
@@ -1183,6 +1184,7 @@ export function runMigrations(
   run(migrationMarkerKey(572), () => runMigration572(db));
   run(migrationMarkerKey(573), () => runMigration573(db));
   run(migrationMarkerKey(574), () => runMigration574(db));
+  run(migrationMarkerKey(575), () => runMigration575(db));
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
 }

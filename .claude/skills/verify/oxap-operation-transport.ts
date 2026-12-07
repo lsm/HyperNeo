@@ -91,7 +91,7 @@ try {
   const db = app.db.getDatabase();
   const now = Date.now();
   db.prepare("INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at) VALUES ('transport-ask', ?, 'MCP proof', 'Verify the worker tools', ?, ?)").run(neoId, now, now);
-  db.prepare("INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, approved_at, started_at, created_at, updated_at) VALUES ('transport-todo', 'transport-ask', 0, 'MCP proof', 'Report received', 'doing', ?, ?, ?, ?)").run(now, now, now, now);
+  db.prepare("INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, approved_at, started_at, created_at, updated_at) VALUES ('transport-todo', 'transport-ask', 0, 'MCP proof', 'Report received', 'doing', ?, ?, ?, ?)").run(now, now, now, now);
   const ref = { adapter: 'hyperneo', id: workerId };
   db.prepare("INSERT INTO neo_todo_sessions (todo_id, target, ref, started_at) VALUES ('transport-todo', ?, ?, ?)").run(JSON.stringify({ verb: 'send', ref }), JSON.stringify(ref), now);
   const claudeWorker = await connectClaude(worker);

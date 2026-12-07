@@ -38,7 +38,7 @@ function legacyYesNo(value = input) {
   const confirm = { path: value.path, sha256: createHash('sha256').update(value.content).digest('hex') };
   const text = `Old: previous mandate. New: ${value.content}\nPath: ${confirm.path}\nSHA-256: ${confirm.sha256}`;
   const db = new Database(`${run}/data/daemon.db`);
-  try { db.query("INSERT INTO neo_questions (id,ask_id,text,kind,options,multiple,no_label,yes_label,confirm_json,created_at) VALUES (?,?,?,'yesno',NULL,0,'Keep old','Use new',?,?)").run(id, askId, text, JSON.stringify(confirm), Date.now()); } finally { db.close(); }
+  try { db.query("INSERT INTO neo_questions (id,matter_id,text,kind,options,multiple,no_label,yes_label,confirm_json,created_at) VALUES (?,?,?,'yesno',NULL,0,'Keep old','Use new',?,?)").run(id, askId, text, JSON.stringify(confirm), Date.now()); } finally { db.close(); }
   return id;
 }
 const decisions = `${root}/projects/verify/decisions.md`;

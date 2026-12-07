@@ -42,7 +42,7 @@ function seed(count: number) {
         .run(`index-${i}`, 'Long ask '.repeat(100), 'Request '.repeat(1000), i, i);
       raw
         .prepare(
-          'INSERT INTO neo_todos (id,ask_id,position,title,done_when,instruction,report,created_at,updated_at) VALUES (?,?,0,?,?,?,?,?,?)'
+          'INSERT INTO neo_todos (id,matter_id,position,title,done_when,instruction,report,created_at,updated_at) VALUES (?,?,0,?,?,?,?,?,?)'
         )
         .run(
           `todo-${i}`,
@@ -227,7 +227,7 @@ test('a held Neo session reaches the snapshot with its role and model hold', asy
 test('MCP historyCursor retains the finished-ask continuation', async () => {
   seed(45);
   db.getDatabase().exec(
-    "UPDATE neo_matters SET status = 'done' WHERE updated_at < 15; UPDATE neo_todos SET state = 'done' WHERE ask_id IN (SELECT id FROM neo_matters WHERE status = 'done')"
+    "UPDATE neo_matters SET status = 'done' WHERE updated_at < 15; UPDATE neo_todos SET state = 'done' WHERE matter_id IN (SELECT id FROM neo_matters WHERE status = 'done')"
   );
   const app = await snapshot(rpc);
   const index = await snapshot();

@@ -55,7 +55,7 @@ try {
   const zh = language === 'zh-Hans';
   const ask = db.prepare(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
     VALUES (?, ?, ?, '', 'open', 1, 1)`);
-  const question = db.prepare(`INSERT INTO neo_questions (id, ask_id, text, kind, created_at)
+  const question = db.prepare(`INSERT INTO neo_questions (id, matter_id, text, kind, created_at)
     VALUES (?, ?, ?, 'yesno', ?)`);
   const createdAt = Date.now() - 10_000;
   const seed = (id: string, title: string, text: string) => {
@@ -104,7 +104,7 @@ try {
   assert.equal((await rpc<{ ok: boolean }>('neo.question.answer', { questionId: 'timing', answer: 'yes' })).ok, true);
   db.prepare("UPDATE neo_questions SET answered_at = 1 WHERE id = 'timing'").run();
   const historical = db.prepare(`INSERT INTO neo_questions
-    (id, ask_id, text, kind, state, answer, answered_at, answered_by, created_at)
+    (id, matter_id, text, kind, state, answer, answered_at, answered_by, created_at)
     VALUES (?, 'timing', ?, 'yesno', 'answered', '"yes"', ?, 'button', 1)`);
   for (let index = 0; index < 30; index++)
     historical.run(`past-${index}`, zh ? '先前的确认' : 'Earlier confirmation', index + 2);

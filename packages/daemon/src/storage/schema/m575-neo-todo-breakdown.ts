@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
 
-export const runMigration574 = (superpipe({})('database.migrate.neo-todo-breakdown') as PipelineAPI)
+export const runMigration575 = (superpipe({})('database.migrate.neo-todo-breakdown') as PipelineAPI)
   .input(['db'])
   .pipe((db: Database) => db.prepare('PRAGMA table_info(neo_todos)').all(), 'db', 'columns')
   .pipe(

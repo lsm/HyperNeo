@@ -118,7 +118,7 @@ try {
       id: askId,
       ...(db
         .prepare(`SELECT title, COALESCE((SELECT MAX(updated_at) FROM neo_todos
-          WHERE ask_id = neo_matters.id), updated_at) AS since FROM neo_matters WHERE id = ?`)
+          WHERE matter_id = neo_matters.id), updated_at) AS since FROM neo_matters WHERE id = ?`)
         .get(askId) as { title: string; since: number }),
     })[0]!;
   let seq = 0;

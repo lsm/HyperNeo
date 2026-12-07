@@ -56,8 +56,8 @@ describe('standalone goal upgrade', () => {
         "INSERT INTO neo_asks(id,parent_id,session_id,title,request,created_at,updated_at) VALUES(?,?,'neo:root',?,'Keep original text',1,1)"
       );
       for (let i = 0; i < 266; i++) insert.run(`ask-${i}`, i ? 'ask-0' : null, `Ask ${i}`);
-      db.exec(`INSERT INTO neo_todos(id,ask_id,position,title,done_when,created_at,updated_at) VALUES('todo','ask-265',0,'Keep child','Retained',1,1);
-        INSERT INTO neo_questions(id,ask_id,text,kind,created_at) VALUES('question','ask-265','Retain?','yesno',1);
+      db.exec(`INSERT INTO neo_todos(id,matter_id,position,title,done_when,created_at,updated_at) VALUES('todo','ask-265',0,'Keep child','Retained',1,1);
+        INSERT INTO neo_questions(id,matter_id,text,kind,created_at) VALUES('question','ask-265','Retain?','yesno',1);
         CREATE TABLE trigger_observations(id TEXT);
         CREATE TRIGGER ask_observation AFTER UPDATE ON neo_asks BEGIN INSERT INTO trigger_observations VALUES(new.id); END`);
       const tables = ['neo_asks', 'neo_todos', 'neo_questions'];

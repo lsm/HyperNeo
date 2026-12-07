@@ -471,7 +471,7 @@ try {
     { bundleId: 'org.example.other', name: 'Other', seen: 'all' },
   ]);
   sql.prepare("INSERT INTO neo_matters(id,session_id,title,request,status,desktop_apps,created_at,updated_at) VALUES('ask','neo:fixture','Synthetic action','','open',?,?,?)").run(disclosedApps, now, now);
-  sql.prepare("INSERT INTO neo_todos(id,ask_id,position,title,done_when,named,state,approved_at,desktop_apps,created_at,updated_at) VALUES('todo','ask',0,'Synthetic click','Observed',?, 'doing',?,?,?,?)").run(JSON.stringify({ desktopControl: true }), now, fixtureApps, now, now);
+  sql.prepare("INSERT INTO neo_todos(id,matter_id,position,title,done_when,named,state,approved_at,desktop_apps,created_at,updated_at) VALUES('todo','ask',0,'Synthetic click','Observed',?, 'doing',?,?,?,?)").run(JSON.stringify({ desktopControl: true }), now, fixtureApps, now, now);
   sql.prepare('INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES(?,?,?)').run('todo', JSON.stringify({ adapter: 'hyperneo' }), JSON.stringify({ adapter: 'hyperneo', id: worker }));
   const call = operationInvoke(agent.getOperationMcpServer());
   const described = JSON.stringify(JSON.parse((await call({ name: 'operations.describe', input: { name: 'desktop.call' } })).content[0].text));
@@ -527,7 +527,7 @@ try {
   sql.prepare("UPDATE neo_todos SET state='todo' WHERE id='todo'").run();
   const pending = JSON.parse((await call({ name: 'desktop.call', input })).content[0].text);
   assert.equal(pending.dispatched, true, JSON.stringify(pending));
-  sql.prepare("INSERT INTO neo_todos(id,ask_id,position,title,done_when,named,state,approved_at,desktop_apps,created_at,updated_at) VALUES('older','ask',1,'Older task','Observed',?, 'blocked',?,?,?,?)").run(JSON.stringify({ desktopControl: true }), now, fixtureApps, now, now);
+  sql.prepare("INSERT INTO neo_todos(id,matter_id,position,title,done_when,named,state,approved_at,desktop_apps,created_at,updated_at) VALUES('older','ask',1,'Older task','Observed',?, 'blocked',?,?,?,?)").run(JSON.stringify({ desktopControl: true }), now, fixtureApps, now, now);
   sql.prepare('INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES(?,?,?)').run('older', JSON.stringify({ adapter: 'hyperneo' }), JSON.stringify({ adapter: 'hyperneo', id: worker }));
   sql.prepare("UPDATE neo_todos SET state='doing' WHERE id='todo'").run();
   const current = JSON.parse((await call({ name: 'desktop.call', input })).content[0].text);
@@ -562,7 +562,7 @@ try {
   hostTimeout = false;
   const sibling = await app.sessionManager.createSession({ workspacePath: run, title: 'Synthetic sibling worker', config: modelConfig });
   const siblingCall = operationInvoke(app.sessionManager.getSession(sibling)!.getOperationMcpServer());
-  sql.prepare("INSERT INTO neo_todos(id,ask_id,position,title,done_when,named,state,approved_at,created_at,updated_at) VALUES('sibling','ask',2,'Sibling task','Observed','{}','doing',?,?,?)").run(now, now, now);
+  sql.prepare("INSERT INTO neo_todos(id,matter_id,position,title,done_when,named,state,approved_at,created_at,updated_at) VALUES('sibling','ask',2,'Sibling task','Observed','{}','doing',?,?,?)").run(now, now, now);
   sql.prepare('INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES(?,?,?)').run('sibling', JSON.stringify({ adapter: 'hyperneo' }), JSON.stringify({ adapter: 'hyperneo', id: sibling }));
   const isolated = JSON.parse((await siblingCall({ name: 'desktop.call', input })).content[0].text);
   assert.equal(isolated.reason, 'desktop_not_enabled');

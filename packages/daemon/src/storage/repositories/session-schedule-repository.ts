@@ -265,7 +265,7 @@ export class SessionScheduleRepository {
       .all(target.id);
     const todos = this.db
       .prepare(`SELECT t.id, t.title, t.state, t.done_when, t.check_json
-      FROM neo_todos t JOIN neo_matters a ON a.id = t.ask_id WHERE a.session_id = ? ORDER BY t.id`)
+      FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id WHERE a.session_id = ? ORDER BY t.id`)
       .all(target.id);
     return input.seq || asks.length || todos.length
       ? JSON.stringify([input.seq, asks, todos])

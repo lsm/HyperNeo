@@ -101,7 +101,7 @@ const answer = (questionId: string, picked: string, by: 'button' | 'chat' = 'but
 const liveTodo = (target: WorkRef) => {
   db.getDatabase().exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
     VALUES ('busy', 'root', 'Ship', 'Ship it', 'open', 1, 1);
-  INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
+  INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
     VALUES ('todo', 'busy', 0, 'Fix the loader', 'Merged', 'doing', 1, 1)`);
   db.getDatabase()
     .prepare('INSERT INTO neo_todo_sessions (todo_id, target, ref) VALUES (?, ?, ?)')

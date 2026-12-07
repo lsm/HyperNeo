@@ -64,6 +64,7 @@ describe('Neo publication without runtime input attribution', () => {
     runMigration387(mailbox.db);
     runMigration496(mailbox.db);
     runMigration515(mailbox.db);
+    mailbox.db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
     mailbox.db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
     const repo = new NeoRepository(mailbox.db);
     mailbox.db.prepare('INSERT INTO sessions(id) VALUES (?)').run(root.sessionId);
@@ -119,7 +120,7 @@ describe('Neo publication without runtime input attribution', () => {
       .run(question.askId, root.sessionId);
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id, ask_id, text, kind, start_todos, created_at) VALUES (?, ?, 'Proceed?', 'yesno', '[]', 1)"
+        "INSERT INTO neo_questions(id, matter_id, text, kind, start_todos, created_at) VALUES (?, ?, 'Proceed?', 'yesno', '[]', 1)"
       )
       .run(question.id, question.askId);
     const setState = mailbox.db.prepare(
@@ -161,7 +162,7 @@ describe('Neo publication without runtime input attribution', () => {
       .run(question.askId, root.sessionId);
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id, ask_id, text, kind, options, start_todos, created_at) VALUES (?, ?, 'Sign the design: notice at 60%', 'choice', '[\"Sign\"]', '[]', ?)"
+        "INSERT INTO neo_questions(id, matter_id, text, kind, options, start_todos, created_at) VALUES (?, ?, 'Sign the design: notice at 60%', 'choice', '[\"Sign\"]', '[]', ?)"
       )
       .run(question.id, question.askId, Date.parse('2026-01-01T10:00:00.000Z'));
     const input = { ...draft, card: { questionId: question.id } };
@@ -641,7 +642,7 @@ describe('Neo publication without runtime input attribution', () => {
     received = new Set([source]);
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id,ask_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+        "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
       )
       .run();
     const cardReply = {
