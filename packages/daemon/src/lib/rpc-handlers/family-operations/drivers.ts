@@ -853,7 +853,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const cursorState = cursorDesktopStatePath(homedir());
   const cursorDesktop = createCursorDesktopDiscovery(
     (query) => context.deps.db.readCursorDesktopAsync({ statePath: cursorState, query }),
-    machine
+    machine,
+    homedir()
   );
   const adapters = [
     createHyperneoAdapter({
@@ -968,7 +969,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       if (
         !todo ||
         caller.role !== 'neo' ||
-        store.getAsk(todo.askId)?.sessionId !== caller.sessionId
+        store.getMatter(todo.askId)?.sessionId !== caller.sessionId
       )
         return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
       const facts = store.planFacts(todo);
@@ -1005,7 +1006,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     acceptedTodo: (todoId: string) => {
       const store = new NeoAskTodoRepository(db());
       const todo = store.getTodo(todoId);
-      const ask = todo ? store.getAsk(todo.askId) : null;
+      const ask = todo ? store.getMatter(todo.askId) : null;
       if (
         !todo ||
         !ask ||
@@ -1038,7 +1039,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     isOpenTodo: (todoId: string, sessionId: string) => {
       const store = new NeoAskTodoRepository(db());
       const todo = store.getTodo(todoId);
-      const ask = todo ? store.getAsk(todo.askId) : null;
+      const ask = todo ? store.getMatter(todo.askId) : null;
       return (
         !!todo &&
         ['todo', 'doing', 'blocked'].includes(todo.state) &&
@@ -1261,7 +1262,10 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     after: number,
     cursor?: WorkTurnPage['nextCursor']
   ) => {
-    const desktopHistory = existsSync(antigravityDesktopState) ? [antigravityDesktop] : [];
+    const desktopHistory = [
+      ...(existsSync(antigravityDesktopState) ? [antigravityDesktop] : []),
+      ...(existsSync(cursorState) ? [cursorDesktop] : []),
+    ];
     for (const adapter of [...adapters, ...copilot(), ...desktopHistory]) {
       const page = await adapter.readTurns?.(sessionId, around, before, after, cursor);
       if (page) return page;

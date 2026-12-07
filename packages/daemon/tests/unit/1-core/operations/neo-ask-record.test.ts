@@ -52,7 +52,7 @@ function setup(language?: 'en' | 'zh-Hans') {
           ({ 'com.google.Chrome': 'Google Chrome', 'com.apple.mail': 'Mail' })[bundleId] ?? null,
         advance: async () => {
           if (refuse.value) return;
-          for (const ask of store.listOpenAsks())
+          for (const ask of store.listOpenMatters())
             for (const todo of store.listTodos(ask.id))
               if (todo.state === 'todo' && sessions.get(todo.id)) {
                 started.push(todo.id);
@@ -160,7 +160,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       turn('long')
     );
     expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('card_too_long') });
-    expect(store.listOpenAsks()).toEqual([]);
+    expect(store.listOpenMatters()).toEqual([]);
   });
 
   test('proposal cards follow the human language and hide internal identifiers', async () => {
@@ -179,7 +179,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
         turn('identifier')
       )
     ).toMatchObject({ ok: false, reason: expect.stringContaining('card_internal_id') });
-    expect(store.listOpenAsks()).toEqual([]);
+    expect(store.listOpenMatters()).toEqual([]);
     expect(
       (
         await call(
@@ -228,7 +228,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       turn('none')
     );
     if (!linked.ok || !none.ok) throw new Error('proposal refused');
-    expect(store.getAsk(linked.ask.id)?.sourcePlan).toBe('https://example.test/plan');
+    expect(store.getMatter(linked.ask.id)?.sourcePlan).toBe('https://example.test/plan');
     expect(store.listQuestions(linked.ask.id)[0]?.text).toBe(
       'Carry out the plan\n\nSource plan: https://example.test/plan'
     );
@@ -314,7 +314,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     );
     if (!result.ok) throw new Error(result.reason);
     const chrome = { bundleId: 'com.google.Chrome', name: 'Google Chrome', seen: 'all' as const };
-    expect(store.getAsk(result.ask.id)).toMatchObject({
+    expect(store.getMatter(result.ask.id)).toMatchObject({
       request: 'Find the March invoice',
       desktopApps: [chrome],
     });
@@ -348,7 +348,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       turn('apps-unknown')
     );
     expect(unknown).toMatchObject({ ok: false, reason: expect.stringContaining('app_not_found') });
-    expect(store.getAsk(result.ask.id)?.desktopApps).toEqual([chrome]);
+    expect(store.getMatter(result.ask.id)?.desktopApps).toEqual([chrome]);
   });
 
   test('a settled proposal retry records that no new todo was added', async () => {
@@ -363,7 +363,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     const question = store.listQuestions(opened.ask.id)[0];
     store.answerQuestion(question, 'yes', 'button', 2);
     store.openMatter({ ...opened.ask, id: 'settled-proposal-child', parentId: opened.ask.id });
-    store.settleMatter(store.getAsk(opened.ask.id)!, 'done', 'Finished', 3);
+    store.settleMatter(store.getMatter(opened.ask.id)!, 'done', 'Finished', 3);
     const retry = await call('neo.ask.propose', { ...input, todos: opening.todos }, turn('retry'));
     expect(retry).toMatchObject({ ok: true, records: [expect.stringContaining('ask_settled:')] });
     expect(store.listTodos(opened.ask.id)).toEqual([]);
@@ -545,7 +545,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     const refused = await settle('done');
     expect(refused.ok).toBe(false);
     expect(!refused.ok && refused.reason).toContain('follow_up_missing');
-    expect(h.store.getAsk(opened.ask.id)?.status).toBe('open');
+    expect(h.store.getMatter(opened.ask.id)?.status).toBe('open');
     laterTodo(h, opened.ask.id, 'todo-build');
     expect((await settle('done')).ok).toBe(true);
   });
@@ -566,7 +566,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     );
     expect(settled.ok).toBe(false);
     expect(!settled.ok && settled.reason).toContain('follow_up_missing');
-    expect(h.store.getAsk(opened.ask.id)?.status).toBe('open');
+    expect(h.store.getMatter(opened.ask.id)?.status).toBe('open');
   });
 
   test('records a settled discussion decision and links while execution stays open', async () => {
@@ -644,7 +644,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
         turn('m3')
       )
     ).toMatchObject({ ok: false, reason: expect.stringContaining('todos_unfinished:') });
-    expect(h.store.getAsk(opened.ask.id)).toMatchObject({ status: 'open', outcome });
+    expect(h.store.getMatter(opened.ask.id)).toMatchObject({ status: 'open', outcome });
   });
 
   test('refuses recording by a worker, another Neo, or on an unfocused or settled ask', async () => {
@@ -675,10 +675,10 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       { source: 'rpc', principal: 'local' },
     ] as OperationCaller[])
       expect(await h.legacyCall('neo.ask.outcome', input, caller)).toMatchObject({ ok: false });
-    expect(h.store.getAsk(opened.ask.id)?.outcome).toBeNull();
-    h.store.settleMatter(h.store.getAsk(opened.ask.id)!, 'done', 'Finished', 3);
+    expect(h.store.getMatter(opened.ask.id)?.outcome).toBeNull();
+    h.store.settleMatter(h.store.getMatter(opened.ask.id)!, 'done', 'Finished', 3);
     expect(await h.legacyCall('neo.ask.outcome', input, turn('m3'))).toMatchObject({ ok: false });
-    expect(h.store.getAsk(opened.ask.id)?.outcome).toBe('Finished');
+    expect(h.store.getMatter(opened.ask.id)?.outcome).toBe('Finished');
   });
 
   test('an ask links any existing goal; retries and repo splits retain that goal', async () => {
@@ -691,7 +691,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       ok: false,
       reason: expect.stringContaining('goal_not_found'),
     });
-    expect(store.listAsks(undefined, 100)).toEqual([]);
+    expect(store.listMatters(undefined, 100)).toEqual([]);
     expect(started).toEqual([]);
     const foreign = await call('neo.ask.propose', { ...opening, goalId: other.id }, turn('m1'));
     expect(foreign.ok && foreign.ask.goalId).toBe(other.id);
@@ -712,7 +712,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       parentId: result.ask.id,
     });
     expect(child.goalId).toBe(mine.id);
-    expect(store.listGoalAsks(mine.id).map((ask) => ask.id)).toEqual(
+    expect(store.listGoalMatters(mine.id).map((ask) => ask.id)).toEqual(
       expect.arrayContaining([result.ask.id, child.id])
     );
   });
@@ -788,7 +788,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       );
       expect(settled.ok).toBe(false);
       expect(!settled.ok && settled.reason).toContain('the ask is still open');
-      expect(store.getAsk(opened.ask.id)?.status).toBe('open');
+      expect(store.getMatter(opened.ask.id)?.status).toBe('open');
       expect(store.listTodos(opened.ask.id).map((todo) => todo.state)).toEqual(
         status === 'done' ? ['done', 'done'] : ['doing', 'todo']
       );
@@ -816,7 +816,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
         ok: false,
         reason: expect.stringContaining('todos_unfinished:'),
       });
-      expect(store.getAsk(opened.ask.id)?.status).toBe('open');
+      expect(store.getMatter(opened.ask.id)?.status).toBe('open');
       expect(store.listTodos(opened.ask.id)).toEqual(before);
       expect(stopped).toEqual([]);
     }
@@ -949,7 +949,7 @@ describe('ask topics', () => {
     if (!labelled.ok || !plain.ok) throw new Error('open refused');
     expect(labelled.ask.topic).toBe('家长控制');
     expect(plain.ask.topic).toBeNull();
-    expect(h.store.getAsk(labelled.ask.id)?.topic).toBe('家长控制');
+    expect(h.store.getMatter(labelled.ask.id)?.topic).toBe('家长控制');
     for (const topic of ['', '   ', 'Thirteen char'])
       expect(() => h.ops['neo.ask.propose'].inputSchema.parse({ ...opening, topic })).toThrow();
   });
@@ -969,7 +969,7 @@ describe('ask topics', () => {
     );
     expect(set).toMatchObject({ ok: true, ask: { id: opened.ask.id, topic: '大学申请' } });
     await h.call('neo.ask.topic', { askId: opened.ask.id, topic: 'OAP' }, turn('m3'));
-    expect(h.store.getAsk(opened.ask.id)?.topic).toBe('OAP');
+    expect(h.store.getMatter(opened.ask.id)?.topic).toBe('OAP');
     expect(
       await h.call(
         'neo.ask.topic',
@@ -977,11 +977,11 @@ describe('ask topics', () => {
         { source: 'mcp', role: 'neo', sessionId: 'neo-other' }
       )
     ).toMatchObject({ ok: false });
-    h.store.settleMatter(h.store.getAsk(opened.ask.id)!, 'done', 'Sent', 4);
+    h.store.settleMatter(h.store.getMatter(opened.ask.id)!, 'done', 'Sent', 4);
     expect(
       await h.call('neo.ask.topic', { askId: opened.ask.id, topic: '邮件' }, turn('m4'))
     ).toEqual({ ok: false, reason: 'ask_settled: this ask is done.' });
-    expect(h.store.getAsk(opened.ask.id)?.topic).toBe('OAP');
+    expect(h.store.getMatter(opened.ask.id)?.topic).toBe('OAP');
     expect(h.ops['neo.ask.topic'].policy?.roles).toEqual(['neo']);
   });
 
@@ -1000,8 +1000,8 @@ describe('ask topics', () => {
     const lower = await open('k ids', 'm2');
     const settled = await open('Kids', 'm3');
     const home = await open('Home', 'm4');
-    h.store.settleMatter(h.store.getAsk(settled.id)!, 'done', 'Done', 5);
-    const before = h.store.getAsk(settled.id)!.updatedAt;
+    h.store.settleMatter(h.store.getMatter(settled.id)!, 'done', 'Done', 5);
+    const before = h.store.getMatter(settled.id)!.updatedAt;
 
     expect(
       await h.ops['neo.topic.merge'].execute({ from: 'kids', to: '孩子' }, turn('m5'))
@@ -1009,13 +1009,13 @@ describe('ask topics', () => {
       ok: true,
       merged: 3,
     });
-    expect([kids, lower, settled, home].map((ask) => h.store.getAsk(ask.id)?.topic)).toEqual([
+    expect([kids, lower, settled, home].map((ask) => h.store.getMatter(ask.id)?.topic)).toEqual([
       '孩子',
       '孩子',
       '孩子',
       'Home',
     ]);
-    expect(h.store.getAsk(settled.id)?.updatedAt).toBe(before);
+    expect(h.store.getMatter(settled.id)?.updatedAt).toBe(before);
     expect(h.store.planContext().topics).toEqual(
       expect.not.arrayContaining([expect.objectContaining({ topic: 'Kids' })])
     );
@@ -1025,7 +1025,7 @@ describe('ask topics', () => {
         { source: 'mcp', role: 'neo', sessionId: 'stranger' }
       )
     ).toMatchObject({ ok: false });
-    expect(h.store.getAsk(home.id)?.topic).toBe('Home');
+    expect(h.store.getMatter(home.id)?.topic).toBe('Home');
     expect(h.ops['neo.topic.merge'].policy?.roles).toEqual(['neo']);
   });
 });

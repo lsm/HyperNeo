@@ -202,7 +202,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const todos = new NeoAskTodoRepository(this.db);
     return {
       todo: todos.getTodo(input.todoId),
-      matterOpen: todos.getAsk(input.askId)?.status === 'open',
+      matterOpen: todos.getMatter(input.askId)?.status === 'open',
     };
   }
 
@@ -225,7 +225,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   ): void {
     const store = new NeoAskTodoRepository(this.db);
     const todo = store.getTodo(todoId);
-    if (!todo || store.getAsk(todo.askId)?.status !== 'open') return;
+    if (!todo || store.getMatter(todo.askId)?.status !== 'open') return;
     if (hasPendingTodoDecision(store.listQuestions(todo.askId), todo.id)) return;
     this.recordStartedAt(todoId, 'queued' in delivered ? null : (delivered.startedAt ?? null));
     this.recordSent(todoId, sent);
@@ -344,7 +344,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   nudgeContext(todoId: string) {
     const store = new NeoAskTodoRepository(this.db),
       todo = store.getTodo(todoId);
-    const ask = todo && store.getAsk(todo.askId),
+    const ask = todo && store.getMatter(todo.askId),
       ref = this.readRef(todoId),
       verb = this.get(todoId)?.verb;
     return todo && ask && ref ? { todo, ask, ref, verb } : null;
@@ -361,32 +361,32 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       : null;
   }
 
-  private openAskFacts() {
+  private openMatterFacts() {
     const store = new NeoAskTodoRepository(this.db);
-    const asks = store.listOpenAsks();
-    const roots = [...new Set(asks.map((ask) => ask.parentId ?? ask.id))];
-    const children = store.listChildAsksOf(roots);
+    const matters = store.listOpenMatters();
+    const roots = [...new Set(matters.map((matter) => matter.parentId ?? matter.id))];
+    const children = store.listChildMattersOf(roots);
     const members = (root: string) => [
       root,
       ...children.filter((child) => child.parentId === root).map((child) => child.id),
     ];
     const ids = [...new Set(roots.flatMap(members))];
-    const todos = store.listTodosForAsks(ids);
-    const questions = store.listQuestionsForAsks(ids);
+    const todos = store.listTodosForMatters(ids);
+    const questions = store.listQuestionsForMatters(ids);
     const sessions = this.readMany(todos.map((todo) => todo.id));
     const nudges = this.readNudges(todos.map((todo) => todo.id));
     const nudge = (id: string) => nudges.get(id) ?? null;
     return {
       store,
-      asks,
-      todos: todos.filter((todo) => asks.some((ask) => ask.id === todo.askId)),
-      plan: (ask: NeoAsk) => todos.filter((todo) => todo.askId === ask.id),
-      family: (ask: NeoAsk) => {
-        const family = members(ask.parentId ?? ask.id);
+      matters,
+      todos: todos.filter((todo) => matters.some((matter) => matter.id === todo.askId)),
+      plan: (matter: NeoAsk) => todos.filter((todo) => todo.askId === matter.id),
+      family: (matter: NeoAsk) => {
+        const family = members(matter.parentId ?? matter.id);
         return todos.filter((todo) => family.includes(todo.askId));
       },
-      cards: (ask: NeoAsk) => {
-        const gate = ask.parentId ? [ask.parentId, ask.id] : [ask.id];
+      cards: (matter: NeoAsk) => {
+        const gate = matter.parentId ? [matter.parentId, matter.id] : [matter.id];
         return questions.filter((question) => gate.includes(question.askId));
       },
       target: (id: string) => sessions.get(id)?.target ?? null,
@@ -397,8 +397,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     };
   }
 
-  queueFacts(trackerHolds: Record<string, string | null> = {}, open = this.openAskFacts()) {
-    const { asks } = open;
+  queueFacts(trackerHolds: Record<string, string | null> = {}, open = this.openMatterFacts()) {
+    const { matters } = open;
     const running = open.todos.flatMap((todo) => {
       if (todo.state !== 'doing' && !(todo.startedAt !== null && isNeoCardWait(todo))) return [];
       const target = open.target(todo.id);
@@ -407,14 +407,14 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       return [
         {
           reservation: ref && (live === 'done' || live === 'stopped') ? todo.id : null,
-          group: asks.find((ask) => ask.id === todo.askId)?.projectId ?? null,
+          group: matters.find((ask) => ask.id === todo.askId)?.projectId ?? null,
           worker: neoWorkerKey(ref ?? (target?.verb === 'send' ? target.ref : null)),
           title: todo.title,
           idle: open.idle(todo.id),
         },
       ];
     });
-    const waiting = asks.flatMap((ask) => {
+    const waiting = matters.flatMap((ask) => {
       const asked = open.cards(ask);
       const family = open.family(ask);
       return open
@@ -455,7 +455,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   }
 
   neoStepFacts({ includeFinishedAsks = false }: NeoStepFactsOptions = {}) {
-    const open = this.openAskFacts();
+    const open = this.openMatterFacts();
     const { store } = open;
     const { candidates, running, unworked } = this.queueFacts({}, open);
     const pending = new Set(
@@ -476,7 +476,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     );
     const failedAt = (todo: NeoTodo) =>
       todo.state === 'blocked' && todo.blockedBy === 'failure' ? todo.updatedAt : null;
-    const asks = open.asks.map((ask) => ({
+    const asks = open.matters.map((ask) => ({
       ask,
       family: open.family(ask),
       cards: open.cards(ask),
@@ -843,7 +843,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return todo
       ? {
           todo,
-          ask: store.getAsk(todo.askId),
+          ask: store.getMatter(todo.askId),
           ref: this.readRef(id),
           live: this.readLiveStatus(id),
           adopted: this.get(id)?.verb === 'adopt',

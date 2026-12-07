@@ -277,7 +277,7 @@ try {
   console.log(`Indexed 10,000 historical answers. Recent count: ${recent.length}. Total bytes: ${totalBytes}. Coded fixture bytes: ${fitBytes}.`);
   console.log('Observed 3 records: two button answers and one quoted chat reply');
   console.log('Verified 6 membership flags through RPC and headless MCP, 2 shared RPC caller orders, and MCP omission');
-  writeFileSync(join(run, 'evidence/answered-card-records.json'), JSON.stringify({ answeredCards: view.answeredCards, flags, legacyFlags, sharedReads, recentIds: expected, totalBytes, fitBytes, plan }, null, 2));
+  writeFileSync(join(run, 'evidence/answered-card-records.json'), JSON.stringify({ port: app.server.port, answeredCards: view.answeredCards, flags, legacyFlags, sharedReads, recentIds: expected, totalBytes, fitBytes, plan }, null, 2));
 } finally {
   for (const transport of transports) await transport.close();
   await app.cleanup();

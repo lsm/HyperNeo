@@ -892,7 +892,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     );
     const busy: string[] = [];
     for (const [worker, { id, ref }] of targets) {
-      const ask = store.getAsk(store.getTodo(id)?.askId ?? '');
+      const ask = store.getMatter(store.getTodo(id)?.askId ?? '');
       if (!ask || !ref || ref.adapter === 'space') continue;
       const synced = await sessions.read('syncedLive', ref);
       if (
@@ -925,7 +925,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       const reason =
         worker && holder && url ? neoReservedWorkerWait(worker, holder.title, url) : working;
       const todo = store.getTodo(id);
-      const ask = todo && store.getAsk(todo.askId);
+      const ask = todo && store.getMatter(todo.askId);
       if (!todo || !ask) continue;
       const waited = isNeoTodoWorkerWait(todo.reason);
       if (reason && neoTodoWorkerWaitKey(reason) !== neoTodoWorkerWaitKey(todo.reason))
@@ -997,7 +997,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     hold: string | null
   ): Promise<Gate<NeoTodoTarget | null> & { note?: string }> => {
     const todo = store.getTodo(todoId);
-    const ask = todo && store.getAsk(todo.askId);
+    const ask = todo && store.getMatter(todo.askId);
     const target = sessions.get(todoId);
     const pack = deps.packs().find((candidate) => candidate.id === todo?.check?.pack);
     if (
@@ -1391,7 +1391,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
 
   const settle = async (todoId: string, ref: WorkRef) => {
     const todo = store.getTodo(todoId);
-    const ask = todo ? store.getAsk(todo.askId) : null;
+    const ask = todo ? store.getMatter(todo.askId) : null;
     let refused = false;
     if (todo && ask)
       await settleNeoDriverWork(
@@ -1414,7 +1414,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       .packs()
       .filter((candidate) => !todo.check || candidate.id === todo.check.pack)
       .flatMap((candidate) => candidate.todos ?? []);
-    const ask = store.getAsk(todo.askId);
+    const ask = store.getMatter(todo.askId);
     if (!packs.length || !ask) return;
     for (const rule of packs) {
       const pack =
@@ -1495,7 +1495,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const todo = store.getTodo(id);
     const turns = readDriverTurnEnds(outcome);
     if (!turns.length) return;
-    const ask = todo && store.getAsk(todo.askId);
+    const ask = todo && store.getMatter(todo.askId);
     const current = sessions.readRef(id);
     if (
       !todo ||
@@ -1620,7 +1620,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .pipe(
       (todo: NeoTodo) => {
         const ref = sessions.readRef(todo.id);
-        const ask = store.getAsk(todo.askId);
+        const ask = store.getMatter(todo.askId);
         return ((todo.state === 'doing' && todo.report) ||
           (todo.state === 'blocked' &&
             todo.blockedBy !== 'held' &&
@@ -1988,7 +1988,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .pipe(
       (listed: NeoTodo): { value: Stalled } | { reason: null } => {
         const todo = store.getTodo(listed.id) ?? listed;
-        const ask = store.getAsk(todo.askId);
+        const ask = store.getMatter(todo.askId);
         const ref = sessions.readRef(todo.id);
         return !drainingStarts &&
           todo.state === 'blocked' &&
@@ -2096,7 +2096,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const todo = store.getTodo(todoId);
     return {
       todo,
-      ask: todo ? store.getAsk(todo.askId) : null,
+      ask: todo ? store.getMatter(todo.askId) : null,
       ref: todo ? sessions.readRef(todo.id) : null,
       target: todo ? sessions.get(todo.id) : null,
       interrupted: todo ? sessions.readStartInterrupted(todo.id) : false,
@@ -2296,7 +2296,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   ) => {
     const todo = store.getTodo(todoId);
     if (!todo || (todo.state !== 'doing' && !todo.wait?.driverLimit)) return;
-    const ask = store.getAsk(todo.askId);
+    const ask = store.getMatter(todo.askId);
     const ref = sessions.readRef(todoId);
     const target = sessions.get(todoId);
     const worker =
@@ -2333,7 +2333,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .pipe(
       (todo: NeoTodo, fromRef?: WorkRef) =>
         fromRef
-          ? { todo, ask: store.getAsk(todo.askId), ref: fromRef, adopted: false, live: null }
+          ? { todo, ask: store.getMatter(todo.askId), ref: fromRef, adopted: false, live: null }
           : sessions.read('stopContext', todo.id),
       ['todo', 'fromRef'],
       'context'
@@ -2521,7 +2521,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             ? settle(todoId, ref)
             : whenChanged('settle', todoId, ref, () => settle(todoId, ref))
           ).catch((error) => warn('Todo session refresh pending', error));
-        } else if (todo) candidates.push({ todo, ref, ask: store.getAsk(todo.askId)! });
+        } else if (todo) candidates.push({ todo, ref, ask: store.getMatter(todo.askId)! });
       }
       const plan = planNeoTurnReportSweep(candidates, reportCursor);
       reportCursor = plan.next;
@@ -2577,7 +2577,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         Date.now(),
         async (row, reason) => {
           const todo = store.getTodo(row.todoId);
-          const ask = todo && store.getAsk(todo.askId);
+          const ask = todo && store.getMatter(todo.askId);
           if (!todo || !ask) throw new Error('Pending worker todo or ask is missing');
           await deps.tell(
             ask,

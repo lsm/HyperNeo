@@ -212,7 +212,7 @@ describe('Neo todo sink', () => {
       const plan = (await sink.submit(await step('s1', true))) as { ref: string };
       const lane = (await sink.submit(await step('s2'))) as { ref: string };
       expect((await steps.get('s1'))?.plan).toBe(true);
-      expect(store.getAsk('ask')?.sourcePlan).toBeNull();
+      expect(store.getMatter('ask')?.sourcePlan).toBeNull();
       expect(store.getTodo(plan.ref)?.plan).toBe(true);
       expect(store.getTodo(lane.ref)).toMatchObject({ dependsOn: [plan.ref] });
       expect(store.getTodo(lane.ref)?.plan).toBeUndefined();
@@ -330,7 +330,7 @@ describe('Neo todo sink', () => {
         "UPDATE goal_steps SET note = 'ask_not_accepted: waiting.' WHERE id = 'held'"
       ).run();
       expect(store.linkMatterGoal('ask', goalId, 3)).toBe(true);
-      store.settleMatter(store.getAsk('ask')!, 'dropped', 'The human dropped it.', 4);
+      store.settleMatter(store.getMatter('ask')!, 'dropped', 'The human dropped it.', 4);
       expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
         { stepId: 'held', goalId },
       ]);
@@ -418,7 +418,7 @@ describe('Neo todo sink', () => {
   test('a sink saved without a target adds the step as Neo’s own step', async () => {
     const { db, step, invoke, store, startPlace } = setup();
     try {
-      const sink = await neoGoalSinks(() => [store.getAsk('ask')!], {
+      const sink = await neoGoalSinks(() => [store.getMatter('ask')!], {
         invoke,
         todos: async (askId) => store.listTodos(askId),
         startPlace,

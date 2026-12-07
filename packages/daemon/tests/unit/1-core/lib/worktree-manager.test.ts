@@ -15,7 +15,6 @@ const mockGitRevparse = gitMocks.revparse;
 const mockGitBranch = gitMocks.branch;
 
 vi.mock('simple-git', () => ({
-  default: () => gitMocks,
   simpleGit: () => gitMocks,
 }));
 

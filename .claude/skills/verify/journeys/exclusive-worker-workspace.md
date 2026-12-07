@@ -12,7 +12,8 @@ rejects one session insert through a SQLite trigger. It confirms that rollback
 releases the claim and removes the checkout and its branch. It then calls
 `work.start` with `exclusiveWorkspace: true` on the local HyperNeo adapter. It
 checks that the checkout is linked to the source Git repository and has an
-initialized submodule. It tries another worker in that checkout and a direct
+initialized submodule under the fixture's `GIT_ALLOW_PROTOCOL=file` setting.
+It tries another worker in that checkout and a direct
 chat through a symlink to a subdirectory. Both are refused.
 The real Claude SDK sends a turn to a synthetic loopback model. While that turn
 is held, `neo.session.archive` refuses to archive it and `work.cleanup.sweep`

@@ -1,4 +1,5 @@
 import { neoDerivedId } from '../derived-id.ts';
+import { coveredNeoAttention } from './coverage.ts';
 
 export type NeoAttentionEvent = {
   kind: string;
@@ -92,7 +93,7 @@ export function decideNeoAttention(
 ): NeoAttentionDecision {
   const kind = kinds.find((item) => item.id === event.kind);
   if (!kind) return { reason: `unknown kind ${event.kind}` };
-  if (known.covered && !(kind.id === 'turn.report' && event.facts.cardWaitProgress === true))
+  if (coveredNeoAttention(event.kind, known.covered, event.facts.cardWaitProgress))
     return { reason: 'covered by card' };
   if (kind.latestOnly && (known.latestReportAt ?? 0) > event.since)
     return { reason: 'superseded by a newer report' };

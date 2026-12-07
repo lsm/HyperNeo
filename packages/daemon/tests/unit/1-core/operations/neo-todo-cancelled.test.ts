@@ -664,7 +664,7 @@ describe('unfinished prerequisites of a started step', () => {
       expect(store.getQuestion(card.id)?.state).toBe('open');
       expect(
         requireAcceptedAsk(
-          store.getAsk(todo.askId)!,
+          store.getMatter(todo.askId)!,
           null,
           store.listQuestions(todo.askId),
           store.listTodos(todo.askId)

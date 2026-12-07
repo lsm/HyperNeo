@@ -283,7 +283,7 @@ export async function addNeoTodo(
 ): Promise<{ ok: true; todo?: NeoTodo; records?: string[] } | Rejection> {
   const resolved = await resolveNeoTodoDraft(input, controls.resolveTarget, controls.identity);
   if ('reason' in resolved) return resolved.reason;
-  const current = todos.getAsk(ask.id);
+  const current = todos.getMatter(ask.id);
   if (!current) return { ok: false, reason: 'not_found: no such ask.' };
   return recordNeoTodo(todos, sessions, controls, current, resolved.value, packs);
 }
@@ -800,7 +800,10 @@ export function createNeoTodoOperations(
     const checked = plan.todo;
     const pausing = (input?.hold ?? input?.wait) != null;
     if (input?.addUrls || input?.check || input?.hold !== undefined || input?.wait !== undefined) {
-      const latest = requireNeoOpenTodo(todos.getTodo(plan.todo.id), todos.getAsk(plan.todo.askId));
+      const latest = requireNeoOpenTodo(
+        todos.getTodo(plan.todo.id),
+        todos.getMatter(plan.todo.askId)
+      );
       if ('reason' in latest) return latest.reason;
       const clear = requireNeoHoldCardClear(
         latest.value,
@@ -817,7 +820,10 @@ export function createNeoTodoOperations(
       plan = rebased.value;
     }
     if (plan.patch.state === 'done' || plan.patch.blockedBy === 'check') {
-      const latest = requireNeoOpenTodo(todos.getTodo(plan.todo.id), todos.getAsk(plan.todo.askId));
+      const latest = requireNeoOpenTodo(
+        todos.getTodo(plan.todo.id),
+        todos.getMatter(plan.todo.askId)
+      );
       if ('reason' in latest) return latest.reason;
       if (!sameNeoTodoCheck(checked, input?.addUrls || input?.check ? plan.todo : latest.value))
         return {
@@ -863,7 +869,7 @@ export function createNeoTodoOperations(
     pipeline
       .input(['input', 'caller'])
       .pipe((input: { todoId: string }) => todos.getTodo(input.todoId), 'input', 'todo')
-      .pipe((todo: NeoTodo | null) => (todo ? todos.getAsk(todo.askId) : null), 'todo', 'ask')
+      .pipe((todo: NeoTodo | null) => (todo ? todos.getMatter(todo.askId) : null), 'todo', 'ask')
       .pipe(
         (todo: NeoTodo | null, ask: NeoAsk | null) =>
           todo ? admit(ask, todo) : requireNeoOpenTodo(todo, ask),
@@ -887,7 +893,9 @@ export function createNeoTodoOperations(
     )
     .pipe(
       (binding: Awaited<ReturnType<typeof resolveNeoInputMatter>>) =>
-        'reason' in binding ? binding : requireNeoTodoAddAsk(todos.getAsk(binding.value.matterId)),
+        'reason' in binding
+          ? binding
+          : requireNeoTodoAddAsk(todos.getMatter(binding.value.matterId)),
       'binding',
       'result:outcome'
     )
@@ -982,7 +990,7 @@ export function createNeoTodoOperations(
           { ...todo, target: { verb: 'send', ref: 'value' in resolved ? resolved.value : ref } },
           packs(),
           {
-            ask: todos.getAsk(todo.askId),
+            ask: todos.getMatter(todo.askId),
             todo,
             workerRemotes: 'value' in resolved ? resolved.workerRemotes : undefined,
           }
@@ -1026,7 +1034,7 @@ export function createNeoTodoOperations(
           };
         const todo = todos.getTodo(input.todoId);
         if (!todo) return requireNeoOpenTodo(todo, null);
-        const admitted = admit(todos.getAsk(todo.askId), todo);
+        const admitted = admit(todos.getMatter(todo.askId), todo);
         if ('reason' in admitted) return { reason: await present(admitted.reason) };
         const plan = planNeoHoldCard(todo, todos.todoCards(todo), input.reason);
         return 'reason' in plan

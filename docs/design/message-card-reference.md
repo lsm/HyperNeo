@@ -28,7 +28,7 @@ the question once and refuses the whole publication:
 - `unknown_card` when the question does not exist, is a standalone question
   (owned by a session, answered in the Inbox), or its ask family is not in
   this conversation. Membership is the existing predicate
-  (`readNeoConversationAskIds`, see
+  (`readNeoConversationMatterIds`, see
   [answered-card records](answered-card-records.md)); nothing new decides it.
 - `card_not_open` when the question is answered, retired or held. The detail
   names its state so Neo can drop the field or ask a new card.

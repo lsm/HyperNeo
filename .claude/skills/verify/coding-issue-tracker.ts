@@ -73,7 +73,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
           )
           .run(repo);
       const db = app.db.getDatabase();
-      const owner = { kind: 'ask' as const, ask: store.getAsk('ask')! };
+      const owner = { kind: 'ask' as const, ask: store.getMatter('ask')! };
       const tracker = neo.pack('coding')!.tracker!;
       const prepare = db.prepare;
       const repositorySql: string[] = [];

@@ -45,7 +45,7 @@ function fixture() {
     createCodingPackTables(db);
     store = new NeoAskTodoRepository(db);
     sessions = new NeoTodoSessionRepository(db);
-    if (!store.getAsk('ask'))
+    if (!store.getMatter('ask'))
       store.openMatter({
         id: 'ask',
         projectId: null,

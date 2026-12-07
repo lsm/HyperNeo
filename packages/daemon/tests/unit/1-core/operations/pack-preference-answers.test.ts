@@ -246,7 +246,7 @@ describe('immutable human settings proposals', () => {
         { title: 'Work', doneWhen: 'Done', check: null, instruction: 'Do it', named: null },
         1
       );
-      const before = service.todos.getAsk('ask');
+      const before = service.todos.getMatter('ask');
       const reply = await invoke('pack.preferences.ask', {
         askId: 'ask',
         requestId: 'own-ask',
@@ -257,7 +257,7 @@ describe('immutable human settings proposals', () => {
       const question = service.todos.getQuestion(questionId);
       expect(question).toMatchObject({ state: 'open', sessionId: agent.sessionId, todos: [] });
       expect(question).not.toHaveProperty('askId');
-      expect(service.todos.getAsk('ask')).toEqual(before);
+      expect(service.todos.getMatter('ask')).toEqual(before);
       expect(service.todos.listQuestions('ask')).toEqual([]);
       const retry = { requestId: 'own-ask', values, hold };
       expect(await invoke('pack.preferences.ask', retry)).toEqual(reply);
@@ -277,8 +277,8 @@ describe('immutable human settings proposals', () => {
     );
     expect(await propose()).toBe(questionId);
     await invoke('neo.question.answer', { questionId, answer: option(questionId, index) }, human);
-    expect(service.todos.getAsk(askId)?.status).toBe(status);
-    expect(service.todos.getAsk('ask')?.status).toBe('open');
+    expect(service.todos.getMatter(askId)?.status).toBe(status);
+    expect(service.todos.getMatter('ask')?.status).toBe('open');
   });
 
   test('renders global and project settings without losing false, zero or literal paths', async () => {
@@ -597,11 +597,11 @@ describe('immutable human settings proposals', () => {
       })
     ).toMatchObject({ value: { ok: false } });
     expect(service.todos.standaloneQuestions()).toEqual([]);
-    expect(service.todos.listOpenAsks().map(({ id }) => id)).toEqual(['ask']);
+    expect(service.todos.listOpenMatters().map(({ id }) => id)).toEqual(['ask']);
     const id = await propose();
     expect(await propose()).toBe(id);
     expect(service.todos.standaloneQuestions().map((question) => question.id)).toEqual([id]);
-    expect(service.todos.listOpenAsks().map((ask) => ask.id)).toEqual(['ask']);
+    expect(service.todos.listOpenMatters().map((ask) => ask.id)).toEqual(['ask']);
   });
   test.each([1, 0, 'retired'] as const)(
     'retry after %s reports a closed question and a new request reaches the human',
@@ -640,7 +640,7 @@ describe('immutable human settings proposals', () => {
     expect(
       await invoke('pack.preferences.ask', { askId: 'ask', requestId: 'fail', values })
     ).toMatchObject({ kind: 'failed' });
-    expect(service.todos.listOpenAsks().map(({ id }) => id)).toEqual(['ask']);
+    expect(service.todos.listOpenMatters().map(({ id }) => id)).toEqual(['ask']);
     db.getDatabase().exec('DROP TRIGGER synthetic_proposal_failure');
     const questionId = await propose();
     db.getDatabase()

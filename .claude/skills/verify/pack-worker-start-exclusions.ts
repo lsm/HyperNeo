@@ -27,7 +27,7 @@ try {
   const proofRegistry = createOperationRegistry(registry.entries.map(op => replacements.get(op.name) ?? op));
   app.sessionManager.setOperationRegistryProvider(() => proofRegistry);
   await world.open();
-  const ask = world.store.listOpenAsks()[0];
+  const ask = world.store.listOpenMatters()[0];
   const author = await world.invoke('neo.todo.add', { after: [], askId: ask.id, ...world.draft('Author'), instruction: null, target: undefined });
   world.bind(author.todo.id, 'author');
   const prior = await world.invoke('neo.todo.add', { after: [], askId: ask.id, ...world.draft('Earlier actor'), instruction: null, target: undefined });

@@ -279,7 +279,7 @@ try {
   assert.match(seen.lists.at(-1)!, /Ask "finished-ask"/);
   assert.match(seen.lists.at(-1)!, /Todo "follow-up-ask-step"/);
 
-  todos.settleMatter(todos.getAsk('finished-ask')!, 'done', 'Observed', clock);
+  todos.settleMatter(todos.getMatter('finished-ask')!, 'done', 'Observed', clock);
   todos.addTodo(
     'follow-up',
     'follow-up-ask',

@@ -220,7 +220,7 @@ try {
   }
   assert.equal(codex.answer(legacyCodex), true);
   codex.retire(legacyCodex, true);
-  assert.equal(store.getAsk(legacyCodexAsk)?.status, 'done');
+  assert.equal(store.getMatter(legacyCodexAsk)?.status, 'done');
   const savedPreference = await human('pack.preferences.get', setting);
   evidence.push({ name: 'applied preference', savedPreference });
   assert.equal(savedPreference.preference?.value, 'ci_only');

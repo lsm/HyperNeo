@@ -72,7 +72,7 @@ export function createNeoQuestionAnswerDelivery(
 ) {
   const scope = (route: Route) => {
     const todo = store.getTodo(route.todoId);
-    const ask = todo && store.getAsk(todo.askId);
+    const ask = todo && store.getMatter(todo.askId);
     const assigned = sessions.readRef(route.todoId);
     const ref = route.sourceSession;
     return todo &&
@@ -222,7 +222,7 @@ export function createNeoQuestionAnswerDelivery(
     const [picked] = [card.answer].flat();
     for (const action of planNeoDaemonCardActions(card, store.listFamilyTodos(card.askId))) {
       const todo = store.getTodo(action.todoId);
-      const ask = todo && store.getAsk(todo.askId);
+      const ask = todo && store.getMatter(todo.askId);
       if (!ask) continue;
       const outcome = await invoke(
         driverWorkCaller({ originSessionId: ask.sessionId }),
@@ -254,7 +254,7 @@ export function createNeoQuestionAnswerDelivery(
     store.markCardActionsApplied(card.id, Date.now());
   };
   const applyArchive = async (card: NeoQuestion) => {
-    const ask = store.getAsk(card.askId);
+    const ask = store.getMatter(card.askId);
     if (!ask) return;
     const lines: string[] = [];
     for (const ref of planNeoArchiveCardActions(card)) {

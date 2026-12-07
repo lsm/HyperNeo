@@ -42,7 +42,10 @@ describe('recordOxapInit', () => {
           expect.objectContaining({
             type: 'system',
             subtype: 'init',
-            mcp_servers: [{ name: 'Remote MCP' }, { name: 'process-mcp' }],
+            mcp_servers: [
+              { id: 'remote-mcp', name: 'Remote MCP' },
+              { id: 'process-mcp', name: 'process-mcp' },
+            ],
           }),
         ],
       }),

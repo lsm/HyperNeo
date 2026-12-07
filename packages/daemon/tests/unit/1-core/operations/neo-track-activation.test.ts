@@ -63,7 +63,7 @@ test('a failed Track transaction leaves no Work card or kickoff', async () => {
     kind: 'failed',
     message: expect.stringContaining('synthetic Track rollback'),
   });
-  expect(service.todos.listOpenAsks()).toEqual([]);
+  expect(service.todos.listOpenMatters()).toEqual([]);
   expect(service.todos.followedRefs()).toEqual([]);
   expect(told).toEqual([]);
   expect(announcements).toEqual([]);
@@ -79,7 +79,7 @@ test('overlapping Track requests admit one complete card and one kickoff', async
       },
     ])
   );
-  const [ask] = service.todos.listOpenAsks();
+  const [ask] = service.todos.listOpenMatters();
   const [todo] = service.todos.listTodos(ask.id);
   expect(todo.state).toBe('doing');
   expect(service.todoSessions.readRef(todo.id)).toEqual(ref);
@@ -101,14 +101,14 @@ test('a failed kickoff leaves one committed card and a repeated tap is refused',
     kind: 'failed',
     message: expect.stringContaining('synthetic delivery failure'),
   });
-  expect(service.todos.listOpenAsks()).toHaveLength(1);
+  expect(service.todos.listOpenMatters()).toHaveLength(1);
   expect(announcedBeforeKickoff).toBe(true);
   expect(announcements).toEqual(['neo.changed']);
   expect(await tap()).toEqual({
     kind: 'completed',
     value: { ok: false, reason: 'A Neo card already follows this session.' },
   });
-  expect(service.todos.listOpenAsks()).toHaveLength(1);
+  expect(service.todos.listOpenMatters()).toHaveLength(1);
   expect(announcements).toEqual(['neo.changed']);
 });
 test('missing root keeps its refusal precedence over missing notice', async () => {
@@ -130,7 +130,7 @@ test('a Neo MCP caller cannot Track on the human behalf', async () => {
       { source: 'mcp', sessionId: 'neo:root' }
     )
   ).toEqual({ kind: 'completed', value: { ok: false, reason: 'This action needs the user.' } });
-  expect(service.todos.listOpenAsks()).toEqual([]);
+  expect(service.todos.listOpenMatters()).toEqual([]);
   expect(told).toEqual([]);
 });
 const relay = () =>
@@ -163,7 +163,7 @@ test('a session relay whose card fails leaves the session free to relay again', 
     value: { ok: false, reason: 'source_session_unavailable: gone' },
   });
 
-  expect(service.todos.listOpenAsks()).toEqual([]);
+  expect(service.todos.listOpenMatters()).toEqual([]);
   expect(service.todos.followedRefs()).toEqual([]);
 });
 test('a session relay whose card write throws leaves no followed ask', async () => {
@@ -176,6 +176,6 @@ test('a session relay whose card write throws leaves no followed ask', async () 
 
   expect(await relay()).toMatchObject({ kind: 'failed' });
 
-  expect(service.todos.listOpenAsks()).toEqual([]);
+  expect(service.todos.listOpenMatters()).toEqual([]);
   expect(service.todos.followedRefs()).toEqual([]);
 });

@@ -162,7 +162,7 @@ describe('todo dependencies', () => {
         todos: [step('A'), step('B', [2]), step('C')],
       });
       expect(opened).toMatchObject({ ok: false, reason: expect.stringContaining('dependency') });
-      expect(store.listTodos(store.listOpenAsks()[0].id)).toEqual([]);
+      expect(store.listTodos(store.listOpenMatters()[0].id)).toEqual([]);
     } finally {
       db.close();
     }
@@ -240,7 +240,7 @@ describe('todo dependencies', () => {
         { state: 'blocked', blockedBy: 'failure', blockedReason: 'Worker failed.' },
         5
       );
-      store.settleMatter(store.getAsk('child')!, 'done', 'Done.', 6);
+      store.settleMatter(store.getMatter('child')!, 'done', 'Done.', 6);
       const waiting = store.addTodo('waiting', 'parent', draft('B', [failed.id]), 7);
       sessions.create(waiting.id, { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } });
       expect(sessions.queueFacts().candidates.map((item) => item.id)).not.toContain(waiting.id);

@@ -117,7 +117,7 @@ export async function stageNeoWorkerQuestion(
     const todo = store.getTodo(todoId);
     const assigned = sessions.readRef(todoId);
     return todo &&
-      store.getAsk(todo.askId)?.status === 'open' &&
+      store.getMatter(todo.askId)?.status === 'open' &&
       ['doing', 'blocked'].includes(todo.state) &&
       assigned?.adapter === ref.adapter &&
       assigned.id === ref.id &&
@@ -236,7 +236,7 @@ export function createNeoWorkerQuestionWriter(
             assigned.daemon !== ref.daemon
           )
             return null;
-          if (store.getAsk(todo.askId)?.status !== 'open') {
+          if (store.getMatter(todo.askId)?.status !== 'open') {
             rejection = 'ask_settled: this ask is no longer open.';
             return null;
           }
@@ -1072,7 +1072,7 @@ export function createNeoQuestionOperations(
         const scope = decision?.kind === 'scope' ? decision : null;
         if (
           scope &&
-          store.getAsk(scope.askId)?.sessionId !== caller.sessionId &&
+          store.getMatter(scope.askId)?.sessionId !== caller.sessionId &&
           caller.source !== 'rpc'
         )
           return fail('not_owned: the tracked matter belongs to another session.');
@@ -1141,7 +1141,11 @@ export function createNeoQuestionOperations(
       'reply',
       'result:outcome'
     )
-    .pipe((input: Bound) => requireNeoOpenAsk(store.getAsk(input.askId)), 'input', 'result:outcome')
+    .pipe(
+      (input: Bound) => requireNeoOpenAsk(store.getMatter(input.askId)),
+      'input',
+      'result:outcome'
+    )
     .pipe(
       (input: z.infer<typeof Ask>, caller: OperationCaller) =>
         readCardArtifactFacts(input.artifacts ?? [], caller, artifact),
@@ -1175,7 +1179,7 @@ export function createNeoQuestionOperations(
             : [];
         const archive = requireArchiveProposal(input, archived);
         if (archive) return archive;
-        const current = requireNeoOpenAsk(store.getAsk(owned.id));
+        const current = requireNeoOpenAsk(store.getMatter(owned.id));
         if ('reason' in current) return current;
         const todo = input.todoId ? store.getTodo(input.todoId) : null;
         const installed = policies();
@@ -1331,7 +1335,7 @@ export function createNeoQuestionOperations(
           return fail('human_decision_required: the human must answer this card.');
         if (question.heldAt) return fail(QUESTION_HELD);
         if (question.sessionId !== undefined) return { value: question };
-        const open = requireNeoOpenAsk(store.getAsk(question.askId));
+        const open = requireNeoOpenAsk(store.getMatter(question.askId));
         return 'reason' in open ? open : { value: question };
       },
       ['outcome', 'caller'],

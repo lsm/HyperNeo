@@ -135,7 +135,7 @@ describe('an ask that carries out a source plan', () => {
       sourcePlan: 'https://example.test/plan',
     });
     const askId = plan.ok ? plan.todo.askId : '';
-    expect(f.store.getAsk(askId)?.sourcePlan).toBe('https://example.test/plan');
+    expect(f.store.getMatter(askId)?.sourcePlan).toBe('https://example.test/plan');
     expect(await f.add({ input, plan: false, sourcePlan: null })).toMatchObject({
       ok: false,
       reason: expect.stringMatching(/^source_plan_fixed:/),
@@ -146,7 +146,7 @@ describe('an ask that carries out a source plan', () => {
       plan: false,
       sourcePlan: null,
     });
-    expect(none.ok && f.store.getAsk(none.todo.askId)?.sourcePlan).toBeNull();
+    expect(none.ok && f.store.getMatter(none.todo.askId)?.sourcePlan).toBeNull();
     f.db.close();
   });
 
@@ -162,7 +162,7 @@ describe('an ask that carries out a source plan', () => {
       ok: false,
       reason: expect.stringMatching(/^plan_todo_missing:/),
     });
-    const askId = f.store.listOpenAsks()[0].id;
+    const askId = f.store.listOpenMatters()[0].id;
 
     const plan = f.id(await f.add({ askId, plan: true }));
     expect(await f.add({ askId, plan: false, after: [] })).toMatchObject({

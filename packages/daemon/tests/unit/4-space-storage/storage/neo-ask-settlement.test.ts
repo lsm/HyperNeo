@@ -72,11 +72,11 @@ describe('Data-only atomic ask settlement', () => {
       10,
     ]);
   const snapshot = () => ({
-    ask: store.getAsk('ask'),
+    ask: store.getMatter('ask'),
     todos: store.listTodos('ask'),
     cards: store.listQuestions('ask'),
     children: store
-      .listChildAsks('ask')
+      .listChildMatters('ask')
       .map((ask) => ({ ask, todos: store.listTodos(ask.id), cards: store.listQuestions(ask.id) })),
   });
   const child = () =>
@@ -216,7 +216,7 @@ describe('Data-only atomic ask settlement', () => {
   });
   test('a settled ask rejects a stale plan without changing its existing outcome', async () => {
     await run<Snapshot>('neo.matterSettlementReads', 'snapshot', ['ask']);
-    store.settleMatter(store.getAsk('ask')!, 'dropped', 'Earlier decision', 4);
+    store.settleMatter(store.getMatter('ask')!, 'dropped', 'Earlier decision', 4);
     const before = snapshot();
     expect(await settle()).toEqual({ ok: false, reason: 'ask_settled: this ask is dropped.' });
     expect(snapshot()).toEqual(before);
@@ -276,7 +276,7 @@ describe('Data-only atomic ask settlement', () => {
       todos: [],
       refs: [],
     });
-    expect(store.getAsk('child')?.status).toBe('open');
+    expect(store.getMatter('child')?.status).toBe('open');
     expect(store.getQuestion('child-card')).toEqual(childCard);
     expect(store.getTodo('first')).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
     const sibling = store.getTodo('second');

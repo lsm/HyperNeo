@@ -84,13 +84,13 @@ test('creation writes one pack fact and leaves the ask association alone', async
 
 test('a late pack write failure rolls back core creation and ask timestamps', async () => {
   await invoke('Writes', 'prepare');
-  const before = core.getAsk('ask');
+  const before = core.getMatter('ask');
   db.exec(
     "CREATE TRIGGER reject_pack BEFORE INSERT ON pack_coding_todos BEGIN SELECT RAISE(ABORT,'late pack failure'); END"
   );
   await expect(create('failed', 'github.com/synthetic/new')).rejects.toThrow('late pack failure');
   expect(core.getTodo('failed')).toBeNull();
-  expect(core.getAsk('ask')).toEqual(before);
+  expect(core.getMatter('ask')).toEqual(before);
   expect(rows()).toEqual([]);
 });
 

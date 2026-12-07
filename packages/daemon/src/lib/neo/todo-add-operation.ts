@@ -179,7 +179,10 @@ export function wireNeoTodoAdd(
       async (binding: Awaited<ReturnType<typeof resolveNeoInputMatter>>, input: AddInput) =>
         'reason' in binding
           ? binding
-          : requireNeoTodoAddAsk(await store.read('getAsk', binding.value.matterId), !input.input),
+          : requireNeoTodoAddAsk(
+              await store.read('getMatter', binding.value.matterId),
+              !input.input
+            ),
       ['binding', 'input'],
       'result:outcome'
     )

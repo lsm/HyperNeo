@@ -17,8 +17,13 @@ result, both paired human/relay request orders, and the Neo MCP result. The
 first MCP read has a legacy Neo binding and no conversation row. It checks all
 six membership flags and confirms the read leaves that row unreserved.
 
+For a repository rename, run this on both the base and the change. Compare the
+observed answers and flags. Run the [settlement journey](neo-ask-settlement-activation.md)
+on the change to exercise both public field shapes with the legacy repository import.
+
 Pass requires wrapper exit 0. The evidence JSON records the observed answers
-and the membership flags.
+and the membership flags. Confirm its recorded daemon port is closed after the
+wrapper returns.
 
 The helper also reads a stored start answer, fits a coded Chinese record, and
 seeds 10,000 historical answers plus 31 recent ones. It checks the actual

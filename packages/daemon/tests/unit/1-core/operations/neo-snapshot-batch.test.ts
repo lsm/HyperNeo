@@ -378,19 +378,19 @@ test('RPC sharing does not mix the MCP view or bypass caller admission', async (
 });
 
 test('batched reads retain scope, row order and missing-link behavior', async () => {
-  expect(service.todos.listTodosForAsks(['ask-18']).map((todo) => todo.id)).toEqual([
+  expect(service.todos.listTodosForMatters(['ask-18']).map((todo) => todo.id)).toEqual([
     'todo-0',
     'todo-50',
     'todo-100',
     'todo-150',
     'todo-200',
   ]);
-  expect(service.todos.listQuestionsForAsks(['ask-18']).map((question) => question.id)).toEqual([
+  expect(service.todos.listQuestionsForMatters(['ask-18']).map((question) => question.id)).toEqual([
     'question-0',
     'question-50',
   ]);
-  expect(service.todos.listTodosForAsks([])).toEqual([]);
-  expect(service.todos.listQuestionsForAsks(['missing'])).toEqual([]);
+  expect(service.todos.listTodosForMatters([])).toEqual([]);
+  expect(service.todos.listQuestionsForMatters(['missing'])).toEqual([]);
   expect([...service.todoSessions.readLinksForTodos(['todo-0', 'missing'])]).toEqual([
     ['todo-0', { link: '/session/synthetic-0', remoteLink: null, worker: null }],
   ]);

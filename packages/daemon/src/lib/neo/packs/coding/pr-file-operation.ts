@@ -51,8 +51,8 @@ export function createCodingPrFileOperation(
     const todo = input.context.kind === 'todo' ? repo.getTodo(input.context.id) : null;
     const ask =
       input.context.kind === 'todo'
-        ? todo && repo.getAsk(todo.askId)
-        : repo.getAsk(input.context.id);
+        ? todo && repo.getMatter(todo.askId)
+        : repo.getMatter(input.context.id);
     return (
       caller.source === 'mcp' &&
       caller.role === 'neo' &&

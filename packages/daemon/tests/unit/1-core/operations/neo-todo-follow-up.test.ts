@@ -246,7 +246,7 @@ describe('plans recorded before delivery scope existed', () => {
     const h = upgraded();
     const plan = h.store.getTodo('todo-design')!;
     const planned = planNeoQuestion(
-      h.store.getAsk(h.ask.id)!,
+      h.store.getMatter(h.ask.id)!,
       [],
       {
         askId: h.ask.id,
@@ -302,7 +302,7 @@ describe('plans recorded before delivery scope existed', () => {
       { buttonOnly: true },
     ]) {
       const planned = planNeoQuestion(
-        h.store.getAsk(h.ask.id)!,
+        h.store.getMatter(h.ask.id)!,
         [],
         { ...base, ...extra } as Parameters<typeof planNeoQuestion>[2],
         plan

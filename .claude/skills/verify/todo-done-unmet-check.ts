@@ -74,7 +74,7 @@ try {
         const refused = await invoke('neo.matter.settle', { matterId: terminal.matter.id, status: 'done', outcome: 'Too soon' }, false);
         assert(refused.reason.startsWith('todos_unfinished:'));
         assert.deepEqual(store.getTodo(ids.settled), before);
-        assert.equal(store.getAsk(terminal.matter.id)?.status, 'open');
+        assert.equal(store.getMatter(terminal.matter.id)?.status, 'open');
         await invoke('neo.matter.settle', { matterId: terminal.matter.id, status: 'dropped', outcome: 'Human abandoned the work' });
         seedHistoricalAsk(store, sender, { title: 'Legacy unexplained removal', sourcePlan: null, request: 'Abandon unexplained legacy work' });
         const legacy = await invoke('neo.matter.propose', { title: 'Legacy unexplained removal', sourcePlan: null, request: 'Abandon unexplained legacy work', todos: [{ plan: false, after: [], title: 'Previously removed step', check: { pack: 'core', kind: 'evidence', params: { path: missing } } }] });
@@ -84,7 +84,7 @@ try {
         assert(removed.reason.startsWith('todo_removed:'));
         const unexplained = await invoke('neo.matter.settle', { matterId: legacy.matter.id, status: 'done', outcome: 'Not verified' }, false);
         assert(unexplained.reason.startsWith('todos_unfinished:') && unexplained.reason.includes('settle dropped'));
-        assert.equal(store.getAsk(legacy.matter.id)?.status, 'open');
+        assert.equal(store.getMatter(legacy.matter.id)?.status, 'open');
         await invoke('neo.matter.settle', { matterId: legacy.matter.id, status: 'dropped', outcome: 'Human abandoned unexplained legacy work' });
       }
       for (const id of [ids.settled, ids.legacy]) {

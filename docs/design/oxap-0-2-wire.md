@@ -130,6 +130,12 @@ Verify on the real daemon (verify skill), with an isolated `HOME`:
   After a manual `mv` to `.oxap/`, a retry succeeds without a HyperNeo restart.
 
 Steps 20 and 21 of the tools and skills design follow as their own PRs.
+Step 21 pins v0.2.1 and applies Codex run choices from the second turn.
+The first turn of a new Codex thread uses the full catalog the host
+normally offers. HyperNeo discovers the catalog after opening the thread,
+and the Codex adapter requires choices for a fresh thread to accompany a
+message on open. The Session Started panel exposes supported choices once
+the catalog is available. Changes apply to the next query.
 
 ## Not in scope
 

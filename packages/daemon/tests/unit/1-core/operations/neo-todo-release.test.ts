@@ -973,7 +973,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
       expect(h.archived).toEqual([]);
       expect(h.released()).toEqual([]);
       expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
-      h.store.settleMatter(h.store.getAsk('ask')!, 'done', 'Rows built.', Date.now());
+      h.store.settleMatter(h.store.getMatter('ask')!, 'done', 'Rows built.', Date.now());
       await h.refresh();
       expect(h.archived).toEqual([worker]);
       expect(h.released()).toHaveLength(1);
@@ -1002,7 +1002,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     try {
       h.reuse('long_lived');
       await h.finishTodo(h.add(started));
-      h.store.settleMatter(h.store.getAsk('ask')!, 'done', 'Rows built.', Date.now());
+      h.store.settleMatter(h.store.getMatter('ask')!, 'done', 'Rows built.', Date.now());
       await h.refresh();
       expect(h.archived).toEqual([worker]);
     } finally {

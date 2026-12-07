@@ -37,7 +37,7 @@ const add = (id: string, repo: string) => {
     repo
   );
 };
-const readTodos = (askId: string) => store.listTodosForAsks([askId]);
+const readTodos = (askId: string) => store.listTodosForMatters([askId]);
 const response = (data: unknown): SpawnProcess => ({
   stdout: new Response(JSON.stringify(data)).body,
   stderr: new Response('').body,
@@ -56,7 +56,7 @@ const tracker = (
       new CodingTodoPrRepository(db).trackerRepositories(askId, todoId),
     createdAt: (marker) => {
       const [, kind, id] = marker.split(':');
-      return (kind === 'ask' ? store.getAsk(id!) : store.getTodo(id!))?.createdAt ?? null;
+      return (kind === 'ask' ? store.getMatter(id!) : store.getTodo(id!))?.createdAt ?? null;
     },
     enabled,
     spawn,
@@ -70,7 +70,7 @@ const item = {
 
 test.each([1, 12])('tracker home batches repository reads for %i todos', (count) => {
   for (let i = 0; i < count; i++) add(`todo-${i}`, 'github.com/example/one');
-  const owner = { kind: 'ask' as const, ask: store.getAsk('ask')! };
+  const owner = { kind: 'ask' as const, ask: store.getMatter('ask')! };
   const adapter = tracker(() => true);
   const prepare = db.prepare.bind(db);
   const statements: string[] = [];
@@ -101,7 +101,7 @@ test('tracker home preserves canonical empty and historical fallback facts', () 
     { title: 'Inherited', instruction: null, named: null, check: null, doneWhen: 'Done' },
     ownerCreatedAt + 2
   );
-  const ask = store.getAsk('ask')!;
+  const ask = store.getMatter('ask')!;
   const adapter = tracker(() => true);
   expect(adapter.home({ kind: 'ask', ask })).toBe('example/one');
   expect(adapter.home({ kind: 'todo', ask, todo: store.getTodo('empty')! })).toBeNull();
@@ -114,14 +114,16 @@ test('tracker home preserves canonical empty and historical fallback facts', () 
 test('preference off creates nothing', () => {
   add('one', 'github.com/example/one');
   const adapter = tracker(() => false);
-  expect(planNeoTrackerMirror([store.getAsk('ask')!], readTodos('ask'), [], [adapter])).toEqual([]);
+  expect(planNeoTrackerMirror([store.getMatter('ask')!], readTodos('ask'), [], [adapter])).toEqual(
+    []
+  );
 });
 
 test('a cross-repo plan has one parent in the first enabled repository', () => {
   add('one', 'github.com/example/one');
   add('two', 'github.com/example/two');
   const adapter = tracker(() => true);
-  const plans = planNeoTrackerMirror([store.getAsk('ask')!], readTodos('ask'), [], [adapter]);
+  const plans = planNeoTrackerMirror([store.getMatter('ask')!], readTodos('ask'), [], [adapter]);
   expect(plans.map((plan) => [plan.row.ownerKind, plan.item.home])).toEqual([
     ['ask', 'example/one'],
     ['todo', 'example/one'],
@@ -131,7 +133,7 @@ test('a cross-repo plan has one parent in the first enabled repository', () => {
     planCodingIssueHome([{ repo: null }, { repo: 'https://github.com/Example/Two.git' }])
   ).toBe('example/two');
   expect(
-    tracker((repo) => repo === 'example/two').home({ kind: 'ask', ask: store.getAsk('ask')! })
+    tracker((repo) => repo === 'example/two').home({ kind: 'ask', ask: store.getMatter('ask')! })
   ).toBe('example/two');
 });
 

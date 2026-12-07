@@ -33,8 +33,8 @@ try{
  const draft={kind:'reply' as const,options:null,multiple:false,noLabel:null,yesLabel:null};
  const answered=store.askQuestion('nav-answered',historyAsk,{...draft,text:'Saved answered reference'},now-9999);store.answerQuestion(answered,'Saved decision','chat',now-9998);
  const retired=store.askQuestion('nav-retired',historyAsk,{...draft,text:'Saved retired reference'},now-9997);store.retireQuestion(retired,'Context retained',null,now-9996);
- store.settleMatter(store.getAsk(historyAsk)!,'done','Synthetic archived card',now-9995);
- for(let i=0;i<12;i++){const id=`nav-newer-${i}`;open(id,`Newer archived card ${i}`,now+i);store.settleMatter(store.getAsk(id)!,'done','Synthetic newer outcome',now+i);}
+ store.settleMatter(store.getMatter(historyAsk)!,'done','Synthetic archived card',now-9995);
+ for(let i=0;i<12;i++){const id=`nav-newer-${i}`;open(id,`Newer archived card ${i}`,now+i);store.settleMatter(store.getMatter(id)!,'done','Synthetic newer outcome',now+i);}
  const ask=new NeoConversationAskRepository(db),requestId=crypto.randomUUID();assert(ask.append({conversationId,requestId,askOrigin:{sessionId:root,messageId:requestId},content:'Discuss completed work',replyTo:{kind:'todo',id:'nav-done-25',excerpt:'Completed target quote'}}).accepted);
  const quotes=[];
  for(const [questionId,title] of [['nav-answered','Saved answered reference'],['nav-retired','Saved retired reference']]){const quoteId=crypto.randomUUID();assert(ask.append({conversationId,requestId:quoteId,askOrigin:{sessionId:root,messageId:quoteId},content:`About ${title}`,replyTo:{kind:'question',id:questionId,excerpt:title}}).accepted);quotes.push({questionId,requestId:quoteId});}

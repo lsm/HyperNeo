@@ -99,13 +99,13 @@ try {
   const ordinary = await call('neo.question.ask', { askId: opened.matter.id, kind: 'reply', text: 'A regular worker report', sourceSession: ref });
   assert(ordinary.ok);
   const store = new NeoAskTodoRepository(db);
-  assert.equal(store.getAsk(opened.matter.id)?.focusedSession, undefined);
+  assert.equal(store.getMatter(opened.matter.id)?.focusedSession, undefined);
   await call('neo.question.retire', { questionId: ordinary.question.id, reason: 'Report read' });
   const ready = await call('neo.question.ask', { askId: opened.matter.id, kind: 'reply', text: 'Prepared options. Open the session to discuss directly.', sourceSession: ref, focused: true });
   assert(ready.ok);
   assert.equal(ready.question.sourceSession.id, ref.id);
   await call('neo.question.retire', { questionId: ready.question.id, reason: 'Continue directly in the discussion' });
-  assert.deepEqual(store.getAsk(opened.matter.id)?.focusedSession, ready.question.sourceSession);
+  assert.deepEqual(store.getMatter(opened.matter.id)?.focusedSession, ready.question.sourceSession);
   const invalid = await call('neo.question.ask', { askId: opened.matter.id, kind: 'reply', text: 'Missing source', focused: true });
   assert.equal(invalid.ok, false);
   const at = Date.now();
@@ -141,9 +141,9 @@ try {
   assert(report.includes(message));
   assert.equal(store.getTodo(todo.id)?.report, null);
   assert.equal(store.getTodo(todo.id)?.state, 'doing');
-  assert.equal(store.getAsk(opened.matter.id)?.status, 'open');
+  assert.equal(store.getMatter(opened.matter.id)?.status, 'open');
   if (outcomeMode) {
-    assert.equal(store.getAsk(opened.matter.id)?.outcome, null);
+    assert.equal(store.getMatter(opened.matter.id)?.outcome, null);
     const worker = createOperationMcpHandler(() => registry, () => ({ sessionId: ref.id, role: 'worker' }));
     const workerWrite = await worker({ name: 'neo.matter.outcome', input: { matterId: opened.matter.id, outcome: settledOutcome } });
     outcomeEvidence.workerWrite = workerWrite;
@@ -155,7 +155,7 @@ try {
     const arrivedBy = Date.now() + 10000;
     while (!readReports().some((text) => text.includes(explicitReport)) && Date.now() < arrivedBy) await new Promise((done) => setTimeout(done, 20));
     assert(readReports().some((text) => text.includes(explicitReport)));
-    assert.equal(store.getAsk(opened.matter.id)?.outcome, null, 'A report must not automatically settle or record the ask');
+    assert.equal(store.getMatter(opened.matter.id)?.outcome, null, 'A report must not automatically settle or record the ask');
     const recorded = await call('neo.matter.outcome', { matterId: opened.matter.id, outcome: settledOutcome });
     assert(recorded.ok, JSON.stringify(recorded));
     assert.equal(recorded.matter.status, 'open');

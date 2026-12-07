@@ -118,7 +118,7 @@ import {
 } from '@hyperneo/shared/types/settings';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/database.ts';
-import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
 import {
   NeoPublicationRepository,
@@ -229,7 +229,7 @@ export class NeoService {
   readonly asks: NeoConversationAskRepository;
   readonly publish: ReturnType<typeof createNeoPublicationOperation>['publish'];
   readonly publicationOperation: ReturnType<typeof createNeoPublicationOperation>['operation'];
-  readonly todos: NeoAskTodoRepository;
+  readonly todos: NeoMatterRepository;
   readonly todoSessions: NeoTodoSessionRepository;
   readonly todoRunner: NeoTodoRunner;
   readonly attention: ReturnType<typeof createNeoAttention>;
@@ -418,7 +418,7 @@ export class NeoService {
     );
     this.publications = new NeoPublicationRepository(db.getDatabase());
     this.asks = new NeoConversationAskRepository(db.getDatabase());
-    this.todos = new NeoAskTodoRepository(db.getDatabase(), this.notifyChanged, (setting) => {
+    this.todos = new NeoMatterRepository(db.getDatabase(), this.notifyChanged, (setting) => {
       if (setting === 'preferences') {
         void this.refreshPackPreferences();
         return;
@@ -1018,7 +1018,7 @@ export class NeoService {
           staged &&
           ref &&
           sessionId &&
-          this.todos.getAsk(todo.askId)?.sessionId === sessionId
+          this.todos.getMatter(todo.askId)?.sessionId === sessionId
           ? {
               value: {
                 staged,
@@ -1292,7 +1292,7 @@ export class NeoService {
         const ref = this.senderRef(sender);
         const bound = this.todoSessions.doingTodoOn(ref, null, ['doing', 'blocked']);
         const job = bound && this.todos.getCheckable(bound.id);
-        const ask = job && this.todos.getAsk(job.askId);
+        const ask = job && this.todos.getMatter(job.askId);
         if (!job?.breakdown || ask?.sessionId !== input.sessionId)
           return reject('no_live_breakdown');
         const plan = this.todos.getCheckable(job.breakdown.planId);
@@ -1517,7 +1517,7 @@ export class NeoService {
           return receipt;
         }
         const todo = this.todos.getTodo(input.question.todoId);
-        if (!todo || this.todos.getAsk(todo.askId)?.sessionId !== input.sessionId)
+        if (!todo || this.todos.getMatter(todo.askId)?.sessionId !== input.sessionId)
           return {
             kind: 'rejected',
             reason: 'report_assignment: choose a todo owned by the receiving Neo.',

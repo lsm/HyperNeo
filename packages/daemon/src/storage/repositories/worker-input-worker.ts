@@ -127,7 +127,7 @@ export class WorkerInputJobs {
     const probeTodo = payload.caller.waitProbe
       ? todos.getTodo(waitProbeTodoId(payload.caller.waitProbe.sourceId))
       : null;
-    const ask = todo ? todos.getAsk(todo.askId) : null;
+    const ask = todo ? todos.getMatter(todo.askId) : null;
     const closed =
       !!row.todoId && (!todo || !ask || ask.status !== 'open' || todo.state === 'removed');
     const earlier = this.db

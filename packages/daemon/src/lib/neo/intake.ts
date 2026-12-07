@@ -11,7 +11,7 @@ import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../storage/database.ts';
-import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import {
   type NeoConversationAskImageRow,
   NeoConversationAskRepository,
@@ -300,7 +300,7 @@ export type NeoReply = {
 
 export function readNeoReply(
   replyTo: NeoReplyTo | undefined,
-  store: NeoAskTodoRepository
+  store: Pick<NeoMatterRepository, 'getMatter' | 'getQuestion' | 'getTodo' | 'questionOwner'>
 ): NeoReply | null {
   if (!replyTo) return null;
   const question = replyTo.kind === 'question' ? store.getQuestion(replyTo.id) : null;
@@ -310,7 +310,7 @@ export function readNeoReply(
     replyTo,
     question,
     todo,
-    ask: askId ? store.getAsk(askId) : null,
+    ask: askId ? store.getMatter(askId) : null,
     ...(question?.sessionId !== undefined ? { owner: store.questionOwner(question) } : {}),
   };
 }
@@ -527,7 +527,7 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   .input(['input', 'caller', 'db', 'repo', 'notify', 'store', 'images'])
   .pipe(admitNeoIntake, ['input', 'caller'], 'result:receipt')
   .pipe(
-    (input: IntakeInput, store: NeoAskTodoRepository) => readNeoReply(input.replyTo, store),
+    (input: IntakeInput, store: NeoMatterRepository) => readNeoReply(input.replyTo, store),
     ['input', 'store'],
     'reply'
   )
@@ -661,7 +661,7 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   db: Database,
   repo: NeoRepository,
   notify: NeoIntakeNotifier,
-  store: NeoAskTodoRepository,
+  store: NeoMatterRepository,
   images?: StagedImages
 ) => Promise<IntakeResult>;
 
@@ -671,7 +671,7 @@ export function createNeoIntakeOperation(
   db: Database,
   repo: NeoRepository,
   notify: NeoIntakeNotifier = noNotification,
-  store: NeoAskTodoRepository = new NeoAskTodoRepository(db.getDatabase()),
+  store: NeoMatterRepository = new NeoMatterRepository(db.getDatabase()),
   images?: StagedImages
 ) {
   return defineOperation({

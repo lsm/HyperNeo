@@ -1450,7 +1450,7 @@ describe('neo todo runner', () => {
       const h = setup(false);
       try {
         const todo = h.add();
-        const ask = h.store.getAsk(todo.askId)!;
+        const ask = h.store.getMatter(todo.askId)!;
         const worker = { adapter, id };
         const link =
           adapter === 'hyperneo'
@@ -1513,7 +1513,7 @@ describe('neo todo runner', () => {
       const h = setup(false);
       try {
         const todo = h.add();
-        const ask = h.store.getAsk(todo.askId)!;
+        const ask = h.store.getMatter(todo.askId)!;
         const worker = { adapter: 'codex-desktop', id: '10000000-0000-4000-8000-000000000789' };
         await deliverNeoTurnReport(
           ask,
@@ -1594,7 +1594,7 @@ describe('neo todo runner', () => {
     const h = setup(false);
     try {
       const todo = h.add();
-      const ask = h.store.getAsk(todo.askId)!;
+      const ask = h.store.getMatter(todo.askId)!;
       const worker = {
         adapter: scenario.adapter,
         id: 'synthetic-worker',
@@ -2022,7 +2022,7 @@ describe('neo todo runner', () => {
     try {
       const quiet = h.add();
       const actionable = h.add();
-      const ask = h.store.getAsk('ask')!;
+      const ask = h.store.getMatter('ask')!;
       const turn = { id: 'shared-empty', at: Date.now() + 10, message: '' };
       let attempts = 0;
       const delivered: string[] = [];
@@ -2098,7 +2098,7 @@ describe('neo todo runner', () => {
         const question = scenario.endsWith('uncovered')
           ? null
           : askForWorker(h, todo.id, 'Approval required', ref);
-        const ask = h.store.getAsk('ask')!;
+        const ask = h.store.getMatter('ask')!;
         const base = Date.now();
         const delivered = h.told;
         const send = (id: string, message: string, restarted = false) => {
@@ -2216,7 +2216,7 @@ describe('neo todo runner', () => {
         expect(h.told.filter((note) => note.includes(content))).toEqual([]);
         expect(h.reports.dropped).toContain(`turn.report ${todo.id}: covered by card`);
         expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
-        expect(h.store.getAsk('ask')).toMatchObject({ status: 'open', outcome: null });
+        expect(h.store.getMatter('ask')).toMatchObject({ status: 'open', outcome: null });
       } finally {
         h.db.close();
       }
@@ -2329,7 +2329,7 @@ describe('neo todo runner', () => {
     const started = await runner.start(todo.id);
     expect(started.ok && started.todo.askId).toBe('ask');
     expect(store.getTodo('moving')).toMatchObject({ state: 'doing', askId: 'ask' });
-    expect(store.listChildAsks('ask')).toEqual([]);
+    expect(store.listChildMatters('ask')).toEqual([]);
   });
 
   test("a todo checked by a pack sends that pack's worker rules after its instruction", async () => {
@@ -3443,7 +3443,7 @@ describe('blocked todos', () => {
     const { store, add } = setup();
     const todo = add();
     store.updateTodo(todo, { state: 'blocked', blockedBy: 'worker', blockedReason: 'Stopped' }, 2);
-    store.settleMatter(store.getAsk('ask')!, 'dropped', 'Not needed', 3);
+    store.settleMatter(store.getMatter('ask')!, 'dropped', 'Not needed', 3);
     expect(store.getTodo(todo.id)).toMatchObject({
       state: 'removed',
       blockedBy: null,

@@ -81,7 +81,7 @@ try {
   assert.equal(events,prior); record=false;
   assert.deepEqual(await visible(),withCard); result.rollbackPreservesCard=true;
   db.exec('DROP TRIGGER refuse_ask_touch');
-  store.settleMatter(store.getAsk('ask')!,'done','Human settled it',6);
+  store.settleMatter(store.getMatter('ask')!,'done','Human settled it',6);
   const settledCard=await visible(); record=true;
   const noop=await commit({kind:'edit',todoId:'peer',title:'Ignored'});
   assert(noop.ok && noop.records?.some(line=>line.startsWith('ask_settled:')));

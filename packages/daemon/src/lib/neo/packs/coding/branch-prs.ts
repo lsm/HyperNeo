@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path';
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { buildGitHubLookupEnv, runGhJson } from '../../../github/gh-lookup-helpers.ts';
@@ -56,7 +56,11 @@ async function resolveCodingBranch(
   if (query.branch !== undefined) return { value: { cwd: query.cwd, branch: query.branch } };
   try {
     const branch = (
-      await simpleGit({ baseDir: query.cwd, timeout: { block: 3_000 } })
+      await simpleGit({
+        baseDir: query.cwd,
+        timeout: { block: 3_000 },
+        allowEnvironment: ['GIT_SSL_CAINFO'],
+      })
         .env(buildGitHubLookupEnv())
         .raw(['symbolic-ref', '--quiet', '--short', 'HEAD'])
     ).trim();

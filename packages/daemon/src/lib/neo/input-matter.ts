@@ -2,7 +2,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAsk, NeoReplyTo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
-import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import { readNeoReply } from './intake.ts';
 
@@ -25,7 +25,7 @@ export const neoInputWords = (content: NeoConversationAsk['content']) =>
         .join('\n');
 
 function quotedMessageMatterId(
-  store: NeoAskTodoRepository,
+  store: Pick<NeoMatterRepository, 'findMatter'>,
   reads: NeoInputReads,
   sessionId: string,
   replyTo: Pick<NeoReplyTo, 'id' | 'author'>
@@ -98,7 +98,8 @@ const neoInputMatter = (superpipe({})('neo.input.matter') as PipelineAPI)
   .endAsync('binding');
 
 export async function resolveNeoInputMatter(
-  store: NeoAskTodoRepository,
+  store: Parameters<typeof readNeoReply>[1] &
+    Pick<NeoMatterRepository, 'findMatter' | 'findInputMatter' | 'claimNeoInputMatter'>,
   reads: NeoInputReads,
   caller: OperationCaller,
   request: Omit<Request, 'sessionId'> & { topic?: string },
@@ -134,7 +135,7 @@ export async function resolveNeoInputMatter(
         : (reply?.ask?.id ?? null),
     originMatter: store.findMatter(sessionId, messageId, null),
     boundMatterId: await store.findInputMatter(sessionId, messageId),
-    target: request.matterId ? store.getAsk(request.matterId) : null,
+    target: request.matterId ? store.getMatter(request.matterId) : null,
   };
   return neoInputMatter(facts, { ...request, sessionId }, async (plan: Plan): Promise<Binding> => {
     if ('refuse' in plan) return { reason: { ok: false, reason: plan.refuse } };

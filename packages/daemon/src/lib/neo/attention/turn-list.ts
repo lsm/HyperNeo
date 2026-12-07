@@ -14,7 +14,7 @@ export type NeoTurnTold = { id: string; since: number; times: number };
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const SHOW_EVERY = 30 * MINUTE;
+export const NEO_TURN_REPEAT = 30 * MINUTE;
 export const NEO_TURN_LIST_BUDGET = 4_096;
 
 export const NEO_TURN_REASONS: Record<NeoTurnEntry['reason'], string> = {
@@ -59,7 +59,7 @@ export function neoTurnListDue(
   now: number,
   source: NeoTurnListSource
 ): boolean {
-  return source === 'compact' || lastShownAt === null || now - lastShownAt >= SHOW_EVERY;
+  return source === 'compact' || lastShownAt === null || now - lastShownAt >= NEO_TURN_REPEAT;
 }
 
 export const neoTurnTimes = (
@@ -110,7 +110,7 @@ export function renderNeoTurnList(list: readonly NeoTurnEntry[], now: number): s
         : item.reason === 'follow_up_missing'
           ? `, add the follow-up with neo.todo.add after:[${JSON.stringify(item.id)}]`
           : '';
-    const line = `- ${label} "${item.title}" (${item.id}): ${NEO_TURN_REASONS[item.reason]}${action}; waiting ${waited(age)}${age < SHOW_EVERY ? '; new' : ''}.`;
+    const line = `- ${label} "${item.title}" (${item.id}): ${NEO_TURN_REASONS[item.reason]}${action}; waiting ${waited(age)}${age < NEO_TURN_REPEAT ? '; new' : ''}.`;
     const more = list.length - index - 1;
     const reserve = more ? 1 + bytes(overflowLine(more)) : 0;
     if (used + 1 + bytes(line) + reserve > NEO_TURN_LIST_BUDGET) {

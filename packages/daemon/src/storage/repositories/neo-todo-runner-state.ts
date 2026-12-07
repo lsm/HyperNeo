@@ -147,7 +147,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
   .pipe(
     (store: NeoAskTodoRepository, sessions: NeoTodoSessionRepository, id: string) => {
       const todo = store.getTodo(id);
-      return { todo, ask: todo ? store.getAsk(todo.askId) : null, target: sessions.get(id) };
+      return { todo, ask: todo ? store.getMatter(todo.askId) : null, target: sessions.get(id) };
     },
     ['store', 'sessions', 'id'],
     'facts'

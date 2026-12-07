@@ -3,7 +3,7 @@ import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import type { Database } from '../sqlite-compat.ts';
 import { NEO_ANSWERED_CARDS_LIMIT } from '../../lib/neo/answered-cards.ts';
 
-const ASK_FAMILY_IN_CONVERSATION = `FROM neo_matters a
+const MATTER_FAMILY_IN_CONVERSATION = `FROM neo_matters a
   LEFT JOIN neo_matters parent ON parent.id = a.parent_id
   WHERE (COALESCE(parent.session_id, a.session_id) = ?1
     OR substr(COALESCE(parent.session_id, a.session_id), 1, 4) <> 'neo:')`;
@@ -13,7 +13,7 @@ export const NEO_RECENT_ANSWERS = `SELECT q.id, q.matter_id AS askId, q.todo_id 
     q.answered_at AS answeredAt, q.answered_by AS answeredBy
   FROM neo_questions q
   WHERE q.answered_by IS NOT NULL AND q.answered_at IS NOT NULL
-    AND EXISTS (SELECT 1 ${ASK_FAMILY_IN_CONVERSATION} AND a.id = q.matter_id)
+    AND EXISTS (SELECT 1 ${MATTER_FAMILY_IN_CONVERSATION} AND a.id = q.matter_id)
   ORDER BY q.answered_at DESC, q.id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}`;
 
 type RecentAnswerRow = Pick<
@@ -26,13 +26,13 @@ type RecentAnswerRow = Pick<
     answer: string | null;
   };
 
-export function readNeoConversationAskIds(
+export function readNeoConversationMatterIds(
   db: Database,
   root: string | null,
   ids: readonly string[]
 ) {
   const rows = db
-    .prepare(`SELECT a.id ${ASK_FAMILY_IN_CONVERSATION}
+    .prepare(`SELECT a.id ${MATTER_FAMILY_IN_CONVERSATION}
     AND a.id IN (SELECT value FROM json_each(?2))`)
     .all(root, JSON.stringify(ids)) as { id: string }[];
   return new Set(rows.map(({ id }) => id));
@@ -59,7 +59,7 @@ export function readNeoConversationQuestion(db: Database, root: string, id: stri
     replied: number;
   } | null;
   return question?.askId &&
-    readNeoConversationAskIds(db, root, [question.askId]).has(question.askId)
+    readNeoConversationMatterIds(db, root, [question.askId]).has(question.askId)
     ? { ...question, askId: question.askId }
     : null;
 }
@@ -74,7 +74,7 @@ export function readNeoReviewActivity(
   const todos = db
     .prepare(`SELECT t.title, t.state AS endState, t.finished_at AS finishedAt
     FROM neo_todos t WHERE t.finished_at > ?2 AND t.finished_at <= ?3
-      AND t.matter_id IN (SELECT a.id ${ASK_FAMILY_IN_CONVERSATION})
+      AND t.matter_id IN (SELECT a.id ${MATTER_FAMILY_IN_CONVERSATION})
     ORDER BY t.finished_at, t.id`)
     .all(root, since, through) as { title: string; endState: string; finishedAt: number }[];
   const answers = db
@@ -83,7 +83,7 @@ export function readNeoReviewActivity(
     FROM neo_questions q
     WHERE q.answered_by IN ('button', 'chat') AND q.answer IS NOT NULL
       AND q.answered_at > ?2 AND q.answered_at <= ?3
-      AND (q.session_id = ?1 OR q.matter_id IN (SELECT a.id ${ASK_FAMILY_IN_CONVERSATION}))
+      AND (q.session_id = ?1 OR q.matter_id IN (SELECT a.id ${MATTER_FAMILY_IN_CONVERSATION}))
     ORDER BY q.answered_at, q.id`)
     .all(root, since, through) as {
     question: string;

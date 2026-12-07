@@ -4,7 +4,7 @@ import type { NeoSessionNotice } from '../../lib/neo/session-watch.ts';
 import { requireNeoTrackRoot, requireNeoTrackableSession } from '../../lib/neo/session-track.ts';
 import { type ChangeRecorder, defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 
@@ -37,7 +37,7 @@ const track = (superpipe({})('neo.session.track-commit') as PipelineAPI)
   .pipe((root: string) => root, 'outcome', 'root')
   .pipe(
     (db: Database, changes: ChangeRecorder) =>
-      new NeoAskTodoRepository(
+      new NeoMatterRepository(
         db,
         () => {
           changes.notifyChange('neo_matters');
@@ -52,14 +52,14 @@ const track = (superpipe({})('neo.session.track-commit') as PipelineAPI)
   )
   .pipe((db: Database) => new NeoTodoSessionRepository(db), 'db', 'sessions')
   .pipe(
-    (store: NeoAskTodoRepository, input: Input) =>
+    (store: NeoMatterRepository, input: Input) =>
       requireNeoTrackableSession(input.notice, store.followedRefs()),
     ['store', 'input'],
     'result:outcome'
   )
   .pipe(
     (
-      store: NeoAskTodoRepository,
+      store: NeoMatterRepository,
       sessions: NeoTodoSessionRepository,
       root: string,
       input: Input,
@@ -100,7 +100,7 @@ const track = (superpipe({})('neo.session.track-commit') as PipelineAPI)
         ok: true,
         root,
         messageId,
-        ask: store.getAsk(ask.id)!,
+        ask: store.getMatter(ask.id)!,
         todo: committed.todo!,
         ref: sessions.readRef(initial.id)!,
         link: sessions.readLinks(initial.id).link,

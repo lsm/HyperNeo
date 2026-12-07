@@ -79,7 +79,7 @@ for (const phase of ['initial', 'reopen']) {
       assert.equal(mixed.matter.status, 'open');
       assert.equal(mixed.todos.length, 2);
       assert(mixed.todos.every((todo: { matterId: string }) => todo.matterId === mixed.matter.id));
-      assert.deepEqual(store.listChildAsks(mixed.matter.id), []);
+      assert.deepEqual(store.listChildMatters(mixed.matter.id), []);
       const ask = store.openMatter({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Close unverified work visibly', createdAt: 1 });
       const repoAsk = store.openMatter({ ...ask, id: 'repository', title: 'Repository work' });
       db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/root', repoAsk.id);
@@ -127,7 +127,7 @@ for (const phase of ['initial', 'reopen']) {
       const refusedDone = await call('neo.matter.settle', { matterId: ask.id, status: 'done', outcome: 'Too soon' }, false);
       assert(refusedDone.reason.startsWith('todos_unfinished:'));
       assert.deepEqual(store.listTodos(ask.id), beforeTodos); assert.deepEqual(store.listQuestions(ask.id), beforeQuestions);
-      assert.equal(store.getAsk(ask.id)?.status, 'open');
+      assert.equal(store.getMatter(ask.id)?.status, 'open');
       await call('neo.todo.remove', { todoId: unfinished.id, reason: 'The human abandoned this step' });
       await call('neo.todo.remove', { todoId: failed.id, reason: 'The human abandoned this failed step. check_failed: build exited 7' });
       const settled = await call('neo.matter.settle', { matterId: ask.id, status: 'done', outcome: 'Ended after explicit per-todo decisions' });

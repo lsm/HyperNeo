@@ -1,6 +1,6 @@
 import { readReleaseReuseRow, readSameMatterWorkers } from './work-started-sessions-worker.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { getNeoPackPreference } from '../../lib/neo/preferences.ts';
 import { SESSION_REUSE_VALUES } from '../../lib/neo/session-reuse.ts';
@@ -106,12 +106,12 @@ class NeoMatterInputs {
   }
 
   claimNeoInputMatter(input: NeoMatterInputClaim): string | { reason: string } {
-    const store = new NeoAskTodoRepository(this.db);
+    const store = new NeoMatterRepository(this.db);
     const owner =
       store.findMatter(input.sessionId, input.messageId, null)?.id ??
       this.matterOwner(input.sessionId, input.messageId);
     if (owner) return owner;
-    const target = input.matterId ? store.getAsk(input.matterId) : null;
+    const target = input.matterId ? store.getMatter(input.matterId) : null;
     if (input.matterId && target?.sessionId !== input.sessionId)
       return { reason: 'not_owned: this ask is unknown or belongs to another session.' };
     if (input.matterId && target?.status !== 'open')
@@ -139,7 +139,7 @@ class NeoMatterInputs {
   }
 
   addMatterDesktopApps(id: string, apps: readonly NeoDesktopApp[], now: number): boolean {
-    const ask = new NeoAskTodoRepository(this.db).getAsk(id);
+    const ask = new NeoMatterRepository(this.db).getMatter(id);
     if (!ask || ask.status !== 'open') return false;
     const scope = mergeMatterDesktopApps(ask.desktopApps ?? [], apps);
     this.db

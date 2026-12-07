@@ -36,7 +36,7 @@ test('core asks and todos carry no repository field', () => {
   const todo = store.addTodo('own', 'history', draft, 2, 'github.com/synthetic/own');
   expect(todo).not.toHaveProperty('repo');
   expect(store.getTodo('own')).not.toHaveProperty('repo');
-  expect(store.getAsk('history')).not.toHaveProperty('repo');
+  expect(store.getMatter('history')).not.toHaveProperty('repo');
 });
 
 test('the coding pack reads stored places from its own facts given only ids', () => {
