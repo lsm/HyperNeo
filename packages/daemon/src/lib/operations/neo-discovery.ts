@@ -31,6 +31,7 @@ export const NEO_RARE_OPERATION_NAMES = [
   'handoff.read',
   'memory.delete',
   'memory.read',
+  'memory.review.done',
   'memory.save',
   'memory.search',
   'message.send',

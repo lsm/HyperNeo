@@ -26,8 +26,9 @@ describe('createScheduleDelivery', () => {
     await db.updateSession('neo:root', { status: 'archived' });
     expect(await delivery.status({ adapter: 'hyperneo', id: 'neo:root' })).toBe('not_open');
   });
-  test('enqueue rejection rolls back the wake receipt and allows a clean retry', async () => {
-    const row = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo()).create({
+  test('enqueue rejection rolls back the note and wake receipt and allows a clean retry', async () => {
+    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const row = scheduler.create({
       target: { adapter: 'hyperneo', id: 'recipient' },
       sourceKind: 'reminder',
       sourceId: 'release',
@@ -38,12 +39,13 @@ describe('createScheduleDelivery', () => {
     });
     const messageId = `schedule:${row.id}:${row.nextRunAt}`;
     const delivery = createScheduleDelivery(db, () => createOperationRegistry([]));
+    const update = { previousNote: row.note, note: 'Pending review', title: 'Check release' };
+    const send = () => delivery.deliver(row, messageId, 'Check release', undefined, update);
     const raw = db.getDatabase();
     raw.exec(`CREATE TRIGGER reject_scheduled_mail BEFORE INSERT ON job_queue
       WHEN NEW.queue = 'mailbox' BEGIN SELECT RAISE(ABORT, 'synthetic queue unavailable'); END`);
-    await expect(delivery.deliver(row, messageId, 'Check release')).rejects.toThrow(
-      'synthetic queue unavailable'
-    );
+    await expect(send()).rejects.toThrow('synthetic queue unavailable');
+    expect(scheduler.repo.get(row.id)?.note).toBe(row.note);
     const wake = () =>
       raw
         .prepare('SELECT * FROM session_schedule_wakes WHERE session_id = ? AND message_id = ?')
@@ -53,7 +55,8 @@ describe('createScheduleDelivery', () => {
       []
     );
     raw.exec('DROP TRIGGER reject_scheduled_mail');
-    await delivery.deliver(row, messageId, 'Check release');
+    await send();
+    expect(scheduler.repo.get(row.id)?.note).toBe(update.note);
     expect(wake()).toBeTruthy();
     expect(
       db.getJobQueueRepo().listActiveByPayload('mailbox', { messageUuid: messageId })
