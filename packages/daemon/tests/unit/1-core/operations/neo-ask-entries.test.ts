@@ -665,7 +665,7 @@ describe('NeoTodoSessionRepository.readLinks', () => {
     });
   });
 
-  test('sends a Claude Desktop session its claude:// link and its https link apart', () => {
+  test('keeps the local Claude Desktop link while withholding its saved bridge', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);
@@ -701,7 +701,7 @@ describe('NeoTodoSessionRepository.readLinks', () => {
     );
     expect(sessions.readLinks('t')).toMatchObject({
       link: 'claude://resume?session=local_1',
-      remoteLink: 'https://claude.ai/code/session_01abc',
+      remoteLink: null,
     });
     sessions.recordLive('t', 'running', undefined, 'claude://other');
     expect(sessions.readLinks('t').remoteLink).toBeNull();

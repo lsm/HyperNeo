@@ -18,25 +18,17 @@ import {
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { createTestDb } from '../../../helpers/database.ts';
 
-test.each([
+const cases = [
   {
-    links: { remoteLink: 'https://claude.ai/code/synthetic-bridge' },
-    expected: 'https://claude.ai/code/synthetic-bridge',
+    remoteControl: 'on',
+    link: 'claude://local/synthetic-worker',
+    remoteLink: 'https://claude.ai/code/session_Synthetic',
   },
-  {
-    links: { link: 'javascript:refused', remoteLink: 'https://claude.ai/code/synthetic-bridge' },
-    expected: 'https://claude.ai/code/synthetic-bridge',
-  },
-  {
-    links: {
-      link: 'claude://local/synthetic-worker',
-      remoteLink: 'https://claude.ai/code/synthetic-bridge',
-    },
-    expected: 'claude://local/synthetic-worker',
-  },
-  { links: { remoteLink: 'javascript:refused' }, expected: null },
-  { links: {}, expected: null },
-])('question source retains a usable safe link: $expected', async ({ links, expected }) => {
+  { remoteControl: 'connecting', remoteLink: 'https://claude.ai/code/session_Retained' },
+  { remoteControl: 'off', link: 'claude://local/synthetic-worker' },
+] satisfies Partial<WorkSummary>[];
+
+test.each(cases)('$remoteControl Desktop question source carries no link', async (status) => {
   const db = await createTestDb();
   const ref = { adapter: 'claude-desktop', id: 'synthetic-worker' };
   const summary: WorkSummary = {
@@ -45,7 +37,7 @@ test.each([
     place: { machine: 'local', name: 'Synthetic' },
     status: 'stopped',
     lastActivityAt: 1,
-    ...links,
+    ...status,
   };
   const registry = createOperationRegistry([
     defineOperation({
@@ -68,10 +60,11 @@ test.each([
       ...ref,
       name: 'Review worker',
       provider: 'Claude',
-      link: expected,
+      link: null,
+      remoteControl: status.remoteControl,
     });
   } finally {
-    service.dispose();
+    await service.dispose();
     db.close();
   }
 });

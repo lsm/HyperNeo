@@ -36,6 +36,7 @@ import {
 import type { NeoPack, NeoTodoCheckResult } from '../../../../src/lib/neo/pack-contract.ts';
 import {
   createNeoTodoRunner,
+  neoTodoNeedsYouNote,
   neoTodoNote,
   neoTodoStateEvent,
   neoTurnQuestionDue,
@@ -1558,12 +1559,12 @@ describe('neo todo runner', () => {
       expected: 'https://example.test/remote/session',
     },
     {
-      label: 'remote Claude HTTPS bridge before its native link',
+      label: 'remote Claude worker with a saved bridge',
       adapter: 'claude-desktop',
       daemon: 'synthetic-peer',
       link: 'claude://synthetic-worker',
       remoteLink: 'https://example.test/remote/claude',
-      expected: 'https://example.test/remote/claude',
+      expected: 'claude://synthetic-worker',
     },
     {
       label: 'a Claude Desktop bridge left behind after quitting',
@@ -1571,7 +1572,7 @@ describe('neo todo runner', () => {
       daemon: undefined,
       link: 'claude://claude.ai/epitaxy/local_synthetic_worker',
       remoteLink: 'https://claude.ai/code/session_01Stale',
-      expected: 'https://claude.ai/code/session_01Stale',
+      expected: 'claude://claude.ai/epitaxy/local_synthetic_worker',
     },
     {
       label: 'unsafe links',
@@ -2927,7 +2928,7 @@ describe('a todo session waiting on the human', () => {
   test.each([
     { covered: false, remoteLink: undefined },
     { covered: true, remoteLink: undefined },
-    { covered: false, remoteLink: 'https://claude.ai/code/session_01Stale' },
+    { covered: false, remoteLink: 'https://example.test/remote/worker' },
   ])(
     'tells Neo once with the link and holds sends (card $covered, bridge $remoteLink)',
     async ({ covered, remoteLink }) => {
@@ -2974,6 +2975,18 @@ describe('a todo session waiting on the human', () => {
       expect(told.filter((note) => note.includes('waiting on the human'))).toHaveLength(2);
     }
   );
+
+  test('keeps a Claude Desktop needs-you report on the native link', () => {
+    const link = 'claude://claude.ai/epitaxy/local_x';
+    const remoteLink = 'https://claude.ai/code/session_01Stale';
+    const note = neoTodoNeedsYouNote(
+      { title: 'Rows' },
+      { link, remoteLink },
+      { adapter: 'claude-desktop', id: 'local_x' }
+    );
+    expect(note).toContain(link);
+    expect(note).not.toContain(remoteLink);
+  });
 
   test.each([false, true])(
     'a question the worker ended its turn on goes to Neo, and Neo can answer it (card %s)',
