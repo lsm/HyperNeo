@@ -4,6 +4,8 @@ set -euo pipefail
 DESKTOP=${1:?usage: desktop-first-run.sh <absolute debug Desktop executable>}
 [[ "$DESKTOP" = /* && -x "$DESKTOP" ]]
 cd "$(dirname "$0")/../../.."
+BUILD_COMMIT=$(git rev-parse HEAD)
+env -u GITHUB_SHA HYPERNEO_BUILD_COMMIT="$BUILD_COMMIT" bun run --cwd packages/web build
 
 RUN=$(mktemp -d /tmp/desktop-first-run.XXXXXX)
 DAEMON_PID=
@@ -25,7 +27,7 @@ trap 'exit 143' TERM
 
 mkdir -p "$RUN/home" "$RUN/data" "$RUN/workspace"
 ENV=(env -i HOME="$RUN/home" PATH="$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin"
-  TMPDIR="$RUN" NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data")
+  TMPDIR="$RUN" NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data" HYPERNEO_BUILD_COMMIT="$BUILD_COMMIT")
 PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 [ "$PORT" != 8399 ]
 BASE="http://127.0.0.1:$PORT"
@@ -49,6 +51,7 @@ launch() {
   "${ENV[@]}" HYPERNEO_DESKTOP_PORT="$PORT" HYPERNEO_DESKTOP_WORKSPACE="$RUN/workspace" \
     "$DESKTOP" > "$RUN/desktop-$1.log" 2>&1 &
   DESKTOP_PID=$!
+  echo "Desktop $1 PID: $DESKTOP_PID"
 }
 
 observe() {

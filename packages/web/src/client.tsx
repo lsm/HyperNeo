@@ -20,7 +20,8 @@ registerRouteExtension(spaceRoutes);
 commandRegistry.registerAll(SPACE_COMMANDS);
 
 const openingSetup = location.pathname === '/setup' && !!location.hash;
-if (!openingSetup) {
+const resumingSetup = location.pathname === '/setup' && history.state?.setupGranted === true;
+if (!openingSetup && !resumingSetup) {
   void loadWebExtensions(() => connectionManager.getHub(), {
     space: () => import('./lib/space-web-extension.ts').then((m) => m.spaceWebExtension),
   });
@@ -40,7 +41,11 @@ function renderApp() {
   if (openingSetup) return render(<SetupPage />, root!);
   if (location.pathname === '/pair') return render(<PairPage />, root!);
   void fetch('/ws', { credentials: 'same-origin', cache: 'no-store' })
-    .then((response) => render(response.status === 401 ? <PairPage /> : <App />, root!))
+    .then((response) => {
+      if (response.status === 401) return render(<PairPage />, root!);
+      if (resumingSetup && response.status === 204) return render(<SetupPage resuming />, root!);
+      return render(<App />, root!);
+    })
     .catch(() => render(<App />, root!));
 }
 
