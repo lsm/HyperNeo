@@ -42,6 +42,7 @@ import {
   neoAcceptsTodoWait,
   neoTodoRepository,
   type NeoPack,
+  type NeoTodoCheckPeer,
   type NeoTodoPolicyScope,
   type NeoTodoRepositoryDraft,
 } from './pack-contract.ts';
@@ -188,7 +189,7 @@ export type NeoTodoPolicy = {
 export function planNeoTodoDraft<T extends Pick<NeoTodo, 'check' | 'instruction'>>(
   draft: T,
   packs: readonly NeoTodoPolicy[],
-  peers?: readonly NeoTodo[],
+  peers?: readonly NeoTodoCheckPeer[],
   boundWorker?: boolean
 ): Gate<T & { doneWhen: string; records?: string[] }> {
   const pack = draft.check && packs.find((item) => item.id === draft.check?.pack)?.todos;

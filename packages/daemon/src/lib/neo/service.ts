@@ -160,7 +160,7 @@ import {
   requireNeoPreferenceModel,
 } from './model-preference.ts';
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
-import type { NeoPack, NeoPackBrief, NeoPackRuntime } from './pack-contract.ts';
+import type { NeoPack, NeoPackBrief, NeoPackRuntime, NeoTodoCheckPeer } from './pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
 import {
   createNeoAttentionSweep,
@@ -1270,7 +1270,7 @@ export class NeoService {
           return reject('breakdown_revision_changed');
         const steps = planBreakdownSteps(job.id, plan.id, input.steps);
         if (!steps.value) return reject(steps.reason);
-        const peers = await this.todos.read('listFamilyTodos', plan.askId);
+        const peers: NeoTodoCheckPeer[] = await this.todos.read('listFamilyTodos', plan.askId);
         const drafts = [];
         for (const step of steps.value) {
           const refused =
@@ -1280,6 +1280,7 @@ export class NeoService {
           const admitted = planNeoTodoDraft(step, packs, peers);
           if ('reason' in admitted) return reject(admitted.reason.reason);
           drafts.push(admitted.value);
+          peers.push({ ...admitted.value, state: 'todo' });
         }
         const stored = await this.todos.write(
           'recordBreakdown',
