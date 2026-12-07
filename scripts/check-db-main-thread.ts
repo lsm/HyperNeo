@@ -46,6 +46,7 @@ const workers = new Set([
   'storage/repositories/browser-join-write.ts',
   'storage/repositories/neo-tracker-mirror.ts',
   'storage/repositories/neo-turn-list-worker.ts',
+  'storage/repositories/neo-attention-round-write.ts',
   'storage/repositories/agent-memory-embed-worker.ts',
   'storage/sdk-message-body-admission-worker.ts',
   'storage/sdk-message-body-backup-worker.ts',

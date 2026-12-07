@@ -88,10 +88,10 @@ describe('human-facing completion conditions', () => {
 
 function facts(store: NeoAskTodoRepository, sessions: NeoTodoSessionRepository, asks: NeoAsk[]) {
   const ids = asks.map((ask) => ask.id);
-  const todos = store.listTodosForAsks(ids);
+  const todos = store.listTodosForMatters(ids);
   return {
     todos,
-    questions: store.listQuestionsForAsks(ids),
+    questions: store.listQuestionsForMatters(ids),
     links: sessions.readLinksForTodos(todos.map((todo) => todo.id)),
   };
 }

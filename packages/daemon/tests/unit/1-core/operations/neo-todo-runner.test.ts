@@ -2328,7 +2328,7 @@ describe('neo todo runner', () => {
     const started = await runner.start(todo.id);
     expect(started.ok && started.todo.askId).toBe('ask');
     expect(store.getTodo('moving')).toMatchObject({ state: 'doing', askId: 'ask' });
-    expect(store.listChildAsks('ask')).toEqual([]);
+    expect(store.listChildMatters('ask')).toEqual([]);
   });
 
   test("a todo checked by a pack sends that pack's worker rules after its instruction", async () => {

@@ -101,7 +101,7 @@ describe('Whole todo-add writer', () => {
       { todo_id: 'two', repo: 'github.com/synthetic/second' },
     ]);
     expect(store.getMatter('ask')?.status).toBe('open');
-    expect(store.listChildAsks('ask')).toEqual([]);
+    expect(store.listChildMatters('ask')).toEqual([]);
   });
   test('late target failure rolls back todo, target and all notifications', async () => {
     db.exec(
@@ -214,7 +214,7 @@ describe('Whole todo-add writer', () => {
       },
     };
     await expect(add('one', coding)).rejects.toThrow('child start failure');
-    expect(store.listChildAsks('ask')).toEqual([]);
+    expect(store.listChildMatters('ask')).toEqual([]);
     expect(store.getTodo('one')).toBeNull();
     expect(changes).toEqual([]);
   });

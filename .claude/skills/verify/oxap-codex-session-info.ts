@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
@@ -30,8 +30,11 @@ copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
 chmodSync(join(run, 'bin/gh'), 0o700);
 
 const peer = join(run, 'synthetic-codex');
+const turns = join(evidence, 'native-turns.jsonl');
+const rpcOnly = process.argv.includes('--choices-rpc');
 writeFileSync(peer, `#!/usr/bin/python3
 import json,sys
+overrides={}
 if sys.argv[1:] == ['app-server', '--help']:
  print('Usage: codex app-server [OPTIONS]'); sys.exit(0)
 def emit(v): print(json.dumps(v), flush=True)
@@ -47,13 +50,18 @@ for line in sys.stdin:
  elif method=='mcpServerStatus/list':
   result={'data':[{'name':'hyperneo-operations','tools':{'verify_lookup':{'name':'verify_lookup','inputSchema':{'type':'object'}}}}]}
  elif method=='skills/list':
-  result={'data':[{'cwd':params['cwds'][0],'skills':[{'name':'summarize','description':'Summarize a thread','enabled':False}]}]}
+  result={'data':[{'cwd':params['cwds'][0],'skills':[{'name':'summarize','description':'Summarize a thread','enabled':False},{'name':'draft','description':'Draft a response','enabled':True,'path':params['cwds'][0]+'/SKILL.md','scope':'repo'}]}]}
+ elif method=='config/read': result={'config':{}}
+ elif method=='thread/unsubscribe': result={'status':'notSubscribed'}
+ elif method=='thread/loaded/list': result={'data':[]}
  elif method in ('thread/start','thread/resume'):
+  overrides=params.get('config',{})
   result={'thread':{'id':params.get('threadId','native-thread')},'model':'gpt-6-luna','cwd':params.get('cwd','/'),'approvalPolicy':'on-request','sandbox':{'type':'workspaceWrite','writableRoots':[],'networkAccess':False}}
  elif method=='turn/start': result={'turn':{'id':'turn-'+str(call['id']),'status':'inProgress'}}
  else: result={}
  emit({'id':call['id'],'result':result})
  if method=='turn/start':
+  with open(${JSON.stringify(turns)},'a') as log: log.write(json.dumps(overrides)+'\\n')
   thread=params['threadId']; turn=result['turn']['id']
   emit({'method':'turn/started','params':{'threadId':thread,'turn':{'id':turn,'status':'inProgress'}}})
   if 'Compact now' in json.dumps(params):
@@ -70,6 +78,16 @@ for line in sys.stdin:
 `, { mode: 0o700 });
 
 const frames: unknown[] = [];
+const submissions: Record<string, unknown>[] = [];
+const request = OxapHubClient.prototype.request;
+OxapHubClient.prototype.request = function (...args) {
+  const [operation, input] = args;
+  if (operation === 'submit') {
+    submissions.push((input?.request as { payload: Record<string, unknown> }).payload);
+    writeFileSync(join(evidence, 'submissions.json'), JSON.stringify(submissions, null, 2));
+  }
+  return request.apply(this, args);
+};
 const proto = OxapHubClient.prototype as unknown as { dispatch(frame: unknown): void };
 const dispatch = proto.dispatch;
 proto.dispatch = function (frame: unknown) {
@@ -138,9 +156,16 @@ async function screenshot(sessionId: string, name: string, showDetails = false) 
       if (await label.isVisible()) mcpPanel = (await label.locator('..').innerText()).trim();
       const toolHeading = page.getByText('Tools (1):', { exact: true });
       if (await toolHeading.isVisible()) toolsPanel = (await toolHeading.locator('..').innerText()).trim();
-      const skillHeading = page.getByText('Skills (1):', { exact: true });
+      const skillHeading = page.getByText('Skills (2):', { exact: true });
       if (await skillHeading.isVisible()) skillsPanel = (await skillHeading.locator('..').innerText()).trim();
       await page.screenshot({ path: join(evidence, 'session-mcp.png'), animations: 'disabled' });
+      assert.equal(await page.getByRole('button', { name: 'Stop using here: summarize' }).count(), 0);
+      for (const label of ['hyperneo-operations', 'draft']) {
+        await page.getByRole('button', { name: `Stop using here: ${label}`, exact: true }).click();
+        await page.getByRole('button', { name: `Use here: ${label}`, exact: true }).waitFor();
+      }
+      assert.equal(await page.getByText('Saved · applies to the next query', { exact: true }).count(), 2);
+      await page.screenshot({ path: join(evidence, 'session-choices.png'), animations: 'disabled' });
     }
     return { ringTitle, ringText, mcpPanel, toolsPanel, skillsPanel };
   } finally {
@@ -173,7 +198,10 @@ async function verify() {
     if (event.sessionId === sessionId) contextUpdates.push(event.contextInfo);
   }, { subscriberName: 'oxap-session-info-proof' });
   const rows = () => app.db.getSDKMessages(sessionId, 100).messages;
-  const afterCreate = { rows: rows().length, ui: await screenshot(sessionId, 'after-create') };
+  const afterCreate = {
+    rows: rows().length,
+    ui: rpcOnly ? null : await screenshot(sessionId, 'after-create'),
+  };
 
   assert(await hub.request('message.send', { sessionId, content: 'List files.' }));
   const deadline = Date.now() + 60_000;
@@ -182,6 +210,50 @@ async function verify() {
     await Bun.sleep(100);
   }
   await Bun.sleep(1000);
+  const first = JSON.parse(readFileSync(turns, 'utf8').trim());
+  assert.deepEqual(first.skills?.config ?? [], [], 'the first turn receives the full skill catalog');
+  assert.deepEqual(first.mcp_servers?.['hyperneo-operations']?.disabled_tools ?? [], [], 'the first turn receives the full MCP catalog');
+  async function setChoices(selected: boolean) {
+    for (const key of ['mcp:hyperneo-operations', 'skill:draft']) {
+      const receipt = await hub.request('operation.invoke', {
+        name: 'session.tools.setChoice',
+        input: { sessionId, key, selected },
+      });
+      assert.deepEqual(receipt, { ok: true, changed: true, application: 'next_query' }, key);
+    }
+  }
+  async function runTurn(content: string, count: number) {
+    assert(await hub.request('message.send', { sessionId, content }));
+    const deadline = Date.now() + 60_000;
+    while (rows().filter((row) => row.type === 'result').length < count) {
+      assert(Date.now() < deadline, 'Codex turn did not settle');
+      await Bun.sleep(100);
+    }
+    return readFileSync(turns, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  }
+  async function runRestrictedTurn() {
+    const configs = await runTurn('Compact now.', 2);
+    assert.equal(configs.length, 2);
+    assert.deepEqual(configs[1].mcp_servers['hyperneo-operations'].disabled_tools, ['verify_lookup']);
+    assert.deepEqual(configs[1].skills.config, [{ name: 'draft', enabled: false }]);
+    console.log('PASS: first turn unrestricted; second turn excludes one MCP tool and one skill.');
+  }
+  async function restoreCatalog() {
+    await setChoices(true);
+    const configs = await runTurn('List files again.', 3);
+    assert.equal(configs.length, 3);
+    assert.deepEqual(configs[2].skills?.config ?? [], []);
+    assert.deepEqual(configs[2].mcp_servers?.['hyperneo-operations']?.disabled_tools ?? [], []);
+    for (const field of ['tool_choice', 'skill_choice', 'allow_degraded_features']) {
+      assert(!Object.hasOwn(submissions[2], field), `unrestricted submit includes ${field}`);
+    }
+    console.log('PASS: restoring both choices sends a plain submit and restores the native catalog.');
+  }
+  if (rpcOnly) {
+    await setChoices(false);
+    await runRestrictedTurn();
+    return restoreCatalog();
+  }
   const init = rows().find((row) => row.type === 'system' && row.subtype === 'init') as Record<string, unknown> | undefined;
   const result = rows().find((row) => row.type === 'result') as Record<string, unknown> | undefined;
   const toolUses = rows().flatMap((row) =>
@@ -213,7 +285,7 @@ async function verify() {
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
   writeFileSync(join(evidence, 'hub-frames.json'), JSON.stringify(frames, null, 2));
   console.log(JSON.stringify(observed, null, 2));
-  assert.equal(observed.afterTurnUi.mcpPanel, 'MCP Servers: hyperneo-operations');
+  assert.match(observed.afterTurnUi.mcpPanel ?? '', /MCP Servers: hyperneo-operations/);
   console.log('The session details show 1 MCP server: hyperneo-operations.');
   assert.match(observed.afterTurnUi.toolsPanel ?? '', /mcp\.hyperneo-operations\.verify_lookup/);
   assert.match(observed.afterTurnUi.toolsPanel ?? '', /Partial list: MCP tools only/);
@@ -227,12 +299,7 @@ async function verify() {
   assert.equal(observed.afterTurnUi.ringTitle, 'Click for context details');
   assert.equal(observed.afterTurnUi.ringText, '42');
   console.log('Context ring shows 42% (54,000 of 128,000 tokens) after one Codex turn.');
-  assert(await hub.request('message.send', { sessionId, content: 'Compact now.' }));
-  const compacted = Date.now() + 60_000;
-  while (rows().filter((row) => row.type === 'result').length < 2) {
-    assert(Date.now() < compacted, 'Codex compaction turn did not settle');
-    await Bun.sleep(100);
-  }
+  await runRestrictedTurn();
   await Bun.sleep(1000);
   const cleared = contextUpdates.at(-1) as { totalCapacity?: number } | undefined;
   assert.equal(cleared?.totalCapacity, 0, 'a compaction without a new sample clears the context reading');
@@ -240,6 +307,7 @@ async function verify() {
   writeFileSync(join(evidence, 'after-compaction.json'), JSON.stringify({ contextUpdates: contextUpdates.length, afterCompaction }, null, 2));
   assert.equal(afterCompaction.ringTitle, 'Context usage unavailable');
   console.log('After a compaction without a new sample the ring shows unavailable, not the old 42%.');
+  await restoreCatalog();
 }
 
 try {

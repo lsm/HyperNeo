@@ -5,6 +5,8 @@ import type { Database } from '../sqlite-compat.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import { ChangeRecorder, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { SessionRepository } from './session-repository.ts';
+import { SDKMessageRepository } from './sdk-message-repository.ts';
+import { latestOxapChoices } from '../../lib/oxap/oxap-tool-choices.ts';
 import { SkillRepository } from './skill-repository.ts';
 import { AppMcpServerRepository } from './app-mcp-server-repository.ts';
 import { McpEnablementRepository } from './mcp-enablement-repository.ts';
@@ -42,10 +44,14 @@ function capture(
   const snapshot = db.captureSessionRuntimeSettings(id);
   if (!snapshot) return { reason: { ok: false as const, reason: 'session_not_found' as const } };
   const config = JSON.parse(snapshot.config) as SessionConfig;
-  if (isOxapHarness(config.harness))
-    return { reason: { ok: false as const, reason: 'harness_unsupported' as const } };
   if (Object.hasOwn(config, 'toolSelection') && !config.toolSelection)
     return { reason: { ok: false as const, reason: 'selection_version_unsupported' as const } };
+  if (isOxapHarness(config.harness)) {
+    const oxap = latestOxapChoices(new SDKMessageRepository(raw), id);
+    if (request.kind !== 'choice' || !oxap)
+      return { reason: { ok: false as const, reason: 'harness_unsupported' as const } };
+    return { value: { snapshot, catalog: { oxap }, changes: [request], guards: [], pinned: [] } };
+  }
   const session = { id, context: parseJson<{ spaceId?: string }>(snapshot.sessionContext, {}) };
   const scopes = scopeChainForSession(session);
   const skills = db.skills.findAll();

@@ -258,7 +258,7 @@ export function createNeoMatterRecordOperations(
           matter
             ? [
                 ...store.listTodos(matter.id),
-                ...store.listChildAsks(matter.id).flatMap((child) => store.listTodos(child.id)),
+                ...store.listChildMatters(matter.id).flatMap((child) => store.listTodos(child.id)),
               ]
             : [];
         const recorded = family(priorMatter);

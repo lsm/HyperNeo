@@ -1,9 +1,20 @@
 import type { ModelInfo } from '../models.ts';
 import { THINKING_OPTIONS, type Thinking } from '../types.ts';
 import { parseThinking, supportedThinking, toNative } from '../thinking.ts';
+import type { SessionToolChoiceKey } from './session-tool-choice.ts';
 
 export type OxapSkill = { name: string; description: string; enabled: boolean };
 export type OxapPartialCatalog = { reason?: string };
+export type OxapChoiceCatalog = Partial<
+  Record<
+    'tool' | 'skill',
+    {
+      scope: 'session' | 'run';
+      degradedFeature?: string;
+      entries: { key: SessionToolChoiceKey; names: string[] }[];
+    }
+  >
+>;
 
 export type OxapInitDetails = {
   client: string;
@@ -12,6 +23,7 @@ export type OxapInitDetails = {
   toolsPartial?: OxapPartialCatalog;
   skills?: OxapSkill[];
   skillsPartial?: OxapPartialCatalog;
+  choices?: OxapChoiceCatalog;
 };
 
 export type OxapHarness = {

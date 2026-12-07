@@ -133,6 +133,7 @@ try {
     evidence[key] = { archive: reply.success, status: (await app.db.getSession(id))?.status, exists: existsSync(directory) };
     assert.equal(reply.worktree?.removed, false, JSON.stringify(reply));
     if (key === 'dirty') {
+      assert.equal(reply.worktree?.reason, 'The worktree has uncommitted changes; kept.');
       unlinkSync(join(directory, 'draft.txt'));
       const retry = await archive(id);
       evidence.marked = { exists: existsSync(directory), reason: retry.worktree?.reason };

@@ -79,7 +79,7 @@ for (const phase of ['initial', 'reopen']) {
       assert.equal(mixed.matter.status, 'open');
       assert.equal(mixed.todos.length, 2);
       assert(mixed.todos.every((todo: { matterId: string }) => todo.matterId === mixed.matter.id));
-      assert.deepEqual(store.listChildAsks(mixed.matter.id), []);
+      assert.deepEqual(store.listChildMatters(mixed.matter.id), []);
       const ask = store.openMatter({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Close unverified work visibly', createdAt: 1 });
       const repoAsk = store.openMatter({ ...ask, id: 'repository', title: 'Repository work' });
       db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/root', repoAsk.id);

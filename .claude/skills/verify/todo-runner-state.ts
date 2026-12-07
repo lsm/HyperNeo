@@ -35,7 +35,7 @@ type State={todo:NeoTodo|null;startNext:string|null;changed:boolean;records?:str
 type Claim={ok:false;reason:string;changed:boolean}|{ok:true;todo:NeoTodo;ask?:NeoAsk;target?:{ref?:{id:string}};changed:boolean;records?:string[]};
 const runCommand=<T>(method:string,args:unknown[])=>app.db.gateway.run({name:'neo.todoRunnerWrites',mode:'write',run:()=>{throw new Error('Runner command must run in the writer worker');}} as DbOp<object,T>,{method,args});
 const visible=(askId='ask')=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});
-const result:Record<string,unknown>={runtimeCallersMoved:false};
+const result:Record<string,unknown>={runtimeCallersMoved:false,port:app.server.port};
 try {
   await app.spaceRuntimeService.ready(); await app.jobProcessor.stop(); await transport.connect();
   const root='neo:10000000-0000-4000-8000-000000009040';
@@ -80,7 +80,7 @@ try {
   record=true;
   const claims=await Promise.all([runCommand<Claim>('claim',['claim',11]),runCommand<Claim>('claim',['claim',12])]);
   record=false; assert(claims[0].ok && claims[0].ask); assert(!claims[1].ok && !claims[1].changed);
-  assert.equal(claims[0].target?.ref?.id,'current-worker'); assert.equal(claims[0].ask.id,'ask'); assert.equal(claims[0].todo?.askId,'ask'); assert.deepEqual(store.listChildAsks('ask'),[]);
+  assert.equal(claims[0].target?.ref?.id,'current-worker'); assert.equal(claims[0].ask.id,'ask'); assert.equal(claims[0].todo?.askId,'ask'); assert.deepEqual(store.listChildMatters('ask'),[]);
   assert.equal(claims[0].todo.askId,claims[0].ask.id);
   assert((await visible(claims[0].ask.id)).entry.todos.some(todo=>todo.id==='claim' && todo.state==='doing'));
   assert.equal(sessions.readRef('claim'),null); assert.deepEqual(sessionCount(),originalSessions);

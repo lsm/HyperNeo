@@ -302,6 +302,7 @@ try {
       asks.updateTodo(asks.getTodo('cli-reuse-first')!, { state: 'done', finishedAt: now }, now);
       const outcome = await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.start', {
         adapter, title: 'Continue CLI', message: 'settled', place: forced.value.place, todoId: 'cli-reuse-next',
+        model: 'synthetic-effort-model', effort: 'medium',
       }, { source: 'internal', role: 'neo', sessionId });
       assert(outcome.kind === 'completed', JSON.stringify(outcome));
       const reused = outcome.value as Result<WorkStarted>;
@@ -310,9 +311,15 @@ try {
       console.log('PASS Auto preserved the prior CLI worker while Desktop was available.');
     } else assert(!forced.ok && forced.notSent && /CLI is unavailable/.test(forced.detail));
     const verifyCompaction = async (work: WorkStarted) => {
+      const sync = app.jobQueue.enqueue({
+        queue: 'work.sessions.sync.adapter', payload: { adapter }, runAt: Date.now(),
+      });
+      for (let attempt = 0; app.jobQueue.getJob(sync.id)?.status !== 'completed' && attempt < 100; attempt++)
+        await Bun.sleep(50);
+      assert.equal(app.jobQueue.getJob(sync.id)?.status, 'completed');
       const delivered = queueNextTodo(app.db.getDatabase(), work, 'fixture-neo');
       for (let attempt = 0; !delivered() && attempt < 240; attempt++) await Bun.sleep(50);
-      assert(delivered(), 'the next todo must reach the worker whether or not compaction succeeds');
+      assert(delivered(), JSON.stringify(new NeoAskTodoRepository(app.db.getDatabase()).getTodo('compact-next')));
       assert.equal(peer.messages.filter(message => message === 'execute_session_command').length, 1);
       if (compaction === 'applied')
         assert.match(readFileSync(join(home, '.copilot/session-state', work.ref.id, 'events.jsonl'), 'utf8'), /session\.compaction_complete/);

@@ -10,19 +10,20 @@ import type { OxapHubClient } from './oxap-hub-client.ts';
 import { OXAP_VERSION } from './oxap-install.ts';
 import { publishOxapMessage } from './oxap-notice.ts';
 import {
+  oxapChoiceCatalog,
+  type OxapCapabilities as Capabilities,
+  type OxapSource as Source,
+  type OxapTool,
+} from './oxap-tool-choices.ts';
+import {
   sessionHarness,
   type OxapOpenPlan,
   type OxapReopenEvents,
   type OxapReopenStore,
 } from './oxap-reopen.ts';
 
-type Source = { id: string; protocol?: string; display_name?: string };
 type State = { current_model_id?: string; sources?: Source[] };
-type Capabilities = {
-  endpoint?: { name?: string };
-  features?: Record<string, { level?: string; reason?: string }>;
-};
-type ToolCatalog = { tools?: { name: string }[]; sources?: Source[] };
+type ToolCatalog = { tools?: OxapTool[]; sources?: Source[] };
 type SkillCatalog = { skills?: OxapSkill[] };
 type ModelCatalog = { models?: { id: string; context_window?: number }[] };
 type CatalogRead = { input: Record<string, unknown>; partial?: OxapPartialCatalog };
@@ -84,9 +85,13 @@ function describeCatalogs(
     toolsPartial: tools?.tools && reads.tools?.partial,
     skills: skills?.skills,
     skillsPartial: skills?.skills && reads.skills?.partial,
+    choices: {
+      sources: tools?.tools ? (tools.sources ?? state?.sources) : undefined,
+      tools: tools?.tools,
+    },
     mcpServers: (tools?.sources ?? state?.sources)
       ?.filter(({ protocol }) => protocol === 'mcp')
-      .map(({ id, display_name }) => ({ name: display_name || id })),
+      .map(({ id, display_name }) => ({ id, name: display_name || id })),
   };
 }
 
@@ -129,6 +134,12 @@ export async function recordOxapInit(
     toolsPartial: catalogs.toolsPartial,
     skills: catalogs.skills,
     skillsPartial: catalogs.skillsPartial,
+    choices: oxapChoiceCatalog(
+      capabilities?.features,
+      catalogs.choices.sources,
+      catalogs.choices.tools,
+      catalogs.skills
+    ),
   };
   const message = {
     type: 'system',

@@ -15,7 +15,7 @@ const ID = 'synthetic-choice';
 let db: Database;
 let repo: SessionRepository;
 let deps: SessionToolChoiceChangeDependencies;
-let catalog: ReturnType<SessionToolChoiceChangeDependencies['catalog']>;
+let catalog: Exclude<ReturnType<SessionToolChoiceChangeDependencies['catalog']>, { oxap: unknown }>;
 const wrapper = (name = 'new-wrapper-name'): AppSkill => ({
   id: name,
   name,
