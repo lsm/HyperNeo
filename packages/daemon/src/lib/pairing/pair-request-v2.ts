@@ -1,5 +1,5 @@
+import { joinCompleteMessage, joinPollMessage } from '@hyperneo/shared/browser-join-proof';
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
-import { joinCompleteMessage, joinPollMessage } from './browser-join.ts';
 
 export const PAIRING_REQUEST_TTL_MS = 90_000;
 

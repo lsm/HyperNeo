@@ -70,6 +70,6 @@ VERIFY_BROWSER="<Chromium executable>" bash .claude/skills/verify/setup-link.sh 
 The headless browser follows the fresh setup link and observes the device cookie
 and cleared fragment before it enters a name. It saves a name, sees the Claude
 and OpenAI sign-in choices, opens the real phone QR, then skips to Neo. A new
-browser using the same link sees the pairing form and the confirmed owner wording,
+browser using the same link sees Request to join and the confirmed owner wording,
 with no device cookie. The proof never signs in to a real provider or pairs a
 physical phone. The script redacts the disposable token from reported errors.

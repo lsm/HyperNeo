@@ -7,12 +7,6 @@ export const JOIN_OPEN_PER_ADDRESS = 2;
 
 export const secretHash = (secret: string) => createHash('sha256').update(secret).digest('hex');
 
-export const joinCompleteMessage = (requestId: string, bindNonce: string, hash: string) =>
-  `join-complete:${requestId}:${bindNonce}:${hash}`;
-
-export const joinPollMessage = (requestId: string, bindNonce: string) =>
-  `join-poll:${requestId}:${bindNonce}`;
-
 export function joinMatchCode(requestId: string, bindNonce: string): string {
   const digest = createHash('sha256').update(`join:${requestId}:${bindNonce}`).digest('hex');
   let number = BigInt(`0x${digest.slice(0, 16)}`);
