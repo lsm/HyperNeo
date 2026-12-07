@@ -10,10 +10,10 @@ export const replaceNeoSessionSeen = defineDbOp({
   run: (db: Database, entries: readonly (readonly [string, NeoSessionSeen])[]): void => {
     db.prepare('DELETE FROM neo_session_seen').run();
     const insert = db.prepare(
-      'INSERT INTO neo_session_seen(session_key, listed, status, question) VALUES (?, ?, ?, ?)'
+      'INSERT INTO neo_session_seen(session_key, listed, status, question, question_wait) VALUES (?, ?, ?, ?, ?)'
     );
     for (const [key, seen] of entries)
-      insert.run(key, seen.listed, seen.status, seen.question ?? null);
+      insert.run(key, seen.listed, seen.status, seen.question ?? null, seen.wait ?? null);
   },
 });
 
@@ -22,8 +22,16 @@ export class NeoSessionSeenRepository {
 
   list(): [string, NeoSessionSeen][] {
     const rows = this.db
-      .prepare('SELECT session_key AS key, listed, status, question FROM neo_session_seen')
-      .all() as { key: string; listed: string; status: string; question: string | null }[];
+      .prepare(
+        'SELECT session_key AS key, listed, status, question, question_wait AS wait FROM neo_session_seen'
+      )
+      .all() as {
+      key: string;
+      listed: string;
+      status: string;
+      question: string | null;
+      wait: number | null;
+    }[];
     return rows.flatMap((row) => {
       const status = WorkStatusSchema.safeParse(row.status);
       return status.success
@@ -34,6 +42,7 @@ export class NeoSessionSeenRepository {
                 listed: row.listed,
                 status: status.data,
                 ...(row.question ? { question: row.question } : {}),
+                ...(row.wait === null ? {} : { wait: row.wait }),
               },
             ],
           ]
