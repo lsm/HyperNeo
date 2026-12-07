@@ -91,6 +91,10 @@ try {
       () => app!.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' })
     );
     const discardInput = { questionId: legacy.id, reason: 'Misplaced pull request approval card' };
+    const shown = (await rpc('neo.ask.read', { askId: 'ask' })).entry?.questions.find((question) => question.id === legacy.id);
+    assert.equal(shown?.discardAction?.label, 'Discard misplaced card', 'the server must declare the discard action');
+    const unboundAnswer = await rpc('neo.question.answer', { questionId: legacy.id, answer: 'Merge' });
+    assert.match(unboundAnswer.reason ?? '', /merge_card_identity/);
     const agentDiscard = await mcp({ name: 'neo.question.discard', input: discardInput });
     assert.equal(agentDiscard.isError, true);
     receipts.push({ agentDiscard });
