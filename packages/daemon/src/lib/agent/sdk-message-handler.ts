@@ -48,7 +48,7 @@ import { sessionSdkPath } from '../session/sdk-path.ts';
 import { isTurnEndAckEligible, selectPersistedAckRow } from './ack-selection.ts';
 import { ApiErrorCircuitBreaker } from './api-error-circuit-breaker.ts';
 import { contextBudgetThreshold } from './context-budget-decision.ts';
-import { enforceContextBudget } from './context-budget-enforcement.ts';
+import { enforceContextBudget, type DesktopContextBudget } from './context-budget-enforcement.ts';
 import { ContextFetcher } from './context-fetcher.ts';
 import type { ContextTracker } from './context-tracker.ts';
 import { decideFallbackModelCuration } from './fallback-model-curation.ts';
@@ -119,6 +119,8 @@ export interface SDKMessageHandlerContext {
   readonly internalEventBus: InternalEventBus<DaemonInternalEventMap>;
   readonly stateManager: ProcessingStateManager;
   readonly contextTracker: ContextTracker;
+  readonly desktopContextBudget?: DesktopContextBudget;
+  resetDesktopContextBudget?(): void;
   readonly messageQueue: MessageQueue;
 
   readonly errorManager: ErrorManager;
@@ -1937,6 +1939,7 @@ export class SDKMessageHandler {
         ? undefined
         : contextBudgetThreshold(boundaryCapacity, boundaryInfo?.autoCompactPercent)
     );
+    this.ctx.resetDesktopContextBudget?.();
     await stateManager.setCompacting(false);
     this.ctx.internalEventBus.publishAsync('session.compacted', { sessionId: session.id });
 
@@ -2022,6 +2025,16 @@ export class SDKMessageHandler {
     const fenceModel = session.config.model;
     const gateDeadline = deadlineAt ?? Date.now() + DELIVERY_GATE_WINDOW_MS;
     const fenceProvider = session.config.provider;
+    const desktopContextBudget = this.ctx.desktopContextBudget;
+    const isRefreshStale = () =>
+      desktopContextBudget !== this.ctx.desktopContextBudget ||
+      this.isContextRefreshStale(
+        queryObject,
+        fenceModel,
+        fenceProvider,
+        invocationGeneration,
+        ownerAtRequest
+      );
 
     const promise = (async () => {
       let clearedDeadCompaction = false;
@@ -2059,32 +2072,14 @@ export class SDKMessageHandler {
           clearedDeadCompaction = true;
         }
         const { cacheKey, modelInfo } = await resolveSessionContextModelInfo(session);
-        if (
-          this.isContextRefreshStale(
-            queryObject,
-            fenceModel,
-            fenceProvider,
-            invocationGeneration,
-            ownerAtRequest
-          )
-        )
-          return;
+        if (isRefreshStale()) return;
         const agentReportsWindow = isOxapHarness(session.config.harness);
         const contextInfo: ContextInfo | null = await this.contextFetcher.fetch(
           queryObject,
           agentReportsWindow ? null : modelInfo,
           cacheKey
         );
-        if (
-          this.isContextRefreshStale(
-            queryObject,
-            fenceModel,
-            fenceProvider,
-            invocationGeneration,
-            ownerAtRequest
-          )
-        )
-          return;
+        if (isRefreshStale()) return;
         if (!contextInfo) return;
         contextTracker.updateWithDetailedBreakdown(contextInfo);
         const publishProjection = internalEventBus
@@ -2098,20 +2093,13 @@ export class SDKMessageHandler {
               error
             );
           });
-        if (
-          !agentReportsWindow &&
-          !this.isContextRefreshStale(
-            queryObject,
-            fenceModel,
-            fenceProvider,
-            invocationGeneration,
-            ownerAtRequest
-          )
-        ) {
+        if (!agentReportsWindow && !isRefreshStale()) {
           const outcome = enforceContextBudget({
             sessionId: session.id,
             providerId: session.config.provider,
             reason,
+            desktopContextBudget,
+            handoffPending: !!session.metadata?.pendingHandoff,
             contextInfo,
             fallbackContextWindow: modelInfo?.contextWindow,
             clearedDeadCompaction,
@@ -2156,8 +2144,9 @@ export class SDKMessageHandler {
     })();
     this.pendingContextRefresh = promise;
     const enforcesBudget =
-      !!session.config.provider &&
-      !NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(session.config.provider);
+      this.ctx.desktopContextBudget ||
+      (!!session.config.provider &&
+        !NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(session.config.provider));
     if (reason !== 'event-tick' || enforcesBudget) {
       this.ctx.messageQueue.setDeliveryGate(
         boundedDeliveryGate(

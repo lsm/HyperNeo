@@ -1,7 +1,11 @@
 import type { NeoPlanCheck, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { neoGoalStepId } from '../../lib/neo/goal-sink.ts';
-import { livePlanSteps, samePlanSteps, type PlanCheckScope } from '../../lib/neo/todo-follow-up.ts';
+import {
+  matchesPlanSubject,
+  samePlanSteps,
+  type PlanCheckScope,
+} from '../../lib/neo/todo-follow-up.ts';
 import { parseAddress } from '../../lib/mailbox/address.ts';
 import type { NeoRemaining, NeoRemainingReport } from '../../lib/neo/todo-remaining.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
@@ -35,6 +39,7 @@ class NeoPlanCheckWorker {
         todoId: input.todoId,
         model: input.outcome && 'ref' in input.outcome ? (input.outcome.model ?? null) : null,
         stepIds: input.target.planStepIds,
+        subject: input.target.planSubject,
       },
       todo: todo && { projectId: store.getAsk(todo.askId)?.projectId ?? null },
       doer: todo && this.doer(todo.id),
@@ -104,10 +109,11 @@ class NeoPlanCheckWorker {
     return this.db.transaction(() => {
       const store = new NeoAskTodoRepository(this.db);
       const todo = store.getCheckable(todoId);
+      if (!todo || !check.stepIds.length) return false;
+      const { steps, subject } = store.planFacts(todo);
       if (
-        !todo ||
-        !check.stepIds.length ||
-        !samePlanSteps(check.stepIds, livePlanSteps(todo.id, store.listFamilyTodos(todo.askId)))
+        !samePlanSteps(check.stepIds, steps) ||
+        (check.subject && !matchesPlanSubject(check.subject, subject))
       )
         return false;
       return (

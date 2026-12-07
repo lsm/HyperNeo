@@ -269,6 +269,24 @@ export class CodingTodoPrRepository {
     return this.openLedger([todoId]).find((pr) => keys.has(codingPrKey(pr.url)))?.url ?? null;
   }
 
+  planRevision(todo: NeoTodo): string | null {
+    if (todo.check?.kind !== 'pr_merged') return '';
+    const { required, replacements } = codingCheckPrs(todo, this.prs(todo.id));
+    const { live } = selectCheckedPrs(required, replacements);
+    const named = codingNamedPrKeys(todo);
+    const urls = named.map((url) =>
+      required.some((pr) => codingPrKey(pr.url) === url) ? null : url
+    );
+    const heads = [...live.map((pr) => pr.url), ...urls.filter((url) => url !== null)]
+      .toSorted()
+      .map((url) => this.stageFacts.readHead(url)?.head);
+    return !heads.length || heads.some((head) => !head)
+      ? null
+      : heads.length === 1
+        ? heads[0]!
+        : JSON.stringify(heads);
+  }
+
   readOpenPr(todoId: string): Promise<string | null> {
     return gatewayFor(this.db).call(codingTodoPrReads, 'openPr', todoId);
   }
@@ -529,9 +547,13 @@ type CodingTodoFacts = {
 };
 
 export function createCodingTodoPolicy(
-  repo: Pick<CodingTodoPrRepository, 'urls' | 'place'>
+  repo: Pick<CodingTodoPrRepository, 'urls' | 'place'> &
+    Partial<Pick<CodingTodoPrRepository, 'planRevision'>>
 ): Required<
-  Pick<NeoTodoPack, 'writerAdd' | 'doneWhen' | 'addUrls' | 'refuse' | 'record' | 'repository'>
+  Pick<
+    NeoTodoPack,
+    'writerAdd' | 'doneWhen' | 'addUrls' | 'refuse' | 'record' | 'repository' | 'planRevision'
+  >
 > {
   const places = new WeakMap<NeoTodoPolicyScope, CodingTodoPlace>();
   const readPlace = (scope: NeoTodoPolicyScope) => {
@@ -572,6 +594,7 @@ export function createCodingTodoPolicy(
   };
   return {
     writerAdd: true,
+    planRevision: (todo) => (repo.planRevision ? repo.planRevision(todo) : null),
     repository,
     doneWhen: codingTodoDoneWhen,
     addUrls: (todo, urls) =>

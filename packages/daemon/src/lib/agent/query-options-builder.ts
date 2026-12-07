@@ -87,6 +87,7 @@ import {
   builtinSkillPluginPath,
   defaultBuiltinSkillPluginRoot,
 } from './builtin-skill-plugin-wrapper.ts';
+import type { DesktopContextBudget } from './context-budget-enforcement.ts';
 import { autoCompactReserveTokens } from './context-tracker.js';
 import { getCoordinatorAgents } from './coordinator-agents.ts';
 import { type ExaWebToolsActivation, resolveExaWebToolsActivation } from './exa-web-tools.ts';
@@ -299,6 +300,7 @@ export interface QueryOptionsBuilderContext {
   getSpaceBriefing?(): string | undefined;
   readonly session: Session;
   readonly settingsManager: SettingsManager;
+  readonly desktopContextBudget?: DesktopContextBudget;
   readonly db?: Database;
   consumePendingResumeSessionAt?(): string | undefined;
   peekPendingResumeSessionAt?(): string | undefined;
@@ -1286,6 +1288,29 @@ export class QueryOptionsBuilder {
       preToolUse.push({
         matcher: 'Bash',
         hooks: [createBashScopeHook(bashScopePrefixes)],
+      });
+    }
+
+    if (this.ctx.desktopContextBudget) {
+      preToolUse.push({
+        hooks: [
+          async (input) => {
+            if (
+              input.hook_event_name !== 'PreToolUse' ||
+              !this.ctx.desktopContextBudget?.gated ||
+              input.tool_name === `mcp__${DESKTOP_MCP_SERVER_NAME}__blue_pill`
+            )
+              return {};
+            return {
+              hookSpecificOutput: {
+                hookEventName: 'PreToolUse',
+                permissionDecision: 'deny',
+                permissionDecisionReason:
+                  'Context is nearly full. Call blue_pill with your handoff (task, progress, next step) before any other tool.',
+              },
+            };
+          },
+        ],
       });
     }
 

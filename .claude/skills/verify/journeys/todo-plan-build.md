@@ -14,7 +14,10 @@ includes the recorded steps, the coding pack's checks, and instructions for
 the operations, CLI, and desktop MCP paths. The helper submits a passing report
 through each path and opens the real sign-off card. It checks all eight refusal
 reasons, verifies rejected reports neither write a plan check nor queue a turn,
-and observes a failed verdict delivered without a passing check. The CLI exits
+and verifies that a failed verdict replaces a pass. A bound card refuses
+a recorded chat reply and accepts a human button answer. Editing a step
+without changing its ID or changing the design PR head invalidates the check
+and the sign-off card. The helper verifies the daemon's port closes afterward. The CLI exits
 nonzero and the desktop MCP tool shows the reason for a mismatched step list.
 Keep questions and remaining work in separate reports so they can be accepted
 even if a plan check is refused.

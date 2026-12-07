@@ -36,6 +36,16 @@ try {
   assert(device?.httpOnly && device.secure === !(cli || later) && device.sameSite === 'Strict');
   console.log('PASS opening the link grants a browser cookie and removes the fragment before naming');
 
+  let repeatGrants = 0;
+  page.on('request', (request) => {
+    if (request.url() === `${base}/setup` && request.method() === 'POST') repeatGrants++;
+  });
+  await page.reload();
+  await page.getByLabel('Name this device').waitFor();
+  assert.equal(new URL(page.url()).hash.length, 0);
+  assert.equal(repeatGrants, 0);
+  console.log('PASS reload keeps the authenticated setup window on device naming');
+
   if (later) {
     console.log('PASS the later-device link signs this browser in');
   } else if (cli) {

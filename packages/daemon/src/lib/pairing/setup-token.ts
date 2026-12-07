@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { getDataDir } from '../data-dir.ts';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
@@ -70,6 +71,25 @@ export interface SetupRouteDeps {
 }
 
 export function createSetupRoute({ db, limiter, now, link, later }: SetupRouteDeps) {
+  const readStatus = (superpipe({})('first-run-setup-status') as PipelineAPI)
+    .input(['mintedWindow'])
+    .pipe(
+      async (mintedWindow: string | null) =>
+        mintedWindow ? db.call(pairingRequestReads, 'setupWindow') : null,
+      'mintedWindow',
+      'window'
+    )
+    .pipe(
+      (mintedWindow: string | null, window: string | null) =>
+        new Response(null, {
+          status: window && mintedWindow === window ? 204 : 409,
+          headers: { 'cache-control': 'no-store' },
+        }),
+      ['mintedWindow', 'window'],
+      'response'
+    )
+    .endAsync('response') as (mintedWindow: string | null) => Promise<Response>;
+
   const redeemLater = async (req: Request, body: z.infer<typeof SetupRequest>) => {
     const generation = later.take(body.token, now());
     if (!generation) {
@@ -90,6 +110,7 @@ export function createSetupRoute({ db, limiter, now, link, later }: SetupRouteDe
     });
   };
   return async (req: Request): Promise<Response> => {
+    if (req.method === 'HEAD') return readStatus(link()?.window ?? null);
     if (req.method !== 'POST') return answer(405, { error: 'method_not_allowed' });
     const admitted = limiter.admit(now());
     if (!admitted.ok)

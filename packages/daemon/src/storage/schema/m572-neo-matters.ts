@@ -45,7 +45,7 @@ function renameMatterTable(db: Database): void {
   }
 }
 
-export const runMigration571 = (superpipe({})('database.migrate.neo-matters') as PipelineAPI)
+export const runMigration572 = (superpipe({})('database.migrate.neo-matters') as PipelineAPI)
   .input(['db'])
   .pipe(
     (db: Database) =>

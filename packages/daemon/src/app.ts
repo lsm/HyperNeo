@@ -1584,7 +1584,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         }
 
         if (url.pathname === '/pair' && req.method === 'POST') return handlePair(req);
-        if (url.pathname === '/setup' && req.method === 'POST') return handleSetup(req);
+        if (url.pathname === '/setup' && (req.method === 'POST' || req.method === 'HEAD'))
+          return handleSetup(req);
         const joined = await handleJoin(req, client?.remoteAddress ?? null);
         if (joined) return joined;
         if (handlePair2 && url.pathname.startsWith('/pair2/'))

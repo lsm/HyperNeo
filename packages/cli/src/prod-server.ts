@@ -162,7 +162,8 @@ export async function startProdServer(config: Config) {
       }
 
       if (url.pathname === '/pair' && req.method === 'POST') return daemonContext.handlePair(req);
-      if (url.pathname === '/setup' && req.method === 'POST') return daemonContext.handleSetup(req);
+      if (url.pathname === '/setup' && (req.method === 'POST' || req.method === 'HEAD'))
+        return daemonContext.handleSetup(req);
       const joined = await daemonContext.handleJoin(req, server.requestIP(req)?.address ?? null);
       if (joined) return joined;
       if (daemonContext.handlePair2 && url.pathname.startsWith('/pair2/'))

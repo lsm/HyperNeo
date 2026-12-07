@@ -13,7 +13,7 @@ import type { NeoDriverTarget } from '../../lib/neo/driver-work.ts';
 import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import { requireNeoTodoStartable } from '../../lib/neo/todo-runner.ts';
 import { neoTodoStartRefusal } from '../../lib/neo/todo-start-gate.ts';
-import { neoPlanCompletion, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
+import { neoPlanCompletion } from '../../lib/neo/todo-follow-up.ts';
 import { sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
 import { neoDoneByDoer, type NeoDoerDecision } from '../../lib/neo/todo-remaining.ts';
 import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
@@ -105,11 +105,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
       judgement: NeoTodoJudgement
     ) =>
       todo?.plan && (change.state === 'done' || judgement.state === 'done')
-        ? neoRecordedPlanFacts(
-            todo,
-            store.listFamilyTodos(todo.askId),
-            store.listQuestions(todo.askId)
-          )
+        ? store.planFacts(todo, store.listQuestions(todo.askId))
         : null,
     ['store', 'outcome', 'change', 'judgement'],
     'planFacts'

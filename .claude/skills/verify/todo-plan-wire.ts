@@ -41,7 +41,7 @@ try {
   const call = async (name: string, input: object, actor: typeof caller | typeof human = caller) => {
     const outcome = await invokeOperation(registry, name, input, actor);
     assert(outcome.kind === 'completed', JSON.stringify(outcome));
-    return outcome.value as { ok: boolean; reason?: string; todo?: NeoTodo; question?: NeoQuestion; created?: boolean; items?: { fullText: string }[] };
+    return outcome.value as { ok: boolean; reason?: string; todo?: NeoTodo; question?: NeoQuestion; created?: boolean; items?: { role: string; ask?: { requestId: string; replyTo?: { kind: string; id: string } } }[] };
   };
   const check = { pack: 'core', kind: 'evidence', params: { path: join(folder, 'plan.md') } };
   const add = (title: string, after: string[], plan?: true) =>
@@ -136,11 +136,12 @@ try {
     const sent = await call('neo.message.send', chatReply, human);
     assert(sent.ok && sent.created === created, JSON.stringify(sent));
   }
-  const page = await call('neo.publication.read', { conversationId: owner.slice(4) }, human);
+  const page = await call('neo.conversation.read', { conversationId: owner.slice(4) }, human);
   assert(page.ok, JSON.stringify(page));
-  const notices = page.items?.filter((item) => item.fullText.includes('plan_steps_missing'));
-  assert.equal(notices?.length, 1, 'the conversation shows one refusal for two identical sends');
-  observed.chatRefusal = notices;
+  const quotes = page.items?.filter(({ role, ask }) => role === 'human' && ask?.requestId === requestId);
+  assert.equal(quotes?.length, 1, 'the conversation shows one quoted reply for two identical sends');
+  assert.equal(quotes?.[0]?.ask?.replyTo?.id, removal.id);
+  observed.chatReply = quotes;
   assert.equal(store.getQuestion(removal.id)?.state, 'open');
   assert.notEqual(store.getTodo(secondId)?.state, 'removed');
   const continued = await call(

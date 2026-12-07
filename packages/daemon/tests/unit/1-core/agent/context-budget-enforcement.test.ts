@@ -10,7 +10,7 @@ import {
   runContextBudgetReevaluation,
 } from '../../../../src/lib/agent/context-budget-enforcement';
 import type { ContextTracker } from '../../../../src/lib/agent/context-tracker';
-import type { MessageQueue } from '../../../../src/lib/agent/message-queue';
+import { DESKTOP_CONTEXT_NOTICE, MessageQueue } from '../../../../src/lib/agent/message-queue';
 import type { ProcessingStateManager } from '../../../../src/lib/agent/processing-state-manager';
 import { Logger } from '../../../../src/lib/logger';
 
@@ -125,6 +125,36 @@ describe('enforce-context-budget stages', () => {
 });
 
 describe('enforce-context-budget pipeline', () => {
+  it('delivers one desktop notice after an earlier queued notice is cleared', async () => {
+    const { input } = enforcementHarness({ reason: 'model-switch', totalUsed: 710_000 });
+    const messageQueue = new MessageQueue();
+    const desktop = {
+      ...input,
+      messageQueue,
+      desktopContextBudget: { noticed: false, gated: false },
+    };
+    try {
+      enforceContextBudget(desktop);
+      messageQueue.clear();
+      await new Promise<void>((done) => setImmediate(done));
+      enforceContextBudget(desktop);
+      enforceContextBudget(desktop);
+      expect(messageQueue.size()).toBe(1);
+      messageQueue.start();
+      const next = await messageQueue.messageGenerator(input.sessionId).next();
+      expect(next.done).toBe(false);
+      if (!next.done) {
+        expect(next.value.message.message.content).toEqual([
+          { type: 'text', text: DESKTOP_CONTEXT_NOTICE },
+        ]);
+        next.value.onSent();
+      }
+    } finally {
+      messageQueue.clear();
+      messageQueue.stop();
+    }
+  });
+
   it.each(['anthropic', 'anthropic-copilot', 'anthropic-codex', 'glm'])(
     'enforces the same explicit per-session percentage for %s',
     (providerId) => {

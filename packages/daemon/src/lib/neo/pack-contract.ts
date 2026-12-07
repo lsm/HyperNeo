@@ -61,6 +61,7 @@ export interface NeoTodoPack {
   };
   schema(db: Database): void;
   writerAdd?: true;
+  planRevision?(todo: NeoTodo): string | null;
   planFacts?(todo: NeoTodo, steps: readonly NeoTodo[]): Promise<string | null>;
   check(todo: NeoTodo, context?: { readOnly: true }): Promise<NeoTodoCheckResult | null>;
   statusLine(todo: NeoTodo): NeoStatusLine | null;

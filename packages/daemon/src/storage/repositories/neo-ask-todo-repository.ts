@@ -32,6 +32,8 @@ import { createMailboxEntry } from '../../lib/mailbox/entry.ts';
 import { decideNeoAskLifecycle } from '../../lib/neo/ask-lifecycle.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
+import { neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
+import { neoPlanSubject, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
 import { neoTodoStorage } from '../../lib/neo/packs/todo-storage.ts';
 import {
   type NeoQuestionPrune,
@@ -194,6 +196,7 @@ export type NeoQuestionDraft = Pick<
   NeoQuestion,
   | 'text'
   | 'retireWhen'
+  | 'subject'
   | 'kind'
   | 'options'
   | 'optionDetails'
@@ -215,7 +218,7 @@ export type NeoQuestionDraft = Pick<
 const QUESTION_SELECT = `SELECT id, ask_id AS askId, session_id AS sessionId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
   answer_provenance_json AS answerProvenanceJson, answered_at AS answeredAt, retired_reason AS retiredReason, replaced_by AS replacedBy,
-  retire_when_json AS retireWhenJson, confirm_json AS confirmJson, archive_json AS archiveJson, action_json AS actionJson, reply_to_json AS replyToJson, artifacts_json AS artifactsJson, source_session_json AS sourceSessionJson, document, cause, actions_applied_at AS actionsAppliedAt, held_at AS heldAt, hold_requests AS holdRequests, created_at AS createdAt FROM neo_questions`;
+  subject_json AS subjectJson, retire_when_json AS retireWhenJson, confirm_json AS confirmJson, archive_json AS archiveJson, action_json AS actionJson, reply_to_json AS replyToJson, artifacts_json AS artifactsJson, source_session_json AS sourceSessionJson, document, cause, actions_applied_at AS actionsAppliedAt, held_at AS heldAt, hold_requests AS holdRequests, created_at AS createdAt FROM neo_questions`;
 
 type AttachedQuestion = Extract<NeoQuestion, { askId: string }>;
 type StandaloneQuestion = Extract<NeoQuestion, { sessionId: string }>;
@@ -251,6 +254,7 @@ type QuestionRow = Omit<
   holdRequests: string | null;
   answerProvenanceJson: string | null;
   retireWhenJson: string | null;
+  subjectJson: string | null;
   artifactsJson: string | null;
   sourceSessionJson: string | null;
   confirmJson: string | null;
@@ -272,6 +276,7 @@ const toQuestion = ({
   sessionId,
   answerProvenanceJson,
   retireWhenJson,
+  subjectJson,
   confirmJson,
   archiveJson,
   actionJson,
@@ -297,6 +302,7 @@ const toQuestion = ({
   ...(answerProvenanceJson
     ? { answerProvenance: JSON.parse(answerProvenanceJson) as NeoAnswerProvenance }
     : {}),
+  ...(subjectJson ? { subject: JSON.parse(subjectJson) as NeoQuestion['subject'] } : {}),
   ...(retireWhenJson ? { retireWhen: JSON.parse(retireWhenJson) as NeoTodoCheck } : {}),
   ...row,
   ...(askId === null ? { sessionId: sessionId! } : { askId }),
@@ -1117,7 +1123,15 @@ export class NeoAskTodoRepository {
         const sessions = new NeoTodoSessionRepository(this.db);
         sessions.recordNudge(todo.id, { ...sessions.readNudge(todo.id), since: now, nudges: 0 });
       }
-      if (prune && (patch.state || 'instruction' in patch || 'dependsOn' in patch))
+      if (
+        prune &&
+        (patch.state ||
+          'title' in patch ||
+          'instruction' in patch ||
+          'doneWhen' in patch ||
+          'dependsOn' in patch ||
+          'check' in patch)
+      )
         this.pruneQuestions(todo.askId, now);
       const after = this.getTodo(todo.id)!;
       this.queueGoalStepReport(before, after, row.revision);
@@ -1163,6 +1177,22 @@ export class NeoAskTodoRepository {
       )
       .get(id) as TodoRow | null;
     return row ? toTodo(row) : null;
+  }
+
+  planFacts(
+    todo: NeoTodo,
+    cards: readonly NeoQuestion[] = [],
+    family: readonly NeoTodo[] = this.listFamilyTodos(todo.askId)
+  ) {
+    const facts = neoRecordedPlanFacts(todo, family, cards);
+    const read =
+      facts.plan &&
+      todo.check &&
+      neoTodoPolicies(this.db).find(({ id }) => id === todo.check?.pack)?.todos?.planRevision;
+    return {
+      ...facts,
+      subject: facts.plan ? neoPlanSubject(todo, facts.steps, read ? read(todo) : '') : null,
+    };
   }
 
   openQuestionChecks() {
@@ -1370,7 +1400,7 @@ export class NeoAskTodoRepository {
     this.db
       .prepare(
         `INSERT INTO neo_questions (id, ask_id, session_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
-           todos, confirm_json, archive_json, action_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           todos, confirm_json, archive_json, action_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, subject_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -1394,6 +1424,7 @@ export class NeoAskTodoRepository {
         draft.artifacts ? JSON.stringify(draft.artifacts) : null,
         draft.sourceSession ? JSON.stringify(draft.sourceSession) : null,
         draft.retireWhen ? JSON.stringify(draft.retireWhen) : null,
+        draft.subject ? JSON.stringify(draft.subject) : null,
         draft.cause ?? null,
         now
       );
@@ -1414,7 +1445,9 @@ export class NeoAskTodoRepository {
   ): NeoQuestion | null | string {
     if (
       question.askId === undefined ||
-      (question.cause !== NEO_REMOVED_PREREQUISITE && question.cause !== NEO_PLAN_DESIGN_SCOPE)
+      (!question.subject &&
+        question.cause !== NEO_REMOVED_PREREQUISITE &&
+        question.cause !== NEO_PLAN_DESIGN_SCOPE)
     )
       return this.answerQuestion(
         question,
@@ -1431,6 +1464,10 @@ export class NeoAskTodoRepository {
       if (!current?.askId || current.state !== 'open' || (requireUnheld && current.heldAt != null))
         return null;
       const family = this.listFamilyTodos(current.askId);
+      if (current.subject) {
+        if (by !== 'button') return 'button_required: the human must use the card button.';
+        if (this.prunePlanSignoff(current, now)) return 'question_closed: the plan changed.';
+      }
       const effects = [
         ...planNeoRemovedPrerequisiteAnswer(current, family, answer, by, now),
         ...planNeoDesignScopeAnswer(current, family, answer, by),
@@ -1612,6 +1649,13 @@ export class NeoAskTodoRepository {
       NeoAskTodoRepository.pruneAskQuestions(this, id, now);
   }
 
+  prunePlanSignoff(question: NeoQuestion, now: number): boolean {
+    const current = this.getQuestion(question.id);
+    if (!current?.subject || current.state !== 'open') return false;
+    NeoAskTodoRepository.pruneOpenQuestion(this, current, now);
+    return this.getQuestion(current.id)?.state === 'retired';
+  }
+
   private static readonly pruneOpenQuestion = (
     superpipe({})('neo.question.prune-open') as PipelineAPI
   )
@@ -1622,7 +1666,18 @@ export class NeoAskTodoRepository {
       ['store', 'question'],
       'family'
     )
-    .pipe(planNeoQuestionPrune, ['question', 'family'], 'result:plan')
+    .pipe(
+      (store: NeoAskTodoRepository, question: NeoQuestion, family: readonly NeoTodo[]) => {
+        const todo = question.subject && family.find(({ id }) => id === question.todoId);
+        return planNeoQuestionPrune(
+          question,
+          family,
+          todo ? store.planFacts(todo, [], family).subject : null
+        );
+      },
+      ['store', 'question', 'family'],
+      'result:plan'
+    )
     .pipe(
       (store: NeoAskTodoRepository, question: NeoQuestion, plan: NeoQuestionPrune, now: number) => {
         const changed =

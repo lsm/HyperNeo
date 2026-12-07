@@ -1,3 +1,4 @@
+import type { NeoPlanSubject } from '@hyperneo/shared/types/neo-ask';
 import { sameEffort } from '@hyperneo/shared/thinking';
 import {
   EXCLUSIVE_WORKSPACE_REFUSAL,
@@ -400,7 +401,7 @@ type StartDraft = z.infer<typeof StartWorkInputSchema>;
 type StartInput = StartDraft & { place: z.infer<typeof PlaceSchema> } & Pick<
     StartRequest,
     'inPlace' | 'prepareFolder'
-  > & { planStepIds?: string[] };
+  > & { planStepIds?: string[]; planSubject?: NeoPlanSubject };
 type SendInput = z.infer<typeof SendWorkInputSchema>;
 type WorkTarget = NeoDeliveryTarget;
 type RefInput = z.infer<typeof WorkRefInputSchema>;
@@ -531,7 +532,9 @@ const workTarget = (input: StartInput | SendInput): WorkTarget =>
     ? { verb: 'send', ref: input.ref }
     : {
         verb: 'start',
-        ...(input.planStepIds ? { planStepIds: input.planStepIds } : {}),
+        ...(input.planStepIds
+          ? { planStepIds: input.planStepIds, planSubject: input.planSubject }
+          : {}),
         ...(input.place.daemon && !input.checkPlan && (input.role ?? 'do') === 'do'
           ? { role: 'do' as const }
           : {}),
@@ -885,7 +888,12 @@ export async function startWork(
     return result;
   }
   const { daemon: _daemon, ...place } = input.place;
-  const { checkPlan: _checkPlan, planStepIds: _planStepIds, ...forwarded } = input;
+  const {
+    checkPlan: _checkPlan,
+    planStepIds: _planStepIds,
+    planSubject: _planSubject,
+    ...forwarded
+  } = input;
   const result = await forwardWork(
     route.daemon,
     'work.start',

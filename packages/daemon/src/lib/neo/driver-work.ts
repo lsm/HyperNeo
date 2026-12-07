@@ -1,3 +1,4 @@
+import type { NeoPlanSubject } from '@hyperneo/shared/types/neo-ask';
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { planNeoWorkerName } from './worker-name.ts';
 import {
@@ -138,7 +139,11 @@ export const NeoDriverTargetSchema = z.discriminatedUnion('verb', [
 
 export type NeoDriverTarget = z.infer<typeof NeoDriverTargetSchema>;
 export type NeoDeliveryTarget =
-  | (Extract<NeoDriverTarget, { verb: 'start' }> & { planStepIds?: string[]; role?: 'do' })
+  | (Extract<NeoDriverTarget, { verb: 'start' }> & {
+      planStepIds?: string[];
+      planSubject?: NeoPlanSubject;
+      role?: 'do';
+    })
   | Extract<NeoDriverTarget, { verb: 'send' }>;
 const DriverReplySchema = z.discriminatedUnion('ok', [
   z.object({

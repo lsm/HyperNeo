@@ -39,7 +39,8 @@ try {
   });
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
-  assert.notEqual(app.server.port, 8399);
+  assert(app.server.port > 0 && app.server.port !== 8399);
+  evidence.port = app.server.port;
   service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
   const db = app.db.getDatabase();
   const root = 'neo:00000000-0000-4000-8000-00000000a771';
@@ -178,8 +179,50 @@ try {
   assert(stoppedTold.lists[0]!.includes(`${entry('stopped-environment')}its worker hit an environment blocker;`));
   assert(stoppedTold.lists[0]!.includes(`${entry('stopped-check')}its pack judged the check blocked;`));
   assert(!stoppedTold.lists[0]!.includes('(stopped-held)'), 'a held todo is not on the list');
+  add('active-plan', { plan: true }, clock);
+  add('design-only', { plan: true, deliveryScope: 'design' }, clock);
+  const planLine = async (name: string, hours: number, reason: string) => {
+    const told = await sweep(name, hours);
+    assert.equal(told.lists.length, 1);
+    assert.equal(told.wakes.length, 0);
+    const line = told.lists[0]!.split('\n').find((line) => line.startsWith(entry('active-plan')));
+    assert.equal(line?.split(';')[0], `${entry('active-plan')}${reason}`);
+    assert(told.lists[0]!.includes(`${entry('design-only')}it is ready and the daemon cannot start it;`));
+  };
+  await planLine('plan has no steps', 7, 'the plan is missing implementation steps');
+  add('build-step', { dependsOn: ['active-plan'] }, clock);
+  await planLine('steps have no check', 8, 'the current plan steps need a check');
+  db.prepare('UPDATE neo_todos SET plan_check_json = ? WHERE id = ?').run(
+    JSON.stringify({
+      session: 'synthetic-checker',
+      model: 'synthetic-model',
+      stepIds: ['build-step'],
+      anotherModelUsable: false,
+    }),
+    'active-plan'
+  );
+  await planLine('checked steps have no sign-off', 9, 'the current plan steps need human sign-off');
+  todos.askQuestion(
+    'signoff',
+    'ask',
+    {
+      text: 'Sign off on the current plan steps?',
+      kind: 'choice',
+      options: ['Sign off'],
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+      cause: 'plan-signoff',
+      todoId: 'active-plan',
+      todos: ['build-step'],
+    },
+    clock
+  );
+  const openSignoff = await sweep('an open sign-off card owns the plan', 10);
+  assert.equal(openSignoff.lists.length, 1);
+  assert(!openSignoff.lists[0]!.includes('(active-plan)'));
   evidence.passed = true;
-  console.log('PASS');
+  console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
 } catch (error) {
   evidence.error = String(error);
   throw error;

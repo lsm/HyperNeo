@@ -1,14 +1,22 @@
-import type { NeoPlanCheck, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { createHash } from 'node:crypto';
+import { canonicalJson } from '../agent/prompt-comparison.ts';
+import type {
+  NeoPlanCheck,
+  NeoPlanSubject,
+  NeoQuestion,
+  NeoTodo,
+} from '@hyperneo/shared/types/neo-ask';
 import type { NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
 import type { WorkRef } from '../drivers/types.ts';
 
 export const NEO_PLAN_SIGNOFF = 'plan-signoff';
 
-type PlanFacts = {
+export type PlanFacts = {
   todo: NeoTodo;
   plan: boolean;
   steps: readonly NeoTodo[];
   cards: readonly NeoQuestion[];
+  subject?: NeoPlanSubject | null;
 };
 
 export function livePlanSteps(todoId: string, todos: readonly NeoTodo[]): NeoTodo[] {
@@ -24,7 +32,7 @@ export function neoRecordedPlanFacts(
     todo,
     plan: !(todo.planCheck && 'legacy' in todo.planCheck) && todo.plan === true,
     steps: livePlanSteps(todo.id, todos),
-    cards: cards.filter((card) => card.todoId === todo.id && card.state === 'answered'),
+    cards: cards.filter((card) => card.todoId === todo.id),
   };
 }
 
@@ -47,8 +55,48 @@ export function samePlanSteps(ids: readonly string[], steps: readonly NeoTodo[])
   return ids.length === steps.length && steps.every((step) => supplied.has(step.id));
 }
 
+const planHash = (value: unknown) =>
+  createHash('sha256').update(canonicalJson(value)).digest('hex');
+
+function neoPlanFingerprint(steps: readonly NeoTodo[], scope: NeoPlanSubject['scope']): string {
+  return planHash([
+    scope,
+    steps
+      .toSorted((a, b) => a.id.localeCompare(b.id))
+      .map(({ id, title, instruction, doneWhen, check, dependsOn }) =>
+        planHash([id, title, instruction, doneWhen, check, (dependsOn ?? []).toSorted()])
+      ),
+  ]);
+}
+
+export function neoPlanSubject(todo: NeoTodo, steps: readonly NeoTodo[], revision: string | null) {
+  const scope = todo.deliveryScope ?? 'implementation';
+  return revision === null
+    ? null
+    : { revision, scope, fingerprint: neoPlanFingerprint(steps, scope) };
+}
+
+export function matchesPlanSubject(subject: NeoPlanSubject, current?: NeoPlanSubject | null) {
+  return (
+    subject.revision === current?.revision &&
+    subject.scope === current.scope &&
+    subject.fingerprint === current.fingerprint
+  );
+}
+
+function currentPlanCard(card: NeoQuestion, { steps, subject }: PlanFacts): boolean {
+  return (
+    samePlanSteps(card.todos, steps) && (!card.subject || matchesPlanSubject(card.subject, subject))
+  );
+}
+
 export type PlanCheckScope = {
-  delivery: { todoId: string; model: string | null; stepIds: string[] } | null;
+  delivery: {
+    todoId: string;
+    model: string | null;
+    stepIds: string[];
+    subject?: NeoPlanSubject;
+  } | null;
   todo: { projectId: string | null } | null;
   doer: { ref: WorkRef; model?: string | null } | null;
 };
@@ -58,6 +106,7 @@ type PlanCheckFacts = PlanCheckScope & {
   ref: WorkRef;
   stepIds: string[];
   anotherModelUsable: boolean;
+  verdict?: 'pass' | 'fail';
 };
 
 type PlanCheckWrite = { todoId: string; check: Exclude<NeoPlanCheck, { legacy: true }> };
@@ -82,6 +131,7 @@ export function decidePlanCheck({
   ref,
   stepIds,
   anotherModelUsable,
+  verdict,
 }: PlanCheckFacts): { value: PlanCheckWrite } | { reason: PlanCheckRefusal } {
   const refuse = (reason: PlanCheckRefusal['reason']) => ({
     reason: { kind: 'rejected' as const, reason },
@@ -109,46 +159,92 @@ export function decidePlanCheck({
   return {
     value: {
       todoId: delivery.todoId,
-      check: { session: sender, model, stepIds, anotherModelUsable },
+      check: {
+        session: sender,
+        model,
+        stepIds,
+        anotherModelUsable,
+        subject: delivery.subject,
+        verdict,
+      },
     },
   };
 }
 
-function currentPlanCheck(todo: NeoTodo, steps: readonly NeoTodo[]): boolean {
+function currentPlanCheck({ todo, steps, subject }: PlanFacts): boolean {
   const check = todo.planCheck;
-  return !!check && !('legacy' in check) && samePlanSteps(check.stepIds, steps);
+  return (
+    !!check &&
+    !('legacy' in check) &&
+    check.verdict !== 'fail' &&
+    samePlanSteps(check.stepIds, steps) &&
+    (!check.subject || matchesPlanSubject(check.subject, subject))
+  );
 }
 
-export function neoPlanRefusal(
-  { todo, plan, steps, cards }: PlanFacts,
+const LIVE_PLAN_GAPS = {
+  plan_steps_missing: 'Add the plan steps as dependent todos.',
+  plan_check_missing:
+    'Check the current plan steps with work.start checkPlan:true, then ask for sign-off with neo.question.ask signoff:true.',
+  plan_signoff_missing: 'Ask the human to sign off on the current steps.',
+} as const;
+
+export type NeoLivePlanGap = keyof typeof LIVE_PLAN_GAPS;
+
+function neoLivePlanGap(
+  facts: PlanFacts,
   through: 'steps' | 'check' | 'signoff' = 'signoff'
-): string | null {
-  if (!plan) {
-    if (steps.length || !todo.producesFollowUp || todo.state !== 'done') return null;
-    return `follow_up_missing: todo "${todo.title}" (${todo.id}) produces follow-up work and no todo follows it. Add each follow-up with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done, or settle dropped.`;
-  }
-  if (!steps.length) {
-    if (todo.deliveryScope === 'design') return null;
-    if (todo.state !== 'done') return 'plan_steps_missing: Add the plan steps as dependent todos.';
-    return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. Add the next step with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done. If the design may be the whole outcome, ask the human with neo.question.ask designScope:true todoId:"${todo.id}"; their press makes it design-only. Otherwise settle dropped.`;
-  }
-  if (through === 'steps' || todo.state === 'done') return null;
-  if (!currentPlanCheck(todo, steps))
-    return 'plan_check_missing: Check the current plan steps with work.start checkPlan:true, then ask for sign-off with neo.question.ask signoff:true.';
+): NeoLivePlanGap | null {
+  const { todo, steps, cards } = facts;
+  if (!steps.length) return todo.deliveryScope === 'design' ? null : 'plan_steps_missing';
+  if (through === 'steps') return null;
+  if (!currentPlanCheck(facts)) return 'plan_check_missing';
   if (through === 'check') return null;
   const signed = cards.some((card) => {
     const picked = [card.answer].flat();
     return (
       card.cause === NEO_PLAN_SIGNOFF &&
+      card.state === 'answered' &&
       card.kind === 'choice' &&
       card.options?.length === 1 &&
-      card.answeredBy !== null &&
+      (card.subject ? card.answeredBy === 'button' : card.answeredBy !== null) &&
       picked.length === 1 &&
       picked[0] === card.options[0] &&
-      samePlanSteps(card.todos, steps)
+      currentPlanCard(card, facts)
     );
   });
-  return signed ? null : 'plan_signoff_missing: Ask the human to sign off on the current steps.';
+  return signed ? null : 'plan_signoff_missing';
+}
+
+export function neoPlanRefusal(
+  facts: PlanFacts,
+  through: 'steps' | 'check' | 'signoff' = 'signoff'
+): string | null {
+  const { todo, plan, steps } = facts;
+  if (!plan) {
+    if (steps.length || !todo.producesFollowUp || todo.state !== 'done') return null;
+    return `follow_up_missing: todo "${todo.title}" (${todo.id}) produces follow-up work and no todo follows it. Add each follow-up with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done, or settle dropped.`;
+  }
+  if (todo.state === 'done') {
+    if (steps.length || todo.deliveryScope === 'design') return null;
+    return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. Add the next step with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done. If the design may be the whole outcome, ask the human with neo.question.ask designScope:true todoId:"${todo.id}"; their press makes it design-only. Otherwise settle dropped.`;
+  }
+  const gap = neoLivePlanGap(facts, through);
+  return gap ? `${gap}: ${LIVE_PLAN_GAPS[gap]}` : null;
+}
+
+export function neoPlanAttention(facts: PlanFacts): NeoLivePlanGap | 'signoff_open' | null {
+  if (!facts.plan) return null;
+  const gap = neoLivePlanGap(facts);
+  if (
+    gap === 'plan_signoff_missing' &&
+    facts.cards.some(
+      (card) =>
+        card.cause === NEO_PLAN_SIGNOFF && card.state === 'open' && currentPlanCard(card, facts)
+    )
+  )
+    return 'signoff_open';
+  return gap;
 }
 
 export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJudgement) {

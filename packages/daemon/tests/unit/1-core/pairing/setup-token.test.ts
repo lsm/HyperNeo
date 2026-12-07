@@ -67,6 +67,7 @@ describe('first-run setup link', () => {
     link = await mintSetupToken(gateway, join(dir, 'setup-token'));
     return link?.token ?? null;
   };
+  const setupStatus = () => route(new Request('http://127.0.0.1:9311/setup', { method: 'HEAD' }));
   const owners = () =>
     writer
       .prepare(
@@ -122,9 +123,15 @@ describe('first-run setup link', () => {
 
   test('an unused token dies when ordinary pairing closes its window, even after a reset', async () => {
     const first = await mint();
+    const ready = await setupStatus();
+    expect(ready.status).toBe(204);
+    expect(ready.headers.get('cache-control')).toBe('no-store');
+    expect(await ready.text()).toBe('');
     pairByCode();
+    expect((await setupStatus()).status).toBe(409);
     expect((await open(first)).status).not.toBe(200);
     reset();
+    expect((await setupStatus()).status).toBe(409);
     expect((await open(first)).status).not.toBe(200);
     expect(owners()).toHaveLength(0);
 
