@@ -80,9 +80,9 @@ try {
     const url = 'https://github.com/example/project/pull/88';
     const head = 'a'.repeat(40);
     const pr = join(run, 'pr.json');
-    writeFileSync(pr, JSON.stringify({ headRefOid: head, state: 'OPEN' }));
+    writeFileSync(pr, JSON.stringify({ url, headRefOid: head, state: 'OPEN' }));
     writeFileSync(join(run, 'bin/gh'), `#!/bin/sh
-if [ "$1 $2 $3 $4 $5" = "pr view ${url} --json headRefOid,state" ]; then
+if [ "$1 $2 $3 $4 $5" = "pr view ${url} --json url,headRefOid,state" ]; then
   exec cat "${pr}"
 fi
 exit 1
@@ -114,7 +114,7 @@ exit 1
     assert.match(JSON.stringify(retire), /human_decision_required/);
     const answer = { questionId: opened.question.id, answer: 'Merge' };
     const pushedHead = 'b'.repeat(40);
-    writeFileSync(pr, JSON.stringify({ headRefOid: pushedHead, state: 'OPEN' }));
+    writeFileSync(pr, JSON.stringify({ url, headRefOid: pushedHead, state: 'OPEN' }));
     assert.match((await rpc('neo.question.answer', answer)).reason ?? '', /question_superseded/);
     const expired = await rpc('neo.question.get', { questionId: opened.question.id });
     assert.equal(expired.question?.state, 'retired');
@@ -135,7 +135,9 @@ exit 1
     assert.equal(app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
       'to.sessionId': owner, messageUuid: `neo-question-retired:${reissued.question.id}`,
     }).length, 1);
-    writeFileSync(pr, JSON.stringify({ headRefOid: pushedHead, state: 'OPEN' }));
+    writeFileSync(pr, JSON.stringify({ url: 'https://github.com/example/project/pull/89', headRefOid: pushedHead, state: 'OPEN' }));
+    assert.match((await ask(updated)).reason ?? '', /merge_card_scope_conflict/);
+    writeFileSync(pr, JSON.stringify({ url, headRefOid: pushedHead, state: 'OPEN' }));
     const current = await ask(updated);
     assert(current.ok && current.question);
     const gate = () => decideCodingDaemonMerge({
