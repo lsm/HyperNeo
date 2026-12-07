@@ -8,6 +8,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { checkOxapBinary } from '../../../packages/daemon/src/lib/oxap/oxap-binary.ts';
 import { releaseName } from '../../../packages/daemon/src/lib/oxap/oxap-install.ts';
 import { readHubOptions } from '../../../packages/daemon/src/lib/oxap/oxap-settings.ts';
+import { OXAP_ENVELOPE } from '../../../packages/daemon/src/lib/oxap/oxap-hub-codec.ts';
 import { OxapHubRequestError } from '../../../packages/daemon/src/lib/oxap/oxap-hub-client.ts';
 import { decideReopenFailure } from '../../../packages/daemon/src/lib/oxap/oxap-session-open.ts';
 import { getSdkStartupGate } from '../../../packages/daemon/src/lib/agent/sdk-startup-gate.ts';
@@ -423,7 +424,7 @@ try {
     };
     await turn('Synthetic turn before resave', 1);
     const before = await liveHub(app);
-    const servedConfig = () => JSON.parse(readFileSync(join(stateDirectory, 'oap-serve.json'), 'utf8')) as { adapters: Record<string, { executable?: string; environment?: string[] }> };
+    const servedConfig = () => JSON.parse(readFileSync(join(stateDirectory, 'oap-serve.json'), 'utf8')).agent as { adapters: Record<string, { executable?: string; environment?: string[] }> };
     assert.equal(servedConfig().adapters['anthropic-codex']?.executable, peer);
     assert.deepEqual(servedConfig().adapters['anthropic-codex']?.environment, ['HOME', 'CODEX_HOME']);
     assert(!readFileSync(join(stateDirectory, 'oap-serve.json'), 'utf8').includes('sk-synthetic'));
@@ -615,7 +616,7 @@ try {
     const refusal = await engineHub.request('settings', {
       session_id: firstId,
       request: {
-        protocol: 'open-agent-protocol', version: '0.1', profile: 'open-agent-protocol.agent-control-core',
+        ...OXAP_ENVELOPE,
         type: 'session.settings.update.request', id: 'synthetic-settings', session_id: firstId,
         payload: { session_id: firstId, compaction_policy: { kind: 'off' } },
       },

@@ -21,7 +21,7 @@ const moved = [
   {
     file: 'packs/coding/home/github.ts',
     name: 'neo.home.github',
-    text: 'After local setup, propose a private GitHub neo-home once on an open root-Neo ask using askId. Without GitHub it stays local; repeats reuse the stored proposal, including Keep local. To create and push, pass questionId only: requires the human to pick Create private repo on the exact daemon-bound card. External creation is reserved once; creation_unconfirmed needs human reconciliation and never replays. Does not clone or change existing origin. Root Neo or local human only.',
+    text: 'After local setup, propose a private GitHub neo-home once on an open root-Neo matter using askId. Without GitHub it stays local; repeats reuse the stored proposal, including Keep local. To create and push, pass questionId only: requires the human to pick Create private repo on the exact daemon-bound card. External creation is reserved once; creation_unconfirmed needs human reconciliation and never replays. Does not clone or change existing origin. Root Neo or local human only.',
   },
   {
     file: 'home/operations.ts',
@@ -67,12 +67,12 @@ const moved = [
   {
     file: 'packs/coding/pr-file-operation.ts',
     name: 'neo.coding.pr.file',
-    text: 'Attach a complete PR file as an immutable document, never a diff. Owner Neo only. Pass an ask/todo context, GitHub owner/repo#N or PR URL, listed path, current 40-hex headSha and a stable requestId. Reuse the UUID only for identical inputs; a changed head/path/PR needs a fresh UUID. Returns an ArtifactRef usable in neo.question.ask artifacts. Explain changes in card text.',
+    text: 'Attach a complete PR file as an immutable document, never a diff. Owner Neo only. Pass a matter/todo context, GitHub owner/repo#N or PR URL, listed path, current 40-hex headSha and a stable requestId. Reuse the UUID only for identical inputs; a changed head/path/PR needs a fresh UUID. Returns an ArtifactRef usable in neo.question.ask artifacts. Explain changes in card text.',
   },
   {
     file: 'packs/coding/project-tree-operations.ts',
     name: 'neo.project.move',
-    text: 'Move an avatar under another parent or root, preserving its asks and context. Any local session; refuses cycles and stale revisions.',
+    text: 'Move an avatar under another parent or root, preserving its matters and context. Any local session; refuses cycles and stale revisions.',
   },
   {
     file: 'packs/coding/project-tree-operations.ts',
@@ -122,7 +122,7 @@ const moved = [
   {
     file: 'project-forget-operation.ts',
     name: 'neo.project.forget',
-    text: 'Delete a project at the human’s request: its workspace aliases and row go, so its repositories leave the PR ledger. The repository and local folders are untouched; new work in one of its folders creates a project again. Root Neo or the local human only (root_or_human_only). Settled asks move to the root. Refuses the Inbox (project_protected) and a project that still has child sections, cards, open asks, merges or worker bindings (project_in_use); an unknown id is project_missing.',
+    text: 'Delete a project at the human’s request: its workspace aliases and row go, so its repositories leave the PR ledger. The repository and local folders are untouched; new work in one of its folders creates a project again. Root Neo or the local human only (root_or_human_only). Settled asks move to the root. Refuses the Inbox (project_protected) and a project that still has child sections, cards, open matters, merges or worker bindings (project_in_use); an unknown id is project_missing.',
   },
   {
     file: 'publication-operation.ts',
@@ -142,7 +142,7 @@ const moved = [
   {
     file: 'session-archive-operation.ts',
     name: 'neo.session.archive',
-    text: 'Archive a session by its work.find ref through its driver, through the human caller or a bound Neo session. For local sessions, Neo may archive only recorded daemon-started workers; other sessions return not_started_by_us. For those, never send the human to the UI or stop after one refusal: list them all on one neo.question.ask archive card. When the human presses its option, the daemon archives each with that questionId and tells you what it archived or refused. Refuses sessions a doing todo is working in, running or waiting turns, unsupported drivers and unreadable state. Preserves the conversation. archived false means it was already archived. Managed clean/pushed worktrees are removed after archiving; the optional worktree receipt reports removal or retention with its reason. Changed, unpushed or unverifiable worktrees are kept. An attached daemon must also support this operation.',
+    text: 'Archive a session by its work.find ref through its driver, through the human caller or a bound Neo session. Neo can archive a recorded worker on the daemon that started it, including on a paired daemon. Other sessions return not_started_by_us. List local sessions with that refusal on one neo.question.ask archive card. When the human presses its option, the daemon archives each with that questionId and tells you what it archived or refused. For a paired session with that refusal, tell the human the owning daemon did not start it. Refuses sessions a doing todo is working in, running or waiting turns, unsupported drivers and unreadable state. Preserves the conversation. archived false means it was already archived. Managed clean/pushed worktrees are removed after archiving; the optional worktree receipt reports removal or retention with its reason. Changed, unpushed or unverifiable worktrees are kept. An attached daemon must also support this operation.',
   },
   {
     file: 'speech.ts',

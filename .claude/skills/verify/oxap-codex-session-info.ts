@@ -44,6 +44,10 @@ for line in sys.stdin:
  if method=='initialize': result={'userAgent':'synthetic','codexHome':'synthetic','platformFamily':'unix','platformOs':'macos'}
  elif method=='account/read': result={'account':{'type':'chatgpt'},'requiresOpenaiAuth':True}
  elif method=='model/list': result={'data':[{'id':'gpt-6-luna','model':'gpt-6-luna','isDefault':True}]}
+ elif method=='mcpServerStatus/list':
+  result={'data':[{'name':'hyperneo-operations','tools':{'verify_lookup':{'name':'verify_lookup','inputSchema':{'type':'object'}}}}]}
+ elif method=='skills/list':
+  result={'data':[{'cwd':params['cwds'][0],'skills':[{'name':'summarize','description':'Summarize a thread','enabled':False}]}]}
  elif method in ('thread/start','thread/resume'):
   result={'thread':{'id':params.get('threadId','native-thread')},'model':'gpt-6-luna','cwd':params.get('cwd','/'),'approvalPolicy':'on-request','sandbox':{'type':'workspaceWrite','writableRoots':[],'networkAccess':False}}
  elif method=='turn/start': result={'turn':{'id':'turn-'+str(call['id']),'status':'inProgress'}}
@@ -110,7 +114,7 @@ const web = Bun.serve({
   },
 });
 
-async function screenshot(sessionId: string, name: string, showMcp = false) {
+async function screenshot(sessionId: string, name: string, showDetails = false) {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const browser = await chromium.launch({ headless: true, executablePath: process.env.VERIFY_BROWSER });
   try {
@@ -126,13 +130,19 @@ async function screenshot(sessionId: string, name: string, showMcp = false) {
     await page.screenshot({ path: join(evidence, `${name}.png`), animations: 'disabled' });
     await page.screenshot({ path: join(evidence, `${name}-status.png`), clip: { x: 280, y: 740, width: 1000, height: 110 }, animations: 'disabled' });
     let mcpPanel: string | null = null;
-    if (showMcp) {
+    let toolsPanel: string | null = null;
+    let skillsPanel: string | null = null;
+    if (showDetails) {
       await page.getByRole('button', { name: /Session Started/ }).click({ timeout: 10_000 });
       const label = page.getByText('MCP Servers:', { exact: true });
       if (await label.isVisible()) mcpPanel = (await label.locator('..').innerText()).trim();
+      const toolHeading = page.getByText('Tools (1):', { exact: true });
+      if (await toolHeading.isVisible()) toolsPanel = (await toolHeading.locator('..').innerText()).trim();
+      const skillHeading = page.getByText('Skills (1):', { exact: true });
+      if (await skillHeading.isVisible()) skillsPanel = (await skillHeading.locator('..').innerText()).trim();
       await page.screenshot({ path: join(evidence, 'session-mcp.png'), animations: 'disabled' });
     }
-    return { ringTitle, ringText, mcpPanel };
+    return { ringTitle, ringText, mcpPanel, toolsPanel, skillsPanel };
   } finally {
     await browser.close();
   }
@@ -205,6 +215,11 @@ async function verify() {
   console.log(JSON.stringify(observed, null, 2));
   assert.equal(observed.afterTurnUi.mcpPanel, 'MCP Servers: hyperneo-operations');
   console.log('The session details show 1 MCP server: hyperneo-operations.');
+  assert.match(observed.afterTurnUi.toolsPanel ?? '', /mcp\.hyperneo-operations\.verify_lookup/);
+  assert.match(observed.afterTurnUi.toolsPanel ?? '', /Partial list: MCP tools only/);
+  assert.match(observed.afterTurnUi.skillsPanel ?? '', /summarize.*Disabled/);
+  assert.match(observed.afterTurnUi.skillsPanel ?? '', /Summarize a thread/);
+  console.log('The session details show 1 partial catalog tool and 1 disabled skill with its description.');
   assert.equal(observed.toolUseRows, 1, 'the tool call is shown');
   assert.equal(observed.sessionMetadata?.totalTokens, 54000, 'run usage reaches the session');
   const latest = contextUpdates.at(-1) as { totalUsed?: number; totalCapacity?: number } | undefined;

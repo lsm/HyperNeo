@@ -30,6 +30,33 @@ End state:
 
 Windows file ACLs (`checkWindowsCredential`) are not covered here; this runs on POSIX only.
 
+## Terminal setup
+
+Build the web bundle, then use the real CLI and an isolated Chromium to exercise
+the link on a free loopback port.
+
+```bash
+VERIFY_BROWSER="<Chromium executable>" bash .claude/skills/verify/setup-link.sh 9471 --cli
+```
+
+The daemon prints `Run hyperneo open to finish setup.` without the token. An
+opener shim records the URL given to the default browser command. The script
+checks that `--print`, SSH and a failed opener print the same link. Chromium
+follows the CLI URL, signs in as the owner and shows the first setup step. A
+second browser sees the owner wording.
+The local socket refuses an unauthenticated request, and the paired browser
+cannot read a link over WebSocket.
+
+With an owner, `hyperneo open --print` returns a fresh 60-second device link.
+Chromium follows it and signs in as one more non-owner human; a second browser
+on the same link sees the expired-link wording with no cookie. An unused link
+answers `401` after 61 seconds. With terminal approval turned off through the
+local credential, the CLI refuses and a link minted before that answers `401`.
+The device token never appears in the daemon output. Reset voiding the link is
+covered by `setup-token.test.ts`. After `reset-human`, the CLI refuses until
+the daemon restarts, then the new link grants the owner.
+The script stops and waits for the daemon before checking that its port is free.
+
 ## Web setup
 
 Build the web bundle and run the same harness with two free ports and an installed

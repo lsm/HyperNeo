@@ -447,7 +447,7 @@ describe('neo ask binding from human input', () => {
       expect(await f.add({ input })).toEqual({
         ok: false,
         reason:
-          'ask_settled: this ask is done; the todo was not added. Use neo.ask.propose with a new title.',
+          'ask_settled: this ask is done; the todo was not added. Use neo.matter.propose with a new title.',
       });
       expect(f.store.listTodos(f.slow.id)).toEqual([]);
     } finally {

@@ -11,6 +11,7 @@ import { createArtifactReferenceResolve } from '../artifacts/resolve-operation.t
 import { createBuildOperation } from '../system/build-operation.ts';
 import { daemonPairingLimiter } from '../pairing/pairing-limiter.ts';
 import { daemonPairWaits } from '../pairing/pair-waits.ts';
+import { createBrowserJoinOperations } from '../pairing/browser-join-operations.ts';
 import { createDevicePairingOperations } from '../pairing/pairing-operations.ts';
 import { createDeviceRenameOperation } from '../pairing/device-rename.ts';
 import { createHumanDeviceResetOperation } from '../pairing/human-device-reset.ts';
@@ -105,6 +106,7 @@ export function createDatabaseOperationCatalog(
       createLiveFileRead(() => db.getDatabase()),
       createArtifactReferenceResolve(() => db.getDatabase()),
       createBuildOperation(() => db.getDatabase().prepare('SELECT 1').get()),
+      ...createBrowserJoinOperations(db.gateway),
       ...createDevicePairingOperations({
         repo: () => new DevicePairingRepository(pairingDb()),
         limiter: daemonPairingLimiter,

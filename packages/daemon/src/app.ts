@@ -37,7 +37,10 @@ import { createHttpWsServer, type ServerHandle } from './lib/runtime-server/inde
 import { releaseFailedStartup } from './lib/startup-cleanup.ts';
 import { createPairRoute } from './lib/pairing/pair-route.ts';
 import { createSetupRoute, mintSetupToken, type SetupLink } from './lib/pairing/setup-token.ts';
+import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts';
+import { createLaterLinks } from './lib/pairing/later-device-link.ts';
 import { createPair2Route } from './lib/pairing/pair2-route.ts';
+import { createJoinRoute } from './lib/pairing/join-route.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
 import { createUpgradeAuthenticator, type UpgradeIdentity } from './lib/pairing/upgrade-auth.ts';
@@ -63,7 +66,8 @@ import { DaemonConfigService } from './lib/daemon-config-service.ts';
 import { SettingsManager } from './lib/settings-manager.ts';
 import { StateProjectionService } from './lib/state-projection-service.ts';
 import { BUILD_METADATA } from './lib/build-metadata.ts';
-import { dialableHost, writeRuntimeDescriptor } from './lib/runtime-descriptor.ts';
+import { runtimeUrl, writeRuntimeDescriptor } from './lib/runtime-descriptor.ts';
+import { pairingRequestReads } from './storage/repositories/pairing-request-repository.ts';
 import { createClientEventBridge } from './lib/client-event-bridge.ts';
 import {
   MAX_GITHUB_POLLING_INTERVAL_SECONDS,
@@ -419,6 +423,7 @@ export interface DaemonAppContext {
   handlePair: (req: Request) => Promise<Response>;
   handleSetup: (req: Request) => Promise<Response>;
   handlePair2: ((req: Request, remoteAddress: string | null) => Promise<Response>) | null;
+  handleJoin: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAskMarkdown: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleMessageImage: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAttachmentUpload: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
@@ -1259,6 +1264,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             }
           )
         : undefined;
+    let setupLink: (SetupLink & { origin: string }) | null = null;
+    let setupOrigin: string | null = null;
+    const laterLinks = createLaterLinks();
     const rpcHandlers = await setupRPCHandlers(
       {
         admitCodexWork:
@@ -1268,6 +1276,15 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             return codexHost.admit(send);
           }),
         codexSetup,
+        setupLinkOperation: createSetupLinkOperation(
+          () => setupLink,
+          () => db.gateway.call(pairingRequestReads, 'setupWindow'),
+          {
+            generation: () => db.gateway.call(pairingRequestReads, 'laterLinkGeneration'),
+            mint: (generation) => laterLinks.mint(generation, Date.now()),
+            origin: () => setupOrigin,
+          }
+        ),
         extensions,
         purgeClaudeFeed: (sessionIds) => purgeWorkFeedSessions(db.gateway, 'claude', sessionIds),
         deviceOf: (clientId) => transport.deviceOf(clientId),
@@ -1379,12 +1396,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       now: Date.now,
       waits: daemonPairWaits,
     });
-    let setupLink: SetupLink | null = null;
     const handleSetup = createSetupRoute({
       db: db.gateway,
       limiter: daemonPairingLimiter,
       now: Date.now,
       link: () => setupLink,
+      later: laterLinks,
     });
     const authenticateUpgrade = createUpgradeAuthenticator({
       db: () => db.gateway,
@@ -1399,6 +1416,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
           })
         : null;
+    const handleJoin = createJoinRoute({
+      db: db.gateway,
+      now: Date.now,
+      port: () => server?.port ?? config.port,
+      httpsHosts: () => settingsManager.getGlobalSettings().allowedHosts ?? [],
+      authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
+    });
     const handleAskMarkdown = createAskMarkdownHandler(
       () => sessionManager.getOperationRegistry(),
       createUpgradeAuthenticator({ db: () => db.gateway, now: Date.now, agentRead: true })
@@ -1553,6 +1577,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
         if (url.pathname === '/pair' && req.method === 'POST') return handlePair(req);
         if (url.pathname === '/setup' && req.method === 'POST') return handleSetup(req);
+        const joined = await handleJoin(req, client?.remoteAddress ?? null);
+        if (joined) return joined;
         if (handlePair2 && url.pathname.startsWith('/pair2/'))
           return handlePair2(req, client?.remoteAddress ?? null);
         if (url.pathname === '/neo-peer/message' && req.method === 'POST')
@@ -1602,12 +1628,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     removeRuntimeDescriptorFile =
       process.env.NODE_ENV === 'test' ? () => {} : writeRuntimeDescriptor(config.host, server.port);
     if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_DATA_DIR) {
-      await ensureLocalCredential(
-        db.gateway,
-        'agent',
-        new URL(`http://${dialableHost(config.host)}:${server.port}`).origin
-      );
-      setupLink = await mintSetupToken(db.gateway);
+      setupOrigin = new URL(runtimeUrl(config.host, server.port)).origin;
+      await ensureLocalCredential(db.gateway, 'agent', setupOrigin);
+      const link = await mintSetupToken(db.gateway);
+      if (link) setupLink = { ...link, origin: setupOrigin };
     }
 
     startupTimer.start('post-bind jobs + background services');
@@ -1829,6 +1853,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             logError('[Daemon] Session door not started:', error);
             return null;
           });
+    if (setupLink && sessionDoor) logInfo('Run hyperneo open to finish setup.');
     if (process.env.NODE_ENV !== 'test') {
       processWatchdog.start();
       logInfo('[Daemon] Process watchdog started');
@@ -2018,6 +2043,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       handlePair,
       handleSetup,
       handlePair2,
+      handleJoin,
       handleAskMarkdown,
       handleMessageImage,
       handleAttachmentUpload: attachments.handle,

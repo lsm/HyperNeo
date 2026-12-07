@@ -170,8 +170,8 @@ try {
   const servedAdapters = () =>
     Object.keys(
       (JSON.parse(readFileSync(join(run, 'data/oap/oap-serve.json'), 'utf8')) as {
-        adapters: Record<string, unknown>;
-      }).adapters
+        agent: { adapters: Record<string, unknown> };
+      }).agent.adapters
     ).filter((name) => name.startsWith('anthropic-copilot:'));
   assert.deepEqual(servedAdapters(), [], 'The hub started before Copilot had a catalog');
   signedIn = true;
@@ -206,9 +206,9 @@ try {
     Object.assign(chat, { native: reply.session });
   }
   const document = JSON.parse(readFileSync(join(run, 'data/oap/oap-serve.json'), 'utf8')) as {
-    adapters: Record<string, { args?: string[]; any_directory?: boolean; environment?: string[] }>;
+    agent: { adapters: Record<string, { args?: string[]; any_directory?: boolean; environment?: string[] }> };
   };
-  const expanded = Object.entries(document.adapters).filter(([name]) => name.startsWith('anthropic-copilot:'));
+  const expanded = Object.entries(document.agent.adapters).filter(([name]) => name.startsWith('anthropic-copilot:'));
   evidence.adapters = expanded.map(([name, entry]) => ({ name, args: entry.args }));
   assert.equal(expanded.length, catalog.length);
   for (const [, entry] of expanded) {

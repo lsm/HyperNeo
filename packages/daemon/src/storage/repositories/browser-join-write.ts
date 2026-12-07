@@ -220,7 +220,7 @@ class BrowserJoinWriter {
     return createJoin(this.db, { browserKey, clientAddress, browser, now });
   }
 
-  approve(requestId: string, approver: string, typedCode: string, now: number) {
+  approve(requestId: string, approver: string, typedCode: string, now = Date.now()) {
     return approveJoin(this.db, { requestId, approver, typedCode, now });
   }
 

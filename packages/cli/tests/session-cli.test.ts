@@ -122,6 +122,17 @@ describe('hyperneo send, question and build', () => {
     });
     expect(planSessionCommand(['reserve-restart', 'force'], 'cli')).toHaveProperty('reason');
   });
+
+  test('open accepts only the optional print flag', () => {
+    for (const args of [[], ['--print']]) {
+      expect(planSessionCommand(['open', ...args], 'cli')).toEqual({
+        value: { name: 'device.setup.link', input: {} },
+      });
+    }
+    for (const args of [['--remote'], ['--print', '--print']]) {
+      expect(planSessionCommand(['open', ...args], 'cli')).toHaveProperty('reason');
+    }
+  });
   test('codex-setup uses the local operation and accepts exactly one optional flag', () => {
     for (const [flags, undo, noRemoteControl] of [
       [[], false, false],

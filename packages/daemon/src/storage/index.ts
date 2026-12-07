@@ -481,18 +481,26 @@ export class Database {
     return this.getSDKReader().readMessages({ sessionId, page });
   }
 
-  searchNeoCardsAsync(query: string, cursor?: string, limit?: number): Promise<NeoCardSearchPage> {
+  searchNeoCardsAsync(
+    query: string,
+    cursor?: string,
+    limit?: number,
+    includeStandalone = false
+  ): Promise<NeoCardSearchPage> {
     if (this.getDbPath() === ':memory:') {
       return Promise.resolve(
         searchNeoCards(
           (sql, bindings) => readSearchRows(this.core.getDb(), sql, bindings),
           query,
           cursor,
-          limit
+          limit,
+          includeStandalone
         )
       );
     }
-    return this.getSDKReader().readNeoCardSearch({ cardQuery: { query, cursor, limit } });
+    return this.getSDKReader().readNeoCardSearch({
+      cardQuery: { query, cursor, limit, includeStandalone },
+    });
   }
 
   async searchWorkChatsAsync(

@@ -194,7 +194,7 @@ describe('buildNeoMemoryReview with nightly inputs', () => {
     expect(message).toContain('- language: Use English');
     expect(message).toContain('2026-12-02');
     expect(message).toContain('earlier day');
-    expect(message).toContain('neo.ask.search');
+    expect(message).toContain('neo.matter.search');
     expect(message).toContain('neo.conversation.asks.read');
     expect(message).toContain('single neo.rule.ask call');
     expect(message).toContain('Keep the memory until the human applies');

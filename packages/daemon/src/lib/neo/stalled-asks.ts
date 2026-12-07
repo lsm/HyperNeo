@@ -12,8 +12,9 @@ const neoStalledAskEvent = (ask: StalledAsk): NeoAttentionEvent => ({
   kind: 'ask.idle',
   subject: { type: 'ask', id: ask.id },
   since: ask.updatedAt,
+  identityText: `Ask: ${ask.title} (${ask.id})\nThis ask has nothing in progress. Add the next todo, or settle it.`,
   facts: {
-    text: `Ask: ${ask.title} (${ask.id})\nThis ask has nothing in progress. Add the next todo, or settle it.`,
+    text: `Matter: ${ask.title} (${ask.id})\nThis matter has nothing in progress. Add the next todo, or settle it.`,
   },
 });
 

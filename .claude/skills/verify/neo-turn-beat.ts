@@ -238,7 +238,7 @@ try {
   const askCards = () => todos.listQuestions('finished-ask');
   const followUpCards = () => todos.listQuestions('follow-up-ask');
   seen = await sweep('finished asks at three hours', finishedMinute + 180);
-  assert.match(seen.lists.at(-1)!, /Ask "finished-ask".*neo.ask.settle.*waiting 3h/);
+  assert.match(seen.lists.at(-1)!, /Ask "finished-ask".*neo.matter.settle.*waiting 3h/);
   assert.match(seen.lists.at(-1)!, /Todo "follow-up-ask-step".*neo.todo.add.*waiting 3h/);
   assert(
     messages().filter((text) => !text.startsWith('Steps waiting on your next move'))

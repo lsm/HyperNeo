@@ -96,7 +96,7 @@ try {
     assert(result.ok, JSON.stringify(result));
     return result;
   };
-  const opened = await call('neo.ask.propose', {
+  const opened = await call('neo.matter.propose', {
     title: 'Synthetic matter',
     sourcePlan: null,
     request: 'Name the workers',

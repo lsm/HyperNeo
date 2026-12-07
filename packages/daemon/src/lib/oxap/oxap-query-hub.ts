@@ -8,6 +8,7 @@ import {
 } from '@hyperneo/shared/types/oxap-harnesses';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { type OxapHubClient, OxapHubRequestError } from './oxap-hub-client.ts';
+import { OXAP_ENVELOPE } from './oxap-hub-codec.ts';
 import type { OxapQueryHub } from './oxap-query.ts';
 
 type Event = { type: string; run_id: string; [key: string]: unknown };
@@ -64,9 +65,7 @@ function envelope(
   runId?: string
 ) {
   return {
-    protocol: 'open-agent-protocol',
-    version: '0.1',
-    profile: 'open-agent-protocol.agent-control-core',
+    ...OXAP_ENVELOPE,
     type,
     id,
     session_id: sessionId,
@@ -146,7 +145,7 @@ function selectsModel(response: unknown): boolean {
 
 function readEvent(frame: ListenerInput, sessionId: string): Event | Error | undefined {
   if (frame instanceof Error) return frame;
-  if (frame.event === 'oap-subscribed') return undefined;
+  if (frame.event === 'oxap-subscribed') return undefined;
   if (frame.event !== 'envelope') return new Error(`OAP hub ${frame.event}`);
   const value = frame.data.envelope;
   if (!value || typeof value !== 'object' || Array.isArray(value)) {

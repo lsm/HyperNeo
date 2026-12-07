@@ -397,17 +397,21 @@ describe('Neo MVP', () => {
       value: { ok: false },
     });
     expect(
-      await invoke('neo.ask.doneTodos', { askId: 'missing' }, { ...caller, sessionId: 'impostor' })
+      await invoke(
+        'neo.matter.doneTodos',
+        { matterId: 'missing' },
+        { ...caller, sessionId: 'impostor' }
+      )
     ).toMatchObject({ value: { ok: false, reason: 'This operation belongs to Neo.' } });
-    expect(await invoke('neo.ask.doneTodos', { askId: 'missing' }, caller)).toMatchObject({
+    expect(await invoke('neo.matter.doneTodos', { matterId: 'missing' }, caller)).toMatchObject({
       value: { ok: false, reason: 'not_found: no such ask.' },
     });
     expect(
-      await invoke('neo.ask.read', { askId: 'missing' }, { ...caller, sessionId: 'impostor' })
+      await invoke('neo.matter.read', { matterId: 'missing' }, { ...caller, sessionId: 'impostor' })
     ).toMatchObject({
       value: { ok: false, reason: 'This operation belongs to Neo.' },
     });
-    expect(await invoke('neo.ask.read', { askId: 'missing' }, caller)).toMatchObject({
+    expect(await invoke('neo.matter.read', { matterId: 'missing' }, caller)).toMatchObject({
       value: { ok: false, reason: 'not_found: no such ask.' },
     });
     const definitions = createNeoOperations(service);
@@ -449,14 +453,14 @@ describe('Neo MVP', () => {
       'neo.todo.remove',
       'neo.todo.continue',
       'neo.todo.done',
-      'neo.ask.search',
-      'neo.ask.read',
+      'neo.matter.search',
+      'neo.matter.read',
       'neo.todo.read',
-      'neo.ask.doneTodos',
-      'neo.ask.propose',
-      'neo.ask.outcome',
-      'neo.ask.topic',
-      'neo.ask.settle',
+      'neo.matter.doneTodos',
+      'neo.matter.propose',
+      'neo.matter.outcome',
+      'neo.matter.topic',
+      'neo.matter.settle',
       'neo.topic.merge',
       'neo.question.ask',
       'neo.question.retire',
@@ -475,7 +479,7 @@ describe('Neo MVP', () => {
       'neo.coding.smoke',
       'neo.coding.result',
       'neo.pack.read',
-      'neo.ask.history',
+      'neo.matter.history',
       'neo.snapshot',
       'neo.todo.retarget',
       'neo.project.save',

@@ -42,7 +42,7 @@ Before you add a todo that needs an app:
    desktop_app_not_connected: ask the human to open HyperNeo Desktop.
 An app allowed once, or Allow all apps, is not asked again by the Mac.
 A worker's app_not_in_todo_scope means its todo does not list that app: propose
-a new ask with it.
+a new matter with it.
 
 When a worker reports desktop_app_not_connected, ask the human to open HyperNeo
 Desktop on this Mac. desktop_permissions_required means the app opened its

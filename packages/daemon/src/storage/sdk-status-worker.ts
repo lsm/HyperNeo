@@ -183,7 +183,8 @@ worker.onmessage = ({ data }) => {
             (sql, bindings) => db!.prepare(sql).all(...bindings),
             args.cardQuery.query,
             args.cardQuery.cursor,
-            args.cardQuery.limit
+            args.cardQuery.limit,
+            args.cardQuery.includeStandalone
           );
         }
         if ('query' in args) {

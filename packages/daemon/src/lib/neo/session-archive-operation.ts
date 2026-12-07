@@ -48,6 +48,9 @@ const log = new Logger('neo-session-archive');
 const isRelease = (caller: OperationCaller) =>
   caller.source === 'internal' && caller.principal === NEO_TODO_RELEASE_PRINCIPAL;
 
+const isArchiveHuman = (caller: OperationCaller) =>
+  isLocalUser(caller) && caller.device?.kind !== 'daemon';
+
 function admitArchiveCaller(
   ref: WorkRef,
   caller: OperationCaller,
@@ -55,10 +58,19 @@ function admitArchiveCaller(
   approved: boolean
 ) {
   const release = isRelease(caller);
+  const peer = caller.device?.kind === 'daemon';
+  if (peer && ref.daemon)
+    return reject('invalid_place', 'A paired daemon can only archive sessions on this daemon.');
   const binding = caller.sessionId
     ? new NeoRepository(db).getBindingBySession(caller.sessionId)
     : null;
-  if (!release && !approved && !isLocalUser(caller) && !isNeoConversationSession(caller, binding))
+  if (
+    !peer &&
+    !release &&
+    !approved &&
+    !isLocalUser(caller) &&
+    !isNeoConversationSession(caller, binding)
+  )
     return reject('human_only', 'This action needs the user or a bound Neo session.');
   const todo = new NeoTodoSessionRepository(db).doingTodoOn(
     ref,
@@ -82,7 +94,7 @@ export function admitSessionArchive(
 ) {
   const refused = admitArchiveCaller(ref, caller, db.getDatabase(), approved);
   if (refused) return refused;
-  if (!isLocalUser(caller) && !startedByUs && !approved)
+  if (!isArchiveHuman(caller) && !startedByUs && !approved)
     return reject('not_started_by_us', 'This session was not started by the daemon.');
   return null;
 }
@@ -93,7 +105,7 @@ const readStartedByUs = (
   caller: OperationCaller,
   raw: RawDatabase
 ) =>
-  'local' in route && !isLocalUser(caller)
+  'local' in route && !isArchiveHuman(caller)
     ? gatewayFor(raw).call(workStartedSessionReads, 'startedByUs', ref)
     : true;
 

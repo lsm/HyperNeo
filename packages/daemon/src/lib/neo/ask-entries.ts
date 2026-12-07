@@ -1,4 +1,5 @@
 import { projectNeoCardActions } from './card-policy.ts';
+import { matterSchema, toMatter } from './matter-operation.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type {
   NeoAsk,
@@ -14,7 +15,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { defineOperation, defineRpcAlias, type OperationCaller } from '../operations/registry.ts';
 import type { NeoPack } from './pack-contract.ts';
 import { neoTodoHeldBy } from './daemon-cards.ts';
 import { neoQuestionCodes } from './answered-cards.ts';
@@ -369,14 +370,14 @@ export function pageNeoDoneTodos(
   };
 }
 
-export function createNeoDoneTodosOperation(
+export function createNeoDoneTodosOperations(
   store: NeoAskTodoRepository,
   _sessions: NeoTodoSessionRepository,
   packs: () => readonly NeoPack[],
   admit: (caller: OperationCaller) => { value: OperationCaller } | { reason: Rejection },
   project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]> = async (todos) => [...todos]
 ) {
-  const read = (superpipe({})('neo.ask.doneTodos') as PipelineAPI)
+  const read = (superpipe({})('neo.matter.doneTodos') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admit, 'caller', 'result:outcome')
     .pipe(
@@ -418,7 +419,7 @@ export function createNeoDoneTodosOperation(
     input: z.infer<typeof DoneTodos>,
     caller: OperationCaller
   ) => Promise<DonePage | Rejection>;
-  return defineOperation({
+  const legacy = defineRpcAlias({
     name: 'neo.ask.doneTodos',
     description: neoToolDescription('neo.ask.doneTodos'),
     inputSchema: DoneTodos,
@@ -434,9 +435,22 @@ export function createNeoDoneTodosOperation(
     policy: { safetyClass: 'read', roles: ['neo'] },
     execute: read,
   });
+  const inputSchema = DoneTodos.omit({ askId: true }).extend({ matterId: DoneTodos.shape.askId });
+  return [
+    legacy,
+    defineOperation({
+      name: 'neo.matter.doneTodos',
+      description: neoToolDescription('neo.matter.doneTodos'),
+      inputSchema: inputSchema,
+      resultSchema: matterSchema(legacy.resultSchema),
+      policy: legacy.policy,
+      execute: async ({ matterId, ...input }, caller) =>
+        toMatter(await read({ ...input, askId: matterId }, caller)),
+    }),
+  ] as const;
 }
 
-export function createNeoAskReadOperation(
+export function createNeoAskReadOperations(
   store: NeoAskTodoRepository,
   packs: () => readonly NeoPack[],
   admit: (caller: OperationCaller) => { value: OperationCaller } | { reason: Rejection },
@@ -449,7 +463,7 @@ export function createNeoAskReadOperation(
       (input) => !!(input.askId || input.todoId || input.questionId),
       'Provide an ask, todo or question id.'
     );
-  const read = (superpipe({})('neo.ask.read') as PipelineAPI)
+  const read = (superpipe({})('neo.matter.read') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admit, 'caller', 'result:outcome')
     .pipe((input: z.infer<typeof inputSchema>) => store.read('askFacts', input), 'input', 'facts')
@@ -484,7 +498,7 @@ export function createNeoAskReadOperation(
     input: z.infer<typeof inputSchema>,
     caller: OperationCaller
   ) => Promise<{ ok: true; entry: NeoAskEntry } | Rejection>;
-  return defineOperation({
+  const legacy = defineRpcAlias({
     name: 'neo.ask.read',
     description: neoToolDescription('neo.ask.read'),
     inputSchema,
@@ -500,6 +514,24 @@ export function createNeoAskReadOperation(
     policy: { safetyClass: 'read', roles: ['neo'] },
     execute: read,
   });
+  const matterInput = z
+    .object({ matterId: id.optional(), todoId: id.optional(), questionId: id.optional() })
+    .refine(
+      ({ matterId, todoId, questionId }) => !!(matterId || todoId || questionId),
+      'Provide a matter, todo or question id.'
+    );
+  return [
+    legacy,
+    defineOperation({
+      name: 'neo.matter.read',
+      description: neoToolDescription('neo.matter.read'),
+      inputSchema: matterInput,
+      resultSchema: matterSchema(legacy.resultSchema),
+      policy: legacy.policy,
+      execute: async ({ matterId, ...input }, caller) =>
+        toMatter(await read({ ...input, askId: matterId }, caller)),
+    }),
+  ] as const;
 }
 
 const TodoLine = NeoTodoSchema.pick({ id: true, title: true, state: true });
