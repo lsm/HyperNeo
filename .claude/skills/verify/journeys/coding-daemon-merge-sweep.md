@@ -99,7 +99,8 @@ worker for the new head. Cyclic drafts and drafts with invalid
 completion checks or duplicate PR claims are refused in full. A valid draft derives its completion
 criteria from the pack, records its dependencies and finishes the breakdown
 while the design is open. The replacement worker submits the valid draft
-through the CLI session door with `hyperneo send --breakdown`.
+through the CLI session door with `hyperneo send --breakdown`. A step with a PR
+in a different repository keeps that repository for worker placement.
 The scheduler and send operation are real. GitHub and work-driver responses
 are synthetic, so the journey does not run a model.
 

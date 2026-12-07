@@ -4,6 +4,7 @@ import { createOperationRegistry } from '../../../packages/daemon/src/lib/operat
 import type { NeoTodo } from '../../../packages/shared/src/types/neo-ask.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { CodingStageFactsRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/stage-facts.ts';
+import { codingSessionAssignmentReads } from '../../../packages/daemon/src/lib/neo/packs/coding/session-assignments-worker.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTrackerMirrorRepository } from '../../../packages/daemon/src/storage/repositories/neo-tracker-mirror.ts';
 import { seedPrOwner } from './seed-pr-owner.ts';
@@ -290,9 +291,12 @@ try{
    assert.equal(duplicate.kind, 'rejected', 'reject two draft steps that claim the same PR');
    assert.match(duplicate.reason, /^check_refused: pr_already_tracked:/);
    assert.deepEqual((await read()).map(({ id, state }) => [id, state]), beforeReport.map(({ id, state }) => [id, state]));
+   const implementationRepo = 'synthetic/implementation';
+   const implementationPR = `https://${host}/${implementationRepo}/pull/8`;
+   const implementation = { ...draft, check: { ...draft.check, params: { urls: [implementationPR] } } };
    const cli = Bun.spawn([
      process.execPath, 'packages/cli/main.ts', 'send', root, '--from', 'codex-desktop:worker-2',
-     '--breakdown', JSON.stringify([draft, { ...draft, title: 'Verify expiry', after: [0] }]),
+     '--breakdown', JSON.stringify([implementation, { ...draft, title: 'Verify expiry', after: [0] }]),
      'Drafted implementation steps',
    ], { stdout: 'pipe', stderr: 'pipe' });
    const [cliExit, stdout, stderr] = await Promise.all([
@@ -306,7 +310,9 @@ try{
    const build = final.find((todo) => todo.title === draft.title);
    const verify = final.find((todo) => todo.title === 'Verify expiry');
    assert(build && verify);
-   assert.equal(build.doneWhen, "The one pull request this todo's session opens is merged");
+   assert.equal(build.doneWhen, `${implementationRepo}#8 merged`);
+   const placedRepo = await app.db.gateway.call(codingSessionAssignmentReads, 'repo', build.id);
+   assert.equal(placedRepo, implementationRepo, 'dispatch must resolve the step PR repository');
    assert.deepEqual(build.dependsOn, ['breakdown-plan']);
    assert.deepEqual(verify.dependsOn, ['breakdown-plan', build.id]);
    assert.equal(final.find(({ id }) => id === replaced.id)?.state, 'done');
@@ -315,7 +321,7 @@ try{
    await refresh();
    assert.deepEqual((await read()).map(({ id }) => id), final.map(({ id }) => id));
    assert.equal(starts.length, 2);
-   evidence.breakdown = { starts, stops, invalid, outside, raced, stale, duplicate, receipt, cliExit, build, verify, oldListenerClosed: closed, restarted: true };
+   evidence.breakdown = { starts, stops, invalid, outside, raced, stale, duplicate, receipt, cliExit, placedRepo, build, verify, oldListenerClosed: closed, restarted: true };
    evidence.verified = true;
  } else if (process.argv.includes('label-invalidation-race')) {
    rejectSignoff = false;
