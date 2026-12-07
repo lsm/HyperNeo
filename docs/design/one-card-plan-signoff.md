@@ -162,7 +162,12 @@ for the sign-off, which waits for the steps. Instead it records its purpose in a
 - Its start gate is readiness: it starts, through the existing scheduler, only while
   `plan.ready` returns `R`. When the ready revision changes, the runner removes the old
   breakdown todo (stopping its worker if it started) in the same pass that adds the one
-  for the new revision, so at most one breakdown todo is live per plan.
+  for the new revision, so at most one breakdown todo is live per plan. It also removes it
+  when the plan todo is removed, done or failed, or `plan.ready` answers a terminal
+  reason such as a closed PR, so a breakdown todo never outlives its plan.
+- On an ask with a source plan, `neoSourcePlanRefusal` (`source-plan.ts`) requires every
+  live todo but the plan to list the plan in `after`. It exempts a todo with
+  `breakdown_json`, which is the one todo that must not wait for the plan.
 
 Its worker reads the design at `R` and reports the steps through `message.send` with
 `steps: [{ title, instruction, doneWhen, check, after }]`, the same way a checker reports
@@ -240,7 +245,8 @@ retries on its own, so a failing model cannot loop. Two paths lead to a new atte
 - `neo.plan.recheck {todoId, reason}`, for a transient failure (crash, model unavailable,
   lost delivery). It is allowed only when the current attempt is terminal and refused
   while one is open. It writes a new attempt with `n + 1` and the reason, so every retry
-  is on record.
+  is on record, and starts its checker in the same pass, through the same pipeline as
+  the runner.
 
 ### 4. The daemon posts one button-only card
 
@@ -301,8 +307,10 @@ whatever happens to the head. A new head only makes the consent stale: the merge
 holds the PR, the steps are unchanged, so the check and card run again for the new
 revision and the human signs it. A signed plan is changed only after it ends: Neo removes
 the steps it no longer wants and starts a new plan with its own check and card. To drop a
-signed design, the human closes the PR; the coding pack then fails the plan todo
-(`todo-prs.ts`, "closed without merging"), which ends the freeze, and its steps never
+signed design, the human closes the PR; once the replacement grace
+(`CODING_PR_REPLACEMENT_GRACE_MS`) passes with no replacement PR, the coding pack's judge
+fails the plan todo (`codingTodoCheck` in `todo-prs.ts`, "closed without merging"),
+which ends the freeze, and its steps never
 start because their prerequisite failed. There is no amendment card and no post-merge
 re-sign path.
 
