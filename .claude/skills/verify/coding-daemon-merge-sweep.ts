@@ -155,6 +155,44 @@ try{
    assert.deepEqual(merged, { ready: true, revision: mergeHead });
    evidence.planReadiness = { open, merged, mergeCalls: mergeCalls().length };
    evidence.verified = true;
+ } else if (process.argv.includes('plan-check')) {
+   neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+   const starts: Record<string, unknown>[] = [];
+   const original = app.sessionManager.getOperationRegistry();
+   app.sessionManager.setOperationRegistryProvider(() => createOperationRegistry(original.entries.map((entry) =>
+     entry.name === 'work.start' ? { ...entry, execute: async (input: Record<string, unknown>) => {
+       starts.push(input);
+       return { ok: false, reason: 'synthetic start response lost' };
+     } } : entry
+   )));
+   neo.todos.openAsk({ id: 'check-ask', projectId: null, sessionId: root, originMessageId: null,
+     title: 'Implement the design', request: 'Implement after sign-off', createdAt: tick });
+   neo.todos.addTodo('check-plan', 'check-ask', {
+     title: 'Design work', doneWhen: 'Design PR merges', instruction: 'Write the design',
+     check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+     named: null, plan: true, approvedAt: tick,
+   }, tick);
+   neo.todos.addTodo('check-step', 'check-ask', {
+     title: 'Implement expiry', doneWhen: 'Expiry is implemented', instruction: 'Preserve key semantics',
+     check: null, named: null, dependsOn: ['check-plan'],
+   }, tick);
+   new CodingTodoPrRepository(db).record('check-plan', [
+     { url, head, state: 'OPEN', checks: 'passing', review: 'approved' },
+   ], tick);
+   const refresh = () => neo!.todoRunner.refresh((message, error) => { throw new Error(message, { cause: error }); });
+   await runSweep();
+   await refresh();
+   assert.equal(starts.length, 0, 'an open design must keep the current merge-first order');
+   const [receipt] = await ledger.write('daemonMerge', { kind: 'begin', url, head, actor: 'daemon:fixture', at: tick });
+   await ledger.write('daemonMerge', { ...receipt, kind: 'finish', commit: 'c'.repeat(40), at: tick + 1 });
+   pr.state = 'MERGED';
+   publish();
+   await refresh();
+   assert.equal(starts.length, 1, 'the daemon must start a checker after the design merges');
+   await refresh();
+   assert.equal(starts.length, 1, 'an uncertain start must never start twice');
+   evidence.planChecker = { starts: starts.length };
+   evidence.verified = true;
  } else if (planBreakdown) {
    rejectSignoff = false;
    neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
