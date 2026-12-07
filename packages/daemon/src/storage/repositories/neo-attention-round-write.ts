@@ -1,0 +1,123 @@
+import { createHash } from 'node:crypto';
+import superpipe, { type PipelineAPI } from 'superpipe';
+import { canonicalJson } from '../../lib/agent/prompt-comparison.ts';
+import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
+import {
+  createMailboxEntry,
+  type MailboxDeliveryMode,
+  type MailboxEntry,
+} from '../../lib/mailbox/entry.ts';
+import type { planNeoRound } from '../../lib/neo/attention/round-plan.ts';
+import { neoDerivedId } from '../../lib/neo/derived-id.ts';
+import { defineDbOp } from '../db-gateway/db-op.ts';
+import type { Database } from '../sqlite-compat.ts';
+import { type Job, JobQueueRepository } from './job-queue-repository.ts';
+
+type Input = {
+  sessionId: string;
+  deliveryMode: MailboxDeliveryMode;
+  now: number;
+  plan: ReturnType<typeof planNeoRound>;
+};
+
+type Receipt = { kind: 'enqueued'; id: string } | { kind: 'consumed' };
+type Outcome = Receipt | { kind: 'stale'; id: string };
+
+const roundReceiptKey = ({ sessionId, plan }: Input): string => {
+  if (plan.message) return `neo-attention-round:${plan.message.uuid}`;
+  const consumed = plan.consume.map((row) => canonicalJson(row)).sort();
+  return `neo-attention-drop:${neoDerivedId(canonicalJson([sessionId, consumed]))}`;
+};
+
+function readCommit(jobs: JobQueueRepository, input: Input, key: string) {
+  const prior = jobs.submissionReceipt<Receipt>(key, 'v1');
+  if (prior) return { reason: prior };
+  const rows: Job[] = [];
+  for (const { id, version } of input.plan.consume) {
+    const job = jobs.getJob(version.jobId);
+    const entry = job?.payload as Partial<MailboxEntry> | undefined;
+    if (
+      job?.queue !== 'neo_notes' ||
+      job.status !== 'pending' ||
+      entry?.to?.kind !== 'session' ||
+      entry.to.sessionId !== input.sessionId ||
+      (entry.messageUuid ?? entry.id) !== id ||
+      createHash('sha256').update(canonicalJson(job.payload)).digest('hex') !== version.payloadHash
+    ) {
+      return { reason: { kind: 'stale', id } satisfies Outcome };
+    }
+    rows.push(job);
+  }
+  return { value: rows };
+}
+
+function submitRound(jobs: JobQueueRepository, { sessionId, plan, deliveryMode }: Input): Receipt {
+  if (!plan.message) return { kind: 'consumed' };
+  const { uuid, text } = plan.message;
+  const outcome = enqueueMailboxEntry(
+    jobs,
+    createMailboxEntry({
+      to: { kind: 'session', sessionId },
+      origin: 'neo.attention',
+      messageUuid: uuid,
+      deliveryMode,
+      message: {
+        type: 'user',
+        parent_tool_use_id: null,
+        inputKind: 'system',
+        neoWakeEvent: true,
+        message: { role: 'user', content: text },
+      },
+    })
+  );
+  if (outcome.kind === 'rejected') throw new Error(outcome.reason);
+  return outcome;
+}
+
+function persistCommit(jobs: JobQueueRepository, input: Input, key: string, rows: Job[]): Receipt {
+  const { plan, now } = input;
+  const receipt = submitRound(jobs, input);
+  if (!plan.message && !rows.length) return receipt;
+  const uuid = plan.message?.uuid ?? null;
+
+  const complete = jobs.db.prepare(
+    `UPDATE job_queue SET status='completed', completed_at=?,
+      payload=CASE WHEN ? IS NULL THEN payload ELSE json_set(payload, '$.neoBatchUuid', ?) END
+     WHERE id=?`
+  );
+  const delivered = jobs.db.prepare('UPDATE message_send_receipts SET receipt=? WHERE key=?');
+  const producerReceipt = jobs.db.prepare(
+    'INSERT INTO message_send_receipts (key, fingerprint, receipt) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING'
+  );
+  for (const row of rows) {
+    complete.run(now, uuid, uuid, row.id);
+    const { neoReceipt, neoProducerReceipt } = row.payload;
+    if (uuid && typeof neoReceipt === 'string') delivered.run(JSON.stringify(uuid), neoReceipt);
+    const producer = neoProducerReceipt as { key: string; fingerprint: string } | undefined;
+    if (producer) producerReceipt.run(producer.key, producer.fingerprint, JSON.stringify(receipt));
+  }
+
+  const bump = jobs.db.prepare(
+    `INSERT INTO neo_turn_told (kind, subject_type, id, since, times, told_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (kind, subject_type, id) DO UPDATE
+     SET since=excluded.since, times=excluded.times, told_at=excluded.told_at`
+  );
+  for (const { kind, subject, since, times, toldAt } of plan.told)
+    bump.run(kind, subject.type, subject.id, since, times, toldAt);
+  jobs.recordSubmissionReceipt(key, 'v1', receipt);
+  return receipt;
+}
+
+const commitRound = (superpipe({})('neo.attention.commitRound') as PipelineAPI)
+  .input(['db', 'input'])
+  .pipe((db: Database) => new JobQueueRepository(db), 'db', 'jobs')
+  .pipe(roundReceiptKey, 'input', 'key')
+  .pipe(readCommit, ['jobs', 'input', 'key'], 'result:outcome')
+  .pipe(persistCommit, ['jobs', 'input', 'key', 'outcome'], 'outcome')
+  .end('outcome') as (db: Database, input: Input) => Outcome;
+
+export const neoAttentionCommitRound = defineDbOp({
+  name: 'neo.attention.commitRound',
+  mode: 'write',
+  run: commitRound,
+});
