@@ -22,7 +22,7 @@ answers its card, and the todo starts. The journey reads the worker via
 retargets the same todo using a saved model ID in uppercase and confirms the
 opening message reaches the canonical model.
 
-The eligibility run prints six PASS lines and saves these observations:
+The eligibility run prints seven PASS lines and saves these observations:
 
 - `desktop-model-list-start.json`: template `worker.desktop`, model
   `desk-second`, effort `low` from the list, a chain of `desk-second` then
@@ -30,6 +30,9 @@ The eligibility run prints six PASS lines and saves these observations:
 - `desktop-model-list-picks.json`: the requested and actual model match at
   start, an unlisted pick is refused on add and edit, and the same todo runs on
   `desk-first` after its target is edited to `DESK-FIRST` and retargeted;
+- `desktop-model-list-guidance.json`: `neo.pack.read` returns the model-pick
+  instructions and the saved provider and model IDs in order. Reading it again
+  after settings are cleared returns an empty list;
 - `desktop-model-list-default.json`: with the list cleared and the target
   omitted, a fresh desktop worker runs the session default and has no saved
   desktop model chain. A prior todo with a populated list and no pick starts on
