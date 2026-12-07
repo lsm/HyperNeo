@@ -16,15 +16,19 @@ const sdkCliVersion: string = JSON.parse(
   )
 ).copilotCliVersion;
 
-const protocolFour = process.argv.includes('--protocol-four');
+const nextVersion = process.argv.includes('--next-version');
+const protocolFour = nextVersion || process.argv.includes('--protocol-four');
 const version = protocolFour
-  ? '1.0.114'
+  ? nextVersion
+    ? '1.0.115'
+    : '1.0.114'
   : process.argv.includes('--wrong-version')
     ? 'unsupported-fixture'
     : process.argv.includes('--production-version')
       ? sdkCliVersion
       : 'fixture-1';
 if (process.argv.includes('--version')) {
+  if (process.argv.includes('--slow-version-probe')) await Bun.sleep(10_000);
   if (process.argv.includes('--failed-version-probe')) {
     process.stderr.write('Copilot CLI failed its version check.\n');
     process.exit(1);

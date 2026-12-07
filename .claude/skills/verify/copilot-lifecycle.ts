@@ -76,10 +76,20 @@ try {
   const catalog = await rpc('work.adapters', {}) as { value: { id: string; capabilities: string[] }[] };
   assert.deepEqual(catalog.value.find(adapter => adapter.id === 'copilot-cli')?.capabilities, ['find', 'start', 'rename', 'send', 'steer', 'queue', 'withdraw', 'status', 'turns', 'stop', 'archive', 'unarchive']);
   if (mode === 'protocol-four') {
+    installFixture('--next-version');
+    const unsupported = await requestStart('never delivered');
+    assert(!unsupported.ok && unsupported.reason === 'unreachable', JSON.stringify(unsupported));
+    assert.match(unsupported.detail ?? '', /Unsupported Copilot CLI runtime version 1\.0\.115/);
     installFixture('--protocol-four', '--failed-version-probe');
     const refused = await requestStart('never delivered');
     assert(!refused.ok && refused.reason === 'unreachable', JSON.stringify(refused));
     assert.match(refused.detail ?? '', /Could not read Copilot CLI runtime version/);
+    installFixture('--protocol-four', '--slow-version-probe');
+    const probeStarted = performance.now();
+    const timedOut = await requestStart('never delivered');
+    assert(!timedOut.ok && timedOut.reason === 'unreachable', JSON.stringify(timedOut));
+    assert.match(timedOut.detail ?? '', /Could not read Copilot CLI runtime version/);
+    assert(performance.now() - probeStarted < 5_000, 'version probe exhausted the worker startup budget');
     installFixture('--protocol-four', '--durable-inputs', '--idle-after-abort');
     const finished = await start('settled');
     assert.equal((await status(finished)).lastReply, 'REPLY_1');
