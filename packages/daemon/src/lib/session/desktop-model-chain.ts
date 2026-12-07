@@ -22,6 +22,8 @@ import { pickCatalogModel } from './new-session-model.ts';
 import { desktopThinkingLevelRefusal } from './desktop-thinking-level.ts';
 
 const log = new Logger('desktop-model-list');
+const catalogNotLoaded =
+  'The model catalog is not loaded yet, so no model in the desktop-control model list can be checked. Try again shortly.';
 
 export class DesktopModelsExhaustedError extends Error {}
 
@@ -191,6 +193,8 @@ function pick(
   const result = pickDesktopEntry(entries, requested);
   if ('reason' in result) throw new DesktopModelsExhaustedError(result.reason);
   const { model, provider } = result.value;
+  if (!models.length)
+    throw new DesktopModelsExhaustedError(`Cannot check ${provider}/${model}. ${catalogNotLoaded}`);
   const canonical = pickCatalogModel(models, model, provider);
   const selected = chain.find(
     (entry) => entry.provider === provider && entry.model === canonical?.id
@@ -220,7 +224,7 @@ async function firstRunnable(
       return { chain, selected: entry };
   throw new DesktopModelsExhaustedError(
     !models.length
-      ? 'The model catalog is not loaded yet, so no model in the desktop-control model list can be checked. Try again shortly.'
+      ? catalogNotLoaded
       : chain.length
         ? 'No model in the desktop-control model list is available right now.'
         : 'No model in the desktop-control model list can see screenshots and use tools here.'
