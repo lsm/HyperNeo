@@ -89,7 +89,7 @@ try {
   const adapter = 'cursor-cli';
   const registered = await rpc<Result<{ id: string; capabilities: string[] }[]>>('work.adapters', {});
   assert(registered.ok);
-  assert.deepEqual(registered.value.find((entry) => entry.id === adapter)?.capabilities, ['find']);
+  assert(registered.value.find((entry) => entry.id === adapter)?.capabilities.includes('find'));
   async function find(query = {}) {
     const result = await rpc<z.infer<typeof FindWorkResultSchema>>('work.find', {
       adapters: [adapter], localOnly: true, ...query,
@@ -115,6 +115,16 @@ try {
       { source: adapter, reason: 'Cursor CLI repeated an ACP session cursor.' },
     ]);
     assert.equal((await find({ text: 'missing' })).sessions.length, 0);
+    const ref = { adapter, id: 'cursor-alpha' };
+    const archive = () => rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref });
+    assert.deepEqual(await archive(), { ok: true, value: { archived: true } });
+    assert.deepEqual(await archive(), { ok: true, value: { archived: false } });
+    assert.deepEqual((await find({ limit: 1 })).sessions.map(({ ref }) => ref.id), ['cursor-beta']);
+    assert.equal((await find({ id: ref.id })).sessions.length, 0);
+    assert.equal((await find({ id: ref.id, includeClosed: true })).sessions[0]?.archived, true);
+    assert.deepEqual(await rpc('neo.session.unarchive', { ref }), { ok: true, value: { unarchived: true } });
+    assert.deepEqual(await rpc('neo.session.unarchive', { ref }), { ok: true, value: { unarchived: false } });
+    assert.equal((await find({ id: ref.id })).sessions[0]?.archived, undefined);
   } else {
     assert.equal(all.sessions.length, 0);
     assert.deepEqual(all.unreachable, [
